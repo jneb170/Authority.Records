@@ -487,4 +487,75 @@ public sealed class AgencyRoleTests
     [Fact]
     public void A_retirement_is_a_utc_instant()
         => Assert.Throws<ArgumentException>(() => NewRole().Retire(new DateTime(2026, 12, 10, 15, 0, 0, DateTimeKind.Local)));
+
+    // Roadmap 1.3R PR 3a, second part: the name rule's characters (R4) and the reset of a custom role (R8).
+
+    [Theory]
+    [InlineData("Reserve \"officer\"")]
+    [InlineData("Reserve\nofficer")]
+    [InlineData("Reserve\tofficer")]
+    [InlineData("Reserve\u202Eofficer")]
+    [InlineData("Reserve\u200Bofficer")]
+    [InlineData("Reserve\u2028officer")]
+    [InlineData("Reserve\uE000officer")]
+    public void A_name_or_description_holding_a_quote_or_a_control_or_formatting_character_is_refused(string text)
+    {
+        Assert.NotNull(AgencyRole.UnsafeCharacter(text));
+        Assert.Throws<ArgumentException>(() => AgencyRole.CreateCustom(Guid.NewGuid(), Guid.NewGuid(), "custom-000000000001",
+            text, null, null, [], null));
+        Assert.Throws<ArgumentException>(() => AgencyRole.CreateCustom(Guid.NewGuid(), Guid.NewGuid(), "custom-000000000001",
+            "Volunteer", text, null, [], null));
+        Assert.Throws<ArgumentException>(() => NewRole().Rename(text, null));
+        Assert.Throws<ArgumentException>(() => NewRole().Rename(null, text));
+    }
+
+    [Fact]
+    public void Half_of_a_character_outside_the_basic_plane_is_refused()
+        => Assert.Equal("half of a character", AgencyRole.UnsafeCharacter("Reserve " + '\uD800' + "officer"));
+
+    [Theory]
+    [InlineData("Reserve officer")]
+    [InlineData("Officier de réserve")]
+    [InlineData("Reserve officer (part-time) 'B' shift")]
+    [InlineData("Reserve \U0001F46E officer")]
+    public void Ordinary_text_with_accents_apostrophes_and_a_character_outside_the_basic_plane_is_accepted(string text)
+    {
+        Assert.Null(AgencyRole.UnsafeCharacter(text));
+        Assert.Equal(text, AgencyRole.CreateCustom(Guid.NewGuid(), Guid.NewGuid(), "custom-000000000001", text, text, null, [], null).DisplayName);
+    }
+
+    [Fact]
+    public void A_custom_roles_reset_is_marked_with_the_default_it_was_given_and_a_default_roles_is_not()
+    {
+        var custom = NewCustom(grants: ["incident.read"]);
+        custom.ClearDomainEvents();
+        custom.SetPermissions(PatrolDefaults, PatrolDefaults, savedByEditor: true, reset: true);
+        var reset = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(custom.DomainEvents));
+        Assert.True(reset.Reset);
+        Assert.Equal("Officer", reset.BasedOn);
+        Assert.False(reset.FollowsDefault);
+        Assert.Equal(["case.work", "incident.write@own"], reset.Added);
+
+        var made = AgencyRole.CreateCustom(Guid.NewGuid(), Guid.NewGuid(), "custom-000000000001", "Volunteer", null, null,
+            ["incident.read"], null);
+        made.ClearDomainEvents();
+        made.SetPermissions([], [], savedByEditor: true, reset: true);
+        var emptied = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(made.DomainEvents));
+        Assert.True(emptied.Reset);
+        Assert.Null(emptied.BasedOn);
+
+        var officer = NewRole();
+        officer.SetPermissions(["incident.read"], Defaults, savedByEditor: true);
+        officer.ClearDomainEvents();
+        officer.SetPermissions(Defaults, Defaults, savedByEditor: true, reset: true);
+        var followed = Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(officer.DomainEvents));
+        Assert.True(followed.FollowsDefault);
+        Assert.False(followed.Reset);
+        Assert.Null(followed.BasedOn);
+
+        var changed = NewCustom();
+        changed.ClearDomainEvents();
+        changed.SetPermissions(["incident.read"], PatrolDefaults, savedByEditor: true);
+        Assert.False(Assert.IsType<AgencyRolePermissionsChangedDomainEvent>(Assert.Single(changed.DomainEvents)).Reset);
+    }
 }

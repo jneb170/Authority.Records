@@ -198,7 +198,7 @@ internal static class AgencyRoleWriter
         using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
 
         // Every row the agency ever had, deleted ones included, so a key is never reused and the limit counts them all (R1, R18).
-        var rows = await db.AgencyRoles.IgnoreQueryFilters().AsNoTracking()
+        var rows = await db.AgencyRoles.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
             .Where(r => r.JurisdictionId == tenant.GetJurisdictionId() && r.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
         var live = rows.Where(r => !r.IsDeleted).ToList();

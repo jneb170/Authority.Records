@@ -111,4 +111,96 @@ public sealed class AgencyRoleNamesTests
         Assert.Empty(RoleGrants.DefaultsOf(empty.RoleName, empty));
         Assert.Equal(RoleGrants.Defaults(RoleNames.Officer), RoleGrants.DefaultsOf(RoleNames.Officer, null));
     }
+
+    // Roadmap 1.3R PR 3a, second part: R4's names, R18's limit and the key a create makes (R1).
+
+    private static readonly Guid Agency = Guid.NewGuid();
+
+    public static TheoryData<string> EveryReservedName()
+    {
+        var data = new TheoryData<string>();
+        foreach (var key in RoleNames.Agency)
+        {
+            data.Add(key);
+            data.Add(key.ToUpperInvariant());
+            data.Add(RoleNames.DisplayName(key));
+            data.Add("  " + RoleNames.DisplayName(key).ToLowerInvariant() + " ");
+        }
+        data.Add(RoleNames.Super);
+        data.Add("super");
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryReservedName))]
+    public void No_custom_role_may_take_a_default_roles_key_or_code_name_nor_Super_case_ignored(string name)
+        => Assert.NotNull(AgencyRoleNames.NameRefusal(name, key: null, []));
+
+    [Fact]
+    public void A_default_role_may_keep_its_own_key_or_code_name_but_not_another_defaults_whatever_the_agency_renamed_it()
+    {
+        Assert.Null(AgencyRoleNames.NameRefusal(RoleNames.DisplayName(RoleNames.Officer), RoleNames.Officer, []));
+        Assert.Null(AgencyRoleNames.NameRefusal("officer", RoleNames.Officer, []));
+        Assert.NotNull(AgencyRoleNames.NameRefusal(RoleNames.DisplayName(RoleNames.Supervisor), RoleNames.Officer, []));
+
+        // Supervisor renamed "Sergeant": its code name stays reserved, and "Sergeant" is now taken.
+        var sergeant = AgencyRole.Create(Guid.NewGuid(), Agency, RoleNames.Supervisor);
+        sergeant.Rename("Sergeant", null);
+        Assert.NotNull(AgencyRoleNames.NameRefusal(RoleNames.DisplayName(RoleNames.Supervisor), key: null, [sergeant]));
+        Assert.NotNull(AgencyRoleNames.NameRefusal("SERGEANT", key: null, [sergeant]));
+        Assert.Null(AgencyRoleNames.NameRefusal("Sergeant", RoleNames.Supervisor, [sergeant]));
+    }
+
+    [Fact]
+    public void A_name_is_unique_among_the_agencys_roles_retired_ones_included_case_ignored_but_its_own()
+    {
+        var reserve = AgencyRole.CreateCustom(Guid.NewGuid(), Agency, "custom-abcdef123456", "Reserve officer", null, null, [], null);
+        var retired = AgencyRole.CreateCustom(Guid.NewGuid(), Agency, "custom-000000000002", "Dispatcher trainee", null, null, [], null);
+        retired.Retire(new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc));
+        AgencyRole[] rows = [reserve, retired];
+
+        Assert.Contains("Reserve officer", AgencyRoleNames.NameRefusal("reserve OFFICER", key: null, rows));
+        Assert.Contains("retired", AgencyRoleNames.NameRefusal("Dispatcher Trainee", key: null, rows));
+        Assert.Null(AgencyRoleNames.NameRefusal("Reserve Officer", reserve.RoleName, rows));
+        Assert.Null(AgencyRoleNames.NameRefusal("Volunteer", key: null, rows));
+
+        // A row that is not one of the agency's roles (a key the code no longer knows) holds no name.
+        var stray = AgencyRole.Create(Guid.NewGuid(), Agency, "Chaplain");
+        stray.Rename("Volunteer", null);
+        Assert.Null(AgencyRoleNames.NameRefusal("Volunteer", key: null, [stray]));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" A ")]
+    [InlineData("Reserve \"officer\"")]
+    [InlineData("Reserve\u202Eofficer")]
+    public void A_name_is_two_to_sixty_characters_trimmed_with_no_quote_nor_control_character(string? name)
+        => Assert.NotNull(AgencyRoleNames.NameRefusal(name, key: null, []));
+
+    [Fact]
+    public void Sixty_characters_is_the_longest_name_and_four_hundred_the_longest_description()
+    {
+        Assert.Null(AgencyRoleNames.NameRefusal(new string('a', 60), key: null, []));
+        Assert.NotNull(AgencyRoleNames.NameRefusal(new string('a', 61), key: null, []));
+        Assert.Null(AgencyRoleNames.NameRefusal("Ab", key: null, []));
+        Assert.Null(AgencyRoleNames.DescriptionRefusal(new string('a', 400)));
+        Assert.Null(AgencyRoleNames.DescriptionRefusal(null));
+        Assert.NotNull(AgencyRoleNames.DescriptionRefusal(new string('a', 401)));
+        Assert.NotNull(AgencyRoleNames.DescriptionRefusal("Line one\nline two"));
+        Assert.NotNull(AgencyRoleNames.DescriptionRefusal("Says \"hello\""));
+    }
+
+    [Fact]
+    public void A_new_key_is_a_custom_key_and_the_limit_is_fifty()
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            var key = AgencyRoleNames.NewCustomKey();
+            Assert.True(AgencyRoleNames.IsCustomKey(key), key);
+            Assert.False(AgencyRoleNames.IsDefaultKey(key));
+        }
+        Assert.Equal(50, AgencyRoleNames.MaxCustomRoles);
+    }
 }
