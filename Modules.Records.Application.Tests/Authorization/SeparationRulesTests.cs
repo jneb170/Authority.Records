@@ -175,6 +175,25 @@ public sealed class SeparationRulesTests
     }
 
     [Fact]
+    public async Task Several_role_changes_are_checked_together_for_a_holder_of_both_roles()
+    {
+        // The configuration import changes roles together: the Dispatcher's role given admin.users and the Officer's given
+        // restricted.juvenile put a holder of both in conflict, though neither change does alone.
+        var f = Fakes();
+        f.Account(Holder, [RoleNames.Dispatcher, RoleNames.Officer], [North]);
+        Assert.Empty(RolePermissions.For(RoleNames.Officer).Where(RolePermissions.RestrictedAccess.Contains));
+        Assert.Empty(RolePermissions.For(RoleNames.Dispatcher).Where(p => SeparationRules.UserAdministration.Contains(p) || RolePermissions.RestrictedAccess.Contains(p)));
+        var dispatcher = Change(RoleNames.Dispatcher, Permissions.AdminUsers)[RoleNames.Dispatcher];
+        var officer = Change(RoleNames.Officer, Permissions.RestrictedJuvenile)[RoleNames.Officer];
+
+        await f.Separation().ThrowIfRoleChangesConflictAsync(North, new Dictionary<string, RolePermissionChange> { [RoleNames.Dispatcher] = dispatcher });
+        await f.Separation().ThrowIfRoleChangesConflictAsync(North, new Dictionary<string, RolePermissionChange> { [RoleNames.Officer] = officer });
+        var refused = await Assert.ThrowsAsync<SeparationOfDutiesRefusedException>(() => f.Separation().ThrowIfRoleChangesConflictAsync(North,
+            new Dictionary<string, RolePermissionChange> { [RoleNames.Dispatcher] = dispatcher, [RoleNames.Officer] = officer }));
+        Assert.Contains("1 user who holds one of the Patrol officer, Dispatcher roles would then hold", refused.Message);
+    }
+
+    [Fact]
     public async Task A_role_already_in_conflict_may_still_lose_a_side_or_change_otherwise()
     {
         var f = Fakes();

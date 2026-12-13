@@ -520,7 +520,8 @@ public static class ConfigurationKeys
     /// 7c). One of <see cref="SeparationModes"/>: "Warn" (default) lists the roles and users that hold <c>admin.users</c> or
     /// <c>admin.roles</c> together with a restricted-access permission, and records first, as a warning row, a grant of
     /// restricted access the administrator does not hold; "Enforce" refuses a role or user save that adds to such a conflict,
-    /// and refuses the grant the row would record (granting restricted access is then Super's, D37); "Off" does neither.
+    /// and refuses the grant the row would record, so no agency administrator gives restricted access they lack (D37 leaves
+    /// it to Super, who has no path to an agency user's roles yet); "Off" does neither.
     /// </summary>
     public const string UserAdminRestrictedMode = "UserAdminRestrictedMode";
 

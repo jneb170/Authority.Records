@@ -40,14 +40,16 @@ public sealed class PreviewAgencyConfigurationImportHandler : IRequestHandler<Pr
     private readonly ITenantProvider _tenantProvider;
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
+    private readonly Roles.ISeparationOfDuties _separation;
 
     public PreviewAgencyConfigurationImportHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        ICurrentUserContext? currentUser = null)
+        Roles.ISeparationOfDuties separation, ICurrentUserContext? currentUser = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
+        _separation = separation;
         _currentUser = currentUser;
     }
 
@@ -55,6 +57,19 @@ public sealed class PreviewAgencyConfigurationImportHandler : IRequestHandler<Pr
     {
         var agencyId = _tenantProvider.GetAgencyId();
         var target = await ConfigurationTarget.ReadAsync(_dbContext, agencyId, cancellationToken);
-        return ConfigurationImportPlan.Build(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
+        var plan = ConfigurationImportPlan.Plan(request.Document, request.Sections, request.ChangeStateAndTimeZone, target, agencyId, _agencyRoles, _currentUser);
+
+        // A role change a separation rule the agency enforces refuses (roadmap 1.3 PR 7c) is shown refused, with the rule's
+        // words, on each role row the import would change, as the import refuses them all (it checks them together).
+        if (await ImportAgencyConfigurationHandler.SeparationRefusalAsync(_dbContext, _separation, agencyId, plan.Roles, cancellationToken)
+            is not { } refused)
+            return plan.Preview;
+        var changed = plan.Roles.Select(r => r.Role).ToHashSet(StringComparer.Ordinal);
+        var rows = plan.Preview.Rows
+            .Select(r => r.Section == ConfigurationSections.Roles && changed.Contains(r.Key) && r.Kind != ImportRowKind.Refused
+                ? r with { Kind = ImportRowKind.Refused, Reason = refused.Message }
+                : r)
+            .ToList();
+        return plan.Preview with { Rows = rows, CanImport = false };
     }
 }

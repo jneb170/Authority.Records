@@ -323,6 +323,33 @@ public sealed class UserRoleAssignmentTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Super_user_does_not_change_a_demo_accounts_agencies_while_the_demo_is_on()
+    {
+        // The owner's ruling of 13 December, about 16:09 (Q4): the service refuses it for any caller, here a Super user (the
+        // Super pages' path), before anything is written. The host's demo is on (Demo:Enabled unset).
+        var super = await HomelessUserAsync("super@platform.test", RoleNames.Super);
+        var visitor = await UserAsync("visitor-3@a.test", [RoleNames.Officer], AgencyA);
+        using (var scope = _host.Provider.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            await users.AddClaimAsync((await users.FindByIdAsync(visitor.Id))!, new Claim(DemoUserMatching.DemoVisitorClaimType, "true"));
+        }
+
+        foreach (var (home, agencies) in new[] { (AgencyA, new[] { AgencyA, AgencyB }), (AgencyB, new[] { AgencyB }) })
+        {
+            var error = Assert.Single((await Service(super).UpdateAsync(visitor.Id, visitor.FirstName, visitor.LastName, visitor.Email!,
+                isActive: true, home, [RoleNames.Officer], agencies)).Errors);
+            Assert.Equal((Modules.Records.Application.Users.UserAccountRefusals.DemoAccountCode,
+                    Modules.Records.Application.Users.UserAccountRefusals.DemoAccountAgenciesNotChanged),
+                (error.Code, error.Description));
+        }
+        Assert.Equal([AgencyA], await AgenciesOfAsync(visitor));
+
+        // Its agencies as they are, the rest of the account is changed as before.
+        Assert.True((await UpdateAsync(super, visitor, [RoleNames.Officer], firstName: "Renamed")).Succeeded);
+    }
+
+    [Fact]
     public async Task A_user_with_no_home_agency_is_managed_by_Super_users_only()
     {
         // A jurisdiction admin (1.26) belongs to each agency they set up, so that agency's first Admin shares an agency

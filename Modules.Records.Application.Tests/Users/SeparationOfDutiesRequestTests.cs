@@ -107,9 +107,10 @@ public sealed class SeparationOfDutiesRequestTests
     }
 
     [Fact]
-    public async Task Enforce_in_one_of_the_users_agencies_refuses_a_grant_there_and_Warn_in_the_other_records_it()
+    public async Task Enforce_in_one_of_the_users_agencies_refuses_the_role_everywhere_and_records_nothing()
     {
-        // The caller holds admin.users in both; South enforces, North warns. Giving Records refuses for South.
+        // The caller holds admin.users in both; South enforces, North warns. A role is global, so giving Records is refused in
+        // both, and North's warning row is not written for a grant that is not made.
         var f = Fakes([RoleNames.Officer], callerAgencies: [North, South]);
         f.Account(Target, [RoleNames.Officer], [North, South]);
         f.RestrictedModes[South] = SeparationModes.Enforce;

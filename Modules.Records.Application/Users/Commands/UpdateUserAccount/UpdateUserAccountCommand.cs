@@ -16,8 +16,9 @@ namespace Modules.Records.Application.Users.Commands.UpdateUserAccount;
 /// every rule is checked before anything is written, and the roles are written after the account. Only what no check can
 /// foresee fails between the two (the warning row of restricted access given that cannot be written, 503; a change by
 /// someone else meanwhile; a store error): the account is then saved and the roles are not, and the refusal says the grant
-/// was not made, so saving again gives them. The warning row is not written ahead of the account, since the account's own
-/// refusals (another user's e-mail address, an agency out of reach) would leave a row naming a grant never made. Deactivating is refused for one's own
+/// was not made, so saving again gives them. The warning row of a role given is not written ahead of the account, since the
+/// account's own refusals (another user's e-mail address, an agency out of reach) would leave a row naming a grant never made;
+/// a reactivation's is (below), since the account's save is the grant. Deactivating is refused for one's own
 /// account and for a user whose roles grant more than the administrator holds (the owner's Q6 and Q2 of 13 December, #702),
 /// and so are reactivating such a user and taking a role away from them (the owner's ruling of 13 December, about 14:29,
 /// #705), and a deactivation or a role taken away that leaves one of the user's agencies with no administrator

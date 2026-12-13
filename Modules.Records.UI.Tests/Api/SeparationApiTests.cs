@@ -283,6 +283,56 @@ public sealed class SeparationApiTests(ApiTestHost host) : IClassFixture<ApiTest
     }
 
     [Fact]
+    public async Task Super_resets_a_role_under_the_agencys_rules_and_cannot_put_a_holder_in_a_conflict_the_agency_enforces()
+    {
+        // Super's reset reads the agency's rules in the agency's jurisdiction (it works outside every agency): the Records role
+        // narrowed to hold no restricted access, held by an Admin user, would give them restricted access back by its default.
+        var agency = await AgencyAsync("Super Reset Separation Police");
+        await GrantAsync(agency, RoleNames.Records, RolePermissions.For(RoleNames.Records).Where(p => !RolePermissions.RestrictedAccess.Contains(p)));
+        using (var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency)))
+            Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, SeparationRules.UserAdminRestricted, SeparationModes.Enforce)).StatusCode);
+        var both = await host.CreateUserAsync(RoleNames.Admin, agency);
+        using (var scope = host.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.True((await users.AddToRoleAsync((await users.FindByIdAsync(both.UserId.ToString()))!, RoleNames.Records)).Succeeded);
+        }
+
+        using var super = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Super, Guid.Empty));
+        var url = $"/api/v1/agencies/{agency}/roles/{RoleNames.Records}/reset";
+        Assert.Contains("1 user who holds the Records clerk role", await RefusedAsync(
+            await super.PostAsync(url), HttpStatusCode.Forbidden, SeparationOfDutiesRefusedException.Code));
+
+        // Under Warn the reset is made, and the conflict listed.
+        using (var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency)))
+        {
+            Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, SeparationRules.UserAdminRestricted, SeparationModes.Warn)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await super.PostAsync(url)).StatusCode);
+            Assert.Equal(1, (await RuleAsync(admin, SeparationRules.UserAdminRestricted)).GetProperty("usersInConflict").GetInt32());
+        }
+    }
+
+    [Fact]
+    public async Task Another_agencys_pair_is_not_found_by_any_route()
+    {
+        var north = await AgencyAsync("North Pair Police");
+        var south = await AgencyAsync("South Pair Police");
+        using var northAdmin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, north));
+        var id = (await JsonOfAsync(await northAdmin.PostAsync("/api/v1/permission-conflicts",
+            new { first = Permissions.IncidentWrite, second = Permissions.IncidentApprove }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        using var southAdmin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, south));
+        Assert.Equal(HttpStatusCode.NotFound, (await SetModeAsync(southAdmin, id.ToString("D"), SeparationModes.Enforce)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await southAdmin.GetAsync($"/api/v1/separation-rules/{id}/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await southAdmin.DeleteAsync($"/api/v1/permission-conflicts/{id}")).StatusCode);
+        Assert.DoesNotContain((await JsonOfAsync(await southAdmin.GetAsync("/api/v1/separation-rules"))).GetProperty("rules").EnumerateArray(),
+            r => r.GetProperty("id").GetString() == id.ToString("D"));
+
+        // North's pair is as it was.
+        Assert.Equal(SeparationModes.Warn, (await RuleAsync(northAdmin, id.ToString("D"))).GetProperty("mode").GetString());
+    }
+
+    [Fact]
     public async Task Under_Enforce_a_user_is_neither_given_nor_given_back_restricted_access_the_administrator_does_not_hold()
     {
         var agency = await AgencyAsync("Enforce Users Police");

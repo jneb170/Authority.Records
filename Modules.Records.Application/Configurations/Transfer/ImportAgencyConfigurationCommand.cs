@@ -98,7 +98,10 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         if (refused.Count > 0)
             throw new ValidationException(refused);
 
-        // Roles first, then settings, then picklists, in one save: every change, or none.
+        // Roles first, then settings, then picklists, in one save: every change, or none. The roles' separation check and the
+        // save run under the gate the role and user saves share (roadmap 1.3 PR 7c), so a user save at the same time cannot
+        // give someone the other side of a conflict the import's roles were checked against.
+        using var serialized = await Roles.LastAdministratorRule.SerializeAsync(cancellationToken);
         await ApplyRolesAsync(plan.Roles, target, jurisdictionId, agencyId, cancellationToken);
         await ApplySettingsAsync(rows, jurisdictionId, agencyId, userId, cancellationToken);
         await ApplyPicklistsAsync(plan, target, jurisdictionId, agencyId, cancellationToken);
@@ -137,13 +140,9 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             .ToListAsync(cancellationToken);
 
         // No role, nor anyone holding the roles, is left in a conflict the agency enforces that the import adds to (roadmap 1.3
-        // PR 7c, D27), every role change taken together, as the agency's separation rules stand before the import.
-        await _separation.ThrowIfRoleChangesConflictAsync(agencyId, changes.ToDictionary(
-            c => c.Role,
-            c => new Roles.RolePermissionChange(
-                Roles.RoleGrants.Held(c.Role, existing.FirstOrDefault(r => r.RoleName == c.Role)).Keys.ToHashSet(StringComparer.Ordinal),
-                c.Permissions.Select(AgencyRole.PermissionOf).Concat(RolePermissions.LockedFor(c.Role)).ToHashSet(StringComparer.Ordinal))),
-            cancellationToken);
+        // PR 7c, D27), every role change taken together, as the agency's separation rules stand before the import. The preview
+        // runs the same check (SeparationRefusalAsync).
+        await _separation.ThrowIfRoleChangesConflictAsync(agencyId, SeparationChanges(changes, existing), cancellationToken);
 
         foreach (var change in changes)
         {
@@ -168,6 +167,40 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             }
         }
     }
+
+    /// <summary>
+    /// The refusal of <paramref name="changes"/> by a separation rule the agency enforces (roadmap 1.3 PR 7c), or null: the
+    /// check the import applies, for the preview to show its role rows as refused rather than offer what the import refuses.
+    /// </summary>
+    internal static async Task<Roles.SeparationOfDutiesRefusedException?> SeparationRefusalAsync(
+        IApplicationDbContext db, Roles.ISeparationOfDuties separation, Guid agencyId, IReadOnlyList<RoleChange> changes,
+        CancellationToken cancellationToken)
+    {
+        if (changes.Count == 0)
+            return null;
+        var names = changes.Select(c => c.Role).ToList();
+        var existing = await db.AgencyRoles.AsNoTracking()
+            .Where(r => r.AgencyId == agencyId && names.Contains(r.RoleName))
+            .ToListAsync(cancellationToken);
+        try
+        {
+            await separation.ThrowIfRoleChangesConflictAsync(agencyId, SeparationChanges(changes, existing), cancellationToken);
+            return null;
+        }
+        catch (Roles.SeparationOfDutiesRefusedException refused)
+        {
+            return refused;
+        }
+    }
+
+    /// <summary>Each role the import changes, with what it holds now (<paramref name="existing"/>, or its default) and after.</summary>
+    private static Dictionary<string, Roles.RolePermissionChange> SeparationChanges(
+        IReadOnlyList<RoleChange> changes, IReadOnlyList<AgencyRole> existing) =>
+        changes.ToDictionary(
+            c => c.Role,
+            c => new Roles.RolePermissionChange(
+                Roles.RoleGrants.Held(c.Role, existing.FirstOrDefault(r => r.RoleName == c.Role)).Keys.ToHashSet(StringComparer.Ordinal),
+                c.Permissions.Select(AgencyRole.PermissionOf).Concat(RolePermissions.LockedFor(c.Role)).ToHashSet(StringComparer.Ordinal)));
 
     private async Task ApplyPicklistsAsync(
         ConfigurationPlan plan, ConfigurationTarget target, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)

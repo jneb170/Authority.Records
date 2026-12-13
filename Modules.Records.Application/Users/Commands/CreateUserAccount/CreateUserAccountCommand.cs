@@ -61,6 +61,9 @@ public sealed class CreateUserAccountHandler(
 
     public async Task<CreatedUserAccount> Handle(CreateUserAccountCommand request, CancellationToken cancellationToken)
     {
+        // One at a time with the other role and user saves (roadmap 1.3 PR 7c): the separation check of the roles given sees
+        // every role change made before it.
+        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
         var roles = UserAccountInputRules.Roles(request.Roles);
         var agencyIds = UserAccountInputRules.Agencies(request.AgencyIds);
 

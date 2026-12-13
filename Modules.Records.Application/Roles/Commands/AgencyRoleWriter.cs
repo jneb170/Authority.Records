@@ -62,6 +62,9 @@ internal static class AgencyRoleWriter
         long? expectedVersion,
         CancellationToken cancellationToken)
     {
+        // The separation check below and the save run under the gate the user saves share (roadmap 1.3 PR 7c), so a user given
+        // this role meanwhile, with the other side of a conflict, is either seen by the check or checked after this save.
+        using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
         var row = await db.AgencyRoles
             .FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == roleName, cancellationToken);
         if (expectedVersion is { } expected && (row?.Version ?? 0) != expected)

@@ -442,6 +442,14 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         Assert.Equal(ImportRowKind.Change, officerRow.Kind);
         Assert.DoesNotContain("demo.test-data", officerRow.IncomingValue);
 
+        // The preview runs the same check: under a rule that refuses, each role row the file changes is shown refused, in the
+        // rule's words, and the file cannot be imported.
+        var refusedPreview = await PreviewAsync(withApproval, false, separation: new RefusingSeparation());
+        Assert.False(refusedPreview.CanImport);
+        Assert.All(refusedPreview.Rows.Where(r => r.Section == ConfigurationSections.Roles && r.Key is RoleNames.Officer or RoleNames.Records),
+            r => Assert.Equal((ImportRowKind.Refused, "Refused for the test."), (r.Kind, r.Reason)));
+        Assert.Equal(preview.BaseFingerprint, refusedPreview.BaseFingerprint);
+
         var refusing = new RefusingSeparation();
         await Assert.ThrowsAsync<Modules.Records.Application.Roles.SeparationOfDutiesRefusedException>(() =>
             ImportAsync(withApproval, preview.BaseFingerprint, false, separation: refusing));
@@ -501,10 +509,11 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
     }
 
     private async Task<ConfigurationImportPreview> PreviewAsync(
-        AgencyConfigurationDocument document, bool changeStateAndTimeZone, ICurrentUserContext? user = null)
+        AgencyConfigurationDocument document, bool changeStateAndTimeZone, ICurrentUserContext? user = null,
+        Modules.Records.Application.Roles.ISeparationOfDuties? separation = null)
     {
         await using var db = CreateContext();
-        return await new PreviewAgencyConfigurationImportHandler(db, _tenant, new DefaultRoles(), user ?? new AdminUser())
+        return await new PreviewAgencyConfigurationImportHandler(db, _tenant, new DefaultRoles(), separation ?? new NoSeparation(), user ?? new AdminUser())
             .Handle(new PreviewAgencyConfigurationImportQuery(document, changeStateAndTimeZone), CancellationToken.None);
     }
 

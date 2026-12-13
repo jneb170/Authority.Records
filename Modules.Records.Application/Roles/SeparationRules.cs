@@ -45,7 +45,7 @@ public static class SeparationRules
         new(NoSelfAssignment, SeparationRuleKind.Fixed,
             "Nobody changes their own roles",
             "Nobody gives themselves a role or takes one away, nor changes their own unit assignments. Editing a role one holds "
-            + "is allowed, and its change row says it changed the editor's own access.",
+            + "is allowed (an agency's administrators all hold the Admin role).",
             null, [Always], Always),
         new(AuthorApprover, SeparationRuleKind.OnOff,
             "Author and approver",

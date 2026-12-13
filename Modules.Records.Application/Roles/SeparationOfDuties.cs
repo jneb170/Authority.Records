@@ -73,7 +73,10 @@ public sealed class SeparationOfDuties : ISeparationOfDuties
         var holders = (await store.GetAgencyAccountsAsync(agencyId, cancellationToken))
             .Where(a => a.IsActive && changes.Keys.Any(a.IsInRole))
             .ToList();
-        var changed = string.Join(", ", changes.Keys.Select(RoleNames.DisplayName));
+        // The changed roles in RoleNames.All order, so the refusal reads the same whatever order they came in.
+        var names = RoleNames.All.Where(changes.ContainsKey).Concat(changes.Keys.Where(k => !RoleNames.All.Contains(k)))
+            .Select(RoleNames.DisplayName).ToList();
+        var changed = names.Count == 1 ? $"the {names[0]} role" : $"one of the {string.Join(", ", names)} roles";
         foreach (var rule in enforced)
         {
             var conflicts = holders
@@ -87,7 +90,7 @@ public sealed class SeparationOfDuties : ISeparationOfDuties
             if (conflicts.Count > 0)
                 throw new SeparationOfDutiesRefusedException(rule.Id,
                     $"This agency enforces \"{rule.Title}\", so this change can't be saved: {Users(conflicts.Count)} who "
-                    + $"{(conflicts.Count == 1 ? "holds" : "hold")} the {changed} role would then hold, with their other roles, "
+                    + $"{(conflicts.Count == 1 ? "holds" : "hold")} {changed} would then hold, with their other roles, "
                     + ConflictRule.Describe((Merged(conflicts.SelectMany(c => c.A)), Merged(conflicts.SelectMany(c => c.B))))
                     + ". Take the other role away from them first, or change the rule.");
         }
