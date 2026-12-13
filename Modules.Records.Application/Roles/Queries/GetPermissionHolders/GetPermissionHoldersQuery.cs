@@ -25,8 +25,8 @@ public sealed record GetPermissionHoldersQuery(
 
 /// <summary>
 /// The holders of <see cref="Permission"/>. <see cref="ModuleEnabled"/> is false when its module, or one that module needs,
-/// is switched off for the agency, which takes it from everyone; <see cref="LimitedToUnits"/> when the module reaches only
-/// the users assigned to some units. <see cref="ScopesByUnit"/> is the agency's <c>OrganizationScope</c> (true at
+/// is switched off for the agency, which takes it from everyone; <see cref="LimitedToUnits"/> when it reaches only the users
+/// assigned to some units, because its module or a module that module needs is limited to them. <see cref="ScopesByUnit"/> is the agency's <c>OrganizationScope</c> (true at
 /// <c>Units</c>): until then unit and division scope reach the whole agency (D8). <see cref="Roles"/> are in
 /// <see cref="RoleNames.All"/> order; <see cref="Users"/> by name, then id.
 /// </summary>
@@ -50,7 +50,8 @@ public sealed record PermissionRoleHolderDto(string Role, string DisplayName, st
 
 /// <summary>
 /// A user whose roles hold the permission. <see cref="Scope"/> is the widest of <see cref="FromRoles"/>. <see cref="InEffect"/>
-/// is what the server's check answers for them today; when it does, <see cref="EffectiveScope"/> is the scope as it applies
+/// is what the server's check answers for them today, by their roles, the modules and their units (a deactivated account,
+/// <see cref="IsActive"/> false, signs in to nothing whatever it says); when it does, <see cref="EffectiveScope"/> is the scope as it applies
 /// (unit and division read as agency until the agency organises access by unit), and when it does not,
 /// <see cref="NotInEffect"/> says why (<see cref="NotInEffectReasons"/>). <see cref="DisplayName"/> is "User without a name"
 /// for a user with no name set when the caller does not hold <c>admin.users</c>, which alone shows emails.
@@ -132,7 +133,7 @@ public sealed class GetPermissionHoldersHandler(
             module.Key,
             module.Name,
             modules.IsEnabled(agencyId, module.Key),
-            modules.LimitedTo(agencyId, module.Key) is not null,
+            reading.LimitsOf(agencyId, module).Count > 0,
             reading.ScopesByUnit(agencyId),
             roleHolders,
             new PagedResult<PermissionUserHolderDto>(shown, holders.Count, page, request.PageSize));

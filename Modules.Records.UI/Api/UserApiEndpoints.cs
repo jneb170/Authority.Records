@@ -54,10 +54,12 @@ public static class UserApiEndpoints
         users.MapGet("/{id:guid}/access", (Guid id, ISender sender, CancellationToken ct) => sender.Send(new GetEffectiveAccessQuery(id), ct))
             .WithSummary("What a user of the agency may do here today, permission by permission, for the account review")
             .WithDescription("Each permission the user's roles hold in this agency, with its scope and the roles it comes from; inEffect "
-                + "is what the server's own check answers for them today, effectiveScope the scope as it applies (unit and division "
+                + "is what the server's own check answers for them today by their roles, the modules and their units (a deactivated "
+                + "account, isActive false, signs in to nothing), effectiveScope the scope as it applies (unit and division "
                 + "reach the whole agency until the agency's OrganizationScope is Units), and notInEffect why not when it is not: "
-                + "requirement-missing (a permission it needs, D34), module-switched-off, or module-limited-to-units (the user is "
-                + "assigned to none of its units today; throughUnits names the units that cover them when they are). units are "
+                + "requirement-missing (a permission it needs, D34), module-switched-off, or module-limited-to-units (its module, or "
+                + "one it needs, is limited to units the user is not in today; throughUnits names the units that cover them when they "
+                + "are). units are "
                 + "their assignments today; jurisdictionPowers the jurisdiction-level permissions their own roles give them. Needs "
                 + "admin.roles. 404 for a user who is not one of this agency's users (as GET /users/directory lists them).");
 

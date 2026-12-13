@@ -46,11 +46,12 @@ public sealed record EffectiveUnitDto(Guid UnitId, string Name, bool IsPrimary, 
 
 /// <summary>
 /// One permission the user's roles hold in the agency. <see cref="Scope"/> is the widest scope of <see cref="FromRoles"/>.
-/// <see cref="InEffect"/> is what the server's check answers for the user today: when it does, <see cref="EffectiveScope"/>
-/// is the scope as it applies (unit and division read as agency until the agency organises access by unit, D8), and
-/// <see cref="ThroughUnits"/> the units its module is limited to that cover them (their unit, or one above it; empty when the
-/// module is not limited); when it does not, <see cref="NotInEffect"/> says why (<see cref="NotInEffectReasons"/>) and
-/// <see cref="Note"/> in words.
+/// <see cref="InEffect"/> is what the server's check answers for the user today, by their roles, the modules and their units
+/// (a deactivated account signs in to nothing, whatever it says): when it does, <see cref="EffectiveScope"/> is the scope as it
+/// applies (unit and division read as agency until the agency organises access by unit, D8), and <see cref="ThroughUnits"/>
+/// the listed units that cover them where its module, or a module that module needs, is limited to units (their unit, or one
+/// above it; empty when none is limited); when it does not, <see cref="NotInEffect"/> says why (<see cref="NotInEffectReasons"/>)
+/// and <see cref="Note"/> in words.
 /// </summary>
 public sealed record EffectivePermissionDto(
     string Permission,

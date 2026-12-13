@@ -167,8 +167,9 @@ public sealed class AccessReadApiTests(ApiTestHost host) : IClassFixture<ApiTest
             r.GetProperty("scope").GetString()));
 
         var users = holders.GetProperty("users");
-        var holding = new[] { admin, officer, clerk, auditor }
-            .Where(a => expectedRoles.Contains(a.DisplayName.Split(' ')[0]))
+        var holding = new[] { (admin, RoleNames.Admin), (officer, RoleNames.Officer), (clerk, RoleNames.Records), (auditor, RoleNames.Auditor) }
+            .Where(a => expectedRoles.Contains(a.Item2))
+            .Select(a => a.Item1)
             .ToList();
         Assert.Equal(holding.Count, users.GetProperty("totalCount").GetInt32());
         Assert.Equal(holding.OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase).ThenBy(a => a.UserId).Select(a => a.UserId),
@@ -280,6 +281,35 @@ public sealed class AccessReadApiTests(ApiTestHost host) : IClassFixture<ApiTest
         Assert.False(clerkCitations.GetProperty("inEffect").GetBoolean());
         Assert.Equal("module-limited-to-units", clerkCitations.GetProperty("notInEffect").GetString());
         Assert.Empty(clerkAccess.GetProperty("units").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_unit_limit_on_a_module_the_permissions_module_needs_keeps_it_from_a_user_outside_the_unit()
+    {
+        // Cases needs Incidents: limiting Incidents to a unit limits every Cases permission to it, as the check does.
+        var (agency, _, client) = await NewAgencyAsync();
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        var clerk = await host.CreateUserAsync(RoleNames.Records, agency);
+        Assert.Contains(Permissions.CaseRead, RolePermissions.For(RoleNames.Officer));
+        Assert.Contains(Permissions.CaseRead, RolePermissions.For(RoleNames.Records));
+        var squad = await CreateUnitAsync(client, $"Squad {Guid.NewGuid():N}");
+        await AssignAsync(client, officer.UserId, squad);
+        await LimitToUnitAsync(client, ModuleCatalog.Incidents, squad);
+
+        var holders = await ApiRecords.JsonAsync(await client.GetAsync($"/api/v1/permissions/{Permissions.CaseRead}/holders?pageSize=200"));
+        Assert.True(holders.GetProperty("limitedToUnits").GetBoolean());
+        Assert.True(ByUser(Items(holders.GetProperty("users")), officer.UserId).GetProperty("inEffect").GetBoolean());
+        Assert.Equal("module-limited-to-units",
+            ByUser(Items(holders.GetProperty("users")), clerk.UserId).GetProperty("notInEffect").GetString());
+
+        var officerCases = ByPermission(await ApiRecords.JsonAsync(await client.GetAsync($"/api/v1/users/{officer.UserId}/access")), Permissions.CaseRead);
+        Assert.True(officerCases.GetProperty("inEffect").GetBoolean());
+        Assert.Equal(squad, Assert.Single(officerCases.GetProperty("throughUnits").EnumerateArray()).GetGuid());
+
+        var clerkCases = ByPermission(await ApiRecords.JsonAsync(await client.GetAsync($"/api/v1/users/{clerk.UserId}/access")), Permissions.CaseRead);
+        Assert.False(clerkCases.GetProperty("inEffect").GetBoolean());
+        Assert.Equal("module-limited-to-units", clerkCases.GetProperty("notInEffect").GetString());
+        Assert.Equal("Cases needs Incidents, which is limited to units the user is not assigned to today.", clerkCases.GetProperty("note").GetString());
     }
 
     [Fact]

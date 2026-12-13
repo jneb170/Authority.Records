@@ -27,8 +27,9 @@ public static class PermissionApiEndpoints
             .WithSummary("The roles and users that hold a permission in the agency you work in")
             .WithDescription("roles are the agency's roles that hold it, with their scope. users are a page of the agency's users whose "
                 + "roles hold it (by name, then id), each with the roles it comes from, its widest scope, and inEffect, what the "
-                + "server's own check answers for them today; notInEffect says why not (requirement-missing, module-switched-off, "
-                + "module-limited-to-units). moduleEnabled and limitedToUnits are the module's state in the agency. 400 for a "
+                + "server's own check answers for them today by their roles, the modules and their units (isActive false: the account "
+                + "signs in to nothing); notInEffect says why not (requirement-missing, module-switched-off, module-limited-to-units). "
+                + "moduleEnabled and limitedToUnits are the module's state in the agency, a module it needs included. 400 for a "
                 + "permission that is not one an agency's roles hold.");
 
         return permissions;

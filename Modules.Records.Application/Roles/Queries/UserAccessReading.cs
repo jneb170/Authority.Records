@@ -17,7 +17,10 @@ public static class NotInEffectReasons
     /// <summary>Its module, or a module that module needs, is switched off for the agency.</summary>
     public const string ModuleSwitchedOff = "module-switched-off";
 
-    /// <summary>Its module is limited to units, and the user is assigned today to none of them or a unit beneath one.</summary>
+    /// <summary>
+    /// Its module, or a module that module needs, is limited to units, and the user is assigned today to none of that limit's
+    /// units or a unit beneath one.
+    /// </summary>
     public const string ModuleLimitedToUnits = "module-limited-to-units";
 
     /// <summary>Refused by the check for none of the reasons above (the agency's roles or modules changed while it was read).</summary>
@@ -28,7 +31,8 @@ public static class NotInEffectReasons
 /// How a user holds one agency permission in an agency (roadmap 1.3, PR 7a): the roles it comes from with their scopes, the
 /// widest of them, and whether it reaches the user today. <see cref="InEffect"/> is the answer of the check every request and
 /// page makes (<see cref="IAgencyRolePermissions.IsGranted(Guid, Guid, string, Func{string, bool})"/>), so this read cannot say
-/// more or less than the server enforces; <see cref="NotInEffect"/> and <see cref="Note"/> only explain a refusal.
+/// more or less than the server enforces; <see cref="NotInEffect"/> and <see cref="Note"/> only explain a refusal. It is about
+/// the roles, modules and units alone: an account that is deactivated (or locked out) signs in to nothing, whatever it says.
 /// </summary>
 internal sealed record HeldPermission(
     string Permission,
@@ -80,10 +84,11 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
         bool IsInRole(string role) => userRoles.Contains(role);
         var inEffect = roles.IsGranted(agencyId, userId, permission, IsInRole);
         var module = ModuleCatalog.ForPermission(permission);
-        var limitedTo = module is null ? null : modules.LimitedTo(agencyId, module.Key);
-        // The limited units that cover the user today: theirs, or one above a unit of theirs (IAgencyModules.Allows).
-        var throughUnits = inEffect && limitedTo is not null
-            ? organization.For(agencyId, userId).UnitsAndAncestors.Where(limitedTo.Contains).Order().ToList()
+        var limits = module is null ? [] : LimitsOf(agencyId, module);
+        // The limited units that cover the user today, under every limit that applies: theirs, or one above a unit of theirs
+        // (IAgencyModules.Allows).
+        var throughUnits = inEffect && limits.Count > 0
+            ? organization.For(agencyId, userId).UnitsAndAncestors.Where(u => limits.Any(l => l.Units.Contains(u))).Order().ToList()
             : [];
 
         if (inEffect)
@@ -95,12 +100,24 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
             return new HeldPermission(permission, fromRoles, held, true, effective, null, null, throughUnits);
         }
 
-        var (reason, note) = WhyNot(agencyId, userRoles, permission, module, limitedTo);
+        var (reason, note) = WhyNot(agencyId, userId, userRoles, permission, module, limits);
         return new HeldPermission(permission, fromRoles, held, false, null, reason, note, throughUnits);
     }
 
+    /// <summary>
+    /// The unit limits that apply to <paramref name="module"/>'s permissions, as <c>AgencyModules.Allows</c> applies them: its own
+    /// and those of every module it needs, each with the module that set it. A user must be in a listed unit of each.
+    /// </summary>
+    public IReadOnlyList<(ModuleInfo Module, IReadOnlySet<Guid> Units)> LimitsOf(Guid agencyId, ModuleInfo module)
+        => new[] { module.Key }.Concat(ModuleCatalog.DependenciesOf(module.Key))
+            .Select(key => (Module: ModuleCatalog.Find(key), Units: modules.LimitedTo(agencyId, key)))
+            .Where(l => l.Module is not null && l.Units is not null)
+            .Select(l => (l.Module!, l.Units!))
+            .ToList();
+
     private (string Reason, string Note) WhyNot(
-        Guid agencyId, IReadOnlySet<string> userRoles, string permission, ModuleInfo? module, IReadOnlySet<Guid>? limitedTo)
+        Guid agencyId, Guid userId, IReadOnlySet<string> userRoles, string permission, ModuleInfo? module,
+        IReadOnlyList<(ModuleInfo Module, IReadOnlySet<Guid> Units)> limits)
     {
         var missing = PermissionCatalog.Requires(permission)
             .Where(required => !RoleNames.All.Any(role => userRoles.Contains(role) && roles.For(agencyId, role).Contains(required)))
@@ -116,9 +133,15 @@ internal sealed class UserAccessReading(IAgencyRolePermissions roles, IAgencyMod
                 ? $"{module.Name} is switched off for this agency."
                 : $"{module.Name} needs {off.Name}, which is switched off for this agency.");
 
-        if (module is not null && limitedTo is not null)
-            return (NotInEffectReasons.ModuleLimitedToUnits,
-                $"{module.Name} is limited to units the user is not assigned to today.");
+        // The first limit the user is outside of: the module's own, or that of a module it needs.
+        if (module is not null && limits.Count > 0)
+        {
+            var place = organization.For(agencyId, userId).UnitsAndAncestors;
+            if (limits.FirstOrDefault(l => !l.Units.Overlaps(place)) is { Module: { } limiting })
+                return (NotInEffectReasons.ModuleLimitedToUnits, limiting.Key == module.Key
+                    ? $"{module.Name} is limited to units the user is not assigned to today."
+                    : $"{module.Name} needs {limiting.Name}, which is limited to units the user is not assigned to today.");
+        }
 
         return (NotInEffectReasons.Refused, "The agency's roles or modules changed while this was read; read it again.");
     }

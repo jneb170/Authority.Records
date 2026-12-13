@@ -149,6 +149,46 @@ public sealed class UserAccessReadingTests
     }
 
     [Fact]
+    public void A_unit_limit_on_a_module_the_permissions_module_needs_applies_and_is_named()
+    {
+        // Cases needs Incidents: a limit on Incidents keeps case.read from a user outside its units, as the check does.
+        var roles = new Dictionary<string, Dictionary<string, PermissionScope>>
+        {
+            [RoleNames.Officer] = Grants((Permissions.CaseRead, PermissionScope.Agency)),
+        };
+        var limited = new ModuleState { Limited = { [ModuleCatalog.Incidents] = [Squad] } };
+
+        var outside = Reading(roles, limited).Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.CaseRead)!;
+        Assert.False(outside.InEffect);
+        Assert.Equal(NotInEffectReasons.ModuleLimitedToUnits, outside.NotInEffect);
+        Assert.Equal("Cases needs Incidents, which is limited to units the user is not assigned to today.", outside.Note);
+
+        var reading = Reading(roles, limited, units: new HashSet<Guid> { Squad });
+        var inSquad = reading.Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.CaseRead)!;
+        Assert.True(inSquad.InEffect);
+        Assert.Equal([Squad], inSquad.ThroughUnits);
+        var limit = Assert.Single(reading.LimitsOf(Agency, ModuleCatalog.Find(ModuleCatalog.Cases)!));
+        Assert.Equal(ModuleCatalog.Incidents, limit.Module.Key);
+    }
+
+    [Fact]
+    public void Under_two_limits_the_user_must_be_in_both_and_the_one_they_are_outside_is_named()
+    {
+        var other = Guid.Parse("7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f");
+        var roles = new Dictionary<string, Dictionary<string, PermissionScope>>
+        {
+            [RoleNames.Officer] = Grants((Permissions.CaseRead, PermissionScope.Agency)),
+        };
+        var limited = new ModuleState { Limited = { [ModuleCatalog.Cases] = [Squad], [ModuleCatalog.Incidents] = [other] } };
+
+        var read = Reading(roles, limited, units: new HashSet<Guid> { Squad }).Read(Agency, User, RolesOf(RoleNames.Officer), Permissions.CaseRead)!;
+
+        Assert.False(read.InEffect);
+        Assert.Equal("Cases needs Incidents, which is limited to units the user is not assigned to today.", read.Note);
+        Assert.Empty(read.ThroughUnits);
+    }
+
+    [Fact]
     public void A_refusal_for_no_reason_it_knows_says_the_check_refused_it()
     {
         // The check is the authority: when it refuses and nothing explains it (the roles or modules changed during the read),
@@ -204,9 +244,11 @@ public sealed class UserAccessReadingTests
             var module = ModuleCatalog.ForPermission(permission);
             if (module is null)
                 return true;
+            // As AgencyModules.Allows: the module's own limit and those of the modules it needs, the user in a listed unit of each.
+            var place = Organization!.For(agencyId, userId).UnitsAndAncestors;
             return IsEnabled(agencyId, module.Key)
-                   && (LimitedTo(agencyId, module.Key) is not { } units
-                       || Organization!.For(agencyId, userId).UnitsAndAncestors.Any(units.Contains));
+                   && new[] { module.Key }.Concat(ModuleCatalog.DependenciesOf(module.Key))
+                       .All(key => LimitedTo(agencyId, key) is not { } units || units.Overlaps(place));
         }
 
         public IReadOnlySet<Guid>? LimitedTo(Guid agencyId, string moduleKey) => Limited.GetValueOrDefault(moduleKey);
