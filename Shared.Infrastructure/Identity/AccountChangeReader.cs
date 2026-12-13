@@ -259,14 +259,16 @@ internal sealed class AccountChangeReader(
             IReadOnlyList<Guid>? alsoTell = rest.Find(c => c.Name == nameof(ApplicationUser.AgencyId)) is { } moved
                 ? new[] { moved.From, moved.To }.OfType<Guid>().ToList()
                 : null;
-            result.Add(new Change(AccountActions.AccountChanged, AccountMessage(named), subject, TargetKind.User, user.Id, DiffPayload(rest),
+            result.Add(new Change(AccountActions.AccountChanged, AccountMessage(named, withNewPassword: result.Exists(c => c.Action == AccountActions.PasswordChanged)), subject,
+                TargetKind.User, user.Id, DiffPayload(rest),
                 AlsoTell: alsoTell));
         }
 
         return result;
     }
 
-    private static string AccountMessage(IReadOnlyList<ColumnChange> changed)
+    /// <param name="withNewPassword">The same save set a new password (the forced change done, rather than cleared).</param>
+    private static string AccountMessage(IReadOnlyList<ColumnChange> changed, bool withNewPassword = false)
     {
         var names = changed.Select(c => c.Name).ToList();
         if (names is [nameof(ApplicationUser.IsActive)])
@@ -291,7 +293,9 @@ internal sealed class AccountChangeReader(
         {
             return forced.To is string reason && reason.Length > 0
                 ? $"A new password is required at the next sign-in ({reason})."
-                : "The required password change is done.";
+                : withNewPassword
+                    ? "The required password change is done."
+                    : "The required password change was cleared without a new password.";
         }
 
         if (names is [nameof(ApplicationUser.TemporaryPasswordExpiresUtc)])

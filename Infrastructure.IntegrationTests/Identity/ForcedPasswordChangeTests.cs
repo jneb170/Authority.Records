@@ -182,7 +182,8 @@ public sealed class ForcedPasswordChangeTests : IDisposable
         Assert.All(ended, e => Assert.Equal(AuditingSignInManager.SetPasswordStep, e.EventType));
         var reissue = Assert.Single(_audit.Entries, e => e.ActionType == AuthenticationActions.SessionReissued);
         Assert.Equal(sid, reissue.SessionId);
-        Assert.Contains("changed the password", reissue.Message);
+        Assert.Equal("Session issued again for the same sign-in, after its user changed the password; 2 other sessions of the account ended.",
+            reissue.Message);
 
         // Ending the others again finds nothing to end, so writes nothing.
         using var scope = _provider.CreateScope();
@@ -340,6 +341,21 @@ public sealed class ForcedPasswordChangeTests : IDisposable
         Assert.Equal(2, cleared.Count);
         Assert.Contains(cleared, e => e.ActionType == AccountActions.PasswordChanged && e.Message == "Password changed, with the current password.");
         Assert.Equal("The required password change is done.", Assert.Single(cleared, e => e.ActionType == AccountActions.AccountChanged).Message);
+
+        // Cleared by someone else, with no new password (the demo seeder for the demo administrator): said so.
+        using (var scope = _provider.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var account = (await users.FindByIdAsync(user.Id))!;
+            TemporaryPasswords.Mark(account, _clock.Now.UtcDateTime);
+            Assert.True((await users.UpdateAsync(account)).Succeeded);
+            _audit.Clear();
+            account.PasswordChangeRequired = null;
+            account.TemporaryPasswordExpiresUtc = null;
+            Assert.True((await users.UpdateAsync(account)).Succeeded);
+        }
+        Assert.Equal("The required password change was cleared without a new password.",
+            Assert.Single(_audit.Entries, e => e.ActionType == AccountActions.AccountChanged).Message);
     }
 
     private static ApplicationUser NewUser(string email) => new()

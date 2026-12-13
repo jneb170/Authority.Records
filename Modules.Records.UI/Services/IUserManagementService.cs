@@ -95,7 +95,10 @@ public interface IUserManagementService
     /// </summary>
     Task<IdentityResult> ResetMfaAsync(string userId);
 
-    /// <summary>True for the shared demo account and per-visitor demo accounts, whose passwords are never changed.</summary>
+    /// <summary>
+    /// True for the shared demo account and per-visitor demo accounts. While the demo runs their passwords are not reset
+    /// (the shared one's is public, a visitor has none); with the demo off they are ordinary accounts.
+    /// </summary>
     Task<bool> IsDemoAccountAsync(string userId);
     Task<IdentityResult> DeleteAsync(string userId);
     Task<List<string>> GetAvailableRolesAsync();

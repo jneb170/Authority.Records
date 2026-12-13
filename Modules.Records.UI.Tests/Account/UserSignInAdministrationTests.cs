@@ -102,6 +102,22 @@ public sealed class UserSignInAdministrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Create_WithATypedPassword_MarksItTemporaryAsWell()
+    {
+        // The overload kept for the Super jurisdiction-administrators page until classic B13: the typed password is a
+        // temporary one too (roadmap 1.5, D14).
+        const string TypedPassword = "Harbor-Willow-Signal-4";
+        var (result, userId) = await Service(AsSuper()).CreateAsync("Pat", "Lee", "pat.lee@example.test", TypedPassword,
+            Guid.NewGuid(), Guid.NewGuid(), [], []);
+
+        Assert.True(result.Succeeded);
+        var user = await FindAsync(userId!);
+        Assert.Equal(PasswordChangeReasons.Temporary, user.PasswordChangeRequired);
+        Assert.InRange(user.TemporaryPasswordExpiresUtc!.Value - DateTime.UtcNow,
+            TemporaryPasswords.Lifetime - TimeSpan.FromMinutes(5), TemporaryPasswords.Lifetime);
+    }
+
+    [Fact]
     public async Task Create_GeneratesATemporaryPasswordThatWorksForSevenDays()
     {
         var created = await Service(AsSuper()).CreateAsync("Pat", "Lee", "pat.lee@example.test", Guid.NewGuid(), Guid.NewGuid(), [], []);

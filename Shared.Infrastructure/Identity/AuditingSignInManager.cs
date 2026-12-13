@@ -94,6 +94,9 @@ public sealed class AuditingSignInManager(
     /// <summary>True while the cookie is issued again in the session where its user has just changed the password (D15).</summary>
     private static readonly AsyncLocal<bool> PasswordJustChanged = new();
 
+    /// <summary>How many other sessions the password change ended (null: they could not be ended), for its re-issue row.</summary>
+    private static readonly AsyncLocal<int?> OtherSessionsEnded = new();
+
     private const string Password = "a password";
     private const string Authenticator = "a password and an authenticator code";
     private const string RecoveryCode = "a password and a recovery code";
@@ -278,7 +281,13 @@ public sealed class AuditingSignInManager(
 
             var message = (hadSecondFactor, hasSecondFactor) switch
             {
-                _ when passwordChanged => "Session issued again for the same sign-in, after its user changed the password.",
+                _ when passwordChanged => "Session issued again for the same sign-in, after its user changed the password; "
+                    + (OtherSessionsEnded.Value switch
+                    {
+                        null => "the account's other sessions could not be ended at once (its new security stamp ends them).",
+                        1 => "1 other session of the account ended.",
+                        var n => $"{n} other sessions of the account ended.",
+                    }),
                 (false, true) => "Session issued again for the same sign-in, now with a second factor.",
                 (true, false) => "Session issued again for the same sign-in, now without a second factor.",
                 _ => "Session issued again for the same sign-in.",
@@ -611,9 +620,12 @@ public sealed class AuditingSignInManager(
     /// <see cref="SignInManager{TUser}.RefreshSignInAsync"/>: that authenticates the old cookie first, whose security stamp the
     /// change has just replaced.
     /// </summary>
-    public async Task ReissueAfterPasswordChangeAsync(ApplicationUser user)
+    /// <param name="otherSessionsEnded">How many of the account's other sessions the change ended, which the row states (a
+    /// command that ends many has its own row with the count, "Interaction with 1.4's audit"); null when they could not be.</param>
+    public async Task ReissueAfterPasswordChangeAsync(ApplicationUser user, int? otherSessionsEnded)
     {
         PasswordJustChanged.Value = true;
+        OtherSessionsEnded.Value = otherSessionsEnded;
         var kept = Context.User.Claims
             .Where(c => c.Type is SignInSecurityOptions.AmrClaimType or ClaimTypes.AuthenticationMethod)
             .Select(c => new Claim(c.Type, c.Value))

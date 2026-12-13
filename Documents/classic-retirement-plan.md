@@ -442,8 +442,8 @@ Nothing was run: a finding that needs the running app says so.
 19. **Nothing A0 to A2 remove needs a server-rendered path by law or the CJIS Security Policy.** What must stay
     server-rendered is what the owner already kept (sign-in, the second factor, sign-out, access denied, the error
     page, the password page, the two PDFs), and with them the sign-in notice (1.5 PR 4) and the session lock page
-    (1.5 PR 3a and 3b), which those packets already build as server pages. `ChangePassword.razor` is an interactive
-    Blazor page: C1 before C2.
+    (1.5 PR 3a and 3b), which those packets already build as server pages. `ChangePassword.razor` was an interactive
+    Blazor page: C1 came before C2 (built in 1.5 PR 6b-1, #700, which deleted it).
 20. **No Blazor service or circuit plumbing dies in A0 to A2.** `MainLayout`, `NavMenu`, `KeyboardShortcutHandler`,
     `CircuitRequests`, `BlazorTenantProvider` and the UI services stay for the pages that stay. A1 may delete
     `HomeService` and `ReviewQueuesSection` if nothing else uses them, and A2 the components only the removed pages

@@ -168,17 +168,19 @@ public sealed class OwnPasswordChange(
             return new OwnPasswordChangeResult(OwnPasswordChangeOutcome.Refused, result.Errors.ToList());
         }
 
-        await EndOtherSessionsAsync(user, session, cancellationToken);
-        await manager.ReissueAfterPasswordChangeAsync(user);
+        var othersEnded = await EndOtherSessionsAsync(user, session, cancellationToken);
+        await manager.ReissueAfterPasswordChangeAsync(user, othersEnded);
         logger.LogInformation("User {UserId} changed their password{Forced}.", user.Id, reason is null ? string.Empty : $" ({reason})");
         return OwnPasswordChangeResult.Of(OwnPasswordChangeOutcome.Changed);
     }
 
     /// <summary>
     /// Ends the account's other sessions at once (D15), each with its one end row in its own sign-in agency's chain (D21). The
-    /// change stands whatever happens here: the security stamp it rotated ends them at their next check all the same.
+    /// change stands whatever happens here: the security stamp it rotated ends them at their next check all the same. Returns
+    /// how many this call ended, or null when they could not be ended, for the change's own row (the count, "Interaction with
+    /// 1.4's audit").
     /// </summary>
-    private async Task EndOtherSessionsAsync(ApplicationUser user, SessionState session, CancellationToken cancellationToken)
+    private async Task<int?> EndOtherSessionsAsync(ApplicationUser user, SessionState session, CancellationToken cancellationToken)
     {
         IReadOnlyList<SessionState> ended;
         try
@@ -189,7 +191,7 @@ public sealed class OwnPasswordChange(
         {
             logger.LogError(exception, "The account's other sessions could not be ended after its password changed; " +
                 "its new security stamp ends them at their next check.");
-            return;
+            return null;
         }
 
         foreach (var other in ended)
@@ -204,6 +206,7 @@ public sealed class OwnPasswordChange(
                 logger.LogError(exception, "A session ended by a password change could not be recorded.");
             }
         }
+        return ended.Count;
     }
 
     /// <summary>

@@ -71,7 +71,12 @@ public static class AuthApiEndpoints
                 "two-step sign-in first.");
 
         auth.MapPost("/sign-in/mfa", SecondFactorAsync).AllowAnonymous().RequireRateLimiting(SignInRateLimitPolicy).Produces<SignInResponse>()
-            .WithSummary("Complete sign-in with an authenticator or recovery code");
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .WithSummary("Complete sign-in with an authenticator or recovery code")
+            .WithDescription("401 sign-in-failed for a wrong or blank code (counted toward the lockout), or when the password step " +
+                "is missing or expired. 403 password-change-required, with no session and the code not checked, for an account " +
+                "that must set a new password first: it sets it on the web app's /account/set-password.");
 
         auth.MapPost("/sign-out", SignOutAsync).AllowAnonymous().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Sign out");
