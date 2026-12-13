@@ -229,6 +229,28 @@ public sealed class AgencyRolePermissionsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_role_save_waits_for_the_gate_the_user_saves_hold()
+    {
+        // Roadmap 1.3 PR 7c: a role save's separation check and its write do not start while a user save holds the gate, so
+        // neither passes the check on the other's old state.
+        ActAs(RoleNames.Admin, AgencyA);
+        var dispatcher = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
+        Task<long> waiting;
+        using (await Modules.Records.Application.Roles.LastAdministratorRule.SerializeAsync(default))
+        {
+            waiting = Send(new SetAgencyRolePermissionsCommand(
+                RoleNames.Dispatcher, [.. dispatcher.Permissions, Permissions.AuditRead], dispatcher.Version));
+            var during = (await Send(new GetAgencyRolesQuery())).Single(r => r.Name == RoleNames.Dispatcher);
+            Assert.DoesNotContain(Permissions.AuditRead, during.Permissions);
+            Assert.False(waiting.IsCompleted);
+        }
+
+        await waiting.WaitAsync(TimeSpan.FromMinutes(1));
+        ActAs(RoleNames.Dispatcher, AgencyA);
+        Assert.True(CurrentUserHas(Permissions.AuditRead));
+    }
+
+    [Fact]
     public async Task Giving_a_role_a_permission_takes_effect_at_once()
     {
         ActAs(RoleNames.Dispatcher, AgencyA);

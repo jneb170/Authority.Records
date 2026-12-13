@@ -61,8 +61,9 @@ public static class SeparationRules
             "User administration and restricted access",
             "A role or user holding admin.users or admin.roles together with restricted access (juvenile, sensitive, internal "
             + "and the other restricted-access permissions) is in conflict. Warn lists them, and records first, as a warning "
-            + "row, a grant of restricted access the administrator does not hold. Enforce refuses a role or user save that adds "
-            + "to a conflict, and that grant. Off does neither.",
+            + "row, a grant of restricted access the administrator does not hold (a role, a reactivation, or a reset of the "
+            + "user's password, authenticator app or email). Enforce refuses a role or user save that adds to a conflict, and "
+            + "each of those grants. Off does neither.",
             ConfigurationKeys.UserAdminRestrictedMode, SeparationModes.All, SeparationModes.Default),
     ];
 

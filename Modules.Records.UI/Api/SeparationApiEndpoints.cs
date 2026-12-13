@@ -26,7 +26,9 @@ public static class SeparationApiEndpoints
                 + "/permission-conflicts/{id} removes). sideA and sideB are the permissions a rule keeps apart; rolesInConflict are "
                 + "the agency's roles that hold both, and usersInConflict how many of its active users do (GET "
                 + "/separation-rules/{id}/users lists them). Both are empty and 0 while a rule is Off. Warn lists a conflict; "
-                + "Enforce refuses a role or user save that adds to one (403, separation-of-duties).");
+                + "Enforce refuses a role or user save that adds to one (403, separation-of-duties). Under user-admin-restricted, "
+                + "Enforce also refuses giving restricted access the administrator does not hold: a role, a reactivation, or a "
+                + "reset of the user's password, authenticator app or email.");
 
         rules.MapGet("/{id}/users", UsersAsync)
             .WithSummary("A page of the agency's active users in conflict under a rule that keeps permissions apart")

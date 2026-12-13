@@ -57587,7 +57587,7 @@
     },
     "/api/v1/separation-rules": {
       "get": {
-        "description": "The catalogue's rules in order, then the agency's own pairs. kind is fixed (always applies), on-off (a setting holds it: settingKey), mode (Off, Warn or Enforce) or agency-pair (id is the pair's, which DELETE /permission-conflicts/{id} removes). sideA and sideB are the permissions a rule keeps apart; rolesInConflict are the agency's roles that hold both, and usersInConflict how many of its active users do (GET /separation-rules/{id}/users lists them). Both are empty and 0 while a rule is Off. Warn lists a conflict; Enforce refuses a role or user save that adds to one (403, separation-of-duties).",
+        "description": "The catalogue's rules in order, then the agency's own pairs. kind is fixed (always applies), on-off (a setting holds it: settingKey), mode (Off, Warn or Enforce) or agency-pair (id is the pair's, which DELETE /permission-conflicts/{id} removes). sideA and sideB are the permissions a rule keeps apart; rolesInConflict are the agency's roles that hold both, and usersInConflict how many of its active users do (GET /separation-rules/{id}/users lists them). Both are empty and 0 while a rule is Off. Warn lists a conflict; Enforce refuses a role or user save that adds to one (403, separation-of-duties). Under user-admin-restricted, Enforce also refuses giving restricted access the administrator does not hold: a role, a reactivation, or a reset of the user's password, authenticator app or email.",
         "responses": {
           "200": {
             "content": {

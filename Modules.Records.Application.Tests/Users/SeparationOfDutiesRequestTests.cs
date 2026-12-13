@@ -107,6 +107,25 @@ public sealed class SeparationOfDutiesRequestTests
     }
 
     [Fact]
+    public async Task A_new_accounts_roles_wait_for_the_gate_the_role_and_user_saves_share()
+    {
+        // Roadmap 1.3 PR 7c: the create request's separation check sees every role change made before it.
+        var f = Fakes([RoleNames.Officer]);
+        f.Users.OnCreate = id => f.Account(id, [], [North]);
+        Task<CreatedUserAccount> waiting;
+        using (await LastAdministratorRule.SerializeAsync(default))
+        {
+            waiting = new CreateUserAccountHandler(f.Users, f.Roles, f.Assignment(), f.Tenant).Handle(
+                new CreateUserAccountCommand("New", "Officer", "new.officer@agency.example", North, [RoleNames.Officer], []), default);
+            Assert.False(waiting.IsCompleted);
+            Assert.Null(f.Users.Created);
+        }
+
+        await waiting.WaitAsync(TimeSpan.FromMinutes(1));
+        Assert.NotNull(f.Users.Created);
+    }
+
+    [Fact]
     public async Task Enforce_in_one_of_the_users_agencies_refuses_the_role_everywhere_and_records_nothing()
     {
         // The caller holds admin.users in both; South enforces, North warns. A role is global, so giving Records is refused in

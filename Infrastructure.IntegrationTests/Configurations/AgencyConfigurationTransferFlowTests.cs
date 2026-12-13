@@ -464,8 +464,15 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
             Assert.False(await read.AgencyRoles.AnyAsync(r => r.AgencyId == AgencyB && (r.RoleName == RoleNames.Officer || r.RoleName == RoleNames.Records)
                                                               && r.Permissions != null && r.Permissions.Contains(Permissions.IncidentApprove)));
 
-        // Allowed, the roles are saved, the retired name not among them.
-        await ImportAsync(withApproval, preview.BaseFingerprint, false);
+        // Allowed, the roles are saved, the retired name not among them; not while a user save holds the gate the role and user
+        // saves share (1.3 PR 7c).
+        Task<ConfigurationImportResult> waiting;
+        using (await Modules.Records.Application.Roles.LastAdministratorRule.SerializeAsync(default))
+        {
+            waiting = ImportAsync(withApproval, preview.BaseFingerprint, false);
+            Assert.False(waiting.IsCompleted);
+        }
+        await waiting.WaitAsync(TimeSpan.FromMinutes(1));
         await using (var read = CreateContext())
         {
             var officer = await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Officer);

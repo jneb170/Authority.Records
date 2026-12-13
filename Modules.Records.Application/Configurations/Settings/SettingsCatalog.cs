@@ -856,8 +856,10 @@ public static class SettingsCatalog
             Description = "Separation of duties (D27): whether one person may administer users or roles (admin.users, admin.roles) and " +
                           "also hold restricted access (juvenile, sensitive and internal records and the other restricted-access " +
                           "permissions). Warn: such roles and users are listed, and giving someone restricted access you don't hold " +
-                          "yourself is recorded first as a warning. Enforce: a role or user save that adds to such a conflict is " +
-                          "refused, and so is giving restricted access you don't hold. Off: neither.",
+                          "yourself (a role, a reactivation, or a reset of their password, authenticator app or email) is recorded " +
+                          "first as a warning. Enforce: a role or user save that adds to such a conflict is refused, and so is each " +
+                          "of those, so only an administrator who holds a user's restricted access can give it, reactivate the user " +
+                          "or reset their sign-in. Off: neither.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((SeparationModes.Off, "No check"),
                                     (SeparationModes.Warn, "List conflicts and record grants of restricted access"),
