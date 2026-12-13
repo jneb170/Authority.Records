@@ -152,7 +152,7 @@ public sealed class SetPasswordPageTests(ApiTestHost host) : IClassFixture<ApiTe
             ("Input.CurrentPassword", ApiTestHost.Password), ("Input.NewPassword", NewPassword), ("Input.ConfirmPassword", NewPassword));
 
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
-        Assert.Contains("Your password is changed.", await changed.Content.ReadAsStringAsync());
+        Assert.Contains("Your password is changed, and any other session you had open ends.", await changed.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
         Assert.Equal("unauthenticated", Problem.Code(await Problem.ReadAsync(await other.GetAsync("/api/v1/auth/me"), HttpStatusCode.Unauthorized)));
         var sessions = await host.SessionsOfAsync(officer.UserId);

@@ -62,6 +62,11 @@ export function SignInScreen({ returnTo }: { returnTo?: string | undefined }) {
       const result = await submitSecondFactor(queryClient, code, recovery);
       if (result.status === 'signed-in') finish();
     } catch (e) {
+      // The account must set a new password first (roadmap 1.5, D14): no session was made, and the code was not checked.
+      if (mustSetPassword(e)) {
+        setStep('must-set-password');
+        return;
+      }
       // "Sign in again": the password step expired; start over.
       if (e instanceof ApiProblem && e.status === 401 && e.problem.title === 'Sign in again') setStep('password');
       setError(e);

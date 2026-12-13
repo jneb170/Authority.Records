@@ -167,14 +167,17 @@ export async function signInWithPassword(
   await finishSignIn(page, email, password, keyFile, newPassword);
 }
 
-/** Submits the Razor sign-in form; false when the sign-in page refused the password (it stays on /account/login). */
+/**
+ * Submits the Razor sign-in form; false when the sign-in page refused the password (it stays on /account/login itself, not
+ * /account/login-mfa, where an enrolled account's accepted password goes).
+ */
 async function submitPassword(page: Page, email: string, password: string): Promise<boolean> {
   await page.goto('/Account/Login');
   await page.fill('input[name="Input.Email"]', email);
   await page.fill('input[name="Input.Password"]', password);
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
   await page.waitForLoadState('load');
-  return !new URL(page.url()).pathname.toLowerCase().startsWith('/account/login');
+  return new URL(page.url()).pathname.toLowerCase().replace(/\/$/, '') !== '/account/login';
 }
 
 /** The steps after an accepted password: a new password when one is required, then the second factor. */

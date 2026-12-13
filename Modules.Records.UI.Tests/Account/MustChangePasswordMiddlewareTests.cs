@@ -57,6 +57,24 @@ public sealed class MustChangePasswordMiddlewareTests
     }
 
     [Fact]
+    public async Task The_pages_stylesheets_and_scripts_are_served()
+    {
+        var asset = new Endpoint(_ => Task.CompletedTask,
+            new EndpointMetadataCollection(new Microsoft.AspNetCore.StaticAssets.StaticAssetDescriptor
+            {
+                Route = "js/passwordRules.js", AssetPath = "js/passwordRules.js", Selectors = [], Properties = [], ResponseHeaders = [],
+            }), "js/passwordRules.js");
+        var context = Request(Confined("officer@example.test"), "GET", "/js/passwordRules.js");
+        context.SetEndpoint(asset);
+        var reachedNext = false;
+
+        await new MustChangePasswordMiddleware(_ => { reachedNext = true; return Task.CompletedTask; }, Configuration(demoEnabled: true))
+            .InvokeAsync(context);
+
+        Assert.True(reachedNext);
+    }
+
+    [Fact]
     public async Task Enrolment_waits_until_the_password_is_set()
     {
         var (context, reachedNext) = await RunAsync(Confined("officer@example.test"), "GET", "/account/mfa");

@@ -9,6 +9,7 @@ import { ApiProblem } from '../../api/problems';
 
 const mock = vi.hoisted(() => ({
   signIn: vi.fn(),
+  submitSecondFactor: vi.fn(),
   navigate: vi.fn(),
 }));
 
@@ -19,6 +20,7 @@ vi.mock('@tanstack/react-router', async (original) => ({
 vi.mock('../../auth/session', async (original) => ({
   ...(await original<typeof import('../../auth/session')>()),
   signIn: (...args: unknown[]) => mock.signIn(...args) as unknown,
+  submitSecondFactor: (...args: unknown[]) => mock.submitSecondFactor(...args) as unknown,
   signInOptionsQuery: { queryKey: ['auth', 'options'], queryFn: () => Promise.resolve({ demoSignIn: false }) },
 }));
 
@@ -42,6 +44,7 @@ async function submit(email: string, password: string) {
 
 beforeEach(() => {
   mock.signIn.mockReset();
+  mock.submitSecondFactor.mockReset();
   mock.navigate.mockReset();
 });
 
@@ -64,6 +67,23 @@ describe('the sign-in screen', () => {
     expect(mock.navigate).not.toHaveBeenCalled();
     expect(screen.queryByLabelText(/Password/)).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('tells it at the code step too, when the second step is refused for a new password', async () => {
+    mock.signIn.mockResolvedValue({ status: 'second-factor-required' });
+    mock.submitSecondFactor.mockRejectedValue(
+      new ApiProblem(403, { status: 403, code: 'password-change-required', title: 'New password required' }),
+    );
+    show();
+    await submit('officer@example.test', 'temporary-pass');
+    const user = userEvent.setup();
+    await user.type(await screen.findByRole('textbox', { name: /Authentication code/ }), '123456');
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('heading', { name: 'Choose a new password' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Set a new password' })).toBeInTheDocument();
+    expect(mock.navigate).not.toHaveBeenCalled();
   });
 
   it('keeps the two-step refusal its own step', async () => {
