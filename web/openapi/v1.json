@@ -37478,7 +37478,7 @@
     },
     "/api/v1/arrests/deleted": {
       "get": {
-        "description": "Needs arrest.delete, and lists only the deleted arrests its scope reaches; a deleted arrest is seen by no one else. The filters, limits and rows are GET /arrests's. updatedAtUtc and modifiedBy are the arrest's last change: its delete, unless a name merge or relink has since moved its arrestee's link. A deleted arrest does not open (GET /arrests/{id} is a 404): POST /arrests/{id}/restore brings it back.",
+        "description": "Needs arrest.delete, and lists only the deleted arrests its scope reaches; a deleted arrest is seen by no one else. The filters, limits and rows are GET /arrests's, without the photo (primaryMugshotUrl is null). updatedAtUtc and modifiedBy are the arrest's last change: its delete, unless a name merge or unmerge has since moved its arrestee's link. A deleted arrest does not open (GET /arrests/{id} is a 404): POST /arrests/{id}/restore brings it back.",
         "parameters": [
           {
             "in": "query",

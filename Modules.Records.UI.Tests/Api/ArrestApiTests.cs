@@ -1015,7 +1015,9 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     {
         var supervisorAccount = await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid());
         using var supervisor = await host.SignedInAsync(supervisorAccount);
-        var last = $"Typed{Guid.NewGuid():N}"[..22];
+        // Letters only: FreeText replaces a run of nine or more digits wherever it stands, so a name holding one would not
+        // be kept as typed.
+        var last = $"Typed{Letters()}";
         var id = await CreateArrestAsync(supervisor, await CreatePersonAsync(supervisor, last));
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.DeleteAsync($"/api/v1/arrests/{id}")).StatusCode);
         const string ssn = "471-38-2619";
@@ -1078,15 +1080,31 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             RolePermissions.For(RoleNames.Supervisor).Where(p => p is not (Permissions.IncidentRead or Permissions.NameRead)).ToArray());
         using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, limitedAgency));
         using var limited = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, limitedAgency));
-        var last = $"Withheld{Guid.NewGuid():N}"[..24];
-        var linked = await CreateArrestAsync(writer, await CreatePersonAsync(writer, last), await CreateIncidentAsync(writer));
+        var last = $"Index{Letters()}";
+        var recorded = $"Recorded{Letters()}";
+        var linkedName = await CreatePersonAsync(writer, last);
+        var linkedIncident = await CreateIncidentAsync(writer);
+        var linked = await CreateArrestAsync(writer, linkedName, linkedIncident);
+
+        // The arrest's own record of the person is named apart from the index's name, so the filter shows which it searches.
+        Assert.Equal(HttpStatusCode.NoContent, (await writer.PostAsync($"/api/v1/arrests/{linked}/lock")).StatusCode);
+        await JsonAsync(await writer.PutAsync($"/api/v1/arrests/{linked}", new
+        {
+            nameId = linkedName, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = linkedIncident,
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = recorded, firstName = "Pat" },
+        }));
+        Assert.Equal(HttpStatusCode.NoContent, (await writer.DeleteAsync($"/api/v1/arrests/{linked}/lock")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await limited.DeleteAsync($"/api/v1/arrests/{linked}")).StatusCode);
 
         var row = Assert.Single((await JsonAsync(await limited.GetAsync("/api/v1/arrests/deleted"))).GetProperty("items").EnumerateArray());
         Assert.Equal(linked, row.GetProperty("id").GetGuid());
+        // Its suspect filter searches the name it is shown, never the index's, which it would give away letter by letter.
+        Assert.Equal(linked, await OnlyIdAsync(await limited.PostAsync("/api/v1/arrests/deleted/search", new { suspectContains = recorded })));
+        Assert.Equal(0, (await JsonAsync(await limited.PostAsync("/api/v1/arrests/deleted/search", new { suspectContains = last })))
+            .GetProperty("totalCount").GetInt32());
         foreach (var withheld in new[] { "primaryIncidentId", "primaryIncidentRecordNumber", "primaryIncidentNum", "nameRecordNumber" })
             Assert.Equal(JsonValueKind.Null, row.GetProperty(withheld).ValueKind);
-        Assert.Equal($"{last}, Pat", row.GetProperty("suspectName").GetString());
+        Assert.Equal($"{recorded}, Pat", row.GetProperty("suspectName").GetString());
         Assert.Equal(JsonValueKind.Null, row.GetProperty("atTimeOfName").GetProperty("sourceNameRecordNumber").ValueKind);
     }
 
@@ -1244,6 +1262,10 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.False(arrestedAt.TryGetProperty("format", out _), arrestedAt.GetRawText());
         Assert.True(arrestedAt.TryGetProperty("pattern", out _), arrestedAt.GetRawText());
     }
+
+    /// <summary>Sixteen letters, unique to the call: each hex digit of a new GUID as one of a to p.</summary>
+    private static string Letters() =>
+        string.Concat(Guid.NewGuid().ToString("N")[..16].Select(c => (char)('a' + Convert.ToInt32(c.ToString(), 16))));
 
     private static async Task<Guid> OnlyIdAsync(HttpResponseMessage response) =>
         Assert.Single((await JsonAsync(response)).GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid();
