@@ -340,7 +340,6 @@ Spec `Documents/specs/1.25-http-api-remaining.md`. Less is left than the Progres
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.25-pr13](1.25-pr13.md) | Slice F, what is left (the relationship graph) | S | Opus `xhigh` |  | nothing unmerged |
 | [1.25-pr14](1.25-pr14.md) | Slice G, administration no other track owns | M | Opus `xhigh` | proposed | nothing unmerged |
 | [1.25-cleanup](1.25-cleanup.md) | delete `UpdateArrestDetailsCommand`, record versions required, item finished | S and M | Opus `xhigh` (A may be Sonnet `medium`: see the packet) | A (built), B (two PRs) | A: nothing. B: 1.25 PR 8, 13 and 14 |
 

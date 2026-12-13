@@ -32,6 +32,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - property
 - vehicles (1.9 PR 5: `/vehicles` with its plates, people, statuses, lock and searches, `/incidents/{id}/vehicles`)
 - persons on an incident
+- a record's related records (1.25 PR 13: `/{incidents|arrests|citations|names|locations}/by-number/{n}/relationships`)
 - protection orders
 - warrants
 - picklists

@@ -70,9 +70,10 @@ Sizes S/M/L are for the port, not the removal.
 | `LocationRelationships` | Graph | None | no page policy (**verify**) | RL | PORT-THEN-REMOVE (shared) |
 
 **Relationships (five pages, 16 to 29 lines each, all wrappers of `RecordRelationshipsPanel`)** are one port: one React
-screen over `GetRecordRelationshipsQuery`, whose DTO still carries the classic address in `navigationUrl` (packet
-1.25-pr13). Size M, one PR. **Names and locations have no `by-number` React route** (`routes.tsx` lists `/names/$nameId`,
-`/locations/$locationId` only), so a redirect from `/names/{recordNumber}` needs one added: S, in the first names port.
+screen over `GetRecordRelationshipsQuery`, whose DTO still carries the classic address in `navigationUrl` (served by
+1.25 PR 13's `/{type}/by-number/{n}/relationships`, #698, API only). Size M, one PR. **Names and locations have no
+`by-number` React route** (`routes.tsx` lists `/names/$nameId`, `/locations/$locationId` only), so a redirect from
+`/names/{recordNumber}` needs one added: S, in the first names port.
 
 ### Administration and super
 
@@ -160,7 +161,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 ## Packets to rewrite
 
 29 of the 101 files in `Documents/build-packets` mentioned a `.razor` file or "classic page" when this was written (the folder holds 109 at `e8af631`; re-count before rewriting). Not queued for change
-(React-only already or only prose): 1.8-pr4a, 1.8-pr6, 1.20-pr11, 1.12-pr3, 1.12-attack-notes, README, 1.25-pr13 prose.
+(React-only already or only prose): 1.8-pr4a, 1.8-pr6, 1.20-pr11, 1.12-pr3, 1.12-attack-notes, README.
 
 | Packet | Classic part today | To become React-only it needs |
 |---|---|---|
@@ -174,7 +175,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 | 1.11-pr9, 1.14-pr5, 1.17-pr8 | NavMenu links, `PrintUseReportNotice.razor`, `smoke.js` | Delete the NavMenu lines; smoke entry only for `/app/...` |
 | 1.12-pr2, 1.12-pr10 | `LocationDetails.razor`, `LocationCreate.razor`, `LocationSearchModal.razor`, `CreateLocationViewModel` | Drop the Modify-link edit and the classic coordinate paths once locations are removed (A2); keep `LocationSearchModal` edits only while other classic pages use it |
 | 1.15-pr8 (built; packet deleted) | `NibrsReportStatusPanel.razor` read-only line | Dropped: React only (`LastSubmissionBlock`) |
-| 1.25-pr13 | `navigationUrl` is the classic address | Emit React routes; this packet and the Relationships screen are one PR |
+| 1.25-pr13 (built API-only, #698; packet deleted) | `navigationUrl` is the classic address | B3 emits React routes with the Relationships screen |
 | 1.25-pr14 | `Charges.razor` import reference | API only; the Charges port (B5) is its React half |
 | 1.25-cleanup | Waits for "React screens and the Blazor pages all send `expectedVersion`" | Trigger is met when the pages are gone; re-state it that way |
 | web-citations-pr8 | Reads `CitationDetails.razor`, `CitationTexasPrint.razor` for the classic Print | React print buttons call the server PDF; deletes the classic print page |
@@ -204,7 +205,7 @@ bUnit test covered.
 | ~~B0~~ | ~~The active agency through the API and in the React shell (a user of several agencies chooses one; today only the classic header can, Attack notes finding 1). No page removed. Specification `Documents/specs/classic-B0-active-agency.md`; packets `classic-B0a` (server, classic header) and `classic-B0b` (React shell). B0a built: #652 (the server and the client header) and #660 (the classic header on the session's agency)~~ Built: #652 and #660 (B0a), #665 (B0b, the React shell) | every removal | M to L, then M | Opus xhigh (tenant resolution, sessions, audit) |
 | B1 | Users screen: accounts, roles, resets, lockouts; removes `Admin/Users`. Packeted as B1a (the requests and `/api/v1/users`, `Documents/build-packets/classic-B1a.md`) and B1b (the screen and the removal, `classic-B1b.md`), after 1.5 PR 6b-1 (`Documents/rulings/1.5.md`) | 1.3-pr7, 1.3R-pr8a, 1.5-pr6b, 7b, 8 (5) | L | Opus xhigh (access, passwords) |
 | B2 | Roles screens (packet 1.3R-pr6 as written, no NavMenu edit) | 1.3R-pr6 itself | M | Opus xhigh |
-| B3 | Relationships screen (five record types) with 1.25-pr13; removes 5 pages | 1.25-pr13, 1.12-pr2, 1.12-pr10 (3) | M | Opus high |
+| B3 | Relationships screen (five record types) over 1.25 PR 13's routes (#698), `navigationUrl` to React routes; removes 5 pages | 1.12-pr2, 1.12-pr10 (2) | M | Opus high |
 | B4 | Incident details gaps (NIBRS arrestees, Texas segments, report status); removes `IncidentDetails` | 1.15 PR 8 (built) | L | Opus xhigh |
 | B5 | Picklists and Charges (with 1.25-pr14); removes 3 pages | 1.25-pr14 (1) | M | Opus high |
 | B6 | Citation Texas print and citation details gaps; removes `CitationTexasPrint`, `CitationDetails` | web-citations-pr8 (1) | M | Opus high |
