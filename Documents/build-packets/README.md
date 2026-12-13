@@ -331,7 +331,7 @@ Spec `Documents/specs/1.3-permissions-remaining.md`. The last PR; 1.3R PR 4 and 
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.3-pr7](1.3-pr7.md) | separation of duties and user roles | L | Opus `xhigh` | proposed | nothing unmerged |
+| [1.3-pr7](1.3-pr7.md) | separation of duties and user roles | L | Opus `xhigh` | proposed; 7a built (#704) | nothing unmerged |
 
 ### 1.25 HTTP API
 

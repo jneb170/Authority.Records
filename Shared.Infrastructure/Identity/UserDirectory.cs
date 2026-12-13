@@ -31,7 +31,7 @@ public sealed class UserDirectory(IServiceScopeFactory scopes, IConfiguration co
 
         var users = await authDb.Users.AsNoTracking()
             .Where(u => (u.AgencyId == agencyId || memberIds.Contains(u.Id)) && !visitorIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.FirstName, u.LastName, u.Email, u.UserName, u.IsActive })
+            .Select(u => new { u.Id, u.FirstName, u.LastName, u.Email, u.UserName, u.IsActive, u.AgencyId, u.JurisdictionId })
             .ToListAsync(cancellationToken);
         users = users
             .Where(u => !DemoUserMatching.IsDemoEmail(u.Email, _demoEmail) && !DemoUserMatching.IsDemoEmail(u.UserName, _demoEmail))
@@ -58,7 +58,9 @@ public sealed class UserDirectory(IServiceScopeFactory scopes, IConfiguration co
                     u.Email,
                     u.IsActive,
                     RoleNames.All.Where(held.Contains).ToArray(),
-                    HasName: !string.IsNullOrWhiteSpace(name));
+                    HasName: !string.IsNullOrWhiteSpace(name),
+                    HasHomeAgency: u.AgencyId != Guid.Empty,
+                    JurisdictionId: u.JurisdictionId);
             })
             .OrderBy(u => u.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();

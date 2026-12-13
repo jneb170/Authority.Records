@@ -15,6 +15,7 @@ namespace Infrastructure.IntegrationTests.Identity;
 public sealed class UserDirectoryTests : IDisposable
 {
     private static readonly Guid Agency = Guid.NewGuid();
+    private static readonly Guid Jurisdiction = Guid.NewGuid();
 
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _provider;
@@ -67,7 +68,28 @@ public sealed class UserDirectoryTests : IDisposable
         Assert.Contains(other, ids);
     }
 
-    private async Task<Guid> CreateUserAsync(string first, string last, string role, string email)
+    [Fact]
+    public async Task A_member_with_no_home_agency_is_listed_as_one()
+    {
+        // A jurisdiction admin (roadmap 1.26) has no home agency and is a member of each agency they set up (1.3 PR 7a).
+        var home = await CreateUserAsync("Pat", "Lee", RoleNames.Admin, "pat.lee@example.com");
+        var member = await CreateUserAsync("Jo", "Reyes", RoleNames.Admin, "jo.reyes@example.com", homeAgency: Guid.Empty);
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AuthDbContext>();
+            db.UserAgencies.Add(ApplicationUserAgency.Create(member.ToString(), Agency));
+            await db.SaveChangesAsync();
+        }
+
+        using var read = _provider.CreateScope();
+        var users = await read.ServiceProvider.GetRequiredService<IUserDirectory>().GetAgencyUsersAsync(Agency);
+
+        Assert.True(users.Single(u => u.UserId == home).HasHomeAgency);
+        Assert.False(users.Single(u => u.UserId == member).HasHomeAgency);
+        Assert.All(users, u => Assert.Equal(Jurisdiction, u.JurisdictionId));
+    }
+
+    private async Task<Guid> CreateUserAsync(string first, string last, string role, string email, Guid? homeAgency = null)
     {
         using var scope = _provider.CreateScope();
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
@@ -77,7 +99,7 @@ public sealed class UserDirectoryTests : IDisposable
 
         var user = new ApplicationUser
         {
-            UserName = email, Email = email, FirstName = first, LastName = last, IsActive = true, AgencyId = Agency,
+            UserName = email, Email = email, FirstName = first, LastName = last, IsActive = true, AgencyId = homeAgency ?? Agency, JurisdictionId = Jurisdiction,
         };
         var created = await users.CreateAsync(user);
         Assert.True(created.Succeeded, string.Join("; ", created.Errors.Select(e => e.Description)));
