@@ -188,6 +188,10 @@ public sealed class TypedTextAuditTests
             Message(new AgencyRoleCreatedDomainEvent(id, Guid.NewGuid(), agency, Key, Typed, null, null, [], [])));
         Assert.Equal($"Role {Key} renamed: name \"Reserve officer\" to \"{Masked}\"; description set to \"{Masked}\".",
             Message(new AgencyRoleRenamedDomainEvent(id, Guid.NewGuid(), agency, Key, "Reserve officer", Typed, null, Typed)));
+        Assert.Equal($"Role {Key} (\"{Masked}\") described: description changed to \"{Masked}\" (was \"Volunteers\").",
+            Message(new AgencyRoleRenamedDomainEvent(id, Guid.NewGuid(), agency, Key, Typed, Typed, "Volunteers", Typed)));
+        Assert.Equal($"Role {Key} (\"{Masked}\") described: description cleared (was \"{Masked}\").",
+            Message(new AgencyRoleRenamedDomainEvent(id, Guid.NewGuid(), agency, Key, Typed, Typed, Typed, null)));
         Assert.Equal($"Role {Key} (\"{Masked}\") retired: it grants nothing until reinstated.",
             Message(new AgencyRoleRetiredDomainEvent(id, Guid.NewGuid(), agency, Key, Typed)));
         Assert.Equal($"Role {Key} (\"{Masked}\") reinstated (confirmed as restricted access or limited to units: restricted.juvenile).",

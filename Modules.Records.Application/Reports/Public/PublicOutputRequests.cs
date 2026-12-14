@@ -132,7 +132,7 @@ public sealed class PrepareMediaBlotterHandler(
     {
         var agencyId = PublicOutputRules.RequireAgency(tenant);
         var settings = await ReportSettings.ReadAsync(db, agencyId, cancellationToken);
-        PublicOutputAccess.RequirePreparerRole(currentUser, settings);
+        await PublicOutputAccess.RequirePreparerRoleAsync(db, currentUser, agencyId, settings, cancellationToken);
         var reads = PublicOutputRules.BlotterReads(currentUser, modules, agencyId);
         if (request.Date > PublicOutputRules.Today(settings))
             throw new DomainException("public-output.date", "A media blotter is for today or a day before it.");
@@ -174,7 +174,7 @@ public sealed class PreparePublicStatisticsHandler(
     {
         var agencyId = PublicOutputRules.RequireAgency(tenant);
         var settings = await ReportSettings.ReadAsync(db, agencyId, cancellationToken);
-        PublicOutputAccess.RequirePreparerRole(currentUser, settings);
+        await PublicOutputAccess.RequirePreparerRoleAsync(db, currentUser, agencyId, settings, cancellationToken);
         var table = PublicTables.Find(request.Table)!;
         PublicOutputRules.RequireTableReads(currentUser, modules, agencyId, table);
         var (from, to) = PublicOutputs.CalendarPeriod(request.Period, request.Start);

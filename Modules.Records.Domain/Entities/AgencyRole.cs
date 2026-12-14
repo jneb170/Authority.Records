@@ -384,9 +384,11 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
 
     /// <summary>
     /// What in <paramref name="text"/> a role's name or description may not hold (roadmap 1.3R, R4), in words, or null: a
-    /// double quote, which the audit rows put around a name and a description (<c>Officer ("Deputy")</c>), so one inside could
-    /// make a row read as other text; or a control, format, separator, private-use or unassigned character (a line break, a
-    /// tab, a right-to-left override, a zero-width space), which could hide or reorder what a row or a screen shows.
+    /// double quote, or a quotation mark that reads as one (<see cref="DoubleQuoteLookAlikes"/>), since the audit rows put a
+    /// name and a description between double quotes (<c>Officer ("Deputy")</c>), so one inside could make a row read as other
+    /// text; or a control, format, separator, private-use or unassigned character (a line break, a tab, a right-to-left
+    /// override, a zero-width space), which could hide or reorder what a row or a screen shows. A single quotation mark or
+    /// apostrophe closes no double quote, so a description may hold one (a name may not: <c>AgencyRoleNames.NameRefusal</c>).
     /// </summary>
     public static string? UnsafeCharacter(string text)
     {
@@ -396,6 +398,8 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
             var c = text[i];
             if (c == '"')
                 return "a double quote (\")";
+            if (DoubleQuoteLookAlikes.Contains(c))
+                return $"a quotation mark (U+{(int)c:X4})";
             if (char.IsSurrogate(c))
             {
                 // A pair is one character outside the basic plane (an emoji); half of one is not text.
@@ -423,6 +427,16 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
         }
         return null;
     }
+
+    /// <summary>
+    /// The double quotation marks other than <c>"</c>, and the marks drawn like one (double primes, the full-width quote), which
+    /// a reader could take for the end of an audit row's quotes (roadmap 1.3R, R4).
+    /// </summary>
+    public static readonly IReadOnlySet<char> DoubleQuoteLookAlikes = new HashSet<char>
+    {
+        '«', '»', 'ʺ', '˝', '“', '”', '„', '‟', '″', '‶', '⹂', '〃',
+        '〝', '〞', '〟', '＂',
+    };
 
     private static string Join(IEnumerable<string> permissions)
         => string.Join(Separator, permissions.Order(StringComparer.Ordinal));

@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Settings;
@@ -577,6 +578,72 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
         }
         var stale = await Assert.ThrowsAsync<DomainException>(() => ImportAsync(records, planned.BaseFingerprint, false));
         Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
+    }
+
+    [Fact]
+    public async Task A_role_retired_after_the_plan_was_read_is_refused_at_the_save()
+    {
+        // Roadmap 1.3R PR 3a (R5), round 2 of #714's review: the import reads the plan, then takes the role saves' gate and reads
+        // each role again for the save. A role another administrator retired in between (the retire holding the gate) reads as
+        // retired only there, so the plan's fingerprint still matches and the save-time read is what refuses it.
+        _tenant.AgencyId = AgencyA;
+        var document = await ExportAsync(new AdminUser());
+        var recordsDefaults = RolePermissions.For(RoleNames.Records).Order(StringComparer.Ordinal).ToList();
+        var dropped = recordsDefaults.First(p => !RolePermissions.LockedFor(RoleNames.Records).Contains(p)
+            && PermissionCatalog.MissingRequirements(recordsDefaults.Where(q => q != p)) is null);
+        document = document with { Roles = [new ExportedRole(RoleNames.Records, recordsDefaults)] };
+
+        _tenant.AgencyId = AgencyB;
+        await using (var db = CreateContext())
+        {
+            var records = AgencyRole.Create(JurisdictionId, AgencyB, RoleNames.Records);
+            records.SetPermissions(recordsDefaults.Where(p => p != dropped).ToList(), recordsDefaults);
+            db.AgencyRoles.Add(records);
+            await db.SaveChangesAsync();
+        }
+        var preview = await PreviewAsync(document, false);
+        Assert.NotEqual(ImportRowKind.Unchanged, preview.Rows.Single(r => r.Section == ConfigurationSections.Roles && r.Key == RoleNames.Records).Kind);
+
+        var retiring = new RetiredAtTheSaveRead(RoleNames.Records);
+        var options = new DbContextOptionsBuilder<SqliteTestAppDbContext>().UseSqlite(_connection).AddInterceptors(retiring).Options;
+        await using (var db = new SqliteTestAppDbContext(options, _tenant, new TestDomainEventDispatcher()))
+        {
+            var stale = await Assert.ThrowsAsync<DomainException>(() => new ImportAgencyConfigurationHandler(db, _tenant, new DefaultRoles(), new NoSeparation(), new AdminUser())
+                .Handle(new ImportAgencyConfigurationCommand(document, document.Sections, preview.BaseFingerprint, false), CancellationToken.None));
+            Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, stale.Code);
+        }
+        Assert.Equal(1, retiring.Retired);
+
+        // Nothing was saved, and the same fingerprint imports once nothing retires the role: the plan was not what refused it.
+        await using (var read = CreateContext())
+        {
+            var records = await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Records);
+            Assert.False(records.IsRetired);
+            Assert.True(records.IsCustomized);
+        }
+        await ImportAsync(document, preview.BaseFingerprint, false);
+        await using (var read = CreateContext())
+            Assert.False((await read.AgencyRoles.SingleAsync(r => r.AgencyId == AgencyB && r.RoleName == RoleNames.Records)).IsCustomized);
+    }
+
+    /// <summary>
+    /// Retires <paramref name="role"/> as a tracking query materializes its row (the import's save-time read; the plan reads
+    /// without tracking), as if another administrator had retired it between the two reads.
+    /// </summary>
+    private sealed class RetiredAtTheSaveRead(string role) : IMaterializationInterceptor
+    {
+        public int Retired { get; private set; }
+
+        public object InitializedInstance(MaterializationInterceptionData materializationData, object entity)
+        {
+            if (entity is AgencyRole row && row.RoleName == role && !row.IsRetired
+                && materializationData.QueryTrackingBehavior == QueryTrackingBehavior.TrackAll)
+            {
+                row.Retire(new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc));
+                Retired++;
+            }
+            return entity;
+        }
     }
 
     private async Task<ConfigurationImportPreview> PreviewAsync(

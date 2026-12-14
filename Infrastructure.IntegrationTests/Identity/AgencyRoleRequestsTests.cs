@@ -5,6 +5,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.Reports;
+using Modules.Records.Application.Reports.Public;
 using Modules.Records.Application.Roles;
 using Modules.Records.Application.Roles.Commands.CreateAgencyRole;
 using Modules.Records.Application.Roles.Commands.ReinstateAgencyRole;
@@ -187,10 +190,21 @@ public sealed class AgencyRoleRequestsTests : IDisposable
         var messages = await RoleMessagesAsync("Renamed");
         Assert.Equal(2, messages.Count);
         Assert.Equal($"Role Officer renamed: name \"{RoleNames.DisplayName(RoleNames.Officer)}\" to \"Deputy\"; description set to \"Patrol deputies\".", messages[0]);
+        Assert.Equal($"Role Officer renamed: name \"Deputy\" to \"{RoleNames.DisplayName(RoleNames.Officer)}\"; description cleared (was \"Patrol deputies\").", messages[1]);
 
         // A custom role always has a name; a key the agency does not have is not found.
         var reserve = await Send(new CreateAgencyRoleCommand("Reserve officer", null, null, null, false));
         await Assert.ThrowsAsync<ValidationException>(() => Send(new UpdateAgencyRoleCommand(reserve.Role, " ", null, reserve.Version)));
+
+        // A description alone names the role by key and name, and what the description was (round 2 of #714's review).
+        var described = await Send(new UpdateAgencyRoleCommand(reserve.Role, "Reserve officer", "Volunteers", reserve.Version));
+        await Send(new UpdateAgencyRoleCommand(reserve.Role, "Reserve officer", "Volunteer officers", described));
+        Assert.Equal(
+            [
+                $"Role {reserve.Role} (\"Reserve officer\") described: description set to \"Volunteers\".",
+                $"Role {reserve.Role} (\"Reserve officer\") described: description changed to \"Volunteer officers\" (was \"Volunteers\").",
+            ],
+            (await RoleMessagesAsync("Renamed")).Skip(2));
         var missing = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdateAgencyRoleCommand("custom-zzzzzzzzzzzz", "Helper", null, 0)));
         Assert.Equal(Modules.Records.Application.Roles.Commands.AgencyRoleWriter.RoleNotFound, missing.Message);
     }
@@ -214,6 +228,59 @@ public sealed class AgencyRoleRequestsTests : IDisposable
 
         Assert.Null(await RowOrNullAsync(RoleNames.Records));
         Assert.Empty(await RoleMessagesAsync("Retired"));
+    }
+
+    [Fact]
+    public async Task A_retired_role_a_setting_names_again_confers_neither_lock_takeover_nor_preparing_public_outputs()
+    {
+        // Retiring Supervisor and Command needs settings that name neither; reset to their defaults afterwards (no row), the
+        // settings name them again. Someone who holds them (a standing role can be given while retired) gets nothing through
+        // them until they are reinstated (round 2 of #714's review).
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.AddRange(
+                new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.LockTakeoverRoles, RoleNames.Admin),
+                new AgencyConfiguration(JurisdictionId, AgencyA, ConfigurationKeys.PublicOutputPreparerRoles, RoleNames.Admin));
+            await db.SaveChangesAsync();
+        }
+        var supervisor = await Send(new RetireAgencyRoleCommand(RoleNames.Supervisor, 0));
+        var command = await Send(new RetireAgencyRoleCommand(RoleNames.Command, 0));
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.RemoveRange(await db.AgencyConfigurations.Where(c => c.AgencyId == AgencyA).ToListAsync());
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(RoleNames.Supervisor, AgencyA);
+        Assert.False(await MayTakeOverAsync());
+        ActAs(RoleNames.Command, AgencyA);
+        var refused = await Assert.ThrowsAsync<UnauthorizedAccessException>(RequirePreparerAsync);
+        Assert.Contains("only retired ones", refused.Message);
+        ActAs(RoleNames.Admin, AgencyA);
+        Assert.True(await MayTakeOverAsync());
+
+        // Reinstated (nobody the harness names holds them), they confer what the settings say again.
+        await Send(new ReinstateAgencyRoleCommand(RoleNames.Supervisor, supervisor, false));
+        await Send(new ReinstateAgencyRoleCommand(RoleNames.Command, command, false));
+        ActAs(RoleNames.Supervisor, AgencyA);
+        Assert.True(await MayTakeOverAsync());
+        ActAs(RoleNames.Command, AgencyA);
+        await RequirePreparerAsync();
+
+        async Task<bool> MayTakeOverAsync()
+        {
+            using var scope = _provider.CreateScope();
+            return await LockTakeoverRoles.IsPermittedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+                scope.ServiceProvider.GetRequiredService<ICurrentUserContext>(), AgencyA, CancellationToken.None);
+        }
+
+        async Task RequirePreparerAsync()
+        {
+            using var scope = _provider.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await PublicOutputAccess.RequirePreparerRoleAsync(db, scope.ServiceProvider.GetRequiredService<ICurrentUserContext>(), AgencyA,
+                await ReportSettings.ReadAsync(db, AgencyA, CancellationToken.None), CancellationToken.None);
+        }
     }
 
     [Fact]

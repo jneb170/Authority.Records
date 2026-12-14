@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Entities;
 
@@ -66,7 +67,8 @@ public static partial class AgencyRoleNames
     /// <summary>
     /// Why <paramref name="name"/> cannot be the name of the role <paramref name="key"/> (null for a role still to be made) in an
     /// agency whose roles are <paramref name="agencyRows"/>, or null when it can (R4): 2 to 60 characters once trimmed, no
-    /// double quote nor control or formatting character (<see cref="AgencyRole.UnsafeCharacter"/>), never a default role's key
+    /// double quote, nor a mark that reads as one, nor a control or formatting character (<see cref="AgencyRole.UnsafeCharacter"/>);
+    /// no two spaces in a row, no space but the ordinary one and no typographic quotation mark or apostrophe; never a default role's key
     /// or code name nor <c>Super</c> unless it is the role's own, and unique among the agency's roles, retired ones included,
     /// case ignored. Compared in memory: an agency has at most <see cref="MaxCustomRoles"/> custom roles and the defaults.
     /// </summary>
@@ -77,14 +79,16 @@ public static partial class AgencyRoleNames
             return $"A role's name is {MinNameLength} to {AgencyRole.DisplayNameMaxLength} characters.";
         if (AgencyRole.UnsafeCharacter(trimmed) is { } unsafeCharacter)
             return $"A role's name cannot hold {unsafeCharacter}.";
-        // A name that looks like another (two spaces, a space other than the ordinary one) or closes the quotes an audit row puts
-        // around it (a typographic quotation mark) is refused; the log names every role by its key as well (R1).
+        // A name that looks like another (two spaces, a space other than the ordinary one, a typographic apostrophe or single
+        // quotation mark beside the ordinary ') is refused; a double one is refused above, in a description too, as it could close
+        // the quotes an audit row puts around the name. The log names every role by its key as well (R1).
         if (trimmed.Contains("  ", StringComparison.Ordinal))
             return "A role's name cannot hold two spaces in a row.";
         if (trimmed.Any(c => c != ' ' && char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.SpaceSeparator))
             return "A role's name cannot hold a space other than an ordinary one.";
-        if (trimmed.IndexOfAny(QuotationMarks) >= 0)
-            return "A role's name cannot hold a quotation mark.";
+        if (trimmed.Any(c => char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.InitialQuotePunctuation
+                or System.Globalization.UnicodeCategory.FinalQuotePunctuation))
+            return "A role's name cannot hold a typographic quotation mark or apostrophe. Use the ordinary apostrophe (').";
 
         var own = IsDefaultKey(key) ? new[] { key!, RoleNames.DisplayName(key!) } : [];
         if (ReservedNames.Any(r => Same(r, trimmed)) && !own.Any(o => Same(o, trimmed)))
@@ -98,7 +102,11 @@ public static partial class AgencyRoleNames
             : $"Another role of the agency{(taken.IsRetired ? ", retired," : "")} is called \"{NameShown(taken.RoleName, taken)}\". Choose another name.";
     }
 
-    /// <summary>Why <paramref name="description"/> cannot describe a role, or null when it can (R4): up to 400 characters, none unsafe.</summary>
+    /// <summary>
+    /// Why <paramref name="description"/> cannot describe a role, or null when it can (R4): up to 400 characters, none unsafe
+    /// (<see cref="AgencyRole.UnsafeCharacter"/>: no double quote nor a mark that reads as one, which could close the quotes the
+    /// audit rows put around it). An apostrophe, typographic or not, is ordinary text.
+    /// </summary>
     public static string? DescriptionRefusal(string? description)
     {
         var trimmed = description?.Trim() ?? "";
@@ -107,7 +115,24 @@ public static partial class AgencyRoleNames
         return AgencyRole.UnsafeCharacter(trimmed) is { } unsafeCharacter ? $"A role's description cannot hold {unsafeCharacter}." : null;
     }
 
-    private static readonly char[] QuotationMarks = ['\u201C', '\u201D', '\u201E', '\u201F', '\u00AB', '\u00BB', '\u2033', '\u301D', '\u301E', '\uFF02'];
+    /// <summary>
+    /// The roles among <paramref name="roles"/> that <paramref name="agencyId"/> has not retired (roadmap 1.3R, R5), in their
+    /// order. A setting that names roles (<c>LockTakeoverRoles</c>, <c>PublicOutputPreparerRoles</c>) confers nothing through a
+    /// retired one: retiring is refused while such a setting names the role, but a standing role can be given while it is
+    /// retired, and the setting can name it again afterwards (a reset to its default names Supervisor or Command). Read from
+    /// the agency's rows, as the setting is.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> NotRetiredAsync(
+        IApplicationDbContext db, Guid agencyId, IReadOnlyList<string> roles, CancellationToken cancellationToken)
+    {
+        if (roles.Count == 0)
+            return roles;
+        var retired = await db.AgencyRoles.AsNoTracking()
+            .Where(r => r.AgencyId == agencyId && r.RetiredAtUtc != null)
+            .Select(r => r.RoleName)
+            .ToListAsync(cancellationToken);
+        return retired.Count == 0 ? roles : roles.Where(r => !retired.Contains(r, StringComparer.Ordinal)).ToList();
+    }
 
     // Case ignored as the culture-free upper and lower cases have it, so "ADMIN" and "admin" are the same name everywhere.
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

@@ -210,8 +210,39 @@ public sealed class AgencyRoleNamesTests
     [InlineData("Reserve\u2003officer")]
     [InlineData("Reserve \u201Cofficer\u201D")]
     [InlineData("Reserve \u00ABofficer\u00BB")]
+    [InlineData("Reserve \u2036officer")]
+    [InlineData("Reserve \u02BAofficer")]
+    [InlineData("Reserve \u2E42officer")]
+    [InlineData("Reserve \u301Fofficer")]
+    [InlineData("Reserve \uFF02officer")]
+    [InlineData("Chief\u2019s aide")]
+    [InlineData("\u2018Reserve\u2019 officer")]
+    [InlineData("Reserve \u2039officer\u203A")]
     public void A_name_that_looks_like_another_or_closes_an_audit_rows_quotes_is_refused(string name)
         => Assert.NotNull(AgencyRoleNames.NameRefusal(name, key: null, []));
+
+    [Theory]
+    [InlineData("Patrol \u201Cdeputies\u201D")]
+    [InlineData("ok\u201D. Role Admin retired: \u201Cx")]
+    [InlineData("Reserve \u2033officer")]
+    [InlineData("Reserve \u2036officer")]
+    [InlineData("Reserve \u02BAofficer")]
+    [InlineData("Reserve \u2E42officer")]
+    [InlineData("Reserve \u301Fofficer")]
+    [InlineData("Reserve \uFF02officer")]
+    public void A_description_holding_a_double_quotation_mark_or_one_that_reads_as_it_is_refused(string description)
+        => Assert.NotNull(AgencyRoleNames.DescriptionRefusal(description));
+
+    [Theory]
+    [InlineData("The chief\u2019s aides")]
+    [InlineData("The chief's aides")]
+    [InlineData("\u2018Reserve\u2019 officers")]
+    public void A_description_may_hold_an_apostrophe_or_a_single_quotation_mark_which_closes_no_double_quote(string description)
+        => Assert.Null(AgencyRoleNames.DescriptionRefusal(description));
+
+    [Fact]
+    public void An_ordinary_apostrophe_is_allowed_in_a_name()
+        => Assert.Null(AgencyRoleNames.NameRefusal("Chief's aide", key: null, []));
 
     [Fact]
     public void The_Super_roles_name_is_reserved_too()

@@ -498,6 +498,9 @@ public sealed class AgencyRoleTests
     [InlineData("Reserve\u200Bofficer")]
     [InlineData("Reserve\u2028officer")]
     [InlineData("Reserve\uE000officer")]
+    [InlineData("Reserve \u201Dofficer")]
+    [InlineData("Reserve \u2036officer")]
+    [InlineData("Reserve \uFF02officer")]
     public void A_name_or_description_holding_a_quote_or_a_control_or_formatting_character_is_refused(string text)
     {
         Assert.NotNull(AgencyRole.UnsafeCharacter(text));
@@ -518,6 +521,7 @@ public sealed class AgencyRoleTests
     [InlineData("Officier de réserve")]
     [InlineData("Reserve officer (part-time) 'B' shift")]
     [InlineData("Reserve \U0001F46E officer")]
+    [InlineData("The chief\u2019s \u2018reserve\u2019 officers")]
     public void Ordinary_text_with_accents_apostrophes_and_a_character_outside_the_basic_plane_is_accepted(string text)
     {
         Assert.Null(AgencyRole.UnsafeCharacter(text));
