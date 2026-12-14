@@ -56,9 +56,21 @@ export interface TextFieldProps extends FieldChrome {
   inputRef?: React.Ref<HTMLInputElement & HTMLTextAreaElement>;
   isReadOnly?: boolean;
   isDisabled?: boolean;
-  type?: 'text' | 'search' | 'date' | 'datetime-local' | 'email' | 'password';
+  type?: 'text' | 'search' | 'date' | 'datetime-local' | 'email' | 'password' | 'tel';
   placeholder?: string;
+  /**
+   * `off` unless given: a browser must not offer the officer's own address or name for a suspect's (spec 1.23, D11).
+   * Give a token only where the field holds the signed-in user's own value (a password, a one-time code).
+   */
   autoComplete?: string;
+  /** What the on-screen keyboard shows: `numeric` for a record number, ZIP, height, weight, year or badge (D11). */
+  inputMode?: 'none' | 'text' | 'decimal' | 'numeric' | 'tel' | 'search' | 'email' | 'url';
+  /** The label of the on-screen keyboard's Enter key: `search` in a search box, `next` between fields, `done`. */
+  enterKeyHint?: 'enter' | 'done' | 'go' | 'next' | 'previous' | 'search' | 'send';
+  /** `characters` for a plate, VIN, licence number or statute; `words` for a person's or place's name (D11). */
+  autoCapitalize?: 'off' | 'none' | 'on' | 'sentences' | 'words' | 'characters';
+  /** `false` for a code, plate, number or name, so the keyboard neither marks nor corrects it. */
+  spellCheck?: boolean;
   maxLength?: number;
   mono?: boolean;
   multiline?: boolean;
@@ -81,11 +93,17 @@ export function TextField({
   multiline,
   rows = 4,
   placeholder,
-  autoComplete,
+  autoComplete = 'off',
+  inputMode,
+  enterKeyHint,
+  autoCapitalize,
+  spellCheck,
   id,
   inputRef,
   ...props
 }: TextFieldProps) {
+  // On the input or text area itself, so each reaches the element the on-screen keyboard reads.
+  const keyboard = { inputMode, enterKeyHint, autoCapitalize, spellCheck, autoComplete };
   return (
     <AriaTextField
       {...props}
@@ -103,6 +121,7 @@ export function TextField({
           className={`${styles.control} ${styles.textarea}`}
           rows={rows}
           placeholder={placeholder}
+          {...keyboard}
         />
       ) : (
         <Input
@@ -110,7 +129,7 @@ export function TextField({
           id={id}
           className={[styles.control, mono ? styles.mono : ''].join(' ')}
           placeholder={placeholder}
-          autoComplete={autoComplete}
+          {...keyboard}
         />
       )}
       {description && (

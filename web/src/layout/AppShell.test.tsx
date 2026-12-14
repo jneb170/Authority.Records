@@ -19,12 +19,13 @@ import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/sess
 import { maintenanceNoticeQuery, type MaintenanceNotice } from './maintenanceNotice';
 
 vi.mock('../theme/preferences', () => ({
-  usePreferences: () => ({ theme: 'system', density: 'standard' }),
+  usePreferences: () => ({ theme: 'system', density: 'auto' }),
   setTheme: vi.fn(),
   setDensity: vi.fn(),
 }));
 
 const { AppShell } = await import('./AppShell');
+const { setDensity } = await import('../theme/preferences');
 
 function mountAt(
   initialPath: string,
@@ -303,5 +304,21 @@ describe('AppShell for a session in no agency', () => {
     expect(screen.queryByTestId('no-agency-banner')).toBeNull();
     // The control: the same check finds each of the reads a session in an agency makes.
     await waitFor(() => expect(agencyReads.map((queryKey) => queried(client, queryKey))).toEqual([true, true]));
+  });
+});
+
+// Spec 1.23, D8: Automatic, the default, first; the three others as before.
+describe('AppShell display preferences', () => {
+  it('offers Automatic first among the four densities and shows it chosen by default', async () => {
+    mountAt('/app/');
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    const display = screen.getByRole('group', { name: 'Display' });
+    const trigger = within(display).getByRole('button', { name: /Density/ });
+    expect(trigger).toHaveTextContent('Automatic');
+    await userEvent.click(trigger);
+    const options = within(await screen.findByRole('listbox')).getAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual(['Automatic', 'Standard', 'Touch', 'Compact']);
+    await userEvent.click(options[1] as HTMLElement);
+    expect(setDensity).toHaveBeenCalledWith('standard');
   });
 });

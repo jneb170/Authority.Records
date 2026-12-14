@@ -3,7 +3,12 @@
 import { useSyncExternalStore } from 'react';
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
-export type DensityChoice = 'standard' | 'comfortable' | 'compact';
+/**
+ * `auto` (Automatic, the default) writes no data-density, so tokens.css sizes controls for the device: 44 px and 16 px
+ * field text where a touch screen is present, the direction's own sizes elsewhere. Every other choice is written, so a
+ * stored `standard` keeps the desk sizes on a touch screen (spec 1.23, D8).
+ */
+export type DensityChoice = 'auto' | 'standard' | 'comfortable' | 'compact';
 
 /** The visual direction the app ships with (Documents/frontend-prototypes/README.md). A token change, not code. */
 export const direction = 'night';
@@ -31,14 +36,14 @@ function write(key: string, value: string) {
 }
 
 let theme = read<ThemeChoice>(themeKey, ['system', 'light', 'dark'], 'system');
-let density = read<DensityChoice>(densityKey, ['standard', 'comfortable', 'compact'], 'standard');
+let density = read<DensityChoice>(densityKey, ['auto', 'standard', 'comfortable', 'compact'], 'auto');
 
 /** Writes the choices onto <html>, where tokens.css reads them. */
 export function applyPreferences() {
   const root = document.documentElement;
   root.dataset.direction = direction;
   root.dataset.theme = theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
-  if (density === 'standard') delete root.dataset.density;
+  if (density === 'auto') delete root.dataset.density;
   else root.dataset.density = density;
   listeners.forEach((l) => l());
 }

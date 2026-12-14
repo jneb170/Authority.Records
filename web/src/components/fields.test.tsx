@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { CheckboxField, SelectField } from './fields';
+import { CheckboxField, SelectField, TextField } from './fields';
 
 // A list longer than the room beside its field. React Aria caps the popover's height at that room; the popover must
 // then scroll inside it, or the options spill over the field and the release of the click that opened the list picks
@@ -62,5 +62,55 @@ describe('CheckboxField descriptions', () => {
     const box = screen.getByRole('checkbox', { name: 'Commercial vehicle' });
     expect(box).not.toHaveAttribute('aria-describedby');
     expect(box).not.toBeInvalid();
+  });
+});
+
+// Spec 1.23, D11: what a field holds reaches the input, so the on-screen keyboard fits it; a browser never offers the
+// officer's own details unless the field asks.
+describe('TextField keyboard attributes', () => {
+  it('turns autocomplete off unless the field names a token', () => {
+    render(
+      <>
+        <TextField label="Suspect's street" />
+        <TextField label="Password" type="password" autoComplete="current-password" />
+        <TextField label="Narrative" multiline />
+      </>,
+    );
+    expect(screen.getByRole('textbox', { name: "Suspect's street" })).toHaveAttribute('autocomplete', 'off');
+    expect(screen.getByLabelText('Password')).toHaveAttribute('autocomplete', 'current-password');
+    expect(screen.getByRole('textbox', { name: 'Narrative' })).toHaveAttribute('autocomplete', 'off');
+  });
+
+  it('passes the kind of a number, a phone number, a plate and a name to the input', () => {
+    render(
+      <>
+        <TextField label="ZIP" inputMode="numeric" enterKeyHint="next" />
+        <TextField label="Phone" type="tel" />
+        <TextField label="Plate" autoCapitalize="characters" spellCheck={false} />
+        <TextField label="Last name" autoCapitalize="words" spellCheck={false} />
+      </>,
+    );
+    const zip = screen.getByRole('textbox', { name: 'ZIP' });
+    expect(zip).toHaveAttribute('inputmode', 'numeric');
+    expect(zip).toHaveAttribute('enterkeyhint', 'next');
+    expect(screen.getByRole('textbox', { name: 'Phone' })).toHaveAttribute('type', 'tel');
+    const plate = screen.getByRole('textbox', { name: 'Plate' });
+    expect(plate).toHaveAttribute('autocapitalize', 'characters');
+    expect(plate).toHaveAttribute('spellcheck', 'false');
+    expect(screen.getByRole('textbox', { name: 'Last name' })).toHaveAttribute('autocapitalize', 'words');
+  });
+
+  it('passes the attributes to a text area too', () => {
+    render(<TextField label="Description" multiline enterKeyHint="done" autoCapitalize="sentences" />);
+    const area = screen.getByRole('textbox', { name: 'Description' });
+    expect(area.tagName).toBe('TEXTAREA');
+    expect(area).toHaveAttribute('enterkeyhint', 'done');
+    expect(area).toHaveAttribute('autocapitalize', 'sentences');
+  });
+
+  it('leaves the keyboard to the browser when the field says nothing', () => {
+    render(<TextField label="Notes" />);
+    const notes = screen.getByRole('textbox', { name: 'Notes' });
+    for (const a of ['inputmode', 'enterkeyhint', 'autocapitalize', 'spellcheck']) expect(notes).not.toHaveAttribute(a);
   });
 });

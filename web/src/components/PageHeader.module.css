@@ -25,6 +25,14 @@
   color: var(--color-accent-text);
 }
 
+/* The breadcrumb: a link in the eyebrow stands alone on its line, so it takes the shared link target (global.css). */
+.eyebrow a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--link-target);
+  min-width: var(--link-target);
+}
+
 .meta {
   display: flex;
   flex-wrap: wrap;

@@ -47,6 +47,18 @@ a {
   color: var(--color-accent-text);
 }
 
+/*
+ * A link that stands alone on its line (a breadcrumb, a record link in a fact list, "Show deleted reports") is a
+ * target of its own: at least 24 px at a desk and the touch target where a touch screen is present (spec 1.23, D9).
+ * The box grows by its line box, not by larger type. A link inside a sentence keeps the plain rule above.
+ */
+.standaloneLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--link-target);
+  min-width: var(--link-target);
+}
+
 button,
 input,
 select,
