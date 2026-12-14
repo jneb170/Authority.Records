@@ -508,7 +508,7 @@ describe('LockBanner Modify', () => {
 });
 
 describe('LockBanner in the action slot (roadmap 1.23 PR 6a)', () => {
-  const slot = () => document.getElementById('main-actions')!;
+  const slot = () => document.getElementById('main-actions') as HTMLElement;
   const form = () => screen.getByRole('form', { name: 'Record' });
   /** Whether `a` comes after `b` in the document: the slot follows the form, so Tab reaches it after the last field. */
   const follows = (a: Element, b: Element) => (b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
@@ -567,7 +567,7 @@ describe('LockBanner in the action slot (roadmap 1.23 PR 6a)', () => {
       const warning = screen.getByText(/^Your lock lapses in \d+ seconds$/).closest('[role="alert"], [role="status"]');
       expect(warning).not.toBeNull();
       expect(slot()).toContainElement(warning as HTMLElement);
-      expect(follows(screen.getByRole('group', { name: 'Editing' }), warning!)).toBe(true);
+      expect(follows(screen.getByRole('group', { name: 'Editing' }), warning as Element)).toBe(true);
       expect(slot()).toContainElement(screen.getByRole('button', { name: 'Keep editing' }));
 
       await act(async () => vi.advanceTimersByTime(60_000)); // the lock lapses

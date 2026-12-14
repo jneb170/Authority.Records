@@ -25,7 +25,7 @@ async function modifyByKey(page: Page) {
 async function focused(page: Page) {
   return page.evaluate(() => {
     const el = document.activeElement as HTMLElement | null;
-    if (!el || el === document.body) return { key: 'body', covered: '', inForm: false, inSlot: false };
+    if (!el || el === document.body) return { key: 'body', covered: '', inForm: false, inSlot: false, text: '' };
     const header = [...document.querySelectorAll('header')].find((h) => !h.closest('main'));
     const slot = document.getElementById('main-actions');
     const r = el.getBoundingClientRect();
@@ -54,7 +54,7 @@ async function focused(page: Page) {
 test('New, Modify, Save and Release by their hotkeys (R7)', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await openFreeIncident(page, 2);
+  await openFreeIncident(page, 0);
   await expect(page.getByRole('group', { name: 'Viewing' })).toBeVisible();
 
   await modifyByKey(page);
@@ -66,7 +66,7 @@ test('New, Modify, Save and Release by their hotkeys (R7)', async ({ page }) => 
   await expect(description).toHaveValue(words);
 
   await modifyByKey(page);
-  await page.getByRole('heading', { level: 1 }).focus(); // Escape in a field is the field's
+  await page.getByRole('heading', { level: 1 }).focus(); // Escape in a picker is the picker's: from outside the form
   await page.keyboard.press('Escape');
   await expect(page.getByRole('group', { name: 'Viewing' })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Editing' })).toHaveCount(0);
@@ -81,7 +81,7 @@ test('Tab from the first field visits the form in order, then Release and Save, 
 }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  await openFreeIncident(page, 3);
+  await openFreeIncident(page, 1);
   await modifyByKey(page);
 
   // The form's fields as the document orders them: what Tab must visit, in this order.
@@ -112,7 +112,8 @@ test('Tab from the first field visits the form in order, then Release and Save, 
     await page.keyboard.press('Tab');
     const now = await focused(page);
     if (now.covered) covered.push(`${now.key} under ${now.covered}`);
-    if (now.inForm) visited.push(now.key);
+    // A date and time field takes Tab through its own segments: one stop in the order.
+    if (now.inForm && visited[visited.length - 1] !== now.key) visited.push(now.key);
     if (now.inSlot) slotStops.push(now.text);
     reachedSave = now.inSlot && /^Save/.test(now.text);
   }
@@ -134,8 +135,10 @@ test('Tab from the first field visits the form in order, then Release and Save, 
   expect(covered, 'R6: a focused control under the header or the bar').toEqual([]);
   expect(reachedFirst, 'Shift+Tab gets back to the first field').toBe(true);
 
-  await page.keyboard.press('Escape'); // in a field: the field's; Release by the bar instead
-  await page.getByRole('button', { name: /^Release/ }).click();
+  await page
+    .getByRole('group', { name: 'Editing' })
+    .getByRole('button', { name: /^Release/ })
+    .click();
   await expect(page.getByRole('group', { name: 'Viewing' })).toBeVisible();
   noErrors();
 });

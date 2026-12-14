@@ -7,7 +7,7 @@ import { AppFrame } from '../layout/AppFrame';
 import { ModalOverlay } from '../layout/actionSlot';
 import { StickyActions } from './StickyActions';
 
-const slot = () => document.getElementById('main-actions')!;
+const slot = () => document.getElementById('main-actions') as HTMLElement;
 
 function Editor() {
   return (
@@ -85,5 +85,43 @@ describe('StickyActions', () => {
     const add = await screen.findByRole('button', { name: 'Add' });
     expect(screen.getByRole('dialog', { name: 'Add a person' })).toContainElement(add);
     expect(slot()).toBeEmptyDOMElement();
+  });
+});
+
+describe('nothing stuck hides the focus (R6)', () => {
+  const box = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top });
+
+  it('scrolls a field focused under the slot or the header clear of it, and leaves one in the slot alone', () => {
+    render(
+      <AppFrame nav={null} header={<span>Agency</span>}>
+        <Editor />
+      </AppFrame>,
+    );
+    const field = screen.getByRole('textbox', { name: 'Name' });
+    const save = screen.getByRole('button', { name: 'Save' });
+    Object.defineProperty(slot(), 'offsetHeight', { configurable: true, value: 60 });
+    vi.spyOn(slot(), 'getBoundingClientRect').mockReturnValue(box(700, 760) as DOMRect);
+    vi.spyOn(screen.getByRole('banner'), 'getBoundingClientRect').mockReturnValue(box(0, 56) as DOMRect);
+    const scrolled = vi.fn();
+    field.scrollIntoView = scrolled;
+    save.scrollIntoView = scrolled;
+    const at = vi.spyOn(field, 'getBoundingClientRect');
+
+    at.mockReturnValue(box(680, 720) as DOMRect); // its lower half under the bar
+    field.focus();
+    expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' });
+
+    field.blur();
+    scrolled.mockClear();
+    at.mockReturnValue(box(40, 80) as DOMRect); // its upper part under the header
+    field.focus();
+    expect(scrolled).toHaveBeenCalledTimes(1);
+
+    field.blur();
+    scrolled.mockClear();
+    at.mockReturnValue(box(300, 340) as DOMRect); // clear of both
+    field.focus();
+    save.focus(); // in the slot itself
+    expect(scrolled).not.toHaveBeenCalled();
   });
 });

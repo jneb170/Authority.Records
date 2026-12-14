@@ -8,15 +8,10 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
-type BlockerOptions = { shouldBlockFn: () => boolean; enableBeforeUnload: () => boolean };
-let blocker: BlockerOptions | undefined;
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
   useNavigate: () => vi.fn(),
-  useBlocker: (options: BlockerOptions) => {
-    blocker = options;
-    return { status: 'idle', proceed: vi.fn(), reset: vi.fn() };
-  },
+  useBlocker: () => ({ status: 'idle', proceed: vi.fn(), reset: vi.fn() }),
 }));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => ({ userId: 'me', permissions: [] }),
@@ -131,7 +126,7 @@ async function mount(status: string) {
 }
 
 const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
-const form = () => screen.getByRole('form', { name: 'Incident details' });
+const form = () => screen.getByRole<HTMLFormElement>('form', { name: 'Incident details' });
 
 describe('the report’s Save while a subform holds input', () => {
   it('waits for a NIBRS entry being written, with the reason, and Enter in a field does not save', async () => {
