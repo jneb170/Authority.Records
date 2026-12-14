@@ -27,8 +27,7 @@ describe('breakpoints (D20)', () => {
     const widths: string[] = [];
     for (const m of withoutComments(read(file)).matchAll(/@media([^{]*)\{/g)) {
       const query = m[1] ?? '';
-      for (const w of query.matchAll(/(?:min-|max-)?(?:width|height)\s*(?::|[<>]=?)\s*([\d.]+[a-z%]*)/g))
-        widths.push(w[1] ?? '');
+      for (const w of query.matchAll(/(?:min-|max-)?width\s*(?::|[<>]=?)\s*([\d.]+[a-z%]*)/g)) widths.push(w[1] ?? '');
       for (const w of query.matchAll(/([\d.]+[a-z%]*)\s*[<>]=?\s*width/g)) widths.push(w[1] ?? '');
     }
     expect(widths.filter((w) => !allowed.has(w))).toEqual([]);
@@ -58,7 +57,9 @@ describe('online only (R8)', () => {
       'prototypes.html',
       'vite.config.ts',
       'package.json',
-      ...readdirSync(join(web, 'public'), { recursive: true, encoding: 'utf8' }).map((f) => `public/${f}`),
+      ...readdirSync(join(web, 'public'), { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => relative(web, join(e.parentPath, e.name)).replace(/\\/g, '/')),
     ];
     const offenders = [
       ...sources.map((f) => [relative(web, join(src, f)), read(f)] as const),

@@ -169,12 +169,15 @@ function measureInPage({ rules, touch }) {
   const add = (rule, el, detail) => out.push({ rule, target: describe(el), detail, html: el.outerHTML.slice(0, 200) });
 
   const dialogs = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].filter(shown);
-  const modal = dialogs.some((d) => d.getAttribute('aria-modal') === 'true' || d.closest('[data-react-aria-top-layer]') || d.closest('[aria-modal="true"]'));
+  // React Aria's modals make the page behind them inert (`inert` on its root) rather than marking themselves modal.
+  const modal = dialogs.some((d) => d.getAttribute('aria-modal') === 'true' || d.closest('[data-react-aria-top-layer]') || d.closest('[aria-modal="true"]'))
+    || (dialogs.length > 0 && !!document.querySelector('[inert]'));
   // With a modal open, the page behind it is inert and was measured on its own state: only the dialogs count.
   // The elements a rule measures: inside an open dialog, and, unless a modal covers the page, inside `main`, the
   // header or the navigation. Anything else (a portalled popover's list, the skip link) is not measured.
   const scope = modal ? '[role="dialog"], [role="alertdialog"]' : 'main, header, nav, [role="dialog"], [role="alertdialog"]';
-  const within = (selector) => [...document.querySelectorAll(selector)].filter((el) => el.closest(scope));
+  const within = (selector) => [...document.querySelectorAll(selector)]
+    .filter((el) => el.closest(scope) && !el.closest('[inert], [aria-hidden="true"]'));
   const inScrollRegion = (el) => !!el.closest('[data-layout-scroll]');
 
   if (rules.includes('R1')) {
@@ -186,12 +189,15 @@ function measureInPage({ rules, touch }) {
       // A field scrolls its own value; a scroll region's content is meant to be wider than it.
       if (inScrollRegion(el) || el.matches('input, textarea, select')) continue;
       const s = style(el);
-      if (s.overflowX !== 'hidden' && s.overflowX !== 'clip') continue;
+      const scrollsSideways = s.overflowX === 'auto' || s.overflowX === 'scroll';
+      if (s.overflowX !== 'hidden' && s.overflowX !== 'clip' && !scrollsSideways) continue;
       if (!shown(el)) continue;
       if (clippedAway(el)) continue;
       if (el.scrollWidth <= el.clientWidth + 1) continue;
       if (s.textOverflow === 'ellipsis' && s.whiteSpace.startsWith('nowrap')) continue;
-      add('R1', el, `cuts off its content: ${el.scrollWidth} px in ${el.clientWidth}`);
+      // A box that scrolls sideways is allowed only as a labelled, focusable scroll region (R1 (c), D17).
+      if (scrollsSideways) add('R1', el, `scrolls sideways outside a [data-layout-scroll] region: ${el.scrollWidth} px in ${el.clientWidth}`);
+      else add('R1', el, `cuts off its content: ${el.scrollWidth} px in ${el.clientWidth}`);
     }
     for (const region of document.querySelectorAll('[data-layout-scroll]')) {
       if (!shown(region)) continue;
@@ -252,22 +258,31 @@ function measureInPage({ rules, touch }) {
 
   if (rules.includes('R4')) {
     for (const d of dialogs) {
-      const r = d.getBoundingClientRect();
-      if (r.left < -1 || r.top < -1 || r.right > vw + 1 || r.bottom > vh + 1) {
-        add('R4', d, `${Math.round(r.width)}x${Math.round(r.height)} px at ${Math.round(r.left)},${Math.round(r.top)} leaves the ${vw}x${vh} viewport`);
+      // The box a person sees: the dialog, clipped by any ancestor that scrolls it (a modal's wrapper may scroll).
+      let r = d.getBoundingClientRect();
+      let top = r.top; let bottom = r.bottom;
+      for (let a = d.parentElement; a && a !== document.body; a = a.parentElement) {
+        const oy = style(a).overflowY;
+        if (oy === 'visible') continue;
+        const ar = a.getBoundingClientRect();
+        top = Math.max(top, ar.top); bottom = Math.min(bottom, ar.bottom);
+      }
+      if (r.left < -1 || top < -1 || r.right > vw + 1 || bottom > vh + 1) {
+        add('R4', d, `${Math.round(r.width)}x${Math.round(bottom - top)} px at ${Math.round(r.left)},${Math.round(top)} leaves the ${vw}x${vh} viewport`);
         continue;
       }
       const buttons = [...d.querySelectorAll('button, [role="button"]')].filter((b) => shown(b) && !clippedAway(b));
       const last = buttons[buttons.length - 1];
       if (!last) continue;
       const b = last.getBoundingClientRect();
-      const inView = b.top >= Math.max(0, r.top) - 1 && b.bottom <= Math.min(vh, r.bottom) + 1;
-      if (inView) continue;
+      if (b.top >= top - 1 && b.bottom <= bottom + 1) continue;
+      // Out of view: the dialog's own body must scroll it into view (a wrapper that scrolls the whole dialog,
+      // buttons included, does not keep them in view).
       const scrolls = [d, ...d.querySelectorAll('*')].some((el) => {
         const oy = style(el).overflowY;
         return (oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 1 && el.contains(last);
       });
-      if (!scrolls) add('R4', d, 'its last button is out of view and its body does not scroll');
+      if (!scrolls) add('R4', d, `its last button is out of view (${Math.round(b.top)} px, the dialog shows ${Math.round(top)} to ${Math.round(bottom)}) and its body does not scroll it`);
     }
   }
 
@@ -285,12 +300,14 @@ function measureInPage({ rules, touch }) {
     };
     if (header) take(header);
     const main = document.querySelector('main');
+    // Only a bar across the frame's column counts (the action slot), not a side column that sticks (an aside).
+    const across = main ? main.getBoundingClientRect().width / 2 : 0;
     for (const el of main ? main.querySelectorAll('*') : []) {
       const s = style(el);
       if (s.position !== 'sticky' && s.position !== 'fixed') continue;
-      // The lock's lapse warning is a short-lived alert and is not counted (D15).
-      if (el.closest('[role="alert"]') || !shown(el)) continue;
+      if (!shown(el)) continue;
       const r = el.getBoundingClientRect();
+      if (r.width < across) continue;
       if (s.position === 'fixed') { take(el); continue; }
       const topEdge = s.top !== 'auto' ? parseFloat(s.top) : null;
       const bottomEdge = s.bottom !== 'auto' ? parseFloat(s.bottom) : null;
@@ -298,11 +315,22 @@ function measureInPage({ rules, touch }) {
       const stuckBottom = bottomEdge !== null && Math.abs(vh - r.bottom - bottomEdge) <= 1;
       if (stuckTop || stuckBottom) take(el);
     }
-    intervals.sort((a, b) => a[0] - b[0]);
+    // The lock's lapse warning is a short-lived alert and is not counted (D15): its span inside a counted box is cut out.
+    const merge = (list) => {
+      const merged = [];
+      for (const [top, bottom] of [...list].sort((a, b) => a[0] - b[0])) {
+        const last = merged[merged.length - 1];
+        if (last && top <= last[1]) last[1] = Math.max(last[1], bottom); else merged.push([top, bottom]);
+      }
+      return merged;
+    };
+    const alerts = merge(intervals.flatMap(([, , box]) => [...box.querySelectorAll('[role="alert"]')]
+      .filter(shown).map((a) => a.getBoundingClientRect()).map((a) => [Math.max(0, a.top), Math.min(vh, a.bottom)])
+      .filter(([t, b]) => b > t)));
     let covered = 0;
-    let end = -Infinity;
-    for (const [top, bottom] of intervals) {
-      if (top > end) { covered += bottom - top; end = bottom; } else if (bottom > end) { covered += bottom - end; end = bottom; }
+    for (const [top, bottom] of merge(intervals)) {
+      covered += bottom - top;
+      for (const [at, ab] of alerts) covered -= Math.max(0, Math.min(bottom, ab) - Math.max(top, at));
     }
     doc.scrollTop = before;
     if (covered > vh * 0.25 + 1) {

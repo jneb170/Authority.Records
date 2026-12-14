@@ -140,6 +140,12 @@ test.describe('the rules in a browser', () => {
     assert.deepEqual(targets(found, 'R1'), ['div.wrapper']);
   });
 
+  test('R1 flags a box that scrolls sideways outside a scroll region', async () => {
+    const found = await run(`<main><div id="wide" style="width:200px;overflow-x:auto"><div style="width:400px">x</div></div>
+      <div style="width:200px;overflow-x:auto"><div style="width:150px">fits</div></div></main>`, ['R1']);
+    assert.deepEqual(targets(found, 'R1'), ['div#wide']);
+  });
+
   test('R1 flags a scroll region that is not focusable or not labelled', async () => {
     const found = await run('<main><div id="bare" data-layout-scroll style="width:200px;overflow-x:auto"><div style="width:400px">x</div></div></main>', ['R1']);
     assert.deepEqual(targets(found, 'R1'), ['div#bare']);
@@ -168,6 +174,14 @@ test.describe('the rules in a browser', () => {
     const found = await run(`<main><button id="m" style="height:20px">M</button></main>
       <div role="dialog" aria-modal="true" aria-label="Ask"><button id="d" style="height:20px">D</button></div>`, ['R2']);
     assert.deepEqual(targets(found, 'R2'), ['button#d "D"']);
+  });
+
+  test('a React Aria modal, which makes the page inert and is not marked aria-modal, is measured alone', async () => {
+    const found = await run(`<div id="root" inert><header><button id="h" style="height:20px">H</button></header>
+      <main><button id="m" style="height:20px">M</button><input id="mi" style="font-size:10px"></main></div>
+      <div><section role="dialog" aria-label="Edit"><button id="d" style="height:20px">D</button></section></div>`, ['R1', 'R2', 'R3']);
+    assert.deepEqual(targets(found, 'R2'), ['button#d "D"']);
+    assert.deepEqual(targets(found, 'R3'), []);
   });
 
   test('R2 at the desk: 24 px', async () => {
@@ -204,6 +218,12 @@ test.describe('the rules in a browser', () => {
     const scrolls = `<div role="dialog" aria-modal="true" style="position:fixed;top:0;height:700px;width:300px;overflow-y:auto">
       <div style="height:1100px">body</div><button>OK</button></div>`;
     assert.deepEqual(await run(scrolls, ['R4']), []);
+    // A wrapper that scrolls the whole dialog keeps it inside the viewport but scrolls its buttons away.
+    const wrapper = (footer) => `<div style="position:fixed;top:0;max-height:700px;overflow-y:auto;width:320px">
+      <section role="dialog" id="wrapped" aria-label="Wrapped"><div style="height:1100px">body</div>
+      <div style="${footer}"><button>OK</button></div></section></div>`;
+    assert.deepEqual(targets(await run(wrapper(''), ['R4']), 'R4'), ['section[role=dialog]#wrapped "Wrapped"']);
+    assert.deepEqual(await run(wrapper('position:sticky;bottom:0;background:#fff'), ['R4']), []);
   });
 
   test('R5 counts the header and a stuck box in main, not a sticky sidebar or a dialog overlay', async () => {
@@ -216,6 +236,20 @@ test.describe('the rules in a browser', () => {
     const found = await run(page_(200), ['R5']);
     assert.deepEqual(targets(found, 'R5'), ['frame edges']);
     assert.match(found[0].detail, /256 px of 800/);
+    // A sticky aside beside the content, and a lapse warning inside the bar, are not counted.
+    const aside = `<div style="display:grid;grid-template-columns:100px 1fr"><nav></nav>
+      <div><header style="position:sticky;top:0;height:56px">head</header>
+        <main style="display:grid;grid-template-columns:1fr 150px;align-items:start;width:600px"><div style="height:3000px">content</div>
+          <aside style="position:sticky;top:56px;height:500px">search first</aside>
+          <div style="grid-column:1/3;position:sticky;bottom:0;height:200px"><div role="alert" style="height:120px">lapsing</div>Save</div>
+        </main></div></div>`;
+    assert.deepEqual(await run(aside, ['R5']), []);
+    // A sticky box in view at its place in the flow, not at its stuck edge, is not counted; once stuck it is.
+    const flow = (before) => `<header style="position:sticky;top:0;height:56px">head</header><main>
+      <div style="height:${before}px"></div><div style="height:300px"><div style="position:sticky;top:56px;height:200px">box</div></div>
+      <div style="height:1500px"></div></main>`;
+    assert.deepEqual(await run(flow(1400), ['R5']), []);
+    assert.match((await run(flow(1000), ['R5']))[0].detail, /256 px of 800/);
     // A page with a dialog open is not measured for R5.
     assert.deepEqual(await run(`${page_(200)}<div role="dialog" style="position:fixed;inset:0">overlay</div>`, ['R5']), []);
   });
