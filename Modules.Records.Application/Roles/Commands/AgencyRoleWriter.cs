@@ -197,7 +197,8 @@ internal static class AgencyRoleWriter
         var agencyId = ActiveAgency(tenant);
         using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
 
-        // Every row the agency ever had, deleted ones included, so a key is never reused and the limit counts them all (R1, R18).
+        // Every row the agency ever had, deleted ones included, so a key is never reused (R1); the limit counts the live rows,
+        // retired ones included (R18).
         var rows = await db.AgencyRoles.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
             .Where(r => r.JurisdictionId == tenant.GetJurisdictionId() && r.AgencyId == agencyId)
             .ToListAsync(cancellationToken);
@@ -214,8 +215,18 @@ internal static class AgencyRoleWriter
             key = AgencyRoleNames.NewCustomKey();
 
         var none = new Dictionary<string, PermissionScope>(StringComparer.Ordinal);
-        var confirmed = await CheckGrantAsync(agencyId, roles, modules, separation, currentUser.IsInRole, key, none, grants,
-            confirmRestrictedAccess, cancellationToken);
+        IReadOnlyList<string> confirmed;
+        try
+        {
+            confirmed = await CheckGrantAsync(agencyId, roles, modules, separation, currentUser.IsInRole, key, none, grants,
+                confirmRestrictedAccess, cancellationToken);
+        }
+        catch (SeparationOfDutiesRefusedException refused)
+        {
+            // The role is not saved, so the refusal names it as the request did, not by a key nobody has seen.
+            throw new SeparationOfDutiesRefusedException(refused.Rule,
+                refused.Message.Replace($"the {key} role", $"the {name.Trim()} role", StringComparison.Ordinal));
+        }
 
         var basedOnDefaults = basedOn is null ? null : RoleGrants.StoredDefaults(basedOn).ToArray();
         var row = AgencyRole.CreateCustom(tenant.GetJurisdictionId(), agencyId, key, name, description, basedOn,
@@ -340,7 +351,10 @@ internal static class AgencyRoleWriter
 
         var holders = await store.GetRoleHoldersAsync(agencyId, roleName, cancellationToken);
         if (holders.Count > 0)
-            throw RoleInUseException.Held(roleName, name, holders.Select(h => h.UserName).ToList());
+            throw RoleInUseException.Held(roleName, name, holders
+                .Select(h => h.Name ?? Organization.Queries.OrganizationDtos.UserWithoutName)
+                .Order(StringComparer.Ordinal)
+                .ToList());
 
         var settings = new List<string>();
         if ((await LockTakeoverRoles.ResolveAsync(db, agencyId, cancellationToken)).Contains(roleName))

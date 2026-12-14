@@ -55,11 +55,12 @@ public static partial class AgencyRoleNames
 
     /// <summary>
     /// The names no role may be given but its own (R4), case ignored: every default role's key and its code display name, and
-    /// <c>Super</c>, whatever the agency renamed that default to, so a custom role can never pass for a default one in a
-    /// screen or the log.
+    /// <c>Super</c> and its name, whatever the agency renamed that default to, so a custom role can never pass for a default one
+    /// in a screen or the log.
     /// </summary>
     public static IReadOnlyList<string> ReservedNames { get; } =
-        RoleNames.Agency.SelectMany(k => new[] { k, RoleNames.DisplayName(k) }).Append(RoleNames.Super)
+        RoleNames.Agency.SelectMany(k => new[] { k, RoleNames.DisplayName(k) })
+            .Append(RoleNames.Super).Append(RoleNames.DisplayName(RoleNames.Super))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>
@@ -76,6 +77,14 @@ public static partial class AgencyRoleNames
             return $"A role's name is {MinNameLength} to {AgencyRole.DisplayNameMaxLength} characters.";
         if (AgencyRole.UnsafeCharacter(trimmed) is { } unsafeCharacter)
             return $"A role's name cannot hold {unsafeCharacter}.";
+        // A name that looks like another (two spaces, a space other than the ordinary one) or closes the quotes an audit row puts
+        // around it (a typographic quotation mark) is refused; the log names every role by its key as well (R1).
+        if (trimmed.Contains("  ", StringComparison.Ordinal))
+            return "A role's name cannot hold two spaces in a row.";
+        if (trimmed.Any(c => c != ' ' && char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.SpaceSeparator))
+            return "A role's name cannot hold a space other than an ordinary one.";
+        if (trimmed.IndexOfAny(QuotationMarks) >= 0)
+            return "A role's name cannot hold a quotation mark.";
 
         var own = IsDefaultKey(key) ? new[] { key!, RoleNames.DisplayName(key!) } : [];
         if (ReservedNames.Any(r => Same(r, trimmed)) && !own.Any(o => Same(o, trimmed)))
@@ -97,6 +106,8 @@ public static partial class AgencyRoleNames
             return $"A role's description is at most {AgencyRole.DescriptionMaxLength} characters.";
         return AgencyRole.UnsafeCharacter(trimmed) is { } unsafeCharacter ? $"A role's description cannot hold {unsafeCharacter}." : null;
     }
+
+    private static readonly char[] QuotationMarks = ['\u201C', '\u201D', '\u201E', '\u201F', '\u00AB', '\u00BB', '\u2033', '\u301D', '\u301E', '\uFF02'];
 
     // Case ignored as the culture-free upper and lower cases have it, so "ADMIN" and "admin" are the same name everywhere.
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

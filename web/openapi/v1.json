@@ -7354,10 +7354,7 @@
           }
         },
         "required": [
-          "name",
-          "description",
-          "copyFrom",
-          "grants"
+          "name"
         ],
         "type": "object"
       },
@@ -33215,8 +33212,6 @@
           }
         },
         "required": [
-          "name",
-          "description",
           "expectedVersion"
         ],
         "type": "object"

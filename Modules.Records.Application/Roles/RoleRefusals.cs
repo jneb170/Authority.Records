@@ -32,7 +32,8 @@ public sealed class RoleRetiredException(string role)
 
 /// <summary>
 /// Retiring a role that is in use (roadmap 1.3R, R5): someone holds it, or a setting names it. A 422 <see cref="Code"/> over
-/// HTTP, with <see cref="Holders"/> (the user names, at most <see cref="HoldersNamed"/>, and how many there are in all) or
+/// HTTP, with <see cref="Holders"/> (their names, never an email, at most <see cref="HoldersNamed"/>, and how many there are
+/// in all) or
 /// <see cref="Settings"/> (the setting keys).
 /// </summary>
 public sealed class RoleInUseException : InvalidOperationException
@@ -55,7 +56,7 @@ public sealed class RoleInUseException : InvalidOperationException
     /// <summary>The role's key.</summary>
     public string Role { get; }
 
-    /// <summary>Who holds the role, by user name, in order, at most <see cref="HoldersNamed"/>; empty when a setting is the reason.</summary>
+    /// <summary>Who holds the role, by name, in order, at most <see cref="HoldersNamed"/>; empty when a setting is the reason.</summary>
     public IReadOnlyList<string> Holders { get; }
 
     /// <summary>How many hold the role.</summary>

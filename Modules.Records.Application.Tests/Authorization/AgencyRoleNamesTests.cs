@@ -203,4 +203,20 @@ public sealed class AgencyRoleNamesTests
         }
         Assert.Equal(50, AgencyRoleNames.MaxCustomRoles);
     }
+
+    [Theory]
+    [InlineData("Reserve  officer")]
+    [InlineData("Reserve\u00A0officer")]
+    [InlineData("Reserve\u2003officer")]
+    [InlineData("Reserve \u201Cofficer\u201D")]
+    [InlineData("Reserve \u00ABofficer\u00BB")]
+    public void A_name_that_looks_like_another_or_closes_an_audit_rows_quotes_is_refused(string name)
+        => Assert.NotNull(AgencyRoleNames.NameRefusal(name, key: null, []));
+
+    [Fact]
+    public void The_Super_roles_name_is_reserved_too()
+    {
+        Assert.NotNull(AgencyRoleNames.NameRefusal(RoleNames.DisplayName(RoleNames.Super), key: null, []));
+        Assert.NotNull(AgencyRoleNames.NameRefusal(RoleNames.DisplayName(RoleNames.Super).ToUpperInvariant(), key: null, []));
+    }
 }

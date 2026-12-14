@@ -399,4 +399,52 @@ public sealed class AgencyRoleRequestsTests : IDisposable
             Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("This harness gives no roles.");
     }
+
+    [Fact]
+    public async Task Giving_a_retired_role_is_checked_against_the_grants_it_keeps()
+    {
+        // A retired role grants nothing, but it grants again when reinstated: giving it is weighed by what it keeps (R5), so
+        // nobody gives it past D37 or the restricted-access rule for a later reinstatement to hand over.
+        var officer = AgencyRole.Create(JurisdictionId, AgencyA, RoleNames.Officer);
+        officer.Retire(new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc));
+        var juvenile = AgencyRole.CreateCustom(JurisdictionId, AgencyA, "custom-abcdef123456", "Youth detective", null, null,
+            [Permissions.IncidentRead, Permissions.RestrictedJuvenile], null);
+        juvenile.Retire(new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc));
+        await StoreAsync(AgencyA, officer, juvenile);
+        var roles = Roles();
+        Assert.Empty(roles.GrantsFor(AgencyA, RoleNames.Officer));
+        Assert.Equal(RoleGrants.Defaults(RoleNames.Officer), roles.KeptGrantsFor(AgencyA, RoleNames.Officer));
+
+        bool Dispatcher(string role) => role == RoleNames.Dispatcher;
+        var refused = UserRoleAssignmentRule.Refusal(roles, Dispatcher, new HashSet<Guid> { AgencyA }, [(RoleNames.Officer, AgencyA)]);
+        Assert.NotNull(refused);
+        Assert.Contains($"The {RoleNames.Officer} role grants permissions you don't hold", refused);
+        Assert.Equal([Permissions.RestrictedJuvenile],
+            UserRoleAssignmentRule.RestrictedAccessGiven(roles, Dispatcher, [(juvenile.RoleName, AgencyA)]));
+    }
+
+    [Fact]
+    public async Task A_new_role_refused_by_a_separation_rule_is_named_as_asked_and_not_made()
+    {
+        await Send(new Modules.Records.Application.Roles.Commands.AddPermissionConflict.AddPermissionConflictCommand(
+            Permissions.IncidentApprove, Permissions.IncidentVoid, SeparationModes.Enforce));
+
+        var refused = await Assert.ThrowsAsync<SeparationOfDutiesRefusedException>(() => Send(new CreateAgencyRoleCommand("Night sergeant", null, null,
+            [new(Permissions.IncidentRead, "agency"), new(Permissions.IncidentApprove, "agency"), new(Permissions.IncidentVoid, "agency")], false)));
+        Assert.Contains("the Night sergeant role can't hold", refused.Message);
+        Assert.DoesNotContain(AgencyRoleNames.CustomPrefix, refused.Message);
+        Assert.Empty(await RoleMessagesAsync("Created"));
+    }
+
+    [Fact]
+    public async Task The_classic_roles_pages_save_takes_a_custom_role_through_the_same_writer()
+    {
+        var made = await Send(new CreateAgencyRoleCommand("Reserve officer", null, null, [new(Permissions.IncidentRead, "agency")], false));
+
+        var version = await Send(new Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions.SetAgencyRolePermissionsCommand(
+            made.Role, [Permissions.IncidentRead, Permissions.NameRead], made.Version));
+
+        Assert.True(version > made.Version);
+        Assert.Contains(Permissions.NameRead, Roles().For(AgencyA, made.Role));
+    }
 }

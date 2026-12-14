@@ -156,10 +156,11 @@ public sealed record ResetAgencyRoleRequest(long ExpectedVersion, bool ConfirmRe
 /// (null to copy the source's, or for none), and the confirmation that restricted access the role holds was meant (R10).
 /// </summary>
 public sealed record CreateAgencyRoleRequest(
-    string? Name, string? Description, string? CopyFrom, IReadOnlyList<RoleGrantRequest>? Grants, bool ConfirmRestrictedAccess = false);
+    string? Name, string? Description = null, string? CopyFrom = null, IReadOnlyList<RoleGrantRequest>? Grants = null,
+    bool ConfirmRestrictedAccess = false);
 
 /// <summary>Body of <c>PUT /api/v1/roles/{role}</c> (roadmap 1.3R, R4): the name and description, and the version the list returned.</summary>
-public sealed record UpdateAgencyRoleRequest(string? Name, string? Description, long ExpectedVersion);
+public sealed record UpdateAgencyRoleRequest(long ExpectedVersion, string? Name = null, string? Description = null);
 
 /// <summary>Body of <c>POST /api/v1/roles/{role}/retire</c> (roadmap 1.3R, R5): the version the list returned.</summary>
 public sealed record RetireAgencyRoleRequest(long ExpectedVersion);

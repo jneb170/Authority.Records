@@ -471,7 +471,9 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             HttpStatusCode.UnprocessableEntity);
         Assert.Equal(ApiProblems.RoleInUseCode, Problem.Code(held));
         Assert.Equal(1, held.GetProperty("holderCount").GetInt32());
-        Assert.Equal(clerk.Email, Assert.Single(held.GetProperty("holders").EnumerateArray()).GetString(), ignoreCase: true);
+        Assert.Equal(clerk.DisplayName, Assert.Single(held.GetProperty("holders").EnumerateArray()).GetString());
+        // Named, never by the email, which only admin.users reads.
+        Assert.DoesNotContain(clerk.Email, held.GetRawText(), StringComparison.OrdinalIgnoreCase);
 
         var setting = await Problem.ReadAsync(await admin.PostAsync($"/api/v1/roles/{RoleNames.Supervisor}/retire", new { expectedVersion = 0 }),
             HttpStatusCode.UnprocessableEntity);

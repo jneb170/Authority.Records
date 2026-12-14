@@ -96,14 +96,14 @@ public sealed class UserRoleStore(IServiceScopeFactory scopes) : IUserRoleStore
         var memberIds = authDb.UserAgencies.Where(m => m.AgencyId == agencyId).Select(m => m.UserId);
         var users = await authDb.Users.AsNoTracking()
             .Where(u => u.JurisdictionId == agency.JurisdictionId && (u.AgencyId == agencyId || memberIds.Contains(u.Id)))
-            .Select(u => new { u.Id, u.UserName })
+            .Select(u => new { u.Id, u.FirstName, u.LastName })
             .ToListAsync(cancellationToken);
         var roles = await RolesOfAsync(authDb, users.Select(u => u.Id).ToList(), cancellationToken);
 
         return users
             .Where(u => Guid.TryParse(u.Id, out _) && roles.GetValueOrDefault(u.Id)?.Contains(role, StringComparer.Ordinal) == true)
-            .Select(u => new RoleHolder(Guid.Parse(u.Id), u.UserName ?? u.Id))
-            .OrderBy(h => h.UserName, StringComparer.Ordinal)
+            // The name only, never the user name, which is the email (only admin.users reads it).
+            .Select(u => new RoleHolder(Guid.Parse(u.Id), $"{u.FirstName} {u.LastName}".Trim() is { Length: > 0 } name ? name : null))
             .ToList();
     }
 
