@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Arrest } from './api';
+import type { Arrest, NameSnapshot } from './api';
 import {
   arrestFormSchema,
   arrestValues,
   snapshotFields,
+  snapshotValues,
+  toSnapshotRequest,
   toUpdateRequest,
   type ArrestFormValues,
   type FormContext,
@@ -85,6 +87,16 @@ describe('the arrest form', () => {
       sIsCitizen: 'yes',
       sPrimaryAddress: '1 Main St',
     });
+  });
+
+  it('sends a changed licence number in capitals, and an unchanged stored one as it was', () => {
+    const snapshot = snapshotValues(null);
+    const typed = { ...snapshot, sDriversLicenseNumber: 'ab12345' };
+    expect(toSnapshotRequest(typed, undefined, (f) => f === 'sDriversLicenseNumber').driversLicenseNumber).toBe(
+      'AB12345',
+    );
+    const stored = { driversLicenseNumber: 'ab12345' } as NameSnapshot;
+    expect(toSnapshotRequest(typed, stored, () => false).driversLicenseNumber).toBe('ab12345');
   });
 
   it('starts a date-only arrest empty, and accepts it left empty', () => {

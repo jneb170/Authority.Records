@@ -877,7 +877,7 @@ function IncidentEditor({
                 user={user}
                 settings={settings}
                 editing={editing}
-                canChange={editability.sections.nibrs}
+                canChange={editability.sections.nibrs && !lock.takenOver}
                 headingId="sec-nibrs"
                 onActivity={() => lock.noteActivity()}
                 onDraft={setNibrsDraft}

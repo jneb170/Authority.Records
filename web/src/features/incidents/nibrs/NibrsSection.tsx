@@ -284,6 +284,7 @@ export function NibrsSection({
           What the FBI receives for this incident: each Group A offense, who it happened to and who did it. Missing
           fields are listed under "NIBRS check" and don't stop you saving.
         </span>
+        {canChange && !editing && <span className={styles.muted}> Press Modify to add or change them.</span>}
       </p>
       {done && (
         <div ref={doneRef} tabIndex={-1}>
