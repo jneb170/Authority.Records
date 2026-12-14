@@ -33,6 +33,8 @@ test('editing under the lock: keyboard shortcuts, a client error in the summary,
   const originalNumber = await incidentNumber.inputValue();
   const number = page.getByRole('textbox', { name: /CFS number/ });
   const original = await number.inputValue();
+  // fill() honours maxlength, so lift it to type a value the schema refuses.
+  await number.evaluate((el) => el.removeAttribute('maxlength'));
   await number.fill('x'.repeat(60));
   await page.keyboard.press('Alt+s');
   const summary = page.getByRole('alert').filter({ hasText: 'needs attention' });
