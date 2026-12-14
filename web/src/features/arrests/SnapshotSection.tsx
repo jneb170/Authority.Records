@@ -166,8 +166,15 @@ export function SnapshotSection({
               picklist={ArrestPicklists.race}
               loadedId={loaded.sRaceId}
             />
-            <FormTextField {...common} name="sHeightInches" label="Height (inches)" maxLength={3} mono />
-            <FormTextField {...common} name="sWeightLbs" label="Weight (lbs)" maxLength={4} mono />
+            <FormTextField
+              {...common}
+              name="sHeightInches"
+              label="Height (inches)"
+              maxLength={3}
+              inputMode="numeric"
+              mono
+            />
+            <FormTextField {...common} name="sWeightLbs" label="Weight (lbs)" maxLength={4} inputMode="numeric" mono />
             <PicklistField
               {...common}
               name="sHairColorId"
@@ -217,11 +224,19 @@ export function SnapshotSection({
 
       <h3 className={styles.subTitle}>Contact</h3>
       <div className={styles.grid}>
-        <FormTextField {...common} name="sPrimaryPhone" label="Primary phone" maxLength={25} autoComplete="off" />
+        <FormTextField
+          {...common}
+          name="sPrimaryPhone"
+          label="Primary phone"
+          type="tel"
+          maxLength={25}
+          autoComplete="off"
+        />
         <FormTextField
           {...common}
           name="sPrimaryPhoneExtension"
           label="Primary phone extension"
+          inputMode="numeric"
           maxLength={10}
           autoComplete="off"
         />
@@ -229,6 +244,7 @@ export function SnapshotSection({
           {...common}
           name="sWorkPhone"
           label={isPerson ? 'Work phone' : 'Secondary phone'}
+          type="tel"
           maxLength={25}
           autoComplete="off"
         />
@@ -236,14 +252,23 @@ export function SnapshotSection({
           {...common}
           name="sWorkPhoneExtension"
           label={isPerson ? 'Work phone extension' : 'Secondary phone extension'}
+          inputMode="numeric"
           maxLength={10}
           autoComplete="off"
         />
-        <FormTextField {...common} name="sOtherPhone" label="Other phone" maxLength={25} autoComplete="off" />
+        <FormTextField
+          {...common}
+          name="sOtherPhone"
+          label="Other phone"
+          type="tel"
+          maxLength={25}
+          autoComplete="off"
+        />
         <FormTextField
           {...common}
           name="sOtherPhoneExtension"
           label="Other phone extension"
+          inputMode="numeric"
           maxLength={10}
           autoComplete="off"
         />

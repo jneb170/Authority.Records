@@ -312,8 +312,22 @@ export function DefendantSection({
                   picklist={CitationPicklists.race}
                   loadedId={loaded.sRaceId}
                 />
-                <FormTextField {...common} name="sHeightInches" label="Height (inches)" maxLength={3} mono />
-                <FormTextField {...common} name="sWeightLbs" label="Weight (lbs)" maxLength={4} mono />
+                <FormTextField
+                  {...common}
+                  name="sHeightInches"
+                  label="Height (inches)"
+                  maxLength={3}
+                  inputMode="numeric"
+                  mono
+                />
+                <FormTextField
+                  {...common}
+                  name="sWeightLbs"
+                  label="Weight (lbs)"
+                  maxLength={4}
+                  inputMode="numeric"
+                  mono
+                />
               </div>
               <h3 className={styles.subTitle}>Identifiers</h3>
               <div className={styles.grid}>

@@ -90,8 +90,8 @@ export function VehicleFields({ formId, form, editing, loaded }: PartsProps) {
         picklist={CitationPicklists.state}
         loadedId={loaded.vPlateStateId}
       />
-      <FormTextField {...common} name="vPlateYear" label="Plate year" maxLength={4} mono />
-      <FormTextField {...common} name="vModelYear" label="Model year" maxLength={4} mono />
+      <FormTextField {...common} name="vPlateYear" label="Plate year" maxLength={4} inputMode="numeric" mono />
+      <FormTextField {...common} name="vModelYear" label="Model year" maxLength={4} inputMode="numeric" mono />
       <FormTextField {...common} name="vMake" label="Make" maxLength={partWidths.vMake} />
       <FormTextField {...common} name="vStyle" label="Style" maxLength={partWidths.vStyle} />
       <FormTextField {...common} name="vColor" label="Colour" maxLength={partWidths.vColor} />
@@ -127,7 +127,7 @@ export function ViolationFields(props: PartsProps) {
         <div className={styles.wide}>
           <FormTextField {...common} name="fPrimary" label="Primary violation" maxLength={partWidths.fPrimary} />
         </div>
-        <FormTextField {...common} name="fSpeed" label="Speed (mph)" maxLength={9} mono />
+        <FormTextField {...common} name="fSpeed" label="Speed (mph)" inputMode="numeric" maxLength={9} mono />
         <FormTextField {...common} name="fZone" label="Zone (mph)" maxLength={9} mono />
         <PicklistField
           {...common}

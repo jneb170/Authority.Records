@@ -580,6 +580,7 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
             label="Age from"
             value={ageMin}
             onChange={setAgeMin}
+            inputMode="numeric"
             maxLength={3}
             description="0 to 120"
             error={errors.ageMin}
@@ -588,6 +589,7 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
             label="Age to"
             value={ageMax}
             onChange={setAgeMax}
+            inputMode="numeric"
             maxLength={3}
             error={errors.ageMax}
             description={
@@ -596,12 +598,54 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
           />
           <TextField label="Born from" type="date" value={dobFrom} onChange={setDobFrom} />
           <TextField label="Born to" type="date" value={dobTo} onChange={setDobTo} />
-          <TextField label="Weight from (lb)" value={wMin} onChange={setWMin} maxLength={4} error={errors.wMin} />
-          <TextField label="Weight to (lb)" value={wMax} onChange={setWMax} maxLength={4} error={errors.wMax} />
-          <TextField label="Height from (ft)" value={hMinFt} onChange={setHMinFt} maxLength={1} error={errors.hMinFt} />
-          <TextField label="Height from (in)" value={hMinIn} onChange={setHMinIn} maxLength={2} error={errors.hMinIn} />
-          <TextField label="Height to (ft)" value={hMaxFt} onChange={setHMaxFt} maxLength={1} error={errors.hMaxFt} />
-          <TextField label="Height to (in)" value={hMaxIn} onChange={setHMaxIn} maxLength={2} error={errors.hMaxIn} />
+          <TextField
+            label="Weight from (lb)"
+            value={wMin}
+            onChange={setWMin}
+            inputMode="numeric"
+            maxLength={4}
+            error={errors.wMin}
+          />
+          <TextField
+            label="Weight to (lb)"
+            value={wMax}
+            onChange={setWMax}
+            inputMode="numeric"
+            maxLength={4}
+            error={errors.wMax}
+          />
+          <TextField
+            label="Height from (ft)"
+            value={hMinFt}
+            onChange={setHMinFt}
+            inputMode="numeric"
+            maxLength={1}
+            error={errors.hMinFt}
+          />
+          <TextField
+            label="Height from (in)"
+            value={hMinIn}
+            onChange={setHMinIn}
+            inputMode="numeric"
+            maxLength={2}
+            error={errors.hMinIn}
+          />
+          <TextField
+            label="Height to (ft)"
+            value={hMaxFt}
+            onChange={setHMaxFt}
+            inputMode="numeric"
+            maxLength={1}
+            error={errors.hMaxFt}
+          />
+          <TextField
+            label="Height to (in)"
+            value={hMaxIn}
+            onChange={setHMaxIn}
+            inputMode="numeric"
+            maxLength={2}
+            error={errors.hMaxIn}
+          />
         </div>
       </fieldset>
     </form>

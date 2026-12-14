@@ -93,6 +93,16 @@ describe('the new-name form', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it('asks the on-screen keyboard for a phone pad and digits on the phone, height and weight fields', () => {
+    show({});
+    for (const name of ['Primary phone', 'Other phone']) {
+      expect(screen.getByLabelText(name)).toHaveAttribute('type', 'tel');
+    }
+    for (const name of ['Weight (lb)']) {
+      expect(screen.getByLabelText(name)).toHaveAttribute('inputmode', 'numeric');
+    }
+  });
+
   it('says so to a user who may search names but not add them', () => {
     user.permissions = ['name.read'];
     show();

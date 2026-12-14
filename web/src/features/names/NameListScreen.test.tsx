@@ -159,7 +159,7 @@ describe('NameListScreen', () => {
     expect(screen.getByRole('searchbox', { name: /Part of a name/ })).toHaveValue('Nguyen');
   });
 
-  it('shows the first address\'s filters again after a search and Back to it', async () => {
+  it("shows the first address's filters again after a search and Back to it", async () => {
     const view = show({});
     await userEvent.type(screen.getByRole('searchbox', { name: /Part of a name/ }), 'Carter{Enter}');
     view.show({ q: 'Carter', page: 1 });
@@ -178,6 +178,14 @@ describe('NameListScreen', () => {
       /looks like an SSN or a license number/,
     );
     expect(screen.getByRole('textbox', { name: 'Age from' })).toHaveAccessibleDescription(/0 to 120/);
+  });
+
+  it('asks the on-screen keyboard for digits on the age, weight and height fields', async () => {
+    show({});
+    await userEvent.click(screen.getByRole('button', { name: 'Refine' }));
+    for (const name of ['Age from', 'Age to', 'Weight from (lb)', 'Height to (in)']) {
+      expect(screen.getByRole('textbox', { name })).toHaveAttribute('inputmode', 'numeric');
+    }
   });
 
   it('does not search an identifier that a history entry still holds, and says so', async () => {
