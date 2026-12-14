@@ -387,7 +387,8 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// double quote, or a quotation mark that reads as one (<see cref="DoubleQuoteLookAlikes"/>), since the audit rows put a
     /// name and a description between double quotes (<c>Officer ("Deputy")</c>), so one inside could make a row read as other
     /// text; or a control, format, separator, private-use or unassigned character (a line break, a tab, a right-to-left
-    /// override, a zero-width space), which could hide or reorder what a row or a screen shows. A single quotation mark or
+    /// override, a zero-width space), which could hide or reorder what a row or a screen shows; or a combining mark at the start
+    /// or after a space, which belongs on no letter and over a space can draw a quote. A single quotation mark or
     /// apostrophe closes no double quote, so a description may hold one (a name may not: <c>AgencyRoleNames.NameRefusal</c>).
     /// </summary>
     public static string? UnsafeCharacter(string text)
@@ -405,15 +406,23 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
                 // A pair is one character outside the basic plane (an emoji); half of one is not text.
                 if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
                 {
+                    var codePoint = char.ConvertToUtf32(c, text[i + 1]);
+                    if (DoubleQuoteLookAlikes.Contains(codePoint))
+                        return $"a quotation mark (U+{codePoint:X4})";
                     var category = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(text, i);
                     if (category is System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.PrivateUse
                         or System.Globalization.UnicodeCategory.OtherNotAssigned)
-                        return $"a control or formatting character (U+{char.ConvertToUtf32(c, text[i + 1]):X4})";
+                        return $"a control or formatting character (U+{codePoint:X4})";
+                    if (IsMark(category) && (i == 0 || text[i - 1] == ' '))
+                        return $"a combining mark that is not on a letter (U+{codePoint:X4})";
                     i++;
                     continue;
                 }
                 return "half of a character";
             }
+            // A combining mark belongs on a letter: at the start, or on a space, it can draw a quote or hide what follows.
+            if (IsMark(char.GetUnicodeCategory(c)) && (i == 0 || text[i - 1] == ' '))
+                return $"a combining mark that is not on a letter (U+{(int)c:X4})";
             switch (char.GetUnicodeCategory(c))
             {
                 case System.Globalization.UnicodeCategory.Control:
@@ -428,14 +437,20 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
         return null;
     }
 
+    private static bool IsMark(System.Globalization.UnicodeCategory category)
+        => category is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark
+            or System.Globalization.UnicodeCategory.EnclosingMark;
+
     /// <summary>
-    /// The double quotation marks other than <c>"</c>, and the marks drawn like one (double primes, the full-width quote), which
-    /// a reader could take for the end of an audit row's quotes (roadmap 1.3R, R4).
+    /// The double quotation marks other than <c>"</c>, and the marks drawn like one (double primes, double apostrophes and
+    /// accents, the ditto mark, gershayim, the quotation ornaments, the full-width quote), by code point, which a reader could
+    /// take for the end of an audit row's quotes (roadmap 1.3R, R4). With them, a combining mark that starts the text or
+    /// follows a space is refused (<see cref="UnsafeCharacter"/>), since one over a space can draw a quote.
     /// </summary>
-    public static readonly IReadOnlySet<char> DoubleQuoteLookAlikes = new HashSet<char>
+    public static readonly IReadOnlySet<int> DoubleQuoteLookAlikes = new HashSet<int>
     {
-        '«', '»', 'ʺ', '˝', '“', '”', '„', '‟', '″', '‶', '⹂', '〃',
-        '〝', '〞', '〟', '＂',
+        0x00AB, 0x00BB, 0x02BA, 0x02DD, 0x02EE, 0x02F5, 0x02F6, 0x05F4, 0x201C, 0x201D, 0x201E, 0x201F, 0x2033, 0x2036,
+        0x275D, 0x275E, 0x2760, 0x2E42, 0x3003, 0x301D, 0x301E, 0x301F, 0xFF02, 0x1F676, 0x1F677, 0x1F678,
     };
 
     private static string Join(IEnumerable<string> permissions)
