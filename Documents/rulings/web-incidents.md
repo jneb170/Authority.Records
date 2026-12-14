@@ -30,3 +30,13 @@ Source: the usability quick wins (`Documents/backlog-react-usability.md`, "Quick
 - The incident number stays editable on the create screen (blank takes the agency's next number) and is **read only
   once the incident exists**, on every edit. Carried out in `IncidentScreen.tsx` ("Report numbers"); the end-to-end
   specs now start an edit at the CFS number.
+
+## Owner decisions (14 December, about 22:42 UTC)
+
+Answered by: the owner
+Source: PR 724 (read-only incident number)
+
+- A report whose incident number is wrong (NIBRS errors 115, 117 and RMS-001 reject a blank, malformed or too long
+  number) is fixed by a separate **"Correct incident number" action**: audited, with a reason, limited to users
+  granted a permission for it, not by leaving the field editable. Queued as its own Opus build after vehicles PR 7;
+  not built yet.
