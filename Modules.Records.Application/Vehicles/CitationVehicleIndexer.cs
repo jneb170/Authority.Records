@@ -320,10 +320,13 @@ public static class CitationVehicleIndexer
             || vehicle.Plates.Count > 1 || vehicle.Plates.Any(p => p.RecordedByAgencyId != vehicle.AgencyId))
             return false;
 
-        var used = await db.VehicleInvolvements.AsNoTracking().IgnoreQueryFilters().AnyAsync(i => i.VehicleId == vehicleId, cancellationToken)
-                   || await db.PropertyItems.AsNoTracking().IgnoreQueryFilters().AnyAsync(p => p.VehicleId == vehicleId, cancellationToken)
-                   || await db.VehicleStatusEntries.AsNoTracking().IgnoreQueryFilters().AnyAsync(e => e.VehicleId == vehicleId, cancellationToken)
-                   || await db.CitationVehicleLinks.AsNoTracking().IgnoreQueryFilters()
+        // Every row in the jurisdiction holds the vehicle, another agency's or a deleted one (the pass runs in system mode,
+        // so the Visibility filter is already off).
+        string[] everyRow = [QueryFilterNames.Agency, QueryFilterNames.SoftDelete];
+        var used = await db.VehicleInvolvements.AsNoTracking().IgnoreQueryFilters(everyRow).AnyAsync(i => i.VehicleId == vehicleId, cancellationToken)
+                   || await db.PropertyItems.AsNoTracking().IgnoreQueryFilters(everyRow).AnyAsync(p => p.VehicleId == vehicleId, cancellationToken)
+                   || await db.VehicleStatusEntries.AsNoTracking().IgnoreQueryFilters(everyRow).AnyAsync(e => e.VehicleId == vehicleId, cancellationToken)
+                   || await db.CitationVehicleLinks.AsNoTracking().IgnoreQueryFilters(everyRow)
                        .AnyAsync(l => l.VehicleId == vehicleId && l.CitationId != citationId, cancellationToken);
         if (used)
             return false;
