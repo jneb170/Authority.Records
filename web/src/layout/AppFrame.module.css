@@ -309,4 +309,8 @@
   .main {
     padding: var(--space-4) var(--space-3);
   }
+
+  .actions {
+    padding-block: var(--space-1) calc(var(--space-1) + env(safe-area-inset-bottom, 0px));
+  }
 }

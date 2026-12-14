@@ -253,7 +253,8 @@ export function LockBanner({
             <div className={styles.text}>
               <span className={`${styles.mode} ${styles.modeEditing}`}>Editing</span>
               <span>
-                You are editing. The lock lapses in <strong className={styles.clock}>{clock(lock.secondsLeft)}</strong>{' '}
+                {/* The label says it on a phone, where the bar is kept to one line of text (R5). */}
+                <span className={styles.onWide}>You are editing. </span>The lock lapses in <strong className={styles.clock}>{clock(lock.secondsLeft)}</strong>{' '}
                 without input.
               </span>
             </div>
