@@ -301,7 +301,7 @@ function details(values: NameFormValues, storedMaskedSsn: string | null | undefi
     fbiNumber: p(orNull(values.fbiNumber)),
     localNumber: p(orNull(values.localNumber)),
     fingerprintClassification: p(fpc === null ? null : fpc.toUpperCase()),
-    driversLicenseNumber: p(orNull(values.driversLicenseNumber)),
+    driversLicenseNumber: p(orNull(values.driversLicenseNumber)?.toUpperCase() ?? null),
     driversLicenseStateId: p(orNull(values.driversLicenseStateId)),
     modusOperandi: p(orNull(values.modusOperandi)),
   };

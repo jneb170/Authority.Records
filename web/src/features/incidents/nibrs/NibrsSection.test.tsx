@@ -165,6 +165,16 @@ beforeEach(() => {
 });
 
 describe('reading', () => {
+  it('tells a user who may change it to press Modify, and says nothing of it while editing', async () => {
+    view = emptyNibrs();
+    const { unmount } = show();
+    expect(await screen.findByText(/Press Modify to add or change them/)).toBeInTheDocument();
+    unmount();
+    show({ editing: true });
+    await screen.findByText(/What the FBI receives/);
+    expect(screen.queryByText(/Press Modify to add or change them/)).toBeNull();
+  });
+
   it('shows the segments over the lists, the findings with their source, and offers no change', async () => {
     view = emptyNibrs({
       offenses: [assault()],

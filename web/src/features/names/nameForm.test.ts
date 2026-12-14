@@ -56,6 +56,11 @@ describe('toUpdateRequest', () => {
     });
   });
 
+  it('sends a licence number in capitals even when Save came before the field was left', () => {
+    const body = toUpdateRequest({ ...valuesOf(stored), driversLicenseNumber: ' ab12345 ' }, stored);
+    expect(body.driversLicenseNumber).toBe('AB12345');
+  });
+
   it('keeps what someone else changed in a field this user did not touch', () => {
     // Loaded before the lock lapsed; meanwhile another user saved a new phone and weight.
     const loaded = valuesOf(stored);

@@ -42,7 +42,7 @@ Shared components, under `web/src/components/` (each with its `.module.css` besi
 | `DataTable.tsx` | 46-145 | `DataTable` (46), `phoneSort` (67), `Table` (81), `Row` (121), `cellLabel` (133) | React Aria table; a "Sort by" select and a visible label per cell, both shown only by the stylesheet's 40 rem query. |
 | `fields.tsx` | 22-143 | `FieldChrome` (22), `FieldLabel` (34), `TextFieldProps` (50), `autoComplete` (65), `TextField` (85) | Label, description, error; `type` is text, search, date, datetime-local, email, password or tel. `autoComplete` is `off` unless given; `inputMode`, `enterKeyHint`, `autoCapitalize` and `spellCheck` reach the input or text area (1.23 PR 3, D11). |
 | `fields.tsx` | 145-256 | `SelectFieldProps` (145), `SelectField` (154), `CheckboxFieldProps` (200), `CheckboxField` (221) | React Aria select (with its hidden native select, clipped to 1 px) and checkbox. |
-| `form.tsx` | 19-153 | `fieldId` (19), `applyServerErrors` (26), `ErrorSummary` (59), `focusTarget` (101), `FormTextField` (124), `Form` (147) | Server errors onto fields; the summary that links to each field and focuses it. |
+| `form.tsx` | 19-168 | `fieldId` (19), `applyServerErrors` (26), `ErrorSummary` (59), `focusTarget` (101), `FormTextField` (124), `Form` (163) | Server errors onto fields; the summary that links to each field and focuses it. |
 | `Button.tsx` | 5-23 | `ButtonVariant` (5), `ButtonProps` (7), `Button` (14) | The one button. Height from `--control-height`. |
 | `PageHeader.tsx` | 7-43 | `PageHeaderProps` (7), `eyebrow` (10), `PageHeader` (23) | The one `h1`, the breadcrumb above it (`eyebrow`), actions. |
 | `Pager.tsx` | 6-47 | `pageSizes` (6), `PagerProps` (8), `Pager` (19) | Previous, next, rows per page, a polite range. |

@@ -636,7 +636,8 @@ function IncidentEditor({
                   label={labels.incidentNum}
                   isRequired
                   mono
-                  isReadOnly={!editing}
+                  // Set when the report was created, and not changed after (owner, 14 Dec): see the rulings file.
+                  isReadOnly
                   maxLength={incidentLimits.incidentNum}
                 />
                 <FormTextField
@@ -877,7 +878,7 @@ function IncidentEditor({
                 user={user}
                 settings={settings}
                 editing={editing}
-                canChange={editability.sections.nibrs}
+                canChange={editability.sections.nibrs && !lock.takenOver}
                 headingId="sec-nibrs"
                 onActivity={() => lock.noteActivity()}
                 onDraft={setNibrsDraft}

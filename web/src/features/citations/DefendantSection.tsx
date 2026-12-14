@@ -336,6 +336,7 @@ export function DefendantSection({
                   {...common}
                   name="sDriversLicenseNumber"
                   label="Licence number"
+                  upperCase
                   maxLength={50}
                   mono
                   autoComplete="off"

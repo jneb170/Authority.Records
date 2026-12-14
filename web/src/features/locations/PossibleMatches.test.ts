@@ -1,4 +1,5 @@
-import { matchQuery, matchStreet, mergeMatches } from './PossibleMatches';
+import { matchQuery, mergeMatches } from './PossibleMatches';
+import { matchStreet } from './streetName';
 import { setCreatedNotice, takeCreatedNotice } from './notices';
 
 const q = (streetNumber: string, streetAddress: string, city: string) =>

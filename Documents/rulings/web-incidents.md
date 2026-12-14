@@ -21,3 +21,22 @@ Source: #712
   per-entry actions (edit facts, change role or date, refresh, take off) change the report's own property entries.
   The Arrests and Citations cards keep "...They do not change the report itself." Carried out in #712
   (`LinkedRecordsNote`, its `needsNoModify` prop).
+
+## Owner decisions (14 December, about 22:30 UTC)
+
+Answered by: the owner
+Source: the usability quick wins (`Documents/backlog-react-usability.md`, "Quick wins": incident number read only)
+
+- The incident number stays editable on the create screen (blank takes the agency's next number) and is **read only
+  once the incident exists**, on every edit. Carried out in `IncidentScreen.tsx` ("Report numbers"); the end-to-end
+  specs now start an edit at the CFS number.
+
+## Owner decisions (14 December, about 22:42 UTC)
+
+Answered by: the owner
+Source: PR 724 (read-only incident number)
+
+- A report whose incident number is wrong (NIBRS errors 115, 117 and RMS-001 reject a blank, malformed or too long
+  number) is fixed by a separate **"Correct incident number" action**: audited, with a reason, limited to users
+  granted a permission for it, not by leaving the field editable. Queued as its own Opus build after vehicles PR 7;
+  not built yet.

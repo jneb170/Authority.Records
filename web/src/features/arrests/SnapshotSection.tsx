@@ -207,6 +207,7 @@ export function SnapshotSection({
               {...common}
               name="sDriversLicenseNumber"
               label="Licence number"
+              upperCase
               maxLength={50}
               mono
               autoComplete="off"
