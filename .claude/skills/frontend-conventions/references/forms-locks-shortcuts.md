@@ -101,6 +101,18 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
 - `useRecordLock(recordKey, agency lock timeout, lockRoutes, onLockChanged)` (`web/src/locks/useRecordLock.ts`) runs
   Modify, renew, release and expiry; `LockBanner` (`web/src/locks/LockBanner.tsx`) shows the state and the actions.
   The lock routes come from the area's `api.ts` (`incidentLockRoutes`).
+- **The mode bar** (roadmap 1.23 PR 6a): `LockBanner` renders through `StickyActions` (`web/src/components/StickyActions.tsx`)
+  into the frame's action slot, `main`'s last child stuck to the bottom of the screen: the group "Viewing" with
+  Modify, or the amber group "Editing" with the clock, Release and Save, and above that row the lapse warning, the
+  lapsed and taken-over notices and a refused Modify. A user who may not edit (`canEdit` false) sees the read-only
+  state above the form instead. Render the banner before the form as before; the slot puts it after the form in the
+  tab order, and Save still names the form by its `form` attribute. Where Save would strand a subform's input (the
+  incident's NIBRS editors; a person on an approved report), pass `saveBlocked` with the reason: Save is disabled with
+  the reason beside it, and the screen also holds its Save hotkey and its form's submit (`IncidentScreen.tsx`).
+- **Other actions in the bar.** `StickyActions` puts anything in the slot, and renders in place outside the frame
+  and inside a dialog. A modal imports `ModalOverlay` from `web/src/layout/actionSlot.tsx`, never React Aria's (a
+  static test fails otherwise), so a form inside it keeps its buttons in the dialog. A create form's Create and
+  Cancel, and the Sections menu, come in later 1.23 PRs; a subform saved by itself keeps its own buttons beside it.
 - Renew on the user's input (`lock.noteActivity()` from a `watch` subscription), never on a timer. The timeout is
   the agency's (`settings.lockTimeoutSeconds`).
 - Pass `onLockChanged` that invalidates the record's queries, so `isLocked` and `lockedByUserId` are re-read after
