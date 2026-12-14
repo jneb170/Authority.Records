@@ -387,7 +387,8 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// double quote, or a quotation mark that reads as one (<see cref="DoubleQuoteLookAlikes"/>), since the audit rows put a
     /// name and a description between double quotes (<c>Officer ("Deputy")</c>), so one inside could make a row read as other
     /// text; or a control, format, separator, private-use or unassigned character (a line break, a tab, a right-to-left
-    /// override, a zero-width space), which could hide or reorder what a row or a screen shows; or a combining mark at the start
+    /// override, a zero-width space), or a letter that draws nothing (a Hangul filler), which could hide or reorder what a row
+    /// or a screen shows; or a combining mark at the start
     /// or after a space, which belongs on no letter and over a space can draw a quote. A single quotation mark or
     /// apostrophe closes no double quote, so a description may hold one (a name may not: <c>AgencyRoleNames.NameRefusal</c>).
     /// </summary>
@@ -401,6 +402,8 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
                 return "a double quote (\")";
             if (DoubleQuoteLookAlikes.Contains(c))
                 return $"a quotation mark (U+{(int)c:X4})";
+            if (Invisible.Contains(c))
+                return $"an invisible character (U+{(int)c:X4})";
             if (char.IsSurrogate(c))
             {
                 // A pair is one character outside the basic plane (an emoji); half of one is not text.
@@ -452,6 +455,12 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
         0x00AB, 0x00BB, 0x02BA, 0x02DD, 0x02EE, 0x02F5, 0x02F6, 0x05F4, 0x201C, 0x201D, 0x201E, 0x201F, 0x2033, 0x2036,
         0x275D, 0x275E, 0x2760, 0x2E42, 0x3003, 0x301D, 0x301E, 0x301F, 0xFF02, 0x1F676, 0x1F677, 0x1F678,
     };
+
+    /// <summary>
+    /// Letters and marks that draw nothing, though they are neither format nor separator characters (the Hangul fillers, the
+    /// Khmer inherent vowels, the Braille blank, the combining grapheme joiner): a name of them looks empty, or like another.
+    /// </summary>
+    private static readonly HashSet<int> Invisible = [0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0];
 
     private static string Join(IEnumerable<string> permissions)
         => string.Join(Separator, permissions.Order(StringComparer.Ordinal));

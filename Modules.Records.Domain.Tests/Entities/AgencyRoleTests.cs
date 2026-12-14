@@ -507,6 +507,10 @@ public sealed class AgencyRoleTests
     [InlineData("Reserve \U0001F677officer")]
     [InlineData("Reserve \u030Eofficer")]
     [InlineData("\u0301Reserve officer")]
+    [InlineData("\u3164\u3164")]
+    [InlineData("Admin\u3164")]
+    [InlineData("Admin\u034F")]
+    [InlineData("Reserve\u2800officer")]
     public void A_name_or_description_holding_a_quote_or_a_control_or_formatting_character_is_refused(string text)
     {
         Assert.NotNull(AgencyRole.UnsafeCharacter(text));

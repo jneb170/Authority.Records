@@ -284,6 +284,50 @@ public sealed class AgencyRoleRequestsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_holder_without_a_name_is_named_as_such_never_by_anything_else()
+    {
+        _holders.Holders[RoleNames.Analyst] = ["Zed Analyst", null];
+        var held = await Assert.ThrowsAsync<RoleInUseException>(() => Send(new RetireAgencyRoleCommand(RoleNames.Analyst, 0)));
+        Assert.Equal([Modules.Records.Application.Organization.Queries.OrganizationDtos.UserWithoutName, "Zed Analyst"], held.Holders);
+        Assert.Equal(2, held.HolderCount);
+    }
+
+    [Fact]
+    public async Task A_retired_role_may_be_renamed_and_any_other_change_to_it_is_refused_as_retired_whatever_the_version()
+    {
+        var retired = await Send(new RetireAgencyRoleCommand(RoleNames.Analyst, 0));
+        var renamed = await Send(new UpdateAgencyRoleCommand(RoleNames.Analyst, "Intelligence analyst", "Retired with the old unit", retired));
+        var row = await RowAsync(RoleNames.Analyst);
+        Assert.Equal(("Intelligence analyst", true, renamed), (row.DisplayName, row.IsRetired, row.Version));
+
+        // Retired comes first: a stale version does not hide it (round 3 of #714's review).
+        foreach (var version in new[] { 0L, renamed })
+        {
+            await Assert.ThrowsAsync<RoleRetiredException>(() => Send(new RetireAgencyRoleCommand(RoleNames.Analyst, version)));
+            await Assert.ThrowsAsync<RoleRetiredException>(() => Send(new SetAgencyRoleGrantsCommand(RoleNames.Analyst,
+                [new RoleGrantInput(Permissions.IncidentRead, "agency")], version, false)));
+            await Assert.ThrowsAsync<RoleRetiredException>(() => Send(new ResetAgencyRoleCommand(RoleNames.Analyst, version, false)));
+        }
+    }
+
+    [Fact]
+    public async Task Reinstating_a_role_nobody_holds_is_still_held_to_a_separation_rule_the_agency_enforces()
+    {
+        await Send(new Modules.Records.Application.Roles.Commands.AddPermissionConflict.AddPermissionConflictCommand(
+            Permissions.IncidentApprove, Permissions.IncidentVoid, SeparationModes.Enforce));
+        var sergeant = AgencyRole.CreateCustom(JurisdictionId, AgencyA, "custom-abcdef123456", "Night sergeant", null, null,
+            [Permissions.IncidentRead, Permissions.IncidentApprove, Permissions.IncidentVoid], null);
+        sergeant.Retire(new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc));
+        await StoreAsync(AgencyA, sergeant);
+
+        var version = (await RowAsync(sergeant.RoleName)).Version;
+        await Assert.ThrowsAsync<SeparationOfDutiesRefusedException>(() =>
+            Send(new ReinstateAgencyRoleCommand(sergeant.RoleName, version, true)));
+        Assert.True((await RowAsync(sergeant.RoleName)).IsRetired);
+        Assert.Empty(await RoleMessagesAsync("Reinstated"));
+    }
+
+    [Fact]
     public async Task A_role_nobody_holds_is_retired_grants_nothing_and_is_reinstated_without_a_grant_check()
     {
         var version = await Send(new RetireAgencyRoleCommand(RoleNames.Dispatcher, 0));
@@ -449,7 +493,7 @@ public sealed class AgencyRoleRequestsTests : IDisposable
     /// <summary>The accounts of the harness: who holds which role in agency A, by user name.</summary>
     private sealed class HoldersRoleStore : IUserRoleStore
     {
-        public Dictionary<string, List<string>> Holders { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, List<string?>> Holders { get; } = new(StringComparer.Ordinal);
 
         public Task<UserRoleAccount?> FindAsync(Guid userId, CancellationToken cancellationToken = default) =>
             Task.FromResult<UserRoleAccount?>(null);

@@ -27,7 +27,10 @@ public sealed class SetAgencyRolePermissionsHandler(
         => AgencyRoleWriter.WriteAsync(db, tenant, roles, modules, currentUser, separation, request.RoleName, state =>
                 request.Permissions.Distinct(StringComparer.Ordinal).ToDictionary(
                     p => p,
-                    p => state.Current.TryGetValue(p, out var scope) ? scope : RoleGrants.DefaultScopeOf(request.RoleName, p),
+                    // A permission added takes the scope the role's default holds it at (a custom role's BasedOn default,
+                    // round 3 of #714's review), or agency.
+                    p => state.Current.TryGetValue(p, out var scope) ? scope
+                        : state.Defaults.TryGetValue(p, out var byDefault) ? byDefault : PermissionScope.Agency,
                     StringComparer.Ordinal),
             request.ExpectedVersion, confirmRestrictedAccess: null, cancellationToken);
 }

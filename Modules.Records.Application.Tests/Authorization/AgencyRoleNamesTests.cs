@@ -118,16 +118,14 @@ public sealed class AgencyRoleNamesTests
 
     public static TheoryData<string> EveryReservedName()
     {
-        var data = new TheoryData<string>();
+        // Distinct, since a key that is its own display name (Dispatcher) would repeat a case xUnit then skips.
+        var names = new List<string>();
         foreach (var key in RoleNames.Agency)
-        {
-            data.Add(key);
-            data.Add(key.ToUpperInvariant());
-            data.Add(RoleNames.DisplayName(key));
-            data.Add("  " + RoleNames.DisplayName(key).ToLowerInvariant() + " ");
-        }
-        data.Add(RoleNames.Super);
-        data.Add("super");
+            names.AddRange([key, key.ToUpperInvariant(), RoleNames.DisplayName(key), "  " + RoleNames.DisplayName(key).ToLowerInvariant() + " "]);
+        names.AddRange([RoleNames.Super, "super"]);
+        var data = new TheoryData<string>();
+        foreach (var name in names.Distinct(StringComparer.Ordinal))
+            data.Add(name);
         return data;
     }
 

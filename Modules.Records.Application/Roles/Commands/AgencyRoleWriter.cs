@@ -137,9 +137,7 @@ internal static class AgencyRoleWriter
         // The separation check below and the save run under the gate the user saves share (roadmap 1.3 PR 7c), so a user given
         // this role meanwhile, with the other side of a conflict, is either seen by the check or checked after this save.
         using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
-        var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken);
-        if (row?.IsRetired == true)
-            throw new RoleRetiredException(roleName);
+        var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken, refuseRetired: true);
         var isNew = row is null;
 
         var current = RoleGrants.Held(roleName, row);
@@ -344,9 +342,7 @@ internal static class AgencyRoleWriter
                 "The Admin role can't be retired: someone in the agency must always be able to manage users and roles.");
 
         using var serialized = await LastAdministratorRule.SerializeAsync(cancellationToken);
-        var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken);
-        if (row?.IsRetired == true)
-            throw new RoleRetiredException(roleName);
+        var row = await FindAsync(db, agencyId, roleName, expectedVersion, cancellationToken, refuseRetired: true);
         var name = roles.NameOf(agencyId, roleName);
 
         var holders = await store.GetRoleHoldersAsync(agencyId, roleName, cancellationToken);
@@ -379,16 +375,20 @@ internal static class AgencyRoleWriter
     /// <summary>
     /// The row of <paramref name="roleName"/> in <paramref name="agencyId"/>, tracked, or null for a default role the agency
     /// never changed. Refuses a key that is not one of the agency's roles (<see cref="RoleNotFound"/>, a 404 over HTTP: a default
-    /// key, or one of its custom roles, 1.3R R1) and a version other than <paramref name="expectedVersion"/> (a role never
-    /// changed is version 0).
+    /// key, or one of its custom roles, 1.3R R1), then, when <paramref name="refuseRetired"/>, a retired role
+    /// (<see cref="RoleRetiredException"/>, whatever the version: reinstating it is what the editor must do first), then a
+    /// version other than <paramref name="expectedVersion"/> (a role never changed is version 0).
     /// </summary>
     internal static async Task<AgencyRole?> FindAsync(
-        IApplicationDbContext db, Guid agencyId, string roleName, long? expectedVersion, CancellationToken cancellationToken)
+        IApplicationDbContext db, Guid agencyId, string roleName, long? expectedVersion, CancellationToken cancellationToken,
+        bool refuseRetired = false)
     {
         var row = await db.AgencyRoles
             .FirstOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == roleName, cancellationToken);
         if (!AgencyRoleNames.IsDefaultKey(roleName) && (row is null || !AgencyRoleNames.Counts(row)))
             throw new InvalidOperationException(RoleNotFound);
+        if (refuseRetired && row?.IsRetired == true)
+            throw new RoleRetiredException(roleName);
         if (expectedVersion is { } expected && (row?.Version ?? 0) != expected)
             throw new InvalidOperationException(ChangedMeanwhile);
         return row;

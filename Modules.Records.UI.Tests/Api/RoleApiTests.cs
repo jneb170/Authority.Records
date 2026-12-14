@@ -14,9 +14,9 @@ namespace Modules.Records.UI.Tests.Api;
 /// </summary>
 public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
-    private static async Task<JsonElement> RoleAsync(ApiClient client, string role)
+    private static async Task<JsonElement> RoleAsync(ApiClient client, string role, bool includeRetired = false)
     {
-        var roles = await ApiRecords.JsonAsync(await client.GetAsync("/api/v1/roles"));
+        var roles = await ApiRecords.JsonAsync(await client.GetAsync(includeRetired ? "/api/v1/roles?includeRetired=true" : "/api/v1/roles"));
         return roles.GetProperty("roles").EnumerateArray().Single(r => r.GetProperty("name").GetString() == role);
     }
 
@@ -457,6 +457,48 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         await ApiRecords.JsonAsync(await admin.PostAsync($"/api/v1/roles/{key}/reinstate",
             new { expectedVersion = retired.GetProperty("version").GetInt64() }));
         Assert.False((await RoleAsync(admin, key)).GetProperty("isRetired").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Making_and_reinstating_a_role_ask_the_confirmation_over_http_and_a_copy_is_held_to_what_the_editor_holds()
+    {
+        // Round 3 of #714's review: the routes pass confirmRestrictedAccess through, and a copy is a grant (D37, R10).
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+
+        // Internal Affairs holds restricted access the administrator does not: its copy is refused naming it, confirmed or not.
+        var forbidden = await Problem.ReadAsync(await admin.PostAsync("/api/v1/roles",
+            new { name = "Internal affairs two", copyFrom = RoleNames.InternalAffairs, confirmRestrictedAccess = true }), HttpStatusCode.Forbidden);
+        Assert.Equal(ApiProblems.ForbiddenCode, Problem.Code(forbidden));
+        Assert.Contains(Permissions.RestrictedInternal, forbidden.GetProperty("detail").GetString());
+
+        // Citations limited to a unit: a role given its permissions needs the request's confirmation.
+        var unit = (await ApiRecords.JsonAsync(await admin.PostAsync("/api/v1/units", new { name = $"Traffic {Guid.NewGuid():N}", kind = 0 }),
+            HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await ApiRecords.JsonAsync(await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Citations}/units",
+            new { limited = true, unitIds = new[] { unit }, expectedVersion = 0 }));
+
+        var unconfirmed = await Problem.ReadAsync(await admin.PostAsync("/api/v1/roles",
+            new { name = "Reserve officer", copyFrom = RoleNames.Officer }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ApiProblems.ConfirmationRequiredCode, Problem.Code(unconfirmed));
+        Assert.Contains(Permissions.CitationWrite, unconfirmed.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+        Assert.DoesNotContain((await ApiRecords.JsonAsync(await admin.GetAsync("/api/v1/roles"))).GetProperty("roles").EnumerateArray(),
+            r => r.GetProperty("displayName").GetString() == "Reserve officer");
+        await ApiRecords.JsonAsync(await admin.PostAsync("/api/v1/roles",
+            new { name = "Reserve officer", copyFrom = RoleNames.Officer, confirmRestrictedAccess = true }), HttpStatusCode.Created);
+
+        // Officer retired while nobody holds it, then given to someone: reinstating it is a grant to them.
+        var retired = (await ApiRecords.JsonAsync(await admin.PostAsync($"/api/v1/roles/{RoleNames.Officer}/retire", new { expectedVersion = 0 })))
+            .GetProperty("version").GetInt64();
+        await host.CreateUserAsync(RoleNames.Officer, agency);
+        var reinstate = await Problem.ReadAsync(await admin.PostAsync($"/api/v1/roles/{RoleNames.Officer}/reinstate",
+            new { expectedVersion = retired }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ApiProblems.ConfirmationRequiredCode, Problem.Code(reinstate));
+        Assert.Contains(Permissions.CitationWrite, reinstate.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+        Assert.True((await RoleAsync(admin, RoleNames.Officer, includeRetired: true)).GetProperty("isRetired").GetBoolean());
+        await ApiRecords.JsonAsync(await admin.PostAsync($"/api/v1/roles/{RoleNames.Officer}/reinstate",
+            new { expectedVersion = retired, confirmRestrictedAccess = true }));
+        Assert.False((await RoleAsync(admin, RoleNames.Officer)).GetProperty("isRetired").GetBoolean());
     }
 
     [Fact]
