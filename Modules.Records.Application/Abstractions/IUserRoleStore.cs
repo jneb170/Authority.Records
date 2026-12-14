@@ -22,6 +22,19 @@ public interface IUserRoleStore
     Task<IReadOnlyList<UserRoleAccount>> GetAgencyAccountsAsync(Guid agencyId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Everyone who holds <paramref name="role"/> in <paramref name="agencyId"/> (roadmap 1.3R, R5): an account of the agency's
+    /// jurisdiction whose home agency it is or who is a member, holding the role as a standing role, active or not, a demo
+    /// visitor's account and the shared demo account included (unlike <see cref="GetAgencyAccountsAsync"/>). Retiring a role is
+    /// refused while anyone does. The default reads <see cref="GetAgencyAccountsAsync"/>, for a store with no visitors and no
+    /// names.
+    /// </summary>
+    async Task<IReadOnlyList<RoleHolder>> GetRoleHoldersAsync(Guid agencyId, string role, CancellationToken cancellationToken = default)
+        => (await GetAgencyAccountsAsync(agencyId, cancellationToken))
+            .Where(a => a.IsInRole(role))
+            .Select(a => new RoleHolder(a.UserId, null))
+            .ToList();
+
+    /// <summary>
     /// Takes <paramref name="remove"/> away from the user and then gives <paramref name="add"/>, removals first, so a
     /// failure part-way never leaves a role the checks did not cover; then rotates the user's security stamp, last and even
     /// after a failure, so every session signed in before the change ends on its next check and carries no old roles (D37).
@@ -30,6 +43,12 @@ public interface IUserRoleStore
     Task<IReadOnlyList<UserAccountRefusal>> SetRolesAsync(
         Guid userId, IReadOnlyCollection<string> remove, IReadOnlyCollection<string> add, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// One holder of a role (<see cref="IUserRoleStore.GetRoleHoldersAsync"/>): the account and its name, first and last; null
+/// for an account with no name set, never its email, which only <c>admin.users</c> reads.
+/// </summary>
+public sealed record RoleHolder(Guid UserId, string? Name);
 
 /// <summary>A user's account as the role rules read it.</summary>
 /// <param name="HomeAgencyId">Their home agency; <see cref="Guid.Empty"/> for a user with none (a jurisdiction admin, or Super).</param>

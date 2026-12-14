@@ -99,6 +99,26 @@ public sealed class UserRoleStoreTests : IDisposable
 
     private IUserRoleStore Store() => _provider.GetRequiredService<IUserRoleStore>();
 
+    [Fact]
+    public async Task A_roles_holders_are_every_account_of_the_agency_holding_it_visitors_and_inactive_ones_included_named_never_by_email()
+    {
+        // Roadmap 1.3R PR 3a (R5): retiring a role is refused while anyone holds it.
+        var home = await CreateUserAsync("home@example.com", North, [RoleNames.Records]);
+        var member = await CreateUserAsync("member@example.com", South, [RoleNames.Records], memberOf: [North]);
+        var inactive = await CreateUserAsync("inactive@example.com", North, [RoleNames.Records], active: false);
+        var visitor = await CreateUserAsync("visitor@example.com", North, [RoleNames.Records], visitor: true);
+        await CreateUserAsync("officer@example.com", North, [RoleNames.Officer]);
+        await CreateUserAsync("south@example.com", South, [RoleNames.Records]);
+        await CreateUserAsync("foreign@example.com", North, [RoleNames.Records], jurisdiction: OtherJurisdiction);
+
+        var holders = await Store().GetRoleHoldersAsync(North, RoleNames.Records);
+
+        Assert.Equal(new[] { home, member, inactive, visitor }.Order(), holders.Select(h => h.UserId).Order());
+        Assert.All(holders, h => Assert.Equal("First Last", h.Name));
+        Assert.Empty(await Store().GetRoleHoldersAsync(North, RoleNames.Dispatcher));
+        Assert.Empty(await Store().GetRoleHoldersAsync(Guid.NewGuid(), RoleNames.Records));
+    }
+
     private async Task<string?> StampOfAsync(Guid id)
     {
         using var scope = _provider.CreateScope();

@@ -111,4 +111,141 @@ public sealed class AgencyRoleNamesTests
         Assert.Empty(RoleGrants.DefaultsOf(empty.RoleName, empty));
         Assert.Equal(RoleGrants.Defaults(RoleNames.Officer), RoleGrants.DefaultsOf(RoleNames.Officer, null));
     }
+
+    // Roadmap 1.3R PR 3a, second part: R4's names, R18's limit and the key a create makes (R1).
+
+    private static readonly Guid Agency = Guid.NewGuid();
+
+    public static TheoryData<string> EveryReservedName()
+    {
+        // Distinct, since a key that is its own display name (Dispatcher) would repeat a case xUnit then skips.
+        var names = new List<string>();
+        foreach (var key in RoleNames.Agency)
+            names.AddRange([key, key.ToUpperInvariant(), RoleNames.DisplayName(key), "  " + RoleNames.DisplayName(key).ToLowerInvariant() + " "]);
+        names.AddRange([RoleNames.Super, "super"]);
+        var data = new TheoryData<string>();
+        foreach (var name in names.Distinct(StringComparer.Ordinal))
+            data.Add(name);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(EveryReservedName))]
+    public void No_custom_role_may_take_a_default_roles_key_or_code_name_nor_Super_case_ignored(string name)
+        => Assert.NotNull(AgencyRoleNames.NameRefusal(name, key: null, []));
+
+    [Fact]
+    public void A_default_role_may_keep_its_own_key_or_code_name_but_not_another_defaults_whatever_the_agency_renamed_it()
+    {
+        Assert.Null(AgencyRoleNames.NameRefusal(RoleNames.DisplayName(RoleNames.Officer), RoleNames.Officer, []));
+        Assert.Null(AgencyRoleNames.NameRefusal("officer", RoleNames.Officer, []));
+        Assert.NotNull(AgencyRoleNames.NameRefusal(RoleNames.DisplayName(RoleNames.Supervisor), RoleNames.Officer, []));
+
+        // Supervisor renamed "Sergeant": its code name stays reserved, and "Sergeant" is now taken.
+        var sergeant = AgencyRole.Create(Guid.NewGuid(), Agency, RoleNames.Supervisor);
+        sergeant.Rename("Sergeant", null);
+        Assert.NotNull(AgencyRoleNames.NameRefusal(RoleNames.DisplayName(RoleNames.Supervisor), key: null, [sergeant]));
+        Assert.NotNull(AgencyRoleNames.NameRefusal("SERGEANT", key: null, [sergeant]));
+        Assert.Null(AgencyRoleNames.NameRefusal("Sergeant", RoleNames.Supervisor, [sergeant]));
+    }
+
+    [Fact]
+    public void A_name_is_unique_among_the_agencys_roles_retired_ones_included_case_ignored_but_its_own()
+    {
+        var reserve = AgencyRole.CreateCustom(Guid.NewGuid(), Agency, "custom-abcdef123456", "Reserve officer", null, null, [], null);
+        var retired = AgencyRole.CreateCustom(Guid.NewGuid(), Agency, "custom-000000000002", "Dispatcher trainee", null, null, [], null);
+        retired.Retire(new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc));
+        AgencyRole[] rows = [reserve, retired];
+
+        Assert.Contains("Reserve officer", AgencyRoleNames.NameRefusal("reserve OFFICER", key: null, rows));
+        Assert.Contains("retired", AgencyRoleNames.NameRefusal("Dispatcher Trainee", key: null, rows));
+        Assert.Null(AgencyRoleNames.NameRefusal("Reserve Officer", reserve.RoleName, rows));
+        Assert.Null(AgencyRoleNames.NameRefusal("Volunteer", key: null, rows));
+
+        // A row that is not one of the agency's roles (a key the code no longer knows) holds no name.
+        var stray = AgencyRole.Create(Guid.NewGuid(), Agency, "Chaplain");
+        stray.Rename("Volunteer", null);
+        Assert.Null(AgencyRoleNames.NameRefusal("Volunteer", key: null, [stray]));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" A ")]
+    [InlineData("Reserve \"officer\"")]
+    [InlineData("Reserve\u202Eofficer")]
+    public void A_name_is_two_to_sixty_characters_trimmed_with_no_quote_nor_control_character(string? name)
+        => Assert.NotNull(AgencyRoleNames.NameRefusal(name, key: null, []));
+
+    [Fact]
+    public void Sixty_characters_is_the_longest_name_and_four_hundred_the_longest_description()
+    {
+        Assert.Null(AgencyRoleNames.NameRefusal(new string('a', 60), key: null, []));
+        Assert.NotNull(AgencyRoleNames.NameRefusal(new string('a', 61), key: null, []));
+        Assert.Null(AgencyRoleNames.NameRefusal("Ab", key: null, []));
+        Assert.Null(AgencyRoleNames.DescriptionRefusal(new string('a', 400)));
+        Assert.Null(AgencyRoleNames.DescriptionRefusal(null));
+        Assert.NotNull(AgencyRoleNames.DescriptionRefusal(new string('a', 401)));
+        Assert.NotNull(AgencyRoleNames.DescriptionRefusal("Line one\nline two"));
+        Assert.NotNull(AgencyRoleNames.DescriptionRefusal("Says \"hello\""));
+    }
+
+    [Fact]
+    public void A_new_key_is_a_custom_key_and_the_limit_is_fifty()
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            var key = AgencyRoleNames.NewCustomKey();
+            Assert.True(AgencyRoleNames.IsCustomKey(key), key);
+            Assert.False(AgencyRoleNames.IsDefaultKey(key));
+        }
+        Assert.Equal(50, AgencyRoleNames.MaxCustomRoles);
+    }
+
+    [Theory]
+    [InlineData("Reserve  officer")]
+    [InlineData("Reserve\u00A0officer")]
+    [InlineData("Reserve\u2003officer")]
+    [InlineData("Reserve \u201Cofficer\u201D")]
+    [InlineData("Reserve \u00ABofficer\u00BB")]
+    [InlineData("Reserve \u2036officer")]
+    [InlineData("Reserve \u02BAofficer")]
+    [InlineData("Reserve \u2E42officer")]
+    [InlineData("Reserve \u301Fofficer")]
+    [InlineData("Reserve \uFF02officer")]
+    [InlineData("Chief\u2019s aide")]
+    [InlineData("\u2018Reserve\u2019 officer")]
+    [InlineData("Reserve \u2039officer\u203A")]
+    public void A_name_that_looks_like_another_or_closes_an_audit_rows_quotes_is_refused(string name)
+        => Assert.NotNull(AgencyRoleNames.NameRefusal(name, key: null, []));
+
+    [Theory]
+    [InlineData("Patrol \u201Cdeputies\u201D")]
+    [InlineData("ok\u201D. Role Admin retired: \u201Cx")]
+    [InlineData("Reserve \u2033officer")]
+    [InlineData("Reserve \u2036officer")]
+    [InlineData("Reserve \u02BAofficer")]
+    [InlineData("Reserve \u2E42officer")]
+    [InlineData("Reserve \u301Fofficer")]
+    [InlineData("Reserve \uFF02officer")]
+    public void A_description_holding_a_double_quotation_mark_or_one_that_reads_as_it_is_refused(string description)
+        => Assert.NotNull(AgencyRoleNames.DescriptionRefusal(description));
+
+    [Theory]
+    [InlineData("The chief\u2019s aides")]
+    [InlineData("The chief's aides")]
+    [InlineData("\u2018Reserve\u2019 officers")]
+    public void A_description_may_hold_an_apostrophe_or_a_single_quotation_mark_which_closes_no_double_quote(string description)
+        => Assert.Null(AgencyRoleNames.DescriptionRefusal(description));
+
+    [Fact]
+    public void An_ordinary_apostrophe_is_allowed_in_a_name()
+        => Assert.Null(AgencyRoleNames.NameRefusal("Chief's aide", key: null, []));
+
+    [Fact]
+    public void The_Super_roles_name_is_reserved_too()
+    {
+        Assert.NotNull(AgencyRoleNames.NameRefusal(RoleNames.DisplayName(RoleNames.Super), key: null, []));
+        Assert.NotNull(AgencyRoleNames.NameRefusal(RoleNames.DisplayName(RoleNames.Super).ToUpperInvariant(), key: null, []));
+    }
 }

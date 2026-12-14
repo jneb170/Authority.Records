@@ -192,6 +192,8 @@ internal static partial class DemoDataset
             // Databases seeded before records release get its requests here (roadmap 1.19), before the cases, so the report
             // it adds is opened with its case on the same start.
             await DemoRelease.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // The agency's own role, so the roles screens show one (roadmap 1.3R PR 3a).
+            await DemoRoles.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // The media blotter and public statistics (roadmap 1.21): visitors prepare and issue them.
             await DemoPublicOutputs.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // Databases seeded before case management get their cases here.
@@ -241,6 +243,8 @@ internal static partial class DemoDataset
             await seeder.FinishAsync();
             // Records release (roadmap 1.19): a report of its own, approved, so it comes before the cases are opened.
             await DemoRelease.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // The agency's own role, so the roles screens show one (roadmap 1.3R PR 3a).
+            await DemoRoles.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // The media blotter and public statistics (roadmap 1.21): visitors prepare and issue them.
             await DemoPublicOutputs.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);

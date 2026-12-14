@@ -106,6 +106,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
 
     private const string SuperEmail = "sweep.super@query-sweep.example";
 
+    /// <summary>An administrator in the demo agency who is not a demo account: makes a role of the agency's own (roadmap 1.3R PR 3a).</summary>
+    private const string RoleAdminEmail = "sweep.admin@query-sweep.example";
+
     /// <summary>A Command member: reads the audit log without managing it (roadmap 1.4 PR 5c, D20).</summary>
     private const string CommandEmail = "sweep.command@query-sweep.example";
 
@@ -1175,6 +1178,25 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             }
         }
 
+        // A role of the agency's own (roadmap 1.3R PR 3a), made by an administrator: its name and description one character over
+        // their columns are refused by the validator before PostgreSQL sees them.
+        var roleColumns = StringColumns(lengths.FindEntityType(typeof(AgencyRole)) ?? throw new InvalidOperationException("AgencyRole is not in the model."));
+        using (var admin = await SignedInAsync(RoleAdminEmail))
+        {
+            foreach (var (field, property) in new[] { ("name", nameof(AgencyRole.DisplayName)), ("description", nameof(AgencyRole.Description)) })
+            {
+                var max = roleColumns[property].MaxLength ?? throw new InvalidOperationException($"AgencyRole.{property} has no maximum length.");
+                var body = new Dictionary<string, object?> { ["name"] = "Length sweep role", [field] = new string('A', max + 1) };
+                var response = await admin.PostAsync("/api/v1/roles", body);
+                var text = await response.Content.ReadAsStringAsync();
+                var outcome = $"POST /api/v1/roles {field}: AgencyRole.{roleColumns[property].Name} max {max}, answered {(int)response.StatusCode}";
+                checkedFields.Add(outcome);
+                if (response.StatusCode != HttpStatusCode.BadRequest
+                    || !JsonDocument.Parse(text).RootElement.GetProperty("errors").EnumerateObject().Any(e => e.Name.Equals(field, StringComparison.OrdinalIgnoreCase)))
+                    unexpected.Add($"{outcome}, not a validation problem on the field: {text}");
+            }
+        }
+
         foreach (var line in checkedFields.Concat(noColumn.Select(n => "skipped: " + n)))
             output.WriteLine(line);
         Assert.True(unexpected.Count == 0, string.Join(Environment.NewLine, unexpected));
@@ -1284,6 +1306,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         string? key = null;
         if (email == OfficerEmail)
             key = await EnsureAccountAsync(OfficerEmail, RoleNames.Supervisor, enrolMfa: true);
+        else if (email == RoleAdminEmail)
+            key = await EnsureAccountAsync(RoleAdminEmail, RoleNames.Admin, enrolMfa: true);
 
         var client = host.NewClient();
         var password = email == DemoEmail ? PostgresHost.DemoPassword : ApiTestHost.Password;

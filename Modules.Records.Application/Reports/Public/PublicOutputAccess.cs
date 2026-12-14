@@ -54,14 +54,19 @@ internal static class PublicOutputAccess
     public static bool HoldsAgencyWide(ICurrentUserContext user, string read)
         => user.HasPermission(read) && user.ScopeOf(read) == PermissionScope.Agency;
 
-    /// <summary>Refuses a preparer who is in none of the agency's preparer roles (question 2).</summary>
-    public static void RequirePreparerRole(ICurrentUserContext user, ReportSettings settings)
+    /// <summary>
+    /// Refuses a preparer who is in none of the agency's preparer roles (question 2) that the agency has not retired: a retired
+    /// role confers nothing, whatever the setting names (roadmap 1.3R, R5, <see cref="Roles.AgencyRoleNames.NotRetiredAsync"/>).
+    /// </summary>
+    public static async Task RequirePreparerRoleAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid agencyId, ReportSettings settings, CancellationToken cancellationToken)
     {
-        if (settings.PreparerRoles.Any(user.IsInRole))
+        var roles = await Roles.AgencyRoleNames.NotRetiredAsync(db, agencyId, settings.PreparerRoles, cancellationToken);
+        if (roles.Any(user.IsInRole))
             return;
-        throw new UnauthorizedAccessException(settings.PreparerRoles.Count == 0
-            ? "Your agency does not prepare media blotters or public statistics (its setting names no role that may)."
-            : $"Only {string.Join(", ", settings.PreparerRoles)} may prepare a media blotter or public statistics in your agency. " +
+        throw new UnauthorizedAccessException(roles.Count == 0
+            ? "Your agency does not prepare media blotters or public statistics (its setting names no role that may, or only retired ones)."
+            : $"Only {string.Join(", ", roles)} may prepare a media blotter or public statistics in your agency. " +
               "Someone in that role prepares it; you may read and issue it.");
     }
 
