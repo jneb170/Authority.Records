@@ -53,6 +53,10 @@ function parseBaseline(json) {
   const raw = Array.isArray(json?.entries) ? json.entries : [];
   if (json && json.entries !== undefined && !Array.isArray(json.entries)) errors.push('"entries" is not a list');
   const entries = raw.map((e, i) => {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) {
+      errors.push(`entry ${i + 1}: not an object`);
+      return { rule: null, route: '', profiles: null, routeRe: /^$/, hits: {} };
+    }
     const where = `entry ${i + 1} (${e.rule} ${e.route})`;
     if (!RULES.includes(e.rule)) errors.push(`${where}: unknown rule; use one of ${RULES.join(', ')}`);
     if (typeof e.route !== 'string' || !e.route) errors.push(`${where}: no route`);
@@ -75,7 +79,13 @@ function parseBaseline(json) {
 
 function loadBaseline(file) {
   if (!fs.existsSync(file)) return { entries: [], errors: [] };
-  return parseBaseline(JSON.parse(fs.readFileSync(file, 'utf8')));
+  let json;
+  try {
+    json = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    return { entries: [], errors: [`not valid JSON: ${e.message}`] };
+  }
+  return parseBaseline(json);
 }
 
 const covers = (e, f) => e.rule === f.rule && (!e.profiles || e.profiles.includes(f.profile))
@@ -215,6 +225,7 @@ function measureInPage({ rules, touch }) {
       '[role="row"][data-href]', '[role="columnheader"][aria-sort]', 'th[aria-sort]',
     ].join(', ');
     // A link is exempt when text outside it shares its line (a link inside a sentence, or beside other text).
+    const CONTROLS = 'a[href], button, select, textarea, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"]';
     const textBeside = (el, r) => {
       let block = el.parentElement;
       while (block && style(block).display.startsWith('inline')) block = block.parentElement;
@@ -222,7 +233,8 @@ function measureInPage({ rules, touch }) {
       const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
       const range = document.createRange();
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        if (el.contains(n) || !n.textContent.trim()) continue;
+        // Another link's or control's label is not text beside it: a row of links is a row of targets.
+        if (el.contains(n) || !n.textContent.trim() || n.parentElement?.closest(CONTROLS)) continue;
         range.selectNodeContents(n);
         for (const t of range.getClientRects()) {
           if (t.width > 0 && t.bottom > r.top + 1 && t.top < r.bottom - 1) return true;

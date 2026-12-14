@@ -159,8 +159,8 @@ No unbuilt dependency at `b3c335b`:
 - **1.25 cleanup A (built) and #134 step 5** both rewrote `RecordTimeDualWriteTests`; A is on `master`.
 - **1.25 cleanup B and 1.12 PR 10:** B makes `expectedVersion` required on `UpdateLocationDetailsCommand`,
   which 1.12 PR 10 deletes; whichever lands second adjusts.
-- **1.23 PR 2 first, and early.** It adds layout rules to the crawl with a debt list that may only shrink, and
-  changes nothing a user sees. A React PR of any item that lands after it passes the rules at every profile, or adds
+- **1.23 PR 2 is built.** It added layout rules to the crawl with a debt list that may only shrink, and
+  changed nothing a user sees. A React PR of any item that lands after it passes the rules at every profile, or adds
   a debt entry naming the 1.23 PR that will clear it (the specification's D4).
 - **1.23 PRs 3 to 6** change files every screen imports (`tokens.css`, `fields.tsx`, `DataTable.tsx`, `AppFrame.tsx`,
   `LockBanner.tsx`): one at a time, between other items' React PRs. **1.5 PR 3a and 3b** (built: #668, #669) change
@@ -244,12 +244,12 @@ Counts are packets whose "Files" list names the file.
 | `.github/workflows/infra.yml`, `infra/bootstrap/foundation.yml` (neither exists yet) | 6 | 1.6I PR 5 creates both, PR 7 changes them as the first build finds faults; 1.6 PR 7, 9 and 11 (the workflow's checks), PR 7 (the template). `.github/workflows/aws-release.yml`: 1.6 PR 7 (a stub), 9, 10 |
 | `Documents/cjis-evidence/controls.yml` (not yet) | 12 | 1.6 PR 2 creates it; every later 1.6 PR, and any PR of another item that closes a control (1.5 PR 3b to 8, 1.3 PR 7), changes rows. One row per control, so git usually merges it |
 | `Modules.Records.UI/Program.cs` (the start-up steps and the hosted services registered there) | 14 | 1.6I PR 2 moves the steps into a prepare list, PR 4 changes the Data Protection block; 1.6 PR 3 (the backfill step) and PR 4 (4c, a second listener); 1.12 PR 3, 5; 1.13 PR 2, 3a, 3b; 1.15 PR 5; 1.17 PR 2; 1.5 PR 5; 1.9 PR 7; 1.20 PR 4. Also 1.3R PR 8b if it takes the start-up-step recommendation |
-| `scripts/demo-browser/a11y.js` (the `/app/` entries) | every React PR | each adds its screens' entries; 1.23 PR 2 adds the layout rules around the list and leaves the list in place, PR 6 and PR 9 add entries; classic A1 and A2 delete classic entries above them, as every later removal does |
+| `scripts/demo-browser/a11y.js` (the `/app/` entries) | every React PR | each adds its screens' entries; 1.23 PR 2 (built) added the layout rules around the list and left it in place but for one entry it moved (`/app/reports/public`, after the two Prepare entries), PR 6 and PR 9 add entries; classic A1 and A2 delete classic entries above them, as every later removal does |
 | `Modules.Records.UI/Shared/NavMenu.razor`, `Modules.Records.UI.Tests/Authorization/PageRolesBaseline.tsv`, `scripts/demo-browser/smoke.js` | 5, and every later removal | classic A1, A2: a removed page's menu link, baseline row and smoke entry. 1.14 PR 5, 1.17 PR 8 and 1.3R PR 6 name `NavMenu.razor` and must drop that edit |
 | `Modules.Records.UI/Endpoints/ClassicRedirects.cs` and its tests | 1, and every later removal | created by classic A1; each removal adds its rows |
 | `scripts/demo-browser/check-deploy.js` | 1 | classic A0; the PR that removes the classic page its last step opens repoints that step |
 | The web shell and shared components (`web/src/theme/`, `web/src/components/`, `web/src/layout/`, `web/src/locks/`) | 6 of 1.23, and any React PR that changes one | classic A1 (`AppShell.tsx`, `NoScreensScreen.tsx`, `NotFoundScreen.tsx`: links to `/` removed; `AppShell.tsx` is also in 1.3R PR 5a and 1.5 PR 7a); classic B0b, built (#665), moved every `useBlocker` call site to `components/useUnsavedGuard.ts`: a new form with typed input reports it there; 1.23 PR 3 (tokens, `fields.tsx`, `AppShell.tsx`), PR 4 (`AppFrame.tsx`, every modal), PR 5 (`DataTable.tsx`), PR 6 (`AppFrame.tsx`, `LockBanner.tsx`, the command palette, the modals), PR 7 (`NarrativesSection.tsx`), PR 8 (the pickers, `NewLocationDialog.tsx`); 1.5 PR 3a and 3b (`AppShell.tsx`, a cover over `AppFrame`, `FormDialog.tsx`) |
-| `.github/workflows/a11y.yml`, `web/playwright.config.ts` | 2 | 1.23 PR 2 (a `Layout` job, two Playwright projects); PR 6 (`web/playwright.config.ts` only: the projects' matches) |
+| `.github/workflows/a11y.yml`, `web/playwright.config.ts` | 2 | 1.23 PR 2 (built: a `Layout` job, two Playwright projects); PR 6 (`web/playwright.config.ts` only: the projects' matches) |
 | `ARCHITECTURE.md` and its detail files (`Documents/architecture/`, the API and front-end skills' `references/as-built.md`), the roadmap, the item's specification | all | every build PR ticks its Progress line and updates what it made untrue. `ARCHITECTURE.md` is a map (12 December): where a packet says to update it or add a section to it, the detail goes in the spec's "As built" section and the area map; the detail files its index names are only corrected where the change makes them untrue, and the map changes only for a new project, pattern or index row (`CLAUDE.md`, "Architecture overview") |
 
 Lanes that seldom meet, for choosing what to run side by side: **NIBRS** (1.10N, 1.15, 1.13 PR 6);
@@ -532,7 +532,6 @@ Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../are
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.23-pr2](1.23-pr2.md) | the layout checks | M | Opus `high` |  | nothing unmerged |
 | [1.23-pr3](1.23-pr3.md) | tokens, density and fields | M | Opus `high` |  | 1.23 PR 2 |
 | [1.23-pr4](1.23-pr4.md) | the frame, the drawer and dialogs | M | Opus `high` |  | 1.23 PR 2 and 3 |
 | [1.23-pr5](1.23-pr5.md) | lists | M | Opus `high` |  | 1.23 PR 2 and 3 |

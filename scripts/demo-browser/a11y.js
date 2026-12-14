@@ -629,8 +629,9 @@ async function runAxe(page) {
   }
 
   for (const vp of VIEWPORTS) {
-    // A profile that runs axe crawls every entry, whichever sets this run asks for; one that runs the layout checks
-    // alone crawls the /app/ entries only, and not the admin's (D5).
+    // A profile that runs axe signs the admin in, whichever sets this run asks for, so the admin's /app/ pages are
+    // measured; a run without axe at a profile crawls the /app/ entries only, and a profile that runs the layout checks
+    // alone never signs the admin in (D5).
     const axe = runs(vp, 'axe');
     const everyEntry = vp.checks.includes('axe');
     if (!axe && !runs(vp, 'layout')) continue;

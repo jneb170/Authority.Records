@@ -74,6 +74,7 @@ test('an entry without clearedBy is refused, and so is an unknown rule or profil
   assert.match(errors[5], /empty profile list/);
   assert.match(errors[6], /R3 is not checked at desktop/);
   assert.match(errors[7], /unknown key "profil"/);
+  assert.deepEqual(layout.parseBaseline({ entries: [null] }).errors, ['entry 1: not an object']);
   assert.deepEqual(layout.parseBaseline({ entries: [entry()] }).errors, []);
 });
 
@@ -199,6 +200,23 @@ test.describe('the rules in a browser', () => {
     assert.deepEqual(targets(found, 'R2'), ['a#alone "Incidents"']);
   });
 
+  test('R2: a row of links is a row of targets; a link in a label\'s sentence is exempt', async () => {
+    const found = await run(`<main><div style="display:flex"><a id="one" href="#1">One</a><a id="two" href="#2">Two</a></div>
+      <label style="display:block;height:30px"><input type="checkbox" style="width:30px;height:30px"> I accept <a href="#t">the terms</a></label></main>`, ['R2'], false);
+    assert.deepEqual(targets(found, 'R2'), ['a#one "One"', 'a#two "Two"']);
+  });
+
+  test('R2 measures a linked row and a sortable header', async () => {
+    const found = await run(`<main><div role="grid"><div role="row" data-href="/x" id="row" style="height:30px">Row</div>
+      <div role="columnheader" aria-sort="none" id="col" style="height:30px">Col</div></div></main>`, ['R2']);
+    assert.deepEqual(targets(found, 'R2'), ['div[role=row]#row', 'div[role=columnheader]#col "Col"']);
+  });
+
+  test('R1 flags overflow: clip as it does hidden', async () => {
+    const found = await run('<main><div id="c" style="width:100px;overflow:clip"><div style="width:300px">x</div></div></main>', ['R1']);
+    assert.deepEqual(targets(found, 'R1'), ['div#c']);
+  });
+
   test('R3 flags field text under 16 px at a touch profile, not a checkbox', async () => {
     const found = await run(`<main>
       <input id="small" style="font-size:14px;height:44px"><input id="ok" style="font-size:16px;height:44px">
@@ -250,6 +268,10 @@ test.describe('the rules in a browser', () => {
       <div style="height:1500px"></div></main>`;
     assert.deepEqual(await run(flow(1400), ['R5']), []);
     assert.match((await run(flow(1000), ['R5']))[0].detail, /256 px of 800/);
+    // A fixed bar counts wherever it is.
+    const fixed = `<header style="position:sticky;top:0;height:56px">head</header><main style="width:400px"><div style="height:3000px"></div>
+      <div style="position:fixed;bottom:0;left:0;width:400px;height:200px">bar</div></main>`;
+    assert.match((await run(fixed, ['R5']))[0].detail, /256 px of 800/);
     // A page with a dialog open is not measured for R5.
     assert.deepEqual(await run(`${page_(200)}<div role="dialog" style="position:fixed;inset:0">overlay</div>`, ['R5']), []);
   });
