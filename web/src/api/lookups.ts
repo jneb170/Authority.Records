@@ -49,14 +49,17 @@ export const locationSearchQuery = (text: string, pageSize = 25) =>
   queryOptions({
     queryKey: ['locations', 'search', text, pageSize],
     queryFn: async ({ signal }) => {
-      const answers = await Promise.all(
-        addressSearchTerms(text).map((addressContains) =>
-          // POST /locations/search, so an address never travels in a URL (#342).
-          unwrap(() => api.POST('/api/v1/locations/search', { signal, body: { addressContains, page: 1, pageSize } })),
-        ),
-      );
-      const first = answers[0];
-      return first ? { ...first, items: mergeById(answers.map((a) => a.items)).slice(0, pageSize) } : { items: [] };
+      const [typed, ...others] = addressSearchTerms(text);
+      if (typed === undefined) return { items: [] };
+      const search = (addressContains: string) =>
+        // POST /locations/search, so an address never travels in a URL (#342).
+        unwrap(() => api.POST('/api/v1/locations/search', { signal, body: { addressContains, page: 1, pageSize } }));
+      // The typed text is the search that always counted: its failure is the picker's. The narrower ones are extra
+      // and are left out when they fail.
+      const [first, rest] = await Promise.all([search(typed), Promise.allSettled(others.map(search))]);
+      const extra = rest.flatMap((r) => (r.status === 'fulfilled' ? [r.value.items] : []));
+      // Only the rows are the answer: the first search's counts do not describe the joined list.
+      return { items: mergeById([first.items, ...extra]).slice(0, pageSize) };
     },
     staleTime: 30_000,
   });

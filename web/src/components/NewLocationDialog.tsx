@@ -16,7 +16,6 @@ import { serverFieldKey } from './form';
 import dialogStyles from './ConfirmDialog.module.css';
 import { createLocation, picklistQuery, type Location, type LocationRequest } from '../api/lookups';
 import { locationLine, locationSub } from './LocationPicker';
-import { matchStreet } from '../features/locations/PossibleMatches';
 import styles from './pickers.module.css';
 import { useReportUnsaved } from './useUnsavedGuard';
 
@@ -120,11 +119,7 @@ export function NewLocationDialog({
         const existing = await unwrap(() =>
           // POST /locations/search, so an address never travels in a URL (#342).
           api.POST('/api/v1/locations/search', {
-            body: {
-              addressContains: matchStreet(values.streetAddress).name || values.streetAddress.trim(),
-              city: values.city.trim(),
-              pageSize: 10,
-            },
+            body: { addressContains: values.streetAddress.trim(), city: values.city.trim(), pageSize: 10 },
           }),
         );
         if (existing.items.length > 0) {

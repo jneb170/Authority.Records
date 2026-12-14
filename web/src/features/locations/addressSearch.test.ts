@@ -10,6 +10,8 @@ describe('the searches for a typed address', () => {
     ['North Ave', ['North Ave', 'North']],
     ['Riverside Plaza', ['Riverside Plaza']],
     ['12B Elm', ['12B Elm']],
+    ['14th St', ['14th St', '14th']],
+    ['12-14 Elm St', ['12-14 Elm St', '12-14 Elm']],
     ['9', []],
   ])('%s', (typed, expected) => {
     expect(addressSearchTerms(typed)).toEqual(expected);

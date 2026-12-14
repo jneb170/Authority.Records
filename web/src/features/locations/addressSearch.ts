@@ -3,12 +3,12 @@
 // direction or street type finds nothing ("909 14th" works, "909 E 14th St" does not). The typed text is still asked
 // for, first (a place's common name, or a street stored with its direction and type), followed by the same address
 // with the direction and type taken off, the way the new-location duplicate check asks (`matchStreet`).
-import { matchStreet } from './PossibleMatches';
+import { matchStreet } from './streetName';
 
 /** The searches for what was typed: the text itself first, then the number and bare street name; each once. */
 export function addressSearchTerms(typed: string): string[] {
   const text = typed.trim();
-  const split = /^(\d[\dA-Za-z-]*)\s+(.+)$/.exec(text);
+  const split = /^(\d+[A-Za-z]?(?:-\d+)?)\s+(.+)$/.exec(text);
   const number = split?.[1] ?? '';
   const street = split?.[2] ?? text;
   const { name, withDirection } = matchStreet(street);

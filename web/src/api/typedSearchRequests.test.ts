@@ -79,3 +79,17 @@ it('asks the picker’s index for a whole address as typed, then without its dir
   ]);
   expect(sent.every((s) => s.method === 'POST' && s.url === '/api/v1/locations/search')).toBe(true);
 });
+
+it('keeps the picker’s answer to the typed text when a narrower search fails', async () => {
+  const stub = vi.mocked(fetch);
+  const original = stub.getMockImplementation();
+  let n = 0;
+  stub.mockImplementation(async (input, init) => {
+    const request = input instanceof Request ? input : new Request(new URL(String(input), 'http://localhost'), init);
+    if (request.url.endsWith('/locations/search') && ++n === 2) return new Response('{}', { status: 500 });
+    return (original as (a: RequestInfo | URL, b?: RequestInit) => Promise<Response>)(input, init);
+  });
+  const answer = await new QueryClient().fetchQuery(locationSearchQuery('909 E 14th St'));
+  expect(answer.items).toEqual([]);
+  expect(n).toBe(3);
+});
