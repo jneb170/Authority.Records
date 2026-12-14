@@ -636,7 +636,8 @@ function IncidentEditor({
                   label={labels.incidentNum}
                   isRequired
                   mono
-                  isReadOnly={!editing}
+                  // Set when the report was created, and not changed after (owner, 14 Dec): see the rulings file.
+                  isReadOnly
                   maxLength={incidentLimits.incidentNum}
                 />
                 <FormTextField

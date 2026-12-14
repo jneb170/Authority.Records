@@ -25,7 +25,7 @@ Ranked, most important first:
 11. Reviewer sees missing items and NIBRS error counts beside Approve/Return.
 12. "Me" button for the citation officer; arrests have no officer field (API gap).
 
-**Quick wins:** inputMode numeric on numeric fields; show lock holder name; move duplicate-call warning under When and where; incident number read-only; NIBRS view-mode hint "Press Modify"; visible Save key and a key for Create and start another on arrest/citation create; arrest start-another keeps time/place/type, list says Arrestee; property "Can it be told apart?" auto Yes with a serial; rename "Received by" to "How it arrived"; Unidentified box first on New name, licence upper-cased.
+**Quick wins** (built: inputMode numeric/tel #721, licence upper-cased and NIBRS "Press Modify" hint #723, incident number read only after create (owner ruling 14 Dec, `rulings/web-incidents.md`); the lock holder's name was already shown): inputMode numeric on numeric fields; show lock holder name; move duplicate-call warning under When and where; incident number read-only; NIBRS view-mode hint "Press Modify"; visible Save key and a key for Create and start another on arrest/citation create; arrest start-another keeps time/place/type, list says Arrestee; property "Can it be told apart?" auto Yes with a serial; rename "Received by" to "How it arrived"; Unidentified box first on New name, licence upper-cased.
 
 ## From the live demo pass (13 December, about 21:52 UTC), with the conductor's plan
 

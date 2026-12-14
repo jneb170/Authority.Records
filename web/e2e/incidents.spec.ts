@@ -27,13 +27,17 @@ test('editing under the lock: keyboard shortcuts, a client error in the summary,
   await page.keyboard.press('F2');
   await expect(page.getByText('You are editing')).toBeVisible();
 
-  const number = page.getByRole('textbox', { name: /Incident number/ });
+  // The incident number is set when the report is created and read only after (owner, 14 December).
+  const incidentNumber = page.getByRole('textbox', { name: /Incident number/ });
+  await expect(incidentNumber).toHaveAttribute('readonly', '');
+  const originalNumber = await incidentNumber.inputValue();
+  const number = page.getByRole('textbox', { name: /CFS number/ });
   const original = await number.inputValue();
-  await number.fill('');
+  await number.fill('x'.repeat(60));
   await page.keyboard.press('Alt+s');
   const summary = page.getByRole('alert').filter({ hasText: 'needs attention' });
   await expect(summary).toBeFocused();
-  await summary.getByRole('link', { name: /Incident number/ }).click();
+  await summary.getByRole('link', { name: /CFS number/ }).click();
   await expect(number).toBeFocused();
 
   await number.fill(original);
@@ -45,7 +49,8 @@ test('editing under the lock: keyboard shortcuts, a client error in the summary,
   // The edit reached the server and the untouched number went back as it was: read the record again.
   await page.reload();
   await expect(page.getByRole('textbox', { name: 'Description' })).toHaveValue(edited);
-  await expect(page.getByRole('textbox', { name: /Incident number/ })).toHaveValue(original);
+  await expect(page.getByRole('textbox', { name: /Incident number/ })).toHaveValue(originalNumber);
+  await expect(page.getByRole('textbox', { name: /CFS number/ })).toHaveValue(original);
   noErrors();
 });
 
