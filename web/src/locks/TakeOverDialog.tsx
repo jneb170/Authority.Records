@@ -2,7 +2,8 @@
 // happens to their unsaved changes, and a required reason that goes in the audit trail with both names. Keyboard
 // first: the reason field has focus, Enter sends, Escape cancels, focus stays in the dialog.
 import { useRef, useState, type FormEvent } from 'react';
-import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Heading, Modal } from 'react-aria-components';
+import { ModalOverlay } from '../layout/actionSlot';
 import { ApiProblem, ProblemCodes, type LockHolder } from '../api/problems';
 import { Button } from '../components/Button';
 import { ProblemMessage } from '../components/ProblemMessage';

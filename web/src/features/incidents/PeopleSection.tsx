@@ -6,7 +6,7 @@
 // Each change is saved at once and takes no lock on the report (the involvement commands take none, as for property);
 // what is offered is decided by peopleRules (people.ts), which follows the server, and a refusal is shown as it comes.
 import { PseudonymNote, textWithheldHint } from '../../components/PseudonymNote';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronDown, ChevronUp, Pencil, Plus, RefreshCw, Trash2, UserPlus } from 'lucide-react';
@@ -73,12 +73,26 @@ export interface PeopleSectionProps {
   onActivity?: (() => void) | undefined;
   /** Whether the Add form holds input: Submit for review waits for it, so the report never freezes without it. */
   onDraft?: ((hasInput: boolean) => void) | undefined;
+  /**
+   * Whether a person's row being edited holds changes: the report's Save is held while it does on an approved report,
+   * whose Save ends the amendment and with it the row (roadmap 1.23, the owner's ruling on question 4).
+   */
+  onEditDraft?: ((hasInput: boolean) => void) | undefined;
 }
 
 type Done = { kind: 'success' | 'info'; text: string };
 type Hotkeys = AgencySettings['hotkeys'];
 
-export function PeopleSection({ incident, user, settings, headingId, rules, onActivity, onDraft }: PeopleSectionProps) {
+export function PeopleSection({
+  incident,
+  user,
+  settings,
+  headingId,
+  rules,
+  onActivity,
+  onDraft,
+  onEditDraft,
+}: PeopleSectionProps) {
   const queryClient = useQueryClient();
   const notDeleted = unlessDeleted(queryClient, incidentKeys.detail(incident.id));
   const { data, error } = useQuery({ ...incidentPersonsQuery(incident.id), enabled: () => notDeleted() });
@@ -98,6 +112,22 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
   }, [addHasInput, onDraft]);
   // Counts as unsaved (classic B0, D17) with no prompt of its own: the report's Submit already waits for it.
   useReportUnsaved(addHasInput);
+  // The rows being edited that hold changes, by entry.
+  const [changedRows, setChangedRows] = useState<ReadonlySet<string>>(() => new Set());
+  const onRowInput = useCallback((entryId: string, hasInput: boolean) => {
+    setChangedRows((rows) => {
+      if (rows.has(entryId) === hasInput) return rows;
+      const next = new Set(rows);
+      if (hasInput) next.add(entryId);
+      else next.delete(entryId);
+      return next;
+    });
+  }, []);
+  const rowsChanged = changedRows.size > 0;
+  useEffect(() => {
+    onEditDraft?.(rowsChanged);
+    return () => onEditDraft?.(false);
+  }, [rowsChanged, onEditDraft]);
   if (adding && !rules.canAdd && !addHasInput) setAdding(false);
 
   /** Reads the people again, and what a change to them can move: the readiness, and the review of an approved report. */
@@ -148,6 +178,7 @@ export function PeopleSection({ incident, user, settings, headingId, rules, onAc
               focus={focusEntry === p.involvementId}
               onFocused={() => setFocusEntry(undefined)}
               onActivity={onActivity}
+              onRowInput={onRowInput}
               onChanged={async (message, entryId) => {
                 await reread();
                 setDone({ kind: 'success', text: message });
@@ -230,6 +261,7 @@ function PersonCard({
   focus,
   onFocused,
   onActivity,
+  onRowInput,
   onChanged,
 }: {
   person: ReportPerson;
@@ -241,10 +273,14 @@ function PersonCard({
   focus: boolean;
   onFocused: () => void;
   onActivity: (() => void) | undefined;
+  /** Whether this person's row, while edited, holds changes. */
+  onRowInput: (entryId: string, hasInput: boolean) => void;
   /** After a change: the message, and the entry to focus (none when the person was taken off). */
   onChanged: (message: string, entryId: string | undefined) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
+  const entryId = p.involvementId;
+  const onHasInput = useCallback((hasInput: boolean) => onRowInput(entryId, hasInput), [onRowInput, entryId]);
   const [showDetails, setShowDetails] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -359,6 +395,7 @@ function PersonCard({
           canChooseRole={rules.canChooseRole}
           hotkeys={hotkeys}
           onActivity={onActivity}
+          onHasInput={onHasInput}
           onCancel={() => {
             setEditing(false);
             focusWhenPresent(() => heading.current);
@@ -463,6 +500,7 @@ function PersonRowForm({
   canChooseRole,
   hotkeys,
   onActivity,
+  onHasInput,
   onCancel,
   onSaved,
 }: {
@@ -471,6 +509,7 @@ function PersonRowForm({
   canChooseRole: boolean;
   hotkeys: Hotkeys;
   onActivity: (() => void) | undefined;
+  onHasInput: (hasInput: boolean) => void;
   onCancel: () => void;
   /** With the entry the row ended on (a change of role moves it to a new one). */
   onSaved: (entryId: string) => Promise<void>;
@@ -479,6 +518,12 @@ function PersonRowForm({
   const queryClient = useQueryClient();
   const roles = useQuery({ ...picklistQuery(personRolePicklist), enabled: canChooseRole });
   const [values, setValues] = useState<PersonRowValues>(() => personRowValues(p));
+  const [openedValues] = useState(values);
+  const hasInput = (Object.keys(values) as (keyof PersonRowValues)[]).some((k) => values[k] !== openedValues[k]);
+  useEffect(() => {
+    onHasInput(hasInput);
+    return () => onHasInput(false);
+  }, [hasInput, onHasInput]);
   // The row the editor opened on and the incident's version it was read with (roadmap 1.27 follow-up). The save reads
   // the row again and sends that read's version while the row is still the one opened on, else this one: a row opened
   // while a victim's pseudonym was in force is refused (409 `concurrency`) once it is withdrawn rather than saving the

@@ -4,7 +4,8 @@
 // is chosen rather than entered twice (search before create, rms-data-entry).
 import { useMemo, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Heading, Modal } from 'react-aria-components';
+import { ModalOverlay } from '../layout/actionSlot';
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import { unwrap, api } from '../api/client';
 import { Button } from './Button';

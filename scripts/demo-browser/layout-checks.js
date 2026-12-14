@@ -327,7 +327,8 @@ function measureInPage({ rules, touch }) {
       const stuckBottom = bottomEdge !== null && Math.abs(vh - r.bottom - bottomEdge) <= 1;
       if (stuckTop || stuckBottom) take(el);
     }
-    // The lock's lapse warning is a short-lived alert and is not counted (D15): its span inside a counted box is cut out.
+    // The lock's lapse warning is short-lived and is not counted (D15): its span inside a counted box is cut out. It is a
+    // polite status marked data-lapse-warning (web/src/locks/LockBanner.tsx); an alert is left out the same way.
     const merge = (list) => {
       const merged = [];
       for (const [top, bottom] of [...list].sort((a, b) => a[0] - b[0])) {
@@ -336,7 +337,7 @@ function measureInPage({ rules, touch }) {
       }
       return merged;
     };
-    const alerts = merge(intervals.flatMap(([, , box]) => [...box.querySelectorAll('[role="alert"]')]
+    const alerts = merge(intervals.flatMap(([, , box]) => [...box.querySelectorAll('[role="alert"], [data-lapse-warning]')]
       .filter(shown).map((a) => a.getBoundingClientRect()).map((a) => [Math.max(0, a.top), Math.min(vh, a.bottom)])
       .filter(([t, b]) => b > t)));
     let covered = 0;

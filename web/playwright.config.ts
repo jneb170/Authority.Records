@@ -19,9 +19,15 @@ export default defineConfig({
     timezoneId: 'America/Los_Angeles',
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
+    {
+      name: 'desktop',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
+      // Roadmap 1.23 D6: the keyboard paths run at the laptop profile, and the field tests (taps) need a touch screen.
+      testIgnore: /(keyboard-paths|field-.*)\.spec\.ts/,
+    },
     { name: 'phone', use: { ...devices['Pixel 7'] }, testMatch: /layout\.spec\.ts/ },
-    // Roadmap 1.23 (D6): a tablet held upright and a touch laptop, each with a touch screen, run the layout tests for now.
+    // Roadmap 1.23 (D6): a tablet held upright and a touch laptop, each with a touch screen, run the layout tests; the
+    // laptop also runs the keyboard paths (R6, R7).
     {
       name: 'tablet',
       use: { ...devices['Desktop Chrome'], viewport: { width: 768, height: 1024 }, hasTouch: true },
@@ -30,7 +36,7 @@ export default defineConfig({
     {
       name: 'laptop',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 }, hasTouch: true },
-      testMatch: /layout\.spec\.ts/,
+      testMatch: /(layout|keyboard-paths)\.spec\.ts/,
     },
   ],
 });

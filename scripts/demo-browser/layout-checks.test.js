@@ -259,7 +259,7 @@ test.describe('the rules in a browser', () => {
       <div><header style="position:sticky;top:0;height:56px">head</header>
         <main style="display:grid;grid-template-columns:1fr 150px;align-items:start;width:600px"><div style="height:3000px">content</div>
           <aside style="position:sticky;top:56px;height:500px">search first</aside>
-          <div style="grid-column:1/3;position:sticky;bottom:0;height:200px"><div role="alert" style="height:120px">lapsing</div>Save</div>
+          <div style="grid-column:1/3;position:sticky;bottom:0;height:200px"><div data-lapse-warning style="height:120px"><div role="status">lapsing</div></div>Save</div>
         </main></div></div>`;
     assert.deepEqual(await run(aside, ['R5']), []);
     // A sticky box in view at its place in the flow, not at its stuck edge, is not counted; once stuck it is.

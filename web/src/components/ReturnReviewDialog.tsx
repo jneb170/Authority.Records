@@ -2,7 +2,8 @@
 // Shared by the incident editor's review slot and the case page's supplement review, so both ask the same way, and by
 // the reopen request (1.1 PR 8), which asks for a reason the same way with its own wording and limit.
 import { useRef, useState, type FormEvent } from 'react';
-import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Heading, Modal } from 'react-aria-components';
+import { ModalOverlay } from '../layout/actionSlot';
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import { Button } from './Button';
 import { ProblemMessage } from './ProblemMessage';
