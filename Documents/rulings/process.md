@@ -205,3 +205,13 @@ Source: the conductor's token-efficiency check of 13 December (in chat, no PR)
 - **Builders hand over instead of compacting.** A builder cannot compact itself; past about 300K tokens it writes its state into the PR, pushes and ends its turn at a review-round boundary, and the conductor starts a fresh session from that state. This corrects the 13 December (about 06:50 UTC) "Context cap" bullet, which said a builder compacts. Carried out in: `.claude/skills/ship/SKILL.md` ("Context cap"), `Documents/conductor-runs.md` ("Context hygiene" 5).
 - **The daily token check runs in the conductor.** The fresh-session scheduled task could not read other sessions and sent nothing on 13 December; it is disabled and a task bound to the conductor runs the check. Carried out in: `Documents/conductor-runs.md` ("Context hygiene" 8).
 - **Conductor handover now** (the conductor was at about 400K). Carried out in: the conductor sessions (no file).
+
+## Owner decisions (14 December, about 15:04 UTC)
+
+Answered by: the owner
+Source: #715
+
+- **MVP split approved.** A usable, demonstrable RMS (the MVP) is finished first; production hardening and advanced administration wait for a production phase, their specifications, packets and rulings unchanged. The MVP order replaces the conductor's earlier Opus queue. Carried out in: `Documents/mvp-scope.md`.
+- **1.14 search across indices and the first half of 1.8 attachments are in the MVP** (about 10 PRs; the MVP is about 33 to 36 PRs). The second half of 1.8 is deferred. Carried out in: `Documents/mvp-scope.md`.
+- **1.11 evidence custody waits entirely.** PRs 4 and 5a, the D25 maintenance check and the rulings recorded for them (#691, #688) wait for the production phase; the intake already built stays. Carried out in: `Documents/mvp-scope.md`.
+- **Order inside the MVP:** the usability items and 1.23 layout PRs 3 and 6a first, then the near-finished items (1.9 vehicles PR 7, 1.25 HTTP API PR 14 and cleanup B, `web-citations` PRs 5, 7 and 8), then 1.14 and the first half of 1.8, then the classic record ports. The slot for 1.14 and 1.8 was the conductor's placement; the owner may move it. Carried out in: `Documents/mvp-scope.md`.
