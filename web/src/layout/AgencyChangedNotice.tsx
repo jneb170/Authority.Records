@@ -9,7 +9,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useRouterState } from '@tanstack/react-router';
-import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Heading, Modal } from 'react-aria-components';
+import { ModalOverlay } from './actionSlot';
 import { api, unwrap } from '../api/client';
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import {

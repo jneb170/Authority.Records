@@ -2,7 +2,8 @@
 // never again for that version (closing it remembers the version in this browser; nothing is stored on the server).
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Heading, Modal } from 'react-aria-components';
+import { ModalOverlay } from './actionSlot';
 import { Button } from '../components/Button';
 import { lastSeenVersion, markSeen, releaseNotesQuery } from './releaseNotes';
 import styles from './WhatsNewPanel.module.css';

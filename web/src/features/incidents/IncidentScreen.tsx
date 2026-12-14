@@ -177,6 +177,8 @@ function IncidentEditor({
   const [propertyDraft, setPropertyDraft] = useState(false);
   // A NIBRS offense, victim or offender editor holding input: it is saved by itself, so leaving asks and Submit waits.
   const [nibrsDraft, setNibrsDraft] = useState(false);
+  // A person's row being edited that holds changes (the Add form is personDraft).
+  const [personEditDraft, setPersonEditDraft] = useState(false);
   // The linked charges need charge.read (GetChargesByIncidentQuery); a role without it is told, not shown an error.
   const canReadCharges = hasPermission(user, Permissions.chargeRead);
   const charges = useQuery({ ...incidentChargesQuery(incident.id), enabled: canReadCharges });
@@ -410,12 +412,22 @@ function IncidentEditor({
     if (lifecycleDone) focusAfterDialog(() => doneRef.current);
   }, [lifecycleDone]);
 
+  // The report's Save, its hotkey and Enter in a field wait while a subform holds input that the Save would strand
+  // (roadmap 1.23, the owner's ruling on question 4): a NIBRS editor saves under the report's lock, which Save lets
+  // go, and on an approved report Save ends the amendment, which closes a person's row being edited and stops the
+  // Add form. The subform is saved or cancelled first.
+  const saveBlocked = nibrsDraft
+    ? 'Save or cancel the NIBRS entry you are writing first: saving the report ends your edit, and the entry could not be saved after it.'
+    : incident.reviewStatus === 'Approved' && (personDraft || personEditDraft)
+      ? 'Save or cancel the person you are writing first: saving the report ends the amendment, and the person could not be saved after it.'
+      : undefined;
+
   const bindings = useShortcuts({
     // New starts a report on the React screen; leaving with unsaved changes asks first (the blocker below).
     new: hasPermission(user, Permissions.incidentWrite) ? () => void navigate({ to: '/incidents/new' }) : undefined,
     // Also on a record someone else holds: the refusal names them and says whether this user may take over.
     modify: canEdit && !editing && !lock.takenOver ? () => void modify() : undefined,
-    save: editing && !formState.isSubmitting && !sending ? () => void submit() : undefined,
+    save: editing && !formState.isSubmitting && !sending && !saveBlocked ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
 
@@ -544,6 +556,7 @@ function IncidentEditor({
         isSaving={formState.isSubmitting || sending}
         onRelease={() => void release()}
         onModify={() => void modify()}
+        saveBlocked={saveBlocked}
         shortcuts={{
           modify: showBinding(bindings?.modify),
           save: showBinding(bindings?.save),
@@ -601,7 +614,16 @@ function IncidentEditor({
 
       <div className={styles.layout}>
         <div className={styles.column}>
-          <Form id={formId} label="Incident details" onSubmit={(e) => void submit(e)} className={styles.column}>
+          <Form
+            id={formId}
+            label="Incident details"
+            // Enter in a field submits too: held as the bar's Save is, with the reason beside it there.
+            onSubmit={(e) => {
+              if (saveBlocked) e.preventDefault();
+              else void submit(e);
+            }}
+            className={styles.column}
+          >
             <section className={styles.card} aria-labelledby="sec-numbers">
               <h2 id="sec-numbers" className={styles.cardTitle}>
                 Report numbers
@@ -829,6 +851,7 @@ function IncidentEditor({
                 })}
                 onActivity={() => lock.noteActivity()}
                 onDraft={setPersonDraft}
+                onEditDraft={setPersonEditDraft}
               />
             </section>
           )}

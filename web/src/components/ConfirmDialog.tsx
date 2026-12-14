@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Heading, Modal } from 'react-aria-components';
+import { ModalOverlay } from '../layout/actionSlot';
 import { Button } from './Button';
 import styles from './ConfirmDialog.module.css';
 

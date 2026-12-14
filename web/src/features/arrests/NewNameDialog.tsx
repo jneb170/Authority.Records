@@ -6,7 +6,8 @@
 // Names screens later. The server decides; nothing here creates a name it refuses.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Heading, Modal } from 'react-aria-components';
+import { ModalOverlay } from '../../layout/actionSlot';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Button } from '../../components/Button';
 import { ProblemMessage } from '../../components/ProblemMessage';

@@ -37,6 +37,29 @@
   font-variant-numeric: tabular-nums;
 }
 
+.mode {
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-family: var(--font-label);
+  font-size: var(--font-size-200);
+  font-weight: 700;
+  text-transform: var(--label-transform);
+  letter-spacing: var(--label-tracking);
+}
+
+.modeEditing {
+  border-color: var(--color-warning);
+  background: var(--color-surface);
+}
+
+.blocked {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--font-size-300);
+  font-weight: 600;
+}
+
 .link {
   font-weight: 600;
 }

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { axe } from 'vitest-axe';
 import { agencySettingsQuery, type AgencySettings } from '../api/agency';
 import { ApiProblem } from '../api/problems';
+import { AppFrame } from '../layout/AppFrame';
 import { LockBanner, type LockBannerProps } from './LockBanner';
 import { lockEvents } from './lockEvents';
 import { useRecordLock, type LockRoutes } from './useRecordLock';
@@ -41,10 +42,25 @@ function routes(overrides: Partial<LockRoutes> = {}): LockRoutes {
   };
 }
 
-type HarnessProps = Omit<LockBannerProps, 'lock'> & { routes: LockRoutes; changed?: () => unknown };
+type HarnessProps = Omit<LockBannerProps, 'lock'> & {
+  routes: LockRoutes;
+  changed?: () => unknown;
+  /** Inside the app's frame, whose action slot the bar renders into (roadmap 1.23 D14). */
+  framed?: boolean;
+};
 
 /** A screen over the banner. Once it has taken a lock over, its record reads as held by this user. */
-function Harness({ routes: r, changed, holder, ...props }: HarnessProps) {
+function Harness({ framed, ...props }: HarnessProps) {
+  return framed ? (
+    <AppFrame nav={null} header={null}>
+      <Screen {...props} />
+    </AppFrame>
+  ) : (
+    <Screen {...props} />
+  );
+}
+
+function Screen({ routes: r, changed, holder, ...props }: HarnessProps) {
   const [mine, setMine] = useState(false);
   // Calls the test's routes when used, so a test can swap one (`r.renew = …`) after rendering.
   const ours = useRef(false);
@@ -488,5 +504,119 @@ describe('LockBanner Modify', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
     expect(onModify).toHaveBeenCalledTimes(1);
     expect(r.acquire).not.toHaveBeenCalled();
+  });
+});
+
+describe('LockBanner in the action slot (roadmap 1.23 PR 6a)', () => {
+  const slot = () => document.getElementById('main-actions')!;
+  const form = () => screen.getByRole('form', { name: 'Record' });
+  /** Whether `a` comes after `b` in the document: the slot follows the form, so Tab reaches it after the last field. */
+  const follows = (a: Element, b: Element) => (b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+  it('shows Viewing with Modify in the slot after the form, then Editing with the clock, Release and Save', async () => {
+    renderBanner({ routes: routes(), holder: undefined, canEdit: true, framed: true });
+    const viewing = screen.getByRole('group', { name: 'Viewing' });
+    expect(slot()).toContainElement(viewing);
+    expect(viewing).toHaveTextContent('Viewing');
+    expect(viewing).toHaveTextContent('Not locked.');
+    expect(follows(viewing, form())).toBe(true);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    const editing = await screen.findByRole('group', { name: 'Editing' });
+    expect(slot()).toContainElement(editing);
+    expect(editing).toHaveTextContent(/Editing\s*You are editing\. The lock lapses in 10:00 without input\./);
+    expect(slot()).toContainElement(screen.getByRole('button', { name: 'Release' }));
+    expect(screen.queryByRole('group', { name: 'Viewing' })).toBeNull();
+    expect((await axe(document.body)).violations).toEqual([]);
+  });
+
+  it('still submits the form its form attribute names from the slot', async () => {
+    renderBanner({ routes: routes(), holder: undefined, canEdit: true, framed: true });
+    const submitted = vi.fn((e: Event) => e.preventDefault());
+    form().addEventListener('submit', submitted);
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    const save = await screen.findByRole('button', { name: 'Save' });
+    expect(slot()).toContainElement(save);
+    expect(save).toHaveAttribute('form', 'record');
+    await userEvent.click(save);
+    expect(submitted).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders in place where there is no frame', async () => {
+    renderBanner({ routes: routes(), holder: undefined, canEdit: true });
+    expect(document.getElementById('main-actions')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    expect(follows(form(), await screen.findByRole('group', { name: 'Editing' }))).toBe(true);
+  });
+
+  it('keeps the read-only state above the form, in place, for a user who may not edit the record', () => {
+    renderBanner({ routes: routes(), holder: { isYou: false, name: 'D. Reyes' }, canEdit: false, framed: true });
+    const viewing = screen.getByRole('group', { name: 'Viewing' });
+    expect(slot()).toBeEmptyDOMElement();
+    expect(follows(form(), viewing)).toBe(true);
+    expect(viewing).toHaveTextContent('Read only while D. Reyes edits it.');
+    expect(screen.queryByRole('button', { name: 'Modify' })).toBeNull();
+  });
+
+  it('puts the lapse warning above the row, and the lapsed notice in its place, in the slot', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderBanner({ routes: routes(), holder: undefined, canEdit: true, framed: true });
+      await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+      await act(async () => vi.advanceTimersByTime(545_000)); // under a minute left
+      const warning = screen.getByText(/^Your lock lapses in \d+ seconds$/).closest('[role="alert"], [role="status"]');
+      expect(warning).not.toBeNull();
+      expect(slot()).toContainElement(warning as HTMLElement);
+      expect(follows(screen.getByRole('group', { name: 'Editing' }), warning!)).toBe(true);
+      expect(slot()).toContainElement(screen.getByRole('button', { name: 'Keep editing' }));
+
+      await act(async () => vi.advanceTimersByTime(60_000)); // the lock lapses
+      expect(slot()).toHaveTextContent('Your lock lapsed');
+      expect(slot()).toContainElement(screen.getByRole('button', { name: 'Modify again' }));
+      expect(screen.queryByRole('group', { name: 'Editing' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('puts the taken-over notice and its action in the slot', async () => {
+    renderBanner({ routes: routes(), holder: undefined, canEdit: true, framed: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    act(() => lockEvents.reportProblem(takenOverByPatel, 'http://localhost/api/v1/incidents/1'));
+    const notice = await screen.findByRole('alert');
+    expect(slot()).toContainElement(notice);
+    expect(notice).toHaveTextContent('S. Patel took over your lock');
+    expect(slot()).toContainElement(screen.getByRole('button', { name: 'Show the newest version' }));
+  });
+
+  it('puts a refused Modify, with its take-over offer, in the slot beside the button that was pressed', async () => {
+    renderBanner({
+      routes: routes({ acquire: vi.fn(async () => Promise.reject(heldByReyes(true))) }),
+      holder: { isYou: false, userId: 'u2' },
+      canEdit: true,
+      framed: true,
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    expect(slot()).toContainElement(await screen.findByRole('button', { name: /Take over the lock/ }));
+    expect(slot()).toHaveTextContent('Could not lock the record');
+  });
+
+  it('disables Save with the reason beside it while the screen says Save would strand a subform', async () => {
+    const view = renderBanner({
+      routes: routes(),
+      holder: undefined,
+      canEdit: true,
+      framed: true,
+      saveBlocked: 'Save or cancel the NIBRS entry you are writing first.',
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Modify' }));
+    const save = await screen.findByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription('Save or cancel the NIBRS entry you are writing first.');
+    expect(screen.getByRole('button', { name: 'Release' })).toBeEnabled();
+
+    view.rerenderWith({ saveBlocked: undefined });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(screen.queryByText('Save or cancel the NIBRS entry you are writing first.')).toBeNull();
   });
 });

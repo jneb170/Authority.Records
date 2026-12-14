@@ -5,7 +5,8 @@
 // errors land on the dialog's fields. The order is read again afterwards, so the history shows what the server has.
 import { useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Heading, Modal } from 'react-aria-components';
+import { ModalOverlay } from '../../layout/actionSlot';
 import { api, unwrap } from '../../api/client';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -31,7 +32,15 @@ import styles from './protectionOrders.module.css';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 export type ActionKind =
-  'service' | 'modification' | 'expiry' | 'custody' | 'termination' | 'related' | 'unlink' | 'links' | 'withdraw';
+  | 'service'
+  | 'modification'
+  | 'expiry'
+  | 'custody'
+  | 'termination'
+  | 'related'
+  | 'unlink'
+  | 'links'
+  | 'withdraw';
 
 const titles: Record<ActionKind, string> = {
   service: 'Record service',

@@ -1,0 +1,173 @@
+// The report's Save waits while a subform holds input that the Save would strand (roadmap 1.23 PR 6a, the owner's
+// ruling on question 4): a NIBRS editor, which saves under the report's lock that Save lets go, and on an approved
+// report a person being added or edited, which the amendment that Save ends allows. The screen's own children are stood
+// in for, so the test is about the wiring in IncidentScreen alone.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+
+type BlockerOptions = { shouldBlockFn: () => boolean; enableBeforeUnload: () => boolean };
+let blocker: BlockerOptions | undefined;
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  useNavigate: () => vi.fn(),
+  useBlocker: (options: BlockerOptions) => {
+    blocker = options;
+    return { status: 'idle', proceed: vi.fn(), reset: vi.fn() };
+  },
+}));
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => ({ userId: 'me', permissions: [] }),
+  hasPermission: (_user: unknown, permission: string) => permission === 'records.read',
+}));
+vi.mock('../../api/agency', () => ({
+  useAgencySettings: () => ({
+    data: {
+      timeZoneId: 'America/Chicago',
+      timeDisplayFormat: '24h',
+      lockTimeoutSeconds: 600,
+      ambiguousLocalTime: 'ask',
+    },
+    error: null,
+  }),
+}));
+vi.mock('../../locks/useRecordLock', () => ({
+  isTransient: () => false,
+  useRecordLock: () => ({
+    mode: 'editing',
+    takenOver: false,
+    noteActivity: vi.fn(),
+    startEditing: vi.fn(),
+    stopEditing: vi.fn(),
+    markReleased: vi.fn(),
+  }),
+}));
+let saveBlocked: string | undefined = 'not rendered';
+vi.mock('../../locks/LockBanner', () => ({
+  LockBanner: (props: { saveBlocked?: string }) => {
+    saveBlocked = props.saveBlocked;
+    return <p data-testid="banner">{props.saveBlocked ?? 'Save'}</p>;
+  },
+}));
+let reviewStatus = 'None';
+const saveIncident = vi.fn();
+vi.mock('../../locks/AmendmentReasonDialog', () => ({ AmendmentReasonDialog: () => null }));
+vi.mock('./api', async (original) => ({
+  ...(await original<typeof import('./api')>()),
+  incidentQuery: () => ({
+    queryKey: ['incident-under-test'],
+    queryFn: () => ({
+      id: '11111111-1111-4111-8111-111111111111',
+      recordNumber: 41,
+      status: 'Draft',
+      reviewStatus,
+      isDeleted: false,
+      isVoided: false,
+      isLocked: false,
+      version: 1,
+      createdAtUtc: '2026-12-01T10:00:00Z',
+      updatedAtUtc: '2026-12-01T10:00:00Z',
+      details: { incidentNum: '26-004101', description: '', cfsNum: '', localNum: '' },
+    }),
+  }),
+  saveIncident: (...args: unknown[]) => saveIncident(...args),
+  incidentReviewQuery: () => ({ queryKey: ['review'], queryFn: () => null, enabled: false }),
+  incidentChargesQuery: () => ({ queryKey: ['charges'], queryFn: () => [], enabled: false }),
+}));
+vi.mock('./nibrs/NibrsSection', () => ({
+  NibrsSection: ({ onDraft }: { onDraft: (draft: boolean) => void }) => (
+    <>
+      <button onClick={() => onDraft(true)}>Start a NIBRS entry</button>
+      <button onClick={() => onDraft(false)}>Discard the NIBRS entry</button>
+    </>
+  ),
+}));
+vi.mock('./PeopleSection', () => ({
+  PeopleSection: ({
+    onDraft,
+    onEditDraft,
+  }: {
+    onDraft: (draft: boolean) => void;
+    onEditDraft: (draft: boolean) => void;
+  }) => (
+    <>
+      <button onClick={() => onDraft(true)}>Start adding a person</button>
+      <button onClick={() => onDraft(false)}>Discard the person</button>
+      <button onClick={() => onEditDraft(true)}>Change a person's row</button>
+      <button onClick={() => onEditDraft(false)}>Cancel the row</button>
+    </>
+  ),
+}));
+for (const [path, name] of [
+  ['./review/ReopenRequestSlot', 'ReopenRequestSlot'],
+  ['./LifecycleBar', 'LifecycleBar'],
+  ['./StateBanners', 'StateBanners'],
+  ['./ReadinessPanel', 'ReadinessPanel'],
+  ['./review/ReviewSlot', 'ReviewSlot'],
+  ['./DuplicateWarning', 'DuplicateWarning'],
+  ['./OffensesSection', 'OffensesSection'],
+  ['./LinkedRecordsSections', 'IncidentArrestsSection'],
+  ['../property/IncidentPropertySection', 'IncidentPropertySection'],
+  ['../cases/IncidentCaseCard', 'IncidentCaseCard'],
+  ['../../components/NarrativesSection', 'NarrativesSection'],
+  ['../../components/LocationPicker', 'LocationPicker'],
+] as const) {
+  vi.doMock(path, async (original) => ({ ...(await original<object>()), [name]: () => null }));
+}
+
+const { IncidentScreen } = await import('./IncidentScreen');
+
+async function mount(status: string) {
+  reviewStatus = status;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <IncidentScreen id="11111111-1111-4111-8111-111111111111" />
+    </QueryClientProvider>,
+  );
+  await screen.findByTestId('banner');
+}
+
+const press = (name: string) => userEvent.click(screen.getByRole('button', { name }));
+const form = () => screen.getByRole('form', { name: 'Incident details' });
+
+describe('the report’s Save while a subform holds input', () => {
+  it('waits for a NIBRS entry being written, with the reason, and Enter in a field does not save', async () => {
+    await mount('None');
+    expect(saveBlocked).toBeUndefined();
+
+    await press('Start a NIBRS entry');
+    expect(saveBlocked).toMatch(/^Save or cancel the NIBRS entry you are writing first/);
+    const submitted = vi.fn();
+    form().addEventListener('submit', submitted);
+    form().requestSubmit();
+    expect(submitted).toHaveBeenCalledTimes(1);
+    expect(submitted.mock.calls[0]?.[0]).toHaveProperty('defaultPrevented', true);
+    await act(async () => {}); // a save, had one started, would have been sent by now
+    expect(saveIncident).not.toHaveBeenCalled();
+
+    await press('Discard the NIBRS entry');
+    expect(saveBlocked).toBeUndefined();
+  });
+
+  it('waits for a person being added or edited on an approved report, whose Save ends the amendment', async () => {
+    await mount('Approved');
+    await press('Start adding a person');
+    expect(saveBlocked).toMatch(/^Save or cancel the person you are writing first/);
+    await press('Discard the person');
+    expect(saveBlocked).toBeUndefined();
+    await press("Change a person's row");
+    expect(saveBlocked).toMatch(/^Save or cancel the person you are writing first/);
+    await press('Cancel the row');
+    expect(saveBlocked).toBeUndefined();
+  });
+
+  it('does not wait for a person on a report that is not approved: the person is saved under no lock', async () => {
+    await mount('None');
+    await press('Start adding a person');
+    await press("Change a person's row");
+    expect(saveBlocked).toBeUndefined();
+  });
+});

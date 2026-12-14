@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Menu, X } from 'lucide-react';
+import { ActionSlot } from './actionSlot';
 import styles from './AppFrame.module.css';
 
 export interface AppFrameProps {
@@ -26,6 +27,9 @@ export const useCloseNavDrawer = () => useContext(NavDrawer).close;
 
 export function AppFrame({ nav, header, banner, children, currentPath }: AppFrameProps) {
   const [navOpen, setNavOpen] = useState(false);
+  // The action slot (roadmap 1.23 D14): main's last child, stuck to the bottom; StickyActions renders into it.
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  useSlotHeight(slot);
   const [openedAt, setOpenedAt] = useState(currentPath);
   if (openedAt !== currentPath) {
     // Adjusting state while rendering, as React recommends for "reset when a prop changes".
@@ -68,11 +72,32 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
         </header>
         {banner}
         <main id="main-content" tabIndex={-1} className={styles.main}>
-          {children}
+          <ActionSlot.Provider value={slot}>{children}</ActionSlot.Provider>
+          <div id="main-actions" ref={setSlot} className={styles.actions} />
         </main>
       </div>
     </div>
   );
+}
+
+/**
+ * Keeps the slot's height in `--main-actions-height` on the root element, which the page's `scroll-padding-bottom`
+ * reads (D15): a field brought into view by Tab, or by the error summary, stops above the bar, not under it. The slot
+ * is empty, and takes no height, until something is rendered into it.
+ */
+function useSlotHeight(slot: HTMLElement | null) {
+  useEffect(() => {
+    if (!slot || typeof ResizeObserver === 'undefined') return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty('--main-actions-height', `${Math.ceil(slot.getBoundingClientRect().height)}px`);
+    });
+    observer.observe(slot);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--main-actions-height');
+    };
+  }, [slot]);
 }
 
 /** The skip link moves focus into main, not just the scroll position (WCAG 2.4.1, as skipLink.js does in Blazor). */

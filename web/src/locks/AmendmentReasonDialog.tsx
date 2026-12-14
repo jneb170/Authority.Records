@@ -3,7 +3,8 @@
 // TakeOverDialog asks its reason: the field has the focus, Enter sends, Escape cancels, a missing or refused reason is
 // said on the field and focuses it, and focus stays in the dialog while it sends.
 import { useRef, useState, type FormEvent } from 'react';
-import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Heading, Modal } from 'react-aria-components';
+import { ModalOverlay } from '../layout/actionSlot';
 import { ApiProblem, ProblemCodes } from '../api/problems';
 import { Button } from '../components/Button';
 import { TextField } from '../components/fields';

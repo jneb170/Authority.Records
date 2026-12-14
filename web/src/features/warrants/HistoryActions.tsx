@@ -9,7 +9,8 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Heading, Modal } from 'react-aria-components';
+import { ModalOverlay } from '../../layout/actionSlot';
 import { api, unwrap } from '../../api/client';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -159,7 +160,9 @@ export function availableActions(
   const write = has(Permissions.warrantWrite);
   const validate = has(Permissions.warrantValidate);
   const ours = w.stateFileOwner === 'ThisAgency';
-  const reads = has(Permissions.incidentRead) || has(Permissions.citationRead) ||
+  const reads =
+    has(Permissions.incidentRead) ||
+    has(Permissions.citationRead) ||
     // A case is readable only with incident.read too (RecordAccess.CanReadCases), so case.read alone offers nothing to link.
     (has(Permissions.caseRead) && has(Permissions.incidentRead));
   return [

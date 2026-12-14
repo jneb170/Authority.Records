@@ -3,6 +3,7 @@ import { Lock, Pencil, RotateCw, Save, Unlock, UserRoundCog } from 'lucide-react
 import { useAgencySettings } from '../api/agency';
 import type { LockHolder, LockTakenOver } from '../api/problems';
 import { Button } from '../components/Button';
+import { StickyActions } from '../components/StickyActions';
 import { firstEditableField } from '../components/focusAfterDialog';
 import { LockBadge } from '../components/LockBadge';
 import { ProblemMessage } from '../components/ProblemMessage';
@@ -49,6 +50,12 @@ export interface LockBannerProps {
    * on an issued citation, which asks first through `onModify`). Defaults to "Modify".
    */
   modifyLabel?: string;
+  /**
+   * Why Save cannot be pressed now, when it cannot (roadmap 1.23, owner ruling on question 4): a subform holding
+   * input that the record's Save would drop or strand. Save is disabled and the reason is shown beside it. The screen
+   * keeps its Save hotkey and its form's submit out of reach too.
+   */
+  saveBlocked?: string | undefined;
 }
 
 /** How long a take-over waits for the screen to show the record read again before it lets the lock go. */
@@ -61,8 +68,11 @@ function clock(seconds: number) {
 }
 
 /**
- * The record's lock state and the actions that go with it, above the form. The Save button submits the form whose
- * id is `form`, so it works from the banner and from the keyboard shortcut alike.
+ * The record's lock state and the actions that go with it, in the mode bar stuck to the bottom of the screen
+ * (`StickyActions`, roadmap 1.23 D14): Viewing with Modify, or Editing with the lock's clock, Release and Save, and the
+ * lapse warning and the lapsed and taken-over notices above that row, so they are seen at any scroll position. A user
+ * who may not edit the record sees the read-only state above the form instead. The Save button submits the form whose
+ * id is `form`, so it works from the bar and from the keyboard shortcut alike.
  *
  * Lock take-over (issue #127) is here, for every record type the API can take a lock over on: Modify on a record
  * someone else holds asks the server, whose refusal names the holder and says whether this user may take over; the
@@ -80,6 +90,7 @@ export function LockBanner({
   onRelease,
   onModify,
   modifyLabel = 'Modify',
+  saveBlocked,
   form,
 }: LockBannerProps & { form: string }) {
   const { mode } = lock;
@@ -210,6 +221,7 @@ export function LockBanner({
   );
 
   if (mode === 'editing') {
+    const blockedId = `${form}-save-blocked`;
     return (
       <>
         {tookOverFrom && (
@@ -218,42 +230,55 @@ export function LockBanner({
             version.
           </StatusMessage>
         )}
-        <div className={styles.banner} role="group" aria-label="Editing">
-          <div className={styles.text}>
-            <LockBadge holder="you" isYou />
-            <span>
-              You are editing. The lock lapses in <strong className={styles.clock}>{clock(lock.secondsLeft)}</strong>{' '}
-              without input.
-            </span>
-          </div>
-          <div className={styles.actions}>
-            <Button onPress={() => (onRelease ? onRelease() : void lock.stopEditing())} isDisabled={isSaving}>
-              <Unlock aria-hidden="true" />
-              Release
-              {shortcuts.release && <kbd aria-hidden="true">{shortcuts.release}</kbd>}
-            </Button>
-            <Button variant="primary" type="submit" form={form} isDisabled={isSaving}>
-              <Save aria-hidden="true" />
-              {isSaving ? 'Saving…' : 'Save'}
-              {shortcuts.save && <kbd aria-hidden="true">{shortcuts.save}</kbd>}
-            </Button>
-          </div>
-        </div>
-        {lock.expiring && (
-          <StatusMessage
-            kind="warning"
-            title={`Your lock lapses in ${lock.secondsLeft} seconds`}
-            actions={
-              <Button onPress={() => void lock.keepEditing()}>
-                <RotateCw aria-hidden="true" />
-                Keep editing
+        <StickyActions>
+          {lock.expiring && (
+            <StatusMessage
+              kind="warning"
+              title={`Your lock lapses in ${lock.secondsLeft} seconds`}
+              actions={
+                <Button onPress={() => void lock.keepEditing()}>
+                  <RotateCw aria-hidden="true" />
+                  Keep editing
+                </Button>
+              }
+            >
+              Keep editing renews it. When it lapses, your changes stay on screen but cannot be saved until you modify
+              again.
+            </StatusMessage>
+          )}
+          <div className={styles.banner} role="group" aria-label="Editing">
+            <div className={styles.text}>
+              <span className={`${styles.mode} ${styles.modeEditing}`}>Editing</span>
+              <span>
+                You are editing. The lock lapses in <strong className={styles.clock}>{clock(lock.secondsLeft)}</strong>{' '}
+                without input.
+              </span>
+            </div>
+            {saveBlocked && (
+              <p id={blockedId} className={styles.blocked}>
+                {saveBlocked}
+              </p>
+            )}
+            <div className={styles.actions}>
+              <Button onPress={() => (onRelease ? onRelease() : void lock.stopEditing())} isDisabled={isSaving}>
+                <Unlock aria-hidden="true" />
+                Release
+                {shortcuts.release && <kbd aria-hidden="true">{shortcuts.release}</kbd>}
               </Button>
-            }
-          >
-            Keep editing renews it. When it lapses, your changes stay on screen but cannot be saved until you modify
-            again.
-          </StatusMessage>
-        )}
+              <Button
+                variant="primary"
+                type="submit"
+                form={form}
+                isDisabled={isSaving || saveBlocked !== undefined}
+                aria-describedby={saveBlocked ? blockedId : undefined}
+              >
+                <Save aria-hidden="true" />
+                {isSaving ? 'Saving…' : 'Save'}
+                {shortcuts.save && <kbd aria-hidden="true">{shortcuts.save}</kbd>}
+              </Button>
+            </div>
+          </div>
+        </StickyActions>
         {dialog}
       </>
     );
@@ -311,7 +336,7 @@ export function LockBanner({
     refusal !== undefined &&
     (refusal === takeOverRefusal || (refusal.code?.startsWith('record.lock.takeover') ?? false));
 
-  return (
+  const notices = (
     <>
       {mode === 'lapsed' && (
         <StatusMessage
@@ -341,50 +366,68 @@ export function LockBanner({
           }
         />
       )}
-      {refusal && (
-        <div ref={refusalMessage} tabIndex={-1}>
-          <ProblemMessage
-            error={refusal}
-            action={isTakeOverRefusal ? 'Could not take over the lock' : 'Could not lock the record'}
-            actions={
-              offerFrom && (
-                <Button variant="danger" onPress={() => setTakeOverFrom(offerFrom)}>
-                  <UserRoundCog aria-hidden="true" />
-                  Take over the lock…
-                </Button>
-              )
-            }
-          />
-        </div>
-      )}
-      {mode !== 'lapsed' && mode !== 'lost' && (
-        <div className={styles.bar}>
-          {holder && !holder.isYou ? (
-            <p className={styles.text}>
-              <LockBadge holder={holderName} />
-              <span>Read only while {holderName ?? 'another user'} edits it.</span>
-              {classicHref && !lock.takeOver && (
-                <a href={classicHref} className={styles.link}>
-                  Open in the classic view to take over the lock
-                </a>
-              )}
-            </p>
-          ) : holder?.isYou ? (
-            <p className={styles.text}>
-              <LockBadge holder="you" isYou />
-              <span>You hold this record&rsquo;s lock from another tab or an earlier visit.</span>
-            </p>
-          ) : (
-            <p className={styles.text}>
-              <Lock aria-hidden="true" className={styles.icon} />
-              <span>Not locked.</span>
-            </p>
-          )}
-          {/* Modify also on a record someone else holds: the server gives the lock if they have let it go, or says
-              who holds it and whether this user may take it over. */}
-          <div className={styles.actions}>{modify(holder?.isYou ? 'Resume editing' : modifyLabel)}</div>
-        </div>
-      )}
+    </>
+  );
+  const refused = refusal && (
+    <div ref={refusalMessage} tabIndex={-1}>
+      <ProblemMessage
+        error={refusal}
+        action={isTakeOverRefusal ? 'Could not take over the lock' : 'Could not lock the record'}
+        actions={
+          offerFrom && (
+            <Button variant="danger" onPress={() => setTakeOverFrom(offerFrom)}>
+              <UserRoundCog aria-hidden="true" />
+              Take over the lock…
+            </Button>
+          )
+        }
+      />
+    </div>
+  );
+  const viewing = mode !== 'lapsed' && mode !== 'lost' && (
+    <div className={styles.bar} role="group" aria-label="Viewing">
+      <p className={styles.text}>
+        {canEdit && <span className={styles.mode}>Viewing</span>}
+        {holder && !holder.isYou ? (
+          <>
+            <LockBadge holder={holderName} />
+            <span>Read only while {holderName ?? 'another user'} edits it.</span>
+            {classicHref && !lock.takeOver && (
+              <a href={classicHref} className={styles.link}>
+                Open in the classic view to take over the lock
+              </a>
+            )}
+          </>
+        ) : holder?.isYou ? (
+          <>
+            <LockBadge holder="you" isYou />
+            <span>You hold this record&rsquo;s lock from another tab or an earlier visit.</span>
+          </>
+        ) : (
+          <>
+            <Lock aria-hidden="true" className={styles.icon} />
+            <span>Not locked.</span>
+          </>
+        )}
+      </p>
+      {/* Modify also on a record someone else holds: the server gives the lock if they have let it go, or says
+          who holds it and whether this user may take it over. */}
+      {canEdit && <div className={styles.actions}>{modify(holder?.isYou ? 'Resume editing' : modifyLabel)}</div>}
+    </div>
+  );
+
+  // The mode bar with Modify, and what Modify or the lock's end can bring up, stay in reach in the action slot. A user
+  // who may not edit the record has nothing to press there: the read-only state sits above the form, in place.
+  const content = (
+    <>
+      {notices}
+      {refused}
+      {viewing}
+    </>
+  );
+  return (
+    <>
+      {canEdit || mode === 'lapsed' || mode === 'lost' || refused ? <StickyActions>{content}</StickyActions> : content}
       {dialog}
     </>
   );

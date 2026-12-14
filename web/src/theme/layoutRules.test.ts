@@ -85,3 +85,20 @@ describe('the viewport (D7)', () => {
     expect(content).not.toMatch(/maximum-scale/);
   });
 });
+
+describe('dialogs keep their buttons (D14)', () => {
+  // React Aria's ModalOverlay is wrapped in layout/actionSlot.tsx with a null action slot inside it: a dialog that
+  // imported React Aria's own would let a StickyActions inside it send its buttons to the inert page behind.
+  const ariaOverlay = /import\s*\{[^}]*\bModalOverlay\b[^}]*\}\s*from\s*'react-aria-components'/;
+
+  it('finds the wrapper', () => {
+    expect(read('layout/actionSlot.tsx')).toMatch(ariaOverlay);
+  });
+
+  it.each(sources.filter((f) => f !== 'layout/actionSlot.tsx'))(
+    '%s takes ModalOverlay from layout/actionSlot',
+    (file) => {
+      expect(read(file)).not.toMatch(ariaOverlay);
+    },
+  );
+});

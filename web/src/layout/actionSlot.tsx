@@ -1,0 +1,27 @@
+import { createContext, type ReactNode } from 'react';
+import { ModalOverlay as AriaModalOverlay, type ModalOverlayProps } from 'react-aria-components';
+
+/**
+ * The frame's action slot (roadmap 1.23 D14): the last child of `main`, stuck to the bottom of the viewport, which
+ * `StickyActions` renders into. Null where there is no frame (a component test) and inside a dialog, so a form in a
+ * dialog keeps its buttons in the dialog rather than sending them to the inert page behind it (React context crosses
+ * a portal, so a dialog opened from a screen would otherwise see the screen's slot).
+ */
+export const ActionSlot = createContext<HTMLElement | null>(null);
+
+/** Puts a null slot around what it holds: what `StickyActions` holds there renders in place. */
+export function InPlaceActions({ children }: { children: ReactNode }) {
+  return <ActionSlot.Provider value={null}>{children}</ActionSlot.Provider>;
+}
+
+/**
+ * React Aria's `ModalOverlay` with a null action slot inside it. Every modal in the app imports this one, not React
+ * Aria's (a test in `actionSlot.test.tsx` holds every file to it), so no dialog sends its buttons to the page behind.
+ */
+export function ModalOverlay(props: ModalOverlayProps) {
+  return (
+    <InPlaceActions>
+      <AriaModalOverlay {...props} />
+    </InPlaceActions>
+  );
+}

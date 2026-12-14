@@ -5,7 +5,8 @@
 // was, with the focus back where it was. auth/sessionLock.ts decides when it shows; the server decides whether the
 // session is locked (D5), so nothing here unlocks without POST /api/v1/auth/reauthenticate.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Heading, Modal } from 'react-aria-components';
+import { ModalOverlay } from './actionSlot';
 import { useQueryClient } from '@tanstack/react-query';
 import { Lock, LogOut } from 'lucide-react';
 import { ApiProblem, ProblemCodes } from '../api/problems';

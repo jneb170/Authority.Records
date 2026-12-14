@@ -3,7 +3,8 @@
 // required fields missing they point at the readiness list instead of failing. The server decides: its refusal is
 // shown as it words it.
 import { useRef, useState } from 'react';
-import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { Dialog, Heading, Modal } from 'react-aria-components';
+import { ModalOverlay } from '../../layout/actionSlot';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';

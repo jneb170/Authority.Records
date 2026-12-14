@@ -4,7 +4,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
-import { Dialog, Heading, Input, Label, Modal, ModalOverlay, TextField } from 'react-aria-components';
+import { Dialog, Heading, Input, Label, Modal, TextField } from 'react-aria-components';
+import { ModalOverlay } from './actionSlot';
 import { useAgencySettings } from '../api/agency';
 import { Button } from '../components/Button';
 import { isMac, isPaletteKey, paletteHint, paletteItems } from './commandPalette';
