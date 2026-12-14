@@ -228,7 +228,7 @@ export function SnapshotSection({
           {...common}
           name="sPrimaryPhone"
           label="Primary phone"
-          inputMode="tel"
+          type="tel"
           maxLength={25}
           autoComplete="off"
         />
@@ -236,6 +236,7 @@ export function SnapshotSection({
           {...common}
           name="sPrimaryPhoneExtension"
           label="Primary phone extension"
+          inputMode="numeric"
           maxLength={10}
           autoComplete="off"
         />
@@ -243,6 +244,7 @@ export function SnapshotSection({
           {...common}
           name="sWorkPhone"
           label={isPerson ? 'Work phone' : 'Secondary phone'}
+          type="tel"
           maxLength={25}
           autoComplete="off"
         />
@@ -250,6 +252,7 @@ export function SnapshotSection({
           {...common}
           name="sWorkPhoneExtension"
           label={isPerson ? 'Work phone extension' : 'Secondary phone extension'}
+          inputMode="numeric"
           maxLength={10}
           autoComplete="off"
         />
@@ -257,7 +260,7 @@ export function SnapshotSection({
           {...common}
           name="sOtherPhone"
           label="Other phone"
-          inputMode="tel"
+          type="tel"
           maxLength={25}
           autoComplete="off"
         />
@@ -265,6 +268,7 @@ export function SnapshotSection({
           {...common}
           name="sOtherPhoneExtension"
           label="Other phone extension"
+          inputMode="numeric"
           maxLength={10}
           autoComplete="off"
         />

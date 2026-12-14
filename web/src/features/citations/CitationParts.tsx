@@ -127,7 +127,7 @@ export function ViolationFields(props: PartsProps) {
         <div className={styles.wide}>
           <FormTextField {...common} name="fPrimary" label="Primary violation" maxLength={partWidths.fPrimary} />
         </div>
-        <FormTextField {...common} name="fSpeed" label="Speed (mph)" maxLength={9} mono />
+        <FormTextField {...common} name="fSpeed" label="Speed (mph)" inputMode="numeric" maxLength={9} mono />
         <FormTextField {...common} name="fZone" label="Zone (mph)" maxLength={9} mono />
         <PicklistField
           {...common}

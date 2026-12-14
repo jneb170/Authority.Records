@@ -119,7 +119,7 @@ export function LocationFields({
             picklist={LocationPicklists.state}
             loadedId={loaded.stateId}
           />
-          <FormTextField {...common} name="zip" label={city.zip} maxLength={10} inputMode="numeric" mono />
+          <FormTextField {...common} name="zip" label={city.zip} maxLength={10} mono />
           <PicklistField
             {...common}
             name="countryId"
