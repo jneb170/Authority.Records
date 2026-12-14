@@ -1,7 +1,8 @@
 # MVP scope: a mostly working RMS first, production later
 
-**Status: proposal for the owner's review (13 December 2026).** Nothing here changes a specification, a packet or a
-ruling. If approved, it changes only the order the conductor works in and adds a second progress figure.
+**Status: approved by the owner (14 December 2026), with 1.14 and the first half of 1.8 in and 1.11 fully deferred;
+see "Owner decisions" below and `Documents/rulings/process.md`.** Nothing here changes a specification, a packet or a
+ruling. It changes only the order the conductor works in and adds a second progress figure.
 
 ## Why
 
@@ -35,7 +36,7 @@ release, 1.21, 1.26 agency settings, 1.27, 1.28; and the parts of 1.5, 1.11, 1.2
 | Classic retirement, record work only | B3 relationships (then A4), B4 incident details gaps, B5 picklists and charges (with 1.25 PR 14), B6 citation print, B8 names, B9 name merge, B10 name print, B11 arrest details | 9 | per plan row |
 | **Total** | | **about 23 to 26** | |
 
-**Optional, worth it for usability (the owner decides):** 1.14 search across indices (6 PRs) and the first half of
+**Also in (owner, 14 December):** 1.14 search across indices (6 PRs) and the first half of
 1.8 attachments (about 4 PRs: upload, view and link on a record). With both, about 33 to 36 PRs.
 
 ## Deferred to the production phase
@@ -48,14 +49,14 @@ Specs, packets and recorded rulings stay exactly as they are; these items simply
 | 1.5 sessions and passwords (remainder) | 7 | CJIS hardening (re-authentication, lockout policy, session limits) |
 | 1.6 production readiness | 12 | backups, encryption, monitoring for live data |
 | 1.6I AWS platform | 7 | only when a pilot agency signs (owner steps first) |
-| 1.11 evidence custody (remainder) | 9 | intake and the basics built so far stay; dispositions, audits and transfers wait |
+| 1.11 evidence custody (remainder) | 9 | intake and the basics built so far stay; PRs 4 and 5a, dispositions, audits and transfers wait (owner, 14 December) |
 | 1.20 sealing and expunction (remainder) | 9 | a legal duty for live records |
 | 1.20R retention | 8 | a legal duty for live records |
 | 1.12 location index | 10 | the address search fix in the usability list covers the demo need |
 | 1.13 organisation index | 6 | businesses and organisations as a master index |
 | 1.17 field interviews | 9 | a new module |
 | 1.23 layout (the rest) | 6 | tablets and phones in the field |
-| 1.8 attachments (second half, or all if not optional above) | 4 to 8 | |
+| 1.8 attachments (second half) | 4 | the first half (upload, view, link) is in the MVP |
 | Classic retirement, admin pages | B2 (needs 1.3R), B7, B12 to B16, C2, C3 | admin and Super pages keep working on the classic UI until the production phase |
 | 1G | gated | outside parties |
 | **Total** | **about 100**, plus the classic admin ports | |
@@ -83,3 +84,12 @@ ports are not roadmap items, so they are reported as a count ("n of about 16 don
 3. Does 1.11 evidence custody stay fully deferred, or should its next one or two PRs (4, 5a) finish what intake started?
 4. Order inside the MVP: the conductor proposes usability items and the 1.23 parts first (they change what every
    screen feels like), then the near-finished items, then the classic record ports.
+
+**Answered 14 December, about 15:04 UTC** (`Documents/rulings/process.md`):
+
+1. Approved.
+2. Yes, both are in the MVP.
+3. 1.11 stays fully deferred; PRs 4 and 5a wait.
+4. As proposed: the usability items and 1.23 PRs 3 and 6a, then 1.9 PR 7, 1.25 PR 14 and cleanup B, `web-citations`
+   5, 7 and 8, then 1.14 and the first half of 1.8, then the classic record ports (B3, then A4, B4, B5, B6, B8 to
+   B11).
