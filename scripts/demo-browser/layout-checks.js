@@ -137,14 +137,21 @@ function measureInPage({ rules, touch }) {
     const r = el.getBoundingClientRect();
     return r.width > 0 || r.height > 0;
   };
+  // A target that holds across runs and data: the tag, role, type, an id the app chose (not React Aria's), the
+  // stylesheet's own class name (CSS Modules build `_<name>_<hash>_<n>`), and an accessible name: the label, or the
+  // text of a control, never the text of a box, which would hold record data.
+  const INTERACTIVE = 'a, button, input, select, textarea, summary, label, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="option"], [role="menuitem"], [role="columnheader"]';
   const describe = (el) => {
     const tag = el.tagName.toLowerCase();
     const role = el.getAttribute('role');
     const type = tag === 'input' ? el.getAttribute('type') || 'text' : null;
-    const labelledBy = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((id) => document.getElementById(id)?.textContent || '').join(' ');
-    const name = (el.getAttribute('aria-label') || labelledBy.trim() || el.getAttribute('name') || el.textContent || '')
+    const id = el.id && !/^react-aria|_r_/.test(el.id) ? `#${el.id}` : '';
+    const cls = [...el.classList].map((c) => /^_(.+)_[0-9a-z]{5}_\d+$/.exec(c)?.[1]).find(Boolean);
+    const labelledBy = (el.getAttribute('aria-labelledby') || '').split(/\s+/).map((i) => (i && document.getElementById(i)?.textContent) || '').join(' ');
+    const text = el.matches(INTERACTIVE) ? el.textContent : '';
+    const name = (el.getAttribute('aria-label') || labelledBy.trim() || el.getAttribute('name') || text || '')
       .replace(/\s+/g, ' ').trim().slice(0, 40);
-    return `${tag}${role ? `[role=${role}]` : ''}${type ? `[type=${type}]` : ''}${el.id && !/^react-aria|_r_/.test(el.id) ? `#${el.id}` : ''}${name ? ` "${name}"` : ''}`;
+    return `${tag}${role ? `[role=${role}]` : ''}${type ? `[type=${type}]` : ''}${id}${cls ? `.${cls}` : ''}${name ? ` "${name}"` : ''}`;
   };
   const add = (rule, el, detail) => out.push({ rule, target: describe(el), detail, html: el.outerHTML.slice(0, 200) });
 
@@ -170,7 +177,8 @@ function measureInPage({ rules, touch }) {
       out.push({ rule: 'R1', target: 'document', detail: `scrolls sideways: ${doc.scrollWidth} px of content in ${doc.clientWidth}`, html: '' });
     }
     for (const el of within('*')) {
-      if (inScrollRegion(el)) continue;
+      // A field scrolls its own value; a scroll region's content is meant to be wider than it.
+      if (inScrollRegion(el) || el.matches('input, textarea, select')) continue;
       const s = style(el);
       if (s.overflowX !== 'hidden' && s.overflowX !== 'clip') continue;
       if (!shown(el)) continue;

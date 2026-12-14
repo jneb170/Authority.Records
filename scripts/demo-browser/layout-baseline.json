@@ -1,1 +1,24 @@
-{ "entries": [] }
+{
+  "entries": [
+    { "rule": "R2", "route": "/app/*", "reason": "The shared tokens make buttons, fields and selects 36 px and list rows 40 px, and links that stand alone (the breadcrumb, Show deleted reports, record links in fact lists) are under 24 px", "clearedBy": "1.23 PR 3" },
+    { "rule": "R3", "route": "/app/*", "reason": "Field text is the Night shift direction's 14 px body size everywhere", "clearedBy": "1.23 PR 3" },
+
+    { "rule": "R1", "route": "/app/incidents", "profile": ["desktop", "laptop", "tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns need 1,078 px and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
+    { "rule": "R1", "route": "/app/warrants", "profile": ["desktop", "laptop", "tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns need 1,115 px and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
+    { "rule": "R1", "route": "/app/vehicles", "profile": "desktop", "target": "div.wrapper", "reason": "The list's columns are wider than its room beside the sidebar and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
+    { "rule": "R1", "route": "/app/citations", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns need 977 px and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
+    { "rule": "R1", "route": "/app/names*", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns need 915 px and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
+    { "rule": "R1", "route": "/app/protection-orders", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns need 947 px and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
+    { "rule": "R1", "route": "/app/cases*", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The case queues' columns are wider than a tablet and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
+    { "rule": "R1", "route": "/app/nibrs/queue", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The queue's columns need 860 px and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
+    { "rule": "R1", "route": "/app/reports/daily-activity", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The report's columns need 809 px and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
+    { "rule": "R1", "route": "/app/reports/public/blotter#prepared-blotter", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The prepared blotter's columns are wider than a tablet and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
+    { "rule": "R1", "route": "/app/reports/public", "profile": "floor", "target": "div.wrapper", "reason": "The outputs list stays a table at 320 px and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
+    { "rule": "R1", "route": "/app/incidents#*editing", "profile": "floor", "target": "document", "reason": "The incident editor scrolls sideways at 320 px", "clearedBy": "1.23 PR 7" },
+    { "rule": "R1", "route": "/app/property#property-item*", "profile": "floor", "target": "document", "reason": "The property editor scrolls sideways at 320 px", "clearedBy": "1.23 PR 8" },
+    { "rule": "R1", "route": "/app/vehicles#vehicle*", "profile": "floor", "target": "document", "reason": "The vehicle editor scrolls sideways at 320 px", "clearedBy": "1.23 PR 8" },
+
+    { "rule": "R4", "route": "/app/incidents*#incident-vehicles-link", "target": "dialog", "reason": "The Add a vehicle dialog is taller than the viewport, with no maximum height and no scrolling body", "clearedBy": "1.23 PR 4" },
+    { "rule": "R4", "route": "/app/admin/users#edit-user-dialog", "profile": ["desktop", "phone"], "target": "dialog", "reason": "The Edit user dialog is taller than the viewport, with no maximum height and no scrolling body", "clearedBy": "1.23 PR 4" }
+  ]
+}

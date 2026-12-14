@@ -100,12 +100,22 @@ test.describe('the rules in a browser', () => {
       </div>
       <div style="position:absolute;width:1px;height:1px;overflow:hidden"><div style="width:400px">hidden</div></div>
     </main>`, ['R1']);
-    assert.deepEqual(targets(found, 'R1'), ['div#clip "cut"']);
+    assert.deepEqual(targets(found, 'R1'), ['div#clip']);
+  });
+
+  test('R1 leaves out a field whose value is longer than the field', async () => {
+    const found = await run('<main><input style="width:60px" value="a value much longer than the field shows"></main>', ['R1']);
+    assert.deepEqual(found, []);
+  });
+
+  test('a target names the stylesheet class and the label, never a box\'s text', async () => {
+    const found = await run('<main><div class="_wrapper_nm8sg_1 other" style="width:100px;overflow:hidden"><div style="width:300px">26-000123 Burglary</div></div></main>', ['R1']);
+    assert.deepEqual(targets(found, 'R1'), ['div.wrapper']);
   });
 
   test('R1 flags a scroll region that is not focusable or not labelled', async () => {
     const found = await run('<main><div id="bare" data-layout-scroll style="width:200px;overflow-x:auto"><div style="width:400px">x</div></div></main>', ['R1']);
-    assert.deepEqual(targets(found, 'R1'), ['div#bare "x"']);
+    assert.deepEqual(targets(found, 'R1'), ['div#bare']);
   });
 
   test('R2 at a touch profile: 44 px, a checkbox measured by its label', async () => {
