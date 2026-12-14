@@ -212,15 +212,69 @@ public sealed class CitationVehicleIndexerFlowTests : MasterIndexHarness
     [Fact]
     public async Task ADealerPlate_ARemovedPlate_AndAnEndedPlate_AreNoCandidates()
     {
-        await VehicleAsync(plateType: "DL", to: IssueDay.AddDays(-30)); // a dealer plate, ended before the day
-        var citationId = await CitationAsync();
+        // Each vehicle carries the citation's plate on the day but for one reason only.
+        var dealer = await VehicleAsync(plate: "DLR1001", plateType: "DL");
+        var removed = await VehicleAsync(plate: "RMV2002");
+        await using (var db = CreateDb())
+        {
+            var plate = await db.VehiclePlates.IgnoreQueryFilters().SingleAsync(p => p.VehicleId == removed);
+            db.Entry(plate).Property(nameof(VehiclePlate.RemovedAtUtc)).CurrentValue = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+            await db.SaveChangesAsync();
+        }
+        var ended = await VehicleAsync(plate: "END3003", to: IssueDay.AddDays(-30));
+        var byDealer = await CitationAsync(plate: "DLR1001");
+        var byRemoved = await CitationAsync(plate: "RMV2002");
+        var byEnded = await CitationAsync(plate: "END3003");
 
         await IndexAsync();
 
-        var link = (await LinkAsync(citationId))!;
-        Assert.Equal(CitationVehicleLinkStates.Linked, link.State);
-        Assert.Equal(2, (await VehiclesAsync()).Count); // a vehicle made from the citation
-        Assert.Contains(await VehiclesAsync(), v => v.Id == link.VehicleId && v.CreatedFromOwnerId == citationId);
+        // A dealer plate still current is no candidate, but holds the plate: for a person.
+        var dealerLink = (await LinkAsync(byDealer))!;
+        Assert.Equal((CitationVehicleLinkStates.Ambiguous, CitationVehicleLinkReasons.PlateCurrentElsewhere),
+            (dealerLink.State, dealerLink.FailureCode));
+        // A removed plate counts for nothing, an ended one is no candidate: each citation makes its own vehicle.
+        var vehicles = await VehiclesAsync();
+        foreach (var (citationId, notThis) in new[] { (byRemoved, removed), (byEnded, ended) })
+        {
+            var link = (await LinkAsync(citationId))!;
+            Assert.Equal(CitationVehicleLinkStates.Linked, link.State);
+            Assert.NotEqual(notThis, link.VehicleId);
+            Assert.Equal(citationId, vehicles.Single(v => v.Id == link.VehicleId).CreatedFromOwnerId);
+        }
+        Assert.DoesNotContain(vehicles, v => v.Id == dealer && v.IsDeleted);
+    }
+
+    [Fact]
+    public async Task ACorrectedMakeOrYear_ThatNoLongerFitsTheVehicleItMade_MakesANewOne_NotAPersonsTask()
+    {
+        var withState = await CitationAsync();
+        var noState = await CitationAsync(noState: true, plate: "NST4004");
+        await IndexAsync();
+        var firstWithState = (await LinkAsync(withState))!.VehicleId!.Value;
+        var firstNoState = (await LinkAsync(noState))!.VehicleId!.Value;
+
+        await using (var db = CreateDb())
+        {
+            foreach (var row in await db.CitationVehicles.IgnoreQueryFilters()
+                         .Where(v => v.CitationId == withState || v.CitationId == noState).ToListAsync())
+                row.UpdateDetails(row.PlateNumber, row.PlateStateId, row.PlateYear,
+                    row.CitationId == withState ? 2012 : row.ModelYear, row.CitationId == noState ? "Nissan" : row.Make,
+                    row.Style, row.Color, false, false);
+            await db.SaveChangesAsync();
+        }
+        var pass = await IndexAsync();
+
+        Assert.Equal((2, 2, 2), (pass.Linked, pass.VehiclesMade, pass.VehiclesRetired));
+        var vehicles = await VehiclesAsync();
+        foreach (var (citationId, first) in new[] { (withState, firstWithState), (noState, firstNoState) })
+        {
+            var link = (await LinkAsync(citationId))!;
+            Assert.Equal(CitationVehicleLinkStates.Linked, link.State);
+            Assert.NotEqual(first, link.VehicleId);
+            Assert.True(vehicles.Single(v => v.Id == first).IsDeleted);
+        }
+        var remade = (await LinkAsync(withState))!.VehicleId;
+        Assert.Equal(2012, vehicles.Single(v => v.Id == remade).ModelYear);
     }
 
     [Fact]
@@ -452,6 +506,36 @@ public sealed class CitationVehicleIndexerFlowTests : MasterIndexHarness
         ActWith(new HashSet<string>(StringComparer.Ordinal) { Permissions.CitationWrite, Permissions.CitationRead, Permissions.VehicleRead },
             new Dictionary<string, PermissionScope> { [Permissions.CitationWrite] = PermissionScope.Own });
         Assert.Equal(mine, Assert.Single((await Send(new GetCitationVehiclesToLinkQuery(null))).Items).CitationId);
+    }
+
+    [Fact]
+    public async Task ARestrictedCitationsLink_IsNeitherShown_Listed_NorChanged_ForThoseItIsHiddenFrom()
+    {
+        await VehicleAsync(plate: "ZZQ9090");
+        var hidden = await CitationAsync(noState: true, plate: "ZZQ9090");
+        var open = await CitationAsync(noState: true, plate: "ZZQ9090");
+        var linkedHidden = await CitationAsync();
+        await IndexAsync();
+        var vehicleId = (await LinkAsync(linkedHidden))!.VehicleId!.Value;
+        await using (var db = CreateDb())
+        {
+            foreach (var id in new[] { hidden, linkedHidden })
+                db.Set<RestrictedRecord>().Add(new RestrictedRecord(id, JurisdictionId, AgencyA, RestrictableRecordTypes.Citation,
+                    RecordRestrictions.Sensitive, new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc)));
+            await db.SaveChangesAsync();
+        }
+
+        // Another user of the agency, who wrote none of them and holds no restricted-record permission.
+        ActAs(UserB, AgencyA);
+        ActWith(new HashSet<string>(StringComparer.Ordinal) { Permissions.CitationRead, Permissions.CitationWrite, Permissions.VehicleRead });
+        Assert.Null(await Send(new GetCitationVehicleLinkQuery(hidden)));
+        Assert.Null(await Send(new GetCitationVehicleLinkQuery(linkedHidden)));
+        Assert.Equal(open, Assert.Single((await Send(new GetCitationVehiclesToLinkQuery(null))).Items).CitationId);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new LinkCitationVehicleCommand(hidden, vehicleId)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UnlinkCitationVehicleCommand(linkedHidden)));
+        var reports = await Send(new GetVehicleReportsQuery(vehicleId));
+        Assert.Empty(reports!.CitationLinks!);
+        Assert.Equal(CitationVehicleLinkStates.Linked, (await LinkAsync(linkedHidden))!.State);
     }
 
     [Fact]

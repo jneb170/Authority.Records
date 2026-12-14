@@ -587,7 +587,7 @@ function VehicleEditor({
           <StatusSection vehicle={vehicle} canWrite={canEdit} today={today} zone={zone} clock={clock} />
           <CrossReferences id={vehicle.id} />
           {/* vehicle.read is all the reports query needs: it withholds each report type the user cannot read itself. */}
-          <Reports id={vehicle.id} />
+          <Reports id={vehicle.id} when={when} />
         </div>
 
         <aside className={styles.side} aria-label="About this record">
@@ -750,9 +750,9 @@ function ReportRow({
  * The reports of the user's agency the vehicle is on, with its role on each, and the property entries of items naming
  * it (a stolen or recovered vehicle is property on the report, D24). A list the user cannot read is withheld and the
  * card says so, and a report type left out is named with its cause (#515), rather than let the list pass for all there
- * is.
+ * is. The agency's issued citations linked to it (1.9 PR 7) follow, null without citation.read.
  */
-function Reports({ id }: { id: string }) {
+function Reports({ id, when }: { id: string; when: (utc: string) => string }) {
   const { data, error } = useQuery(vehicleReportsQuery(id));
   const user = useCurrentUser();
   // The server withholds the property entries without property.read, and also when no report type can be read.
@@ -778,7 +778,7 @@ function Reports({ id }: { id: string }) {
         <>
           {data.involvements &&
             (data.involvements.length === 0 ? (
-              <p className={styles.muted}>Not on any report you can open.</p>
+              !data.citationLinks?.length && <p className={styles.muted}>Not on any report you can open.</p>
             ) : (
               <ul className={styles.entryList} aria-label="Reports the vehicle is on">
                 {data.involvements.map((r) => (
@@ -786,6 +786,24 @@ function Reports({ id }: { id: string }) {
                 ))}
               </ul>
             ))}
+          {data.citationLinks && data.citationLinks.length > 0 && (
+            <>
+              <h3 className={styles.entryTitle}>Citations</h3>
+              <ul className={styles.entryList} aria-label="Citations the vehicle is linked to">
+                {data.citationLinks.map((c) => (
+                  <li key={c.citationId} className={styles.entryRow}>
+                    <Link to="/citations/$citationId" params={{ citationId: c.citationId }}>
+                      Citation {c.citationNumber}
+                    </Link>
+                    <span className={styles.badge}>
+                      {c.linkedBy === 'User' ? 'Linked by a user' : 'Linked from the citation'}
+                    </span>
+                    {c.issuedAtUtc && <span className={styles.muted}>{when(c.issuedAtUtc)}</span>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {data.propertyInvolvements && data.propertyInvolvements.length > 0 && (
             <>
               <h3 className={styles.entryTitle}>As property (stolen, recovered)</h3>

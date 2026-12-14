@@ -154,10 +154,17 @@ public static class CitationVehicleIndexer
         var outcome = row is null
             ? Outcome.Of(CitationVehicleLinkStates.NotIndexable)
             : onAgencies.Contains(citation.AgencyId)
-                ? await DecideAsync(db, jurisdictionId, citation.AgencyId, citationId, citation.IssueDate, row, cancellationToken)
+                ? await DecideAsync(db, jurisdictionId, citation.AgencyId, citationId, citation.IssueDate, row, null, cancellationToken)
                 : Outcome.Of(CitationVehicleLinkStates.Off);
 
         var previousVehicleId = link?.VehicleId;
+
+        // A correction the vehicle made from this citation no longer fits (its make or year now conflicts, or the plate has no
+        // state) would leave the citation for a person over a vehicle about to be retired: decide again without it.
+        if (row is not null && previousVehicleId is { } own && outcome.VehicleId != own
+            && outcome.State == CitationVehicleLinkStates.Ambiguous
+            && await RetirableAsync(db, own, citationId, cancellationToken) is not null)
+            outcome = await DecideAsync(db, jurisdictionId, citation.AgencyId, citationId, citation.IssueDate, row, own, cancellationToken);
 
         // A vehicle already in the index is held as read: a delete (D19) or the loss of its last identifier (D1) saved since
         // the decision makes this save a conflict, and one deleted already leaves the citation for the next pass.
@@ -195,7 +202,7 @@ public static class CitationVehicleIndexer
     /// </summary>
     private static async Task<Outcome> DecideAsync(
         IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, Guid citationId, DateTime issueDate, CitationVehicle row,
-        CancellationToken cancellationToken)
+        Guid? setAside, CancellationToken cancellationToken)
     {
         var number = VehicleNumbers.NormalizePlate(row.PlateNumber);
         if (number is null)
@@ -220,6 +227,7 @@ public static class CitationVehicleIndexer
             from p in db.VehiclePlates.AsNoTracking()
             join v in db.Vehicles.AsNoTracking() on p.VehicleId equals v.Id
             where p.JurisdictionId == jurisdictionId && v.JurisdictionId == jurisdictionId && p.Number == number && p.RemovedAtUtc == null
+                  && (setAside == null || v.Id != setAside)
             select new { Plate = p, Vehicle = v };
 
         if (state is null)
@@ -342,6 +350,16 @@ public static class CitationVehicleIndexer
     /// </summary>
     private static async Task<bool> RetireIfUnusedAsync(IApplicationDbContext db, Guid vehicleId, Guid citationId, CancellationToken cancellationToken)
     {
+        var vehicle = await RetirableAsync(db, vehicleId, citationId, cancellationToken);
+        if (vehicle is null)
+            return false;
+        vehicle.SoftDelete(Guid.Empty);
+        return true;
+    }
+
+    /// <summary>The vehicle, tracked, when <see cref="RetireIfUnusedAsync"/> would retire it; otherwise null.</summary>
+    private static async Task<Vehicle?> RetirableAsync(IApplicationDbContext db, Guid vehicleId, Guid citationId, CancellationToken cancellationToken)
+    {
         var vehicle = await db.Vehicles
             .Include(v => v.Plates)
             .Include(v => v.PersonLinks)
@@ -352,7 +370,7 @@ public static class CitationVehicleIndexer
             || vehicle.VinState == VehicleVinStates.Known || vehicle.OwnerAppliedNumber is not null
             || vehicle.PersonLinks.Count > 0
             || vehicle.Plates.Count > 1 || vehicle.Plates.Any(p => p.RecordedByAgencyId != vehicle.AgencyId))
-            return false;
+            return null;
 
         // Every row in the jurisdiction holds the vehicle, another agency's or a deleted one (the pass runs in system mode,
         // so the Visibility filter is already off).
@@ -362,11 +380,7 @@ public static class CitationVehicleIndexer
                    || await db.VehicleStatusEntries.AsNoTracking().IgnoreQueryFilters(everyRow).AnyAsync(e => e.VehicleId == vehicleId, cancellationToken)
                    || await db.CitationVehicleLinks.AsNoTracking().IgnoreQueryFilters(everyRow)
                        .AnyAsync(l => l.VehicleId == vehicleId && l.CitationId != citationId, cancellationToken);
-        if (used)
-            return false;
-
-        vehicle.SoftDelete(Guid.Empty);
-        return true;
+        return used ? null : vehicle;
     }
 
     /// <summary>After an unexpected failure, records the citation <see cref="CitationVehicleLinkStates.Failed"/> so it is not retried until its row changes.</summary>
