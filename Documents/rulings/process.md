@@ -183,8 +183,25 @@ Source: #694 and #695
 Answered by: the owner
 Source: owner in chat (no PR)
 
-- **Context cap.** A builder compacts at about 300K tokens or hands over at a review-round boundary. Carried out in: `.claude/skills/ship/SKILL.md` ("Context cap"), `Documents/conductor-runs.md` ("Context hygiene" 5).
+- **Context cap.** (Corrected: see the entry of 14 December, about 01:45 UTC.) A builder compacts at about 300K tokens or hands over at a review-round boundary. Carried out in: `.claude/skills/ship/SKILL.md` ("Context cap"), `Documents/conductor-runs.md` ("Context hygiene" 5).
 - **Security review in a sub-agent.** The builder runs `security-review` inside a sub-agent and continues in the same turn; if it still ends the turn, push first. Carried out in: `.claude/skills/ship/SKILL.md` (step 3), `Documents/conductor-runs.md` ("`lean`" 3).
 - **No separate second reviewer on high-risk PRs.** Its access-, custody- or audit focus is folded into the Opus `xhigh` round's brief. Carried out in: `.claude/skills/ship/SKILL.md` ("Rounds and reviewers by risk"), `Documents/build-packets/README.md`, `Documents/conductor-runs.md` (`lean` 3).
 - **No duplicate self-review.** The self code-review is skipped when three independent rounds follow. Carried out in: `.claude/skills/ship/SKILL.md` (step 3).
 - **Test output summary only.** Full runs and `scripts/test-affected.py` print per-project counts and failing tests' first error lines; the log is read for a failure only. Carried out in: `.claude/skills/ship/SKILL.md` (step 2), `Documents/conductor-runs.md` ("Context hygiene" 6).
+
+## Owner decisions (13 December, about 07:00 UTC)
+
+Answered by: the owner
+Source: #701
+
+- **"Second reviewer" in older packets and specs.** Build packets and specifications that still name a separate "second reviewer" are read under the build-packets README rule (its focus is folded into the Opus `xhigh` round); they are not edited. Carried out in: no change (`Documents/build-packets/README.md` already says so).
+- **Cost figures.** The $68 and $12 figures in the `ship` skill's "Context cap" stay. Carried out in: `.claude/skills/ship/SKILL.md`.
+
+## Owner decisions (14 December, about 01:45 UTC)
+
+Answered by: the owner
+Source: the conductor's token-efficiency check of 13 December (in chat, no PR)
+
+- **Builders hand over instead of compacting.** A builder cannot compact itself; past about 300K tokens it writes its state into the PR, pushes and ends its turn at a review-round boundary, and the conductor starts a fresh session from that state. This corrects the 13 December (about 06:50 UTC) "Context cap" bullet, which said a builder compacts. Carried out in: `.claude/skills/ship/SKILL.md` ("Context cap"), `Documents/conductor-runs.md` ("Context hygiene" 5).
+- **The daily token check runs in the conductor.** The fresh-session scheduled task could not read other sessions and sent nothing on 13 December; it is disabled and a task bound to the conductor runs the check. Carried out in: `Documents/conductor-runs.md` ("Context hygiene" 8).
+- **Conductor handover now** (the conductor was at about 400K). Carried out in: the conductor sessions (no file).
