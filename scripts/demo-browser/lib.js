@@ -25,15 +25,16 @@ const SHOTS = process.env.DEMO_SHOTS_DIR || path.join(WORK, 'shots');
  * @param {object} [o]
  * @param {number} [o.width=1440]
  * @param {number} [o.height=2200]
+ * @param {boolean} [o.hasTouch=false]  a touch screen: Chromium then reports `pointer: coarse` and `any-pointer: coarse`
  * @param {'demo'|{email:string,password:string}|null} [o.login='demo']  null = stay signed out
  */
-async function start({ width = 1440, height = 2200, login = 'demo' } = {}) {
+async function start({ width = 1440, height = 2200, hasTouch = false, login = 'demo' } = {}) {
   fs.mkdirSync(SHOTS, { recursive: true });
   const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: '127.0.0.1,localhost' } : undefined;
   const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined;
   const browser = await chromium.launch({ proxy, executablePath });
   try {
-    const ctx = await browser.newContext({ viewport: { width, height }, acceptDownloads: true });
+    const ctx = await browser.newContext({ viewport: { width, height }, hasTouch, acceptDownloads: true });
 
     const page = await ctx.newPage();
     const events = [];

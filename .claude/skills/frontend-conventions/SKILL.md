@@ -78,8 +78,10 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **No polling while the user is idle.** Queries refetch on window focus and after the user's own actions
   only, never on reconnect (`web/src/main.tsx`, the QueryClient defaults). A timer that keeps calling the API keeps the session alive and
   defeats the idle sign-out (spec, "No background keep-alive").
-- **Nothing in browser storage** but the theme and density preferences (`web/src/theme/preferences.ts`) and a
-  reload-once flag after a deploy (`main.tsx`). Records, tokens and the session never go into `localStorage`, `sessionStorage` or IndexedDB; the cache is cleared on every
+- **Nothing in browser storage** but four things, none of them a record: the theme and density preferences
+  (`web/src/theme/preferences.ts`), the release notes a user has seen (`layout/releaseNotes.ts`), a dismissed
+  maintenance notice (`layout/maintenanceNotice.ts`) and a reload-once flag after a deploy (`main.tsx`); a fifth use
+  fails `web/src/theme/layoutRules.test.ts` (roadmap 1.23, R8). Records, tokens and the session never go into `localStorage`, `sessionStorage` or IndexedDB; the cache is cleared on every
   sign-in, sign-out and change of user (`web/src/auth/session.ts`, `web/src/main.tsx`).
 
 ## Routing and the URL
@@ -258,8 +260,20 @@ user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's descr
   HTML report is only an artifact most readers cannot open. ESLint refuses the other import under `web/e2e`.
 - **The axe crawl** (`scripts/demo-browser/a11y.js`) checks each `/app/` page at desktop and phone width in light and
   dark; add the new screens to its `/app/` entries.
+- **The layout checks** (roadmap 1.23, `scripts/demo-browser/layout-checks.js`) ride the crawl: after axe, once per
+  `/app/` page state, rules R1 to R5 (no sideways scroll or cut-off box, target size, field text, dialogs that fit, the
+  share of the height taken by what is stuck) at five profiles: `desktop` 1280×800, and with a touch screen `laptop`
+  1366×768, `tablet-landscape` 1024×768, `tablet-portrait` 768×1024 and `phone` 390×844, which also checks R1 at
+  320×640. Locally `A11Y_VIEWPORTS` picks profiles and `A11Y_CHECKS=layout` skips axe. A finding not covered by
+  `scripts/demo-browser/layout-baseline.json` (the debt list) fails the run, and so does an entry that covers nothing
+  at a profile the run checked; the list may only shrink, so a new screen passes the rules or names, in a new entry,
+  the 1.23 PR that clears it. `node --test scripts/demo-browser/*.test.js` tests the rules. Static rules (the three
+  breakpoints, no `order` or reversed flex, browser storage, the viewport meta) are `web/src/theme/layoutRules.test.ts`.
+  Playwright's `tablet` and `laptop` projects (touch) run `layout.spec.ts`; a test that depends on the drawer keys on
+  the viewport's width (52 rem and below), not on `isMobile`.
 - CI: the `Front end` job (`.github/workflows/deploy.yml`) lints, typechecks, tests, audits and builds; the
-  `Accessibility` workflow (`.github/workflows/a11y.yml`) runs the crawl and the e2e tests against a fresh local demo.
+  `Accessibility` workflow (`.github/workflows/a11y.yml`) runs the crawl (desktop and phone: axe and layout; `Layout`:
+  the layout checks alone at the laptop and both tablets) and the e2e tests against a fresh local demo.
 
 ## Commands
 
