@@ -1,8 +1,12 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Roles.Commands.CreateAgencyRole;
+using Modules.Records.Application.Roles.Commands.ReinstateAgencyRole;
 using Modules.Records.Application.Roles.Commands.ResetAgencyRole;
 using Modules.Records.Application.Roles.Commands.ResetAgencyRoleAsSuper;
+using Modules.Records.Application.Roles.Commands.RetireAgencyRole;
 using Modules.Records.Application.Roles.Commands.SetAgencyRoleGrants;
+using Modules.Records.Application.Roles.Commands.UpdateAgencyRole;
 using Modules.Records.Application.Roles.Queries.GetAgencyRoles;
 
 namespace Modules.Records.UI.Api;
@@ -34,6 +38,53 @@ public static class RoleApiEndpoints
                 + "scopes lists, for every permission, the scopes a role may hold "
                 + "it at now: agency alone for most. Unit and division reach agency-wide until the agency sets OrganizationScope to Units. "
                 + "Send version back as expectedVersion when you change a role.");
+
+        roles.MapPost("/", async (CreateAgencyRoleRequest request, ISender sender, CancellationToken ct) =>
+                {
+                    var created = await sender.Send(new CreateAgencyRoleCommand(
+                        request.Name ?? "", request.Description, request.CopyFrom,
+                        request.Grants?.Select(g => new RoleGrantInput(g?.Permission ?? "", g?.Scope ?? "")).ToList(),
+                        request.ConfirmRestrictedAccess), ct);
+                    return TypedResults.Created((string?)null, new AgencyRoleVersionResponse(created.Role, created.Version));
+                })
+            .Produces<AgencyRoleVersionResponse>(StatusCodes.Status201Created)
+            .WithSummary("Make one of the agency's own roles, empty or as a copy of another")
+            .WithDescription("Answers 201 with the new role's key (custom- and twelve letters and digits, made by the server and never "
+                + "reused) and its version. With copyFrom (a role's key, not retired) the role copies that role's grants and scopes as "
+                + "held now, unless grants is given, and is basedOn the default the source is or is based on; without it the role "
+                + "holds grants, or nothing. A copy is a grant: you may give only permissions you hold, at a scope no wider than yours "
+                + "(403, forbidden, naming them), and restricted access, or a permission of a module limited to units, needs "
+                + "confirmRestrictedAccess: true (422, confirmation-required). name is 2 to 60 characters, unique among the agency's "
+                + "roles (retired ones included, case ignored), never a default role's key or name nor Super, and holds no double "
+                + "quote nor control character (400 for its form, 422 for another role's name); description is up to 400 characters. "
+                + "At most 50 roles of the agency's own, retired ones included (422). Nobody holds the new role yet.");
+
+        roles.MapPut("/{role}", async (string role, UpdateAgencyRoleRequest request, ISender sender, CancellationToken ct) =>
+                new AgencyRoleVersionResponse(role, await sender.Send(
+                    new UpdateAgencyRoleCommand(role, request.Name, request.Description, request.ExpectedVersion), ct)))
+            .WithSummary("Name and describe a role")
+            .WithDescription("The key and the grants never change, and a retired role may be renamed. On a default role a null or "
+                + "empty name or description puts back the code's; a role of the agency's own always has a name. The name follows "
+                + "the create's rules (another role's name: 422). Answers the role's new version; a change based on an old version is "
+                + "refused (422, refused). 404 for a key the agency does not have.");
+
+        roles.MapPost("/{role}/retire", async (string role, RetireAgencyRoleRequest request, ISender sender, CancellationToken ct) =>
+                new AgencyRoleVersionResponse(role, await sender.Send(new RetireAgencyRoleCommand(role, request.ExpectedVersion), ct)))
+            .WithSummary("Retire a role")
+            .WithDescription("A retired role grants nothing, is offered nowhere, and keeps its grants and history until reinstated. "
+                + "Refused for Admin (422, refused), for a role already retired (422, role-retired), and while anyone holds it or a "
+                + "setting names it, the setting's default included (422, role-in-use, with holders and holderCount, or settings). "
+                + "Answers the role's new version. 404 for a key the agency does not have.");
+
+        roles.MapPost("/{role}/reinstate", async (string role, ReinstateAgencyRoleRequest request, ISender sender, CancellationToken ct) =>
+                new AgencyRoleVersionResponse(role, await sender.Send(
+                    new ReinstateAgencyRoleCommand(role, request.ExpectedVersion, request.ConfirmRestrictedAccess), ct)))
+            .WithSummary("Reinstate a retired role")
+            .WithDescription("The role grants again what it kept. When anyone holds it, that is a grant to them: you must hold "
+                + "everything it grants, at a scope at least as wide (403, forbidden), and restricted access, or a permission of a "
+                + "module limited to units, needs confirmRestrictedAccess: true (422, confirmation-required). Refused when it would add "
+                + "to a conflict the agency enforces (422), and for a role that is not retired (422, refused). Answers the role's new "
+                + "version. 404 for a key the agency does not have.");
 
         roles.MapPut("/{role}/grants", async (string role, SetAgencyRoleGrantsRequest request, ISender sender, CancellationToken ct) =>
                 new AgencyRoleVersionResponse(role, await sender.Send(new SetAgencyRoleGrantsCommand(
@@ -67,7 +118,8 @@ public static class RoleApiEndpoints
             .WithDescription("For a permission no role of the agency still holds, which nobody in the agency can give back (D37). "
                 + "The role then follows the default, scopes included, and gets permissions later added to it. No body: whatever "
                 + "the role holds now is replaced. Needs super.jurisdictions (the Super role), which no agency role holds. 404 for an "
-                + "agency that is not there; 400 for a role that is not one of the agency roles. Answers the role's new version.");
+                + "agency that is not there; 400 for a role that is not one of the agency roles; 422, role-retired, for a role the "
+                + "agency retired (it grants nothing; the agency reinstates it). Answers the role's new version.");
 
         return roles;
     }
@@ -98,6 +150,26 @@ public sealed record RoleGrantRequest(string? Permission, string? Scope);
 /// the reset gives was meant (roadmap 1.3R, R10).
 /// </summary>
 public sealed record ResetAgencyRoleRequest(long ExpectedVersion, bool ConfirmRestrictedAccess = false);
+
+/// <summary>
+/// Body of <c>POST /api/v1/roles</c> (roadmap 1.3R, R3): the name and description, the role to copy (null for none), the grants
+/// (null to copy the source's, or for none), and the confirmation that restricted access the role holds was meant (R10).
+/// </summary>
+public sealed record CreateAgencyRoleRequest(
+    string? Name, string? Description = null, string? CopyFrom = null, IReadOnlyList<RoleGrantRequest>? Grants = null,
+    bool ConfirmRestrictedAccess = false);
+
+/// <summary>Body of <c>PUT /api/v1/roles/{role}</c> (roadmap 1.3R, R4): the name and description, and the version the list returned.</summary>
+public sealed record UpdateAgencyRoleRequest(long ExpectedVersion, string? Name = null, string? Description = null);
+
+/// <summary>Body of <c>POST /api/v1/roles/{role}/retire</c> (roadmap 1.3R, R5): the version the list returned.</summary>
+public sealed record RetireAgencyRoleRequest(long ExpectedVersion);
+
+/// <summary>
+/// Body of <c>POST /api/v1/roles/{role}/reinstate</c> (roadmap 1.3R, R5): the version the list returned, and the confirmation
+/// that restricted access the role gives back to whoever holds it was meant (R10).
+/// </summary>
+public sealed record ReinstateAgencyRoleRequest(long ExpectedVersion, bool ConfirmRestrictedAccess = false);
 
 /// <summary>The role's version after the change, for the next change.</summary>
 public sealed record AgencyRoleVersionResponse(string Role, long Version);

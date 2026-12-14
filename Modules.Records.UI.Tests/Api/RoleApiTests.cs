@@ -14,9 +14,9 @@ namespace Modules.Records.UI.Tests.Api;
 /// </summary>
 public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
-    private static async Task<JsonElement> RoleAsync(ApiClient client, string role)
+    private static async Task<JsonElement> RoleAsync(ApiClient client, string role, bool includeRetired = false)
     {
-        var roles = await ApiRecords.JsonAsync(await client.GetAsync("/api/v1/roles"));
+        var roles = await ApiRecords.JsonAsync(await client.GetAsync(includeRetired ? "/api/v1/roles?includeRetired=true" : "/api/v1/roles"));
         return roles.GetProperty("roles").EnumerateArray().Single(r => r.GetProperty("name").GetString() == role);
     }
 
@@ -371,5 +371,182 @@ public sealed class RoleApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal([Permissions.CitationWrite], reset.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
         await ApiRecords.JsonAsync(await client.PostAsync($"/api/v1/roles/{RoleNames.Officer}/reset",
             new { expectedVersion = version, confirmRestrictedAccess = true }));
+    }
+
+    // Roadmap 1.3R PR 3a, second part: create, copy, rename, retire and reinstate.
+
+    [Fact]
+    public async Task The_new_role_routes_answer_401_403_antiforgery_and_404_for_another_agencys_key()
+    {
+        var agency = Guid.NewGuid();
+        using (var anonymous = host.NewClient())
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync("/api/v1/roles", JsonContent.Create(new { name = "Helper" }))).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PutAsync($"/api/v1/roles/{RoleNames.Officer}", JsonContent.Create(new { name = "Deputy", expectedVersion = 0 }))).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync($"/api/v1/roles/{RoleNames.Dispatcher}/retire", JsonContent.Create(new { expectedVersion = 0 }))).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsync($"/api/v1/roles/{RoleNames.Dispatcher}/reinstate", JsonContent.Create(new { expectedVersion = 0 }))).StatusCode);
+        }
+        using (var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency)))
+        {
+            await Problem.ReadAsync(await officer.PostAsync("/api/v1/roles", new { name = "Helper" }), HttpStatusCode.Forbidden);
+            await Problem.ReadAsync(await officer.PutAsync($"/api/v1/roles/{RoleNames.Officer}", new { name = "Deputy", expectedVersion = 0 }), HttpStatusCode.Forbidden);
+            await Problem.ReadAsync(await officer.PostAsync($"/api/v1/roles/{RoleNames.Dispatcher}/retire", new { expectedVersion = 0 }), HttpStatusCode.Forbidden);
+            await Problem.ReadAsync(await officer.PostAsync($"/api/v1/roles/{RoleNames.Dispatcher}/reinstate", new { expectedVersion = 0 }), HttpStatusCode.Forbidden);
+        }
+
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        foreach (var (method, url, body) in new (HttpMethod, string, object)[]
+                 {
+                     (HttpMethod.Post, "/api/v1/roles", new { name = "Helper" }),
+                     (HttpMethod.Put, $"/api/v1/roles/{RoleNames.Officer}", new { name = "Deputy", expectedVersion = 0 }),
+                     (HttpMethod.Post, $"/api/v1/roles/{RoleNames.Dispatcher}/retire", new { expectedVersion = 0 }),
+                     (HttpMethod.Post, $"/api/v1/roles/{RoleNames.Dispatcher}/reinstate", new { expectedVersion = 0 }),
+                 })
+            Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(await admin.SendAsync(method, url, body, withToken: false), HttpStatusCode.BadRequest)));
+
+        // Another agency's role is not one of this agency's.
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var created = await ApiRecords.JsonAsync(await other.PostAsync("/api/v1/roles", new { name = "Helper" }), HttpStatusCode.Created);
+        var key = created.GetProperty("role").GetString()!;
+        foreach (var response in new[]
+                 {
+                     await admin.PutAsync($"/api/v1/roles/{key}", new { name = "Mine", expectedVersion = 0 }),
+                     await admin.PostAsync($"/api/v1/roles/{key}/retire", new { expectedVersion = 0 }),
+                     await admin.PostAsync($"/api/v1/roles/{key}/reinstate", new { expectedVersion = 0 }),
+                     await PutGrantsAsync(admin, key, [], 0),
+                 })
+            Assert.Equal(ApiProblems.NotFoundCode, Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.NotFound)));
+    }
+
+    [Fact]
+    public async Task An_administrator_makes_copies_renames_retires_and_reinstates_a_role_of_the_agencys_own()
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+
+        var created = await ApiRecords.JsonAsync(await admin.PostAsync("/api/v1/roles",
+            new { name = "Reserve officer", description = "Volunteers", copyFrom = RoleNames.Officer }), HttpStatusCode.Created);
+        var key = created.GetProperty("role").GetString()!;
+        Assert.StartsWith("custom-", key);
+        var listed = await RoleAsync(admin, key);
+        Assert.Equal(("Custom", "Reserve officer", RoleNames.Officer), (listed.GetProperty("kind").GetString(),
+            listed.GetProperty("displayName").GetString(), listed.GetProperty("basedOn").GetString()));
+        Assert.Equal(created.GetProperty("version").GetInt64(), listed.GetProperty("version").GetInt64());
+
+        // Its name is taken now; a default role's name is refused by its form.
+        Assert.Equal("refused", Problem.Code(await Problem.ReadAsync(
+            await admin.PostAsync("/api/v1/roles", new { name = "reserve officer" }), HttpStatusCode.UnprocessableEntity)));
+        await Problem.ReadAsync(await admin.PostAsync("/api/v1/roles", new { name = "Admin" }), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await admin.PostAsync("/api/v1/roles", new { name = "Reserve \"officer\"" }), HttpStatusCode.BadRequest);
+
+        var renamed = await ApiRecords.JsonAsync(await admin.PutAsync($"/api/v1/roles/{key}",
+            new { name = "Reserve deputy", description = (string?)null, expectedVersion = listed.GetProperty("version").GetInt64() }));
+        Assert.Equal("Reserve deputy", (await RoleAsync(admin, key)).GetProperty("displayName").GetString());
+
+        var retired = await ApiRecords.JsonAsync(await admin.PostAsync($"/api/v1/roles/{key}/retire",
+            new { expectedVersion = renamed.GetProperty("version").GetInt64() }));
+        Assert.DoesNotContain((await ApiRecords.JsonAsync(await admin.GetAsync("/api/v1/roles"))).GetProperty("roles").EnumerateArray(),
+            r => r.GetProperty("name").GetString() == key);
+        var withRetired = (await ApiRecords.JsonAsync(await admin.GetAsync("/api/v1/roles?includeRetired=true"))).GetProperty("roles")
+            .EnumerateArray().Single(r => r.GetProperty("name").GetString() == key);
+        Assert.True(withRetired.GetProperty("isRetired").GetBoolean());
+
+        var again = await Problem.ReadAsync(await admin.PostAsync($"/api/v1/roles/{key}/retire",
+            new { expectedVersion = retired.GetProperty("version").GetInt64() }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ApiProblems.RoleRetiredCode, Problem.Code(again));
+
+        await ApiRecords.JsonAsync(await admin.PostAsync($"/api/v1/roles/{key}/reinstate",
+            new { expectedVersion = retired.GetProperty("version").GetInt64() }));
+        Assert.False((await RoleAsync(admin, key)).GetProperty("isRetired").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Making_and_reinstating_a_role_ask_the_confirmation_over_http_and_a_copy_is_held_to_what_the_editor_holds()
+    {
+        // Round 3 of #714's review: the routes pass confirmRestrictedAccess through, and a copy is a grant (D37, R10).
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+
+        // Internal Affairs holds restricted access the administrator does not: its copy is refused naming it, confirmed or not.
+        var forbidden = await Problem.ReadAsync(await admin.PostAsync("/api/v1/roles",
+            new { name = "Internal affairs two", copyFrom = RoleNames.InternalAffairs, confirmRestrictedAccess = true }), HttpStatusCode.Forbidden);
+        Assert.Equal(ApiProblems.ForbiddenCode, Problem.Code(forbidden));
+        Assert.Contains(Permissions.RestrictedInternal, forbidden.GetProperty("detail").GetString());
+
+        // Citations limited to a unit: a role given its permissions needs the request's confirmation.
+        var unit = (await ApiRecords.JsonAsync(await admin.PostAsync("/api/v1/units", new { name = $"Traffic {Guid.NewGuid():N}", kind = 0 }),
+            HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await ApiRecords.JsonAsync(await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Citations}/units",
+            new { limited = true, unitIds = new[] { unit }, expectedVersion = 0 }));
+
+        var unconfirmed = await Problem.ReadAsync(await admin.PostAsync("/api/v1/roles",
+            new { name = "Reserve officer", copyFrom = RoleNames.Officer }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ApiProblems.ConfirmationRequiredCode, Problem.Code(unconfirmed));
+        Assert.Contains(Permissions.CitationWrite, unconfirmed.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+        Assert.DoesNotContain((await ApiRecords.JsonAsync(await admin.GetAsync("/api/v1/roles"))).GetProperty("roles").EnumerateArray(),
+            r => r.GetProperty("displayName").GetString() == "Reserve officer");
+        await ApiRecords.JsonAsync(await admin.PostAsync("/api/v1/roles",
+            new { name = "Reserve officer", copyFrom = RoleNames.Officer, confirmRestrictedAccess = true }), HttpStatusCode.Created);
+
+        // Officer retired while nobody holds it, then given to someone: reinstating it is a grant to them.
+        var retired = (await ApiRecords.JsonAsync(await admin.PostAsync($"/api/v1/roles/{RoleNames.Officer}/retire", new { expectedVersion = 0 })))
+            .GetProperty("version").GetInt64();
+        await host.CreateUserAsync(RoleNames.Officer, agency);
+        var reinstate = await Problem.ReadAsync(await admin.PostAsync($"/api/v1/roles/{RoleNames.Officer}/reinstate",
+            new { expectedVersion = retired }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ApiProblems.ConfirmationRequiredCode, Problem.Code(reinstate));
+        Assert.Contains(Permissions.CitationWrite, reinstate.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
+        Assert.True((await RoleAsync(admin, RoleNames.Officer, includeRetired: true)).GetProperty("isRetired").GetBoolean());
+        await ApiRecords.JsonAsync(await admin.PostAsync($"/api/v1/roles/{RoleNames.Officer}/reinstate",
+            new { expectedVersion = retired, confirmRestrictedAccess = true }));
+        Assert.False((await RoleAsync(admin, RoleNames.Officer)).GetProperty("isRetired").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Retiring_a_role_in_use_names_who_holds_it_or_the_setting_and_Admin_is_never_retired()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        // A demo visitor's account holds its role too.
+        var clerk = await host.CreateUserAsync(RoleNames.Records, agency, demoVisitor: true);
+
+        var held = await Problem.ReadAsync(await admin.PostAsync($"/api/v1/roles/{RoleNames.Records}/retire", new { expectedVersion = 0 }),
+            HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ApiProblems.RoleInUseCode, Problem.Code(held));
+        Assert.Equal(1, held.GetProperty("holderCount").GetInt32());
+        Assert.Equal(clerk.DisplayName, Assert.Single(held.GetProperty("holders").EnumerateArray()).GetString());
+        // Named, never by the email, which only admin.users reads.
+        Assert.DoesNotContain(clerk.Email, held.GetRawText(), StringComparison.OrdinalIgnoreCase);
+
+        var setting = await Problem.ReadAsync(await admin.PostAsync($"/api/v1/roles/{RoleNames.Supervisor}/retire", new { expectedVersion = 0 }),
+            HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ApiProblems.RoleInUseCode, Problem.Code(setting));
+        Assert.Equal(["LockTakeoverRoles"], setting.GetProperty("settings").EnumerateArray().Select(e => e.GetString()));
+
+        Assert.Equal("refused", Problem.Code(await Problem.ReadAsync(
+            await admin.PostAsync($"/api/v1/roles/{RoleNames.Admin}/retire", new { expectedVersion = 0 }), HttpStatusCode.UnprocessableEntity)));
+    }
+
+    [Fact]
+    public async Task Super_does_not_reset_a_role_the_agency_retired()
+    {
+        var agency = Guid.NewGuid();
+        using (var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency)))
+            await ApiRecords.JsonAsync(await admin.PostAsync($"/api/v1/roles/{RoleNames.Dispatcher}/retire", new { expectedVersion = 0 }));
+
+        using var super = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Super, Guid.Empty));
+        var refused = await Problem.ReadAsync(await super.PostAsync($"/api/v1/agencies/{agency}/roles/{RoleNames.Dispatcher}/reset"),
+            HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ApiProblems.RoleRetiredCode, Problem.Code(refused));
+    }
+
+    [Fact]
+    public async Task The_new_role_routes_are_in_the_openapi_document()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+        var paths = (await ApiRecords.JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("paths");
+        Assert.True(paths.GetProperty("/api/v1/roles").TryGetProperty("post", out _));
+        Assert.True(paths.GetProperty("/api/v1/roles/{role}").TryGetProperty("put", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/roles/{role}/retire", out _));
+        Assert.True(paths.TryGetProperty("/api/v1/roles/{role}/reinstate", out _));
     }
 }

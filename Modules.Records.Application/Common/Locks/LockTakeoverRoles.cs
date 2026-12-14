@@ -92,11 +92,16 @@ public static class LockTakeoverRoles
         return value is not null && TryParse(value, out var roles, out _) ? roles : Default;
     }
 
-    /// <summary>True when the current user holds one of the agency's takeover roles.</summary>
+    /// <summary>
+    /// True when the current user holds one of the agency's takeover roles that the agency has not retired: a retired role
+    /// confers nothing, whatever the setting names (roadmap 1.3R, R5, <see cref="Roles.AgencyRoleNames.NotRetiredAsync"/>).
+    /// </summary>
     public static async Task<bool> IsPermittedAsync(
         IApplicationDbContext db, ICurrentUserContext currentUser, Guid agencyId, CancellationToken cancellationToken)
     {
         var roles = await ResolveAsync(db, agencyId, cancellationToken);
-        return roles.Any(currentUser.IsInRole);
+        if (!roles.Any(currentUser.IsInRole))
+            return false;
+        return (await Roles.AgencyRoleNames.NotRetiredAsync(db, agencyId, roles, cancellationToken)).Any(currentUser.IsInRole);
     }
 }

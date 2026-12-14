@@ -32,8 +32,6 @@ public sealed record RoleGrantInput(string Permission, string Scope);
 
 public sealed class SetAgencyRoleGrantsValidator : AbstractValidator<SetAgencyRoleGrantsCommand>
 {
-    private static readonly HashSet<string> AgencyPermissions = new(Permissions.Agency, StringComparer.Ordinal);
-
     public SetAgencyRoleGrantsValidator()
     {
         // A default key or a custom one (1.3R, R1); whether the agency has it is the handler's "Role not found." (404).
@@ -44,29 +42,7 @@ public sealed class SetAgencyRoleGrantsValidator : AbstractValidator<SetAgencyRo
                 : $"\"{c.RoleName}\" is not one of the agency's roles.");
 
         RuleFor(c => c.Grants).NotNull();
-
-        RuleForEach(c => c.Grants)
-            .Must(g => g is not null && AgencyPermissions.Contains(g.Permission ?? ""))
-            .WithMessage((_, g) => Permissions.IsJurisdictionLevel(g?.Permission ?? "")
-                ? $"\"{g!.Permission}\" is a jurisdiction-level power (the Super role's, or a jurisdiction admin's) and cannot be given to an agency role."
-                : $"\"{g?.Permission}\" is not a permission.")
-            .DependentRules(() =>
-            {
-                RuleForEach(c => c.Grants)
-                    .Must(g => PermissionScopes.TryParse(g.Scope, out _))
-                    .WithMessage((_, g) => $"\"{g.Scope}\" is not a scope: use own, assigned, unit, division or agency.")
-                    .DependentRules(() =>
-                        RuleForEach(c => c.Grants)
-                            .Must(g => PermissionScopes.TryParse(g.Scope, out var scope) && PermissionScopes.Refusal(g.Permission, scope) is null)
-                            .WithMessage((_, g) => PermissionScopes.TryParse(g.Scope, out var scope)
-                                ? PermissionScopes.Refusal(g.Permission, scope)
-                                : null));
-            });
-
-        RuleFor(c => c.Grants)
-            .Must(grants => grants.Where(g => g is not null).GroupBy(g => g.Permission, StringComparer.Ordinal).All(g => g.Count() == 1))
-            .When(c => c.Grants is not null)
-            .WithMessage("A permission is granted once, at one scope.");
+        this.AddGrantRules(c => c.Grants);
 
         RuleFor(c => c)
             .Must(c => RolePermissions.LockedFor(c.RoleName).All(locked => c.Grants.Any(g =>
@@ -76,12 +52,6 @@ public sealed class SetAgencyRoleGrantsValidator : AbstractValidator<SetAgencyRo
             .WithMessage(c =>
                 $"The {c.RoleName} role always keeps {string.Join(" and ", RolePermissions.LockedFor(c.RoleName).Order(StringComparer.Ordinal))}, " +
                 "agency-wide, so someone in the agency can always manage users and roles.");
-
-        // A permission only with what it requires (roadmap 1.3, D34), at any scope, naming both.
-        RuleFor(c => c.Grants)
-            .Must(grants => PermissionCatalog.MissingRequirements(grants.Select(g => g.Permission)) is null)
-            .When(c => c.Grants is not null && c.Grants.All(g => g?.Permission is not null))
-            .WithMessage(c => PermissionCatalog.MissingRequirements(c.Grants.Select(g => g.Permission))!);
 
         RuleFor(c => c.ExpectedVersion).GreaterThanOrEqualTo(0);
     }

@@ -137,7 +137,10 @@ default, `RetiredAtUtc` (a retired role grants nothing) and `DefaultsSeen`; the 
 (`IAgencyRolePermissions.ActiveRoles`), not `RoleNames.All`, and nobody holds a custom role until 1.3R PR 5b gives
 roles by assignment. The grants and reset requests over the API take custom roles and refuse a change that gives
 restricted access, or a permission of a module limited to units, without `confirmRestrictedAccess` (R10; the Blazor
-page asks none). Creating, copying, renaming, retiring and reinstating roles is 1.3R PR 3a's second part.
+page asks none). Since its second part an administrator creates a role (empty, or a copy, which is a grant held to D37,
+the separation rules and R10), names and describes any role (R4: no default's key or code name nor `Super`, unique in
+the agency, no quote nor control character), retires one (never `Admin`, nor while anyone holds it or a setting names
+it) and reinstates it (a grant to whoever holds it), all through `AgencyRoleWriter`; the demo seeds "Reserve officer".
 `IAgencyRolePermissions` answers every check for the user's active agency from a cache that the command clears; the UI's
 `BlazorCurrentUserContext`, `HttpCurrentUserContext` and the page policies'
 `PermissionAuthorizationHandler` all ask it (`IsGrantedToUser`, which settles a jurisdiction-level permission

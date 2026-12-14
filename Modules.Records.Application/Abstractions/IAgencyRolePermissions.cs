@@ -71,6 +71,15 @@ public interface IAgencyRolePermissions
         => For(agencyId, role).ToDictionary(p => p, _ => PermissionScope.Agency, StringComparer.Ordinal);
 
     /// <summary>
+    /// What <paramref name="role"/> holds in <paramref name="agencyId"/>, each with its scope, whether or not it is retired
+    /// (roadmap 1.3R, R5): <see cref="GrantsFor"/> for an active role, and for a retired one the grants it keeps, which it
+    /// grants again when reinstated. Giving a user a role is checked against this (<c>UserRoleAssignmentRule</c>), so a role
+    /// retired to grant nothing cannot be given past D37 and the restricted-access rule and handed over later by a
+    /// reinstatement. This default implementation answers <see cref="GrantsFor"/>.
+    /// </summary>
+    IReadOnlyDictionary<string, PermissionScope> KeptGrantsFor(Guid agencyId, string role) => GrantsFor(agencyId, role);
+
+    /// <summary>
     /// The widest scope at which a role the user is in holds <paramref name="permission"/> in the agency (D23); null when
     /// <see cref="IsGranted(Guid, Guid, string, Func{string, bool})"/> refuses it (no role holds it, its module is switched
     /// off, or limited to units the user is not in).

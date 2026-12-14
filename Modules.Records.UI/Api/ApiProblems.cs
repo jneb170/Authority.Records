@@ -163,6 +163,9 @@ public static class ApiProblems
     /// <summary>A change to a retired role (roadmap 1.3R, R5): 422; reinstate it first.</summary>
     public const string RoleRetiredCode = Modules.Records.Application.Roles.RoleRetiredException.Code;
 
+    /// <summary>Retiring a role someone holds or a setting names (roadmap 1.3R, R5): 422 with <c>holders</c> and <c>holderCount</c>, or <c>settings</c>.</summary>
+    public const string RoleInUseCode = Modules.Records.Application.Roles.RoleInUseException.Code;
+
     /// <summary>A problem response with a code and the trace id.</summary>
     public static IResult Problem(int status, string code, string title, string? detail = null,
         IDictionary<string, object?>? extensions = null)
@@ -366,12 +369,18 @@ public static class ApiProblems
             "Last administrator", last.Message),
 
         // Roles as data (roadmap 1.3R): restricted access widened without the request's confirmation, named so a screen asks
-        // for it (R10); and a change to a retired role (R5).
+        // for it (R10); a change to a retired role (R5); and retiring a role in use (R5).
         Modules.Records.Application.Roles.ConfirmationRequiredException confirm => Problem(StatusCodes.Status422UnprocessableEntity,
             ConfirmationRequiredCode, "Confirmation required", confirm.Message,
             new Dictionary<string, object?> { ["permissions"] = confirm.Permissions }),
         Modules.Records.Application.Roles.RoleRetiredException retired => Problem(StatusCodes.Status422UnprocessableEntity,
             RoleRetiredCode, "Role retired", retired.Message),
+        // Retiring a role in use (R5): who holds it, or which settings name it, so a screen names them.
+        Modules.Records.Application.Roles.RoleInUseException inUse => Problem(StatusCodes.Status422UnprocessableEntity,
+            RoleInUseCode, "Role in use", inUse.Message,
+            inUse.Settings.Count > 0
+                ? new Dictionary<string, object?> { ["settings"] = inUse.Settings }
+                : new Dictionary<string, object?> { ["holders"] = inUse.Holders, ["holderCount"] = inUse.HolderCount }),
 
         InvalidOperationException invalid when IsOurs(invalid) && IsNotFound(invalid) => NotFoundFrom(invalid.Message),
 

@@ -28,6 +28,7 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
         ["Shared.Infrastructure/Persistence/Migrations/ArrestReviewData.cs"] = "Migration data step (raw SQL): grants the arrest-review permissions to edited roles, with its change rows.",
         ["Modules.Records.UI/Demo/DemoRelease.cs"] = "Demo seed: gives the demo Supervisor role the release permissions, at start-up.",
         ["Modules.Records.UI/Demo/DemoPublicOutputs.cs"] = "Demo seed: gives the demo Supervisor role the public-output permissions, at start-up.",
+        ["Modules.Records.UI/Demo/DemoRoles.cs"] = "Demo seed: makes the demo agency's own reserve officer role (1.3R PR 3a), a copy of Officer held by nobody, at start-up.",
     };
 
     // The list is per file, not per call: a second writer added inside a listed file is not flagged, so review a diff that
@@ -63,6 +64,7 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
     [InlineData("db.AgencyRoles\n    .Where(r => r.AgencyId == id)\n    .ExecuteDeleteAsync(ct);")]
     [InlineData("db.AgencyRoles.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(r => r.Permissions, null), ct);")]
     [InlineData("var row = AgencyRole.Create(jurisdictionId, agencyId, name);")]
+    [InlineData("db.Add(AgencyRole.CreateCustom(jurisdictionId, agencyId, key, name, null, null, grants, null));")]
     [InlineData("role.SetPermissions(grants, defaults);")]
     [InlineData("if (row.KeepOnLegacyBasis(kept)) { }")]
     [InlineData("db.Set<AgencyRole>().Add(row);")]
@@ -130,7 +132,7 @@ public sealed partial class AgencyRoleRowWriterCoverageTests
     [GeneratedRegex(
         @"\b(AgencyRoles|Set\s*<\s*AgencyRole\s*>\s*\(\s*\))\s*\.\s*(Add|AddAsync|AddRange|AddRangeAsync|Remove|RemoveRange|Attach|AttachRange|Update|UpdateRange)\s*\("
         + @"|\b(AgencyRoles|Set\s*<\s*AgencyRole\s*>\s*\(\s*\))[^;{}]*?\.\s*Execute(Update|Delete)(Async)?\s*\("
-        + @"|\bAgencyRole\s*\.\s*Create\s*\("
+        + @"|\bAgencyRole\s*\.\s*Create(Custom)?\s*\("
         + @"|\.\s*SetPermissions\s*\("
         + @"|\.\s*KeepOnLegacyBasis\s*\("
         + @"|\bExecuteSql\w*\s*\([^;]*\bAgencyRoles\b"

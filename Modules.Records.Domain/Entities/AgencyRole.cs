@@ -284,12 +284,15 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
     /// <param name="savedByEditor">True for an editor's save, made against the default shown to them, which moves
     /// <see cref="DefaultsSeen"/> to <paramref name="defaults"/> (R9); false for a change no editor saw the defaults for (a
     /// data step, the demo, an import), which leaves what the row was last saved against.</param>
+    /// <param name="reset">True for a reset to the default (R8): a default role then follows it, which its row says already;
+    /// a custom role's row says it was given its <see cref="BasedOn"/> default.</param>
     public void SetPermissions(
         IReadOnlyCollection<string> permissions,
         IReadOnlyCollection<string> defaults,
         IReadOnlyCollection<string>? fallback = null,
         IReadOnlyCollection<string>? confirmed = null,
-        bool savedByEditor = false)
+        bool savedByEditor = false,
+        bool reset = false)
     {
         ArgumentNullException.ThrowIfNull(permissions);
         ArgumentNullException.ThrowIfNull(defaults);
@@ -317,7 +320,8 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
             DefaultsSeen = IsCustom && BasedOn is null ? null : Stored(defaultSet);
 
         AddDomainEvent(new AgencyRolePermissionsChangedDomainEvent(
-            Id, JurisdictionId, AgencyId, RoleName, added, removed, FollowsDefault: !IsCustomized, DisplayName, Sorted(confirmed)));
+            Id, JurisdictionId, AgencyId, RoleName, added, removed, FollowsDefault: !IsCustomized, DisplayName, Sorted(confirmed),
+            Reset: reset && IsCustom, BasedOn: reset && IsCustom ? BasedOn : null));
     }
 
     private static HashSet<string> Normalize(IEnumerable<string> permissions)
@@ -361,6 +365,8 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
             return null;
         if (trimmed.Length > DisplayNameMaxLength)
             throw new ArgumentException($"A role's name is at most {DisplayNameMaxLength} characters.", nameof(name));
+        if (UnsafeCharacter(trimmed) is { } unsafeName)
+            throw new ArgumentException($"A role's name cannot hold {unsafeName}.", nameof(name));
         return trimmed;
     }
 
@@ -371,8 +377,90 @@ public sealed class AgencyRole : AggregateRoot, IMultiTenant, IAgencyAudited
             return null;
         if (trimmed.Length > DescriptionMaxLength)
             throw new ArgumentException($"A role's description is at most {DescriptionMaxLength} characters.", nameof(description));
+        if (UnsafeCharacter(trimmed) is { } unsafeText)
+            throw new ArgumentException($"A role's description cannot hold {unsafeText}.", nameof(description));
         return trimmed;
     }
+
+    /// <summary>
+    /// What in <paramref name="text"/> a role's name or description may not hold (roadmap 1.3R, R4), in words, or null: a
+    /// double quote, or a quotation mark that reads as one (<see cref="DoubleQuoteLookAlikes"/>), since the audit rows put a
+    /// name and a description between double quotes (<c>Officer ("Deputy")</c>), so one inside could make a row read as other
+    /// text; or a control, format, separator, private-use or unassigned character (a line break, a tab, a right-to-left
+    /// override, a zero-width space), or a letter that draws nothing (a Hangul filler), which could hide or reorder what a row
+    /// or a screen shows; or a combining mark at the start
+    /// or after a space, which belongs on no letter and over a space can draw a quote. A single quotation mark or
+    /// apostrophe closes no double quote, so a description may hold one (a name may not: <c>AgencyRoleNames.NameRefusal</c>).
+    /// </summary>
+    public static string? UnsafeCharacter(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c == '"')
+                return "a double quote (\")";
+            if (DoubleQuoteLookAlikes.Contains(c))
+                return $"a quotation mark (U+{(int)c:X4})";
+            if (Invisible.Contains(c))
+                return $"an invisible character (U+{(int)c:X4})";
+            if (char.IsSurrogate(c))
+            {
+                // A pair is one character outside the basic plane (an emoji); half of one is not text.
+                if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                {
+                    var codePoint = char.ConvertToUtf32(c, text[i + 1]);
+                    if (DoubleQuoteLookAlikes.Contains(codePoint))
+                        return $"a quotation mark (U+{codePoint:X4})";
+                    var category = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(text, i);
+                    if (category is System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.PrivateUse
+                        or System.Globalization.UnicodeCategory.OtherNotAssigned)
+                        return $"a control or formatting character (U+{codePoint:X4})";
+                    if (IsMark(category) && (i == 0 || text[i - 1] == ' '))
+                        return $"a combining mark that is not on a letter (U+{codePoint:X4})";
+                    i++;
+                    continue;
+                }
+                return "half of a character";
+            }
+            // A combining mark belongs on a letter: at the start, or on a space, it can draw a quote or hide what follows.
+            if (IsMark(char.GetUnicodeCategory(c)) && (i == 0 || text[i - 1] == ' '))
+                return $"a combining mark that is not on a letter (U+{(int)c:X4})";
+            switch (char.GetUnicodeCategory(c))
+            {
+                case System.Globalization.UnicodeCategory.Control:
+                case System.Globalization.UnicodeCategory.Format:
+                case System.Globalization.UnicodeCategory.LineSeparator:
+                case System.Globalization.UnicodeCategory.ParagraphSeparator:
+                case System.Globalization.UnicodeCategory.PrivateUse:
+                case System.Globalization.UnicodeCategory.OtherNotAssigned:
+                    return $"a control or formatting character (U+{(int)c:X4})";
+            }
+        }
+        return null;
+    }
+
+    private static bool IsMark(System.Globalization.UnicodeCategory category)
+        => category is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark
+            or System.Globalization.UnicodeCategory.EnclosingMark;
+
+    /// <summary>
+    /// The double quotation marks other than <c>"</c>, and the marks drawn like one (double primes, double apostrophes and
+    /// accents, the ditto mark, gershayim, the quotation ornaments, the full-width quote), by code point, which a reader could
+    /// take for the end of an audit row's quotes (roadmap 1.3R, R4). With them, a combining mark that starts the text or
+    /// follows a space is refused (<see cref="UnsafeCharacter"/>), since one over a space can draw a quote.
+    /// </summary>
+    public static readonly IReadOnlySet<int> DoubleQuoteLookAlikes = new HashSet<int>
+    {
+        0x00AB, 0x00BB, 0x02BA, 0x02DD, 0x02EE, 0x02F5, 0x02F6, 0x05F4, 0x201C, 0x201D, 0x201E, 0x201F, 0x2033, 0x2036,
+        0x275D, 0x275E, 0x2760, 0x2E42, 0x3003, 0x301D, 0x301E, 0x301F, 0xFF02, 0x1F676, 0x1F677, 0x1F678,
+    };
+
+    /// <summary>
+    /// Letters and marks that draw nothing, though they are neither format nor separator characters (the Hangul fillers, the
+    /// Khmer inherent vowels, the Braille blank, the combining grapheme joiner): a name of them looks empty, or like another.
+    /// </summary>
+    private static readonly HashSet<int> Invisible = [0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0];
 
     private static string Join(IEnumerable<string> permissions)
         => string.Join(Separator, permissions.Order(StringComparer.Ordinal));

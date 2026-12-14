@@ -7319,6 +7319,45 @@
         },
         "type": "object"
       },
+      "CreateAgencyRoleRequest": {
+        "properties": {
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
+          },
+          "copyFrom": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/RoleGrantRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "CreateArrestRequest": {
         "properties": {
           "arrestNum": {
@@ -26654,6 +26693,22 @@
         ],
         "type": "object"
       },
+      "ReinstateAgencyRoleRequest": {
+        "properties": {
+          "confirmRestrictedAccess": {
+            "default": false,
+            "type": "boolean"
+          },
+          "expectedVersion": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "ReleaseClerkSpanDto": {
         "properties": {
           "length": {
@@ -30342,6 +30397,18 @@
         ],
         "type": "object"
       },
+      "RetireAgencyRoleRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "ReturnReviewRequest": {
         "properties": {
           "comments": {
@@ -33122,6 +33189,30 @@
         "required": [
           "key",
           "value"
+        ],
+        "type": "object"
+      },
+      "UpdateAgencyRoleRequest": {
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "expectedVersion"
         ],
         "type": "object"
       },
@@ -38318,7 +38409,7 @@
     },
     "/api/v1/agencies/{agencyId}/roles/{role}/reset": {
       "post": {
-        "description": "For a permission no role of the agency still holds, which nobody in the agency can give back (D37). The role then follows the default, scopes included, and gets permissions later added to it. No body: whatever the role holds now is replaced. Needs super.jurisdictions (the Super role), which no agency role holds. 404 for an agency that is not there; 400 for a role that is not one of the agency roles. Answers the role's new version.",
+        "description": "For a permission no role of the agency still holds, which nobody in the agency can give back (D37). The role then follows the default, scopes included, and gets permissions later added to it. No body: whatever the role holds now is replaced. Needs super.jurisdictions (the Super role), which no agency role holds. 404 for an agency that is not there; 400 for a role that is not one of the agency roles; 422, role-retired, for a role the agency retired (it grants nothing; the agency reinstates it). Answers the role's new version.",
         "parameters": [
           {
             "in": "path",
@@ -57533,6 +57624,76 @@
         "tags": [
           "Roles"
         ]
+      },
+      "post": {
+        "description": "Answers 201 with the new role's key (custom- and twelve letters and digits, made by the server and never reused) and its version. With copyFrom (a role's key, not retired) the role copies that role's grants and scopes as held now, unless grants is given, and is basedOn the default the source is or is based on; without it the role holds grants, or nothing. A copy is a grant: you may give only permissions you hold, at a scope no wider than yours (403, forbidden, naming them), and restricted access, or a permission of a module limited to units, needs confirmRestrictedAccess: true (422, confirmation-required). name is 2 to 60 characters, unique among the agency's roles (retired ones included, case ignored), never a default role's key or name nor Super, and holds no double quote nor control character (400 for its form, 422 for another role's name); description is up to 400 characters. At most 50 roles of the agency's own, retired ones included (422). Nobody holds the new role yet.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAgencyRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencyRoleVersionResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Make one of the agency's own roles, empty or as a copy of another",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
+    "/api/v1/roles/{role}": {
+      "put": {
+        "description": "The key and the grants never change, and a retired role may be renamed. On a default role a null or empty name or description puts back the code's; a role of the agency's own always has a name. The name follows the create's rules (another role's name: 422). Answers the role's new version; a change based on an old version is refused (422, refused). 404 for a key the agency does not have.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAgencyRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencyRoleVersionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Name and describe a role",
+        "tags": [
+          "Roles"
+        ]
       }
     },
     "/api/v1/roles/{role}/grants": {
@@ -57576,6 +57737,47 @@
         ]
       }
     },
+    "/api/v1/roles/{role}/reinstate": {
+      "post": {
+        "description": "The role grants again what it kept. When anyone holds it, that is a grant to them: you must hold everything it grants, at a scope at least as wide (403, forbidden), and restricted access, or a permission of a module limited to units, needs confirmRestrictedAccess: true (422, confirmation-required). Refused when it would add to a conflict the agency enforces (422), and for a role that is not retired (422, refused). Answers the role's new version. 404 for a key the agency does not have.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReinstateAgencyRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencyRoleVersionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Reinstate a retired role",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
     "/api/v1/roles/{role}/reset": {
       "post": {
         "description": "A default role then follows the default, scopes included, and gets permissions later added to it; a custom role is given its basedOn default's grants as they are now, and still does not follow it. A reset grants whatever it adds or widens, so you must hold that yourself (403, forbidden), and restricted access it gives needs confirmRestrictedAccess: true (422, confirmation-required). 404 for a key the agency does not have; 422, role-retired, for a retired role. Answers the role's new version.",
@@ -57612,6 +57814,47 @@
           }
         },
         "summary": "Put a role back to its recommended default",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
+    "/api/v1/roles/{role}/retire": {
+      "post": {
+        "description": "A retired role grants nothing, is offered nowhere, and keeps its grants and history until reinstated. Refused for Admin (422, refused), for a role already retired (422, role-retired), and while anyone holds it or a setting names it, the setting's default included (422, role-in-use, with holders and holderCount, or settings). Answers the role's new version. 404 for a key the agency does not have.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetireAgencyRoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgencyRoleVersionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Retire a role",
         "tags": [
           "Roles"
         ]

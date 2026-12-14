@@ -47,6 +47,14 @@ internal static partial class ConfigurationImportPlan
             }
             named.Add(name);
 
+            // A retired role is left as it is (roadmap 1.3R, R5): it grants nothing and keeps its grants until reinstated, which
+            // is held to D37 and R10 for whoever holds it then.
+            if (target.Retired.Contains(name))
+            {
+                rows.Add(Row(ImportRowKind.Skipped, null, RetiredRoleKept));
+                continue;
+            }
+
             // Each entry is a grant: a permission alone (agency scope), or permission@scope (roadmap 1.3, PR 5, D24). A permission
             // retired since the file was written (Permissions.Retired) is left out, as nobody holds it, so an older file still imports.
             var entries = (role.Permissions ?? []).Select(p => p.Trim())
@@ -92,11 +100,20 @@ internal static partial class ConfigurationImportPlan
         {
             ImportRow Row(ImportRowKind kind, string? incoming, string? reason = null, string? current = null) =>
                 new(ConfigurationSections.Roles, name, name, kind == ImportRowKind.Change ? ImportRowKind.ResetToDefault : kind, current, incoming, reason);
+            if (target.Retired.Contains(name))
+            {
+                rows.Add(Row(ImportRowKind.Skipped, null, RetiredRoleKept));
+                continue;
+            }
             // The default grants as stored, scopes included (1.3 PR 6 narrows some).
             rows.Add(PlanRole(name, Roles.RoleGrants.StoredDefaults(name), target, currentUser, planned, Row));
         }
         return rows;
     }
+
+    /// <summary>Why an import leaves a retired role as it is (roadmap 1.3R, R5).</summary>
+    internal const string RetiredRoleKept =
+        "Retired in this agency: it grants nothing and keeps its permissions until reinstated, so the import leaves it as it is.";
 
     private static ImportRow PlanRole(
         string name, IReadOnlySet<string> chosen, ConfigurationTarget target, ICurrentUserContext? currentUser,

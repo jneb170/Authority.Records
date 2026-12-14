@@ -10,7 +10,7 @@ namespace Modules.Records.Application.Roles.Commands.ResetAgencyRole;
 /// Puts one of the active agency's roles back to its recommended default, scopes included (roadmap 1.3, PR 5):
 /// <c>POST /api/v1/roles/{role}/reset</c>. A default role then follows the default, including permissions later added to it;
 /// a custom role is given its <c>BasedOn</c> default's grants as they are now, and still does not follow it (roadmap 1.3R,
-/// R2 and R8). A reset is a grant of whatever it adds or widens, so the editor must hold that at least as widely (D37), and
+/// R2 and R8), and its change row says it was reset to that default. A reset is a grant of whatever it adds or widens, so the editor must hold that at least as widely (D37), and
 /// restricted access it gives needs <paramref name="ConfirmRestrictedAccess"/> (R10). Returns the role's new version (0 for
 /// a default role that was never changed).
 /// </summary>
@@ -44,6 +44,6 @@ public sealed class ResetAgencyRoleHandler(
     ISeparationOfDuties separation) : IRequestHandler<ResetAgencyRoleCommand, long>
 {
     public Task<long> Handle(ResetAgencyRoleCommand request, CancellationToken cancellationToken)
-        => AgencyRoleWriter.WriteAsync(db, tenant, roles, modules, currentUser, separation, request.RoleName,
-            state => state.Defaults, request.ExpectedVersion, request.ConfirmRestrictedAccess, cancellationToken);
+        => AgencyRoleWriter.ResetAsync(db, tenant, roles, modules, currentUser, separation, request.RoleName,
+            request.ExpectedVersion, request.ConfirmRestrictedAccess, cancellationToken);
 }

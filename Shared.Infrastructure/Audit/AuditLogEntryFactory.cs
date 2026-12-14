@@ -565,8 +565,13 @@ internal static partial class AuditLogEntryFactory
             if (role.Removed.Length > 0) parts.Add("removed " + string.Join(", ", role.Removed));
             var change = parts.Count > 0 ? string.Join("; ", parts) : "no permissions changed";
             var reset = role.FollowsDefault ? " It now follows the default." : "";
+            // A default role reset follows its default again; a custom role never does (R2), so its reset says, ahead of the
+            // lists, which default it was given as it is now (R8, the spec's request table: "reset to the default").
+            var changed = !role.Reset ? "changed"
+                : role.BasedOn is null ? "reset to the default (none: it was made empty)"
+                : $"reset to the default (the {role.BasedOn} default as it is now, which it does not follow)";
             return new AuditLogMetadata("Warning", "Role", "PermissionsChanged",
-                Truncate($"Role {RoleShown(role.RoleName, role.RoleDisplayName, tokenizer)} changed{Confirmed(role.Confirmed)}: {change}.{reset}",
+                Truncate($"Role {RoleShown(role.RoleName, role.RoleDisplayName, tokenizer)} {changed}{Confirmed(role.Confirmed)}: {change}.{reset}",
                     AuditMessageMaxLength));
         }
 
@@ -582,13 +587,23 @@ internal static partial class AuditLogEntryFactory
         }
         if (domainEvent is AgencyRoleRenamedDomainEvent renamed)
         {
+            // A new name names both, so the role is named by its key; a description alone names the role by key and name. A
+            // changed description says what it is now and then what it was, so the 512-character cut takes the old one first.
             var parts = new List<string>();
-            if (renamed.PreviousRoleDisplayName != renamed.RoleDisplayName)
+            var nameChanged = renamed.PreviousRoleDisplayName != renamed.RoleDisplayName;
+            if (nameChanged)
                 parts.Add($"name \"{Scrubbed(RoleNames.DisplayName(renamed.RoleName, renamed.PreviousRoleDisplayName), tokenizer)}\" to \"{Scrubbed(RoleNames.DisplayName(renamed.RoleName, renamed.RoleDisplayName), tokenizer)}\"");
             if (renamed.PreviousRoleDescription != renamed.RoleDescription)
-                parts.Add(renamed.RoleDescription is null ? "description cleared" : $"description set to \"{Scrubbed(renamed.RoleDescription, tokenizer)}\"");
+                parts.Add((renamed.PreviousRoleDescription, renamed.RoleDescription) switch
+                {
+                    (null, { } given) => $"description set to \"{Scrubbed(given, tokenizer)}\"",
+                    ({ } was, null) => $"description cleared (was \"{Scrubbed(was, tokenizer)}\")",
+                    ({ } was, { } now) => $"description changed to \"{Scrubbed(now, tokenizer)}\" (was \"{Scrubbed(was, tokenizer)}\")",
+                    _ => "description changed",
+                });
+            var shown = nameChanged ? renamed.RoleName : RoleShown(renamed.RoleName, renamed.RoleDisplayName, tokenizer);
             return new AuditLogMetadata("Warning", "Role", "Renamed",
-                Truncate($"Role {renamed.RoleName} renamed: {string.Join("; ", parts)}.", AuditMessageMaxLength));
+                Truncate($"Role {shown} {(nameChanged ? "renamed" : "described")}: {string.Join("; ", parts)}.", AuditMessageMaxLength));
         }
         if (domainEvent is AgencyRoleRetiredDomainEvent retiredRole)
             return new AuditLogMetadata("Warning", "Role", "Retired",

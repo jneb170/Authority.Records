@@ -10,7 +10,9 @@ public sealed class SetAgencyRolePermissionsValidator : AbstractValidator<SetAge
     public SetAgencyRolePermissionsValidator()
     {
         RuleFor(c => c.RoleName)
-            .Must(r => RoleNames.Agency.Contains(r))
+            // A default key or a custom one (1.3R, R1), as the grants request: the Blazor Roles page lists the agency's custom
+            // roles too (the demo's reserve officer) until 1.3R PR 6 replaces it.
+            .Must(AgencyRoleNames.IsRoleKey)
             .WithMessage(c => c.RoleName == RoleNames.Super
                 ? "The Super role works across jurisdictions and is not one of the agency's roles."
                 : $"\"{c.RoleName}\" is not one of the agency's roles.");
