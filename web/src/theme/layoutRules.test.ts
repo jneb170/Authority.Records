@@ -12,7 +12,7 @@ const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
   .filter((f) => !f.startsWith('prototypes/'));
 const read = (f: string) => readFileSync(join(src, f), 'utf8');
 const stylesheets = files.filter((f) => f.endsWith('.css'));
-const sources = files.filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.startsWith('test/'));
+const sources = files.filter((f) => /\.(ts|tsx|js|mjs)$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.startsWith('test/'));
 const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 
 describe('breakpoints (D20)', () => {
@@ -52,11 +52,23 @@ describe('online only (R8)', () => {
   });
 
   it('registers no service worker and links no manifest', () => {
+    // The app's sources, its pages, what it serves as is (public/) and its build configuration.
+    const outside = [
+      'index.html',
+      'prototypes.html',
+      'vite.config.ts',
+      'package.json',
+      ...readdirSync(join(web, 'public'), { recursive: true, encoding: 'utf8' }).map((f) => `public/${f}`),
+    ];
     const offenders = [
       ...sources.map((f) => [relative(web, join(src, f)), read(f)] as const),
-      ['index.html', readFileSync(join(web, 'index.html'), 'utf8')] as const,
+      ...outside.map((f) => [f, readFileSync(join(web, f), 'utf8')] as const),
     ]
-      .filter(([, text]) => /serviceWorker|rel=["']manifest["']/.test(text))
+      .filter(
+        ([name, text]) =>
+          /serviceWorker|rel=["']manifest["']|vite-plugin-pwa|\.webmanifest/.test(text) ||
+          /manifest\.json$|\.webmanifest$|(^|\/)sw\.js$/.test(name),
+      )
       .map(([name]) => name);
     expect(offenders).toEqual([]);
   });

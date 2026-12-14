@@ -72,6 +72,10 @@ const VIEWPORTS = (() => {
   }
   return selected;
 })();
+if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layout'))) {
+  console.error(`Nothing to check: A11Y_CHECKS=${CHECKS.join(',') || '(none)'} runs at none of ${VIEWPORTS.map((v) => v.name).join(', ')}`);
+  process.exit(2);
+}
 
 // { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], waitFor?: selector, as?: 'label', unthemed?: true,
 //   lockScreen?: true }.
@@ -264,11 +268,13 @@ const DEFAULT_PAGES = [
     // Public outputs (1.21 PR 10): what waits for issue and what was issued, preparing a media blotter and a table, and
     // what each prepares (the demo's Supervisors prepare: Modules.Records.UI/Demo/DemoPublicOutputs.cs). A table of a year
     // long before the demo's records, whose blotters have all closed.
-    { route: '/app/reports/public' },
     { route: '/app/reports/public/blotter' },
     { route: '/app/reports/public/blotter', clicks: ['button:has-text("Prepare")'], waitFor: 'h2:has-text("Issue")', as: 'prepared blotter' },
     { route: '/app/reports/public/statistics' },
     { route: '/app/reports/public/statistics?table=offenses-by-month&period=Year&start=2020-01-01', clicks: ['button:has-text("Prepare")'], waitFor: 'table', as: 'prepared table' },
+    // After the two Prepare entries, so the outputs list holds rows in every job, whatever ran before it (the layout
+    // debt list judges an entry stale per job).
+    { route: '/app/reports/public' },
   ].map((p) => ({ ...p, bothThemes: true })),
 ];
 
@@ -561,7 +567,7 @@ async function runAxe(page) {
     process.exit(1);
   }
   const layoutFindings = [];
-  const layoutChecked = new Set();
+  const layoutChecked = new Map(); // profile name -> the page keys measured there
 
   // The layout rules at a page state, once per state (light theme), on /app/ entries only (D5). At the phone profile the
   // state is then resized to the 320x640 floor for R1 alone, and back.
@@ -569,18 +575,23 @@ async function runAxe(page) {
     if (!runs(vp, 'layout') || !isReact(p.route)) return;
     const measure = async (profile, rules) => {
       const found = await page.evaluate(layout.measureInPage, { rules, touch: profile.hasTouch });
-      layoutChecked.add(profile.name);
-      for (const f of found) layoutFindings.push({ ...f, profile: profile.name, page: key({ ...p, dark: false }) });
+      const k = key({ ...p, dark: false });
+      if (!layoutChecked.has(profile.name)) layoutChecked.set(profile.name, []);
+      layoutChecked.get(profile.name).push(k);
+      for (const f of found) layoutFindings.push({ ...f, profile: profile.name, page: k });
       return found.length;
     };
     const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     let n = await measure(vp, layout.rulesAt(vp.name));
     if (vp.name === 'phone') {
       await page.setViewportSize({ width: layout.FLOOR.width, height: layout.FLOOR.height });
-      await settle();
-      n += await measure(layout.FLOOR, layout.rulesAt(layout.FLOOR.name));
-      await page.setViewportSize({ width: vp.width, height: vp.height });
-      await settle();
+      try {
+        await settle();
+        n += await measure(layout.FLOOR, layout.rulesAt(layout.FLOOR.name));
+      } finally {
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await settle().catch(() => {});
+      }
     }
     console.log(`${n ? '..' : 'ok'} ${vp.name.padEnd(7)} ${label(p).padEnd(36)} ${n} layout finding(s)`);
   }
@@ -618,12 +629,14 @@ async function runAxe(page) {
   }
 
   for (const vp of VIEWPORTS) {
+    // A profile that runs axe crawls every entry, whichever sets this run asks for; one that runs the layout checks
+    // alone crawls the /app/ entries only, and not the admin's (D5).
     const axe = runs(vp, 'axe');
+    const everyEntry = vp.checks.includes('axe');
     if (!axe && !runs(vp, 'layout')) continue;
     for (const who of ['visitor', 'admin', 'anon']) {
-      // A profile that runs the layout checks alone crawls the /app/ entries only, and not the admin's (D5).
       const set = pages.filter((p) => (p.who || (p.admin ? 'admin' : 'visitor')) === who && (axe || isReact(p.route)));
-      if (!set.length || (who === 'admin' && (!runAdmin || !axe))) continue;
+      if (!set.length || (who === 'admin' && (!runAdmin || !everyEntry))) continue;
       let t;
       try {
         t = who === 'admin' ? await signInAdmin(vp)
@@ -715,13 +728,14 @@ async function runAxe(page) {
 
   // The layout findings against the debt list. Staleness is judged only on a run of the whole page list (D4).
   const fullRun = pages === DEFAULT_PAGES && runAdmin;
-  const layoutResult = layout.classify(layoutFindings, layoutBaseline.entries, [...layoutChecked], fullRun);
+  const listed = pages.filter((p) => isReact(p.route)).map((p) => key({ ...p, dark: false }));
+  const layoutResult = layout.classify(layoutFindings, layoutBaseline.entries, Object.fromEntries(layoutChecked), fullRun, listed);
   const layoutCounts = layout.countByRuleAndProfile(layoutFindings);
 
   const report = {
     base: BASE, generatedAt: new Date().toISOString(), tags: TAGS, viewports: VIEWPORTS, checks: CHECKS, summary: ruleSummary,
     newSeriousOrCritical: fresh, staleBaselineEntries: stale, crawlErrors, pages: results,
-    layout: { profiles: [...layoutChecked], counts: layoutCounts, uncovered: layoutResult.fresh, staleEntries: layoutResult.stale, findings: layoutFindings },
+    layout: { profiles: [...layoutChecked.keys()], counts: layoutCounts, uncovered: layoutResult.fresh, staleEntries: layoutResult.stale, findings: layoutFindings },
   };
   fs.writeFileSync(path.join(REPORT_DIR, 'report.json'), JSON.stringify(report, null, 2));
 
@@ -734,10 +748,10 @@ async function runAxe(page) {
   for (const f of fresh) lines.push(`  [${f.impact}] ${f.rule} ${f.viewport} ${f.page}\n      ${f.target}\n      ${f.html.replace(/\s+/g, ' ').slice(0, 200)}`);
   if (stale.length) { lines.push('', `Stale baseline entries (match nothing now; remove them): ${stale.length}`); stale.forEach((s) => lines.push(`  ${s.rule} ${s.route} ${s.target || ''}`)); }
   if (layoutChecked.size) {
-    lines.push('', `Layout findings by rule and profile (${[...layoutChecked].join(', ')}):`);
+    lines.push('', `Layout findings by rule and profile (${[...layoutChecked.keys()].join(', ')}):`);
     for (const rule of layout.RULES) {
       const row = layoutCounts[rule] || {};
-      lines.push(`  ${rule} ${[...layoutChecked].map((pr) => `${pr} ${row[pr] || 0}`).join(', ')}`);
+      lines.push(`  ${rule} ${[...layoutChecked.keys()].map((pr) => `${pr} ${row[pr] || 0}`).join(', ')}`);
     }
     lines.push('', `Layout findings no layout-baseline entry covers: ${layoutResult.fresh.length}`);
     for (const f of layoutResult.fresh) lines.push(`  ${f.rule} ${f.profile} ${f.page}\n      ${f.target}: ${f.detail}`);

@@ -42,6 +42,7 @@ function rulesAt(profileName) {
 
 const globToRegex = (g) => new RegExp(`^${g.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
 const CLEARED_BY = /^\S+ PR \d+[a-z]?$/;
+const KEYS = ['rule', 'route', 'profile', 'target', 'reason', 'clearedBy'];
 
 /**
  * Reads and checks the debt list. Returns { entries, errors }: an entry with an unknown rule or profile, no route,
@@ -55,8 +56,14 @@ function parseBaseline(json) {
     const where = `entry ${i + 1} (${e.rule} ${e.route})`;
     if (!RULES.includes(e.rule)) errors.push(`${where}: unknown rule; use one of ${RULES.join(', ')}`);
     if (typeof e.route !== 'string' || !e.route) errors.push(`${where}: no route`);
+    for (const k of Object.keys(e)) if (!KEYS.includes(k)) errors.push(`${where}: unknown key "${k}"`);
     const profiles = e.profile === undefined ? null : [].concat(e.profile);
+    if (profiles && profiles.length === 0) errors.push(`${where}: an empty profile list covers nothing; leave "profile" out for every profile`);
     for (const p of profiles || []) if (!PROFILE_NAMES.includes(p)) errors.push(`${where}: unknown profile ${p}`);
+    const known = (profiles || PROFILE_NAMES).filter((p) => PROFILE_NAMES.includes(p));
+    if (RULES.includes(e.rule) && known.length && !known.some((p) => rulesAt(p).includes(e.rule))) {
+      errors.push(`${where}: ${e.rule} is not checked at ${known.join(', ')}`);
+    }
     if (typeof e.reason !== 'string' || !e.reason.trim()) errors.push(`${where}: no reason`);
     if (typeof e.clearedBy !== 'string' || !CLEARED_BY.test(e.clearedBy)) {
       errors.push(`${where}: no clearedBy; name the PR that clears it, as "<item> PR <n>" (D4)`);
@@ -76,24 +83,30 @@ const covers = (e, f) => e.rule === f.rule && (!e.profiles || e.profiles.include
 
 /**
  * Classifies findings ({ rule, profile, page, target, detail }) against the entries.
- * `checked` lists the profiles this run measured; `fullRun` is false when only some pages were crawled, and then no
+ * `crawled` maps each profile this run measured to the page keys it measured there; `listed` holds the keys of every
+ * page in the crawl's list, crawled here or not; `fullRun` is false when only some pages were crawled, and then no
  * entry is judged stale. Returns { fresh, stale }: findings no entry covers, and entries that cover nothing at a
- * profile where the run checked their rule, each with that profile.
+ * profile where the run checked their rule and crawled a page their route matches (or, for a route that matches no
+ * page of the list, at every profile it checked), each with that profile.
  */
-function classify(findings, entries, checked, fullRun = true) {
+function classify(findings, entries, crawled, fullRun = true, listed = []) {
   for (const e of entries) e.hits = {};
   const fresh = [];
   for (const f of findings) {
-    const entry = entries.find((e) => covers(e, f));
-    if (entry) entry.hits[f.profile] = (entry.hits[f.profile] || 0) + 1;
-    else fresh.push(f);
+    const covering = entries.filter((e) => covers(e, f));
+    for (const e of covering) e.hits[f.profile] = (e.hits[f.profile] || 0) + 1;
+    if (!covering.length) fresh.push(f);
   }
   const stale = [];
   if (fullRun) {
+    const all = [...new Set([...listed, ...Object.values(crawled).flat()])];
     for (const e of entries) {
-      for (const profile of checked) {
+      const matchedSomewhere = all.some((k) => e.routeRe.test(k));
+      for (const [profile, keys] of Object.entries(crawled)) {
         if (e.profiles && !e.profiles.includes(profile)) continue;
         if (!rulesAt(profile).includes(e.rule)) continue;
+        // A listed page the run skips at this profile by design (the admin's at a layout-only profile) leaves it unjudged.
+        if (matchedSomewhere && !keys.some((k) => e.routeRe.test(k))) continue;
         if (!e.hits[profile]) stale.push({ rule: e.rule, route: e.route, target: e.target, profile, clearedBy: e.clearedBy });
       }
     }
@@ -158,17 +171,10 @@ function measureInPage({ rules, touch }) {
   const dialogs = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].filter(shown);
   const modal = dialogs.some((d) => d.getAttribute('aria-modal') === 'true' || d.closest('[data-react-aria-top-layer]') || d.closest('[aria-modal="true"]'));
   // With a modal open, the page behind it is inert and was measured on its own state: only the dialogs count.
-  const scopes = modal ? dialogs : [document.querySelector('main') || document.body, ...dialogs];
-  const within = (selector) => {
-    const set = new Set();
-    for (const s of scopes) {
-      if (s.matches(selector)) set.add(s);
-      for (const el of s.querySelectorAll(selector)) set.add(el);
-    }
-    // The header's controls are measured too, unless a modal covers them.
-    if (!modal) for (const el of document.querySelectorAll(`header ${selector}, nav ${selector}`)) set.add(el);
-    return [...set];
-  };
+  // The elements a rule measures: inside an open dialog, and, unless a modal covers the page, inside `main`, the
+  // header or the navigation. Anything else (a portalled popover's list, the skip link) is not measured.
+  const scope = modal ? '[role="dialog"], [role="alertdialog"]' : 'main, header, nav, [role="dialog"], [role="alertdialog"]';
+  const within = (selector) => [...document.querySelectorAll(selector)].filter((el) => el.closest(scope));
   const inScrollRegion = (el) => !!el.closest('[data-layout-scroll]');
 
   if (rules.includes('R1')) {

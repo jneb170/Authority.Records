@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
+const path = require('node:path');
 const layout = require('./layout-checks');
 
 const entry = (over = {}) => ({ rule: 'R2', route: '/app/incidents*', reason: 'buttons are 36 px', clearedBy: '1.23 PR 3', ...over });
@@ -11,30 +12,44 @@ const finding = (over = {}) => ({ rule: 'R2', profile: 'phone', page: '/app/inci
 
 test('a finding no entry covers fails', () => {
   const { entries } = layout.parseBaseline({ entries: [entry({ route: '/app/names*' })] });
-  const { fresh } = layout.classify([finding()], entries, ['phone']);
+  const { fresh } = layout.classify([finding()], entries, { phone: ['/app/incidents'] });
   assert.equal(fresh.length, 1);
 });
 
 test('a covered finding passes, matched by rule, route, profile and target', () => {
   const { entries } = layout.parseBaseline({ entries: [entry({ profile: ['phone', 'tablet-portrait'], target: 'Save' })] });
-  assert.deepEqual(layout.classify([finding()], entries, ['phone']), { fresh: [], stale: [] });
-  assert.equal(layout.classify([finding({ profile: 'laptop' })], entries, ['laptop']).fresh.length, 1);
-  assert.equal(layout.classify([finding({ target: 'button "Release"' })], entries, ['phone']).fresh.length, 1);
-  assert.equal(layout.classify([finding({ rule: 'R3' })], entries, ['phone']).fresh.length, 1);
+  const phone = { phone: ['/app/incidents'] };
+  assert.deepEqual(layout.classify([finding()], entries, phone), { fresh: [], stale: [] });
+  assert.equal(layout.classify([finding({ profile: 'laptop' })], entries, { laptop: ['/app/incidents'] }).fresh.length, 1);
+  assert.equal(layout.classify([finding({ target: 'button "Release"' })], entries, phone).fresh.length, 1);
+  assert.equal(layout.classify([finding({ rule: 'R3' })], entries, phone).fresh.length, 1);
 });
 
 test('an entry that covers nothing at a profile the run checked fails, and not at one it did not', () => {
   const { entries } = layout.parseBaseline({ entries: [entry()] });
-  const { stale } = layout.classify([finding()], entries, ['phone', 'laptop']);
+  const { stale } = layout.classify([finding()], entries, { phone: ['/app/incidents'], laptop: ['/app/incidents'] });
   assert.deepEqual(stale.map((s) => s.profile), ['laptop']);
-  assert.deepEqual(layout.classify([finding()], entries, ['phone']).stale, []);
+  assert.deepEqual(layout.classify([finding()], entries, { phone: ['/app/incidents'] }).stale, []);
+});
+
+test('every entry that covers a finding counts it, so a narrow entry under a broad one is not stale', () => {
+  const { entries } = layout.parseBaseline({ entries: [entry({ route: '/app/*' }), entry({ target: 'Save' })] });
+  assert.deepEqual(layout.classify([finding()], entries, { phone: ['/app/incidents'] }).stale, []);
+});
+
+test('an entry for a listed page the run skipped at a profile is not judged there; one for no listed page is', () => {
+  const { entries } = layout.parseBaseline({ entries: [entry({ route: '/app/admin/users#edit-user-dialog' }), entry({ route: '/app/gone' })] });
+  const crawled = { laptop: ['/app/incidents'] };
+  const listed = ['/app/incidents', '/app/admin/users#edit-user-dialog'];
+  assert.deepEqual(layout.classify([], entries, crawled, true, listed).stale.map((s) => s.route), ['/app/gone']);
 });
 
 test('an entry is not stale where its rule is not checked, nor on a run of some pages only', () => {
   const { entries } = layout.parseBaseline({ entries: [entry({ rule: 'R3' }), entry({ rule: 'R2', route: '/app/names*' })] });
   // R3 is not checked at the desk or the floor; R2 is not checked at the floor.
-  assert.deepEqual(layout.classify([], entries, ['desktop', 'floor']).stale.map((s) => `${s.rule} ${s.profile}`), ['R2 desktop']);
-  assert.deepEqual(layout.classify([], entries, ['phone'], false).stale, []);
+  const crawled = { desktop: ['/app/names'], floor: ['/app/names'] };
+  assert.deepEqual(layout.classify([], entries, crawled).stale.map((s) => `${s.rule} ${s.profile}`), ['R2 desktop']);
+  assert.deepEqual(layout.classify([], entries, { phone: ['/app/names'] }, false).stale, []);
 });
 
 test('an entry without clearedBy is refused, and so is an unknown rule or profile', () => {
@@ -45,15 +60,27 @@ test('an entry without clearedBy is refused, and so is an unknown rule or profil
       entry({ rule: 'R9' }),
       entry({ profile: 'watch' }),
       entry({ reason: '' }),
+      entry({ profile: [] }),
+      entry({ rule: 'R3', profile: 'desktop' }),
+      entry({ profil: 'phone' }),
     ],
   });
-  assert.equal(errors.length, 5);
+  assert.equal(errors.length, 8);
   assert.match(errors[0], /clearedBy/);
   assert.match(errors[1], /clearedBy/);
   assert.match(errors[2], /unknown rule/);
   assert.match(errors[3], /unknown profile/);
   assert.match(errors[4], /no reason/);
+  assert.match(errors[5], /empty profile list/);
+  assert.match(errors[6], /R3 is not checked at desktop/);
+  assert.match(errors[7], /unknown key "profil"/);
   assert.deepEqual(layout.parseBaseline({ entries: [entry()] }).errors, []);
+});
+
+test('the debt list in the repository is accepted', () => {
+  const { entries, errors } = layout.loadBaseline(path.join(__dirname, 'layout-baseline.json'));
+  assert.deepEqual(errors, []);
+  assert.ok(entries.length > 0);
 });
 
 test('the rules by profile: R1 alone at the floor, R3 only with a touch screen', () => {
@@ -126,6 +153,21 @@ test.describe('the rules in a browser', () => {
       <label id="smallbox" style="display:inline-block;height:20px"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"><input type="checkbox"></span>Tiny</label>
     </main>`, ['R2']);
     assert.deepEqual(targets(found, 'R2'), ['button#small "Save"', 'label#smallbox "Tiny"']);
+  });
+
+  test('R2 and R3 measure main, the header, the navigation and dialogs, and nothing else', async () => {
+    const found = await run(`<header><button id="h" style="height:20px">H</button></header>
+      <nav><a id="n" href="#n">Nav</a></nav>
+      <main><button id="m" style="height:20px">M</button></main>
+      <div id="popover"><button id="p" style="height:20px">P</button><input id="pi" style="font-size:10px"></div>`, ['R2', 'R3']);
+    assert.deepEqual(targets(found, 'R2'), ['button#h "H"', 'a#n "Nav"', 'button#m "M"']);
+    assert.deepEqual(targets(found, 'R3'), []);
+  });
+
+  test('with a modal open, only the dialog is measured', async () => {
+    const found = await run(`<main><button id="m" style="height:20px">M</button></main>
+      <div role="dialog" aria-modal="true" aria-label="Ask"><button id="d" style="height:20px">D</button></div>`, ['R2']);
+    assert.deepEqual(targets(found, 'R2'), ['button#d "D"']);
   });
 
   test('R2 at the desk: 24 px', async () => {
