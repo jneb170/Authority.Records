@@ -165,7 +165,7 @@ beforeEach(() => {
 });
 
 describe('reading', () => {
-  it('tells a user who may change it to press Modify, and says nothing of it while editing or without the right', async () => {
+  it('tells a user who may change it to press Modify, and says nothing of it while editing', async () => {
     view = emptyNibrs();
     const { unmount } = show();
     expect(await screen.findByText(/Press Modify to add or change them/)).toBeInTheDocument();

@@ -527,7 +527,10 @@ export function toSnapshotRequest(
     socialSecurityNumber: ssn,
     fbiNumber: text('sFbiNumber', stored?.fbiNumber),
     localNumber: text('sLocalNumber', stored?.localNumber),
-    driversLicenseNumber: text('sDriversLicenseNumber', stored?.driversLicenseNumber),
+    // Upper case what the user changed, so Save by key (which never leaves the field) sends what the blur would show.
+    driversLicenseNumber: changed('sDriversLicenseNumber')
+      ? (text('sDriversLicenseNumber', stored?.driversLicenseNumber)?.toUpperCase() ?? null)
+      : text('sDriversLicenseNumber', stored?.driversLicenseNumber),
     driversLicenseStateId: id('sDriversLicenseStateId', stored?.driversLicenseStateId),
     primaryPhone: text('sPrimaryPhone', stored?.primaryPhone),
     primaryPhoneExtension: text('sPrimaryPhoneExtension', stored?.primaryPhoneExtension),

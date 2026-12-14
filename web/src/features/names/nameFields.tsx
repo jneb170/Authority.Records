@@ -90,6 +90,7 @@ export function FormText({
   const value = (field.value as string) ?? '';
   return (
     <TextField
+      {...(upperCase ? { autoCapitalize: 'characters' as const, spellCheck: false } : {})}
       {...props}
       id={fieldId(formId, name)}
       name={name}

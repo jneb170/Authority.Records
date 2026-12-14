@@ -182,3 +182,17 @@ describe('FormTextField upperCase', () => {
     expect(field).toHaveValue('ab12x');
   });
 });
+
+describe('FormTextField upperCase read-only', () => {
+  it('does not change a read-only value on leaving it', async () => {
+    function Harness() {
+      const form = useForm<{ licence: string }>({ defaultValues: { licence: 'ab1' } });
+      return <FormTextField formId="r" control={form.control} name="licence" label="Licence" upperCase isReadOnly />;
+    }
+    render(<Harness />);
+    const field = screen.getByRole('textbox', { name: 'Licence' });
+    await userEvent.click(field);
+    await userEvent.tab();
+    expect(field).toHaveValue('ab1');
+  });
+});

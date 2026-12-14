@@ -131,6 +131,7 @@ export function FormTextField<T extends FieldValues>({
   const { field, fieldState } = useController({ name, control });
   return (
     <TextField
+      {...(upperCase ? { autoCapitalize: 'characters' as const, spellCheck: false } : {})}
       {...props}
       id={fieldId(formId, name)}
       name={name}
@@ -146,7 +147,6 @@ export function FormTextField<T extends FieldValues>({
       }}
       inputRef={field.ref}
       error={fieldState.error?.message}
-      {...(upperCase ? { autoCapitalize: 'characters' as const, spellCheck: false } : {})}
     />
   );
 }
