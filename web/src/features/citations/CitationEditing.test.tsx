@@ -238,6 +238,15 @@ describe('the defendant and the snapshot', () => {
     });
   });
 
+  it('asks the on-screen keyboard for digits on the height, weight, year and speed fields', async () => {
+    mount();
+    await screen.findByRole('region', { name: 'Defendant at the time of the citation' });
+    await modify();
+    for (const name of ['Height (inches)', 'Weight (lbs)', 'Plate year', 'Model year', 'Speed (mph)']) {
+      expect(screen.getByRole('textbox', { name })).toHaveAttribute('inputmode', 'numeric');
+    }
+  });
+
   it('replaces the SSN only when the user says so, and can go back to the stored one', async () => {
     mount();
     await modify();
