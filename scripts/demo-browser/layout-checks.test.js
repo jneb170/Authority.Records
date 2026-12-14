@@ -1,0 +1,170 @@
+// node --test scripts/demo-browser/   (needs Playwright's Chromium; no demo instance)
+//
+// The debt list's three refusals (D4) and each layout rule against a small page, measured in a real browser.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const layout = require('./layout-checks');
+
+const entry = (over = {}) => ({ rule: 'R2', route: '/app/incidents*', reason: 'buttons are 36 px', clearedBy: '1.23 PR 3', ...over });
+const finding = (over = {}) => ({ rule: 'R2', profile: 'phone', page: '/app/incidents', target: 'button "Save"', detail: '' , ...over });
+
+test('a finding no entry covers fails', () => {
+  const { entries } = layout.parseBaseline({ entries: [entry({ route: '/app/names*' })] });
+  const { fresh } = layout.classify([finding()], entries, ['phone']);
+  assert.equal(fresh.length, 1);
+});
+
+test('a covered finding passes, matched by rule, route, profile and target', () => {
+  const { entries } = layout.parseBaseline({ entries: [entry({ profile: ['phone', 'tablet-portrait'], target: 'Save' })] });
+  assert.deepEqual(layout.classify([finding()], entries, ['phone']), { fresh: [], stale: [] });
+  assert.equal(layout.classify([finding({ profile: 'laptop' })], entries, ['laptop']).fresh.length, 1);
+  assert.equal(layout.classify([finding({ target: 'button "Release"' })], entries, ['phone']).fresh.length, 1);
+  assert.equal(layout.classify([finding({ rule: 'R3' })], entries, ['phone']).fresh.length, 1);
+});
+
+test('an entry that covers nothing at a profile the run checked fails, and not at one it did not', () => {
+  const { entries } = layout.parseBaseline({ entries: [entry()] });
+  const { stale } = layout.classify([finding()], entries, ['phone', 'laptop']);
+  assert.deepEqual(stale.map((s) => s.profile), ['laptop']);
+  assert.deepEqual(layout.classify([finding()], entries, ['phone']).stale, []);
+});
+
+test('an entry is not stale where its rule is not checked, nor on a run of some pages only', () => {
+  const { entries } = layout.parseBaseline({ entries: [entry({ rule: 'R3' }), entry({ rule: 'R2', route: '/app/names*' })] });
+  // R3 is not checked at the desk or the floor; R2 is not checked at the floor.
+  assert.deepEqual(layout.classify([], entries, ['desktop', 'floor']).stale.map((s) => `${s.rule} ${s.profile}`), ['R2 desktop']);
+  assert.deepEqual(layout.classify([], entries, ['phone'], false).stale, []);
+});
+
+test('an entry without clearedBy is refused, and so is an unknown rule or profile', () => {
+  const { errors } = layout.parseBaseline({
+    entries: [
+      { rule: 'R2', route: '/app/*', reason: 'x' },
+      entry({ clearedBy: 'soon' }),
+      entry({ rule: 'R9' }),
+      entry({ profile: 'watch' }),
+      entry({ reason: '' }),
+    ],
+  });
+  assert.equal(errors.length, 5);
+  assert.match(errors[0], /clearedBy/);
+  assert.match(errors[1], /clearedBy/);
+  assert.match(errors[2], /unknown rule/);
+  assert.match(errors[3], /unknown profile/);
+  assert.match(errors[4], /no reason/);
+  assert.deepEqual(layout.parseBaseline({ entries: [entry()] }).errors, []);
+});
+
+test('the rules by profile: R1 alone at the floor, R3 only with a touch screen', () => {
+  assert.deepEqual(layout.rulesAt('floor'), ['R1']);
+  assert.deepEqual(layout.rulesAt('desktop'), ['R1', 'R2', 'R4', 'R5']);
+  assert.deepEqual(layout.rulesAt('tablet-portrait'), ['R1', 'R2', 'R3', 'R4', 'R5']);
+  assert.throws(() => layout.rulesAt('watch'));
+});
+
+test('the profiles are those of D1', () => {
+  const sizes = Object.fromEntries(layout.PROFILES.map((p) => [p.name, `${p.width}x${p.height}${p.hasTouch ? ' touch' : ''}`]));
+  assert.deepEqual(sizes, {
+    desktop: '1280x800', laptop: '1366x768 touch', 'tablet-landscape': '1024x768 touch',
+    'tablet-portrait': '768x1024 touch', phone: '390x844 touch',
+  });
+  assert.deepEqual([layout.FLOOR.width, layout.FLOOR.height], [320, 640]);
+});
+
+test.describe('the rules in a browser', () => {
+  let browser;
+  let page;
+  test.before(async () => {
+    browser = await chromium.launch();
+    page = await (await browser.newContext({ viewport: { width: 400, height: 800 }, hasTouch: true })).newPage();
+  });
+  test.after(async () => { await browser?.close(); });
+
+  const run = async (html, rules, touch = true) => {
+    await page.setContent(`<!doctype html><html><head><style>body{margin:0;font:14px sans-serif}</style></head><body>${html}</body></html>`);
+    return page.evaluate(layout.measureInPage, { rules, touch });
+  };
+  const targets = (found, rule) => found.filter((f) => f.rule === rule).map((f) => f.target);
+
+  test('R1 flags a page that scrolls sideways', async () => {
+    assert.deepEqual(targets(await run('<main><div style="width:900px">wide</div></main>', ['R1']), 'R1'), ['document']);
+  });
+
+  test('R1 flags a clipped box, and not an ellipsis line or a scroll region', async () => {
+    const found = await run(`<main>
+      <div id="clip" style="width:200px;overflow:hidden"><div style="width:400px">cut</div></div>
+      <div id="dots" style="width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">a long line of text that is cut with dots</div>
+      <div data-layout-scroll role="region" aria-label="Results" tabindex="0" style="width:200px;overflow-x:auto">
+        <div id="inner" style="width:150px;overflow:hidden"><div style="width:400px">table</div></div>
+      </div>
+      <div style="position:absolute;width:1px;height:1px;overflow:hidden"><div style="width:400px">hidden</div></div>
+    </main>`, ['R1']);
+    assert.deepEqual(targets(found, 'R1'), ['div#clip "cut"']);
+  });
+
+  test('R1 flags a scroll region that is not focusable or not labelled', async () => {
+    const found = await run('<main><div id="bare" data-layout-scroll style="width:200px;overflow-x:auto"><div style="width:400px">x</div></div></main>', ['R1']);
+    assert.deepEqual(targets(found, 'R1'), ['div#bare "x"']);
+  });
+
+  test('R2 at a touch profile: 44 px, a checkbox measured by its label', async () => {
+    const found = await run(`<main>
+      <button id="small" style="height:36px;width:80px">Save</button>
+      <button id="big" style="height:44px;width:80px">Big</button>
+      <label id="box" style="display:inline-block;height:44px;width:120px"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"><input type="checkbox"></span>Show deleted</label>
+      <label id="smallbox" style="display:inline-block;height:20px"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"><input type="checkbox"></span>Tiny</label>
+    </main>`, ['R2']);
+    assert.deepEqual(targets(found, 'R2'), ['button#small "Save"', 'label#smallbox "Tiny"']);
+  });
+
+  test('R2 at the desk: 24 px', async () => {
+    const found = await run('<main><button style="height:36px;width:40px">A</button><button style="height:20px;width:40px">B</button></main>', ['R2'], false);
+    assert.deepEqual(targets(found, 'R2'), ['button "B"']);
+  });
+
+  test('R2 skips a control clipped to 1 px and a link with text beside it, not a link that stands alone', async () => {
+    const found = await run(`<main>
+      <div style="position:absolute;width:1px;height:1px;overflow:hidden"><select><option>a</option></select></div>
+      <p>See <a href="#x">the report</a> for more.</p>
+      <div><a id="alone" href="#y">Incidents</a></div>
+      <button disabled style="height:10px">Off</button>
+    </main>`, ['R2']);
+    assert.deepEqual(targets(found, 'R2'), ['a#alone "Incidents"']);
+  });
+
+  test('R3 flags field text under 16 px at a touch profile, not a checkbox', async () => {
+    const found = await run(`<main>
+      <input id="small" style="font-size:14px;height:44px"><input id="ok" style="font-size:16px;height:44px">
+      <textarea id="area" style="font-size:12px"></textarea><input type="checkbox">
+    </main>`, ['R3']);
+    assert.deepEqual(targets(found, 'R3'), ['input[type=text]#small', 'textarea#area']);
+    assert.deepEqual(await run('<main><input style="font-size:14px"></main>', ['R3'], false), []);
+  });
+
+  test('R4: a dialog taller than the viewport fails, one that scrolls its body passes', async () => {
+    const tall = `<div role="dialog" aria-modal="true" id="tall" aria-labelledby="t" style="position:fixed;top:0;height:1200px;width:300px">
+      <h2 id="t">Tall</h2><div style="height:1100px">body</div><button>OK</button></div>`;
+    assert.deepEqual(targets(await run(tall, ['R4']), 'R4'), ['div[role=dialog]#tall "Tall"']);
+    const fits = `<div role="dialog" aria-modal="true" style="position:fixed;top:0;max-height:700px;width:300px;display:flex;flex-direction:column">
+      <div style="overflow-y:auto;flex:1"><div style="height:1100px">body</div></div><button>OK</button></div>`;
+    assert.deepEqual(await run(fits, ['R4']), []);
+    const scrolls = `<div role="dialog" aria-modal="true" style="position:fixed;top:0;height:700px;width:300px;overflow-y:auto">
+      <div style="height:1100px">body</div><button>OK</button></div>`;
+    assert.deepEqual(await run(scrolls, ['R4']), []);
+  });
+
+  test('R5 counts the header and a stuck box in main, not a sticky sidebar or a dialog overlay', async () => {
+    const page_ = (barHeight) => `<div style="display:grid;grid-template-columns:100px 1fr">
+      <nav><div style="position:sticky;top:0;height:800px">side</div></nav>
+      <div><header style="position:sticky;top:0;height:56px;background:#eee">head</header>
+        <main><div style="height:3000px">content</div>
+          <div id="bar" style="position:sticky;bottom:0;height:${barHeight}px;background:#ddd">Save</div></main></div></div>`;
+    assert.deepEqual(await run(page_(100), ['R5']), []);
+    const found = await run(page_(200), ['R5']);
+    assert.deepEqual(targets(found, 'R5'), ['frame edges']);
+    assert.match(found[0].detail, /256 px of 800/);
+    // A page with a dialog open is not measured for R5.
+    assert.deepEqual(await run(`${page_(200)}<div role="dialog" style="position:fixed;inset:0">overlay</div>`, ['R5']), []);
+  });
+});

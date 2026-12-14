@@ -1,0 +1,74 @@
+// The static layout rules of roadmap 1.23 (Documents/specs/1.23-field-usable-layout.md, D7, D20, R7, R8), read from the
+// files on disk as tokens.test.ts reads the tokens. The theme prototypes (web/src/prototypes/) are not in the app and
+// are left out.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+
+const src = resolve(import.meta.dirname, '..');
+const web = resolve(src, '..');
+
+const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
+  .map((f) => f.replace(/\\/g, '/'))
+  .filter((f) => !f.startsWith('prototypes/'));
+const read = (f: string) => readFileSync(join(src, f), 'utf8');
+const stylesheets = files.filter((f) => f.endsWith('.css'));
+const sources = files.filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.startsWith('test/'));
+const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+describe('breakpoints (D20)', () => {
+  // 40.01 rem is the other side of 40, which three feature stylesheets use.
+  const allowed = new Set(['40rem', '52rem', '64rem', '40.01rem']);
+
+  it('reads some stylesheets', () => {
+    expect(stylesheets.length).toBeGreaterThan(20);
+  });
+
+  it.each(stylesheets)('%s uses only the three breakpoints', (file) => {
+    const widths: string[] = [];
+    for (const m of withoutComments(read(file)).matchAll(/@media([^{]*)\{/g)) {
+      const query = m[1] ?? '';
+      for (const w of query.matchAll(/(?:min-|max-)?(?:width|height)\s*(?::|[<>]=?)\s*([\d.]+[a-z%]*)/g))
+        widths.push(w[1] ?? '');
+      for (const w of query.matchAll(/([\d.]+[a-z%]*)\s*[<>]=?\s*width/g)) widths.push(w[1] ?? '');
+    }
+    expect(widths.filter((w) => !allowed.has(w))).toEqual([]);
+  });
+});
+
+describe('document order is the order on screen (R7)', () => {
+  it.each(stylesheets)('%s reorders nothing', (file) => {
+    const css = withoutComments(read(file));
+    expect(css.match(/(^|[;{\s])order\s*:/g) ?? []).toEqual([]);
+    expect(css.match(/(row|column)-reverse/g) ?? []).toEqual([]);
+  });
+});
+
+describe('online only (R8)', () => {
+  const storageFiles = ['layout/maintenanceNotice.ts', 'layout/releaseNotes.ts', 'main.tsx', 'theme/preferences.ts'];
+
+  it('uses browser storage only in the four files that use it today', () => {
+    const using = sources.filter((f) => /\b(localStorage|sessionStorage|indexedDB)\b/.test(read(f))).sort();
+    expect(using).toEqual(storageFiles);
+  });
+
+  it('registers no service worker and links no manifest', () => {
+    const offenders = [
+      ...sources.map((f) => [relative(web, join(src, f)), read(f)] as const),
+      ['index.html', readFileSync(join(web, 'index.html'), 'utf8')] as const,
+    ]
+      .filter(([, text]) => /serviceWorker|rel=["']manifest["']/.test(text))
+      .map(([name]) => name);
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('the viewport (D7)', () => {
+  const html = readFileSync(join(web, 'index.html'), 'utf8');
+  const content = /<meta\s+name="viewport"\s+content="([^"]*)"/.exec(html)?.[1] ?? '';
+
+  it('follows the device width and never forbids zooming', () => {
+    expect(content).toContain('width=device-width');
+    expect(content).not.toMatch(/user-scalable\s*=\s*(no|0)/);
+    expect(content).not.toMatch(/maximum-scale/);
+  });
+});

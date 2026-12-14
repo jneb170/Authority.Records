@@ -4,15 +4,21 @@
 //   scripts/run-local-demo.sh --fresh
 //   node scripts/demo-browser/a11y.js                    # or pass routes: node a11y.js /names/10000
 //
-// Signs in as a demo visitor (Supervisor) and checks the main pages at 1280x800 (desktop) and
-// 390x844 (phone), including the create forms and each record's edit form in Modify mode. Set
-// A11Y_VIEWPORTS=desktop or phone (comma-separated) to crawl a subset of viewports. Admin-only
+// Signs in as a demo visitor (Supervisor) and checks the main pages, including the create forms and each record's
+// edit form in Modify mode, at five profiles (roadmap 1.23, D1; layout-checks.js): desktop 1280x800 and phone 390x844
+// run axe and the layout checks, laptop 1366x768, tablet-landscape 1024x768 and tablet-portrait 768x1024 the layout
+// checks alone; all but desktop have a touch screen. Set A11Y_VIEWPORTS (comma-separated profile names) to crawl a
+// subset, and A11Y_CHECKS=axe or layout to run one set. The layout checks (R1 to R5) run once per page state on the
+// /app/ entries only, after axe; a profile that runs them alone skips the classic pages and the admin's sign-in. The
+// phone profile also resizes each state to 320x640 and checks R1 there (the profile "floor"). Admin-only
 // pages are checked as admin@demo.authorityrecords.dev (password DEMO_ADMIN_PASSWORD, default
 // Orchard-Signal-Basalt-3); set A11Y_ADMIN=0 to skip them. When two-step sign-in is on, a fresh admin
 // is enrolled with a TOTP key that is kept in $DEMO_WORK_DIR/a11y/admin-totp-key.txt for later runs.
 //
 // Writes $DEMO_WORK_DIR/a11y/report.json and report.txt (A11Y_REPORT_DIR overrides) and exits 1
-// when a serious or critical violation is not covered by a11y-baseline.json. Minor and moderate
+// when a serious or critical violation is not covered by a11y-baseline.json, when a layout finding is not covered by
+// layout-baseline.json, or when a layout-baseline entry covers nothing at a profile the run checked its rule at (on a
+// run of the whole page list; the entry format is in layout-checks.js). Minor and moderate
 // findings are reported but don't fail the run. Baseline entries that no longer match anything
 // are listed as stale on full (all-viewport) runs so the file can be tightened.
 //
@@ -24,6 +30,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { start, BASE, WORK } = require('./lib');
+const layout = require('./layout-checks');
 
 let axeSource;
 try {
@@ -37,7 +44,16 @@ const REPORT_DIR = process.env.A11Y_REPORT_DIR || path.join(WORK, 'a11y');
 const BASELINE_FILE = process.env.A11Y_BASELINE || path.join(__dirname, 'a11y-baseline.json');
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 const FAILING = new Set(['serious', 'critical']);
-const ALL_VIEWPORTS = [{ name: 'desktop', width: 1280, height: 800 }, { name: 'phone', width: 390, height: 844 }];
+const LAYOUT_BASELINE_FILE = process.env.LAYOUT_BASELINE || path.join(__dirname, 'layout-baseline.json');
+const ALL_VIEWPORTS = layout.PROFILES;
+const CHECKS = (() => {
+  const raw = (process.env.A11Y_CHECKS || '').trim();
+  if (!raw) return ['axe', 'layout'];
+  const picked = raw.split(',').map((c) => c.trim()).filter(Boolean);
+  for (const c of picked) if (c !== 'axe' && c !== 'layout') { console.error(`Unknown check in A11Y_CHECKS: ${c}`); process.exit(2); }
+  return picked;
+})();
+const runs = (vp, check) => vp.checks.includes(check) && CHECKS.includes(check);
 const VIEWPORTS = (() => {
   if (process.env.A11Y_VIEWPORTS === undefined || process.env.A11Y_VIEWPORTS.trim() === '') return ALL_VIEWPORTS;
   const seen = new Set();
@@ -490,7 +506,7 @@ async function releaseReactLock(page) {
 // Modify is refused and offers the take-over. Checked in both light and dark themes: the dialog, editing after the
 // take-over, and the former holder's notice once their Save is refused. Nothing is saved; the lock is released at the end.
 async function crawlTakeOver(t, vp, waitForIdle, checkBothThemes) {
-  const h = await start({ width: vp.width, height: vp.height, login: 'demo' });
+  const h = await start({ width: vp.width, height: vp.height, hasTouch: vp.hasTouch, login: 'demo' });
   const hWaitForIdle = trackNetwork(h.page);
   try {
     await h.page.emulateMedia({ colorScheme: 'light' });
@@ -539,6 +555,51 @@ async function runAxe(page) {
   const baseline = loadBaseline();
   const results = [];
   const crawlErrors = [];
+  const layoutBaseline = layout.loadBaseline(LAYOUT_BASELINE_FILE);
+  if (layoutBaseline.errors.length) {
+    console.error(`${path.basename(LAYOUT_BASELINE_FILE)} refused:\n  ${layoutBaseline.errors.join('\n  ')}`);
+    process.exit(1);
+  }
+  const layoutFindings = [];
+  const layoutChecked = new Set();
+
+  // The layout rules at a page state, once per state (light theme), on /app/ entries only (D5). At the phone profile the
+  // state is then resized to the 320x640 floor for R1 alone, and back.
+  async function recordLayout(page, p, vp) {
+    if (!runs(vp, 'layout') || !isReact(p.route)) return;
+    const measure = async (profile, rules) => {
+      const found = await page.evaluate(layout.measureInPage, { rules, touch: profile.hasTouch });
+      layoutChecked.add(profile.name);
+      for (const f of found) layoutFindings.push({ ...f, profile: profile.name, page: key({ ...p, dark: false }) });
+      return found.length;
+    };
+    const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    let n = await measure(vp, layout.rulesAt(vp.name));
+    if (vp.name === 'phone') {
+      await page.setViewportSize({ width: layout.FLOOR.width, height: layout.FLOOR.height });
+      await settle();
+      n += await measure(layout.FLOOR, layout.rulesAt(layout.FLOOR.name));
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await settle();
+    }
+    console.log(`${n ? '..' : 'ok'} ${vp.name.padEnd(7)} ${label(p).padEnd(36)} ${n} layout finding(s)`);
+  }
+
+  // axe where the profile asks for it, in the themes the entry asks for, then the layout rules once.
+  async function recordState(page, p, vp, react, bothThemes) {
+    if (runs(vp, 'axe')) {
+      if (bothThemes) {
+        await setColorScheme(page, false, react);
+        await recordAxe(page, { ...p, dark: false }, vp);
+        await setColorScheme(page, true, react);
+        await recordAxe(page, { ...p, dark: true }, vp);
+        await setColorScheme(page, false, react);
+      } else {
+        await recordAxe(page, p, vp);
+      }
+    }
+    await recordLayout(page, p, vp);
+  }
 
   async function recordAxe(page, p, vp) {
     // Measure colours at rest. A click can re-render the button under the mouse, whose hover
@@ -557,13 +618,16 @@ async function runAxe(page) {
   }
 
   for (const vp of VIEWPORTS) {
+    const axe = runs(vp, 'axe');
+    if (!axe && !runs(vp, 'layout')) continue;
     for (const who of ['visitor', 'admin', 'anon']) {
-      const set = pages.filter((p) => (p.who || (p.admin ? 'admin' : 'visitor')) === who);
-      if (!set.length || (who === 'admin' && !runAdmin)) continue;
+      // A profile that runs the layout checks alone crawls the /app/ entries only, and not the admin's (D5).
+      const set = pages.filter((p) => (p.who || (p.admin ? 'admin' : 'visitor')) === who && (axe || isReact(p.route)));
+      if (!set.length || (who === 'admin' && (!runAdmin || !axe))) continue;
       let t;
       try {
         t = who === 'admin' ? await signInAdmin(vp)
-          : await start({ width: vp.width, height: vp.height, login: who === 'anon' ? null : 'demo' });
+          : await start({ width: vp.width, height: vp.height, hasTouch: vp.hasTouch, login: who === 'anon' ? null : 'demo' });
       } catch (e) {
         crawlErrors.push(`${vp.name} ${who} sign-in: ${e.message.split('\n')[0]}`);
         continue;
@@ -575,12 +639,7 @@ async function runAxe(page) {
           await t.page.emulateMedia({ colorScheme: p.dark ? 'dark' : 'light' });
           if (p.takeOver) {
             await crawlTakeOver(t, vp, waitForIdle, async (page, step) => {
-              const base = { ...p, as: `${p.as} ${step}` };
-              await setColorScheme(page, false, true);
-              await recordAxe(page, { ...base, dark: false }, vp);
-              await setColorScheme(page, true, true);
-              await recordAxe(page, { ...base, dark: true }, vp);
-              await setColorScheme(page, false, true);
+              await recordState(page, { ...p, as: `${p.as} ${step}` }, vp, true, true);
             });
             continue;
           }
@@ -611,15 +670,7 @@ async function runAxe(page) {
             }
             await target.waitFor({ timeout: 15000 });
           }
-          if (p.bothThemes || (!react && who !== 'anon' && !p.unthemed)) {
-            await setColorScheme(t.page, false, react);
-            await recordAxe(t.page, { ...p, dark: false }, vp);
-            await setColorScheme(t.page, true, react);
-            await recordAxe(t.page, { ...p, dark: true }, vp);
-            await setColorScheme(t.page, false, react);
-          } else {
-            await recordAxe(t.page, p, vp);
-          }
+          await recordState(t.page, p, vp, react, p.bothThemes || (!react && who !== 'anon' && !p.unthemed));
           if (p.lockScreen) await t.page.unroute(SESSION_STATUS);
           if (p.modify) await leaveModify(t);
           if (react && p.clicks?.some((c) => c.includes('Modify'))) {
@@ -649,7 +700,8 @@ async function runAxe(page) {
       }
     }
   }
-  const stale = VIEWPORTS.length === ALL_VIEWPORTS.length
+  const axeProfiles = ALL_VIEWPORTS.filter((v) => v.checks.includes('axe'));
+  const stale = CHECKS.includes('axe') && axeProfiles.every((v) => VIEWPORTS.includes(v))
     ? baseline.filter((b) => b.hits === 0).map(({ rule, route, target, reason }) => ({ rule, route, target, reason }))
     : [];
 
@@ -661,7 +713,16 @@ async function runAxe(page) {
   }
   const ruleSummary = Object.values(byRule).map((k) => ({ ...k, pages: [...k.pages] })).sort((a, b) => b.nodes - a.nodes);
 
-  const report = { base: BASE, generatedAt: new Date().toISOString(), tags: TAGS, viewports: VIEWPORTS, summary: ruleSummary, newSeriousOrCritical: fresh, staleBaselineEntries: stale, crawlErrors, pages: results };
+  // The layout findings against the debt list. Staleness is judged only on a run of the whole page list (D4).
+  const fullRun = pages === DEFAULT_PAGES && runAdmin;
+  const layoutResult = layout.classify(layoutFindings, layoutBaseline.entries, [...layoutChecked], fullRun);
+  const layoutCounts = layout.countByRuleAndProfile(layoutFindings);
+
+  const report = {
+    base: BASE, generatedAt: new Date().toISOString(), tags: TAGS, viewports: VIEWPORTS, checks: CHECKS, summary: ruleSummary,
+    newSeriousOrCritical: fresh, staleBaselineEntries: stale, crawlErrors, pages: results,
+    layout: { profiles: [...layoutChecked], counts: layoutCounts, uncovered: layoutResult.fresh, staleEntries: layoutResult.stale, findings: layoutFindings },
+  };
   fs.writeFileSync(path.join(REPORT_DIR, 'report.json'), JSON.stringify(report, null, 2));
 
   const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
@@ -672,9 +733,22 @@ async function runAxe(page) {
   lines.push('', `New serious or critical violations: ${fresh.length}`);
   for (const f of fresh) lines.push(`  [${f.impact}] ${f.rule} ${f.viewport} ${f.page}\n      ${f.target}\n      ${f.html.replace(/\s+/g, ' ').slice(0, 200)}`);
   if (stale.length) { lines.push('', `Stale baseline entries (match nothing now; remove them): ${stale.length}`); stale.forEach((s) => lines.push(`  ${s.rule} ${s.route} ${s.target || ''}`)); }
+  if (layoutChecked.size) {
+    lines.push('', `Layout findings by rule and profile (${[...layoutChecked].join(', ')}):`);
+    for (const rule of layout.RULES) {
+      const row = layoutCounts[rule] || {};
+      lines.push(`  ${rule} ${[...layoutChecked].map((pr) => `${pr} ${row[pr] || 0}`).join(', ')}`);
+    }
+    lines.push('', `Layout findings no layout-baseline entry covers: ${layoutResult.fresh.length}`);
+    for (const f of layoutResult.fresh) lines.push(`  ${f.rule} ${f.profile} ${f.page}\n      ${f.target}: ${f.detail}`);
+    if (layoutResult.stale.length) {
+      lines.push('', `Layout-baseline entries that cover nothing (narrow or delete them): ${layoutResult.stale.length}`);
+      layoutResult.stale.forEach((e) => lines.push(`  ${e.rule} ${e.route}${e.target ? ` "${e.target}"` : ''} at ${e.profile}`));
+    }
+  }
   if (crawlErrors.length) { lines.push('', `Crawl errors: ${crawlErrors.length}`); crawlErrors.forEach((e) => lines.push(`  ${e}`)); }
   fs.writeFileSync(path.join(REPORT_DIR, 'report.txt'), lines.join('\n') + '\n');
   console.log('\n' + lines.join('\n'));
   console.log(`\nReports: ${path.join(REPORT_DIR, 'report.json')} and report.txt`);
-  process.exit(fresh.length || crawlErrors.length ? 1 : 0);
+  process.exit(fresh.length || crawlErrors.length || layoutResult.fresh.length || layoutResult.stale.length ? 1 : 0);
 })();

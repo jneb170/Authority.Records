@@ -92,7 +92,7 @@ packets that build on it say which ranges to check again once it merges, and whe
 (`Documents/core-wrapup-2026-12.md`, "The Opus queue"), adjusted for the dependencies found while
 packeting. Within an item the rows are in build order.
 
-Eight more, for 1.23, were written with its specification at `153d1c8` (9 December 2026) and are not in the count above.
+Eight more, for 1.23, were written with its specification at `153d1c8` (9 December 2026) and are not in the count above. PR 2 is built (the layout checks), which deleted its packet.
 Three more, `classic-A0` to `classic-A2`, were written at `e8af631` (9 December 2026) with the attack on the classic
 retirement plan; they are not an item's PRs, so their names do not follow `<item>-pr<N>`. A0 (#651), A1 (A1a #671,
 A1b #676) and A2 (#679) are built, which deleted their packets.
@@ -119,7 +119,7 @@ No unbuilt dependency at `b3c335b`:
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
   (4a) and PR 7a, 1.11 PR 4, PR 6, PR 7a, PR 8 and PR 9 (PR 3c is built, #691).
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
-  1.14 PR 2, 1.17 PR 2, 1.23 PR 2 (once its specification PR has merged).
+  1.14 PR 2, 1.17 PR 2. 1.23 PR 3 (PR 2, the layout checks, is built).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
 - **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.

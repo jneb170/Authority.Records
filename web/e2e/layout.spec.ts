@@ -17,8 +17,11 @@ test('skip link, landmarks and focus after navigation', async ({ page }) => {
   noErrors();
 });
 
-test('the navigation opens from the Menu button on a phone', async ({ page, isMobile }) => {
-  test.skip(!isMobile, 'phone only');
+// The sidebar becomes a drawer at 52 rem (832 px) and below (AppFrame.module.css): the phone and the upright tablet.
+const DRAWER_MAX_WIDTH = 832;
+
+test('the navigation opens from the Menu button on a narrow screen', async ({ page, viewport }) => {
+  test.skip((viewport?.width ?? Infinity) > DRAWER_MAX_WIDTH, 'the drawer shows at 52 rem and below');
   await signInAsVisitor(page);
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await expect(nav).toBeHidden();

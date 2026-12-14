@@ -21,5 +21,16 @@ export default defineConfig({
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
     { name: 'phone', use: { ...devices['Pixel 7'] }, testMatch: /layout\.spec\.ts/ },
+    // Roadmap 1.23 (D6): a tablet held upright and a touch laptop, each with a touch screen, run the layout tests for now.
+    {
+      name: 'tablet',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 768, height: 1024 }, hasTouch: true },
+      testMatch: /layout\.spec\.ts/,
+    },
+    {
+      name: 'laptop',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 768 }, hasTouch: true },
+      testMatch: /layout\.spec\.ts/,
+    },
   ],
 });

@@ -6,15 +6,18 @@ name: Accessibility
 # docs/assistant-config-only PRs skip the crawl; marking a draft PR ready triggers it via `ready_for_review`.
 #
 # To keep wall-clock time low on 2-vCPU runners, `publish` builds web/ and publishes Modules.Records.UI once
-# as a short-lived workflow artifact, and three parallel runners each start one isolated production-equivalent
+# as a short-lived workflow artifact, and four parallel runners each start one isolated production-equivalent
 # instance (scripts/run-local-demo.sh --fresh --no-publish: Production environment, PostgreSQL, seeded demo data)
-# to run `Accessibility (desktop)`, `Accessibility (phone)`, and `Front-end end-to-end tests` (`web/e2e`).
+# to run `Accessibility (desktop)`, `Accessibility (phone)`, `Layout` (the layout rules alone at the touch laptop
+# and tablet profiles, roadmap 1.23) and `Front-end end-to-end tests` (`web/e2e`).
 # `Accessibility crawl` aggregates their outcomes as the single required status check.
 #
 # Each crawl job signs in as a demo visitor and as the local admin and checks the main pages, including the
 # create and Modify forms. It fails when a serious or critical violation is not covered by
 # scripts/demo-browser/a11y-baseline.json, or when a page cannot be crawled. Minor and moderate findings are
-# reported but don't fail it. The report is uploaded either way.
+# reported but don't fail it. The desktop and phone jobs also run the layout rules (R1 to R5) on the /app/ pages, the
+# phone job with a 320 px pass for R1; a layout finding scripts/demo-browser/layout-baseline.json does not cover fails
+# a job, and so does an entry that covers nothing at the job's profiles. The report is uploaded either way.
 #
 # `PostgreSQL smoke` (formerly its own workflow) starts the same published app on PostgreSQL, crawls every
 # page at desktop and phone width as a demo visitor (scripts/demo-browser/smoke.js) and fails if the app
@@ -392,6 +395,90 @@ jobs:
         if: always()
         run: scripts/run-local-demo.sh --stop || true
 
+  # Roadmap 1.23 (D5): the layout rules (scripts/demo-browser/layout-checks.js, R1 to R5) alone, on the /app/ page
+  # states, at the touch laptop and both tablet profiles, in one theme. The desktop and phone jobs above run them too,
+  # after axe. A finding layout-baseline.json does not cover fails it, and so does an entry that covers nothing here.
+  layout:
+    name: Layout
+    needs: [changes, publish]
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set the demo work directory
+        run: |
+          install -d -m 700 "$RUNNER_TEMP/authority-demo"
+          echo "DEMO_WORK_DIR=$RUNNER_TEMP/authority-demo" >> "$GITHUB_ENV"
+
+      - name: Setup .NET ${{ env.DOTNET_VERSION }}
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+
+      - name: Download published app
+        uses: actions/download-artifact@v8
+        with:
+          name: demo-pub
+          path: ${{ env.DEMO_WORK_DIR }}/pub
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ needs.publish.outputs.playwright_version }}
+
+      - name: Install Playwright and axe-core
+        env:
+          PLAYWRIGHT_VERSION: ${{ needs.publish.outputs.playwright_version }}
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
+          npx playwright install --with-deps chromium
+          (cd scripts/demo-browser && npm ci --no-audit --no-fund)
+
+      # The layout rules and the debt list's refusals against small pages, before the app starts.
+      - name: Test the layout checks
+        run: node --test scripts/demo-browser/*.test.js
+
+      # PostgreSQL since the 1.6D cutover, as the demo host: the one on the runner image, as in Build & Test.
+      - name: Start PostgreSQL
+        id: postgres
+        uses: ./.github/actions/test-postgres
+
+      - name: Start the app
+        env:
+          DEMO_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
+        run: scripts/run-local-demo.sh --fresh --no-publish
+
+      - name: Crawl (laptop and tablets, layout only)
+        env:
+          A11Y_VIEWPORTS: laptop,tablet-landscape,tablet-portrait
+          A11Y_CHECKS: layout
+        run: node scripts/demo-browser/a11y.js
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: a11y-report-layout
+          path: |
+            ${{ env.DEMO_WORK_DIR }}/a11y/report.json
+            ${{ env.DEMO_WORK_DIR }}/a11y/report.txt
+          if-no-files-found: ignore
+
+      - name: Show the app log
+        if: failure()
+        run: tail -n 200 "$DEMO_WORK_DIR/app.log" || true
+
+      - name: Stop the app
+        if: always()
+        run: scripts/run-local-demo.sh --stop || true
+
   # The React app's Playwright end-to-end suite runs in parallel with the axe crawls on its own runner.
   e2e:
     name: Front-end end-to-end tests
@@ -484,10 +571,10 @@ jobs:
         run: scripts/run-local-demo.sh --stop || true
 
   # Required status check on master: stays Skipped when `changes` skips the run (draft or docs-only PR),
-  # and runs (never Skipped) to fail loudly if any of publish, a11y (desktop/phone), or e2e fails.
+  # and runs (never Skipped) to fail loudly if any of publish, a11y (desktop/phone), layout, or e2e fails.
   crawl:
     name: Accessibility crawl
-    needs: [changes, publish, a11y, e2e]
+    needs: [changes, publish, a11y, layout, e2e]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -496,10 +583,11 @@ jobs:
         env:
           PUBLISH: ${{ needs.publish.result }}
           A11Y: ${{ needs.a11y.result }}
+          LAYOUT: ${{ needs.layout.result }}
           E2E: ${{ needs.e2e.result }}
         run: |
-          echo "publish=$PUBLISH a11y=$A11Y e2e=$E2E"
-          if [ "$PUBLISH" != "success" ] || [ "$A11Y" != "success" ] || [ "$E2E" != "success" ]; then
+          echo "publish=$PUBLISH a11y=$A11Y layout=$LAYOUT e2e=$E2E"
+          if [ "$PUBLISH" != "success" ] || [ "$A11Y" != "success" ] || [ "$LAYOUT" != "success" ] || [ "$E2E" != "success" ]; then
             echo "::error::One or more accessibility/e2e jobs did not succeed."
             exit 1
           fi
