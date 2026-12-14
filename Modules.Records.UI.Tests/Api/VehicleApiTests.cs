@@ -456,7 +456,7 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         Assert.Equal(JsonValueKind.Null, none.GetProperty("propertyInvolvements").ValueKind);
         Assert.Equal(["Incident", "Arrest", "Citation"], none.GetProperty("withheldReportTypes").EnumerateArray().Select(t => t.GetString()));
 
-        // Without property.read too, no list could hold a citation, so citations are not named.
+        // Without property.read too, but with citation.read: the citations come through their links, so they are not withheld.
         var noProperty = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(noProperty, RoleNames.Officer, RolePermissions.For(RoleNames.Officer)
             .Where(p => p is not Permissions.IncidentRead and not Permissions.ArrestRead and not Permissions.PropertyRead).ToArray());
@@ -784,6 +784,94 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
             ? new { details = Details(vin) }
             : new { details = Details(vin), plate = new { number = plate, stateCode = "TX" } };
         return (await JsonAsync(await client.PostAsync("/api/v1/vehicles", body), HttpStatusCode.Created)).GetProperty("id").GetGuid();
+    }
+
+    [Fact]
+    public async Task ACitationsVehicleLink_ReadLinkedRelinkedAndHandedBack_LeavesTheCitationAsItWas()
+    {
+        var agency = Guid.NewGuid();
+        var records = await host.CreateUserAsync(RoleNames.Records, agency);
+        using var client = await host.SignedInAsync(records);
+        var plate = NewPlate();
+        var citation = await host.AddIssuedCitationWithVehicleAsync(agency, plate);
+        var vehicle = await CreateVehicleAsync(client, NewVin());
+        var other = await CreateVehicleAsync(client, NewVin());
+        var path = $"/api/v1/citations/{citation}/vehicle-link";
+        var citationJson = (await JsonAsync(await client.GetAsync($"/api/v1/citations/{citation}"))).GetRawText();
+
+        // Not reached by the indexer yet.
+        Assert.Equal("None", (await JsonAsync(await client.GetAsync(path))).GetProperty("state").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync(path, new { vehicleId = vehicle })).StatusCode);
+        var linked = await JsonAsync(await client.GetAsync(path));
+        Assert.Equal(("Linked", "User", vehicle), (linked.GetProperty("state").GetString(), linked.GetProperty("linkedBy").GetString(),
+            linked.GetProperty("vehicleId").GetGuid()));
+        Assert.True(linked.GetProperty("vehicleRecordNumber").GetInt64() > 0);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsync(path, new { vehicleId = other })).StatusCode);
+        Assert.Equal(other, (await JsonAsync(await client.GetAsync(path))).GetProperty("vehicleId").GetGuid());
+        var reports = await JsonAsync(await client.GetAsync($"/api/v1/vehicles/{other}/reports"));
+        Assert.Equal(citation, Assert.Single(reports.GetProperty("citationLinks").EnumerateArray()).GetProperty("citationId").GetGuid());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(path)).StatusCode);
+        var pending = await JsonAsync(await client.GetAsync(path));
+        Assert.Equal("Pending", pending.GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, pending.GetProperty("vehicleId").ValueKind);
+        Assert.Empty((await JsonAsync(await client.GetAsync("/api/v1/citations/vehicle-links"))).GetProperty("items").EnumerateArray());
+
+        // A vehicle that is not there, the body's id: 422. A state the list does not hold: 400.
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.PutAsync(path, new { vehicleId = Guid.NewGuid() })).StatusCode);
+        await Problem.ReadAsync(await client.GetAsync("/api/v1/citations/vehicle-links?state=Linked"), HttpStatusCode.BadRequest);
+
+        // The citation, as its own route returns it (and its print is built from it), never moved; no plate in a URL or audit row.
+        Assert.Equal(citationJson, (await JsonAsync(await client.GetAsync($"/api/v1/citations/{citation}"))).GetRawText());
+        Assert.Equal(0, await host.AuditRowsContainingAsync(plate));
+    }
+
+    [Fact]
+    public async Task ACitationsVehicleLink_IsRefused_Unauthenticated_WithoutTheToken_UnderAnothersLock_AndOutsideTheAgency()
+    {
+        var agency = Guid.NewGuid();
+        var records = await host.CreateUserAsync(RoleNames.Records, agency);
+        using var client = await host.SignedInAsync(records);
+        var citation = await host.AddIssuedCitationWithVehicleAsync(agency, NewPlate());
+        var vehicle = await CreateVehicleAsync(client, NewVin());
+        var path = $"/api/v1/citations/{citation}/vehicle-link";
+
+        using (var anonymous = host.NewClient())
+            Assert.Equal("unauthenticated", Problem.Code(await Problem.ReadAsync(await anonymous.GetAsync(path), HttpStatusCode.Unauthorized)));
+        var noToken = await client.SendAsync(HttpMethod.Put, path, new { vehicleId = vehicle }, withToken: false);
+        Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(noToken, HttpStatusCode.BadRequest)));
+
+        // Another agency's citation is not found, by its link or its list.
+        using var stranger = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, Guid.NewGuid()));
+        await Problem.ReadAsync(await stranger.GetAsync(path), HttpStatusCode.NotFound);
+        await Problem.ReadAsync(await stranger.PutAsync(path, new { vehicleId = vehicle }), HttpStatusCode.NotFound);
+        await Problem.ReadAsync(await stranger.DeleteAsync(path), HttpStatusCode.NotFound);
+
+        // Without vehicle.read, the link is withheld: 403. Without citation.write, no link is made: 403.
+        var noVehicles = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noVehicles, RoleNames.Records,
+            RolePermissions.For(RoleNames.Records).Where(p => p is not Permissions.VehicleRead).ToArray());
+        using var blind = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, noVehicles));
+        var blindCitation = await host.AddIssuedCitationWithVehicleAsync(noVehicles, NewPlate());
+        await Problem.ReadAsync(await blind.GetAsync($"/api/v1/citations/{blindCitation}/vehicle-link"), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await blind.GetAsync("/api/v1/citations/vehicle-links"), HttpStatusCode.Forbidden);
+        var readOnly = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(readOnly, RoleNames.Records,
+            RolePermissions.For(RoleNames.Records).Where(p => p is not Permissions.CitationWrite).ToArray());
+        using var reader = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, readOnly));
+        var readerCitation = await host.AddIssuedCitationWithVehicleAsync(readOnly, NewPlate());
+        await Problem.ReadAsync(await reader.PutAsync($"/api/v1/citations/{readerCitation}/vehicle-link", new { vehicleId = vehicle }),
+            HttpStatusCode.Forbidden);
+        Assert.Equal("None", (await JsonAsync(await reader.GetAsync($"/api/v1/citations/{readerCitation}/vehicle-link"))).GetProperty("state").GetString());
+
+        // Another user's live lock on the citation: 409.
+        using var colleague = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        Assert.Equal(HttpStatusCode.NoContent, (await colleague.PostAsync($"/api/v1/citations/{citation}/lock")).StatusCode);
+        Assert.Equal("record.locked", Problem.Code(await Problem.ReadAsync(
+            await client.PutAsync(path, new { vehicleId = vehicle }), HttpStatusCode.Conflict)));
+        Assert.Equal("record.locked", Problem.Code(await Problem.ReadAsync(
+            await client.DeleteAsync(path), HttpStatusCode.Conflict)));
     }
 
     private static string Unique(string text) => $"{text} {Guid.NewGuid():N}"[..(text.Length + 9)];
