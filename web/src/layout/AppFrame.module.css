@@ -262,6 +262,8 @@
   display: none;
 }
 
+/* Over a tenant's own margin, whatever order the stylesheets load in. */
+.actions > [class],
 .actions > * {
   margin-block: 0;
 }

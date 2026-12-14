@@ -232,19 +232,22 @@ export function LockBanner({
         )}
         <StickyActions>
           {lock.expiring && (
-            <StatusMessage
-              kind="warning"
-              title={`Your lock lapses in ${lock.secondsLeft} seconds`}
-              actions={
-                <Button onPress={() => void lock.keepEditing()}>
-                  <RotateCw aria-hidden="true" />
-                  Keep editing
-                </Button>
-              }
-            >
-              Keep editing renews it. When it lapses, your changes stay on screen but cannot be saved until you modify
-              again.
-            </StatusMessage>
+            // Marked for the crawl's R5, which does not count this short-lived warning (D15).
+            <div className={styles.warning} data-lapse-warning>
+              <StatusMessage
+                kind="warning"
+                title={`Your lock lapses in ${lock.secondsLeft} seconds`}
+                actions={
+                  <Button onPress={() => void lock.keepEditing()}>
+                    <RotateCw aria-hidden="true" />
+                    Keep editing
+                  </Button>
+                }
+              >
+                Keep editing renews it. When it lapses, your changes stay on screen but cannot be saved until you modify
+                again.
+              </StatusMessage>
+            </div>
           )}
           <div className={styles.banner} role="group" aria-label="Editing">
             <div className={styles.text}>
@@ -255,7 +258,7 @@ export function LockBanner({
               </span>
             </div>
             {saveBlocked && (
-              <p id={blockedId} className={styles.blocked}>
+              <p id={blockedId} className={styles.blocked} role="status">
                 {saveBlocked}
               </p>
             )}

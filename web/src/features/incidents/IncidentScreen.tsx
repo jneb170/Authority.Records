@@ -417,9 +417,9 @@ function IncidentEditor({
   // go, and on an approved report Save ends the amendment, which closes a person's row being edited and stops the
   // Add form. The subform is saved or cancelled first.
   const saveBlocked = nibrsDraft
-    ? 'Save or cancel the NIBRS entry you are writing first: saving the report ends your edit, and the entry could not be saved after it.'
+    ? 'Save or cancel the NIBRS entry first: saving the report ends your edit.'
     : incident.reviewStatus === 'Approved' && (personDraft || personEditDraft)
-      ? 'Save or cancel the person you are writing first: saving the report ends the amendment, and the person could not be saved after it.'
+      ? 'Save or cancel the person first: saving the report ends the amendment.'
       : undefined;
 
   const bindings = useShortcuts({

@@ -53,6 +53,10 @@
   background: var(--color-surface);
 }
 
+.warning > [class] {
+  margin-block: 0;
+}
+
 .blocked {
   flex-basis: 100%;
   margin: 0;

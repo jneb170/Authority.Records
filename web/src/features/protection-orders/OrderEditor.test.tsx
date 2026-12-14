@@ -280,9 +280,12 @@ describe('correcting an order', () => {
     expect(readConfidential).toHaveBeenCalledTimes(2);
     await u.type(phone(), '555-0199');
 
-    // The correction's Save waits for them: it would release the lock and lose the typing.
-    await u.click(screen.getByRole('button', { name: /^Save$|^Save Alt/ }));
-    expect(await screen.findByText('Save or cancel the confidential details first.')).toBeInTheDocument();
+    // The correction's Save waits for them: it would release the lock and lose the typing. Held with the reason beside
+    // it (roadmap 1.23, question 4), and the Save hotkey with it.
+    const save = screen.getByRole('button', { name: /^Save$|^Save Alt/ });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription('Save or cancel the confidential details first: saving ends your edit.');
+    await u.keyboard('{Alt>}s{/Alt}');
     expect(saveProtectionOrder).not.toHaveBeenCalled();
 
     await u.click(screen.getByRole('button', { name: /Save confidential details/ }));

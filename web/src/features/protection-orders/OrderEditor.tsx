@@ -189,7 +189,7 @@ export function OrderEditor({
 
   const bindings = useShortcuts({
     modify: canEdit && !editing && !lock.takenOver ? () => void lock.startEditing() : undefined,
-    save: editing && !formState.isSubmitting ? () => void submit() : undefined,
+    save: editing && !formState.isSubmitting && !confidentialDirty ? () => void submit() : undefined,
     release: editing ? () => void release() : undefined,
   });
 
@@ -209,6 +209,10 @@ export function OrderEditor({
         canEdit={canEdit}
         isSaving={formState.isSubmitting}
         onRelease={() => void release()}
+        // The confidential details are saved apart, under this lock: Save waits for them (roadmap 1.23, question 4).
+        saveBlocked={
+          confidentialDirty ? 'Save or cancel the confidential details first: saving ends your edit.' : undefined
+        }
         shortcuts={{
           modify: showBinding(bindings?.modify),
           save: showBinding(bindings?.save),

@@ -16,7 +16,7 @@ export function InPlaceActions({ children }: { children: ReactNode }) {
 
 /**
  * React Aria's `ModalOverlay` with a null action slot inside it. Every modal in the app imports this one, not React
- * Aria's (a test in `actionSlot.test.tsx` holds every file to it), so no dialog sends its buttons to the page behind.
+ * Aria's (a test in `theme/layoutRules.test.ts` holds every file to it), so no dialog sends its buttons to the page behind.
  */
 export function ModalOverlay(props: ModalOverlayProps) {
   return (

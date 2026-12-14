@@ -23,6 +23,7 @@ vi.mock('../../api/agency', () => ({
       timeZoneId: 'America/Chicago',
       timeDisplayFormat: '24h',
       lockTimeoutSeconds: 600,
+      hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
       ambiguousLocalTime: 'ask',
     },
     error: null,
@@ -40,6 +41,18 @@ vi.mock('../../locks/useRecordLock', () => ({
   }),
 }));
 let saveBlocked: string | undefined = 'not rendered';
+// The handlers the screen gives useShortcuts: the Save hotkey does something only while `save` is one.
+let offered: { save?: unknown } = {};
+vi.mock('../../layout/shortcuts', async (original) => {
+  const actual = await original<typeof import('../../layout/shortcuts')>();
+  return {
+    ...actual,
+    useShortcuts: (handlers: Parameters<typeof actual.useShortcuts>[0]) => {
+      offered = handlers;
+      return actual.useShortcuts(handlers);
+    },
+  };
+});
 vi.mock('../../locks/LockBanner', () => ({
   LockBanner: (props: { saveBlocked?: string }) => {
     saveBlocked = props.saveBlocked;
@@ -132,9 +145,11 @@ describe('the report’s Save while a subform holds input', () => {
   it('waits for a NIBRS entry being written, with the reason, and Enter in a field does not save', async () => {
     await mount('None');
     expect(saveBlocked).toBeUndefined();
+    expect(offered.save).toBeTypeOf('function');
 
     await press('Start a NIBRS entry');
-    expect(saveBlocked).toMatch(/^Save or cancel the NIBRS entry you are writing first/);
+    expect(saveBlocked).toMatch(/^Save or cancel the NIBRS entry first/);
+    expect(offered.save).toBeUndefined(); // Alt+S does nothing
     const submitted = vi.fn();
     form().addEventListener('submit', submitted);
     form().requestSubmit();
@@ -145,16 +160,18 @@ describe('the report’s Save while a subform holds input', () => {
 
     await press('Discard the NIBRS entry');
     expect(saveBlocked).toBeUndefined();
+    expect(offered.save).toBeTypeOf('function');
   });
 
   it('waits for a person being added or edited on an approved report, whose Save ends the amendment', async () => {
     await mount('Approved');
     await press('Start adding a person');
-    expect(saveBlocked).toMatch(/^Save or cancel the person you are writing first/);
+    expect(saveBlocked).toMatch(/^Save or cancel the person first/);
+    expect(offered.save).toBeUndefined();
     await press('Discard the person');
     expect(saveBlocked).toBeUndefined();
     await press("Change a person's row");
-    expect(saveBlocked).toMatch(/^Save or cancel the person you are writing first/);
+    expect(saveBlocked).toMatch(/^Save or cancel the person first/);
     await press('Cancel the row');
     expect(saveBlocked).toBeUndefined();
   });

@@ -32,15 +32,7 @@ import styles from './protectionOrders.module.css';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 export type ActionKind =
-  | 'service'
-  | 'modification'
-  | 'expiry'
-  | 'custody'
-  | 'termination'
-  | 'related'
-  | 'unlink'
-  | 'links'
-  | 'withdraw';
+  'service' | 'modification' | 'expiry' | 'custody' | 'termination' | 'related' | 'unlink' | 'links' | 'withdraw';
 
 const titles: Record<ActionKind, string> = {
   service: 'Record service',
