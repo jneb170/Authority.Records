@@ -69,3 +69,13 @@ it('sends the location picker’s address in a POST body, not in the URL', async
     { method: 'POST', url: '/api/v1/locations/search', body: expect.objectContaining({ addressContains: '100 Main' }) },
   ]);
 });
+
+it('asks the picker’s index for a whole address as typed, then without its direction and street type', async () => {
+  await new QueryClient().fetchQuery(locationSearchQuery('909 E 14th St'));
+  expect(sent.map((s) => (s.body as { addressContains: string }).addressContains)).toEqual([
+    '909 E 14th St',
+    '909 14th',
+    '909 E 14th',
+  ]);
+  expect(sent.every((s) => s.method === 'POST' && s.url === '/api/v1/locations/search')).toBe(true);
+});

@@ -2,6 +2,7 @@
 // search and picklists. Used by the shared pickers (components/LocationPicker.tsx, components/ChargePicker.tsx).
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from './client';
+import { addressSearchTerms, mergeById } from '../features/locations/addressSearch';
 import type { components } from './schema.gen';
 
 /** A charge as the catalogue search returns it (GET /charges). */
@@ -43,14 +44,20 @@ export const chargesInEffectQuery = (on: string, ids: readonly string[]) => {
 export const inEffectById = (answer: readonly { chargeId: string; inEffect: boolean }[] | undefined) =>
   new Map((answer ?? []).map((a) => [a.chargeId, a.inEffect]));
 
+/** The location picker's search for what was typed: the text itself and the address without its direction and type. */
 export const locationSearchQuery = (text: string, pageSize = 25) =>
   queryOptions({
     queryKey: ['locations', 'search', text, pageSize],
-    queryFn: ({ signal }) =>
-      unwrap(() =>
-        // POST /locations/search, so an address never travels in a URL (#342).
-        api.POST('/api/v1/locations/search', { signal, body: { addressContains: text, page: 1, pageSize } }),
-      ),
+    queryFn: async ({ signal }) => {
+      const answers = await Promise.all(
+        addressSearchTerms(text).map((addressContains) =>
+          // POST /locations/search, so an address never travels in a URL (#342).
+          unwrap(() => api.POST('/api/v1/locations/search', { signal, body: { addressContains, page: 1, pageSize } })),
+        ),
+      );
+      const first = answers[0];
+      return first ? { ...first, items: mergeById(answers.map((a) => a.items)).slice(0, pageSize) } : { items: [] };
+    },
     staleTime: 30_000,
   });
 
