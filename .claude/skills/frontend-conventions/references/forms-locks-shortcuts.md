@@ -6,6 +6,22 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
 
 ## Forms
 
+- **A field tells the on-screen keyboard what it holds** (roadmap 1.23, D11). `TextField` sets `autoComplete="off"`
+  unless given a token (a browser must not offer the officer's own address for a suspect's; give one only for the
+  signed-in user's own value, such as `current-password` or `one-time-code`), and passes `inputMode`,
+  `enterKeyHint`, `autoCapitalize` and `spellCheck` to the input or text area. The kinds (the feature PRs 7 to 9 set
+  their fields; a Vitest test per form asserts them):
+
+  | The field holds | Props |
+  |---|---|
+  | a number: record number, ZIP, height, weight, year, badge | `inputMode="numeric"` |
+  | a phone number | `type="tel"` |
+  | a plate, VIN, licence number, statute or other code | `autoCapitalize="characters"`, `spellCheck={false}` |
+  | a person's or place's name | `autoCapitalize="words"`, `spellCheck={false}` |
+  | an email address | `type="email"` |
+  | a search box | `type="search"`, `enterKeyHint="search"` |
+  | a narrative or description | nothing: the browser's sentence case and spelling |
+
 - **React Hook Form with a Zod schema** (`web/src/features/incidents/incidentForm.ts`). The schema checks only what
   needs no server: required fields, lengths of the columns, formats. **Each rule names what it mirrors** (a validator,
   a column size, the Blazor page) in a comment. A rule that is a per-agency setting (required fields, numbering,

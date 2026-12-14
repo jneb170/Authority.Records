@@ -1,8 +1,5 @@
 {
   "entries": [
-    { "rule": "R2", "route": "/app/*", "reason": "The shared tokens make buttons, fields and selects 36 px and list rows 40 px, and links that stand alone (the breadcrumb, Show deleted reports, record links in fact lists) are under 24 px", "clearedBy": "1.23 PR 3" },
-    { "rule": "R3", "route": "/app/*", "reason": "Field text is the Night shift direction's 14 px body size everywhere", "clearedBy": "1.23 PR 3" },
-
     { "rule": "R1", "route": "/app/incidents", "profile": ["desktop", "tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns are wider than its room and DataTable's wrapper hides what does not fit; at the laptop they fit on CI's runner (a local demo has measured them up to 2% too wide, by the day's rows)", "clearedBy": "1.23 PR 5" },
     { "rule": "R1", "route": "/app/warrants", "profile": ["desktop", "laptop", "tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns are wider than its room and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
     { "rule": "R1", "route": "/app/vehicles", "profile": "desktop", "target": "div.wrapper", "reason": "The list's columns are wider than its room beside the sidebar and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
@@ -19,6 +16,21 @@
     { "rule": "R1", "route": "/app/property#property-item*", "profile": "floor", "target": "document", "reason": "The property editor scrolls sideways at 320 px", "clearedBy": "1.23 PR 8" },
     { "rule": "R1", "route": "/app/vehicles#vehicle*", "profile": "floor", "target": "document", "reason": "The vehicle editor scrolls sideways at 320 px", "clearedBy": "1.23 PR 8" },
 
+    { "rule": "R2", "route": "/app/incidents*", "target": "a \"", "reason": "Links that stand alone in the incident screens (record links in the people, property and vehicle sections, Show deleted reports) are one line of text, under the target size", "clearedBy": "1.23 PR 7" },
+    { "rule": "R2", "route": "/app/arrests*", "target": "a \"", "reason": "Links that stand alone in the arrest screens (the incident, the name record) are one line of text, under the target size", "clearedBy": "1.23 PR 7" },
+    { "rule": "R2", "route": "/app/citations*", "target": "a \"", "reason": "Links that stand alone in the citation screens (the location, the name record) are one line of text, under the target size", "clearedBy": "1.23 PR 7" },
+    { "rule": "R2", "route": "/app/names*", "profile": ["laptop", "tablet-landscape", "tablet-portrait", "phone"], "target": "a \"", "reason": "The name profile's link to the classic photo page is one wrapped line of text with an icon, under 44 px", "clearedBy": "1.23 PR 8" },
+    { "rule": "R2", "route": "/app/locations*", "profile": "phone", "target": "a.secondaryLink", "reason": "The location screen's link to the classic view is one line of text on a phone, under 44 px", "clearedBy": "1.23 PR 8" },
+    { "rule": "R2", "route": "/app/vehicles*", "target": "a \"", "reason": "The vehicle screen's links to its incidents are one line of text, under the target size", "clearedBy": "1.23 PR 8" },
+    { "rule": "R2", "route": "/app/warrants*", "target": "a \"", "reason": "Links that stand alone in the warrant and name-with-a-warrant screens (All warrants, Back to the list, the name, the order, the location, the classic photo page) are one line of text, under the target size", "clearedBy": "1.23 PR 9" },
+    { "rule": "R2", "route": "/app/protection-orders*", "profile": "phone", "target": "a \"", "reason": "The protection order screen's Back to the list is one line of text on a phone, under 44 px", "clearedBy": "1.23 PR 9" },
+    { "rule": "R2", "route": "/app/cases*", "target": "a \"", "reason": "The case screens' links to the incident are one line of text, under the target size", "clearedBy": "1.23 PR 9" },
+    { "rule": "R2", "route": "/app/release*", "target": "a \"", "reason": "The records request's link to the incident is one line of text, under the target size", "clearedBy": "1.23 PR 9" },
+    { "rule": "R2", "route": "/app/nibrs*", "target": "a.recordLink", "reason": "The NIBRS submission's record links are one line of text, under the target size", "clearedBy": "1.23 PR 9" },
+    { "rule": "R2", "route": "/app/admin*", "profile": ["desktop", "phone"], "target": "a \"", "reason": "The person screen's All personnel link is one line of text, under the target size", "clearedBy": "1.23 PR 9" },
+    { "rule": "R2", "route": "/app/admin*", "profile": "phone", "target": "a.accountLink", "reason": "The users screen's links to the classic account pages are one line of text on a phone, under 44 px", "clearedBy": "1.23 PR 9" },
+
+    { "rule": "R4", "route": "/app/admin/users#new-user-dialog", "profile": "phone", "target": "dialog", "reason": "The New user dialog is taller than a phone with 44 px fields: its wrapper scrolls the whole dialog, so its buttons scroll out of view", "clearedBy": "1.23 PR 4" },
     { "rule": "R4", "route": "/app/incidents*#incident-vehicles-link", "target": "dialog", "reason": "The Add a vehicle dialog is taller than the viewport: its wrapper scrolls the whole dialog, so its buttons scroll out of view", "clearedBy": "1.23 PR 4" },
     { "rule": "R4", "route": "/app/admin/users#edit-user-dialog", "profile": ["desktop", "phone"], "target": "dialog", "reason": "The Edit user dialog is taller than the viewport: its wrapper scrolls the whole dialog, so its buttons scroll out of view", "clearedBy": "1.23 PR 4" }
   ]
