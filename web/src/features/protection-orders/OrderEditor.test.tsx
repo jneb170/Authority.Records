@@ -287,6 +287,8 @@ describe('correcting an order', () => {
     expect(save).toHaveAccessibleDescription('Save or cancel the confidential details first: saving ends your edit.');
     await u.keyboard('{Alt>}s{/Alt}');
     expect(saveProtectionOrder).not.toHaveBeenCalled();
+    // Not offered at all: the save's own refusal would put its message in the error summary.
+    expect(screen.queryByText('Save or cancel the confidential details first.')).toBeNull();
 
     await u.click(screen.getByRole('button', { name: /Save confidential details/ }));
     await waitFor(() => expect(saveProtectionOrderConfidential).toHaveBeenCalledTimes(1));

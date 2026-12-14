@@ -9,8 +9,8 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   /* Nothing stuck hides the focus (roadmap 1.23 D15): a control scrolled into view stops below the sticky header and
-     above the action slot, whose measured height AppFrame keeps in --main-actions-height. */
-  scroll-padding-top: var(--header-height);
+     above the action slot, whose measured heights AppFrame keeps in --main-header-height and --main-actions-height. */
+  scroll-padding-top: var(--main-header-height, var(--header-height));
   scroll-padding-bottom: var(--main-actions-height, 0px);
 }
 

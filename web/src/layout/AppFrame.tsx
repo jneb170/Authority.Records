@@ -29,8 +29,10 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
   const [navOpen, setNavOpen] = useState(false);
   // The action slot (roadmap 1.23 D14): main's last child, stuck to the bottom; StickyActions renders into it.
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
-  useSlotHeight(slot);
+  useHeightProperty(slot, '--main-actions-height');
   const headerRef = useRef<HTMLElement>(null);
+  const [headerEl, setHeaderEl] = useState<HTMLElement | null>(null);
+  useHeightProperty(headerEl, '--main-header-height');
   useFocusClearOfEdges(headerRef, slot);
   const [openedAt, setOpenedAt] = useState(currentPath);
   if (openedAt !== currentPath) {
@@ -59,7 +61,13 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
         </div>
       </nav>
       <div className={styles.column}>
-        <header ref={headerRef} className={styles.header}>
+        <header
+          ref={(el) => {
+            headerRef.current = el;
+            setHeaderEl(el);
+          }}
+          className={styles.header}
+        >
           <button
             type="button"
             className={styles.menuButton}
@@ -83,23 +91,24 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
 }
 
 /**
- * Keeps the slot's height in `--main-actions-height` on the root element, which the page's `scroll-padding-bottom`
- * reads (D15): a field brought into view by Tab, or by the error summary, stops above the bar, not under it. The slot
- * is empty, and takes no height, until something is rendered into it.
+ * Keeps an element's measured height in a custom property on the root element, which the page's scroll padding reads
+ * (D15): the slot's in `--main-actions-height`, so a field brought into view by Tab, or by the error summary, stops
+ * above the bar, not under it (the slot is empty, and takes no height, until something is rendered into it); the
+ * header's in `--main-header-height`, which is taller than its `--header-height` minimum where its controls are 44 px.
  */
-function useSlotHeight(slot: HTMLElement | null) {
+function useHeightProperty(el: HTMLElement | null, property: string) {
   useEffect(() => {
-    if (!slot || typeof ResizeObserver === 'undefined') return;
+    if (!el || typeof ResizeObserver === 'undefined') return;
     const root = document.documentElement;
     const observer = new ResizeObserver(() => {
-      root.style.setProperty('--main-actions-height', `${Math.ceil(slot.getBoundingClientRect().height)}px`);
+      root.style.setProperty(property, `${Math.ceil(el.getBoundingClientRect().height)}px`);
     });
-    observer.observe(slot);
+    observer.observe(el);
     return () => {
       observer.disconnect();
-      root.style.removeProperty('--main-actions-height');
+      root.style.removeProperty(property);
     };
-  }, [slot]);
+  }, [el, property]);
 }
 
 /**
