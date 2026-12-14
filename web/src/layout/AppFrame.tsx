@@ -110,18 +110,29 @@ function useSlotHeight(slot: HTMLElement | null) {
  */
 function useFocusClearOfEdges(header: React.RefObject<HTMLElement | null>, slot: HTMLElement | null) {
   useEffect(() => {
-    const onFocus = (event: FocusEvent) => {
-      const el = event.target;
-      if (!(el instanceof HTMLElement) || header.current?.contains(el) || slot?.contains(el)) return;
-      // Only what is in the page's own flow: a dialog's content and the drawer have no sticky edge over them.
-      if (!el.closest('main')) return;
+    const clear = (el: HTMLElement) => {
+      if (document.activeElement !== el) return;
       const box = el.getBoundingClientRect();
       const top = header.current?.getBoundingClientRect().bottom ?? 0;
       const bottom = slot && slot.offsetHeight > 0 ? slot.getBoundingClientRect().top : window.innerHeight;
       if (box.top < top || box.bottom > bottom) el.scrollIntoView({ block: 'nearest' });
     };
+    let frame = 0;
+    const onFocus = (event: FocusEvent) => {
+      const el = event.target;
+      if (!(el instanceof HTMLElement) || header.current?.contains(el) || slot?.contains(el)) return;
+      // Only what is in the page's own flow: a dialog's content and the drawer have no sticky edge over them.
+      if (!el.closest('main')) return;
+      clear(el);
+      // And once more after the frame: a component may scroll on focus itself (React Aria does), after this event.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => clear(el));
+    };
     document.addEventListener('focusin', onFocus);
-    return () => document.removeEventListener('focusin', onFocus);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('focusin', onFocus);
+    };
   }, [header, slot]);
 }
 
