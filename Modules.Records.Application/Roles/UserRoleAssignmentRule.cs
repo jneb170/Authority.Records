@@ -141,7 +141,7 @@ public static class UserRoleAssignmentRule
         {
             var assignerHolds = roles.ScopesGrantedBy(agencyId, assignerIsInRole);
             given.UnionWith(RoleGrants.NotHeldBy(
-                roles.GrantsFor(agencyId, role).Where(g => RolePermissions.RestrictedAccess.Contains(g.Key)), assignerHolds));
+                roles.KeptGrantsFor(agencyId, role).Where(g => RolePermissions.RestrictedAccess.Contains(g.Key)), assignerHolds));
         }
         return given.ToList();
     }
@@ -194,8 +194,10 @@ public static class UserRoleAssignmentRule
             // UserAdminRestrictedMode): Warn records the grant first, Enforce refuses it, both in UserRoleAssignment and
             // RestrictedAccessGivenAudit. Never for the assigner's own roles (D27, refused before this) nor outside the
             // assigner's agencies (above).
+            // A retired role counts for what it keeps (roadmap 1.3R, R5): it grants nothing until reinstated, and a reinstatement
+            // must not hand over what nobody who held it gave.
             foreach (var missingGrant in RoleGrants.NotHeldBy(
-                         roles.GrantsFor(agencyId, role).Where(g => !RolePermissions.RestrictedAccess.Contains(g.Key)), assignerHolds))
+                         roles.KeptGrantsFor(agencyId, role).Where(g => !RolePermissions.RestrictedAccess.Contains(g.Key)), assignerHolds))
             {
                 if (!unheld.TryGetValue(role, out var missing))
                     unheld[role] = missing = new SortedSet<string>(StringComparer.Ordinal);

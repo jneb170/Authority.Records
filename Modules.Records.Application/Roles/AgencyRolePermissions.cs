@@ -42,13 +42,18 @@ internal sealed class AgencyRolePermissions(
 
     // A role the agency never changed holds its default grants; a stored one holds every permission agency-wide unless the
     // row gives it a narrower scope.
-    public IReadOnlyDictionary<string, PermissionScope> GrantsFor(Guid agencyId, string role)
+    public IReadOnlyDictionary<string, PermissionScope> GrantsFor(Guid agencyId, string role) => Grants(agencyId, role, keptIfRetired: false);
+
+    // A retired role's grants as it keeps them (1.3R, R5), for the checks on giving it: it grants them again when reinstated.
+    public IReadOnlyDictionary<string, PermissionScope> KeptGrantsFor(Guid agencyId, string role) => Grants(agencyId, role, keptIfRetired: true);
+
+    private IReadOnlyDictionary<string, PermissionScope> Grants(Guid agencyId, string role, bool keptIfRetired)
     {
         if (agencyId == Guid.Empty || role == RoleNames.Super)
             return RoleGrants.Defaults(role);
         // One read of the cache, so a change saved meanwhile cannot mix two versions of the role.
         var stored = cache.Get(agencyId, Load);
-        if (stored.Retired.Contains(role))
+        if (!keptIfRetired && stored.Retired.Contains(role))
             return NoScopes;
         if (!stored.Permissions.TryGetValue(role, out var permissions))
             return AgencyRoleNames.IsDefaultKey(role) ? RoleGrants.Defaults(role) : NoScopes;
@@ -147,12 +152,11 @@ internal sealed class AgencyRolePermissions(
         {
             if (row.DisplayName is { } name)
                 names[row.RoleName] = name;
+            // A retired role grants nothing (every reader asks Retired first), but keeps its grants, which giving it is
+            // checked against (KeptGrantsFor).
             if (row.IsRetired)
-            {
                 retired.Add(row.RoleName);
-                continue;
-            }
-            if (!AgencyRoleNames.IsDefaultKey(row.RoleName))
+            else if (!AgencyRoleNames.IsDefaultKey(row.RoleName))
                 custom.Add(row.RoleName);
             // A role with a list of its own (every custom role), or kept on its legacy basis (1.3 PR 6, D26); any other
             // follows its default.
