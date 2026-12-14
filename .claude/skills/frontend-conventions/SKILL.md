@@ -57,6 +57,11 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 - **Controls are React Aria Components**, wrapped once in `web/src/components/` (`Button.tsx`, `fields.tsx`,
   `DataTable.tsx`, `ConfirmDialog.tsx`). Do not use a bare `<input>` or `<button>` in a screen; use or extend the
   wrapper so labels, errors and focus behave the same everywhere.
+- **Sizes follow the device** (roadmap 1.23, D8 to D10). The density preference is Automatic by default: with no
+  `data-density` on `<html>`, a device with a touch screen (`any-pointer: coarse`) gets 44 px `--control-height`,
+  `--row-height`, `--touch-target` and `--link-target`, and 16 px `--control-font-size`; Standard, Touch and Compact
+  are written to `data-density` and win. Size a control with these tokens, never a pixel value: a field's text takes
+  `--control-font-size`, not `--body-size`, or iOS zooms the page on focus.
 - **Icons** are `lucide-react`, always `aria-hidden="true"`; an icon-only button has an `aria-label`
   (`web/src/components/Pager.tsx`).
 
@@ -225,7 +230,11 @@ user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's descr
   polite range (`Pager.tsx`).
 - Dialogs are modal, labelled by their heading, trap focus and put focus on the safe choice (`ConfirmDialog.tsx`).
 - Colour is never the only signal: statuses and locks carry text (`StatusBadge.tsx`, `LockBadge.tsx`).
-- Touch targets are `var(--touch-target)`; the Touch density raises them to 48 px (`tokens.css`).
+- Targets: every control, row and tab is at least `var(--touch-target)` or `var(--control-height)`, 44 px where a
+  touch screen is present (48 px under Touch) and at least 24 px at a desk; the layout crawl's R2 checks it at every
+  profile. A link that stands alone on its line (a record link in a fact list, "Show deleted reports") is a target too:
+  give it the global `standaloneLink` class (`theme/global.css`, `--link-target`); breadcrumbs (`nav
+  aria-label="Breadcrumb"`) and `summary` get it already. A link inside a sentence is exempt.
 - `eslint-plugin-jsx-a11y` (strict) runs in `npm run lint`; a justified exception is disabled on its line with the
   reason (`ConfirmDialog.tsx`, `autoFocus`).
 

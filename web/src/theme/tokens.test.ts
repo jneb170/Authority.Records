@@ -107,3 +107,93 @@ describe.each([
     expect(contrast(tokens[fg] as string, tokens[bg] as string)).toBeGreaterThanOrEqual(3);
   });
 });
+
+/** The custom properties of a rule for exactly this selector inside the `@media` block with exactly this query. */
+function mediaBlock(query: string, selector: string): Record<string, string> {
+  const start = css.indexOf(`@media ${query} {`);
+  if (start < 0) return {};
+  // The media block ends at the brace that closes it: count from its opening brace.
+  let depth = 0;
+  let end = css.indexOf('{', start);
+  for (; end < css.length; end++) {
+    if (css[end] === '{') depth++;
+    else if (css[end] === '}' && --depth === 0) break;
+  }
+  const body = css.slice(css.indexOf('{', start) + 1, end);
+  const result: Record<string, string> = {};
+  for (const m of body.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (
+      !(m[1] ?? '')
+        .split(',')
+        .map((s) => s.trim())
+        .includes(selector)
+    )
+      continue;
+    for (const d of (m[2] ?? '').matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g))
+      result[d[1] as string] = (d[2] as string).trim();
+  }
+  return result;
+}
+
+/** A length in rem: the tokens give sizes in rem only. */
+function rem(value: string | undefined): number {
+  const m = /^(\d+(?:\.\d+)?)rem$/.exec(value ?? '');
+  if (!m) throw new Error(`not a rem length: ${value}`);
+  return Number(m[1]);
+}
+
+// Spec 1.23, D8 to D10: with Automatic (no data-density) a touch screen gets 44 px targets and 16 px field text; Touch
+// keeps 48 px; Compact never goes under the 24 px of WCAG 2.5.8.
+describe('sizes by density', () => {
+  const automaticTouch = mediaBlock('(any-pointer: coarse)', ':root:not([data-density])');
+  const touch = block(":root[data-density='comfortable']");
+  const compact = block(":root[data-density='compact']");
+  const sizes = ['--control-height', '--row-height', '--touch-target', '--link-target'];
+
+  it.each(sizes)('%s is at least 2.75 rem with a touch screen under Automatic', (token) => {
+    expect(rem(automaticTouch[token])).toBeGreaterThanOrEqual(2.75);
+  });
+
+  it.each(sizes)('%s is at least 2.75 rem under Touch', (token) => {
+    expect(rem(touch[token])).toBeGreaterThanOrEqual(2.75);
+  });
+
+  it.each(['--control-height', '--row-height', '--touch-target'])('%s is at least 1.5 rem under Compact', (token) => {
+    expect(rem(compact[token])).toBeGreaterThanOrEqual(1.5);
+  });
+
+  it('field text is 1 rem with a touch screen under Automatic and under Touch', () => {
+    expect(automaticTouch['--control-font-size']).toBe('1rem');
+    expect(touch['--control-font-size']).toBe('1rem');
+  });
+
+  it('at a desk, field text is the body size and a standalone link is at least 24 px', () => {
+    const root = block(':root');
+    expect(root['--control-font-size']).toBe('var(--body-size)');
+    expect(rem(root['--link-target'])).toBeGreaterThanOrEqual(1.5);
+  });
+
+  it('only Automatic follows the device: the pointer query holds one rule, for :root without a density', () => {
+    const start = css.indexOf('@media (any-pointer: coarse) {');
+    expect(start).toBeGreaterThan(-1);
+    let depth = 0;
+    let end = css.indexOf('{', start);
+    for (; end < css.length; end++) {
+      if (css[end] === '{') depth++;
+      else if (css[end] === '}' && --depth === 0) break;
+    }
+    const body = css.slice(css.indexOf('{', start) + 1, end);
+    expect([...body.matchAll(/([^{}]+)\{[^{}]*\}/g)].map((m) => (m[1] ?? '').trim())).toEqual([
+      ':root:not([data-density])',
+    ]);
+  });
+
+  it('no rule sizes a density other than Touch and Compact, so a stored Standard keeps the desk sizes', () => {
+    const sizeTokens = ['--control-height', '--row-height', '--touch-target', '--link-target', '--control-font-size'];
+    const sized = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => /\[data-density/.test(m[1] ?? '') && !/:not\(\[data-density\]\)/.test(m[1] ?? ''))
+      .filter((m) => sizeTokens.some((t) => (m[2] ?? '').includes(`${t}:`)))
+      .map((m) => (m[1] ?? '').trim().replace(/"/g, "'"));
+    expect(sized.sort()).toEqual([":root[data-density='comfortable']", ":root[data-density='compact']"]);
+  });
+});

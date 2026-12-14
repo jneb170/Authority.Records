@@ -171,6 +171,7 @@ function Preferences() {
         label="Density"
         className={styles.preference}
         options={[
+          { id: 'auto', label: 'Automatic' },
           { id: 'standard', label: 'Standard' },
           { id: 'comfortable', label: 'Touch' },
           { id: 'compact', label: 'Compact' },

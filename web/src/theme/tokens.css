@@ -6,8 +6,11 @@
  *   data-direction  night | casefile | field   (the theme direction; the app ships one, the prototypes show all three)
  *   data-theme      light | dark               (set by the app from the user's choice or the system setting;
  *                                              absent: the direction's own default)
- *   data-density    comfortable | compact      (absent: the direction's own sizes; comfortable raises every
- *                                              control and row to touch size, compact tightens them for desk work)
+ *   data-density    standard | comfortable | compact
+ *                                              (absent: Automatic, the direction's own sizes, raised to touch size
+ *                                              where a touch screen is present; standard: the direction's sizes on any
+ *                                              device; comfortable raises every control and row to touch size,
+ *                                              compact tightens them for desk work)
  *
  * Components use only the semantic tokens below (--color-*, --font-*, --space-*, ...), never a raw value.
  * Contrast: text tokens are at least 4.5:1 on --color-canvas and --color-surface, UI tokens (borders of
@@ -39,6 +42,11 @@
   --touch-target: 2.75rem;
   --control-height: 2.5rem;
   --row-height: 3rem;
+  /* Text typed into a field: the body size at a desk, 16 px where a touch screen is present (spec 1.23, D10). */
+  --control-font-size: var(--body-size);
+  /* The box of a link that stands alone (a breadcrumb, a record link in a fact list): 24 px at a desk (WCAG 2.5.8),
+   * the touch target where a touch screen is present or Touch is chosen (D9). */
+  --link-target: 1.5rem;
   --focus-ring-width: 3px;
   --focus-ring-offset: 2px;
   --transition-fast: 120ms ease-out;
@@ -415,12 +423,28 @@
   --lock-fg: #000000;
 }
 
+/* ── Automatic density: sizes that follow the device ─────────────────────── */
+/* With no density chosen, a device with a touch screen (any-pointer, so a laptop with a trackpad and a touch screen
+ * counts) gets 44 px controls, rows and targets and 16 px field text (spec 1.23, D8 to D10). After the directions and
+ * more specific than them; before the densities, so a chosen density, Standard included, always wins. */
+@media (any-pointer: coarse) {
+  :root:not([data-density]) {
+    --control-height: 2.75rem;
+    --row-height: 2.75rem;
+    --touch-target: 2.75rem;
+    --link-target: 2.75rem;
+    --control-font-size: 1rem;
+  }
+}
+
 /* ── Density ──────────────────────────────────────────────────────────────── */
 /* After the directions and more specific than them, so a density always wins over a direction's own sizes. */
 :root[data-density='comfortable'] {
   --control-height: 3rem;
   --row-height: 3.5rem;
   --touch-target: 3rem;
+  --link-target: 3rem;
+  --control-font-size: 1rem;
 }
 
 :root[data-density='compact'] {

@@ -47,6 +47,34 @@ a {
   color: var(--color-accent-text);
 }
 
+/*
+ * A link that stands alone on its line (a breadcrumb, a record link in a fact list, "Show deleted reports") is a
+ * target of its own: at least 24 px at a desk and the touch target where a touch screen is present (spec 1.23, D9).
+ * The box grows by its line box, not by larger type. A link inside a sentence keeps the plain rule above. Every
+ * screen's breadcrumb is a <nav aria-label="Breadcrumb">, so its links take the rule here; a feature gives any other
+ * standalone link the class.
+ */
+.standaloneLink,
+nav[aria-label='Breadcrumb'] a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--link-target);
+  min-width: var(--link-target);
+}
+
+/* The breadcrumb's list is a flex row in each feature's stylesheet: centred, so the separators and the current page
+ * stay on the line of a taller link. */
+nav[aria-label='Breadcrumb'] ol {
+  align-items: center;
+}
+
+/* A disclosure's summary is a target too: its padding centres the line in the link target, keeping the marker. */
+summary {
+  min-height: var(--link-target);
+  padding-block: max(0px, calc((var(--link-target) - 1lh) / 2));
+  cursor: pointer;
+}
+
 button,
 input,
 select,

@@ -344,8 +344,9 @@ tables with captions; the visible label kept in the accessible name on phone lay
 (WCAG 2.5.3); icon-only buttons labelled, icons hidden; dialogs modal, labelled and
 focus-trapped; toggles with `aria-expanded`/`aria-pressed`; colour never the only signal
 (locks and statuses carry text); visible `:focus-visible` outlines; text contrast 4.5:1 and
-UI contrast 3:1 in both themes and every direction; 44 px touch targets in comfortable
-density. Checked by `eslint-plugin-jsx-a11y`, `vitest-axe` per component and the axe
+UI contrast 3:1 in both themes and every direction; targets of at least 24 px everywhere and 44 px
+where a touch screen is present under the default Automatic density (48 px under Touch), with 16 px
+field text there (roadmap 1.23, D8 to D10). Checked by `eslint-plugin-jsx-a11y`, `vitest-axe` per component and the axe
 crawl per page.
 
 ## Keyboard shortcuts
