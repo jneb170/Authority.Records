@@ -66,8 +66,9 @@ public static class VehicleApiEndpoints
             .WithDescription("Another agency's reports are never listed. A report type you cannot read, because your roles do not or "
                 + "the agency switched its module off, is withheld rather than returned empty: involvements is null when you can "
                 + "read neither incidents nor arrests, propertyInvolvements is null without property.read or any readable report "
-                + "type, and withheldReportTypes names each report type (Incident, Arrest, and Citation with property.read) whose "
-                + "entries are left out for that reason.");
+                + "type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for "
+                + "that reason. citationLinks lists your agency's issued citations linked to the vehicle, and is null without "
+                + "citation.read.");
         vehicles.MapGet("/{id:guid}/status", GetStatusAsync).Produces<VehicleStatusHistoryDto>()
             .WithSummary("Your agency's status history of the vehicle, newest first, and what other agencies let be known of theirs")
             .WithDescription("Another agency's entries are never listed; its notices name the status and the agency only, as its "

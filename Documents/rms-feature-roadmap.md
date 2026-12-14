@@ -679,7 +679,9 @@ list of stores that 1.20's removal path must clear.
 
 ### 1.9 Vehicle index
 
-Effort L · Value 5 · Status: built (`Documents/specs/1.9-vehicle-index.md`): the vehicle record, its plates, matching and search, owners and status history, vehicles on reports, the HTTP API (`/api/v1/vehicles`, `/api/v1/incidents/{id}/vehicles`) and the React screens (`web/src/features/vehicles/`, the incident's Vehicles card) built; the citation link (PR 7) next · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180 The citation link (PR 7, #722): each issued citation's vehicle linked to a vehicle record by `CitationVehicleLink` and the citation vehicle indexer, with `/api/v1/citations/{id}/vehicle-link`.
+Effort L · Value 5 · Status: built (`Documents/specs/1.9-vehicle-index.md`): the vehicle record, its plates, matching and search, owners and status history, vehicles on reports, the HTTP API (`/api/v1/vehicles`, `/api/v1/incidents/{id}/vehicles`) and the React screens (`web/src/features/vehicles/`, the incident's Vehicles card) built, and the citation link (PR 7, #722) · See `Documents/master-indices-plan.md`, phase 4 · Depends on: builds on #180
+
+The citation link (PR 7, #722): each issued citation's vehicle linked to a vehicle record by `CitationVehicleLink` and the citation vehicle indexer, with `/api/v1/citations/{id}/vehicle-link`.
 
 Includes VIN validation, plate history, owner links, status history (stolen, recovered,
 towed), and turning `CitationVehicle` into a snapshot of an index record.

@@ -95,7 +95,11 @@ public sealed class LinkVehicleInvolvementHandler : IRequestHandler<LinkVehicleI
             var elsewhere = await _dbContext.VehicleInvolvements.AsNoTracking()
                 .IgnoreQueryFilters([QueryFilterNames.Agency])
                 .AnyAsync(x => x.VehicleId == vehicle.Id && !(x.OwnerType == request.OwnerType && x.OwnerId == request.OwnerId),
-                    cancellationToken);
+                    cancellationToken)
+                // A citation linked to it is a report too (1.9 PR 7, D16).
+                || await _dbContext.CitationVehicleLinks.AsNoTracking()
+                    .IgnoreQueryFilters([QueryFilterNames.Agency])
+                    .AnyAsync(l => l.VehicleId == vehicle.Id, cancellationToken);
             if (elsewhere)
                 throw new InvalidOperationException(
                     "Nothing identifies this vehicle (no VIN, plate or owner-applied number), so it belongs to one report. Enter it again on this report.");

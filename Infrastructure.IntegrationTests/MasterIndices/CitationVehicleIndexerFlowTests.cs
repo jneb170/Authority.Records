@@ -360,6 +360,110 @@ public sealed class CitationVehicleIndexerFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task HandingBackTheIndexersLink_IsAudited_AndKeepsTheVehicleItMade()
+    {
+        var citationId = await CitationAsync();
+        await IndexAsync();
+        var made = (await LinkAsync(citationId))!.VehicleId!.Value;
+
+        await Send(new UnlinkCitationVehicleCommand(citationId));
+
+        var link = (await LinkAsync(citationId))!;
+        Assert.Equal((CitationVehicleLinkStates.Pending, (Guid?)null), (link.State, link.VehicleId));
+        await using (var db = CreateDb())
+        {
+            var handedBack = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                .Where(a => a.RecordType == "CitationVehicleLink" && a.AggregateId == link.Id
+                            && a.ActionType == CitationVehicleLinkStates.Pending)
+                .ToListAsync();
+            Assert.Equal((Guid?)UserA, Assert.Single(handedBack).UserId);
+        }
+        Assert.False((await VehiclesAsync()).Single(v => v.Id == made).IsDeleted);
+
+        // The next pass finds the vehicle it made and links it again.
+        await IndexAsync();
+        var again = (await LinkAsync(citationId))!;
+        Assert.Equal((CitationVehicleLinkStates.Linked, (Guid?)made), (again.State, again.VehicleId));
+    }
+
+    [Fact]
+    public async Task ACorrectionThatRemovesTheVehicle_LetsTheLinkGo_AndRetiresTheVehicleMadeFromIt()
+    {
+        var linked = await CitationAsync();
+        var ambiguous = await CitationAsync(noState: true, plate: "ZZQ9090");
+        await VehicleAsync(plate: "ZZQ9090");
+        await IndexAsync();
+        var made = (await LinkAsync(linked))!.VehicleId!.Value;
+        Assert.Equal(CitationVehicleLinkStates.Ambiguous, (await LinkAsync(ambiguous))!.State);
+
+        await using (var db = CreateDb())
+        {
+            db.CitationVehicles.RemoveRange(await db.CitationVehicles.IgnoreQueryFilters()
+                .Where(v => v.CitationId == linked || v.CitationId == ambiguous).ToListAsync());
+            await db.SaveChangesAsync();
+        }
+        var pass = await IndexAsync();
+
+        Assert.Equal((2, 1), (pass.NotIndexable, pass.VehiclesRetired));
+        foreach (var citationId in new[] { linked, ambiguous })
+        {
+            var link = (await LinkAsync(citationId))!;
+            Assert.Equal((CitationVehicleLinkStates.NotIndexable, (Guid?)null, (string?)null), (link.State, link.VehicleId, link.PlateNumberRead));
+        }
+        Assert.True((await VehiclesAsync()).Single(v => v.Id == made).IsDeleted);
+        Assert.Empty((await Send(new GetCitationVehiclesToLinkQuery(null))).Items);
+        Assert.Equal(0, (await IndexAsync()).Reached);
+    }
+
+    [Fact]
+    public async Task AVehicleNothingIdentifies_OnACitation_IsNotPutOnAnIncidentToo()
+    {
+        Guid vehicleId;
+        await using (var db = CreateDb())
+        {
+            var vehicle = new Vehicle(JurisdictionId, AgencyA, new VehicleDetails { MakeCode = "FORD", ModelYear = 2004 });
+            db.Vehicles.Add(vehicle);
+            await db.SaveChangesAsync();
+            vehicleId = vehicle.Id;
+        }
+        var citationId = await CitationAsync(plate: null);
+        await Send(new LinkCitationVehicleCommand(citationId, vehicleId));
+
+        var incident = await CreateIncidentAsync();
+        var role = await RoleAsync(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(
+            new Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement.LinkVehicleInvolvementCommand(
+                Modules.Records.Domain.Common.InvolvementOwnerTypes.Incident, incident, vehicleId, role, null)));
+    }
+
+    [Fact]
+    public async Task TheToLinkList_HoldsOnlyTheCitationsTheCallersWriteScopeCovers()
+    {
+        await VehicleAsync(plate: "ZZQ9090");
+        var mine = await CitationAsync(noState: true, plate: "ZZQ9090");
+        ActAs(UserB, AgencyA);
+        var theirs = await CitationAsync(noState: true, plate: "ZZQ9090");
+        ActAs(UserA, AgencyA);
+        await IndexAsync();
+
+        Assert.Equal(new[] { mine, theirs }.Order(),
+            (await Send(new GetCitationVehiclesToLinkQuery(null))).Items.Select(i => i.CitationId).Order());
+
+        ActWith(new HashSet<string>(StringComparer.Ordinal) { Permissions.CitationWrite, Permissions.CitationRead, Permissions.VehicleRead },
+            new Dictionary<string, PermissionScope> { [Permissions.CitationWrite] = PermissionScope.Own });
+        Assert.Equal(mine, Assert.Single((await Send(new GetCitationVehiclesToLinkQuery(null))).Items).CitationId);
+    }
+
+    [Fact]
+    public void ADatabaseFailure_IsLeftForTheNextPass_AnyOtherIsRecorded()
+    {
+        Assert.True(CitationVehicleIndexer.IsDatabaseFailure(new DbUpdateConcurrencyException("conflict")));
+        Assert.True(CitationVehicleIndexer.IsDatabaseFailure(new InvalidOperationException("wrapped", new TimeoutException())));
+        Assert.False(CitationVehicleIndexer.IsDatabaseFailure(new InvalidOperationException("a fault")));
+        Assert.False(CitationVehicleIndexer.IsDatabaseFailure(new FormatException("a value")));
+    }
+
+    [Fact]
     public async Task AUserLinksOnlyAnIssuedCitation_WithTheVehicleRead_NotUnderAnotherUsersLock()
     {
         var vehicleId = await VehicleAsync();
@@ -439,7 +543,7 @@ public sealed class CitationVehicleIndexerFlowTests : MasterIndexHarness
             (left.State, left.FailureCode, left.VehicleId));
 
         var list = await Send(new GetCitationVehiclesToLinkQuery());
-        Assert.Equal([ambiguous, failed], list.Items.Select(i => i.CitationId).Order());
+        Assert.Equal(new[] { ambiguous, failed }.Order(), list.Items.Select(i => i.CitationId).Order());
         Assert.Equal(failed, Assert.Single((await Send(new GetCitationVehiclesToLinkQuery(CitationVehicleLinkStates.Failed))).Items).CitationId);
 
         // Kept to the agency.

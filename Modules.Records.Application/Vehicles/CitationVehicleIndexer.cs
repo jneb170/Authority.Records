@@ -76,7 +76,10 @@ public static class CitationVehicleIndexer
                 {
                     db.DetachAllTracked();
                     tally.Failures.Add(new CitationVehicleIndexFailure(citationId, ex));
-                    await RecordFailureAsync(db, jurisdictionId, citationId, tally, cancellationToken);
+                    // A database that failed the save (a conflict, a timeout, a dropped connection) is tried again next pass;
+                    // anything else is a fault in the citation's values or the code, left to a person as Failed.
+                    if (!IsDatabaseFailure(ex))
+                        await RecordFailureAsync(db, jurisdictionId, citationId, tally, cancellationToken);
                 }
                 finally
                 {
@@ -89,25 +92,38 @@ public static class CitationVehicleIndexer
     }
 
     /// <summary>
-    /// The citations a pass takes: issued, not deleted, their lock not held, with a vehicle row, and either no link or an
-    /// indexer's link that is pending, off in an agency now on, or read from values the row no longer has.
+    /// The citations a pass takes: issued, not deleted, their lock not held, and either a vehicle row with no link or with an
+    /// indexer's link that is pending, off in an agency now on, or read from values the row no longer has; or no vehicle row
+    /// any more (a correction removed it) with an indexer's link still holding what it read.
     /// </summary>
     internal static IQueryable<Guid> WorkQuery(IApplicationDbContext db, Guid jurisdictionId, IReadOnlyCollection<Guid> onAgencies) =>
         from c in db.Citations.AsNoTracking()
         where c.JurisdictionId == jurisdictionId && c.IsIssued && c.LockedByUserId == null
-        join v in db.CitationVehicles.AsNoTracking() on c.Id equals v.CitationId
+        join v in db.CitationVehicles.AsNoTracking() on c.Id equals v.CitationId into rows
+        from v in rows.DefaultIfEmpty()
         join l in db.CitationVehicleLinks.AsNoTracking() on c.Id equals l.CitationId into links
         from l in links.DefaultIfEmpty()
-        where l == null
-              || (l.LinkedBy == CitationVehicleLinkers.Indexer
-                  && (l.State == CitationVehicleLinkStates.Pending
-                      || (l.State == CitationVehicleLinkStates.Off && onAgencies.Contains(c.AgencyId))
-                      || l.PlateNumberRead != v.PlateNumber
-                      || l.PlateStateIdRead != v.PlateStateId
-                      || l.MakeRead != v.Make
-                      || l.ModelYearRead != v.ModelYear))
+        where (v != null
+               && (l == null
+                   || (l.LinkedBy == CitationVehicleLinkers.Indexer
+                       && (l.State == CitationVehicleLinkStates.Pending
+                           || (l.State == CitationVehicleLinkStates.Off && onAgencies.Contains(c.AgencyId))
+                           || l.PlateNumberRead != v.PlateNumber
+                           || l.PlateStateIdRead != v.PlateStateId
+                           || l.MakeRead != v.Make
+                           || l.ModelYearRead != v.ModelYear))))
+              || (v == null
+                  && l != null
+                  && l.LinkedBy == CitationVehicleLinkers.Indexer
+                  && (l.State != CitationVehicleLinkStates.NotIndexable
+                      || l.PlateNumberRead != null || l.PlateStateIdRead != null || l.MakeRead != null || l.ModelYearRead != null))
         orderby c.Id
         select c.Id;
+
+    /// <summary>A failure of the database itself (a conflict, a timeout, a dropped connection), retried on the next pass.</summary>
+    public static bool IsDatabaseFailure(Exception ex) =>
+        ex is DbUpdateException or System.Data.Common.DbException or TimeoutException
+        || (ex.InnerException is { } inner && IsDatabaseFailure(inner));
 
     private static async Task<bool> IsOnAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
@@ -127,18 +143,36 @@ public static class CitationVehicleIndexer
             .FirstOrDefaultAsync(cancellationToken);
         var row = await db.CitationVehicles.AsNoTracking().FirstOrDefaultAsync(v => v.CitationId == citationId, cancellationToken);
         var link = await db.CitationVehicleLinks.FirstOrDefaultAsync(l => l.CitationId == citationId, cancellationToken);
-        if (citation is not { IsIssued: true, LockedByUserId: null } || row is null || link is { IsUsers: true })
+        if (citation is not { IsIssued: true, LockedByUserId: null } || link is { IsUsers: true } || (row is null && link is null))
         {
             tally.Skipped++;
             return;
         }
 
-        var read = CitationVehicleValues.From(row);
-        var outcome = onAgencies.Contains(citation.AgencyId)
-            ? await DecideAsync(db, jurisdictionId, citation.AgencyId, citationId, citation.IssueDate, row, cancellationToken)
-            : Outcome.Of(CitationVehicleLinkStates.Off);
+        // A correction that removed the citation's vehicle leaves nothing to index: the indexer's link lets its vehicle go.
+        var read = row is null ? new CitationVehicleValues(null, null, null, null) : CitationVehicleValues.From(row);
+        var outcome = row is null
+            ? Outcome.Of(CitationVehicleLinkStates.NotIndexable)
+            : onAgencies.Contains(citation.AgencyId)
+                ? await DecideAsync(db, jurisdictionId, citation.AgencyId, citationId, citation.IssueDate, row, cancellationToken)
+                : Outcome.Of(CitationVehicleLinkStates.Off);
 
         var previousVehicleId = link?.VehicleId;
+
+        // A vehicle already in the index is held as read: a delete (D19) or the loss of its last identifier (D1) saved since
+        // the decision makes this save a conflict, and one deleted already leaves the citation for the next pass.
+        if (outcome is { State: CitationVehicleLinkStates.Linked, Made: false, VehicleId: { } linkedId } && linkedId != previousVehicleId)
+        {
+            var held = await db.Vehicles.IgnoreQueryFilters([QueryFilterNames.Agency])
+                .FirstOrDefaultAsync(v => v.Id == linkedId, cancellationToken);
+            if (held is null)
+            {
+                tally.Skipped++;
+                return;
+            }
+            db.TouchConcurrencyToken(held);
+        }
+
         if (link is null)
             db.CitationVehicleLinks.Add(CitationVehicleLink.ByIndexer(
                 jurisdictionId, citation.AgencyId, citationId, read, outcome.State, outcome.VehicleId, outcome.Reason));
