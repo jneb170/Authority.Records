@@ -116,10 +116,18 @@ export interface FormTextFieldProps<T extends FieldValues> extends Omit<
   name: FieldPath<T>;
   control: Control<T>;
   isReadOnly?: boolean;
+  /** Upper-case what was changed when the user leaves the field (a licence number), and ask the keyboard for capitals. */
+  upperCase?: boolean;
 }
 
 /** A text field bound to React Hook Form, with its id for the error summary and its error tied to it. */
-export function FormTextField<T extends FieldValues>({ formId, name, control, ...props }: FormTextFieldProps<T>) {
+export function FormTextField<T extends FieldValues>({
+  formId,
+  name,
+  control,
+  upperCase,
+  ...props
+}: FormTextFieldProps<T>) {
   const { field, fieldState } = useController({ name, control });
   return (
     <TextField
@@ -128,9 +136,17 @@ export function FormTextField<T extends FieldValues>({ formId, name, control, ..
       name={name}
       value={(field.value as string | null | undefined) ?? ''}
       onChange={field.onChange}
-      onBlur={field.onBlur}
+      onBlur={() => {
+        // On leaving, and only a value the user changed, so tabbing through a stored value keeps it (as FormText).
+        const value = (field.value as string | null | undefined) ?? '';
+        if (upperCase && !props.isReadOnly && fieldState.isDirty && value !== value.toUpperCase()) {
+          field.onChange(value.toUpperCase());
+        }
+        field.onBlur();
+      }}
       inputRef={field.ref}
       error={fieldState.error?.message}
+      {...(upperCase ? { autoCapitalize: 'characters' as const, spellCheck: false } : {})}
     />
   );
 }

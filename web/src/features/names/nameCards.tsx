@@ -182,6 +182,9 @@ export function NameFields({
                 {...b}
                 name="driversLicenseNumber"
                 label="Driver’s license number"
+                upperCase
+                autoCapitalize="characters"
+                spellCheck={false}
                 maxLength={50}
                 mono
                 autoComplete="off"

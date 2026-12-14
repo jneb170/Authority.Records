@@ -157,3 +157,28 @@ describe('ErrorSummary', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 });
+
+function UpperCaseHarness({ stored }: { stored: string }) {
+  const form = useForm<{ licence: string }>({ defaultValues: { licence: stored } });
+  return <FormTextField formId="u" control={form.control} name="licence" label="Licence" upperCase />;
+}
+
+describe('FormTextField upperCase', () => {
+  it('upper-cases what the user typed when they leave the field, and asks the keyboard for capitals', async () => {
+    render(<UpperCaseHarness stored="" />);
+    const field = screen.getByRole('textbox', { name: 'Licence' });
+    expect(field).toHaveAttribute('autocapitalize', 'characters');
+    await userEvent.type(field, 'ab12x');
+    expect(field).toHaveValue('ab12x');
+    await userEvent.tab();
+    expect(field).toHaveValue('AB12X');
+  });
+
+  it('leaves a stored value alone when the user only tabs through it', async () => {
+    render(<UpperCaseHarness stored="ab12x" />);
+    const field = screen.getByRole('textbox', { name: 'Licence' });
+    await userEvent.click(field);
+    await userEvent.tab();
+    expect(field).toHaveValue('ab12x');
+  });
+});
