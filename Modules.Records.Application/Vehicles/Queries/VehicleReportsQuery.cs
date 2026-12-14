@@ -19,7 +19,8 @@ namespace Modules.Records.Application.Vehicles.Queries;
 /// on (incidents and arrests), the property entries of items naming the vehicle (D24) are null without
 /// <see cref="Permissions.PropertyRead"/> or a readable report type, and each report type the lists could hold that the
 /// caller cannot read is named in <see cref="VehicleReportsDto.WithheldReportTypes"/>, so a list without its entries is not
-/// taken for none. Citation links come with PR 7.
+/// taken for none. The issued citations linked to the vehicle (PR 7, D16) are listed with <see cref="Permissions.CitationRead"/>
+/// and null, withheld, without it.
 /// </summary>
 [RequiresPermission(Permissions.VehicleRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.Vehicle, SubjectKey = nameof(VehicleId))]
@@ -35,13 +36,26 @@ public sealed record GetVehicleReportsQuery(Guid VehicleId) : IRequest<VehicleRe
 /// </param>
 /// <param name="WithheldReportTypes">
 /// The report types whose entries the lists leave out because the caller cannot read them (<c>Incident</c>, <c>Arrest</c>,
-/// and <c>Citation</c> with the property read, since only a property entry can be on a citation), in that order; empty when
-/// nothing is withheld.
+/// <c>Citation</c>), in that order; empty when nothing is withheld.
+/// </param>
+/// <param name="CitationLinks">
+/// The caller's agency's citations whose vehicle is linked to this vehicle (D16), newest link first; null, withheld, without
+/// the citation read.
 /// </param>
 public sealed record VehicleReportsDto(
     IReadOnlyList<InvolvementDto>? Involvements,
     IReadOnlyList<InvolvementDto>? PropertyInvolvements,
-    IReadOnlyList<string> WithheldReportTypes);
+    IReadOnlyList<string> WithheldReportTypes,
+    IReadOnlyList<VehicleCitationLinkDto>? CitationLinks = null);
+
+/// <summary>An issued citation whose vehicle is linked to the vehicle (roadmap 1.9, D16). Never the plate the link read.</summary>
+/// <param name="LinkedBy"><c>Indexer</c> or <c>User</c>.</param>
+public sealed record VehicleCitationLinkDto(
+    Guid CitationId,
+    string CitationNumber,
+    DateTime? IssuedAtUtc,
+    string LinkedBy,
+    DateTime LinkedAtUtc);
 
 public sealed class GetVehicleReportsHandler : IRequestHandler<GetVehicleReportsQuery, VehicleReportsDto?>
 {
@@ -83,11 +97,24 @@ public sealed class GetVehicleReportsHandler : IRequestHandler<GetVehicleReports
                 .WhereVisibleTo(access, _db), cancellationToken);
         }
 
-        // The report types the lists could hold, less those the caller reads: with the property read, a citation too, as a
-        // property entry may be on one.
-        var listed = canReadProperty ? ReportTypes : vehicleReports;
-        var withheld = ReportTypes.Where(t => listed.Contains(t) && !readable.Contains(t)).ToList();
-        return new VehicleReportsDto(involvements, property, withheld);
+        // Citation links (D16): the agency's own (the agency filter), each through its citation's visibility.
+        IReadOnlyList<VehicleCitationLinkDto>? citations = null;
+        if (readable.Contains(InvolvementOwnerTypes.Citation))
+        {
+            var visible = _db.Citations.AsNoTracking().WhereVisibleTo(access);
+            citations = await (
+                    from l in _db.CitationVehicleLinks.AsNoTracking()
+                    where l.VehicleId == request.VehicleId && l.State == CitationVehicleLinkStates.Linked
+                    join c in visible on l.CitationId equals c.Id
+                    orderby l.LinkedAtUtc descending, l.Id
+                    select new VehicleCitationLinkDto(c.Id, c.CitationNum, c.IssuedAtUtc, l.LinkedBy, l.LinkedAtUtc))
+                .ToListAsync(cancellationToken);
+        }
+
+        // Every report type the lists could hold (a citation through its links, and as a property entry), less those the
+        // caller reads.
+        var withheld = ReportTypes.Where(t => !readable.Contains(t)).ToList();
+        return new VehicleReportsDto(involvements, property, withheld, citations);
     }
 
     private static readonly IReadOnlyList<string> ReportTypes =

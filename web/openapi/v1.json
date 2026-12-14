@@ -5682,6 +5682,68 @@
         },
         "type": "object"
       },
+      "CitationVehicleLinkDto": {
+        "properties": {
+          "citationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "failureCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "linkedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "linkedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "linkedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "vehicleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vehicleRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "citationId",
+          "state",
+          "failureCode",
+          "vehicleId",
+          "vehicleRecordNumber",
+          "linkedBy",
+          "linkedByUserId",
+          "linkedAtUtc"
+        ],
+        "type": "object"
+      },
       "CitationVehicleRequest": {
         "properties": {
           "carriesHazardousMaterial": {
@@ -5738,6 +5800,46 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "CitationVehicleToLinkDto": {
+        "properties": {
+          "citationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "citationNumber": {
+            "type": "string"
+          },
+          "failureCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "linkedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "citationId",
+          "citationNumber",
+          "issuedAtUtc",
+          "state",
+          "failureCode",
+          "linkedAtUtc"
+        ],
         "type": "object"
       },
       "CitationViolationFlagDto": {
@@ -13968,6 +14070,21 @@
         ],
         "type": "object"
       },
+      "LinkCitationVehicleRequest": {
+        "properties": {
+          "vehicleId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "vehicleId"
+        ],
+        "type": "object"
+      },
       "LinkPersonRequest": {
         "properties": {
           "nameId": {
@@ -20929,6 +21046,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/CitationDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfCitationVehicleToLinkDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CitationVehicleToLinkDto"
             },
             "type": "array"
           },
@@ -34761,6 +34919,39 @@
         ],
         "type": "object"
       },
+      "VehicleCitationLinkDto": {
+        "properties": {
+          "citationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "citationNumber": {
+            "type": "string"
+          },
+          "issuedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "linkedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "linkedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "citationId",
+          "citationNumber",
+          "issuedAtUtc",
+          "linkedBy",
+          "linkedAtUtc"
+        ],
+        "type": "object"
+      },
       "VehicleDetailsRequest": {
         "properties": {
           "features": {
@@ -35642,6 +35833,15 @@
       },
       "VehicleReportsDto": {
         "properties": {
+          "citationLinks": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleCitationLinkDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "involvements": {
             "items": {
               "$ref": "#/components/schemas/InvolvementDto"
@@ -42582,6 +42782,52 @@
         ]
       }
     },
+    "/api/v1/citations/vehicle-links": {
+      "get": {
+        "description": "state narrows it to Ambiguous or Failed. Needs citation.write and vehicle.read, and lists only the citations your citation.write scope covers.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCitationVehicleToLinkDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's citations whose vehicle is for a person to link: Ambiguous and Failed, oldest first",
+        "tags": [
+          "Vehicles"
+        ]
+      }
+    },
     "/api/v1/citations/violation-flags": {
       "get": {
         "description": "The same for every agency. A citation's violationFlags carries these keys by name.",
@@ -43327,6 +43573,94 @@
         "summary": "Restore a deleted citation",
         "tags": [
           "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/vehicle-link": {
+      "delete": {
+        "description": "The link becomes Pending and the indexer looks at the citation again on its next pass; a vehicle it made stays. Audited. A citation with no link is left as it is.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Hand the citation's vehicle back to the citation vehicle indexer",
+        "tags": [
+          "Vehicles"
+        ]
+      },
+      "get": {
+        "description": "state is None until the citation vehicle indexer reaches the citation (a draft never is), then Pending, Linked, Ambiguous, NotIndexable, Failed or Off; failureCode says why a citation was left ambiguous or failed. Needs citation.read and vehicle.read. Never the plate, make or year the link read.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitationVehicleLinkDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Which vehicle record the citation's vehicle is linked to, and how",
+        "tags": [
+          "Vehicles"
+        ]
+      },
+      "put": {
+        "description": "Needs citation.write and vehicle.read; the citation's lock must not be another user's (409). From then on the indexer leaves the citation alone. A vehicle that is not there is a 422.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkCitationVehicleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Link or relink the issued citation's vehicle to a vehicle record",
+        "tags": [
+          "Vehicles"
         ]
       }
     },
@@ -61095,6 +61429,9 @@
       "name": "Evidence"
     },
     {
+      "name": "Vehicles"
+    },
+    {
       "name": "Locations"
     },
     {
@@ -61126,9 +61463,6 @@
     },
     {
       "name": "Property"
-    },
-    {
-      "name": "Vehicles"
     },
     {
       "name": "Protection orders"

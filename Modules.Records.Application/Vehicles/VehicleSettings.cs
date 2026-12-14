@@ -10,7 +10,8 @@ internal sealed record VehicleSettings(
     string DuplicateMatch,
     string DuplicateVinMatch,
     IReadOnlyList<string> StatusSupervised,
-    IReadOnlyList<string> StatusNotice)
+    IReadOnlyList<string> StatusNotice,
+    string IndexFromCitations)
 {
     public static async Task<VehicleSettings> GetAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
@@ -20,6 +21,7 @@ internal sealed record VehicleSettings(
             VehicleDuplicateMatchModes.Resolve(settings.Effective(ConfigurationKeys.VehicleDuplicateMatch)),
             VehicleDuplicateVinMatchModes.Resolve(settings.Effective(ConfigurationKeys.VehicleDuplicateVinMatch)),
             VehicleStatusValues.FromSetting(settings.Effective(ConfigurationKeys.VehicleStatusSupervised), VehicleStatusValues.SupervisedDefault),
-            VehicleStatusValues.FromSetting(settings.Effective(ConfigurationKeys.VehicleStatusNotice), VehicleStatusValues.NoticeDefault));
+            VehicleStatusValues.FromSetting(settings.Effective(ConfigurationKeys.VehicleStatusNotice), VehicleStatusValues.NoticeDefault),
+            VehicleIndexFromCitationsModes.Resolve(settings.Effective(ConfigurationKeys.VehicleIndexFromCitations)));
     }
 }

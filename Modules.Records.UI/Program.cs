@@ -84,6 +84,12 @@ builder.Services.Configure<Shared.Infrastructure.Names.NameDuplicateScanOptions>
     builder.Configuration.GetSection(Shared.Infrastructure.Names.NameDuplicateScanOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Names.NameDuplicateScanService>();
 
+// The citation vehicle indexer (roadmap 1.9, D16): links each issued citation's vehicle to a vehicle record, its first pass
+// the backfill. Here, in the one deployed host, so two processes never index at once.
+builder.Services.Configure<Shared.Infrastructure.Vehicles.CitationVehicleIndexerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Vehicles.CitationVehicleIndexerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Vehicles.CitationVehicleIndexerService>();
+
 // Roadmap 1.5: ends sessions past their absolute limit and removes old session rows. Here, in the one deployed host.
 builder.Services.AddHostedService<UserSessionSweeper>();
 

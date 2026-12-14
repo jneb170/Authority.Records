@@ -26,6 +26,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
     public DbSet<VehiclePlate> VehiclePlates { get; set; } = null!;
     public DbSet<VehiclePersonLink> VehiclePersonLinks { get; set; } = null!;
     public DbSet<VehicleStatusEntry> VehicleStatusEntries { get; set; } = null!;
+    public DbSet<CitationVehicleLink> CitationVehicleLinks { get; set; } = null!;
     public DbSet<VehicleReadModel> VehicleReadModels { get; set; } = null!;
     public DbSet<ProtectionOrder> ProtectionOrders { get; set; } = null!;
     public DbSet<Warrant> Warrants { get; set; } = null!;

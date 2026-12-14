@@ -112,6 +112,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<VehiclePlate> VehiclePlates => Set<VehiclePlate>();
     public DbSet<VehiclePersonLink> VehiclePersonLinks => Set<VehiclePersonLink>();
     public DbSet<VehicleStatusEntry> VehicleStatusEntries => Set<VehicleStatusEntry>();
+    public DbSet<CitationVehicleLink> CitationVehicleLinks => Set<CitationVehicleLink>();
     public DbSet<ProtectionOrder> ProtectionOrders => Set<ProtectionOrder>();
     public DbSet<Warrant> Warrants => Set<Warrant>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
