@@ -75,7 +75,8 @@ test('a supervisor takes over the lock; the former holder is told who, when and 
   // The taker holds the lock and edits the newest read.
   await expect(taker.getByText('You are editing')).toBeVisible();
   await expect(taker.getByRole('status').filter({ hasText: `You took over ${holderName}’s lock` })).toBeVisible();
-  await expect(taker.getByRole('textbox', { name: /Incident number/ })).toBeFocused();
+  // The incident number is read only, so focus goes to the first field that can be edited.
+  await expect(taker.getByRole('textbox', { name: /CFS number/ })).toBeFocused();
   const takerDescription = taker.getByRole('textbox', { name: 'Description' });
   await expect(takerDescription).toHaveValue(savedByHolder); // read again after the take-over
   const newest = `Supervisor's edit ${Date.now()}`;

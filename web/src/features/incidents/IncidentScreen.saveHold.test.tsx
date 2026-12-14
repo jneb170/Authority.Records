@@ -142,6 +142,13 @@ const press = (name: string) => userEvent.click(screen.getByRole('button', { nam
 const form = () => screen.getByRole<HTMLFormElement>('form', { name: 'Incident details' });
 
 describe('the report’s Save while a subform holds input', () => {
+  it('keeps the incident number read only while the rest of the report is being edited', async () => {
+    await mount('None');
+    expect(offered.save).toBeTypeOf('function'); // editing
+    expect(screen.getByRole('textbox', { name: /Incident number/ })).toHaveAttribute('readonly');
+    expect(screen.getByRole('textbox', { name: /CFS number/ })).not.toHaveAttribute('readonly');
+  });
+
   it('waits for a NIBRS entry being written, with the reason, and Enter in a field does not save', async () => {
     await mount('None');
     expect(saveBlocked).toBeUndefined();
