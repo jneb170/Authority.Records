@@ -166,8 +166,15 @@ export function SnapshotSection({
               picklist={ArrestPicklists.race}
               loadedId={loaded.sRaceId}
             />
-            <FormTextField {...common} name="sHeightInches" label="Height (inches)" maxLength={3} mono />
-            <FormTextField {...common} name="sWeightLbs" label="Weight (lbs)" maxLength={4} mono />
+            <FormTextField
+              {...common}
+              name="sHeightInches"
+              label="Height (inches)"
+              maxLength={3}
+              inputMode="numeric"
+              mono
+            />
+            <FormTextField {...common} name="sWeightLbs" label="Weight (lbs)" maxLength={4} inputMode="numeric" mono />
             <PicklistField
               {...common}
               name="sHairColorId"
@@ -217,7 +224,14 @@ export function SnapshotSection({
 
       <h3 className={styles.subTitle}>Contact</h3>
       <div className={styles.grid}>
-        <FormTextField {...common} name="sPrimaryPhone" label="Primary phone" maxLength={25} autoComplete="off" />
+        <FormTextField
+          {...common}
+          name="sPrimaryPhone"
+          label="Primary phone"
+          inputMode="tel"
+          maxLength={25}
+          autoComplete="off"
+        />
         <FormTextField
           {...common}
           name="sPrimaryPhoneExtension"
@@ -239,7 +253,14 @@ export function SnapshotSection({
           maxLength={10}
           autoComplete="off"
         />
-        <FormTextField {...common} name="sOtherPhone" label="Other phone" maxLength={25} autoComplete="off" />
+        <FormTextField
+          {...common}
+          name="sOtherPhone"
+          label="Other phone"
+          inputMode="tel"
+          maxLength={25}
+          autoComplete="off"
+        />
         <FormTextField
           {...common}
           name="sOtherPhoneExtension"

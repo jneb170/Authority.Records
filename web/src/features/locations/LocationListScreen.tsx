@@ -254,7 +254,14 @@ function Filters({ params, onApply }: { params: LocationListParams; onApply: (f:
         selectedKey={values.state ?? ''}
         onSelectionChange={(state) => set({ state: state || undefined })}
       />
-      <TextField label="ZIP" value={values.zip ?? ''} onChange={(zip) => set({ zip })} maxLength={10} mono />
+      <TextField
+        label="ZIP"
+        value={values.zip ?? ''}
+        onChange={(zip) => set({ zip })}
+        maxLength={10}
+        inputMode="numeric"
+        mono
+      />
       <TextField
         label="Common place name"
         value={values.place ?? ''}
