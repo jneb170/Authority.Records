@@ -159,20 +159,31 @@ public static class CitationVehicleIndexer
 
         var previousVehicleId = link?.VehicleId;
 
+        // The vehicle the indexer made from this citation, if it still stands: the one linked, or after a hand-back (which
+        // clears the link's vehicle) the one made from it by the indexer itself.
+        var own = previousVehicleId
+                  ?? await db.Vehicles.AsNoTracking()
+                      .IgnoreQueryFilters([QueryFilterNames.Agency])
+                      .Where(v => v.JurisdictionId == jurisdictionId && v.CreatedFromOwnerType == InvolvementOwnerTypes.Citation
+                                  && v.CreatedFromOwnerId == citationId && v.CreatedBy == Guid.Empty)
+                      .Select(v => (Guid?)v.Id)
+                      .FirstOrDefaultAsync(cancellationToken);
+
         // A correction the vehicle made from this citation no longer fits (its make or year now conflicts, or the plate has no
         // state) would leave the citation for a person over a vehicle about to be retired: decide again without it.
-        if (row is not null && previousVehicleId is { } own && outcome.VehicleId != own
+        if (row is not null && own is { } ownId && outcome.VehicleId != ownId
             && outcome.State == CitationVehicleLinkStates.Ambiguous
-            && await RetirableAsync(db, own, citationId, cancellationToken) is not null)
-            outcome = await DecideAsync(db, jurisdictionId, citation.AgencyId, citationId, citation.IssueDate, row, own, cancellationToken);
+            && await RetirableAsync(db, ownId, citationId, cancellationToken) is not null)
+            outcome = await DecideAsync(db, jurisdictionId, citation.AgencyId, citationId, citation.IssueDate, row, ownId, cancellationToken);
 
-        // A vehicle already in the index is held as read: a delete (D19) or the loss of its last identifier (D1) saved since
-        // the decision makes this save a conflict, and one deleted already leaves the citation for the next pass.
+        // A vehicle already in the index is read again, tracked, and its concurrency token moved: a delete (D19) or the loss of
+        // its last identifier (D1) saved after this read makes the save a conflict, and one deleted or no longer identified
+        // since the decision leaves the citation for the next pass.
         if (outcome is { State: CitationVehicleLinkStates.Linked, Made: false, VehicleId: { } linkedId } && linkedId != previousVehicleId)
         {
             var held = await db.Vehicles.IgnoreQueryFilters([QueryFilterNames.Agency])
                 .FirstOrDefaultAsync(v => v.Id == linkedId, cancellationToken);
-            if (held is null)
+            if (held is not { IsIdentified: true })
             {
                 tally.Skipped++;
                 return;
@@ -186,8 +197,8 @@ public static class CitationVehicleIndexer
         else
             link.Index(read, outcome.State, outcome.VehicleId, outcome.Reason);
 
-        if (previousVehicleId is { } previous && previous != outcome.VehicleId
-            && await RetireIfUnusedAsync(db, previous, citationId, cancellationToken))
+        if (own is { } retiring && retiring != outcome.VehicleId
+            && await RetireIfUnusedAsync(db, retiring, citationId, cancellationToken))
             tally.VehiclesRetired++;
 
         await db.SaveChangesAsync(cancellationToken);
@@ -366,6 +377,8 @@ public static class CitationVehicleIndexer
             .FirstOrDefaultAsync(v => v.Id == vehicleId, cancellationToken);
         if (vehicle is null
             || vehicle.CreatedFromOwnerType != InvolvementOwnerTypes.Citation || vehicle.CreatedFromOwnerId != citationId
+            // Made by the indexer and never changed by a person: a user may also name a citation as a vehicle's source.
+            || vehicle.CreatedBy != Guid.Empty || (vehicle.ModifiedBy is { } by && by != Guid.Empty)
             || vehicle.IsLocked
             || vehicle.VinState == VehicleVinStates.Known || vehicle.OwnerAppliedNumber is not null
             || vehicle.PersonLinks.Count > 0

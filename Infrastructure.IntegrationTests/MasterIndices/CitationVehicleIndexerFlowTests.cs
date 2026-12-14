@@ -354,6 +354,47 @@ public sealed class CitationVehicleIndexerFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task AVehicleAPersonEntered_FromTheCitation_IsNeverRetired()
+    {
+        var citationId = await CitationAsync();
+        var entered = await VehicleAsync(); // a clerk's vehicle, naming the citation as its source
+        await using (var db = CreateDb())
+        {
+            var vehicle = await db.Vehicles.IgnoreQueryFilters().SingleAsync(v => v.Id == entered);
+            db.Entry(vehicle).Property(nameof(Vehicle.CreatedFromOwnerType)).CurrentValue = InvolvementOwnerTypes.Citation;
+            db.Entry(vehicle).Property(nameof(Vehicle.CreatedFromOwnerId)).CurrentValue = citationId;
+            await db.SaveChangesAsync();
+        }
+        await IndexAsync();
+        Assert.Equal(entered, (await LinkAsync(citationId))!.VehicleId);
+
+        await CorrectPlateAsync(citationId, OtherPlate);
+        var pass = await IndexAsync();
+
+        Assert.Equal(0, pass.VehiclesRetired);
+        Assert.False((await VehiclesAsync()).Single(v => v.Id == entered).IsDeleted);
+        Assert.NotEqual(entered, (await LinkAsync(citationId))!.VehicleId);
+    }
+
+    [Fact]
+    public async Task AHandedBackCitationWithNoPlateState_IsLinkedAgain_NotLeftForAPersonOverItsOwnVehicle()
+    {
+        var citationId = await CitationAsync(noState: true, plate: "NST4004");
+        await IndexAsync();
+        var made = (await LinkAsync(citationId))!.VehicleId!.Value;
+
+        await Send(new UnlinkCitationVehicleCommand(citationId));
+        var pass = await IndexAsync();
+
+        var link = (await LinkAsync(citationId))!;
+        Assert.Equal((CitationVehicleLinkStates.Linked, CitationVehicleLinkers.Indexer), (link.State, link.LinkedBy));
+        // The plate alone matched only the vehicle made from this citation: it is made again and the old one retired.
+        Assert.Equal(1, pass.VehiclesRetired);
+        Assert.Single((await VehiclesAsync()).Where(v => !v.IsDeleted && v.CreatedFromOwnerId == citationId));
+        Assert.True((await VehiclesAsync()).Single(v => v.Id == made).IsDeleted);
+    }
+
+    [Fact]
     public async Task AVehicleSomeoneElseRelies_On_IsNotRetired()
     {
         // Two citations of the same car: the second links to the vehicle the first made.
