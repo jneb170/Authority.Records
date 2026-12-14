@@ -62,6 +62,12 @@ nav[aria-label='Breadcrumb'] a {
   min-width: var(--link-target);
 }
 
+/* The breadcrumb's list is a flex row in each feature's stylesheet: centred, so the separators and the current page
+ * stay on the line of a taller link. */
+nav[aria-label='Breadcrumb'] ol {
+  align-items: center;
+}
+
 /* A disclosure's summary is a target too: its padding centres the line in the link target, keeping the marker. */
 summary {
   min-height: var(--link-target);

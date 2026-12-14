@@ -173,12 +173,27 @@ describe('sizes by density', () => {
     expect(rem(root['--link-target'])).toBeGreaterThanOrEqual(1.5);
   });
 
-  it('only Automatic follows the device: the query names no density, so Standard keeps the desk sizes', () => {
-    // Every rule inside the pointer query is for :root without a density; a chosen density, Standard included, is
-    // written to data-density and so never matches it (D8).
+  it('only Automatic follows the device: the pointer query holds one rule, for :root without a density', () => {
     const start = css.indexOf('@media (any-pointer: coarse) {');
     expect(start).toBeGreaterThan(-1);
-    const selectors = [...css.slice(start).matchAll(/([^{}]+)\{[^{}]*\}/g)].slice(0, 1).map((m) => (m[1] ?? '').trim());
-    expect(selectors).toEqual([':root:not([data-density])']);
+    let depth = 0;
+    let end = css.indexOf('{', start);
+    for (; end < css.length; end++) {
+      if (css[end] === '{') depth++;
+      else if (css[end] === '}' && --depth === 0) break;
+    }
+    const body = css.slice(css.indexOf('{', start) + 1, end);
+    expect([...body.matchAll(/([^{}]+)\{[^{}]*\}/g)].map((m) => (m[1] ?? '').trim())).toEqual([
+      ':root:not([data-density])',
+    ]);
+  });
+
+  it('no rule sizes a density other than Touch and Compact, so a stored Standard keeps the desk sizes', () => {
+    const sizeTokens = ['--control-height', '--row-height', '--touch-target', '--link-target', '--control-font-size'];
+    const sized = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => /\[data-density/.test(m[1] ?? '') && !/:not\(\[data-density\]\)/.test(m[1] ?? ''))
+      .filter((m) => sizeTokens.some((t) => (m[2] ?? '').includes(`${t}:`)))
+      .map((m) => (m[1] ?? '').trim().replace(/"/g, "'"));
+    expect(sized.sort()).toEqual([":root[data-density='comfortable']", ":root[data-density='compact']"]);
   });
 });
