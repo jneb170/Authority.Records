@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +13,7 @@ using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Primitives;
 
 namespace Modules.Records.Application.Admin.Commands.RebuildReadModels;
@@ -31,9 +33,33 @@ public sealed class RebuildReadModelsHandler
         _restrictions   = restrictions;
     }
 
+    /// <summary>The code of the refusal when a rebuild of the jurisdiction is already running.</summary>
+    public const string AlreadyRunningCode = "read-models.rebuild.running";
+
+    // One rebuild per jurisdiction at a time: it clears each table before refilling it, so two at once would clear
+    // each other's rows. The app runs as one process, so a process-wide set is the whole guard.
+    private static readonly ConcurrentDictionary<Guid, byte> Running = new();
+
     public async Task<RebuildReadModelsResult> Handle(
         RebuildReadModelsCommand request,
         CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        if (!Running.TryAdd(jurisdictionId, 0))
+            throw new DomainException(AlreadyRunningCode,
+                "A rebuild of the read models is already running. Wait for it to finish, then run it again if the lists are still wrong.");
+
+        try
+        {
+            return await RebuildAsync(cancellationToken);
+        }
+        finally
+        {
+            Running.TryRemove(jurisdictionId, out _);
+        }
+    }
+
+    private async Task<RebuildReadModelsResult> RebuildAsync(CancellationToken cancellationToken)
     {
         // Every record's read model is rebuilt, restricted ones included, whoever asks (roadmap 1.3, D19).
         using var system = SystemAccess.Begin();

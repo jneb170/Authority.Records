@@ -3,6 +3,8 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
 
@@ -68,6 +70,55 @@ public sealed class ReadModelRebuildTests : IDisposable
             Assert.Equal("Updated citation", readModel.Description);
             Assert.Equal("CT-200", readModel.CitationNum);
         }
+    }
+
+    [Fact]
+    public async Task RebuildReadModels_Refuses_A_Second_Rebuild_While_One_Runs_And_Allows_One_After()
+    {
+        var tenant = new HoldingTenantProvider(_tenantId, _agencyId);
+        await using var firstContext = CreateContext();
+        var first = Task.Run(() => new RebuildReadModelsHandler(firstContext, tenant)
+            .Handle(new RebuildReadModelsCommand(), CancellationToken.None));
+
+        // The first rebuild holds the jurisdiction's gate and waits inside its work; wait for the event, not a time.
+        await tenant.Reached.Task.WaitAsync(TimeSpan.FromMinutes(1));
+
+        await using (var secondContext = CreateContext())
+        {
+            var refused = await Assert.ThrowsAsync<DomainException>(() =>
+                new RebuildReadModelsHandler(secondContext, new TestTenantProvider(_tenantId, _agencyId))
+                    .Handle(new RebuildReadModelsCommand(), CancellationToken.None));
+            Assert.Equal(RebuildReadModelsHandler.AlreadyRunningCode, refused.Code);
+        }
+
+        tenant.Release.SetResult();
+        await first.WaitAsync(TimeSpan.FromMinutes(1));
+
+        await using var thirdContext = CreateContext();
+        await new RebuildReadModelsHandler(thirdContext, new TestTenantProvider(_tenantId, _agencyId))
+            .Handle(new RebuildReadModelsCommand(), CancellationToken.None);
+    }
+
+    // Blocks the second time the jurisdiction is read: the handler takes its gate on the first read and starts work on the second.
+    private sealed class HoldingTenantProvider(Guid tenantId, Guid agencyId) : ITenantProvider
+    {
+        private int _reads;
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Guid GetJurisdictionId()
+        {
+            if (Interlocked.Increment(ref _reads) == 2)
+            {
+                Reached.SetResult();
+                Release.Task.Wait(TimeSpan.FromMinutes(1));
+            }
+            return tenantId;
+        }
+
+        public Guid GetAgencyId() => agencyId;
+        public Guid GetUserId() => Guid.Empty;
+        public void SetJurisdictionId(Guid jurisdictionId) { }
     }
 
     public void Dispose()

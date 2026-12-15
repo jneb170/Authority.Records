@@ -345,6 +345,10 @@ public static class ApiProblems
         DomainException { Code: ConfigurationChangedCode } changed =>
             Problem(StatusCodes.Status409Conflict, changed.Code, "Configuration changed", changed.Message),
 
+        // A second read-model rebuild while one runs for the jurisdiction: wait for it, then run it again if still needed.
+        DomainException { Code: Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsHandler.AlreadyRunningCode } running =>
+            Problem(StatusCodes.Status409Conflict, running.Code, "Rebuild already running", running.Message),
+
         // Two seeds of the evidence defaults at once (roadmap 1.11): seed again, and only what is still missing is added.
         DomainException { Code: Modules.Records.Application.Evidence.Locations.EvidenceDefaults.ChangedMeanwhileCode } seeded =>
             Problem(StatusCodes.Status409Conflict, seeded.Code, "Changed meanwhile", seeded.Message),
