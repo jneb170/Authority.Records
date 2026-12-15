@@ -100,7 +100,7 @@ files against the table every ten merges or so.
 - A built PR is one unit whatever its size: an early 1.11 PR (picklists) counts the same as a late one (disposition).
   Packets are not equal; 1.11 PR 3b was larger than most. This tends to overstate early progress by a few points.
 - Splits: 1.3R, 1.5, 1.11 and 1.23 are counted by packet, not by the spec's own item count; 1.5 and 1.23 are M but carry 11 and 8 PRs.
-- `web-citations` is not a roadmap ID (a React screens item the conductor tracks); without it the figure is 40.2%.
+- `web-citations` is not a roadmap ID (a React screens item the conductor tracks); without it the figure is 41.9%.
 - Not counted as progress: owner steps (1.6, 1.6I), the AWS bill report, and anything with no spec yet.
 
 The owner set the demo date aside on 4 December. The aim now is to finish the tier 1 features in
