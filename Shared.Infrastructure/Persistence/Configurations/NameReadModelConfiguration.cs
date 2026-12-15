@@ -63,6 +63,8 @@ public sealed class NameReadModelConfiguration : IEntityTypeConfiguration<NameRe
         builder.HasIndex(x => new { x.JurisdictionId, x.SuffixId });
         builder.HasIndex(x => new { x.JurisdictionId, x.DeceasedDate });
         builder.HasIndex(x => x.DriversLicenseNumber);
+        // Roadmap 1.14 (A3): the search sends every term of digits to each index as a record number.
+        builder.HasIndex(x => new { x.JurisdictionId, x.RecordNumber });
 
         builder.Property(x => x.IsUnidentified).HasDefaultValue(false);
         builder.Property(x => x.FingerprintClassification).HasMaxLength(Name.FingerprintClassificationMaxLength);

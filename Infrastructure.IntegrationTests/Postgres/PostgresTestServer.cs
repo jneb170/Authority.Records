@@ -134,7 +134,11 @@ public sealed class PostgresTestDatabase : IDisposable
         }
     }
 
-    private void ExecuteOnServer(string sql)
+    /// <summary>
+    /// Runs a statement on the server, outside this database: for what a connection to the database cannot do, such as
+    /// dropping a role that owned it once it is gone.
+    /// </summary>
+    public void ExecuteOnServer(string sql)
     {
         var builder = new NpgsqlConnectionStringBuilder(_serverConnectionString) { Pooling = false };
         if (string.IsNullOrEmpty(builder.Database))

@@ -1272,6 +1272,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     {
         base.OnModelCreating(modelBuilder);
 
+        // Roadmap 1.14 (D11): trigram indexes serve the search's case-insensitive contains. A trusted extension since
+        // PostgreSQL 13, so the database's owner creates it without being a superuser. SQLite ignores the annotation.
+        modelBuilder.HasPostgresExtension("pg_trgm");
+
         ApplyGlobalFilters(modelBuilder);
 
         ApplyJurisdictionConfiguration(modelBuilder);

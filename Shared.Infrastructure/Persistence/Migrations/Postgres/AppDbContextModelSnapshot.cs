@@ -20,6 +20,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("Modules.Records.Application.Abstractions.Audit.RestrictedRefusalCheck", b =>
@@ -202,6 +203,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("PrimaryIncidentId");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("JurisdictionId", "RecordNumber");
 
                     b.ToTable("ArrestReadModels", (string)null);
                 });
@@ -652,6 +655,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasIndex("UpdatedAtUtc");
 
+                    b.HasIndex("JurisdictionId", "RecordNumber");
+
                     b.ToTable("CitationReadModels", (string)null);
                 });
 
@@ -862,6 +867,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasIndex("UpdatedAtUtc");
 
+                    b.HasIndex("JurisdictionId", "RecordNumber");
+
                     b.ToTable("IncidentReadModels", (string)null);
                 });
 
@@ -1005,9 +1012,19 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasKey("Id");
 
+                    b.HasIndex("StreetNumber");
+
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("StreetNumber"), new[] { "text_pattern_ops" });
+
+                    b.HasIndex("Zip");
+
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Zip"), new[] { "text_pattern_ops" });
+
                     b.HasIndex("JurisdictionId", "City");
 
                     b.HasIndex("JurisdictionId", "CommonPlaceName");
+
+                    b.HasIndex("JurisdictionId", "RecordNumber");
 
                     b.HasIndex("JurisdictionId", "StateId");
 
@@ -1171,6 +1188,18 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasKey("Id");
 
+                    b.HasIndex("FirstNameKey");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("FirstNameKey"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("FirstNameKey"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("LastNameKey");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("LastNameKey"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("LastNameKey"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("JurisdictionId", "DateOfBirth");
+
                     b.HasIndex("JurisdictionId", "DriversLicenseKey");
 
                     b.HasIndex("JurisdictionId", "FbiNumberKey");
@@ -1178,6 +1207,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("JurisdictionId", "StateIdKey");
 
                     b.HasIndex("JurisdictionId", "NameType", "FirstNameKey");
+
+                    b.HasIndex("JurisdictionId", "NameType", "FirstNameSoundex");
 
                     b.HasIndex("JurisdictionId", "NameType", "LastNameKey", "FirstNameKey");
 
@@ -1381,6 +1412,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasIndex("JurisdictionId", "RaceId");
 
+                    b.HasIndex("JurisdictionId", "RecordNumber");
+
                     b.HasIndex("JurisdictionId", "SexId");
 
                     b.HasIndex("JurisdictionId", "SuffixId");
@@ -1580,7 +1613,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasKey("Id");
 
+                    b.HasIndex("OwnerAppliedNumber");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("OwnerAppliedNumber"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("OwnerAppliedNumber"), new[] { "gin_trgm_ops" });
+
                     b.HasIndex("RecordNumber");
+
+                    b.HasIndex("SerialNumber");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("SerialNumber"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("SerialNumber"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("JurisdictionId", "OwnerAppliedNumber");
 
@@ -1690,7 +1733,17 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasKey("Id");
 
+                    b.HasIndex("OwnerAppliedNumber");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("OwnerAppliedNumber"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("OwnerAppliedNumber"), new[] { "gin_trgm_ops" });
+
                     b.HasIndex("RecordNumber");
+
+                    b.HasIndex("Vin");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Vin"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Vin"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("JurisdictionId", "OwnerAppliedNumber");
 
@@ -10660,6 +10713,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Number");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Number"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Number"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("VehicleId");
 

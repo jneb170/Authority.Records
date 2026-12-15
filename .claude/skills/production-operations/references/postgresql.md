@@ -287,6 +287,24 @@ The rule from the specification: a query that should ignore case lower-cases bot
 itself. Such a predicate cannot use a plain index. That is acceptable at demo volumes;
 item 1.14 adds indexes for search.
 
+**Search indexes (roadmap 1.14 PR 2, migration `AddSearchIndexes`) [run]:** the model declares `pg_trgm`
+(`HasPostgresExtension`, a trusted extension, so the database's owner creates it without being a superuser:
+`PostgresSearchIndexTests` applies the migrations as such an owner) and trigram GIN indexes on the stored normal forms
+(match keys `LastNameKey` and `FirstNameKey`, `VehiclePlate.Number`, the vehicle's `Vin` and owner-applied number, the
+property item's `SerialNumber` and owner-applied number). The migration's hand-written SQL adds 14 trigram GIN indexes
+on `lower("Column")` of the display text the search compares (`*_LowerTrgm`: names, location address, city and place
+name, vehicle model, property make and model, incident, CFS, local, arrest and citation numbers); EF Core cannot
+declare an index on an expression, so they are not in the model or the snapshot, `EnsureCreated` does not make them,
+and they must be put back by hand if the migration is ever regenerated (its comment says so). Plain indexes serve the
+rest: `(JurisdictionId, RecordNumber)` on the incident, arrest, citation, name and location read models, a match key's
+date of birth and first-name Soundex, and `text_pattern_ops` on a location's ZIP code and street number (a plain B-tree
+serves `LIKE 'x%'` only under the C collation). The search lowers a typed word with `SearchText.Lower`
+(`ToLowerInvariant`), which folds every letter as `lower()` does under ICU `en-US` (checked on the database), not A to
+Z only as the charge search's `LowerAscii` above; both escape `%`, `_` and `\` through `SearchText.EscapeLike`. Rows
+written after a GIN index is built wait in its pending list, which the planner prices as unindexed, until a `VACUUM` or
+autovacuum's analyze moves them in; a manual `ANALYZE` alone does not. `PostgresSearchVolumeTests` shows the planner
+choosing each index on its own at 50,000 to 100,000 rows (`SearchVolumeFixture`).
+
 `citext` and nondeterministic ICU collations are the two database-side alternatives. In
 PostgreSQL 16 `LIKE` does not work with a nondeterministic collation **[unverified]**.
 Neither can be exercised by the SQLite tests.

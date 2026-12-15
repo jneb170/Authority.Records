@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Search;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Charges.Queries.SearchCharges;
@@ -72,24 +73,24 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
             var code = statute.Groups["code"].Value.ToUpperInvariant();
             // The section is literal text: "30._2" must not match "30.02". Both sides are lower-cased so the
             // match ignores case on PostgreSQL as it does on SQLite (production-operations, postgresql.md).
-            var section = $"{EscapeLike(LowerAscii(statute.Groups["section"].Value))}%";
+            var section = SearchText.StartsWith(LowerAscii(statute.Groups["section"].Value));
             var byStatute = query.Where(c => c.StatuteCode == code &&
-                                             EF.Functions.Like(c.StatuteCitation!.ToLower(), section, "\\"));
+                                             EF.Functions.Like(c.StatuteCitation!.ToLower(), section, SearchText.Escape));
             if (await byStatute.AnyAsync(cancellationToken))
                 return await ToListAsync(byStatute, request.StatuteFirst, cancellationToken);
         }
 
         foreach (var word in term.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            var pattern = $"%{EscapeLike(LowerAscii(word))}%";
+            var pattern = SearchText.Contains(LowerAscii(word));
             query = query.Where(c =>
-                EF.Functions.Like(c.OffenseName.ToLower(), pattern, "\\") ||
-                EF.Functions.Like(c.UcrCode.ToLower(), pattern, "\\") ||
-                EF.Functions.Like(c.ChargeLevel.ToLower(), pattern, "\\") ||
-                EF.Functions.Like(c.CrimeAgainst.ToLower(), pattern, "\\") ||
-                (c.StatuteCitation != null && EF.Functions.Like(c.StatuteCitation.ToLower(), pattern, "\\")) ||
-                (c.DpsOffenseCode != null && EF.Functions.Like(c.DpsOffenseCode.ToLower(), pattern, "\\")) ||
-                (c.NibrsCandidateCodes != null && EF.Functions.Like(c.NibrsCandidateCodes.ToLower(), pattern, "\\")));
+                EF.Functions.Like(c.OffenseName.ToLower(), pattern, SearchText.Escape) ||
+                EF.Functions.Like(c.UcrCode.ToLower(), pattern, SearchText.Escape) ||
+                EF.Functions.Like(c.ChargeLevel.ToLower(), pattern, SearchText.Escape) ||
+                EF.Functions.Like(c.CrimeAgainst.ToLower(), pattern, SearchText.Escape) ||
+                (c.StatuteCitation != null && EF.Functions.Like(c.StatuteCitation.ToLower(), pattern, SearchText.Escape)) ||
+                (c.DpsOffenseCode != null && EF.Functions.Like(c.DpsOffenseCode.ToLower(), pattern, SearchText.Escape)) ||
+                (c.NibrsCandidateCodes != null && EF.Functions.Like(c.NibrsCandidateCodes.ToLower(), pattern, SearchText.Escape)));
         }
 
         return await ToListAsync(query, request.StatuteFirst, cancellationToken);
@@ -137,10 +138,6 @@ public sealed partial class SearchChargesHandler : IRequestHandler<SearchCharges
             for (var i = 0; i < source.Length; i++)
                 span[i] = source[i] is >= 'A' and <= 'Z' ? (char)(source[i] + 32) : source[i];
         });
-
-    /// <summary>Literal search: "<$100" must not treat % or _ as wildcards.</summary>
-    private static string EscapeLike(string value) =>
-        value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_").Replace("[", "\\[");
 
     [GeneratedRegex(@"^(?<code>[A-Za-z]{2,4})\s+(?<section>\d+[A-Za-z]?\.[\w().\-]*)$")]
     private static partial Regex StatuteTerm();
