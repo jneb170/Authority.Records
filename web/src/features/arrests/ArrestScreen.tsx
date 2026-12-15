@@ -3,7 +3,7 @@
 // lifecycle actions (ArrestActions) and holds the shared narratives card. Re-copying the snapshot and mugshots stay on
 // the classic page for now, linked only for users who hold the permission the server checks.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useController, useForm, type Control } from 'react-hook-form';
+import { useController, useForm, useWatch, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -54,6 +54,7 @@ import {
   arrestFormSchema,
   arrestLabels,
   arrestServerFields,
+  arrestTypeDraftWarning,
   arrestValues,
   arrestedAtChoices,
   blankSnapshot,
@@ -218,7 +219,10 @@ function ArrestEditor({
   if (editing && !hasEdited) setHasEdited(true);
 
   const typeSetting = useQuery(picklistSettingQuery(ArrestPicklists.arrestType));
+  // Where the agency requires an arrest type, an arrest that is not final is saved without one and the field warns;
+  // only a final arrest's save needs one, as finalizing does (usability item 7, "warn, don't block, on drafts").
   const arrestTypeRequired = typeSetting.data?.isRequired ?? false;
+  const typeNeededToSave = arrestTypeRequired && arrest.isFinalized;
 
   const [saveError, setSaveError] = useState<unknown>();
   // The links staged in edit mode (links.ts), sent with Save.
@@ -262,7 +266,7 @@ function ArrestEditor({
       arrestFormSchema({
         zone,
         modes,
-        arrestTypeRequired,
+        arrestTypeRequired: typeNeededToSave,
         timeUnknown: arrest.arrestedAtTimeUnknown,
         loadedSnapshot: Object.fromEntries(snapshotFields.map((f) => [f, baseline[f]])) as Record<
           SnapshotField,
@@ -270,7 +274,7 @@ function ArrestEditor({
         >,
         loaded: { arrestedAt: baseline.arrestedAt, arrestedAtChoice: baseline.arrestedAtChoice },
       }),
-    [zone, modes, arrestTypeRequired, arrest.arrestedAtTimeUnknown, baseline],
+    [zone, modes, typeNeededToSave, arrest.arrestedAtTimeUnknown, baseline],
   );
   const form = useForm<ArrestFormValues>({
     resolver: zodResolver(schema),
@@ -280,6 +284,7 @@ function ArrestEditor({
   });
   const { control, handleSubmit, reset: resetForm, formState, watch } = form;
   const { field: location } = useController({ name: 'locationId', control });
+  const typedType = useWatch({ control, name: 'arrestTypeId' });
   // A fresh read (after a save, on focus, after Modify) replaces every value the user has not edited and keeps the
   // edits (formRefresh.ts). Only a new read resets; a change in what is staged does not, so a 204's cleared snapshot
   // is not replaced by the read before the save.
@@ -978,7 +983,12 @@ function ArrestEditor({
                   picklist={ArrestPicklists.arrestType}
                   isReadOnly={!changeable}
                   loadedId={baseline.arrestTypeId}
-                  isRequired={arrestTypeRequired}
+                  isRequired={typeNeededToSave}
+                  description={
+                    changeable && arrestTypeRequired && !arrest.isFinalized && !typedType
+                      ? arrestTypeDraftWarning
+                      : undefined
+                  }
                 />
               </div>
               {/* A record type the user cannot read is not shown at all, not as "None": that would be a false

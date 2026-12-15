@@ -13,7 +13,7 @@ namespace Modules.Records.Application.Arrests.Queries.GetArrestReadiness;
 /// What the arrest still lacks that the rules already in force require (roadmap 2.6): the linked name, an arrest time not
 /// in the future and, where the agency's jurisdiction requires it, finality (the arrest close policy's rules,
 /// <see cref="ArrestClosePolicy.Requirements"/>), and the arrest type where the agency's ArrestType picklist requires one
-/// (the save's rule, <c>SaveArrestPageCommandValidator</c>). Nothing new is required here. Where the agency reviews arrest
+/// (<see cref="ArrestTypeRequirement"/>: finalizing refuses an arrest without one; saving it before then is allowed). Nothing new is required here. Where the agency reviews arrest
 /// reports, the review panel says whether approval is needed; it is not an item of the record. Null when the arrest is not
 /// found.
 /// </summary>
@@ -59,16 +59,11 @@ public sealed class GetArrestReadinessHandler(
             .ToList();
 
         // The arrest type sits between the date and finality in the page's order.
-        if (arrest.ArrestTypeId is null && await ArrestTypeRequiredAsync(arrest.AgencyId, cancellationToken))
+        if (arrest.ArrestTypeId is null && await ArrestTypeRequirement.IsRequiredAsync(db, arrest.AgencyId, cancellationToken))
             failing.Insert(failing.Count(i => i is ArrestReadinessItems.Arrestee or ArrestReadinessItems.ArrestDate), ArrestReadinessItems.ArrestType);
 
         return new ArrestReadinessDto(failing, JoinLabels(failing));
     }
-
-    /// <summary>Whether the agency requires an arrest type (its <see cref="PicklistTypes.ArrestType"/> picklist setting), as the save does.</summary>
-    private Task<bool> ArrestTypeRequiredAsync(Guid agencyId, CancellationToken cancellationToken) =>
-        db.PicklistSettings.AsNoTracking()
-            .AnyAsync(s => s.AgencyId == agencyId && s.PicklistType == PicklistTypes.ArrestType && s.IsRequired, cancellationToken);
 
     private static string JoinLabels(IReadOnlyList<string> codes)
     {

@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.CloseArrest;
 using Modules.Records.Application.Arrests.Commands.FinalizeArrest;
 using Modules.Records.Application.Arrests.Commands.OpenArrest;
 using Modules.Records.Application.Arrests.Queries.GetArrestReadiness;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
@@ -62,6 +64,77 @@ public sealed partial class IncidentReviewFlowTests
         var other = await CreateArrestAsync(AgencyB, named: true);
         ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.True((await Send(new GetArrestReadinessQuery(other.Id)))!.IsComplete);
+    }
+
+    /// <summary>
+    /// Usability item 7, "warn, don't block, on drafts": the arrest type the agency requires is listed, not demanded,
+    /// until the arrest is finalized or closed, each refused without one. Another agency's setting is not this agency's.
+    /// </summary>
+    [Fact]
+    public async Task Finalizing_and_closing_are_refused_without_the_arrest_type_the_agency_requires()
+    {
+        var arrest = await CreateArrestAsync(AgencyA, named: true);
+        await using (var db = CreateDb())
+        {
+            db.PicklistSettings.Add(new PicklistSetting(JurisdictionId, AgencyB, PicklistTypes.ArrestType, isRequired: true));
+            await db.SaveChangesAsync();
+        }
+        ActAsOfficer();
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, "Incident,Supplement");
+        await Send(new OpenArrestCommand(arrest.Id));
+
+        await using (var db = CreateDb())
+        {
+            db.PicklistSettings.Add(new PicklistSetting(JurisdictionId, AgencyA, PicklistTypes.ArrestType, isRequired: true));
+            await db.SaveChangesAsync();
+        }
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new FinalizeArrestCommand(arrest.Id)));
+        Assert.Equal("arrest.finalize.type-required", refused.Code);
+        // Closing too, even forced: a closed arrest is not edited again, so it would never get one.
+        var closeRefused = await Assert.ThrowsAsync<DomainException>(() => Send(new CloseArrestCommand(arrest.Id, Force: true)));
+        Assert.Equal("arrest.close.type-required", closeRefused.Code);
+        await using (var db = CreateDb())
+        {
+            var stored = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrest.Id);
+            Assert.False(stored.IsFinalized);
+            Assert.Equal(RecordStatus.Open, stored.Status);
+        }
+        Assert.Equal([ArrestReadinessItems.ArrestType], (await Send(new GetArrestReadinessQuery(arrest.Id)))!.Missing);
+    }
+
+    /// <summary>
+    /// A closed arrest cannot be locked to add a type, and an incident may need it final to close: one closed before the
+    /// agency required a type is still finalized, and finalizing an arrest already final asks nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_closed_arrest_without_a_type_is_still_finalized_after_the_agency_requires_one()
+    {
+        var arrest = await CreateArrestAsync(AgencyA, named: true);
+        var alreadyFinal = await CreateArrestAsync(AgencyA, named: true);
+        ActAsOfficer();
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, "Incident,Supplement");
+        await Send(new OpenArrestCommand(arrest.Id));
+        await Send(new CloseArrestCommand(arrest.Id));
+        await Send(new OpenArrestCommand(alreadyFinal.Id));
+        await Send(new FinalizeArrestCommand(alreadyFinal.Id));
+
+        await using (var db = CreateDb())
+        {
+            db.PicklistSettings.Add(new PicklistSetting(JurisdictionId, AgencyA, PicklistTypes.ArrestType, isRequired: true));
+            await db.SaveChangesAsync();
+        }
+
+        await Send(new FinalizeArrestCommand(arrest.Id));
+        await Send(new FinalizeArrestCommand(arrest.Id));
+        // An open arrest final before the agency required a type: finalizing it again changes nothing and asks nothing.
+        await Send(new FinalizeArrestCommand(alreadyFinal.Id));
+        await using (var db = CreateDb())
+        {
+            var stored = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrest.Id);
+            Assert.True(stored.IsFinalized);
+            Assert.Null(stored.ArrestTypeId);
+        }
     }
 
     [Fact]

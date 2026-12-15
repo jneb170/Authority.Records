@@ -18,7 +18,7 @@ Ranked, most important first:
 4. One shared date-time field: types 1430/14:30/2:30p, Now button, agency clock (incidents use datetime-local).
 5. Unknown/unidentified person from Add person on the incident, with age range and description.
 6. NIBRS victims/offenders: offer the report's own people first ("Add from people").
-7. Warn, don't block, on drafts: citation court on save, arrest type on create; block at issue/finalize.
+7. Warn, don't block, on drafts: citation court on save, arrest type on create; block at issue/finalize. BUILT (usability item 7 PR; `rulings/usability.md`, the web-arrests and web-citations specs' "As built: warn, don't block, on drafts").
 8. New citation opens in Modify at Vehicle; reorder record cards to the Texas form.
 9. One height parser (510, 5-10, 5'10", 70) for names, arrests, citations.
 10. Default plate/licence state to the agency's state; show codes in state lists.

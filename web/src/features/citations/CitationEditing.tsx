@@ -12,7 +12,7 @@
 // too (CitationParts.tsx); a part not changed goes back exactly as read (citationForm.ts). Charges and incidents are
 // edited in a later slice and sent unchanged.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useController, useForm, type Control } from 'react-hook-form';
+import { useController, useForm, useWatch, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -44,6 +44,7 @@ import {
   citationServerFields,
   citationValues,
   correctionReasonMaxLength,
+  courtDraftWarning,
   defendantMoved,
   descriptionMaxLength,
   issueDateChoices,
@@ -122,7 +123,10 @@ export function useCitationEditing(
   const editing = lock.mode === 'editing';
 
   const courtSetting = useQuery(picklistSettingQuery(CitationPicklists.court));
+  // Where the agency requires a court, a pending citation is saved without one and the field warns; only an issued
+  // citation's save needs one, as issuing does (usability item 7, "warn, don't block, on drafts").
   const courtRequired = courtSetting.data?.isRequired ?? false;
+  const courtNeededToSave = courtRequired && citation.isIssued;
   // The agency's CitationCorrectionReason setting (GET /agency/settings); the save's validator decides in the end.
   const reasonRequired = settings.citationCorrectionReasonRequired;
 
@@ -151,7 +155,7 @@ export function useCitationEditing(
           zone,
           modes,
           now: Date.now(),
-          courtRequired,
+          courtRequired: courtNeededToSave,
           timeUnknown: citation.issuedAtTimeUnknown,
           isIssued: citation.isIssued,
           reasonRequired,
@@ -164,6 +168,7 @@ export function useCitationEditing(
   });
   const { control, handleSubmit, reset: resetForm, formState, watch } = form;
   const { field: location } = useController({ name: 'locationId', control });
+  const typedCourt = useWatch({ control, name: 'courtId' });
   // Paused while this screen's own save is out: its answer lands in the cache first, and a refresh then would end the
   // form's submitting state and offer Save again (formRefresh.ts).
   const [saving, setSaving] = useState(false);
@@ -574,7 +579,8 @@ export function useCitationEditing(
         picklist={CitationPicklists.court}
         isReadOnly={readOnly}
         loadedId={defaults.courtId}
-        isRequired={courtRequired}
+        isRequired={courtNeededToSave}
+        description={!readOnly && courtRequired && !citation.isIssued && !typedCourt ? courtDraftWarning : undefined}
       />
       <div className={styles.wide}>
         <FormTextField

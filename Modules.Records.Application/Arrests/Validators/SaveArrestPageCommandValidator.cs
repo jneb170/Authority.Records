@@ -36,11 +36,14 @@ public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArres
                     EntryTimeValidation.AddFailures(context, agencyClock, entered, cmd.EntryTimeZoneId, choice, "Arrest time cannot be in the future.");
             });
 
-        // The arrest page marks the arrest type required when the agency's picklist setting says so (1.25 slice B:
-        // the page's rule, held here so every client meets it).
+        // Where the agency's ArrestType picklist setting requires a type, an arrest that is not yet final is saved without
+        // one and the page warns (the readiness checklist lists it); finalizing is refused without one
+        // (FinalizeArrestHandler). Only a final arrest's save is refused without a type, so finality is never left
+        // holding an arrest the rule would refuse (usability item 7, "warn, don't block, on drafts"; 1.25 slice B held
+        // the rule here so every client meets it).
         RuleFor(x => x.ArrestTypeId)
             .MustAsync(async (cmd, typeId, cancellationToken) =>
-                typeId is not null || dbFactory is null || !await ArrestTypeRequiredAsync(dbFactory, cmd.ArrestId, cancellationToken))
+                typeId is not null || dbFactory is null || !await FinalAndArrestTypeRequiredAsync(dbFactory, cmd.ArrestId, cancellationToken))
             .WithMessage("Arrest type is required.");
 
         RuleFor(x => x.IncidentIdsToAdd)
@@ -79,14 +82,17 @@ public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArres
             .WithMessage(EntryTimeZone.InvalidMessage);
     }
 
-    /// <summary>Whether the agency the arrest belongs to requires an arrest type (its <see cref="PicklistTypes.ArrestType"/> setting).</summary>
-    private static async Task<bool> ArrestTypeRequiredAsync(IApplicationDbContextFactory dbFactory, Guid arrestId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether the arrest is final and the agency it belongs to requires an arrest type (its
+    /// <see cref="PicklistTypes.ArrestType"/> setting): only then does a save need one.
+    /// </summary>
+    private static async Task<bool> FinalAndArrestTypeRequiredAsync(IApplicationDbContextFactory dbFactory, Guid arrestId, CancellationToken cancellationToken)
     {
         await using var lease = dbFactory.Create();
         var db = lease.Context;
         return await (
             from arrest in db.Arrests
-            where arrest.Id == arrestId
+            where arrest.Id == arrestId && arrest.IsFinalized
             join setting in db.PicklistSettings on arrest.AgencyId equals setting.AgencyId
             where setting.PicklistType == PicklistTypes.ArrestType && setting.IsRequired
             select setting.Id).AnyAsync(cancellationToken);

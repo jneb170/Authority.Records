@@ -27,6 +27,8 @@ const posted: unknown[] = [];
 const saved: unknown[] = [];
 let postAnswer: unknown;
 let saveAnswer: unknown;
+/** The agency's ArrestType picklist setting: whether it requires a type. */
+let typeRequired = false;
 const created = {
   id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   recordNumber: 30009,
@@ -82,8 +84,8 @@ vi.mock('./api', async (original) => ({
   }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   picklistSettingQuery: (type: string) => ({
-    queryKey: ['setting', type],
-    queryFn: () => Promise.resolve({ picklistType: type, isRequired: false }),
+    queryKey: ['setting', type, typeRequired],
+    queryFn: () => Promise.resolve({ picklistType: type, isRequired: typeRequired }),
   }),
   postArrest: (body: unknown) => {
     posted.push(body);
@@ -127,6 +129,7 @@ vi.mock('../../api/lookups', async (original) => ({
 }));
 
 const { ArrestCreateScreen } = await import('./ArrestCreateScreen');
+const { arrestTypeDraftWarning } = await import('./arrestForm');
 const { peekHandover } = await import('./handover');
 
 let client: QueryClient;
@@ -160,6 +163,7 @@ describe('a new arrest', () => {
     navigate.mockClear();
     postAnswer = created;
     saveAnswer = created;
+    typeRequired = false;
     user = {
       userId: 'me',
       permissions: ['arrest.read', 'arrest.write', 'name.read', 'incident.read', 'charge.read', 'picklist.read'],
@@ -172,6 +176,19 @@ describe('a new arrest', () => {
     expect(await screen.findAllByText('Choose the arrestee.')).not.toHaveLength(0);
     expect(posted).toHaveLength(0);
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('warns, without blocking, where the agency requires an arrest type: finalizing asks for it (usability item 7)', async () => {
+    typeRequired = true;
+    mount();
+    expect(await screen.findByText(arrestTypeDraftWarning)).toBeInTheDocument();
+    await chooseArrestee();
+    await userEvent.click(screen.getByRole('button', { name: /^Create the arrest/ }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ nameId: created.nameId });
+    // No type chosen: nothing beyond what the create takes, so no second step.
+    expect(saved).toHaveLength(0);
+    expect(screen.queryByText('Choose the arrest type.')).toBeNull();
   });
 
   it('creates from an incident, which is the primary, then opens the arrest, which leads back to it', async () => {

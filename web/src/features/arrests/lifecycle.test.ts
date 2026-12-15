@@ -53,3 +53,16 @@ describe('the arrest lifecycle actions where the agency reviews arrest reports (
     expect(gated('Draft', undefined)).toEqual(['open', 'delete']);
   });
 });
+
+describe('the arrest lifecycle actions where the agency requires an arrest type (usability item 7)', () => {
+  const typed = (status: string, typeMissing: boolean, isFinalized = false) =>
+    arrestActions({ status, isFinalized }, writer, false, false, undefined, typeMissing).map((a) => a.id);
+
+  it('holds Finalize and Close on an open arrest without one, as the server does, and never Open or Delete', () => {
+    expect(typed('Open', true)).toEqual([]);
+    expect(typed('Open', false)).toEqual(['finalize', 'close']);
+    expect(typed('Draft', true)).toEqual(['open', 'delete']);
+    // A closed arrest cannot be locked to add one, so it is still finalized.
+    expect(typed('Closed', true)).toEqual(['finalize']);
+  });
+});

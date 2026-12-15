@@ -1,0 +1,23 @@
+# Rulings: the React usability backlog
+
+Rulings on the items of `Documents/backlog-react-usability.md` that are not part of a roadmap item's file. Format in
+`README.md`.
+
+## Owner decisions (15 December, about 11:07 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: usability item 7, "warn, don't block, on drafts" (the project thread's questions of 15 December, about 10:45 UTC)
+
+- Q1: where the agency requires an arrest type, a missing type blocks at Finalize, not when the arrest leaves Draft
+  (Open and Submit for review do not ask for it); until then the save warns and the readiness checklist lists it, and
+  a final arrest's save still needs it. Carried out in `FinalizeArrestHandler` (`arrest.finalize.type-required`) and
+  `SaveArrestPageCommandValidator`; the web-arrests spec, "As built: warn, don't block, on drafts".
+  - Builder's additions within Q1, reported to the owner: Close is refused without the type too
+    (`arrest.close.type-required`), because a closed arrest is no longer edited and so would never get one; and a
+    closed arrest that has no type (closed before this rule, or before the agency required a type) is still finalized,
+    because it cannot be locked to add one and an incident may need it final to close.
+- Q2: no setting to keep blocking at save. The Court and ArrestType picklists' "Required" now means required before
+  Issue or Finalize (and Close); a setting can be added if an agency asks. Where the court is concerned, a pending
+  citation is created and saved without one, issuing still needs one (a legal element), and an issued citation's save
+  needs one where the setting requires it (`SaveCitationPageCommandValidator`); the web-citations spec, "As built:
+  warn, don't block, on drafts".

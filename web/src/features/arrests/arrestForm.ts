@@ -119,11 +119,21 @@ export const blankSnapshot = {
 } as const satisfies Record<keyof typeof snapshotShape, string>;
 export const snapshotFields = Object.keys(snapshotShape) as SnapshotField[];
 
+/**
+ * What the arrest type field says while the agency requires a type and an arrest that is not final has none: it can be
+ * saved, and finalizing will ask for it (usability item 7, "warn, don't block, on drafts").
+ */
+export const arrestTypeDraftWarning =
+  'Your agency needs an arrest type before the arrest is finalized. You can save without one for now.';
+
 export interface FormContext {
   /** The agency's zone, in which a changed time is entered. */
   zone: string;
   modes: TimeModes;
-  /** Whether the agency requires an arrest type (GET /picklists/ArrestType/setting). */
+  /**
+   * Whether a save needs an arrest type: the agency requires one (GET /picklists/ArrestType/setting) and the arrest is
+   * final. One that is not final is saved without it, and the field warns (arrestTypeDraftWarning).
+   */
   arrestTypeRequired: boolean;
   /** The arrest as loaded: its time was entered as a date only. */
   timeUnknown: boolean;

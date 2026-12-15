@@ -354,22 +354,50 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(JsonValueKind.Null, cleared.GetProperty("vehicle").ValueKind);
     }
 
+    /// <summary>
+    /// Usability item 7, "warn, don't block, on drafts": where the agency requires a court, a pending citation is saved
+    /// without one (the issue check lists it), and only an issued citation's save needs one. Issuing needs a court
+    /// whatever the setting (the legal minimum, held by the issue tests).
+    /// </summary>
     [Fact]
-    public async Task TheCourt_IsRequiredWhereTheAgencySaysSo()
+    public async Task TheCourt_TheAgencyRequires_IsNotAskedForOnAPendingCitationsSave_OnlyAtIssueAndAfter()
     {
         var agency = Guid.NewGuid();
         await host.KeepRolesOnLegacyBasisAsync(agency); // an agency from before the default role set (1.3 PR 6)
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
-        var court = await host.AddPicklistItemAsync(agency, PicklistTypes.Court, "MC", "Municipal Court");
+        var choices = await ChoicesAsync(officer, agency);
         var id = await CreateCitationAsync(officer);
-        object Save(Guid? courtId) => new { description = "Speeding", issueDate = "2026-11-20T14:30:00", courtId };
-
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(null)));
+        var citationNum = (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("citationNum").GetString()!;
+        Dictionary<string, object?> Save(Guid? courtId, object? extra = null)
+        {
+            var body = Complete(choices, citationNum, extra: extra);
+            body["courtId"] = courtId;
+            return body;
+        }
 
         await host.SetPicklistRequiredAsync(agency, PicklistTypes.Court);
-        var missing = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(null)), HttpStatusCode.BadRequest);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
+
+        // Pending: saved without the court, and the issue check lists it.
+        var pending = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(null)));
+        Assert.Equal(JsonValueKind.Null, pending.GetProperty("courtId").ValueKind);
+        var check = await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/issue-check"));
+        Assert.Contains(check.GetProperty("problems").EnumerateArray(), p => p.GetProperty("code").GetString() == "Court");
+
+        // Issuing asks for it.
+        var refused = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/citations/{id}/issue"), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("citation.issue.incomplete", Problem.Code(refused));
+        Assert.Contains(refused.GetProperty("problems").EnumerateArray(), p => p.GetProperty("code").GetString() == "Court");
+        Assert.False((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("isIssued").GetBoolean());
+
+        Assert.Equal(choices.Court, (await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(choices.Court)))).GetProperty("courtId").GetGuid());
+        Assert.True((await JsonAsync(await officer.PostAsync($"/api/v1/citations/{id}/issue"))).GetProperty("isIssued").GetBoolean());
+
+        // Issued: a correction can no longer clear the court.
+        var missing = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+            Save(null, new { correctionReason = "Court cleared" })), HttpStatusCode.BadRequest);
         Assert.Equal("Court is required.", missing.GetProperty("errors").GetProperty("CourtId")[0].GetString());
-        Assert.Equal(court, (await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(court)))).GetProperty("courtId").GetGuid());
+        Assert.Equal(choices.Court, (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("courtId").GetGuid());
     }
 
     [Fact]

@@ -20,7 +20,11 @@ export type CreateArrestRequest = components['schemas']['CreateArrestRequest'];
 type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'> | undefined;
 
 /** The form's own fields; the arrestee, incidents and charges are chosen in pickers and held beside it. */
-export const newArrestSchema = (ctx: { zone: string; modes: TimeModes; arrestTypeRequired: boolean }) =>
+/**
+ * The create asks for no arrest type even where the agency requires one: a new arrest is not final, and the screen
+ * warns instead (usability item 7, "warn, don't block, on drafts"). Finalizing refuses an arrest without one.
+ */
+export const newArrestSchema = (ctx: { zone: string; modes: TimeModes }) =>
   z
     .object({
       // The arrestee's name record, chosen in the name search ("Name is required", CreateArrestHandler).
@@ -35,9 +39,8 @@ export const newArrestSchema = (ctx: { zone: string; modes: TimeModes; arrestTyp
       arrestedAtChoice: z.enum(['earlier', 'later']).optional(),
     })
     .superRefine((v, issue) => {
-      const add = (path: 'arrestedAt' | 'arrestedAtChoice' | 'arrestTypeId', message: string) =>
+      const add = (path: 'arrestedAt' | 'arrestedAtChoice', message: string) =>
         issue.addIssue({ code: 'custom', path: [path], message });
-      if (ctx.arrestTypeRequired && !v.arrestTypeId) add('arrestTypeId', 'Choose the arrest type.');
       // "Arrest date is required" (CreateArrestHandler); a date alone when the time of day is unknown.
       if (v.timeUnknown) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(v.arrestedAt)) add('arrestedAt', 'Enter the date of the arrest.');

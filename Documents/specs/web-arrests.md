@@ -92,6 +92,31 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 
 PRs 3 to 5 follow whichever shared pieces merge first; the order above is the preferred one.
 
+## As built: warn, don't block, on drafts
+
+Usability item 7 (`Documents/backlog-react-usability.md`; rulings in `Documents/rulings/usability.md`). Where the
+agency's ArrestType picklist setting requires a type:
+
+- **Create and save warn.** New arrest and an arrest that is not final are saved without a type. The field says "Your
+  agency needs an arrest type before the arrest is finalized. You can save without one for now." while it is empty
+  (`arrestTypeDraftWarning`, `arrestForm.ts`), and the record's readiness checklist lists "an arrest type"
+  (`GetArrestReadinessQuery`).
+- **Finalize and Close block.** `FinalizeArrestHandler` (on an open arrest) and `CloseArrestHandler` refuse an arrest
+  without a type with the 422 `arrest.finalize.type-required` or `arrest.close.type-required` (`ArrestTypeRequirement`;
+  each asks after the arrest's own rules, and Close's force does not skip it), so the actions answer says why each is
+  not offered, and the record does not offer them (`arrestActions`, `typeMissing`). Close
+  blocks too because a closed arrest is no longer edited, so it would never get the type. Open and Submit for review
+  do not ask for it.
+- **A final arrest's save blocks**, as before ("Arrest type is required.", `SaveArrestPageCommandValidator`), so a
+  save never takes the type off a final arrest; the field is then marked required.
+- **What finalizing asks of a closed arrest.** Finalize asks for the type of an open arrest only. A closed arrest cannot
+  be locked to add one, and an incident in a jurisdiction that requires its arrests final closes only once they are, so
+  a closed arrest left without a type (closed before this rule, or before the agency required the type) can still be
+  finalized; finalizing an arrest that is already final asks nothing either.
+- **The warning shows while editing**, and on New arrest, never in view mode, where nothing can be saved.
+- **The classic arrest page** (`ArrestDetails.razor`, while it stands) still refuses a save without the type, the old
+  stricter rule; it is not changed under the React-only rule and goes with classic retirement.
+
 ## Who it is for
 
 From `Documents/personas.md`, the `rms-data-entry` skill (`references/arrest-booking-citation-entry.md`) and the
@@ -235,7 +260,9 @@ column:
     allowed on a save, but the server does not generate one then, so clearing a saved number asks first: "This
     arrest will have no arrest number. A blank number is generated only when an arrest is created."
   - Arrested at: see [Times](#times).
-  - Arrest type: the ArrestType picklist. It is required when `/picklists/ArrestType/setting` says so, and an item
+  - Arrest type: the ArrestType picklist. Where `/picklists/ArrestType/setting` requires it, an arrest that is not
+    final is saved (and created) without one and the field warns; a final arrest's save needs one, and Finalize and
+    Close are refused without one (see [As built: warn, don't block, on drafts](#as-built-warn-dont-block-on-drafts)). An item
     that is retired or another agency's is kept, as `PicklistField` does for locations.
   - The arrestee, the primary incident and the location, each as a link to its record (React where the screen
     exists, else classic). In edit mode each is a picker (PR 3).
@@ -407,7 +434,8 @@ what the create could not take.
      the officer in one form. If the React Names track has shipped its own create dialog by then, use theirs.
 2. **Arrested at** (required), defaulting to now, with "Time unknown".
 3. **Arrest number.** Optional, "Generated when left blank", as the server does.
-4. **Arrest type.** Required when the agency's setting says so.
+4. **Arrest type.** Where the agency's setting requires it, the field warns and the arrest is created without it (see
+   [As built: warn, don't block, on drafts](#as-built-warn-dont-block-on-drafts)).
 5. **Primary incident** and **other incidents**, by search.
    - From an incident (`?incident=<incident id>`), the incident is the primary. Create waits until it is read.
      Cancel goes back to it; a created arrest opens with "Back to incident …" in its notice, since the incident screen

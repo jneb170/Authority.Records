@@ -11,7 +11,15 @@ import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
-import { arrestKeys, arrestReviewQuery, markArrestDeleted, unlessDeleted, type Arrest } from './api';
+import {
+  ArrestPicklists,
+  arrestKeys,
+  arrestReviewQuery,
+  markArrestDeleted,
+  picklistSettingQuery,
+  unlessDeleted,
+  type Arrest,
+} from './api';
 import { arrestActions, runArrestAction, type ArrestAction } from './lifecycle';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
@@ -38,6 +46,10 @@ export function ArrestActions({
     ...arrestReviewQuery(arrest.id),
     enabled: unlessDeleted(queryClient, arrest.id),
   });
+  // Where the agency requires an arrest type, Finalize and Close wait for one, as the server does (usability item 7); the
+  // readiness checklist says so.
+  const { data: typeSetting } = useQuery(picklistSettingQuery(ArrestPicklists.arrestType));
+  const typeMissing = (typeSetting?.isRequired ?? false) && !arrest.arrestTypeId;
   const actions = arrestActions(
     arrest,
     user,
@@ -48,6 +60,7 @@ export function ArrestActions({
       closeNeedsApproval: review.actions.closeNeedsApproval,
       pending: review.reviewStatus === 'Pending',
     },
+    typeMissing,
   );
   const [asking, setAsking] = useState<ArrestAction>();
   const [busy, setBusy] = useState(false);

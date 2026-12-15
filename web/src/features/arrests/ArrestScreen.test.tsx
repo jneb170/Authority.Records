@@ -36,6 +36,8 @@ let readFails = false;
 let failReadsAfterSave = false;
 let releaseRead: () => void = () => undefined;
 const saved: unknown[] = [];
+/** The agency's ArrestType picklist setting: whether it requires a type. */
+let typeRequired = false;
 const incA = 'aaaa0000-0000-4000-8000-000000000001';
 const incB = 'aaaa0000-0000-4000-8000-000000000002';
 let linkedIncidents: unknown[] = [];
@@ -139,8 +141,8 @@ vi.mock('./api', async (original) => ({
   picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   picklistSettingQuery: (type: string) => ({
-    queryKey: ['setting', type],
-    queryFn: () => Promise.resolve({ picklistType: type, isRequired: false }),
+    queryKey: ['setting', type, typeRequired],
+    queryFn: () => Promise.resolve({ picklistType: type, isRequired: typeRequired }),
   }),
   arrestReviewQuery: (id: string) => ({
     queryKey: ['arrests', 'detail', id, 'review'],
@@ -232,6 +234,7 @@ vi.mock('../../api/lookups', async (original) => ({
 }));
 
 const { ArrestScreen } = await import('./ArrestScreen');
+const { arrestTypeDraftWarning } = await import('./arrestForm');
 const { handOver } = await import('./handover');
 
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -294,6 +297,7 @@ describe('the arrest record', () => {
     acquireAnswer = undefined;
     reviewAnswer = undefined;
     amendedWith.length = 0;
+    typeRequired = false;
     linkedIncidents = [
       {
         linkId: 'l1',
@@ -390,6 +394,33 @@ describe('the arrest record', () => {
       atTimeOfName: null,
       nameId: base.nameId,
     });
+  });
+
+  it('saves an arrest that is not final without the type the agency requires, warning; a final one needs it', async () => {
+    saved.length = 0;
+    typeRequired = true;
+    const view = mount();
+    // Not in view mode, where nothing can be saved: asked once the setting has been read.
+    const modify = await screen.findByRole('button', { name: /Modify/ });
+    await waitFor(() => expect(client.getQueryData(['setting', 'ArrestType', true])).toBeDefined());
+    expect(screen.queryByText(arrestTypeDraftWarning)).toBeNull();
+    await userEvent.click(modify);
+    expect(await screen.findByText(arrestTypeDraftWarning)).toBeInTheDocument();
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ arrestTypeId: null });
+    view.unmount();
+
+    // Final: the save is refused without a type, as the server refuses it, and the field no longer warns.
+    saved.length = 0;
+    record = { ...base, isFinalized: true };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.click(firstSave());
+    expect((await screen.findAllByText('Choose the arrest type.')).length).toBeGreaterThan(0);
+    expect(saved).toHaveLength(0);
+    expect(screen.queryByText(arrestTypeDraftWarning)).toBeNull();
   });
 
   it('asks again which of a repeated hour once the time is changed, never reusing the old answer', async () => {

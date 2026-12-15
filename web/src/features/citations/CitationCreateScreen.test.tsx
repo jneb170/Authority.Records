@@ -62,6 +62,7 @@ vi.mock('./api', async (original) => ({
 }));
 
 const { CitationCreateScreen } = await import('./CitationCreateScreen');
+const { courtDraftWarning } = await import('./citationForm');
 
 function mount(incidentId?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -109,14 +110,14 @@ describe('a new citation', () => {
     expect(nav.state({})).toEqual({ citationCreated: 40009 });
   });
 
-  it('asks for the court where the agency requires one, before anything is sent', async () => {
+  it('warns, without blocking, where the agency requires a court: issuing asks for it (usability item 7)', async () => {
     courtRequired = true;
     mount();
-    await screen.findByText('Court');
-    await waitFor(() => expect(screen.getAllByText('*').length).toBeGreaterThan(1));
+    await screen.findByText(courtDraftWarning);
     await create();
-    expect((await screen.findAllByText('Court is required.')).length).toBeGreaterThan(0);
-    expect(posted).toHaveLength(0);
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ courtId: null });
+    expect(screen.queryByText('Court is required.')).toBeNull();
   });
 
   it('asks for a defendant, before anything is sent, from a role that can search and create names', async () => {

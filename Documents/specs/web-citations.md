@@ -58,6 +58,20 @@ listed under [Build on what exists](#build-on-what-exists).
 PRs 3 to 8 may merge in another order when the API or a shared piece lands first; the order above is the preferred
 one.
 
+## As built: warn, don't block, on drafts
+
+Usability item 7 (`Documents/backlog-react-usability.md`; rulings in `Documents/rulings/usability.md`). Where the
+agency's Court picklist setting requires a court:
+
+- **Create and save warn.** New citation and a pending citation are saved without a court. The field says "Your agency
+  needs a court before the citation is issued. You can save without one for now." while it is empty
+  (`courtDraftWarning`, `citationForm.ts`), and the issue checklist lists the court as a problem.
+- **Issue blocks.** Issuing needs a court whatever the setting, as the law does (`CitationIssueRequirements`, the 422
+  `citation.issue.incomplete`).
+- **An issued citation's save blocks**, as before ("Court is required.", `SaveCitationPageCommandValidator`): a
+  correction cannot clear the court; the field is then marked required.
+- **The warning shows while editing**, and on New citation, never in view mode, where nothing can be saved.
+
 ## Who it is for
 
 From `Documents/personas.md`, the `rms-data-entry` skill (`references/arrest-booking-citation-entry.md`) and the
@@ -138,9 +152,9 @@ Rules from the API the screens depend on:
   issued citation without `correctionReason` while the agency's `CitationCorrectionReason` setting requires it (400 on
   `correctionReason`, "Say why you are correcting this issued citation.", checked before the lock), a change to
   incident links by a caller without `incident.read`, and a new defendant by a caller without `name.read`.
-- **The court requirement is checked on the save, not on the create**: a court is required only when the agency's
-  Court picklist setting says so (`SaveCitationPageCommandValidator`), so a create can succeed and the save after it
-  fail on that rule (see [New citation](#new-citation-appcitationsnew-pr-6)).
+- **The court requirement is checked on an issued citation's save only**: where the agency's Court picklist setting
+  requires a court, a pending citation is created and saved without one, and Issue refuses it (a court is a legal
+  element whatever the setting); see [As built: warn, don't block, on drafts](#as-built-warn-dont-block-on-drafts).
 - **A save replaces `texasDetails`** too: a save that leaves it out clears the docket and page number, so the body
   always carries it as read. `violationFlags` sent as `null` keeps the flags.
 - **Incident links** change only through the save. An incident waiting for review refuses the link change with
@@ -207,7 +221,8 @@ The sections, in the paper citation's order:
 - **Citation:** citation number (at most 50; on a pending citation, clearing a saved number asks first, as arrests:
   a number is assigned only on create; on an issued one it cannot be cleared, "An issued citation keeps its citation
   number."), issue date and time (see [Times](#times)), description (at most 500), court (the Court picklist;
-  required when `/picklists/Court/setting` says so; a retired item or another agency's is kept, as `PicklistField`
+  where `/picklists/Court/setting` requires it, an issued citation's save needs it and a pending one's only warns, see
+  [As built: warn, don't block, on drafts](#as-built-warn-dont-block-on-drafts); a retired item or another agency's is kept, as `PicklistField`
   does), issued (read only).
 - **Defendant at the time of the citation** (the snapshot), with a link to the name record. Its description:
   "As recorded on this citation. Changes here do not change the name record." Fields as the classic card: name type,
@@ -326,9 +341,9 @@ citations have no primary incident), charges (citation-eligible, searched as in 
 - **`?incident=<id>`** is read with `GET /incidents/{id}` (needs `incident.read`) to get its record number, which the
   create takes; without `incident.read`, or when it cannot be read, the incident is not preselected and the form
   says so.
-- **Before anything is sent**, the whole form passes its Zod rules, among
-  them the court where `/picklists/Court/setting` requires it, so a citation is not created only for the save after
-  it to be refused on a rule the form could have checked.
+- **Before anything is sent**, the whole form passes its Zod rules. The court is not among them: where
+  `/picklists/Court/setting` requires it, the field warns and the citation is created without it, since a pending
+  citation's save does not need it either (see [As built: warn, don't block, on drafts](#as-built-warn-dont-block-on-drafts)).
 - **The create takes everything the form holds** (#382: `defendantNameId`, `locationId`, `courtId`, `chargeIds`, with
   the issue date, number, description, time unknown and incident record numbers), so the screen sends one POST and
   nothing is saved in a second step. The court is still checked only on the save (`SaveCitationPageCommandValidator`),
@@ -500,7 +515,8 @@ on the owner. 14 is the API session's PR 15. 3 stays with the Data track. 6 and 
     charge's;
   - each part (officer, vehicle, offense, the state's fields) goes back as read unless one of its fields changed, a
     changed field over the newest read, and null only when every field is blank;
-  - the court is required when the picklist setting says so, on the record and on New before anything is sent;
+  - where the picklist setting requires a court, a pending citation and New warn and save without one, and an issued
+    citation's correction refuses none before anything is sent;
   - an issue time in the repeated hour, and a citation whose zone differs from the agency's;
   - a create answered with only `{ recordNumber }` sends no save and says so;
   - a failed save before Issue sends no Issue, and the confirm lists the fresh check's problems;

@@ -51,11 +51,12 @@ describe('a new arrest', () => {
   });
 
   it('asks for the arrestee, and for the time, or the date when the time is unknown', () => {
-    const schema = newArrestSchema({ zone, modes, arrestTypeRequired: true });
+    const schema = newArrestSchema({ zone, modes });
     const errors = (v: NewArrestValues) =>
       schema.safeParse(v).error?.issues.map((i) => `${String(i.path[0])}: ${i.message}`) ?? [];
     expect(errors(values({ nameId: '', arrestTypeId: 't1' }))).toEqual(['nameId: Choose the arrestee.']);
-    expect(errors(values({ arrestTypeId: '' }))).toEqual(['arrestTypeId: Choose the arrest type.']);
+    // Never the arrest type, even where the agency requires one: a new arrest is not final, and the screen warns.
+    expect(errors(values({ arrestTypeId: '' }))).toEqual([]);
     expect(errors(values({ arrestTypeId: 't1', timeUnknown: true, arrestedAt: '2026-11-20' }))).toEqual([]);
     expect(errors(values({ arrestTypeId: 't1', timeUnknown: true, arrestedAt: '' }))).toEqual([
       'arrestedAt: Enter the date of the arrest.',

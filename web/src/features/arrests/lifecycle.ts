@@ -94,7 +94,9 @@ export interface ArrestReviewGates {
 /**
  * The actions the record offers this user now. `editing`: this user is editing (the actions wait for Save or Release);
  * `heldByOther`: someone else holds a live lock (the server refuses every action; the lock banner says who); `review`:
- * what the arrest's review needs first, where the agency reviews arrest reports.
+ * what the arrest's review needs first, where the agency reviews arrest reports. `typeMissing`: the agency requires an
+ * arrest type and the arrest has none, so Finalize on an open arrest and Close are refused until it does
+ * (`arrest.finalize.type-required`, `arrest.close.type-required`); the readiness checklist says what to add.
  */
 export function arrestActions(
   arrest: Pick<Arrest, 'status' | 'isFinalized'>,
@@ -102,6 +104,7 @@ export function arrestActions(
   editing: boolean,
   heldByOther: boolean,
   review?: ArrestReviewGates,
+  typeMissing = false,
 ): ArrestAction[] {
   if (editing || heldByOther) return [];
   const may = (p: string) => hasPermission(user, p);
@@ -111,9 +114,10 @@ export function arrestActions(
   const unapproved = review?.closeNeedsApproval === true;
   if (may(Permissions.arrestWrite)) {
     if (s === 'Draft' && !held && !review?.openNeedsApproval) list.push(action('open'));
-    if ((s === 'Open' || s === 'Closed') && !arrest.isFinalized && !(s === 'Open' && unapproved))
+    // A closed arrest is finalized without the type: it cannot be locked to add one (FinalizeArrestHandler).
+    if ((s === 'Open' || s === 'Closed') && !arrest.isFinalized && !(s === 'Open' && (unapproved || typeMissing)))
       list.push(action('finalize'));
-    if (s === 'Open' && !unapproved) list.push(action('close'));
+    if (s === 'Open' && !unapproved && !typeMissing) list.push(action('close'));
     // Archive asks for a final arrest; a closed one that is not final is offered Finalize first.
     if (s === 'Closed' && arrest.isFinalized) list.push(action('archive'));
   }

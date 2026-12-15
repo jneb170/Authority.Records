@@ -34,6 +34,7 @@ import type { IncidentRef, StagedCharge } from '../arrests/links';
 import { CitationPicklists, citationKeys, postCitation } from './api';
 import {
   citationNumMaxLength,
+  courtDraftWarning,
   descriptionMaxLength,
   issueDateChoices,
   newCitationDefaults,
@@ -85,6 +86,8 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
   };
 
   const courtSetting = useQuery(picklistSettingQuery(CitationPicklists.court));
+  // Where the agency requires a court, a new citation is created without one and the field warns: issuing asks for it
+  // (usability item 7, "warn, don't block, on drafts").
   const courtRequired = courtSetting.data?.isRequired ?? false;
   const form = useForm<NewCitationValues>({
     // Built at each check, so "now" for the future check is the time of the press.
@@ -94,7 +97,6 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
           zone,
           modes: settings,
           now: Date.now(),
-          courtRequired,
           defendantRequired: can.names && can.nameWrite,
         }),
       )(values, context, options),
@@ -104,6 +106,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
   const { control, handleSubmit, formState, setValue } = form;
   const { field: location } = useController({ name: 'locationId', control });
   const { field: timeUnknown } = useController({ name: 'timeUnknown', control });
+  const typedCourt = useWatch({ control, name: 'courtId' });
 
   // Asked for only where the role can find or make one (the server accepts none): see newCitationSchema.
   const mustChooseDefendant = can.names && can.nameWrite;
@@ -400,7 +403,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
               picklist={CitationPicklists.court}
               isReadOnly={false}
               loadedId=""
-              isRequired={courtRequired}
+              description={courtRequired && !typedCourt ? courtDraftWarning : undefined}
             />
             <div className={styles.wide}>
               <CheckboxField
