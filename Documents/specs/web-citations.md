@@ -464,8 +464,8 @@ citations have no primary incident), charges (citation-eligible, searched as in 
 
 The shared `NarrativesSection` (`components/NarrativesSection.tsx`) with a citation owner
 (`citationNarratives.ts`, as `incidentNarratives.ts`): list, add, edit under the narrative's own lock, delete, while
-the citation is being edited, an issued one's while it is corrected (owner ruling). Add and edit need `records.write` and `citation.write`; delete `records.delete` and
-`citation.write`; the server refuses them on a deleted citation.
+the citation is being edited, an issued one's while it is corrected (owner ruling). Add and edit need `records.write`
+and `citation.write`; delete `records.delete` and `citation.write`; the server refuses them on a deleted citation.
 
 ## Build on what exists
 
