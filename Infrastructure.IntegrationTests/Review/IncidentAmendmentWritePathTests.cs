@@ -187,7 +187,7 @@ public sealed partial class IncidentReviewFlowTests
         // Amended, it is back in review, but the narratives approved with it stay as approved.
         await Send(new Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock.AcquireNarrativeLockCommand(narrativeId));
         var edited = await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent.UpdateNarrativeContentCommand(narrativeId, "Initial report", "Changed")));
+            Send(Versioned(new Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent.UpdateNarrativeContentCommand(narrativeId, "Initial report", "Changed"))));
         Assert.Equal("incident.narrative.approved", edited.Code);
         var added = await Assert.ThrowsAsync<DomainException>(() =>
             Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Later", "More.")));
@@ -221,8 +221,8 @@ public sealed partial class IncidentReviewFlowTests
             began = (await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId)).ContentVersion;
 
         await Send(new SetIncidentCargoTheftCommand(incidentId, true));
-        await Send(new Modules.Records.Application.Incidents.Commands.SaveIncidentPage.SaveIncidentPageCommand(
-            incidentId, await SavedDetailsAsync(incidentId, "Robbery, corrected wording"), ExpectedVersion: began));
+        await Send(Versioned(new Modules.Records.Application.Incidents.Commands.SaveIncidentPage.SaveIncidentPageCommand(
+            incidentId, await SavedDetailsAsync(incidentId, "Robbery, corrected wording"), ExpectedVersion: began)));
 
         await using var check = CreateDb();
         var stored = await check.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
@@ -282,7 +282,7 @@ public sealed partial class IncidentReviewFlowTests
         // Taking a narrative's lock changes nothing the report says; editing the narrative would, even in an amendment.
         await Send(new Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock.AcquireNarrativeLockCommand(narrativeId));
         var edited = await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent.UpdateNarrativeContentCommand(narrativeId, "Initial report", "Changed")));
+            Send(Versioned(new Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent.UpdateNarrativeContentCommand(narrativeId, "Initial report", "Changed"))));
         Assert.Equal("incident.narrative.approved", edited.Code);
 
         // Whether a linked arrest is reported is the arrest link's, not what the report says. (An exceptional clearance,

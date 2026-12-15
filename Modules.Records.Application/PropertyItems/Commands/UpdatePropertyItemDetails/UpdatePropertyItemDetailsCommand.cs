@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -20,7 +21,8 @@ namespace Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemD
 public sealed record UpdatePropertyItemDetailsCommand(
     Guid PropertyItemId,
     PropertyItemDetailsInput Details,
-    // 1.25 PR 5: the version of the item the screen read; a save over a newer one is refused. Null: not checked.
+    // 1.25 PR 5: the version of the item the screen read; a save over a newer one is refused. Required by the validator
+    // (RecordVersionRules, 1.25 cleanup B).
     Guid? ExpectedVersion = null)
     : IRequest<UpdatePropertyItemDetailsResult>
 {
@@ -42,6 +44,7 @@ public sealed class UpdatePropertyItemDetailsCommandValidator : AbstractValidato
     public UpdatePropertyItemDetailsCommandValidator()
     {
         RuleFor(x => x.PropertyItemId).NotEmpty();
+        RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
         RuleFor(x => x.Details).NotNull().SetValidator(new PropertyItemDetailsValidator());
     }
 }

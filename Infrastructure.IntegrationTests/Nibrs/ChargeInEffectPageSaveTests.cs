@@ -63,8 +63,8 @@ public sealed class ChargeInEffectPageSaveTests : MasterIndexHarness
         Arrest arrest;
         await using (var db = CreateDb())
             arrest = await db.Arrests.SingleAsync(a => a.Id == arrestId);
-        await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, null, arrest.ArrestNum,
-            ChargeIdsToAdd: add));
+        await Send(Versioned(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, null, arrest.ArrestNum,
+            ChargeIdsToAdd: add)));
     }
 
     private async Task SaveCitationAsync(Guid citationId, params Guid[] add)
@@ -72,8 +72,8 @@ public sealed class ChargeInEffectPageSaveTests : MasterIndexHarness
         Citation citation;
         await using (var db = CreateDb())
             citation = await db.Citations.SingleAsync(c => c.Id == citationId);
-        await Send(new SaveCitationPageCommand(citationId, null, citation.Description, citation.IssueDate, null,
-            citation.CitationNum, ChargeIdsToAdd: add));
+        await Send(Versioned(new SaveCitationPageCommand(citationId, null, citation.Description, citation.IssueDate, null,
+            citation.CitationNum, ChargeIdsToAdd: add)));
     }
 
     [Fact]

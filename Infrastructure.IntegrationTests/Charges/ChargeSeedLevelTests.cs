@@ -644,9 +644,9 @@ public sealed class ChargeSeedLevelTests : IDisposable
         var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
         var tenant = new UserTenantProvider(_jurisdictionId, _agencyId);
         var handler = new SaveIncidentPageHandler(db, tenant, new UserModificationContext(tenant.GetUserId()), new Modules.Records.Application.Common.Behaviors.NullCurrentUserContext());
-        await handler.Handle(new SaveIncidentPageCommand(incidentId,
+        await handler.Handle(Versioned(new SaveIncidentPageCommand(incidentId,
             new IncidentDetails { Description = incident.Description, IncidentNum = incident.IncidentNum, LocalNum = incident.LocalNum },
-            ChargeIdsToAdd: add), CancellationToken.None);
+            ChargeIdsToAdd: add)), CancellationToken.None);
     }
 
     private async Task SaveArrestAsync(Guid arrestId, IReadOnlyCollection<Guid> add)
@@ -655,8 +655,8 @@ public sealed class ChargeSeedLevelTests : IDisposable
         var arrest = await db.Arrests.SingleAsync(a => a.Id == arrestId);
         var tenant = new UserTenantProvider(_jurisdictionId, _agencyId);
         var handler = new SaveArrestPageHandler(db, tenant, new UserModificationContext(tenant.GetUserId()));
-        await handler.Handle(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId,
-            arrest.ArrestNum, ChargeIdsToAdd: add), CancellationToken.None);
+        await handler.Handle(Versioned(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId,
+            arrest.ArrestNum, ChargeIdsToAdd: add)), CancellationToken.None);
     }
 
     private async Task SaveCitationAsync(Guid citationId, IReadOnlyCollection<Guid> add)
@@ -665,8 +665,8 @@ public sealed class ChargeSeedLevelTests : IDisposable
         var citation = await db.Citations.SingleAsync(c => c.Id == citationId);
         var tenant = new UserTenantProvider(_jurisdictionId, _agencyId);
         var handler = new SaveCitationPageHandler(db, tenant, new UserModificationContext(tenant.GetUserId()));
-        await handler.Handle(new SaveCitationPageCommand(citationId, citation.DefendantNameId, citation.Description, citation.IssueDate,
-            citation.CourtId, citation.CitationNum, ChargeIdsToAdd: add), CancellationToken.None);
+        await handler.Handle(Versioned(new SaveCitationPageCommand(citationId, citation.DefendantNameId, citation.Description, citation.IssueDate,
+            citation.CourtId, citation.CitationNum, ChargeIdsToAdd: add)), CancellationToken.None);
     }
 
     private async Task<IReadOnlyList<Modules.Records.Application.DTOs.ChargeDto>> SearchAsync(SearchChargesQuery query)
@@ -716,6 +716,9 @@ public sealed class ChargeSeedLevelTests : IDisposable
         await db.SaveChangesAsync();
         return citation.Id;
     }
+
+    /// <summary>The save at its record's present version (<see cref="TestRecordVersions"/>).</summary>
+    private T Versioned<T>(T command) where T : class => TestRecordVersions.Current(_provider, command);
 
     private AppDbContext NewDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
 

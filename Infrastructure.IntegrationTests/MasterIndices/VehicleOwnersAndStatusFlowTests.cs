@@ -296,14 +296,14 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
         ActAs(UserA, AgencyA);
         var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new SoftDeleteVehicleCommand(vehicle)));
         Assert.Equal("vehicle.in-use", refused.Code);
-        var identity = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateVehicleDetailsCommand(vehicle, Accord(null))));
+        var identity = await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(new UpdateVehicleDetailsCommand(vehicle, Accord(null)))));
         Assert.Equal("vehicle.identity", identity.Code);
 
         // Once B's entry is removed it no longer holds the delete, but it is still B's history: the identifier stays.
         ActAs(UserB, AgencyB);
         await Send(new RemoveVehicleStatusCommand(vehicle, entry, "Wrong car"));
         ActAs(UserA, AgencyA);
-        await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateVehicleDetailsCommand(vehicle, Accord(null))));
+        await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(new UpdateVehicleDetailsCommand(vehicle, Accord(null)))));
         await Send(new SoftDeleteVehicleCommand(vehicle));
 
         // A person link another agency recorded also keeps the identifier.
@@ -312,7 +312,7 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
         await OwnerAsync(second, owner);
         ActAs(UserA, AgencyA);
         Assert.Equal("vehicle.identity",
-            (await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateVehicleDetailsCommand(second, Accord(null))))).Code);
+            (await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(new UpdateVehicleDetailsCommand(second, Accord(null)))))).Code);
     }
 
     [Fact]
@@ -365,7 +365,7 @@ public sealed class VehicleOwnersAndStatusFlowTests : MasterIndexHarness
         // Create and save details: their cross-references.
         var created = await Send(new CreateVehicleCommand(Accord(null), plate));
         AssertStolenNotice(created.CrossReferences, stolen);
-        AssertStolenNotice((await Send(new UpdateVehicleDetailsCommand(created.Id, Accord(null)))).CrossReferences, stolen);
+        AssertStolenNotice((await Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, Accord(null))))).CrossReferences, stolen);
 
         // A plate record: the other vehicles with that plate.
         var another = (await Send(new CreateVehicleCommand(Accord(null)))).Id;

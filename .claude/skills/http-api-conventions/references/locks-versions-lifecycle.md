@@ -103,8 +103,10 @@ between (1.25 PR 5).
   carries its version too, and no header could): the `version` the client read. The
   command checks it once the lock is checked (`EnsureVersion`), and a save over a newer
   one is the 409 `concurrency` (`RecordVersionConflictException`), the answer a conflict
-  the database reports gets. Left out it is not checked: optional until every client
-  sends it, then required (a final step of 1.25).
+  the database reports gets. Required on the eight record saves since 1.25 cleanup B: the
+  save's validator refuses a save without one (400 `validation` naming `ExpectedVersion`,
+  `RecordVersionRules.RequiredRecordVersion`), so a new record save adds that rule too. The
+  domain's `EnsureVersion` still skips a null; the validator is where "required" lives.
 - **What moves it.** `AppDbContext` gives a record a new version when it is added or a
   column of its own row changes, except the lock columns, the audit stamps and the
   concurrency tokens (`AuditInterceptor.LockColumns`, `.ConcurrencyColumns`), and the

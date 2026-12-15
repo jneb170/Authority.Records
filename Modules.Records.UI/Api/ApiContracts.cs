@@ -148,6 +148,8 @@ public sealed record CreateIncidentRequest(
 /// field below: a field left out is cleared (<see cref="LocationId"/>, <see cref="OccurredOn"/>). Charges are
 /// changed by listing the ones to link and to unlink; the rest stay as they are.
 /// </summary>
+/// <param name="ExpectedVersion">The <c>version</c> the incident was read with. A save over a newer version is a 409
+/// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
 /// <param name="IncidentNum">
 /// The incident's number as it is stored: read only once the incident exists. A different number is refused (422
 /// <c>incident.number.read-only</c>); POST <c>/incidents/{id}/correct-number</c> changes it, with a reason.
@@ -251,6 +253,8 @@ public sealed record CreateNameRequest(
 /// <param name="SocialSecurityNumberProposalId">With the masked SSN of a proposed update on this name (as
 /// <c>GET /names/{id}/proposed-updates</c> answers it), take that proposal's number (1.25 PR 12a), which never leaves
 /// the server in full. Otherwise ignored.</param>
+/// <param name="ExpectedVersion">The <c>version</c> the name was read with. A save over a newer version is a 409
+/// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
 public sealed record UpdateNameRequest(
     string? NameType,
     string? LastOrBusinessName,
@@ -382,7 +386,7 @@ public sealed record LocationRequest(
 /// (a field left out is cleared), and the version the location was read with.
 /// </summary>
 /// <param name="ExpectedVersion">The <c>version</c> the location was read with. A save over a newer version is a 409
-/// <c>concurrency</c>; left out, the save is not checked.</param>
+/// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
 public sealed record UpdateLocationRequest(
     string? StreetAddress,
     string? City,
@@ -487,7 +491,7 @@ public sealed record PossibleDuplicateIncidentsRequest(
 /// title is required, and text left out is cleared.
 /// </summary>
 /// <param name="ExpectedVersion">The <c>version</c> the narrative was read with. A save over a newer version is a 409
-/// <c>concurrency</c>; left out, the save is not checked.</param>
+/// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
 public sealed record UpdateNarrativeRequest(string? Title, string? Content, Guid? ExpectedVersion = null);
 
 /// <summary>Whether a picklist must be filled in on the record pages that use it. A picklist with no setting is not required.</summary>
@@ -768,6 +772,8 @@ public sealed record CreateArrestRequest(
 /// <param name="ArrestedAtChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time).</param>
 /// <param name="ArrestedAtTimeUnknown">Only the date is known, as on create (1.25 PR 8): true keeps a date-only arrest date-only when its date is corrected; false records the time as known. Left out, as before the field existed: a time changed in this save is known, and an arrest whose time is not changed keeps what it says.</param>
 /// <param name="RefreshAtTimeOfName">Copy the arrestee as they were afresh from the linked name ("Copy current Name", 1.25 PR 8). Not with atTimeOfName.</param>
+/// <param name="ExpectedVersion">The <c>version</c> the arrest was read with. A save over a newer version is a 409
+/// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
 public sealed record UpdateArrestRequest(
     Guid NameId,
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime ArrestedAt,
@@ -912,7 +918,7 @@ public sealed record CreateCitationRequest(
 /// <param name="ViolationFlags">The officer-ticked violation boxes, by name, replacing the ticked set. Left out, unchanged.</param>
 /// <param name="IssueDateChoice">For a time that happened twice as the clocks went back: 0 the second (standard time), 1 the first (daylight time).</param>
 /// <param name="ExpectedVersion">The <c>version</c> the citation was read with. A save over a newer version is a 409
-/// <c>concurrency</c>; left out, the save is not checked.</param>
+/// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
 /// <param name="IssueTimeUnknown">Only the date of the offense is known, as on create: true keeps a date-only citation
 /// date-only when its date is corrected; false records the time as known. Left out, as before the field existed: a time
 /// changed in this save is known, and a citation whose time is not changed keeps what it says. A date-only citation
@@ -1048,7 +1054,8 @@ public sealed record ImportConfigurationRequest(
 /// save it replaces every field of <see cref="Details"/>: a field left out is cleared (<c>serialNumberState</c> left
 /// out is <c>Unknown</c>), and <c>isIdentifiable</c> is required, as on a create. Errors are keyed
 /// <c>Details.SerialNumber</c>, as the body nests them. <see cref="ExpectedVersion"/> is the item's <c>version</c> as
-/// read when the edit began: a save over a newer version is a 409 <c>concurrency</c>; left out, it is not checked.
+/// read when the edit began, and required (left out, a 400 <c>validation</c> naming <c>ExpectedVersion</c>): a save over
+/// a newer version is a 409 <c>concurrency</c>.
 /// </summary>
 public sealed record UpdatePropertyItemRequest(PropertyItemDetailsInput? Details, Guid? ExpectedVersion = null)
 {

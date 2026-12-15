@@ -91,9 +91,9 @@ public class EntryTimeValidationTests
         var validator = new SaveArrestPageCommandValidator(clock);
 
         var first = await validator.ValidateAsync(new SaveArrestPageCommand(Guid.NewGuid(), Guid.NewGuid(), RepeatedHour, null, "AR-1",
-            ArrestedAtChoice: AmbiguousTimeChoice.Daylight));
+            ArrestedAtChoice: AmbiguousTimeChoice.Daylight, ExpectedVersion: Guid.NewGuid()));
         var second = await validator.ValidateAsync(new SaveArrestPageCommand(Guid.NewGuid(), Guid.NewGuid(), RepeatedHour, null, "AR-1",
-            ArrestedAtChoice: AmbiguousTimeChoice.Standard));
+            ArrestedAtChoice: AmbiguousTimeChoice.Standard, ExpectedVersion: Guid.NewGuid()));
 
         Assert.True(first.IsValid);
         Assert.Contains(second.Errors, e => e.ErrorMessage == "Arrest time cannot be in the future.");

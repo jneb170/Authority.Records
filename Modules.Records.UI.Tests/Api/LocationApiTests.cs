@@ -29,7 +29,7 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/locations/{id}/lock")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/locations/{id}/lock/renew")).StatusCode);
 
-        var saved = await client.PutAsync($"/api/v1/locations/{id}", new
+        var saved = await client.SaveAsync($"/api/v1/locations/{id}", new
         {
             streetNumber = "4523",
             streetAddress = street,
@@ -75,7 +75,7 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
 
         // A save is held to the create's rules: it cannot blank the city or overflow a column.
         var id = await CreateLocationAsync(client, Unique("Elm"));
-        var save = await Problem.ReadAsync(await client.PutAsync($"/api/v1/locations/{id}", new { streetAddress = "Elm", city = " ", address = new string('x', 501) }), HttpStatusCode.BadRequest);
+        var save = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/locations/{id}", new { streetAddress = "Elm", city = " ", address = new string('x', 501) }), HttpStatusCode.BadRequest);
         Assert.Equal("validation", Problem.Code(save));
         Assert.Equal("City is required.", save.GetProperty("errors").GetProperty("City")[0].GetString());
         Assert.True(save.GetProperty("errors").TryGetProperty("Address", out _), save.GetRawText());
@@ -101,7 +101,7 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
                  {
                      await outside.GetAsync($"/api/v1/locations/{id}"),
                      await outside.PostAsync($"/api/v1/locations/{id}/lock"),
-                     await outside.PutAsync($"/api/v1/locations/{id}", new { streetAddress = "Stolen", city = "Elsewhere" }),
+                     await outside.SaveAsync($"/api/v1/locations/{id}", new { streetAddress = "Stolen", city = "Elsewhere" }),
                  })
         {
             var problem = await Problem.ReadAsync(response, HttpStatusCode.NotFound);
@@ -124,7 +124,7 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(HttpStatusCode.NoContent, (await holderClient.PostAsync($"/api/v1/locations/{id}/lock")).StatusCode);
         using var client = await host.SignedInAsync(other);
 
-        var save = await Problem.ReadAsync(await client.PutAsync($"/api/v1/locations/{id}", new { streetAddress = "Taken", city = "Plano" }), HttpStatusCode.Conflict);
+        var save = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/locations/{id}", new { streetAddress = "Taken", city = "Plano" }), HttpStatusCode.Conflict);
         var release = await Problem.ReadAsync(await client.DeleteAsync($"/api/v1/locations/{id}/lock"), HttpStatusCode.Conflict);
 
         Assert.Equal("record.lock.ownership", Problem.Code(save));
@@ -151,7 +151,7 @@ public sealed class LocationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var create = await Problem.ReadAsync(await client.PostAsync("/api/v1/locations", new { streetAddress = "Nope", city = "Plano" }), HttpStatusCode.Forbidden);
 
         Assert.Equal("forbidden", Problem.Code(create));
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsync($"/api/v1/locations/{id}", new { streetAddress = "Nope", city = "Plano" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.SaveAsync($"/api/v1/locations/{id}", new { streetAddress = "Nope", city = "Plano" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync($"/api/v1/locations/{id}/lock")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/locations/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/locations")).StatusCode);

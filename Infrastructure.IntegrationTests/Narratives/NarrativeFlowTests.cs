@@ -72,6 +72,9 @@ public sealed class NarrativeFlowTests : IDisposable
         _incidentId = incident.Id;
     }
 
+    /// <summary>The save at its record's present version (<see cref="TestRecordVersions"/>).</summary>
+    private T Versioned<T>(T command) where T : class => TestRecordVersions.Current(_provider, command);
+
     private async Task<T> Send<T>(IRequest<T> request)
     {
         using var scope = _provider.CreateScope();
@@ -107,7 +110,7 @@ public sealed class NarrativeFlowTests : IDisposable
     {
         var id = await CreateAndGetId();
 
-        await Send(new UpdateNarrativeContentCommand(id, "Follow-up", "Supplemental details."));
+        await Send(Versioned(new UpdateNarrativeContentCommand(id, "Follow-up", "Supplemental details.")));
 
         var dto = await Send(new GetNarrativeByIdQuery(id));
         Assert.Equal("Follow-up", dto!.Title);

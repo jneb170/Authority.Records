@@ -24,7 +24,7 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
 
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/narratives/{id}/lock/renew")).StatusCode);
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/narratives/{id}", new { title = "Statement (amended)", content = "The witness saw a blue car." }));
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/narratives/{id}", new { title = "Statement (amended)", content = "The witness saw a blue car." }));
         Assert.Equal("Statement (amended)", saved.GetProperty("title").GetString());
         Assert.Equal("The witness saw a blue car.", saved.GetProperty("content").GetString());
         Assert.Equal(officerAccount.UserId, saved.GetProperty("lockedByUserId").GetGuid());
@@ -45,7 +45,7 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         var id = await AddNarrativeAsync(officer, await CreateIncidentAsync(officer));
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
 
-        var problem = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/narratives/{id}", new { title = new string('t', 201), content = "x" }),
+        var problem = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/narratives/{id}", new { title = new string('t', 201), content = "x" }),
             HttpStatusCode.BadRequest);
 
         Assert.Equal("validation", Problem.Code(problem));
@@ -61,7 +61,7 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         var id = await AddNarrativeAsync(holder, await CreateIncidentAsync(holder));
         Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
 
-        var problem = await Problem.ReadAsync(await other.PutAsync($"/api/v1/narratives/{id}", new { title = "Mine", content = "Mine" }),
+        var problem = await Problem.ReadAsync(await other.SaveAsync($"/api/v1/narratives/{id}", new { title = "Mine", content = "Mine" }),
             HttpStatusCode.Conflict);
 
         Assert.Equal(holderAccount.UserId, problem.GetProperty("lockedBy").GetProperty("userId").GetGuid());
@@ -87,7 +87,7 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal("record.locked", Problem.Code(problem));
         Assert.Equal(holderAccount.UserId, problem.GetProperty("lockedBy").GetProperty("userId").GetGuid());
         Assert.True(problem.GetProperty("canTakeOver").GetBoolean());
-        var saved = await JsonAsync(await holder.PutAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Still mine." }));
+        var saved = await JsonAsync(await holder.SaveAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Still mine." }));
         Assert.Equal("Still mine.", saved.GetProperty("content").GetString());
 
         Assert.Equal(HttpStatusCode.NoContent, (await holder.DeleteAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
@@ -104,7 +104,7 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal(HttpStatusCode.OK, (await analyst.GetAsync($"/api/v1/narratives/{id}")).StatusCode);
         Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await analyst.PostAsync($"/api/v1/narratives/{id}/lock"), HttpStatusCode.Forbidden)));
         Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
-            await analyst.PutAsync($"/api/v1/narratives/{id}", new { title = "x", content = "x" }), HttpStatusCode.Forbidden)));
+            await analyst.SaveAsync($"/api/v1/narratives/{id}", new { title = "x", content = "x" }), HttpStatusCode.Forbidden)));
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         {
             await supervisorB.GetAsync($"/api/v1/narratives/{id}"),
             await supervisorB.PostAsync($"/api/v1/narratives/{id}/lock"),
-            await supervisorB.PutAsync($"/api/v1/narratives/{id}", new { title = "x", content = "x" }),
+            await supervisorB.SaveAsync($"/api/v1/narratives/{id}", new { title = "x", content = "x" }),
             await supervisorB.DeleteAsync($"/api/v1/narratives/{id}"),
             await supervisorB.PostAsync($"/api/v1/narratives/{id}/restore"),
             await supervisorB.PostAsync($"/api/v1/narratives/{id}/lock/take-over", new { reason = "Not mine" }),
@@ -154,9 +154,9 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
 
         foreach (var (client, response, code) in new[]
         {
-            (officer, await officer.PutAsync($"/api/v1/narratives/{id}", new { title = "Follow-up", content = "Rewritten" }), "incident.supplement.case"),
+            (officer, await officer.SaveAsync($"/api/v1/narratives/{id}", new { title = "Follow-up", content = "Rewritten" }), "incident.supplement.case"),
             (officer, await officer.PostAsync($"/api/v1/narratives/{id}/lock"), "incident.supplement.case"),
-            (otherSupervisor, await otherSupervisor.PutAsync($"/api/v1/narratives/{id}", new { title = "Follow-up", content = "Rewritten" }), "incident.supplement.author"),
+            (otherSupervisor, await otherSupervisor.SaveAsync($"/api/v1/narratives/{id}", new { title = "Follow-up", content = "Rewritten" }), "incident.supplement.author"),
             (supervisor, await supervisor.DeleteAsync($"/api/v1/narratives/{id}"), "incident.supplement.remove"),
         })
         {
@@ -164,7 +164,7 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         }
 
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
-        var saved = await JsonAsync(await supervisor.PutAsync($"/api/v1/narratives/{id}", new { title = "Follow-up", content = "Canvass done; no witnesses" }));
+        var saved = await JsonAsync(await supervisor.SaveAsync($"/api/v1/narratives/{id}", new { title = "Follow-up", content = "Canvass done; no witnesses" }));
         Assert.Equal("Canvass done; no witnesses", saved.GetProperty("content").GetString());
     }
 
@@ -182,7 +182,7 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         foreach (var response in new[]
         {
             await clerk.PostAsync($"/api/v1/narratives/{id}/lock"),
-            await clerk.PutAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Rewritten" }),
+            await clerk.SaveAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Rewritten" }),
         })
         {
             Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.Forbidden)));
@@ -206,7 +206,7 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         {
             await officer.GetAsync($"/api/v1/narratives/{id}"),
             await officer.PostAsync($"/api/v1/narratives/{id}/lock"),
-            await officer.PutAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Rewritten after the delete" }),
+            await officer.SaveAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Rewritten after the delete" }),
         })
         {
             Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.NotFound)));
@@ -216,7 +216,7 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         foreach (var response in new[]
         {
             await supervisor.PostAsync($"/api/v1/narratives/{id}/lock"),
-            await supervisor.PutAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Rewritten after the delete" }),
+            await supervisor.SaveAsync($"/api/v1/narratives/{id}", new { title = "Statement", content = "Rewritten after the delete" }),
         })
         {
             Assert.Equal("incident.narrative.deleted", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity)));

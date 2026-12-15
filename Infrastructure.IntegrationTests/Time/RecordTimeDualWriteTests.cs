@@ -145,7 +145,7 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         var arrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30), nameId);
         var citation = await CreateCitationAsync(Local(2025, 7, 4, 14, 30));
 
-        await Send(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 12, 1, 9, 15), null, arrest.ArrestNum));
+        await Send(Versioned(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 12, 1, 9, 15), null, arrest.ArrestNum)));
         await Send(new UpdateCitationDetailsCommand(citation.Id, null, "Speeding", Local(2025, 12, 1, 9, 15), null, citation.CitationNum));
 
         arrest = await ArrestAsync(arrest.Id);
@@ -180,19 +180,19 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         Assert.Equal(("America/Chicago", (short?)-300), ((await IncidentAsync(incident.Id)).TimeZoneId, (await IncidentAsync(incident.Id)).OccurredOnOffsetMinutes));
 
         // Saved again after the change with the same times, each keeps Chicago.
-        await Send(new SaveArrestPageCommand(arrest.Id, nameId, arrest.ArrestedAt, null, arrest.ArrestNum));
+        await Send(Versioned(new SaveArrestPageCommand(arrest.Id, nameId, arrest.ArrestedAt, null, arrest.ArrestNum)));
         await Send(new UpdateCitationDetailsCommand(citation.Id, null, "Speeding, 45 in a 30", citation.IssueDate, null, citation.CitationNum));
         var saved = await IncidentAsync(incident.Id);
-        await Send(new SaveIncidentPageCommand(incident.Id, saved.Details, OccurredOn: AsUtc(saved.OccurredOn)));
+        await Send(Versioned(new SaveIncidentPageCommand(incident.Id, saved.Details, OccurredOn: AsUtc(saved.OccurredOn))));
 
         Assert.Equal(("America/Chicago", Utc(2025, 7, 4, 19, 30)), ((await ArrestAsync(arrest.Id)).TimeZoneId, AsUtc((await ArrestAsync(arrest.Id)).ArrestedAtUtc)));
         Assert.Equal(("America/Chicago", Utc(2025, 7, 4, 19, 30)), ((await CitationAsync(citation.Id)).TimeZoneId, AsUtc((await CitationAsync(citation.Id)).IssuedAtUtc)));
         Assert.Equal(("America/Chicago", (short?)-300), ((await IncidentAsync(incident.Id)).TimeZoneId, (await IncidentAsync(incident.Id)).OccurredOnOffsetMinutes));
 
         // Re-entered after the change: read in Denver time, which the screen labelled them with.
-        await Send(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 7, 5, 8, 0), null, arrest.ArrestNum));
+        await Send(Versioned(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 7, 5, 8, 0), null, arrest.ArrestNum)));
         await Send(new UpdateCitationDetailsCommand(citation.Id, null, "Speeding", Local(2025, 7, 5, 8, 0), null, citation.CitationNum));
-        await Send(new SaveIncidentPageCommand(incident.Id, saved.Details, OccurredOn: Utc(2025, 7, 5, 14, 0)));
+        await Send(Versioned(new SaveIncidentPageCommand(incident.Id, saved.Details, OccurredOn: Utc(2025, 7, 5, 14, 0))));
 
         arrest = await ArrestAsync(arrest.Id);
         citation = await CitationAsync(citation.Id);
@@ -330,7 +330,7 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         await SetAgencyTimeZoneAsync("America/Denver");
 
         // 14:00 typed on a page still showing Central time: 19:00Z.
-        await Send(new SaveIncidentPageCommand(incident.Id, incident.Details, OccurredOn: Utc(2025, 7, 5, 19, 0), OccurredOnTimeZoneId: "America/Chicago"));
+        await Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details, OccurredOn: Utc(2025, 7, 5, 19, 0), OccurredOnTimeZoneId: "America/Chicago")));
 
         incident = await IncidentAsync(incident.Id);
         Assert.Equal((Utc(2025, 7, 5, 19, 0), "America/Chicago", (short?)-300), (AsUtc(incident.OccurredOn), incident.TimeZoneId, incident.OccurredOnOffsetMinutes));
@@ -349,7 +349,7 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         var incident = await CreateIncidentAsync(Utc(2025, 7, 4, 19, 30));
 
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
-            Send(new SaveIncidentPageCommand(incident.Id, incident.Details, OccurredOn: Utc(2025, 7, 5, 19, 0), OccurredOnTimeZoneId: "Not/AZone")));
+            Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details, OccurredOn: Utc(2025, 7, 5, 19, 0), OccurredOnTimeZoneId: "Not/AZone"))));
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
             Send(new UpdateIncidentDetailsCommand(incident.Id, incident.Details, OccurredOn: Utc(2025, 7, 5, 19, 0), OccurredOnTimeZoneId: "Not/AZone")));
     }
@@ -365,9 +365,9 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         var citation = await CreateCitationAsync(Local(2025, 7, 4, 14, 30));
         Assert.Equal("America/Chicago", citation.CourtAppearanceTimeZoneId);
 
-        Task SavePage(DateTime issueDate, DateTime? court) => Send(new SaveCitationPageCommand(
+        Task SavePage(DateTime issueDate, DateTime? court) => Send(Versioned(new SaveCitationPageCommand(
             citation.Id, null, "Speeding", issueDate, null, citation.CitationNum,
-            OffenseDetails: new CitationOffenseDetailsInput(CourtAppearanceDateTime: court)));
+            OffenseDetails: new CitationOffenseDetailsInput(CourtAppearanceDateTime: court))));
 
         // Issue time and court date both entered after the move to Denver: both read in Denver.
         await SetAgencyTimeZoneAsync("America/Denver");
@@ -401,10 +401,10 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         await SetAgencyTimeZoneAsync("America/Denver");
 
         // 08:00 and a 09:00 court date typed on a page still labelled Central.
-        await Send(new SaveCitationPageCommand(
+        await Send(Versioned(new SaveCitationPageCommand(
             citation.Id, null, "Speeding", Local(2025, 7, 5, 8, 0), null, citation.CitationNum,
             OffenseDetails: new CitationOffenseDetailsInput(CourtAppearanceDateTime: Local(2025, 8, 1, 9, 0)),
-            EntryTimeZoneId: "America/Chicago"));
+            EntryTimeZoneId: "America/Chicago")));
 
         citation = await CitationAsync(citation.Id);
         Assert.Equal(("America/Chicago", "America/Chicago", (short?)-300, Utc(2025, 7, 5, 13, 0)),
@@ -413,8 +413,8 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         Assert.Equal(("America/Chicago", "America/Chicago"), (rm.TimeZoneId, rm.CourtAppearanceTimeZoneId));
 
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
-            Send(new SaveCitationPageCommand(
-                citation.Id, null, "Speeding", Local(2025, 7, 5, 8, 0), null, citation.CitationNum, EntryTimeZoneId: "Not/AZone")));
+            Send(Versioned(new SaveCitationPageCommand(
+                citation.Id, null, "Speeding", Local(2025, 7, 5, 8, 0), null, citation.CitationNum, EntryTimeZoneId: "Not/AZone"))));
     }
 
     /// <summary>
@@ -429,8 +429,8 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         await SetAgencyTimeZoneAsync("America/Denver");
 
         // 08:00 typed on a page still labelled Central: 13:00Z.
-        await Send(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 7, 5, 8, 0), null, arrest.ArrestNum,
-            EntryTimeZoneId: "America/Chicago"));
+        await Send(Versioned(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 7, 5, 8, 0), null, arrest.ArrestNum,
+            EntryTimeZoneId: "America/Chicago")));
 
         arrest = await ArrestAsync(arrest.Id);
         Assert.Equal(("America/Chicago", Utc(2025, 7, 5, 13, 0), (short?)-300),
@@ -439,11 +439,11 @@ public sealed class RecordTimeDualWriteTests : RecordTimeHarness
         Assert.Equal(("America/Chicago", Utc(2025, 7, 5, 13, 0)), (rm.TimeZoneId, AsUtc(rm.ArrestedAtUtc)));
 
         // Without one, the agency's current zone, as before.
-        await Send(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 7, 6, 8, 0), null, arrest.ArrestNum));
+        await Send(Versioned(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 7, 6, 8, 0), null, arrest.ArrestNum)));
         Assert.Equal("America/Denver", (await ArrestAsync(arrest.Id)).TimeZoneId);
 
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
-            Send(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 7, 6, 8, 0), null, arrest.ArrestNum, EntryTimeZoneId: "Not/AZone")));
+            Send(Versioned(new SaveArrestPageCommand(arrest.Id, nameId, Local(2025, 7, 6, 8, 0), null, arrest.ArrestNum, EntryTimeZoneId: "Not/AZone"))));
     }
 
     private async Task Publish(INotification notification)

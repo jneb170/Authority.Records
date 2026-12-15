@@ -134,35 +134,35 @@ public sealed class CitationParityApiTests(ApiTestHost host) : IClassFixture<Api
             new { description = "Speeding", issueDate = "2026-11-20T14:30:00", defendantNameId = nameId }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
 
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
-        await JsonAsync(await officer.PutAsync($"/api/v1/names/{nameId}", new { nameType = "Person", lastOrBusinessName = lastName, firstName = "Patricia" }));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/names/{nameId}", new { nameType = "Person", lastOrBusinessName = lastName, firstName = "Patricia" }));
         Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
 
-        var kept = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        var kept = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             new { defendantNameId = nameId, description = "Speeding", issueDate = "2026-11-20T14:30:00" }));
         Assert.Equal("Pat", kept.GetProperty("atTimeOfName").GetProperty("firstName").GetString());
 
         // Copying the name afresh reads it, so a role that cannot read names is refused, as for an unknown name.
-        Assert.Equal("Linked name not found.", (await Problem.ReadAsync(await namesBlind.PutAsync($"/api/v1/citations/{id}",
+        Assert.Equal("Linked name not found.", (await Problem.ReadAsync(await namesBlind.SaveAsync($"/api/v1/citations/{id}",
             new { defendantNameId = nameId, description = "Speeding", issueDate = "2026-11-20T14:30:00", refreshAtTimeOfName = true }),
             HttpStatusCode.UnprocessableEntity)).GetProperty("detail").GetString());
 
-        var refreshed = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        var refreshed = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             new { defendantNameId = nameId, description = "Speeding", issueDate = "2026-11-20T14:30:00", refreshAtTimeOfName = true }));
         Assert.Equal("Patricia", refreshed.GetProperty("atTimeOfName").GetProperty("firstName").GetString());
 
         // Copying again from a name unchanged since changes nothing, so the version stays.
-        var again = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        var again = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             new { defendantNameId = nameId, description = "Speeding", issueDate = "2026-11-20T14:30:00", refreshAtTimeOfName = true }));
         Assert.Equal(refreshed.GetProperty("version").GetGuid(), again.GetProperty("version").GetGuid());
 
         // Not with the snapshot as well, and not without a name to copy from.
-        var both = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", new
+        var both = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}", new
         {
             defendantNameId = nameId, description = "Speeding", issueDate = "2026-11-20T14:30:00", refreshAtTimeOfName = true,
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = lastName },
         }), HttpStatusCode.BadRequest);
         Assert.True(both.GetProperty("errors").TryGetProperty("RefreshAtTimeOfName", out _));
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{await CreateCitationAsync(officer)}",
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{await CreateCitationAsync(officer)}",
             new { description = "Speeding", issueDate = "2026-11-20T14:30:00", refreshAtTimeOfName = true }), HttpStatusCode.BadRequest);
     }
 
@@ -177,25 +177,25 @@ public sealed class CitationParityApiTests(ApiTestHost host) : IClassFixture<Api
         // in the repeated hour with no choice, are dropped, not refused.
         var chicago = TimeZoneInfo.FindSystemTimeZoneById(ConfigurationKeys.DefaultTimeZoneId);
         var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, chicago).Date;
-        var laterToday = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        var laterToday = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             new { description = "Speeding", issueDate = today.AddHours(23).AddMinutes(59).ToString("yyyy-MM-dd'T'HH:mm:ss"), issueTimeUnknown = true }));
         Assert.StartsWith(today.ToString("yyyy-MM-dd") + "T00:00:00", laterToday.GetProperty("issueDate").GetString());
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             new { description = "Speeding", issueDate = "2026-11-01T01:30:00", issueTimeUnknown = true }));
 
-        var corrected = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        var corrected = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             new { description = "Speeding", issueDate = "2026-11-19T00:00:00", issueTimeUnknown = true }));
         Assert.True(corrected.GetProperty("issuedAtTimeUnknown").GetBoolean());
         Assert.StartsWith("2026-11-19T00:00:00", corrected.GetProperty("issueDate").GetString());
 
         // A time sent with issueTimeUnknown is dropped: the citation is the date alone.
-        var dropped = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        var dropped = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             new { description = "Speeding", issueDate = "2026-11-19T09:15:00", issueTimeUnknown = true }));
         Assert.True(dropped.GetProperty("issuedAtTimeUnknown").GetBoolean());
         Assert.StartsWith("2026-11-19T00:00:00", dropped.GetProperty("issueDate").GetString());
 
         // A midnight the officer says is known is known.
-        var known = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        var known = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             new { description = "Speeding", issueDate = "2026-11-19T00:00:00", issueTimeUnknown = false }));
         Assert.False(known.GetProperty("issuedAtTimeUnknown").GetBoolean());
     }

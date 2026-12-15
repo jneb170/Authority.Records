@@ -65,7 +65,7 @@ public sealed class RecordTimeReaderTests : RecordTimeHarness
         var arrest = await CreateArrestAsync(Local(2025, 7, 4, 14, 30));
         await SetAgencyTimeZoneAsync("Asia/Tokyo");
 
-        await Send(new SaveArrestPageCommand(arrest.Id, arrest.NameId!.Value, arrest.ArrestedAt, null, "AR-renumbered"));
+        await Send(Versioned(new SaveArrestPageCommand(arrest.Id, arrest.NameId!.Value, arrest.ArrestedAt, null, "AR-renumbered")));
 
         var after = await Query(db => db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrest.Id));
         Assert.Equal(Utc(2025, 7, 4, 19, 30), DateTime.SpecifyKind(after.ArrestedAtUtc!.Value, DateTimeKind.Utc));
@@ -108,7 +108,7 @@ public sealed class RecordTimeReaderTests : RecordTimeHarness
         var dto = await Send(new GetArrestByRecordNumberQuery(arrest.RecordNumber));
         Assert.Equal((Local(2025, 3, 9, 3, 30), "CDT"), (dto!.ArrestedAt, dto.ArrestedAtZone));
 
-        await Send(new SaveArrestPageCommand(arrest.Id, arrest.NameId!.Value, dto.ArrestedAt, null, "AR-renumbered"));
+        await Send(Versioned(new SaveArrestPageCommand(arrest.Id, arrest.NameId!.Value, dto.ArrestedAt, null, "AR-renumbered")));
 
         var after = await Query(db => db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrest.Id));
         Assert.Equal(Utc(2025, 3, 9, 8, 30), DateTime.SpecifyKind(after.ArrestedAtUtc!.Value, DateTimeKind.Utc));

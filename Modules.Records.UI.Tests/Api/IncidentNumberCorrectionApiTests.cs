@@ -92,7 +92,7 @@ public sealed class IncidentNumberCorrectionApiTests(ApiTestHost host) : IClassF
         var id = await CreateIncidentAsync(officer);
         var number = await NumberAsync(officer, id);
 
-        var refused = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/incidents/{id}",
+        var refused = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/incidents/{id}",
             new { incidentNum = number + "9", description = "Changed" }), HttpStatusCode.UnprocessableEntity);
         Assert.Equal("incident.number.read-only", Problem.Code(refused));
         Assert.Contains("Correct incident number", refused.GetProperty("detail").GetString());

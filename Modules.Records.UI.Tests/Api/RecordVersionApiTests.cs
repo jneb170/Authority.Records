@@ -7,8 +7,9 @@ using static Modules.Records.UI.Tests.Api.ApiRecords;
 namespace Modules.Records.UI.Tests.Api;
 
 /// <summary>
-/// Record versions (roadmap 1.25 PR 5): every record answer carries the version of the record's content, a save may
-/// send back the version it read, and a save over a newer one is a 409 <c>concurrency</c>. The version moves when the
+/// Record versions (roadmap 1.25 PR 5): every record answer carries the version of the record's content, a save
+/// sends back the version it read (required since 1.25 cleanup B: without one, a 400 naming <c>ExpectedVersion</c>), and a
+/// save over a newer one is a 409 <c>concurrency</c>. The version moves when the
 /// record's content is saved (and with what the save keeps beside it: an incident's charges, an arrest's links), never
 /// for a lock step, a read-model rebuild or a replay of the stored events.
 /// </summary>
@@ -51,9 +52,13 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.Equal(afterSave, await VersionAsync(officer, path));
         Assert.DoesNotContain("Stale edit", (await officer.GetAsync(path)).Content.ReadAsStringAsync().Result);
 
-        // A save that sends no version is not checked (optional for now, while clients learn to send it).
-        var unchecked_ = await JsonAsync(await officer.PutAsync(path, record.Save("Unchecked edit", null)));
-        Assert.NotEqual(afterSave, unchecked_.GetProperty("version").GetGuid());
+        // A save that sends no version is refused, naming the field (1.25 cleanup B: required since every client sends it),
+        // and nothing changes.
+        var missing = await Problem.ReadAsync(await officer.PutAsync(path, record.Save("Unversioned edit", null)), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(missing));
+        Assert.True(missing.GetProperty("errors").TryGetProperty("ExpectedVersion", out _));
+        Assert.Equal(afterSave, await VersionAsync(officer, path));
+        Assert.DoesNotContain("Unversioned edit", (await officer.GetAsync(path)).Content.ReadAsStringAsync().Result);
 
         // A list carries the same version as a read.
         var listed = await ListedVersionAsync(officer, area, record);
@@ -165,7 +170,7 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
 
         // The same fields, one charge more: only the charge links change.
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/incidents/{id}", new
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/incidents/{id}", new
         {
             incidentNum = details.GetProperty("incidentNum").GetString(),
             description = details.GetProperty("description").GetString(),
@@ -188,7 +193,7 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
 
         // The same fields, one incident more: only the link table changes.
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new
         {
             nameId,
             arrestedAt = arrest.GetProperty("arrestedAt").GetString(),
@@ -214,7 +219,7 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
         var version = arrest.GetProperty("version").GetGuid();
 
         // The fields as read, no link or charge added or removed, the snapshot refreshed from the same name.
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new
         {
             nameId,
             arrestedAt = arrest.GetProperty("arrestedAt").GetString(),
@@ -256,7 +261,7 @@ public sealed class RecordVersionApiTests(ApiTestHost host) : IClassFixture<ApiT
             var record = await CreateAsync(officer, area);
             var path = $"/api/v1/{area}/{record.Id}";
             Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"{path}/lock")).StatusCode);
-            var saved = await JsonAsync(await officer.PutAsync(path, record.Save("Before the rebuild", null)));
+            var saved = await JsonAsync(await officer.PutAsync(path, record.Save("Before the rebuild", await VersionAsync(officer, path))));
             Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"{path}/lock")).StatusCode);
             records.Add((path, saved.GetProperty("version").GetGuid()));
         }

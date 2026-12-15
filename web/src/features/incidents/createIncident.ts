@@ -56,7 +56,9 @@ export function toFollowUpRequest(
     occurredOnTimeZoneId: zone,
     chargeIdsToAdd: v.charges.map((c) => c.id),
     chargeIdsToRemove: [],
-  } satisfies UpdateIncidentRequest;
+    // The version the create answered: a record save names the version it began from (1.25 cleanup B).
+    expectedVersion: created.version ?? null,
+  } satisfies Required<UpdateIncidentRequest>;
 }
 
 /** Runs the sequence. A refused POST throws (nothing was created); anything after it is an outcome. */

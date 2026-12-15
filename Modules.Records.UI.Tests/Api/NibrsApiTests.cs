@@ -1245,7 +1245,7 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         // The arrest's own save by the writer without name.read keeps a followed age in step with the arrest date
         // (35 in 2020), keeps the ethnicity it may not read as it is, and reads nothing new from the name.
         Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.PostAsync($"/api/v1/arrests/{arrest}/lock")).StatusCode);
-        var saved = await withoutNames.PutAsync($"/api/v1/arrests/{arrest}", new { nameId, arrestedAt = "2020-11-20T15:00:00" });
+        var saved = await withoutNames.SaveAsync($"/api/v1/arrests/{arrest}", new { nameId, arrestedAt = "2020-11-20T15:00:00" });
         Assert.True(saved.IsSuccessStatusCode, $"{(int)saved.StatusCode} {await saved.Content.ReadAsStringAsync()}");
         Assert.Equal(HttpStatusCode.NoContent, (await withoutNames.DeleteAsync($"/api/v1/arrests/{arrest}/lock")).StatusCode);
         var afterSave = (await ArresteeAsync(supervisor, "arrests", arrest)).GetProperty("details");

@@ -268,7 +268,7 @@ public sealed class NameProfileApiTests(ApiTestHost host) : IClassFixture<ApiTes
         var resolve = $"/api/v1/name-proposed-updates/{withSsn.GetProperty("id").GetGuid()}/resolve";
         await Problem.ReadAsync(await officer.PostAsync(resolve, new { applied = true }), HttpStatusCode.UnprocessableEntity);
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
-        await JsonAsync(await officer.PutAsync($"/api/v1/names/{nameId}", new
+        await JsonAsync(await officer.SaveAsync($"/api/v1/names/{nameId}", new
         {
             nameType = "Person", lastOrBusinessName = last, firstName = "Ike", fbiNumber = "FBI4412",
             socialSecurityNumber = "***-**-9876", socialSecurityNumberProposalId = withSsn.GetProperty("id").GetGuid(),
@@ -319,12 +319,12 @@ public sealed class NameProfileApiTests(ApiTestHost host) : IClassFixture<ApiTes
                      (writer, Save(proposalId, "***-**-9876")),        // may not read the name's proposals
                  })
         {
-            var refused = await Problem.ReadAsync(await client.PutAsync($"/api/v1/names/{nameId}", body), HttpStatusCode.BadRequest);
+            var refused = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/names/{nameId}", body), HttpStatusCode.BadRequest);
             Assert.True(refused.GetProperty("errors").TryGetProperty("SocialSecurityNumber", out _), refused.GetRawText());
             Assert.Equal("123-45-9876", await host.StoredNameSsnAsync(nameId));
         }
 
-        await JsonAsync(await officer.PutAsync($"/api/v1/names/{nameId}", Save(proposalId, "***-**-9876")));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/names/{nameId}", Save(proposalId, "***-**-9876")));
         Assert.Equal("124-45-9876", await host.StoredNameSsnAsync(nameId));
         Assert.Null(await host.StoredNameSsnAsync(otherId));
 
@@ -335,7 +335,7 @@ public sealed class NameProfileApiTests(ApiTestHost host) : IClassFixture<ApiTes
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync(resolve, new { applied = true })).StatusCode);
 
         // Once resolved, the proposal no longer waits: its number is not taken again.
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/names/{nameId}", Save(proposalId, "***-**-9876")), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/names/{nameId}", Save(proposalId, "***-**-9876")), HttpStatusCode.BadRequest);
 
         // Another jurisdiction's user finds no such proposal.
         using var elsewhere = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid()));

@@ -61,6 +61,9 @@ public abstract class RecordTimeHarness : IDisposable
         scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
     }
 
+    /// <summary>The save at its record's present version (<see cref="TestRecordVersions"/>).</summary>
+    protected T Versioned<T>(T command) where T : class => TestRecordVersions.Current(Provider, command);
+
     protected async Task<T> Send<T>(IRequest<T> request)
     {
         using var scope = Provider.CreateScope();
@@ -122,7 +125,7 @@ public abstract class RecordTimeHarness : IDisposable
         if (occurredOnUtc is not null)
         {
             var saved = await Query(db => db.Incidents.AsNoTracking().SingleAsync(i => i.Id == id));
-            await Send(new SaveIncidentPageCommand(id, saved.Details, OccurredOn: occurredOnUtc));
+            await Send(Versioned(new SaveIncidentPageCommand(id, saved.Details, OccurredOn: occurredOnUtc)));
         }
 
         return await Query(db => db.Incidents.AsNoTracking().SingleAsync(i => i.Id == id));

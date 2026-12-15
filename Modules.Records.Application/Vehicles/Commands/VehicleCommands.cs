@@ -144,7 +144,8 @@ public sealed record UpdateVehicleDetailsCommand(
     Guid VehicleId,
     VehicleDetailsInput Details,
     string? VinOverrideReason = null,
-    // 1.25 PR 5: the version of the vehicle the screen read; a save over a newer one is refused. Null: not checked.
+    // 1.25 PR 5: the version of the vehicle the screen read; a save over a newer one is refused. Required by the validator
+    // (RecordVersionRules, 1.25 cleanup B).
     Guid? ExpectedVersion = null,
     IReadOnlyList<Guid>? ReviewedMatchVehicleIds = null,
     string? NotDuplicateReason = null)
@@ -168,6 +169,7 @@ public sealed class UpdateVehicleDetailsCommandValidator : AbstractValidator<Upd
     public UpdateVehicleDetailsCommandValidator()
     {
         RuleFor(x => x.VehicleId).NotEmpty();
+        RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
         RuleFor(x => x.Details).NotNull().SetValidator(new VehicleDetailsValidator());
         RuleFor(x => x.VinOverrideReason).MaximumLength(VehicleVinOverrideAudit.ReasonMaxLength);
         VehicleReasonRules.KeepVinOut(this, x => x.VinOverrideReason, x => x.Details);

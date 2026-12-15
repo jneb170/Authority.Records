@@ -29,7 +29,7 @@ public sealed class SaveCitationPageCommandValidatorTests
             IncidentIdsToAdd: [Guid.NewGuid()],
             IncidentIdsToRemove: [Guid.NewGuid()],
             ChargeIdsToAdd: [Guid.NewGuid()],
-            ChargeIdsToRemove: [Guid.NewGuid()]);
+            ChargeIdsToRemove: [Guid.NewGuid()], ExpectedVersion: Guid.NewGuid());
 
         var result = await _validator.ValidateAsync(command);
 
@@ -45,7 +45,7 @@ public sealed class SaveCitationPageCommandValidatorTests
             Description: "Updated citation",
             IssueDate: DateTime.UtcNow.AddMinutes(5),
             CourtId: null,
-            CitationNum: "CT-100");
+            CitationNum: "CT-100", ExpectedVersion: Guid.NewGuid());
 
         var result = await _validator.ValidateAsync(command);
 
@@ -63,7 +63,7 @@ public sealed class SaveCitationPageCommandValidatorTests
             IssueDate: DateTime.UtcNow.AddMinutes(-5),
             CourtId: null,
             CitationNum: "CT-100",
-            AtTimeOfName: new NameSnapshotInput("Person", string.Empty));
+            AtTimeOfName: new NameSnapshotInput("Person", string.Empty), ExpectedVersion: Guid.NewGuid());
 
         var result = await _validator.ValidateAsync(command);
 
@@ -81,7 +81,7 @@ public sealed class SaveCitationPageCommandValidatorTests
             IssueDate: DateTime.UtcNow.AddMinutes(-5),
             CourtId: null,
             CitationNum: "CT-100",
-            OfficerProfile: new CitationOfficerProfileInput(Guid.NewGuid(), 1234, string.Empty));
+            OfficerProfile: new CitationOfficerProfileInput(Guid.NewGuid(), 1234, string.Empty), ExpectedVersion: Guid.NewGuid());
 
         var result = await _validator.ValidateAsync(command);
 
@@ -99,7 +99,7 @@ public sealed class SaveCitationPageCommandValidatorTests
             IssueDate: DateTime.UtcNow.AddMinutes(-5),
             CourtId: null,
             CitationNum: "CT-100",
-            TexasDetails: new CitationTexasDetailsInput(new string('D', 51)));
+            TexasDetails: new CitationTexasDetailsInput(new string('D', 51)), ExpectedVersion: Guid.NewGuid());
 
         var result = await _validator.ValidateAsync(command);
 
@@ -117,7 +117,7 @@ public sealed class SaveCitationPageCommandValidatorTests
             IssueDate: DateTime.UtcNow.AddMinutes(-5),
             CourtId: null,
             CitationNum: "CT-100",
-            OffenseDetails: new CitationOffenseDetailsInput(ViolationSection: new string('S', 51)));
+            OffenseDetails: new CitationOffenseDetailsInput(ViolationSection: new string('S', 51)), ExpectedVersion: Guid.NewGuid());
 
         var result = await _validator.ValidateAsync(command);
 
@@ -143,7 +143,7 @@ public sealed class SaveCitationPageCommandValidatorTests
             AtTimeOfName: new NameSnapshotInput(nameType, "Driver", "Jamie",
                 HeightInches: heightInches,
                 SocialSecurityNumber: ssn,
-                DateOfBirth: birthDaysAhead > 0 ? DateTime.UtcNow.Date.AddDays(birthDaysAhead) : null));
+                DateOfBirth: birthDaysAhead > 0 ? DateTime.UtcNow.Date.AddDays(birthDaysAhead) : null), ExpectedVersion: Guid.NewGuid());
 
         var result = await _validator.ValidateAsync(command);
 
@@ -160,7 +160,7 @@ public sealed class SaveCitationPageCommandValidatorTests
             Description: "Updated citation",
             IssueDate: DateTime.UtcNow.AddMinutes(-5),
             CourtId: null,
-            CitationNum: new string('9', 51));
+            CitationNum: new string('9', 51), ExpectedVersion: Guid.NewGuid());
 
         var result = await _validator.ValidateAsync(command);
 

@@ -159,13 +159,13 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
         var second = await Send(new CreateVehicleCommand(Accord(null, make: "FORD"), Plate("XYZ987")));
 
         var refused = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
-            () => Send(new UpdateVehicleDetailsCommand(second.Id, Accord(make: "HOND"))));
+            () => Send(Versioned(new UpdateVehicleDetailsCommand(second.Id, Accord(make: "HOND")))));
         Assert.True(refused.Blocked);
         Assert.Equal(first.Id, Assert.Single(refused.Matches).VehicleId);
 
         // A save that leaves the VIN alone is never stopped by a match, but still lists what it matches.
         await Send(new RecordVehiclePlateCommand(second.Id, Plate("ABC1234") with { StateUnknown = false }));
-        var saved = await Send(new UpdateVehicleDetailsCommand(second.Id, Accord(null, make: "FORD") with { Model = "F150" }));
+        var saved = await Send(Versioned(new UpdateVehicleDetailsCommand(second.Id, Accord(null, make: "FORD") with { Model = "F150" })));
         Assert.Contains(saved.CrossReferences, c => c.VehicleId == first.Id);
     }
 
@@ -263,25 +263,25 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
 
         // Saving the make that lifts the contradiction leaves two vehicles with one conforming VIN: refused.
         var refused = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
-            () => Send(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "HOND"))));
+            () => Send(Versioned(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "HOND")))));
         Assert.True(refused.Blocked);
         Assert.Equal(first.Id, Assert.Single(refused.Matches).VehicleId);
         Assert.DoesNotContain("adding", refused.Message);
 
         // A correction that leaves the two told apart, of either vehicle, is not asked about again.
-        await Send(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "TOYT", year: 2004)));
-        await Send(new UpdateVehicleDetailsCommand(first.Id, Accord(year: 2004)));
+        await Send(Versioned(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "TOYT", year: 2004))));
+        await Send(Versioned(new UpdateVehicleDetailsCommand(first.Id, Accord(year: 2004))));
 
         // A year that lifts the contradiction is refused as a make is.
         var older = await Send(new CreateVehicleCommand(Accord(year: 2010),
             ReviewedMatchVehicleIds: [first.Id, clone.Id], NotDuplicateReason: "Rebuilt title, another car"));
         var byYear = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
-            () => Send(new UpdateVehicleDetailsCommand(older.Id, Accord(year: 2005))));
+            () => Send(Versioned(new UpdateVehicleDetailsCommand(older.Id, Accord(year: 2005)))));
         Assert.True(byYear.Blocked);
         Assert.Equal(first.Id, Assert.Single(byYear.Matches).VehicleId);
 
         // A change to anything else is not matched.
-        await Send(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "TOYT", year: 2004) with { Model = "Camry" }));
+        await Send(Versioned(new UpdateVehicleDetailsCommand(clone.Id, Accord(make: "TOYT", year: 2004) with { Model = "Camry" })));
         Assert.Equal([VehicleDuplicateOverrideAudit.Actions.Created, VehicleDuplicateOverrideAudit.Actions.Created],
             await OverrideAuditActionsAsync());
     }
@@ -358,11 +358,11 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
         var second = await Send(new CreateVehicleCommand(Accord(null, make: "FORD"), Plate("XYZ987")));
 
         var refused = await Assert.ThrowsAsync<PossibleDuplicateVehicleException>(
-            () => Send(new UpdateVehicleDetailsCommand(second.Id, Accord())));
+            () => Send(Versioned(new UpdateVehicleDetailsCommand(second.Id, Accord()))));
         Assert.False(refused.Blocked);
         Assert.True(refused.ReasonRequired);
-        await Send(new UpdateVehicleDetailsCommand(second.Id, Accord(),
-            ReviewedMatchVehicleIds: [first.Id], NotDuplicateReason: "Rebuilt title; both records are kept"));
+        await Send(Versioned(new UpdateVehicleDetailsCommand(second.Id, Accord(),
+            ReviewedMatchVehicleIds: [first.Id], NotDuplicateReason: "Rebuilt title; both records are kept")));
 
         Assert.Equal([VehicleDuplicateOverrideAudit.Actions.VinChanged], await OverrideAuditActionsAsync());
         await using var db = CreateDb();
@@ -384,11 +384,11 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
 
         // A recorded the plate and still sees it, removed: A's reason may not repeat it.
         Assert.Equal("vehicle.reason.number", (await Assert.ThrowsAsync<DomainException>(
-            () => Send(new UpdateVehicleDetailsCommand(vehicle, black, NotDuplicateReason: reason)))).Code);
+            () => Send(Versioned(new UpdateVehicleDetailsCommand(vehicle, black, NotDuplicateReason: reason))))).Code);
 
         // B never sees it: refusing the reason would confirm it, so the save takes it.
         ActAs(UserB, AgencyB);
-        await Send(new UpdateVehicleDetailsCommand(vehicle, black, NotDuplicateReason: reason));
+        await Send(Versioned(new UpdateVehicleDetailsCommand(vehicle, black, NotDuplicateReason: reason)));
 
         // The same on a restore.
         ActAs(UserA, AgencyA);
@@ -399,7 +399,7 @@ public sealed class VehicleMatchingFlowTests : MasterIndexHarness
         await Send(new RestoreVehicleCommand(vehicle, NotDuplicateReason: reason));
         // A plate B sees is still refused.
         Assert.Equal("vehicle.reason.number", (await Assert.ThrowsAsync<DomainException>(
-            () => Send(new UpdateVehicleDetailsCommand(vehicle, Accord(), NotDuplicateReason: "Plate ABC1234 was a typo")))).Code);
+            () => Send(Versioned(new UpdateVehicleDetailsCommand(vehicle, Accord(), NotDuplicateReason: "Plate ABC1234 was a typo"))))).Code);
     }
 
     [Fact]

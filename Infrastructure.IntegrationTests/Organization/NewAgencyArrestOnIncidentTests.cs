@@ -266,9 +266,9 @@ public sealed class NewAgencyArrestOnIncidentTests : OrganizationHarness
         ActAs(_secondOfficer, AgencyB, RoleNames.Officer);
         var arrestId = await ArrestAsync();
         var arrest = (await Send(new GetArrestByIdQuery(arrestId)))!;
-        SaveArrestPageCommand Page(Guid? primary, Guid[]? add = null, Guid[]? remove = null) => new(
+        SaveArrestPageCommand Page(Guid? primary, Guid[]? add = null, Guid[]? remove = null) => Versioned(new SaveArrestPageCommand(
             arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum,
-            PrimaryIncidentId: primary, IncidentIdsToAdd: add, IncidentIdsToRemove: remove);
+            PrimaryIncidentId: primary, IncidentIdsToAdd: add, IncidentIdsToRemove: remove));
         await Send(new AcquireArrestLockCommand(arrestId));
         await Send(Page(report.Id, add: [other.Id]));
         Assert.True(await ArrestLinkedAsync(arrestId, report.Id));
@@ -293,9 +293,9 @@ public sealed class NewAgencyArrestOnIncidentTests : OrganizationHarness
         Citation citation;
         await using (var db = CreateDb())
             citation = await db.Citations.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == citationId);
-        SaveCitationPageCommand CitationPage(Guid[]? add = null, Guid[]? remove = null) => new(
+        SaveCitationPageCommand CitationPage(Guid[]? add = null, Guid[]? remove = null) => Versioned(new SaveCitationPageCommand(
             citationId, citation.DefendantNameId, citation.Description, citation.IssueDate, citation.CourtId, citation.CitationNum,
-            IncidentIdsToAdd: add, IncidentIdsToRemove: remove);
+            IncidentIdsToAdd: add, IncidentIdsToRemove: remove));
         await Send(new AcquireCitationLockCommand(citationId));
         await Send(CitationPage(add: [report.Id]));
         Assert.True(await CitationLinkedAsync(citationId, report.Id));

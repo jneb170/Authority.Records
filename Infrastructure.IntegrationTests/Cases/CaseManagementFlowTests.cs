@@ -377,6 +377,9 @@ public sealed partial class CaseManagementFlowTests : IDisposable
         }
     }
 
+    /// <summary>The save at its record's present version (<see cref="TestRecordVersions"/>).</summary>
+    private T Versioned<T>(T command) where T : class => TestRecordVersions.Current(_provider, command);
+
     private async Task<T> Send<T>(IRequest<T> request)
     {
         using var scope = _provider.CreateScope();

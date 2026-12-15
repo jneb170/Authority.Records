@@ -469,7 +469,7 @@ public sealed class ReportBuilderApiTests(ApiTestHost host) : IClassFixture<ApiT
         }), HttpStatusCode.Created);
         var id = created.GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
-        await JsonAsync(await client.PutAsync($"/api/v1/citations/{id}", new
+        await JsonAsync(await client.SaveAsync($"/api/v1/citations/{id}", new
         {
             description = "Speeding, 45 in a 30",
             issueDate = "2026-11-20T14:30:00",

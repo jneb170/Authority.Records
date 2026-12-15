@@ -243,10 +243,10 @@ public sealed class NameProfileFlowTests : MasterIndexHarness
         var ethnicity = await RoleAsync(PicklistTypes.Ethnicity, "H");
         var skin = await RoleAsync(PicklistTypes.SkinTone, "MED");
         var nameId = await CreateNameAsync("Doe", "John");
-        await Send(new UpdateNameDetailsCommand(nameId, NameTypes.Person, "Doe", "John", null,
+        await Send(Versioned(new UpdateNameDetailsCommand(nameId, NameTypes.Person, "Doe", "John", null,
             null, null, null, null, null, 70, null, null, null, null, null, null, null, null, false, null,
             EthnicityId: ethnicity, SkinToneId: skin, IsUnidentified: true,
-            FingerprintClassification: "poaa12pm", ModusOperandi: "Enters through rear windows"));
+            FingerprintClassification: "poaa12pm", ModusOperandi: "Enters through rear windows")));
 
         void AssertFields(Modules.Records.Application.DTOs.NameDto? dto)
         {
@@ -285,9 +285,9 @@ public sealed class NameProfileFlowTests : MasterIndexHarness
         var passport = await RoleAsync(PicklistTypes.NameIdentifierType, "PP");
         await Send(new SaveNameIdentifierCommand(nameId, null, passport, "X98765432", "US"));
         await Send(new SaveNameEmailCommand(nameId, null, "tony@example.test"));
-        await Send(new UpdateNameDetailsCommand(nameId, NameTypes.Person, "Reyes", "Anthony", null,
+        await Send(Versioned(new UpdateNameDetailsCommand(nameId, NameTypes.Person, "Reyes", "Anthony", null,
             null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null,
-            ModusOperandi: "Poses as a utility worker"));
+            ModusOperandi: "Poses as a utility worker")));
 
         await using var db = CreateDb();
         var outbox = await db.OutboxMessages.Where(o => o.AggregateId == nameId).Select(o => o.Content).ToListAsync();
@@ -311,17 +311,17 @@ public sealed class NameProfileFlowTests : MasterIndexHarness
         await Send(new SaveNameScarMarkTattooCommand(nameId, null, null, null, "Scar, left forearm"));
 
         var dob = await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(() =>
-            Send(new UpdateNameDetailsCommand(nameId, NameTypes.Person, "Reyes", "Anthony", null,
-                null, null, new DateTime(1998, 4, 12), null, null, null, null, null, null, null, null, null, null, null, false, null)));
+            Send(Versioned(new UpdateNameDetailsCommand(nameId, NameTypes.Person, "Reyes", "Anthony", null,
+                null, null, new DateTime(1998, 4, 12), null, null, null, null, null, null, null, null, null, null, null, false, null))));
         Assert.Equal("name.dob.additional", dob.Code);
 
         var type = await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(() =>
-            Send(new UpdateNameDetailsCommand(nameId, NameTypes.Business, "Reyes", null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null)));
+            Send(Versioned(new UpdateNameDetailsCommand(nameId, NameTypes.Business, "Reyes", null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null))));
         Assert.Equal("name.type.person-detail", type.Code);
     }
 
     private Task UpdateAsync(Guid nameId, int? height, Guid? hair) =>
-        Send(new UpdateNameDetailsCommand(nameId, NameTypes.Person, "Reyes", "Anthony", null,
-            null, null, null, null, null, height, null, hair, null, null, null, null, null, null, false, null));
+        Send(Versioned(new UpdateNameDetailsCommand(nameId, NameTypes.Person, "Reyes", "Anthony", null,
+            null, null, null, null, null, height, null, hair, null, null, null, null, null, null, false, null)));
 }

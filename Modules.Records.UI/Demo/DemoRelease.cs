@@ -207,13 +207,16 @@ internal static class DemoRelease
                     .OrderByDescending(c => c.DpsListVersion != null)
                     .Select(c => (Guid?)c.Id).FirstOrDefaultAsync();
                 var charged = stalking is { } chargeId && await db.IncidentChargeLinks.AnyAsync(l => l.IncidentId == id && l.ChargeId == chargeId);
+                var version = await db.Incidents.AsNoTracking()
+                    .Where(i => i.Id == id).Select(i => i.ContentVersion).SingleAsync();
                 await sender.Send(new SaveIncidentPageCommand(
                     id, details with { IncidentNum = incident.IncidentNum },
                     LocationId: locationId,
                     // An evening twenty days ago, on the agency's clock: before the form and both requests, which arrive at
                     // most fifteen calendar days ago (nine business days, a holiday week included).
                     OccurredOn: TimeZoneInfo.ConvertTimeToUtc(Today().AddDays(-OccurredDaysAgo).ToDateTime(new TimeOnly(18, 40)), Zone),
-                    ChargeIdsToAdd: stalking is { } toAdd && !charged ? [toAdd] : null));
+                    ChargeIdsToAdd: stalking is { } toAdd && !charged ? [toAdd] : null,
+                    ExpectedVersion: version));
             }
 
             if (!await db.NarrativeLinks.AnyAsync(l => l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == id))

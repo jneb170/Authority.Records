@@ -31,7 +31,7 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/property/{id}/lock")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/property/{id}/lock/renew")).StatusCode);
 
-        var saved = await JsonAsync(await client.PutAsync($"/api/v1/property/{id}", Item(make, serial, model: "T14 Gen 3", color: "Black")));
+        var saved = await JsonAsync(await client.SaveAsync($"/api/v1/property/{id}", Item(make, serial, model: "T14 Gen 3", color: "Black")));
         Assert.Contains(saved.GetProperty("changedFields").EnumerateArray(), f => f.GetString() == "Model");
         Assert.Empty(saved.GetProperty("crossReferences").EnumerateArray());
 
@@ -92,6 +92,15 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var read = await JsonAsync(await client.GetAsync(path));
         Assert.Equal("A7 III", read.GetProperty("model").GetString());
         Assert.Equal(current, read.GetProperty("version").GetGuid());
+
+        // A save that sends no version is refused, naming the field (1.25 cleanup B), and nothing changes.
+        var missing = await Problem.ReadAsync(await client.PutAsync(path, new
+        {
+            details = new { propertyDescriptionCode = "07", isIdentifiable = true, make, model = "Unversioned edit", serialNumberState = "Known", serialNumber = serial },
+        }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(missing));
+        Assert.True(missing.GetProperty("errors").TryGetProperty("ExpectedVersion", out _));
+        Assert.Equal("A7 III", (await JsonAsync(await client.GetAsync(path))).GetProperty("model").GetString());
 
         // The current version saves.
         await JsonAsync(await client.PutAsync(path, Save(make, serial, "A7 IV", current)));
@@ -172,7 +181,7 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
 
         // A save is held to the same rules, and a page size over the maximum is the list query's 400.
         var id = await CreateItemAsync(client, Unique("Dell"), Serial());
-        var save = await Problem.ReadAsync(await client.PutAsync($"/api/v1/property/{id}", new
+        var save = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/property/{id}", new
         {
             details = new { propertyDescriptionCode = "99", isIdentifiable = true, make = new string('x', 51) },
         }), HttpStatusCode.BadRequest);
@@ -220,7 +229,7 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         foreach (var refused in new[]
         {
             await writer.PostAsync("/api/v1/property", Item(Unique("Nikon"), Serial())),
-            await writer.PutAsync($"/api/v1/property/{id}", Item("Changed", Serial())),
+            await writer.SaveAsync($"/api/v1/property/{id}", Item("Changed", Serial())),
             await writer.PostAsync($"/api/v1/property/{id}/lock"),
             await writer.PostAsync($"/api/v1/property/{id}/lock/take-over", new { reason = "Mine now" }),
         })
@@ -257,7 +266,7 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
                 await client.GetAsync($"/api/v1/property/{id}"),
                 await client.GetAsync($"/api/v1/property/{id}/cross-references"),
                 await client.GetAsync($"/api/v1/property/{id}/reports"),
-                await client.PutAsync($"/api/v1/property/{id}", new { details = new { propertyDescriptionCode = "20", isIdentifiable = false, serialNumberState = "None" } }),
+                await client.SaveAsync($"/api/v1/property/{id}", new { details = new { propertyDescriptionCode = "20", isIdentifiable = false, serialNumberState = "None" } }),
                 await client.PostAsync($"/api/v1/property/{id}/lock"),
             })
             {
@@ -285,7 +294,7 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var id = await CreateItemAsync(holder, make, Serial());
         Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/property/{id}/lock")).StatusCode);
 
-        var save = await Problem.ReadAsync(await other.PutAsync($"/api/v1/property/{id}", Item("Taken", Serial())), HttpStatusCode.Conflict);
+        var save = await Problem.ReadAsync(await other.SaveAsync($"/api/v1/property/{id}", Item("Taken", Serial())), HttpStatusCode.Conflict);
         var release = await Problem.ReadAsync(await other.DeleteAsync($"/api/v1/property/{id}/lock"), HttpStatusCode.Conflict);
         var delete = await Problem.ReadAsync(await supervisor.DeleteAsync($"/api/v1/property/{id}"), HttpStatusCode.Conflict);
 
@@ -403,7 +412,7 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(900, entry.GetProperty("value").GetInt64());
 
         // The item is corrected; the report keeps its copy until it is refreshed.
-        await JsonAsync(await client.PutAsync($"/api/v1/property/{item}", Item(make, Serial(), model: "EliteBook 840")));
+        await JsonAsync(await client.SaveAsync($"/api/v1/property/{item}", Item(make, Serial(), model: "EliteBook 840")));
         entry = Assert.Single((await JsonAsync(await client.GetAsync($"/api/v1/incidents/{incident}/property"))).EnumerateArray());
         Assert.Equal("EliteBook", entry.GetProperty("model").GetString());
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/incidents/{incident}/property/{moved}/refresh")).StatusCode);
@@ -668,7 +677,7 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var unsaidCreate = await Problem.ReadAsync(await client.PostAsync("/api/v1/property",
             new { details = new { propertyDescriptionCode = "20", serialNumberState = "None", description = "Cash" } }), HttpStatusCode.BadRequest);
         Assert.True(unsaidCreate.GetProperty("errors").TryGetProperty("Details.IsIdentifiable", out _), unsaidCreate.GetRawText());
-        var unsaid = await Problem.ReadAsync(await client.PutAsync($"/api/v1/property/{item}",
+        var unsaid = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/property/{item}",
             new { details = new { propertyDescriptionCode = "07", make = "Bose" } }), HttpStatusCode.BadRequest);
         Assert.True(unsaid.GetProperty("errors").TryGetProperty("Details.IsIdentifiable", out _), unsaid.GetRawText());
     }
@@ -711,7 +720,7 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var duplicate = await writer.PostAsync("/api/v1/property", Item("Garmin", serial));
         Assert.Equal(HttpStatusCode.Forbidden, duplicate.StatusCode);
         Assert.DoesNotContain(existing.ToString(), await duplicate.Content.ReadAsStringAsync());
-        Assert.Equal(HttpStatusCode.Forbidden, (await writer.PutAsync($"/api/v1/property/{existing}", Item("Garmin", serial, model: "Edge"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await writer.SaveAsync($"/api/v1/property/{existing}", Item("Garmin", serial, model: "Edge"))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await writer.DeleteAsync($"/api/v1/property/{existing}")).StatusCode);
         Assert.NotEqual("Edge", (await JsonAsync(await officer.GetAsync($"/api/v1/property/{existing}"))).GetProperty("model").GetString());
     }
@@ -776,8 +785,8 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         {
             await clientB.PostAsync("/api/v1/property", Car(unidentified, identifiable: false)),
             await clientB.PostAsync("/api/v1/property", Car(Guid.NewGuid())),
-            await clientB.PutAsync($"/api/v1/property/{item}", Car(unidentified, identifiable: false)),
-            await clientB.PutAsync($"/api/v1/property/{item}", Car(Guid.NewGuid())),
+            await clientB.SaveAsync($"/api/v1/property/{item}", Car(unidentified, identifiable: false)),
+            await clientB.SaveAsync($"/api/v1/property/{item}", Car(Guid.NewGuid())),
         })
         {
             var problem = await Problem.ReadAsync(response, HttpStatusCode.UnprocessableEntity);
@@ -847,11 +856,11 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(JsonValueKind.Null, copy.GetProperty("make").ValueKind);
         Assert.DoesNotContain(vin, copy.GetRawText());
 
-        var refused = await Problem.ReadAsync(await reader.PutAsync($"/api/v1/property/{item}", Truck(null, make: "Honda")),
+        var refused = await Problem.ReadAsync(await reader.SaveAsync($"/api/v1/property/{item}", Truck(null, make: "Honda")),
             HttpStatusCode.UnprocessableEntity);
         Assert.Equal("refused", Problem.Code(refused));
         Assert.Equal(WithheldVehicleMessage, refused.GetProperty("detail").GetString());
-        Assert.Equal(HttpStatusCode.OK, (await reader.PutAsync($"/api/v1/property/{item}", Truck(null, "Grey pickup, dented tailgate"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reader.SaveAsync($"/api/v1/property/{item}", Truck(null, "Grey pickup, dented tailgate"))).StatusCode);
 
         var kept = await JsonAsync(await officer.GetAsync($"/api/v1/property/{item}"));
         Assert.Equal(vehicle, kept.GetProperty("vehicleId").GetGuid());
@@ -872,11 +881,11 @@ public sealed class PropertyApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(JsonValueKind.Null, seen.GetProperty("vehicleId").ValueKind);
         Assert.DoesNotContain(vehicle.ToString(), seen.GetRawText());
 
-        var refused = await Problem.ReadAsync(await clientB.PutAsync($"/api/v1/property/{item}", Truck(null, make: "Acura")),
+        var refused = await Problem.ReadAsync(await clientB.SaveAsync($"/api/v1/property/{item}", Truck(null, make: "Acura")),
             HttpStatusCode.UnprocessableEntity);
         Assert.Equal(WithheldVehicleMessage, refused.GetProperty("detail").GetString());
         Assert.DoesNotContain(vehicle.ToString(), refused.GetRawText());
-        Assert.Equal(HttpStatusCode.OK, (await clientB.PutAsync($"/api/v1/property/{item}", Truck(null, "Seen on Elm St"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await clientB.SaveAsync($"/api/v1/property/{item}", Truck(null, "Seen on Elm St"))).StatusCode);
 
         var own = await JsonAsync(await clientA.GetAsync($"/api/v1/property/{item}"));
         Assert.Equal(vehicle, own.GetProperty("vehicleId").GetGuid());

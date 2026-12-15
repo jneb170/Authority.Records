@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Commands.CreateName;
 using FluentValidation;
@@ -11,6 +12,7 @@ public sealed class UpdateNameDetailsCommandValidator : AbstractValidator<Update
 {
     public UpdateNameDetailsCommandValidator(IAgencyWallClock agencyClock)
     {
+        RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
         this.AddNameTypeRule(x => x.NameType);
         this.AddIdentityLengthRules(x => x.PlaceOfBirth, x => x.FbiNumber, x => x.LocalNumber);
         this.AddBirthNotInFutureRule(x => x.DateOfBirth, agencyClock);

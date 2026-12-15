@@ -637,7 +637,7 @@ public sealed class VehicleOnReportsFlowTests : MasterIndexHarness
         // The other role's own facts stay.
         Assert.Equal("Scrape", both.Single(v => v.InvolvementId != suspect).Damage);
 
-        await Send(new UpdateVehicleDetailsCommand(vehicle, Accord() with { PrimaryColorCode = "BLU" }));
+        await Send(Versioned(new UpdateVehicleDetailsCommand(vehicle, Accord() with { PrimaryColorCode = "BLU" })));
         await Send(new RefreshReportVehicleCommand(suspect));
         Assert.All((await Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, incident)))!.Vehicles,
             v => Assert.Equal("BLU", v.PrimaryColorCode));

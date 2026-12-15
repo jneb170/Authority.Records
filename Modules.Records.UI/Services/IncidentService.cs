@@ -58,9 +58,6 @@ public sealed class IncidentService : IIncidentService
     public Task ArchiveAsync(Guid id) =>
         _sender.Send(new ArchiveIncidentCommand(id));
 
-    public Task UpdateDetailsAsync(Guid id, IncidentDetails details, Guid? locationId = null, DateTime? occurredOn = null, string? occurredOnTimeZoneId = null) =>
-        _sender.Send(new UpdateIncidentDetailsCommand(id, details, locationId, occurredOn, occurredOnTimeZoneId));
-
     public Task SavePageAsync(
         Guid id,
         IncidentDetails details,

@@ -173,7 +173,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         Assert.Null(await Send(new GetPropertyCrossReferencesQuery(cash.Id)));
         Assert.Equal(0, (await Send(new GetPropertyItemsPageQuery(IdentifiableOnly: false))).TotalCount);
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => Send(new UpdatePropertyItemDetailsCommand(cash.Id, Cash() with { Description = "Changed" })));
+            () => Send(Versioned(new UpdatePropertyItemDetailsCommand(cash.Id, Cash() with { Description = "Changed" }))));
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new AcquirePropertyItemLockCommand(cash.Id)));
     }
 
@@ -186,10 +186,10 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
 
         ActAs(UserB, AgencyB);
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => Send(new UpdatePropertyItemDetailsCommand(item.Id, bag with { IsIdentifiable = false })));
+            () => Send(Versioned(new UpdatePropertyItemDetailsCommand(item.Id, bag with { IsIdentifiable = false }))));
 
         ActAs(UserA, AgencyA);
-        await Send(new UpdatePropertyItemDetailsCommand(item.Id, bag with { IsIdentifiable = false }));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(item.Id, bag with { IsIdentifiable = false })));
         ActAs(UserB, AgencyB);
         Assert.Null(await Send(new GetPropertyItemByIdQuery(item.Id)));
     }
@@ -200,7 +200,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         ActAs(UserA, AgencyA);
         var cash = await Send(new CreatePropertyItemCommand(Cash()));
         await Send(new AcquirePropertyItemLockCommand(cash.Id));
-        await Send(new UpdatePropertyItemDetailsCommand(cash.Id, Cash() with { Description = "Counted: 400 dollars" }));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(cash.Id, Cash() with { Description = "Counted: 400 dollars" })));
         await Send(new ReleasePropertyItemLockCommand(cash.Id));
         await Send(new SoftDeletePropertyItemCommand(cash.Id));
         await Send(new RestorePropertyItemCommand(cash.Id));
@@ -263,13 +263,13 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
         var bike = await Send(new CreatePropertyItemCommand(Laptop("WTU123456") with { PropertyDescriptionCode = "76", Make = "Trek" }));
         var other = await Send(new CreatePropertyItemCommand(Laptop("WTU999999") with { PropertyDescriptionCode = "76", Make = "Trek" }));
 
-        var colourOnly = await Send(new UpdatePropertyItemDetailsCommand(other.Id,
-            Laptop("WTU999999") with { PropertyDescriptionCode = "76", Make = "Trek", Color = "Red" }));
+        var colourOnly = await Send(Versioned(new UpdatePropertyItemDetailsCommand(other.Id,
+            Laptop("WTU999999") with { PropertyDescriptionCode = "76", Make = "Trek", Color = "Red" })));
         Assert.Equal([nameof(PropertyItem.Color)], colourOnly.ChangedFields);
         Assert.Empty(colourOnly.CrossReferences);
 
-        var newSerial = await Send(new UpdatePropertyItemDetailsCommand(other.Id,
-            Laptop("WTU123456") with { PropertyDescriptionCode = "76", Make = "Trek", Color = "Red" }));
+        var newSerial = await Send(Versioned(new UpdatePropertyItemDetailsCommand(other.Id,
+            Laptop("WTU123456") with { PropertyDescriptionCode = "76", Make = "Trek", Color = "Red" })));
         Assert.Equal(bike.Id, Assert.Single(newSerial.CrossReferences).PropertyItemId);
         Assert.Equal(bike.Id, Assert.Single((await Send(new GetPropertyCrossReferencesQuery(other.Id)))!).PropertyItemId);
     }
@@ -325,7 +325,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
 
         ActAs(UserB, AgencyB);
         await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.DomainException>(
-            () => Send(new UpdatePropertyItemDetailsCommand(item.Id, Laptop() with { Color = "Gold" })));
+            () => Send(Versioned(new UpdatePropertyItemDetailsCommand(item.Id, Laptop() with { Color = "Gold" }))));
 
         ActAs(UserA, AgencyA);
         await Send(new ReleasePropertyItemLockCommand(item.Id));
@@ -505,7 +505,7 @@ public sealed class PropertyIndexFlowTests : MasterIndexHarness
     {
         ActAs(UserA, AgencyA);
         var item = await Send(new CreatePropertyItemCommand(Laptop() with { OwnerAppliedNumber = "TXDL55501234" }));
-        await Send(new UpdatePropertyItemDetailsCommand(item.Id, Laptop("ZZQ987654") with { OwnerAppliedNumber = "TXDL55509999" }));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(item.Id, Laptop("ZZQ987654") with { OwnerAppliedNumber = "TXDL55509999" })));
 
         await using var db = CreateDb();
         var payloads = await db.OutboxMessages.Where(o => o.AggregateId == item.Id).Select(o => o.Content).ToListAsync();

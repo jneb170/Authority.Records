@@ -143,6 +143,8 @@ internal static partial class DemoDataset
 
             try
             {
+                var version = await db.Citations.AsNoTracking()
+                    .Where(c => c.Id == id).Select(c => c.ContentVersion).SingleAsync();
                 await sender.Send(new SaveCitationPageCommand(
                     id,
                     DefendantNameId: citation.DefendantNameId,
@@ -159,7 +161,8 @@ internal static partial class DemoDataset
                         : null,
                     OffenseDetails: CompleteOffenseDetails(citation.OffenseDetails, seed, citation.IssueDate, stateStatuteId, courtLocationId),
                     // An issued seeded citation is corrected, which needs a reason by default.
-                    CorrectionReason: CompletionReason));
+                    CorrectionReason: CompletionReason,
+                    ExpectedVersion: version));
                 completed++;
             }
             finally

@@ -202,9 +202,9 @@ public sealed class NameMatchingFlowTests : MasterIndexHarness
         Assert.Single(await Find(new FindNameMatchesQuery(NameTypes.Person, "Carter", "Marcus", Dob)));
 
         await Send(new AcquireNameLockCommand(nameId));
-        await Send(new UpdateNameDetailsCommand(
+        await Send(Versioned(new UpdateNameDetailsCommand(
             nameId, NameTypes.Person, "Whitfield", "Marcus", null, null, null, Dob, null, null, null, null, null, null,
-            null, null, null, null, null, false, null));
+            null, null, null, null, null, false, null)));
 
         Assert.Empty(await Find(new FindNameMatchesQuery(NameTypes.Person, "Carter", "Marcus", Dob)));
         Assert.Equal(nameId, Assert.Single(await Find(new FindNameMatchesQuery(NameTypes.Person, "Whitfield", "Marcus", Dob))).NameId);

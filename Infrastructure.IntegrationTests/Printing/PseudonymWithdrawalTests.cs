@@ -131,8 +131,8 @@ public sealed class PseudonymWithdrawalTests : MasterIndexHarness
 
         await WithdrawAsync(report);
 
-        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new SaveIncidentPageCommand(
-            report.IncidentId, shown.Details, shown.LocationId, shown.OccurredOn, ExpectedVersion: shown.Version)));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(Versioned(new SaveIncidentPageCommand(
+            report.IncidentId, shown.Details, shown.LocationId, shown.OccurredOn, ExpectedVersion: shown.Version))));
         await Send(new ReleaseIncidentLockCommand(report.IncidentId));
         Assert.Equal(Described, await StoredDescriptionAsync(report.IncidentId));
 
@@ -141,8 +141,8 @@ public sealed class PseudonymWithdrawalTests : MasterIndexHarness
         Assert.Equal(Described, reread.Details.Description);
         Assert.NotEqual(shown.Version, reread.Version);
         await Send(new AcquireIncidentLockCommand(report.IncidentId));
-        await Send(new SaveIncidentPageCommand(report.IncidentId, reread.Details, reread.LocationId, reread.OccurredOn,
-            ExpectedVersion: reread.Version));
+        await Send(Versioned(new SaveIncidentPageCommand(report.IncidentId, reread.Details, reread.LocationId, reread.OccurredOn,
+            ExpectedVersion: reread.Version)));
         await Send(new ReleaseIncidentLockCommand(report.IncidentId));
         Assert.Equal(Described, await StoredDescriptionAsync(report.IncidentId));
     }
@@ -161,10 +161,10 @@ public sealed class PseudonymWithdrawalTests : MasterIndexHarness
 
         await WithdrawAsync(report);
 
-        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new UpdateNarrativeContentCommand(
-            report.NarrativeId, onReport.Title, onReport.Content, onReport.Version)));
-        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new UpdateNarrativeContentCommand(
-            report.ArrestNarrativeId, onArrest.Title, onArrest.Content, onArrest.Version)));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(Versioned(new UpdateNarrativeContentCommand(
+            report.NarrativeId, onReport.Title, onReport.Content, onReport.Version))));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(Versioned(new UpdateNarrativeContentCommand(
+            report.ArrestNarrativeId, onArrest.Title, onArrest.Content, onArrest.Version))));
         Assert.Equal(Written, await StoredNarrativeAsync(report.NarrativeId));
         Assert.Equal(Written, await StoredNarrativeAsync(report.ArrestNarrativeId));
     }

@@ -465,8 +465,8 @@ function ArrestEditor({
       if (updated) queryClient.setQueryData(arrestKeys.detail(arrest.id), updated);
       await queryClient.invalidateQueries({ queryKey: arrestKeys.all });
       // The version this save made, for the next save under the same lock: from the answer, or a 204's read after it.
-      // Unknown (the read failed), the next save sends none, which the server does not check, rather than a version
-      // this user's own save has already replaced.
+      // Unknown (the read failed), the next save sends none, rather than a version this user's own save has already
+      // replaced; the server refuses a save without one (400, 1.25 cleanup B), so the user reloads before saving again.
       let savedVersion: string | null = updated?.version ?? null;
       if (!updated) {
         try {

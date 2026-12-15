@@ -417,7 +417,7 @@ export function toUpdateRequest(
   links?: ReconciledLinks,
   /**
    * The version the edit began from (the read the form was last reset to), not `latest`'s: the server refuses a save
-   * over a newer one (409 `concurrency`). Null is not checked.
+   * over a newer one (409 `concurrency`) and one without a version (400, 1.25 cleanup B).
    */
   expectedVersion: string | null = null,
 ): BuiltSave {

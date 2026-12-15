@@ -10,6 +10,7 @@ public sealed class SaveIncidentPageCommandValidator : AbstractValidator<SaveInc
     {
         RuleFor(x => x.IncidentId)
             .NotEmpty().WithMessage("Incident is required.");
+        RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
 
         RuleFor(x => x.Details)
             .NotNull().WithMessage("Incident details are required.")

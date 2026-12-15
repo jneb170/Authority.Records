@@ -233,7 +233,7 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
         Assert.StartsWith($"Court appearance set to {FirstAppearance:yyyy-MM-dd HH:mm}", row.Message);
     }
 
-    private SaveCitationPageCommand Save(Guid citationId, DateTime appearance, bool demandedEarlierHearing = false) => new(
+    private SaveCitationPageCommand Save(Guid citationId, DateTime appearance, bool demandedEarlierHearing = false) => Versioned(new SaveCitationPageCommand(
         CitationId: citationId,
         DefendantNameId: null,
         Description: "Open container of alcohol in a vehicle",
@@ -248,7 +248,7 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
             ViolationSection: "PC 49.031",
             CourtAppearanceDateTime: appearance,
             CourtAppearanceLocationId: _courtLocationId,
-            DefendantDemandedEarlierHearing: demandedEarlierHearing));
+            DefendantDemandedEarlierHearing: demandedEarlierHearing)));
 
     /// <summary>
     /// The appearance as the audit entry shows it for an agency in the default zone, US Central: the wall-clock time as
@@ -280,6 +280,9 @@ public sealed class CitationCourtAppearanceAuditFlowTests : IDisposable
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         return await db.Citations.Where(c => c.RecordNumber == recordNumber).Select(c => c.Id).SingleAsync();
     }
+
+    /// <summary>The save at its record's present version (<see cref="TestRecordVersions"/>).</summary>
+    private T Versioned<T>(T command) where T : class => TestRecordVersions.Current(_provider, command);
 
     private async Task<T> Send<T>(IRequest<T> request)
     {

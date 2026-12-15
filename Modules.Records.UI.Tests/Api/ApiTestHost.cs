@@ -1137,6 +1137,26 @@ public sealed class ApiClient(HttpClient http) : IDisposable
 
     public Task<HttpResponseMessage> PutAsync(string url, object body) => SendAsync(HttpMethod.Put, url, body);
 
+    /// <summary>
+    /// A record save (a PUT to the record's own address) at the record's present version, as a screen that has just read
+    /// the record sends it: unless the body names an <c>expectedVersion</c>, it gets the <c>version</c> a read of
+    /// <paramref name="url"/> answers, or an empty one (matching nothing) when the read is refused, so the save's own
+    /// answer (403, 404) stands. A record save needs one since 1.25 cleanup B; <c>RecordVersionApiTests</c> tests that rule
+    /// with <see cref="PutAsync"/>.
+    /// </summary>
+    public async Task<HttpResponseMessage> SaveAsync(string url, object body)
+    {
+        var json = System.Text.Json.JsonSerializer.SerializeToNode(body, Json)!.AsObject();
+        if (!json.ContainsKey("expectedVersion"))
+        {
+            var read = await GetAsync(url);
+            json["expectedVersion"] = read.IsSuccessStatusCode
+                ? (await read.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("version").GetGuid()
+                : Guid.Empty;
+        }
+        return await PutAsync(url, json);
+    }
+
     public Task<HttpResponseMessage> DeleteAsync(string url) => SendAsync(HttpMethod.Delete, url, null);
 
     /// <summary>

@@ -517,8 +517,8 @@ public sealed class ProtectionOrderFlowTests : MasterIndexHarness
         ActAs(UserA, AgencyA);
         ActWith(RecordsClerk);
         var dob = AgencyToday().AddYears(-15).ToDateTime(TimeOnly.MinValue);
-        await Send(new UpdateNameDetailsCommand(restrained, NameTypes.Person, "Roe", "Unknown", null, null, null, dob,
-            null, null, null, null, null, null, null, null, null, null, null, false, null));
+        await Send(Versioned(new UpdateNameDetailsCommand(restrained, NameTypes.Person, "Roe", "Unknown", null, null, null, dob,
+            null, null, null, null, null, null, null, null, null, null, null, false, null)));
 
         ActAs(UserB, AgencyA);
         ActWith(Officer);

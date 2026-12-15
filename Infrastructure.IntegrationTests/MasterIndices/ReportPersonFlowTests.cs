@@ -31,9 +31,9 @@ public sealed class ReportPersonFlowTests : MasterIndexHarness
     }
 
     private Task ChangeWeightAsync(Guid nameId, string last, string first, int weight, Guid? primaryLocationId = null) =>
-        Send(new UpdateNameDetailsCommand(nameId, NameTypes.Person, last, first, null, null, null, Dob,
+        Send(Versioned(new UpdateNameDetailsCommand(nameId, NameTypes.Person, last, first, null, null, null, Dob,
             null, null, null, weight, null, null, null, null, null, null, null, false, null,
-            PrimaryLocationId: primaryLocationId));
+            PrimaryLocationId: primaryLocationId)));
 
     private async Task<(Guid IncidentId, Guid NameId, Guid VictimRole, Guid InvolvementId)> VictimOnIncidentAsync(DateTime? on = null)
     {

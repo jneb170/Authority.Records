@@ -123,7 +123,7 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         // A save naming one is refused the same way, and the item keeps what it had.
         var item = await ItemAsync(Car(null));
         ActAs(UserB, AgencyB);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdatePropertyItemDetailsCommand(item, Car(unidentified, identifiable: false))));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(unidentified, identifiable: false)))));
         ActAs(UserA, AgencyA);
         Assert.Null((await Send(new GetPropertyItemByIdQuery(item)))!.VehicleId);
 
@@ -169,14 +169,14 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
 
         var item = await ItemAsync(Car(vehicle));
         var save = await Assert.ThrowsAsync<ValidationException>(() =>
-            Send(new UpdatePropertyItemDetailsCommand(item, Car(vehicle) with { PropertyDescriptionCode = "38" })));
+            Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(vehicle) with { PropertyDescriptionCode = "38" }))));
         Assert.Contains(save.Errors, e => e.PropertyName == "Details.PropertyDescriptionCode");
 
         // A reader who cannot read vehicles was never shown the link: leaving it out keeps it, and the lock holds.
         ActWith(WithoutVehicleRead());
-        await Send(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Description = "Recovered damaged" }));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Description = "Recovered damaged" })));
         var locked = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new UpdatePropertyItemDetailsCommand(item, Car(null) with { PropertyDescriptionCode = "38" })));
+            Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(null) with { PropertyDescriptionCode = "38" }))));
         Assert.Equal(PropertyItemRules.WithheldVehicleMessage, locked.Message);
         ActWith(null);
         var kept = (await Send(new GetPropertyItemByIdQuery(item)))!;
@@ -184,7 +184,7 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         Assert.Equal("Recovered damaged", kept.Description);
 
         // Unnaming the vehicle (a reader who can see it) frees the description.
-        await Send(new UpdatePropertyItemDetailsCommand(item, Car(null) with { PropertyDescriptionCode = "38" }));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(null) with { PropertyDescriptionCode = "38" })));
         Assert.Null((await Send(new GetPropertyItemByIdQuery(item)))!.VehicleId);
     }
 
@@ -203,13 +203,13 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         await using (var db = CreateDb())
             await db.PropertyItems.Where(p => p.Id == old).ExecuteUpdateAsync(u => u.SetProperty(p => p.PropertyDescriptionCode, "37"));
 
-        var saved = await Send(new UpdatePropertyItemDetailsCommand(old,
-            Laptop(Vin) with { PropertyDescriptionCode = "37", Make = "Honda", Model = "Accord", Color = "Silver" }));
+        var saved = await Send(Versioned(new UpdatePropertyItemDetailsCommand(old,
+            Laptop(Vin) with { PropertyDescriptionCode = "37", Make = "Honda", Model = "Accord", Color = "Silver" })));
         Assert.Equal([nameof(PropertyItemDetailsInput.Color)], saved.ChangedFields);
         Assert.Equal(Vin, (await Send(new GetPropertyItemByIdQuery(old)))!.SerialNumberNormalized);
 
-        var changed = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdatePropertyItemDetailsCommand(old,
-            Laptop("1HGCM82633A009999") with { PropertyDescriptionCode = "37", Make = "Honda", Model = "Accord" })));
+        var changed = await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(new UpdatePropertyItemDetailsCommand(old,
+            Laptop("1HGCM82633A009999") with { PropertyDescriptionCode = "37", Make = "Honda", Model = "Accord" }))));
         Assert.Equal("property.serial", changed.Code);
         Assert.DoesNotContain(Vin, changed.Message);
     }
@@ -229,12 +229,12 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         // Nor can the entering agency share it while the vehicle is its own only.
         ActAs(UserA, AgencyA);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new UpdatePropertyItemDetailsCommand(own, Car(unidentified, identifiable: true))));
+            Send(Versioned(new UpdatePropertyItemDetailsCommand(own, Car(unidentified, identifiable: true)))));
 
         // A shared item names an identified vehicle; the vehicle cannot then lose its last identifier.
         var vehicle = await VehicleAsync();
         await ItemAsync(Car(vehicle));
-        var lose = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateVehicleDetailsCommand(vehicle, Accord(vin: null))));
+        var lose = await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(new UpdateVehicleDetailsCommand(vehicle, Accord(vin: null)))));
         Assert.Equal("vehicle.identity", lose.Code);
     }
 
@@ -285,7 +285,7 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         Assert.Equal("SIL", copy.Color);
 
         // The vehicle corrected while the report is open; a refresh takes it as it is now.
-        await Send(new UpdateVehicleDetailsCommand(vehicle, Accord() with { Model = "Accord EX", PrimaryColorCode = "BLK" }));
+        await Send(Versioned(new UpdateVehicleDetailsCommand(vehicle, Accord() with { Model = "Accord EX", PrimaryColorCode = "BLK" })));
         await Send(new RefreshReportPropertyCommand(entry));
         copy = Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!);
         Assert.Equal("Accord EX", copy.Model);
@@ -339,7 +339,7 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         var read = (await Send(new GetPropertyItemByIdQuery(item)))!;
         Assert.Null(read.VehicleId);
         Assert.True(read.VehicleWithheld);
-        await Send(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Description = "Found burned out" }));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Description = "Found burned out" })));
         await using (var db = CreateDb())
             Assert.Equal(vehicle, await db.PropertyItems.Where(p => p.Id == item).Select(p => p.VehicleId).SingleAsync());
 
@@ -379,7 +379,7 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
 
         // The save gives the same refusal for the same state.
         var other = await ItemAsync(Car(vehicle, identifiable: false));
-        var save = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdatePropertyItemDetailsCommand(other, Car(vehicle))));
+        var save = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Versioned(new UpdatePropertyItemDetailsCommand(other, Car(vehicle)))));
         Assert.Equal(PropertyItemRules.UnsharedVehicleMessage, save.Message);
 
         // To a caller who cannot see the vehicle, the refusal says only that the item names a vehicle they cannot see:
@@ -389,7 +389,7 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         Assert.Equal(PropertyItemRules.WithheldVehicleMessage, byB.Message);
         ActAs(UserA, AgencyA);
         ActWith(WithoutVehicleRead());
-        var unread = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdatePropertyItemDetailsCommand(other, Car(null))));
+        var unread = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Versioned(new UpdatePropertyItemDetailsCommand(other, Car(null)))));
         Assert.Equal(PropertyItemRules.WithheldVehicleMessage, unread.Message);
         ActWith(null);
         Assert.False((await Send(new GetPropertyItemByIdQuery(other)))!.IsIdentifiable);
@@ -408,15 +408,15 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         }
         var before = await RowVersionAsync();
 
-        var none = await Send(new UpdatePropertyItemDetailsCommand(item, Car(vehicle)));
+        var none = await Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(vehicle))));
         Assert.Empty(none.ChangedFields);
-        await Send(new UpdatePropertyItemDetailsCommand(item, Car(vehicle) with { Description = "Keys were in it" }));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(vehicle) with { Description = "Keys were in it" })));
         Assert.Equal(before, await RowVersionAsync());
 
         // Naming it afresh (here: unnamed, then named again) holds it, which moves its token.
-        await Send(new UpdatePropertyItemDetailsCommand(item, Car(null)));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(null))));
         Assert.Equal(before, await RowVersionAsync());
-        await Send(new UpdatePropertyItemDetailsCommand(item, Car(vehicle)));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(vehicle))));
         Assert.NotEqual(before, await RowVersionAsync());
     }
 
@@ -441,7 +441,7 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
             Car(null) with { VehicleId = another },
         })
         {
-            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdatePropertyItemDetailsCommand(item, change)));
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Versioned(new UpdatePropertyItemDetailsCommand(item, change))));
             Assert.Equal(PropertyItemRules.WithheldVehicleMessage, refused.Message);
         }
         // A make, model or number is refused the same way, by the save, with no word of the vehicle.
@@ -452,13 +452,13 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
             Car(null) with { SerialNumberState = PropertySerialStates.Known, SerialNumber = Vin },
         })
         {
-            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new UpdatePropertyItemDetailsCommand(item, change)));
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Versioned(new UpdatePropertyItemDetailsCommand(item, change))));
             Assert.Equal(PropertyItemRules.WithheldVehicleMessage, refused.Message);
             Assert.DoesNotContain(Vin, refused.Message);
         }
 
         // Everything else saves, and the link stays.
-        await Send(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Color = "Silver", Size = "Full size", Description = "Keys left in it" }));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Color = "Silver", Size = "Full size", Description = "Keys left in it" })));
         ActWith(null);
         var kept = (await Send(new GetPropertyItemByIdQuery(item)))!;
         Assert.Equal(vehicle, kept.VehicleId);
@@ -476,12 +476,12 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
         ActWith(WithoutVehicleRead());
         var stale = (await Send(new GetPropertyItemByIdQuery(item)))!.Version;
         // Someone changes the item meanwhile, so the reader's version is old.
-        await Send(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Color = "Silver" }));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Color = "Silver" })));
 
         // The reader's stale body also changes a field the link governs: the save is refused as stale, before the
         // body is checked against the stored item, so the screen offers the reload rather than a refusal it cannot act on.
         await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
-            Send(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Make = "Honda" }, stale)));
+            Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(null) with { Make = "Honda" }, stale))));
     }
 
     [Fact]
@@ -542,7 +542,7 @@ public sealed class PropertyVehicleFlowTests : MasterIndexHarness
 
         // Meanwhile a shared item names the vehicle; its save moves the vehicle's concurrency token.
         ActAs(UserB, AgencyB);
-        await Send(new UpdatePropertyItemDetailsCommand(item, Car(vehicle)));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(item, Car(vehicle))));
 
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => vehicleSave.SaveChangesAsync());
 

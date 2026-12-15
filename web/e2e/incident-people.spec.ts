@@ -25,13 +25,14 @@ async function createIncident(page: Page): Promise<string> {
 async function createApprovedReport(page: Page): Promise<string> {
   const created = (await (
     await send(page, 'post', '/api/v1/incidents', { description: `People amendment e2e ${Date.now()}` })
-  ).json()) as { id: string; details: { incidentNum: string } };
+  ).json()) as { id: string; version: string; details: { incidentNum: string } };
   const location = (await (
     await send(page, 'post', '/api/v1/locations', { streetAddress: `${Date.now()} People Way`, city: 'Plano' })
   ).json()) as { id: string };
   await send(page, 'post', `/api/v1/incidents/${created.id}/lock`);
   await send(page, 'put', `/api/v1/incidents/${created.id}`, {
     incidentNum: created.details.incidentNum,
+    expectedVersion: created.version,
     description: 'A neighbour dispute, reported by a witness.',
     locationId: location.id,
     occurredOn: new Date(Date.now() - 60 * 60 * 1000).toISOString(),

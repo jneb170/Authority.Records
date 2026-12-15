@@ -132,5 +132,6 @@ public sealed class NameDetailsRulesTests
         c.DriversLicenseNumber, c.DriversLicenseStateId, c.HeightInches, c.WeightLbs, c.HairColorId, c.EyeColorId,
         c.SuffixId, c.PlaceOfBirth, c.FbiNumber, c.LocalNumber, c.SocialSecurityNumber, c.IsCitizen, c.DeceasedDate,
         PrimaryPhone: c.PrimaryPhone, EthnicityId: c.EthnicityId, SkinToneId: c.SkinToneId,
-        FingerprintClassification: c.FingerprintClassification, ModusOperandi: c.ModusOperandi);
+        FingerprintClassification: c.FingerprintClassification, ModusOperandi: c.ModusOperandi,
+        ExpectedVersion: Guid.NewGuid());
 }

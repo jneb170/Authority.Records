@@ -339,7 +339,7 @@ export function toUpdateRequest(
     reviewedMatchNameIds: review?.reviewedMatchNameIds ?? null,
     notDuplicateReason: review?.notDuplicateReason ?? null,
     // Record versions (#278): the screen sets the version its edit began with (`baseVersion`, NameScreen.tsx), which
-    // this function cannot know; null is not checked.
+    // this function cannot know; the server refuses a save that still has none (400, 1.25 cleanup B).
     expectedVersion: null,
     // Applying a proposed update's SSN (1.25 PR 12a): this screen does not apply proposals yet.
     socialSecurityNumberProposalId: null,

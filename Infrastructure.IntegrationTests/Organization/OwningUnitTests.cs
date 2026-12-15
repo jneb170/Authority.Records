@@ -123,7 +123,7 @@ public sealed class OwningUnitTests : OrganizationHarness
         await Send(new EndAssignmentCommand(assignment, Today.AddDays(-1)));
         await AssignAsync(OfficerA, traffic, Today);
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
-        await Send(new SaveIncidentPageCommand(incident.Id, incident.Details with { Description = "Burglary, updated" }));
+        await Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details with { Description = "Burglary, updated" })));
 
         Assert.Equal(((Guid?)patrol, (Guid?)patrol), await OwningUnitOfAsync(InvolvementOwnerTypes.Incident, incident.Id));
 
