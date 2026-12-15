@@ -164,7 +164,7 @@ export const propertyFormSchema = z
 
 export type PropertyFormSchema = z.infer<typeof propertyFormSchema>;
 
-function hasNumber(v: Pick<PropertyFormValues, 'serialNumberState' | 'serialNumber' | 'ownerAppliedNumber'>) {
+export function hasNumber(v: Pick<PropertyFormValues, 'serialNumberState' | 'serialNumber' | 'ownerAppliedNumber'>) {
   return (
     (v.serialNumberState === SerialStates.known && v.serialNumber.trim() !== '') || v.ownerAppliedNumber.trim() !== ''
   );
