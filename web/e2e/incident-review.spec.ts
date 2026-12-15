@@ -28,13 +28,14 @@ async function createReadyDraft(page: Page): Promise<string> {
   };
   const created = (await (
     await send('post', '/api/v1/incidents', { description: `Review e2e ${Date.now()}` })
-  ).json()) as { id: string; details: { incidentNum: string } };
+  ).json()) as { id: string; version: string; details: { incidentNum: string } };
   const location = (await (
     await send('post', '/api/v1/locations', { streetAddress: `${Date.now()} Review Way`, city: 'Plano' })
   ).json()) as { id: string };
   await send('post', `/api/v1/incidents/${created.id}/lock`);
   await send('put', `/api/v1/incidents/${created.id}`, {
     incidentNum: created.details.incidentNum,
+    expectedVersion: created.version,
     description: 'Damage to a parked car, reported by its owner.',
     locationId: location.id,
     occurredOn: new Date(Date.now() - 60 * 60 * 1000).toISOString(),

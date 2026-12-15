@@ -22,7 +22,6 @@ public interface IIncidentService
     Task CloseAsync(Guid id);
     Task ArchiveAsync(Guid id);
     /// <param name="occurredOnTimeZoneId">The zone <paramref name="occurredOn"/> was converted to UTC with (#134).</param>
-    Task UpdateDetailsAsync(Guid id, IncidentDetails details, Guid? locationId = null, DateTime? occurredOn = null, string? occurredOnTimeZoneId = null);
     Task SavePageAsync(
         Guid id,
         IncidentDetails details,

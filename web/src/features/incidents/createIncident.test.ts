@@ -20,6 +20,7 @@ const values = (over: Partial<StartReportValues> = {}): StartReportValues => ({
 const created = {
   id: 'b7a2c1d0-0000-4000-8000-000000000001',
   recordNumber: 42,
+  version: 'f0000000-0000-4000-8000-00000000000a',
   details: { incidentNum: '26-000042', cfsNum: 'C-1', localNum: '', description: 'Shoplifting' },
 } as Incident;
 
@@ -61,6 +62,8 @@ describe('start a report', () => {
       occurredOnTimeZoneId: zone,
       chargeIdsToAdd: [charge.id],
       chargeIdsToRemove: [],
+      // The version the create answered, so the follow-up save is not refused (1.25 cleanup B).
+      expectedVersion: created.version,
     });
   });
 
