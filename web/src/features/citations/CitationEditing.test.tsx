@@ -209,6 +209,10 @@ vi.mock('./api', async (original) => ({
       return Promise.resolve({ problems: checkProblems, warnings: [] });
     },
   }),
+  citationNarrativesQuery: (cid: string) => ({
+    queryKey: ['citations', 'detail', cid, 'narratives'],
+    queryFn: () => Promise.resolve([]),
+  }),
   citationCorrectionsQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'corrections'],
     queryFn: () => Promise.resolve([]),
@@ -1794,5 +1798,56 @@ describe('issue and delete', () => {
     mount();
     await screen.findByRole('button', { name: /^Modify/ });
     expect(screen.queryByRole('button', { name: 'Delete…' })).toBeNull();
+  });
+});
+
+describe('narratives, changed while the citation is edited', () => {
+  beforeEach(() => {
+    user = {
+      userId: 'me',
+      permissions: ['citation.read', 'citation.write', 'picklist.read', 'records.read', 'records.write'],
+    };
+    record = base;
+    acquired = 0;
+    settings.citationCorrectionReasonRequired = true;
+  });
+
+  it('offers Add on a pending citation only in Modify, and says to press Modify before', async () => {
+    mount();
+    const card = await screen.findByRole('region', { name: 'Narratives' });
+    expect(
+      await within(card).findByText(/No narratives on this citation yet\. Press Modify to add one\./),
+    ).toBeInTheDocument();
+    expect(within(card).queryByRole('form', { name: 'Add a narrative' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(await within(card).findByRole('form', { name: 'Add a narrative' })).toBeInTheDocument();
+  });
+
+  it('offers Add on an issued citation while it is corrected, and the warnings say how those changes are kept', async () => {
+    record = { ...base, isIssued: true };
+    mount();
+    const card = await screen.findByRole('region', { name: 'Narratives' });
+    // The action is "Correct issued citation…", so the empty list does not point to a Modify.
+    expect(await within(card).findByText(/No narratives on this citation yet\./)).toBeInTheDocument();
+    expect(within(card).queryByText(/Press Modify/)).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: /Correct issued citation…/ }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Correct this issued citation?' });
+    expect(within(dialog).getByText(/Its narratives can be changed while you correct it/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    await screen.findByText(/You are editing/);
+    expect(screen.getByText(/asks for no\s+reason and is not listed in the corrections/)).toBeInTheDocument();
+    expect(await within(card).findByRole('form', { name: 'Add a narrative' })).toBeInTheDocument();
+  });
+
+  it('offers no narrative change without records.write, however the citation is edited', async () => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read', 'records.read'] };
+    mount();
+    const card = await screen.findByRole('region', { name: 'Narratives' });
+    await within(card).findByText(/No narratives on this citation yet\./);
+    expect(within(card).queryByText(/Press Modify/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(within(card).queryByRole('form', { name: 'Add a narrative' })).toBeNull();
   });
 });

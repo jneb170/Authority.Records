@@ -471,3 +471,38 @@ test('a pending citation is deleted from its record, and Undo on the list brings
   await expect(page.getByRole('button', { name: 'Delete…' })).toBeVisible();
   noErrors();
 });
+
+test("a narrative is added to the citation in Modify, edited under the narrative's own lock, and deleted", async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const citation = await createCitation(page);
+  await page.goto(`/app/citations/${citation.id}`);
+  const section = page.getByRole('region', { name: 'Narratives' });
+  await expect(section.getByText(/No narratives on this citation yet\. Press Modify to add one\./)).toBeVisible();
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+
+  const add = section.getByRole('form', { name: 'Add a narrative' });
+  await add.getByRole('textbox', { name: /^Title/ }).fill('Stop narrative');
+  await add.getByRole('textbox', { name: /^Narrative/ }).fill('Stopped on the frontage road.');
+  await add.getByRole('button', { name: /Add narrative/ }).click();
+  await expect(section.getByText('Narrative “Stop narrative” added.')).toBeVisible();
+  const item = section.getByRole('article', { name: 'Stop narrative' });
+  await expect(item).toContainText('frontage road');
+
+  await item.getByRole('button', { name: /Edit/ }).click();
+  const editor = section.getByRole('form', { name: /Edit the narrative/ });
+  await editor.getByRole('textbox', { name: /^Narrative/ }).fill('Stopped on the frontage road at night.');
+  await editor.getByRole('button', { name: /^Save$/ }).click();
+  await expect(section.getByRole('article', { name: 'Stop narrative' })).toContainText('at night');
+
+  await section
+    .getByRole('article', { name: 'Stop narrative' })
+    .getByRole('button', { name: /Delete/ })
+    .click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete narrative' }).click();
+  await expect(section.getByText(/No narratives on this citation yet\./)).toBeVisible();
+  noErrors();
+});

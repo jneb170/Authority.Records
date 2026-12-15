@@ -49,12 +49,31 @@ listed under [Build on what exists](#build-on-what-exists).
       defendant, place, court, incidents and charges, so there is no second step.
 - [x] **PR 7. Issue and delete.** The issue checklist before Issue, Issue under the lock, delete for a draft with
       Undo on the list (see [As built: issue and delete](#as-built-issue-and-delete)).
-- [ ] **PR 8. Narratives, print and export.** The shared `NarrativesSection`; the state's printed citation (a link
-      to the classic print page); the list's CSV export (built, Export to CSV on the list). The incident screen's citation links move to
-      `/app/citations/by-number/…` (with the Incidents (web) session), and the location screen's own `unlessDeleted`
-      moves to `web/src/api/deletedRecords.ts`.
-- [ ] **Item finished.** `ARCHITECTURE.md` and the conventions skill if a pattern changed; report to the conductor
-      with the API gaps below.
+- [x] **PR 8. Narratives, print and export.** The shared `NarrativesSection`; the state's printed citation (a link
+      to the classic print page); the list's CSV export (built, Export to CSV on the list). See
+      [As built: narratives and print](#as-built-narratives-and-print).
+- [x] **Item finished.** No pattern changed, so `ARCHITECTURE.md` and the conventions skill keep their text (the
+      React citations line of the conventions' as-built note is brought up to date); the API gaps still open are
+      reported to the conductor.
+
+## As built: narratives and print
+
+- **Narratives.** The shared `NarrativesSection` in a "Narratives" card, with a citation owner
+  (`citationNarratives.ts`, as `incidentNarratives.ts`): add, edit under the narrative's own lock, and delete while the
+  citation is being edited, pending or issued. On an issued citation that is while it is corrected, as the server
+  allows (owner ruling, `Documents/rulings/web-citations.md`); each change is saved at once, asks for no correction
+  reason and is not listed in "Corrections after issue", and both the correction's question and its warning say so.
+  "Press Modify to add one" shows only where the plain Modify is offered (a pending citation), never beside "Correct
+  issued citation…". Add and edit need `citation.write` and `records.write`, delete `citation.write` and
+  `records.delete`; the list needs `records.read`, and is not read once the citation is deleted here.
+- **Print.** Where `hasStateCitationForm`, the header links to the classic print page in both sizes ("Print citation
+  (letter)", "Print citation (4-inch)", `/citations/{n}/texas-print?size=letter|4`), in a new tab and said so to a
+  screen reader; never to `/texas-pdf`. The note beside the record now names only the defendant's removal as classic.
+- **Export** was built before (`ExportCsvButton` on the list, `outputRequests.test.ts`).
+- **Not here.** The incident screen's citation rows and "Add citation" already open the React screens (#682). The
+  location screen's own being-deleted gate stays in `locations/api.ts`: like the citation's, it is not the shared
+  `deletedRecords.ts` helper's kind (a deleted location answers 404, with no `isDeleted` to read), and moving it
+  would change the location screen for no gain here.
 
 PRs 3 to 8 may merge in another order when the API or a shared piece lands first; the order above is the preferred
 one.

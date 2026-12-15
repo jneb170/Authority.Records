@@ -113,7 +113,6 @@ packet proposes smaller PRs; the conductor decides whether to take the split. **
 
 No unbuilt dependency at `b3c335b`:
 
-- **Closing out an item:** web-citations PR 8 (PR 5, PR 7 and 1.25 are built).
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
   (4a) and PR 7a, 1.11 PR 4, PR 6, PR 7a, PR 8 and PR 9 (PR 3c is built, #691).
@@ -336,12 +335,9 @@ deleted its packet. No 1.25 packet is left.
 
 ### React citation screens
 
-Spec `Documents/specs/web-citations.md`. Not a numbered roadmap item, but on the wrap-up's queue (item 7). PR 5
-(charges and incidents) and PR 7 (issue and delete) are built; their packets are deleted.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [web-citations-pr8](web-citations-pr8.md) | narratives, print and export | S to M | Opus `xhigh` |  | nothing unmerged |
+Spec `Documents/specs/web-citations.md`. Not a numbered roadmap item, but on the wrap-up's queue (item 7). Finished:
+PR 5 (charges and incidents), PR 7 (issue and delete) and PR 8 (narratives and print) are built, and their packets
+are deleted.
 
 ### 1.15 Texas NIBRS submission
 
