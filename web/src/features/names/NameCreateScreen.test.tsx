@@ -103,7 +103,7 @@ describe('the new-name form', () => {
     }
   });
 
-  it('puts the unidentified-person box before the name it replaces', () => {
+  it('puts the unidentified-person box before the name fields', () => {
     show({});
     const box = screen.getByRole('checkbox', { name: /Unidentified person/ });
     expect(box.compareDocumentPosition(lastName()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
