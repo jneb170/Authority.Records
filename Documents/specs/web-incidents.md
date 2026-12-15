@@ -49,6 +49,9 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
       routes and segment writes (1.2 PRs 6a and 6b, #386 and #390) and its code lists and field rules
       (`GET /nibrs/code-lists`, 1.2 PR 6c, asked on 4 December when this PR found the screen would otherwise have to
       copy the FBI's lists and `NibrsOffenseFields`).
+- [x] **Correct incident number** (the owner's ruling of 14 December 2026, `Documents/rulings/web-incidents.md`): the
+      separate, permitted, audited action with a reason; see
+      [As built: Correct incident number](#as-built-correct-incident-number).
 - [ ] **Item finished**: `ARCHITECTURE.md`, the conventions skill if a pattern changed, report.
 
 PRs 3 to 6 follow whichever endpoints merge first; the order above is the preferred one.
@@ -333,6 +336,51 @@ As built (`features/incidents/nibrs/`):
 - **Still on the classic page** (a link under the section): the arrestees, the Texas segments (family violence,
   Segment 9) and the report's status with the state (recording acceptance and deletion), so the work queue still
   opens the classic page.
+
+## As built: Correct incident number
+
+The owner's ruling of 14 December 2026: a report whose number is wrong (NIBRS rejects a blank, malformed or too long
+number) is fixed by a separate action, audited, with a reason, for users granted it; the number stays read only
+everywhere else.
+
+- **Read only on the server too.** `Incident.UpdateDetails` refuses a save whose number differs from the report's
+  (`incident.number.read-only`, 422, naming the action), whatever page or client sends it; blanks around either
+  number are no change, and the stored number is kept as it is. A save with no number at all was refused already
+  (`incident.incidentnum.empty`). Only `Incident.CorrectIncidentNumber` (`Incident.NumberCorrection.cs`) changes it.
+  The NIBRS check's DE 2 findings (115, 117, RMS-001) name the action.
+- **Who.** `CorrectIncidentNumberCommand` (`Incidents/Commands/CorrectIncidentNumber/`) requires
+  `incident.correct-number` ("Correct a report's incident number, with a reason"; requires `incident.read`), held by
+  default by Records, Records supervisor and Admin, not Officer or Supervisor. A role an agency edited does not gain it
+  (it is not in `RolePermissions.AsOfRoleEditor`), and no data step gives it (owner decision of 15 December): 1.3R R9
+  shows it as pending once PR 4 ships. Until then it is added on the Roles page, and only by someone who holds it (D37).
+  So an agency that edited its Admin role, and whose administrators hold no unedited Records or Records supervisor role,
+  has nobody who may add it: a Super user adds it or resets the role.
+- **The number.** Trimmed and put in capitals, then held to NIBRS data element 2
+  (`IncidentNumberCorrectionRules`, in the validator and the domain): required, no blank (error 115), only A to Z,
+  0 to 9 and hyphens (117), at most 12 characters, and not the number the report has now. No other incident of the
+  agency may have it, deleted and restricted ones included, in any letter case and with blanks around a stored number
+  ignored, as NIBRS sends it (`incident.number.taken`, a read to decide, so the refusal names no report). The agency's
+  unique index on the number catches only the same number in the same case saved at the same moment: the handler's
+  check is the real one. The reason is required, at most 500 characters.
+- **When.** On a Draft, Open or Closed report, approved ones included, with no amendment and no return for
+  re-approval: a records act, not authorship (`IncidentReviewFreeze` treats `IncidentNumberCorrectedDomainEvent` as a
+  status change, so the corrector does not become an author). Refused on a deleted, voided or archived report, while
+  it waits for review (`incident.review.pending`), and while another user holds its lock (409 `record.locked`); the
+  corrector's own lock is no bar.
+- **What is kept.** The latest correction on the incident and its read model and DTO: `PreviousIncidentNum`,
+  `NumberCorrectionReason`, `NumberCorrectedAtUtc`, `NumberCorrectedByUserId` (migration `IncidentNumberCorrection`,
+  four nullable columns on each table). Every correction is a change row at Warning, action `NumberCorrected`:
+  "Incident number corrected from A to B. Reason: ..." (the reason scrubbed as typed text), besides the request's own
+  access row. The case read model and the NIBRS report tracker follow the new number; the arrest and citation link
+  read models keep the copy they had, as before, since every reader joins `IncidentReadModels` for the number.
+- **API and screen.** `POST /api/v1/incidents/{id}/correct-number` with `{ incidentNumber, reason }` returns the
+  incident; `GET /incidents/{id}/actions` has `correctNumber`. On the editor's Report numbers card, in read mode, a
+  holder sees "Correct incident number" on a Draft, Open or Closed report not waiting for review;
+  `CorrectNumberDialog.tsx` asks for the number and the reason, says the server's refusals on their fields and keeps
+  what was typed on any other. Every reader sees "Number corrected from ... on ... Reason: ..." under the numbers.
+- **Not done: the classic editor.** `/incidents/{n}` (`IncidentDetails.razor`, until classic B4 removes it) still
+  offers the Incident Number field in Modify mode. Changing it there is refused by the server like any other save,
+  and the refusal shows as a page banner, not on the field. Left for B4 under the React-only rule for classic pages.
 
 ## Room for report approval
 

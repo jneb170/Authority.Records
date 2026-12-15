@@ -231,9 +231,10 @@ public sealed class IncidentTests
     {
         var incident = CreateIncident();
         var context = CreateContext();
+        // The incident number comes back as it is: only CorrectIncidentNumber changes it (owner, 14 December 2026).
         var newDetails = new IncidentDetails
         {
-            IncidentNum = "INC-NEW",
+            IncidentNum = "INC-2026-001",
             LocalNum = "LOCAL-NEW",
             Description = "Updated description",
             CFSNum = "CFS-NEW"
@@ -242,7 +243,7 @@ public sealed class IncidentTests
 
         incident.UpdateDetails(newDetails, occurredOn, context);
 
-        Assert.Equal("INC-NEW", incident.IncidentNum);
+        Assert.Equal("INC-2026-001", incident.IncidentNum);
         Assert.Equal("LOCAL-NEW", incident.LocalNum);
         Assert.Equal("Updated description", incident.Description);
         Assert.Equal("CFS-NEW", incident.CFSNum);
@@ -258,7 +259,7 @@ public sealed class IncidentTests
 
         var newDetails = new IncidentDetails
         {
-            IncidentNum = "INC-002",
+            IncidentNum = "INC-2026-001",
             LocalNum = "L-002",
             Description = "New description",
             CFSNum = ""
@@ -276,7 +277,7 @@ public sealed class IncidentTests
     {
         var incident = CreateIncident();
         var context = CreateContext();
-        var details = new IncidentDetails { IncidentNum = "INC-001", LocalNum = "" };
+        var details = new IncidentDetails { IncidentNum = "INC-2026-001", LocalNum = "" };
         incident.UpdateDetails(details, DateTime.UtcNow.AddDays(-1), context);
 
         incident.UpdateDetails(details, null, context);
@@ -308,7 +309,7 @@ public sealed class IncidentTests
 
         var otherContext = CreateContext(Guid.NewGuid());
 
-        var details = new IncidentDetails { IncidentNum = "INC-002", LocalNum = "" };
+        var details = new IncidentDetails { IncidentNum = "INC-2026-001", LocalNum = "" };
 
         Assert.ThrowsAny<Exception>(() => incident.UpdateDetails(details, null, otherContext));
     }

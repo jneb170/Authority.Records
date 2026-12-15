@@ -20,6 +20,7 @@ public static class PermissionCatalog
         new(Permissions.IncidentVoid, "Incidents", "Void a report that should never have existed"),
         new(Permissions.IncidentApprove, "Incidents", "Approve or return reports submitted for review"),
         new(Permissions.IncidentClear, "Incidents", "Clear an incident by exceptional means for NIBRS, or remove that clearance"),
+        new(Permissions.IncidentCorrectNumber, "Incidents", "Correct a report's incident number, with a reason"),
 
         new(Permissions.ArrestRead, "Arrests", "View arrests"),
         new(Permissions.ArrestWrite, "Arrests", "Create and edit arrests"),
@@ -124,6 +125,7 @@ public static class PermissionCatalog
     private static readonly HashSet<string> ActsOnTheArea = new(StringComparer.Ordinal)
     {
         Permissions.IncidentApprove, Permissions.IncidentReopen, Permissions.IncidentArchive, Permissions.IncidentVoid,
+        Permissions.IncidentCorrectNumber,
         // Approving an arrest report (1.1, after D34 was written) is incident.approve's counterpart.
         Permissions.ArrestApprove,
         Permissions.CaseWork, Permissions.CaseSupervise,
@@ -137,7 +139,7 @@ public static class PermissionCatalog
 
     /// <summary>
     /// The permissions <paramref name="permission"/> requires (roadmap 1.3, D34): every <c>*.write</c> and <c>*.delete</c>,
-    /// <c>incident.approve</c>, <c>incident.reopen</c>, <c>incident.archive</c>, <c>incident.void</c>, <c>arrest.approve</c>,
+    /// <c>incident.approve</c>, <c>incident.reopen</c>, <c>incident.archive</c>, <c>incident.void</c>, <c>incident.correct-number</c>, <c>arrest.approve</c>,
     /// <c>case.work</c>, <c>case.supervise</c> and every <c>evidence.*</c> act require their area's <c>*.read</c>. A permission is held only together with
     /// what it requires (<see cref="IAgencyRolePermissions.IsGranted(Guid, string, Func{string, bool})"/>), and a role is
     /// saved only with them; empty for a permission that requires nothing.

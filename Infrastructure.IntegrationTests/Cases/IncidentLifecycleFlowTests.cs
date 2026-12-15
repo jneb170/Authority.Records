@@ -515,9 +515,12 @@ public sealed partial class CaseManagementFlowTests
             await db.SaveChangesAsync();
         }
 
+        string number;
+        await using (var db = CreateDb())
+            number = await db.Incidents.AsNoTracking().Where(i => i.Id == incidentId).Select(i => i.IncidentNum).SingleAsync();
         await Send(new SaveIncidentPageCommand(
             incidentId,
-            new IncidentDetails { IncidentNum = _numbers.Next("26-"), LocalNum = "", Description = "Burglary of a business", CFSNum = "" },
+            new IncidentDetails { IncidentNum = number, LocalNum = "", Description = "Burglary of a business", CFSNum = "" },
             LocationId: location.Id,
             OccurredOn: new DateTime(2026, 11, 17, 18, 43, 0)));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Initial report", narrative));

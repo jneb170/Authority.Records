@@ -8,6 +8,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.ValueObjects;
 
 namespace Infrastructure.IntegrationTests.Review;
 
@@ -37,6 +38,14 @@ public sealed partial class IncidentReviewFlowTests
 
     private static void AmendmentRequired(DomainException ex) => Assert.Equal("incident.amendment.required", ex.Code);
 
+    /// <summary>A details save of the report: its stored number, which a save cannot change, and <paramref name="description"/>.</summary>
+    private async Task<IncidentDetails> SavedDetailsAsync(Guid incidentId, string description)
+    {
+        await using var db = CreateDb();
+        var number = await db.Incidents.IgnoreQueryFilters().AsNoTracking().Where(i => i.Id == incidentId).Select(i => i.IncidentNum).SingleAsync();
+        return Details(description) with { IncidentNum = number };
+    }
+
     /// <summary>
     /// Refused for want of an amendment: by the freeze, or first by the report's lock, which a write that needs it can't
     /// have (a plain lock on an approved report is refused) or which another user holds in their amendment.
@@ -52,6 +61,7 @@ public sealed partial class IncidentReviewFlowTests
         var (incidentId, _) = await ApprovedRobberyWithArrestAsync(async id =>
             lineId = await Send(new AddTexasSexOffenseCommand(id, new TexasSexOffenseLine(1, 1, ["02"], null))));
         var offenseId = await RobberyOffenseIdAsync(incidentId);
+        var changed = await SavedDetailsAsync(incidentId, "changed");
 
         // The author, and a supervisor: neither holds an amendment.
         foreach (var act in new Action[] { ActAsOfficer, ActAsSergeant })
@@ -69,7 +79,7 @@ public sealed partial class IncidentReviewFlowTests
                 Send(new UpdateTexasSexOffenseCommand(incidentId, lineId, new TexasSexOffenseLine(1, 1, ["04"], null)))));
             Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveTexasSexOffenseCommand(incidentId, lineId))));
             Refused(await Assert.ThrowsAsync<DomainException>(() => AddChargeOnPageAsync(incidentId, chargeId)));
-            Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incidentId, Details("changed")))));
+            Refused(await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incidentId, changed))));
         }
 
         await using var db = CreateDb();
@@ -142,7 +152,8 @@ public sealed partial class IncidentReviewFlowTests
         var offenseId = await RobberyOffenseIdAsync(incidentId);
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetOffensePropertyLossCommand(incidentId, offenseId, "1", null))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SetIncidentDrugPriorityCommand(incidentId, ["E"]))));
-        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incidentId, Details("changed")))));
+        var changed = await SavedDetailsAsync(incidentId, "changed");
+        AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incidentId, changed))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => Send(new SaveIncidentOffenseCommand(incidentId, null, "290",
             new IncidentOffenseDetails { AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "13" }))));
         AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() =>
@@ -211,7 +222,7 @@ public sealed partial class IncidentReviewFlowTests
 
         await Send(new SetIncidentCargoTheftCommand(incidentId, true));
         await Send(new Modules.Records.Application.Incidents.Commands.SaveIncidentPage.SaveIncidentPageCommand(
-            incidentId, Details("Robbery, corrected wording"), ExpectedVersion: began));
+            incidentId, await SavedDetailsAsync(incidentId, "Robbery, corrected wording"), ExpectedVersion: began));
 
         await using var check = CreateDb();
         var stored = await check.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);

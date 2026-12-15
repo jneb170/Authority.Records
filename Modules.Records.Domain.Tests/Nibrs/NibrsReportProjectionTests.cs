@@ -195,7 +195,7 @@ public sealed class NibrsReportProjectionTests
 
     private static readonly Dictionary<string, Func<Incident, NibrsCheckContext, NibrsCheckContext>> ChangeList = new()
     {
-        ["DE 2 incident number"] = (i, c) => { i.UpdateDetails(i.Details with { IncidentNum = "26-000101" }, i.OccurredOn, NibrsTestIncident.Context); return c; },
+        ["DE 2 incident number"] = (i, c) => { i.CorrectIncidentNumber("26-000101", "Typed wrong at entry", NibrsTestIncident.Context, TimeSpan.FromMinutes(30)); return c; },
         ["DE 2A cargo theft"] = (i, c) => { i.SetCargoTheft(false, NibrsTestIncident.Context); return c; },
         ["DE 3 date"] = (_, c) => c with { IncidentDate = IncidentDate.AddDays(-1) },
         ["DE 3 hour"] = (_, c) => c with { IncidentHour = 21 },

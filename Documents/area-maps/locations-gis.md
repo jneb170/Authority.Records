@@ -37,7 +37,7 @@ Under `Modules.Records.Application/`:
 | `Reports/Facts/ReportFactBuilder.cs` | 777-811 | `FactPlace` (777), `ReadAsync` (781) | A report's ZIP, city, hundred block; `Version` (47) is 3. |
 | `Reports/Public/MediaBlotter.cs` | 733-737 | `Area` (733), `Masked` (736) | Public place: hundred block or ZIP, by `PublicLocationPrecision`. |
 
-Also there: coordinate text parsed per request in `Reports/Queries/GetAnalyticsMapQuery.cs:126-134` and `Reports/Queries/GetAnalyticsHotSpotsQuery.cs:135-148`; fact columns `Reports/Facts/ReportFacts.cs:78-88` (`AreaZip`, `AreaCity`, `HundredBlock`); `Abstractions/Permissions.cs:63-65` (`LocationRead`, `LocationWrite`, `LocationDelete`); `Common/Extensions/AgencyScopeExtensions.cs:125-126` and `:198-202` (`WhereVisibleTo`): deleted ones need the delete permission. Locations are not restrictable. For that file, `RecordAccess` and `AppDbContext`: `Documents/core-files-digest.md`.
+Also there: coordinate text parsed per request in `Reports/Queries/GetAnalyticsMapQuery.cs:126-134` and `Reports/Queries/GetAnalyticsHotSpotsQuery.cs:135-148`; fact columns `Reports/Facts/ReportFacts.cs:78-88` (`AreaZip`, `AreaCity`, `HundredBlock`); `Abstractions/Permissions.cs:65-67` (`LocationRead`, `LocationWrite`, `LocationDelete`); `Common/Extensions/AgencyScopeExtensions.cs:125-126` and `:198-202` (`WhereVisibleTo`): deleted ones need the delete permission. Locations are not restrictable. For that file, `RecordAccess` and `AppDbContext`: `Documents/core-files-digest.md`.
 
 Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 
@@ -45,7 +45,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 |---|---|---|---|
 | `Persistence/Configurations/LocationConfiguration.cs` | 9-42 | `Configure` (9), `HasIdentityOptions` (16), `Coordinates` (31), `HasIndex` (37) | Numbers from 20000; five indexes led by `JurisdictionId`. `LocationReadModelConfiguration.cs`: the same columns. |
 | `Api/LocationApiEndpoints.cs` | 28-162 | `MapLocationApi` (28), `ListAsync` (76), `CreateAsync` (98), `SaveAsync` (109), `Locked` (137), `LocationListParameters` (153) | Routes to 72; then thin handlers, writes under the lock. |
-| `Api/ApiContracts.cs` | 353-404 | `LocationRequest` (353), `UpdateLocationRequest` (382), `ToCommand` (369) | The bodies. |
+| `Api/ApiContracts.cs` | 357-408 | `LocationRequest` (357), `UpdateLocationRequest` (386), `ToCommand` (373) | The bodies. |
 | `Demo/DemoDataset.cs` | 453-544 | `Places` (457), `RelocateLegacyPlacesAsync` (529) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (969). |
 
 The server makes no call to Google (the Places client went with the test-data page, classic retirement A3).

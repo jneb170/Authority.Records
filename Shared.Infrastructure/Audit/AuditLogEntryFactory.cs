@@ -347,6 +347,14 @@ internal static partial class AuditLogEntryFactory
                 $"Incident voided (was {voided.PreviousStatus}). Reason: {Scrubbed(voided.Reason, tokenizer)}");
         }
 
+        // A corrected incident number names both numbers and the reason (the owner's ruling of 14 December 2026), so the
+        // log alone shows what the report was known as before and why it changed.
+        if (domainEvent is IncidentNumberCorrectedDomainEvent renumbered)
+        {
+            return new AuditLogMetadata("Warning", "Incident", "NumberCorrected",
+                $"Incident number corrected from {renumbered.PreviousNumber} to {renumbered.NewNumber}. Reason: {Scrubbed(renumbered.Reason, tokenizer)}");
+        }
+
         // Supervisor review (roadmap 1.1). No comments or notes: they stay on the report, for its authors and reviewers.
         switch (domainEvent)
         {

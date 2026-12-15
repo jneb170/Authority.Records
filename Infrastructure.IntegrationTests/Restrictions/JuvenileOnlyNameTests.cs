@@ -359,7 +359,8 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         // An arrestee who is seventeen on the arrest, on an arrest linked to a draft incident (review, round 3).
         ActAs(UserA, AgencyA);
         ActWith(Officer);
-        var incidentId = await CreateIncidentAsync(open: false);
+        var incidentNumber = NextIncidentNumber("26-");
+        var incidentId = await CreateIncidentAsync(open: false, number: incidentNumber);
         var today = DateTime.UtcNow.Date;
         var arrestee = await CreateNameAsync("NEARLY", "GROWN" + Suffix(), today.AddYears(-17).AddMonths(-2));
         var arrestedAt = new DateTime(today.Year, today.Month, today.Day, 10, 0, 0, DateTimeKind.Unspecified).AddDays(-1);
@@ -376,7 +377,7 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         }
         async Task CorrectOccurredOnAsync(DateTime on) =>
             await Send(new UpdateIncidentDetailsCommand(incidentId,
-                new IncidentDetails { IncidentNum = NextIncidentNumber("26-"), Description = "Corrected", LocalNum = string.Empty },
+                new IncidentDetails { IncidentNum = incidentNumber, Description = "Corrected", LocalNum = string.Empty },
                 null, on, null));
         Assert.True(await OutsiderFindsAsync());
 

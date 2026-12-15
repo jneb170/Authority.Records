@@ -40,6 +40,7 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
     INotificationHandler<ArrestRestoredDomainEvent>,
     INotificationHandler<NameLinkMovedDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
+    INotificationHandler<IncidentNumberCorrectedDomainEvent>,
     INotificationHandler<IncidentSoftDeletedDomainEvent>,
     INotificationHandler<IncidentRestoredDomainEvent>,
     INotificationHandler<IncidentVoidedDomainEvent>,
@@ -181,6 +182,10 @@ public sealed class CaseProjectionHandler(IApplicationDbContext db) :
     // voided report takes its case out of the queues. The row is re-projected from the incident
     // aggregate, so it does not matter whether the incident read model has been updated yet.
     public Task Handle(IncidentDetailsUpdatedDomainEvent notification, CancellationToken cancellationToken)
+        => ProjectIncidentCaseAsync(notification.IncidentId, cancellationToken);
+
+    // The case row shows its incident's number.
+    public Task Handle(IncidentNumberCorrectedDomainEvent notification, CancellationToken cancellationToken)
         => ProjectIncidentCaseAsync(notification.IncidentId, cancellationToken);
 
     public Task Handle(IncidentSoftDeletedDomainEvent notification, CancellationToken cancellationToken)

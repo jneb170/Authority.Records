@@ -56,6 +56,12 @@ public sealed class IncidentReadModel : IStampedReadModel
     public DateTime? ReopenedAtUtc    { get; private set; }
     public Guid?     ReopenedByUserId { get; private set; }
 
+    // The latest correction of the incident number (the owner's ruling of 14 December 2026).
+    public string?   PreviousIncidentNum     { get; private set; }
+    public string?   NumberCorrectionReason  { get; private set; }
+    public DateTime? NumberCorrectedAtUtc    { get; private set; }
+    public Guid?     NumberCorrectedByUserId { get; private set; }
+
     /// <summary>Where the report stands in supervisor review (roadmap 1.1), one of <c>ReviewStatuses</c>.</summary>
     public string ReviewStatus { get; private set; } = Modules.Records.Domain.Common.ReviewStatuses.NotRequired;
 
@@ -115,6 +121,11 @@ public sealed class IncidentReadModel : IStampedReadModel
         ReopenReason     = reopened ? incident.ReopenReason ?? string.Empty : incident.ReopenReason;
         ReopenedAtUtc    = incident.ReopenedAtUtc;
         ReopenedByUserId = reopened ? incident.ReopenedByUserId ?? Guid.Empty : incident.ReopenedByUserId;
+
+        PreviousIncidentNum     = incident.PreviousIncidentNum;
+        NumberCorrectionReason  = incident.NumberCorrectionReason;
+        NumberCorrectedAtUtc    = incident.NumberCorrectedAtUtc;
+        NumberCorrectedByUserId = incident.NumberCorrectedByUserId;
     }
 
     /// <summary>
@@ -143,5 +154,12 @@ public sealed class IncidentReadModel : IStampedReadModel
         CreatedBy, ModifiedBy, CreatedAtUtc, UpdatedAtUtc, LocationId, OccurredOn,
         VoidReason, VoidedAtUtc, VoidedByUserId,
         ReopenReason, ReopenedAtUtc, ReopenedByUserId,
-        OccurredOnOffsetMinutes, TimeZoneId, ReviewStatus) { Version = ContentVersion };
+        OccurredOnOffsetMinutes, TimeZoneId, ReviewStatus)
+    {
+        Version = ContentVersion,
+        PreviousIncidentNum = PreviousIncidentNum,
+        NumberCorrectionReason = NumberCorrectionReason,
+        NumberCorrectedAtUtc = NumberCorrectedAtUtc,
+        NumberCorrectedByUserId = NumberCorrectedByUserId,
+    };
 }

@@ -38,7 +38,8 @@ public sealed class ProjectionUpdateHandlerTests
             Details = new IncidentDetails { Description = "Original", IncidentNum = "INC-101", LocalNum = "LOC-101", CFSNum = "CFS-101" },
         });
         var context = new UserModificationContext(modifiedBy);
-        incident.UpdateDetails(new IncidentDetails { Description = "Updated", IncidentNum = "INC-202", LocalNum = "LOC-202", CFSNum = "CFS-202" }, now, context);
+        incident.UpdateDetails(new IncidentDetails { Description = "Updated", IncidentNum = "INC-101", LocalNum = "LOC-202", CFSNum = "CFS-202" }, now, context);
+        incident.CorrectIncidentNumber("INC-202", "Typed wrong at entry", context, TimeSpan.FromMinutes(15));
         incident.SetLocation(locationId, context);
         Stamp(incident, modifiedBy, now);
         db.Incidents.Add(incident);

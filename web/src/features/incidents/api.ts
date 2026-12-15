@@ -197,6 +197,20 @@ export async function runLifecycle(
   }
 }
 
+/**
+ * Corrects the incident number, with the reason (the owner's ruling of 14 December 2026): the incident as it now stands,
+ * or undefined for a role that may correct but not read it (204).
+ */
+export function correctIncidentNumber(
+  id: string,
+  incidentNumber: string,
+  reason: string,
+): Promise<Incident | undefined> {
+  return unwrap(() =>
+    api.POST('/api/v1/incidents/{id}/correct-number', { params: { path: { id } }, body: { incidentNumber, reason } }),
+  );
+}
+
 export type LinkedArrest = components['schemas']['ArrestDto'];
 export type LinkedCitation = components['schemas']['CitationDto'];
 

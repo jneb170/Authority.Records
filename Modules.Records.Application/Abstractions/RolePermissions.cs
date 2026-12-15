@@ -96,6 +96,9 @@ public static partial class RolePermissions
     [
         .. Reads, .. Writes, Permissions.NameMerge, Permissions.IncidentClear, Permissions.NibrsReport, Permissions.RecordsExport,
         Permissions.RecordsRoute,
+        // Correcting a report's incident number (the owner's ruling of 14 December 2026): the records unit fixes the numbers
+        // the state rejects. Admin holds it too; no other role by default.
+        Permissions.IncidentCorrectNumber,
         // The monthly NIBRS submission (roadmap 1.15, D23; the owner's decision 1 of 6 December 2026): the records unit's
         // alone, restricted access, kept apart from administration as release.issue is.
         Permissions.NibrsSubmit,
@@ -122,6 +125,7 @@ public static partial class RolePermissions
             // where it took part in them (D16, D27); an agency that wants its administrators to see them adds the permission
             // on its Roles page.
             [RoleNames.Admin] = Set([.. Reads, .. Writes, .. Supervision, Permissions.CaseSupervise, .. Administration, Permissions.NameMerge, Permissions.CaseWork, Permissions.RecordsExport,
+                Permissions.IncidentCorrectNumber,
                 Permissions.ProtectionOrderWrite, .. WarrantDesk, Permissions.RecordsPseudonym, Permissions.ReleaseRead, Permissions.ReleaseWrite,
                 .. ReportBuilding,
                 // Evidence (roadmap 1.11, D23): the locations and settings, and what other roles hold that is not restricted

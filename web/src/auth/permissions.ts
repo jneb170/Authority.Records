@@ -10,6 +10,8 @@ export const Permissions = {
   incidentVoid: 'incident.void',
   incidentApprove: 'incident.approve',
   incidentClear: 'incident.clear',
+  // Correcting a report's incident number, with a reason (owner, 14 Dec): read only on every edit otherwise.
+  incidentCorrectNumber: 'incident.correct-number',
   nibrsReport: 'nibrs.report',
   // Sending the agency's NIBRS submissions (roadmap 1.15): restricted access, held agency-wide only.
   nibrsSubmit: 'nibrs.submit',

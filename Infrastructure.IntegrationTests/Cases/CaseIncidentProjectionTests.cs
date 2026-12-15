@@ -10,6 +10,8 @@ using Modules.Records.Application.Cases.Queries.GetCaseload;
 using Modules.Records.Application.Cases.Queries.GetCases;
 using Modules.Records.Application.Cases.Queries.GetMyCaseTasks;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.CorrectIncidentNumber;
+using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Domain.Common;
@@ -104,11 +106,15 @@ public sealed partial class CaseManagementFlowTests
         await Send(new AcquireIncidentLockCommand(incident.Id));
         await Send(new UpdateIncidentDetailsCommand(incident.Id, new IncidentDetails
         {
-            IncidentNum = "26-EDITED",
+            IncidentNum = incident.IncidentNum,
             LocalNum = "",
             Description = "Burglary of a business, rear door pried",
             CFSNum = "",
         }));
+        await Send(new ReleaseIncidentLockCommand(incident.Id));
+        // The number changes only through Correct incident number (the owner's ruling of 14 December 2026).
+        ActAs(Guid.NewGuid(), AgencyA, RoleNames.Records);
+        await Send(new CorrectIncidentNumberCommand(incident.Id, "26-EDITED", "The CAD number was typed for it."));
 
         ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var row = Assert.Single(await Send(new GetCasesQuery(CaseQueue.All)));

@@ -43,7 +43,7 @@ public sealed class TypedTextAuditTests
             typeof(IncidentVoidedDomainEvent), typeof(IncidentReopenedDomainEvent), typeof(IncidentAmendmentStartedDomainEvent),
             typeof(ArrestAmendmentStartedDomainEvent),
             typeof(LockOverriddenDomainEvent<Incident>), typeof(IncidentExceptionalClearanceChangedDomainEvent),
-            typeof(CitationCorrectedDomainEvent),
+            typeof(CitationCorrectedDomainEvent), typeof(IncidentNumberCorrectedDomainEvent),
         ];
 
         Assert.All(named, t => Assert.Contains("Reason", AuditLogEntryFactory.TypedTextProperties(t)));
@@ -86,6 +86,16 @@ public sealed class TypedTextAuditTests
         var message = Message(new ArrestAmendmentStartedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Typed));
 
         Assert.Equal("Amendment of the approved arrest report started. Reason: Duplicate of a report for [SSN], called back on [PHONE]", message);
+    }
+
+    [Fact]
+    public void An_incident_number_corrections_reason_is_readable_but_masked_in_its_message()
+    {
+        var message = Message(new IncidentNumberCorrectedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), "26-00I07", "26-00107", Typed));
+
+        Assert.Equal(
+            "Incident number corrected from 26-00I07 to 26-00107. Reason: Duplicate of a report for [SSN], called back on [PHONE]",
+            message);
     }
 
     [Fact]

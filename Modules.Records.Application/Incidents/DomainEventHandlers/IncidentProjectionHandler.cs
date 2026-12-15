@@ -19,6 +19,7 @@ public sealed class IncidentProjectionHandler :
     INotificationHandler<IncidentVoidedDomainEvent>,
     INotificationHandler<IncidentReopenedDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
+    INotificationHandler<IncidentNumberCorrectedDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Incident>>,
     INotificationHandler<RecordContentChangedDomainEvent<Incident>>,
     INotificationHandler<LockReleasedDomainEvent<Incident>>,
@@ -39,6 +40,9 @@ public sealed class IncidentProjectionHandler :
         => SyncAsync(notification.IncidentId, cancellationToken);
 
     public Task Handle(IncidentDetailsUpdatedDomainEvent notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.IncidentId, cancellationToken);
+
+    public Task Handle(IncidentNumberCorrectedDomainEvent notification, CancellationToken cancellationToken)
         => SyncAsync(notification.IncidentId, cancellationToken);
 
     // Opening, closing and reopening also move the review state (roadmap 1.1); the sync copies both.

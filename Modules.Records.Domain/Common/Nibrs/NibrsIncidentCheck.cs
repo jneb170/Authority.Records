@@ -36,6 +36,10 @@ public static partial class NibrsIncidentCheck
     /// <summary>DE 2 is 12 characters.</summary>
     public const int IncidentNumberMaxLength = 12;
 
+    /// <summary>What a DE 2 finding asks for: this report's number corrected, and new reports numbered so NIBRS takes them.</summary>
+    private const string FixTheNumber =
+        "Correct this report's number (Correct incident number), and change the agency's incident number format if it made it.";
+
     // Offense groups named by the edits that use them.
     internal static readonly HashSet<string> Homicides = ["09A", "09B", "09C"];
 
@@ -176,16 +180,17 @@ public static partial class NibrsIncidentCheck
         }
 
         // DE 2 Incident Number (always present: IncidentDetails requires it). The agency's numbering
-        // format decides its shape.
+        // format decides its shape; a report's own number is fixed by Correct incident number (the owner's ruling of
+        // 14 December 2026).
         var number = incident.IncidentNum.Trim();
         if (number.Contains(' '))
-            Report("115", $"The incident number \"{number}\" has a blank inside it (DE 2). Change the agency's incident number format.");
+            Report("115", $"The incident number \"{number}\" has a blank inside it (DE 2). {FixTheNumber}");
 
         if (number.Any(c => c != ' ' && c != '-' && !char.IsAsciiLetterOrDigit(c)))
-            Report("117", $"The incident number \"{number}\" uses a character other than A-Z, 0-9 or a hyphen (DE 2). Change the agency's incident number format.");
+            Report("117", $"The incident number \"{number}\" uses a character other than A-Z, 0-9 or a hyphen (DE 2). {FixTheNumber}");
 
         if (number.Length > IncidentNumberMaxLength)
-            Report("RMS-001", $"The incident number \"{number}\" is longer than {IncidentNumberMaxLength} characters, so it can't be reported (DE 2). Change the agency's incident number format.");
+            Report("RMS-001", $"The incident number \"{number}\" is longer than {IncidentNumberMaxLength} characters, so it can't be reported (DE 2). {FixTheNumber}");
 
         // DE 3 Incident Date. When it is unknown the report date is reported instead, with R.
         if (context.IncidentDate is { } incidentDate)

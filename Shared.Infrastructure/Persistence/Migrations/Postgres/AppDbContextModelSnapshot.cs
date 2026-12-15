@@ -790,6 +790,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("ModifiedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("NumberCorrectedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("NumberCorrectedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NumberCorrectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<DateTime?>("OccurredOn")
                         .HasColumnType("timestamp with time zone");
 
@@ -798,6 +808,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("OwningUnitId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("PreviousIncidentNum")
+                        .HasColumnType("text");
 
                     b.Property<long>("RecordNumber")
                         .HasColumnType("bigint");
@@ -5827,6 +5840,16 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(3)
                         .HasColumnType("character varying(3)");
 
+                    b.Property<DateTime?>("NumberCorrectedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("NumberCorrectedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NumberCorrectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<DateTime?>("OccurredOn")
                         .HasColumnType("timestamp with time zone");
 
@@ -5835,6 +5858,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("OwningUnitId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("PreviousIncidentNum")
+                        .HasColumnType("text");
 
                     b.Property<long>("RecordNumber")
                         .ValueGeneratedOnAdd()

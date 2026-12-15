@@ -7,6 +7,7 @@ using Modules.Records.Application.Common.Actions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Incidents.Commands.ArchiveIncident;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
+using Modules.Records.Application.Incidents.Commands.CorrectIncidentNumber;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Commands.ReopenIncident;
 using Modules.Records.Application.Incidents.Commands.RestoreIncident;
@@ -50,7 +51,10 @@ public sealed record IncidentActionsDto(
     RecordActionDto RequestReopen,
     RecordActionDto WithdrawReopenRequest,
     RecordActionDto ApproveReopenRequest,
-    RecordActionDto DeclineReopenRequest);
+    RecordActionDto DeclineReopenRequest,
+    // Correct incident number (the owner's ruling of 14 December 2026): the report's state, lock and the permission, whatever
+    // number is typed; the number itself is checked when it is sent.
+    RecordActionDto CorrectNumber);
 
 public sealed class GetIncidentActionsQueryValidator : AbstractValidator<GetIncidentActionsQuery>
 {
@@ -85,7 +89,7 @@ public sealed class GetIncidentActionsHandler(
             var deleted = RecordActionDto.No(RecordActionDto.DeletedCode, "This incident is deleted. Restore it first.");
             return new IncidentActionsDto(id, deleted, deleted, deleted, deleted, deleted, deleted,
                 Restore: await Check(new RestoreIncidentCommand(id)),
-                deleted, deleted, deleted, deleted, deleted, deleted, deleted, deleted);
+                deleted, deleted, deleted, deleted, deleted, deleted, deleted, deleted, CorrectNumber: deleted);
         }
 
         // A command that would go through but leave the incident where it is (closing a closed report) is not one to
@@ -115,6 +119,7 @@ public sealed class GetIncidentActionsHandler(
                 services, currentUser, new RequestIncidentReopenCommand(id, TransitionChecks.PlaceholderReason), cancellationToken),
             WithdrawReopenRequest: await Check(new WithdrawIncidentReopenRequestCommand(id, pendingReopen)),
             ApproveReopenRequest: await Check(new ApproveIncidentReopenRequestCommand(id, pendingReopen)),
-            DeclineReopenRequest: await Check(new DeclineIncidentReopenRequestCommand(id, pendingReopen, TransitionChecks.PlaceholderReason)));
+            DeclineReopenRequest: await Check(new DeclineIncidentReopenRequestCommand(id, pendingReopen, TransitionChecks.PlaceholderReason)),
+            CorrectNumber: await Check(new CorrectIncidentNumberCommand(id, string.Empty, TransitionChecks.PlaceholderReason)));
     }
 }

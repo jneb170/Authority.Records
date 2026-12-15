@@ -140,7 +140,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
     {
         var incident = await CreateDraftAsync(Officer);
         ActAsSergeant();
-        await Send(new UpdateIncidentDetailsCommand(incident.Id, Details("Burglary, sergeant's wording")));
+        await Send(new UpdateIncidentDetailsCommand(incident.Id, Details(incident, "Burglary, sergeant's wording")));
 
         ActAsOfficer();
         var reviewId = await Send(new SubmitIncidentForReviewCommand(incident.Id));
@@ -206,7 +206,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         var (incident, _) = await SubmittedAsync();
         ActAsOfficer();
 
-        var details = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incident.Id, Details("changed"))));
+        var details = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incident.Id, Details(incident, "changed"))));
         Assert.Equal("incident.review.pending", details.Code);
 
         // A narrative is written without loading the incident: the save-time freeze refuses it.
@@ -215,7 +215,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         Assert.Equal("incident.review.pending", narrative.Code);
 
         ActAsSergeant();
-        var supervisor = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incident.Id, Details("changed"))));
+        var supervisor = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(incident.Id, Details(incident, "changed"))));
         Assert.Equal("incident.review.pending", supervisor.Code);
     }
 
@@ -278,7 +278,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
 
         // The author fixes and resubmits; the history keeps both rounds.
         ActAsOfficer();
-        await Send(new UpdateIncidentDetailsCommand(incident.Id, Details("Burglary with statement")));
+        await Send(new UpdateIncidentDetailsCommand(incident.Id, Details(incident, "Burglary with statement")));
         var second = await Send(new SubmitIncidentForReviewCommand(incident.Id));
         Assert.NotEqual(reviewId, second);
         Assert.Empty((await Send(new GetReportsReturnedToMeQuery())).Items);
@@ -488,7 +488,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
 
         var changed = await CreateDraftAsync(Officer);
         ActAsSergeant();
-        await Send(new UpdateIncidentDetailsCommand(changed.Id, Details("Burglary, sergeant's wording")));
+        await Send(new UpdateIncidentDetailsCommand(changed.Id, Details(changed, "Burglary, sergeant's wording")));
         ActAsOfficer();
         await Send(new SubmitIncidentForReviewCommand(changed.Id));
 
@@ -763,6 +763,15 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
     private IncidentDetails Details(string description) => new()
     {
         IncidentNum = _numbers.Next("26-"),
+        LocalNum = "",
+        Description = description,
+        CFSNum = "",
+    };
+
+    /// <summary>A save of <paramref name="incident"/>'s details: the number as it is, which a save cannot change.</summary>
+    private static IncidentDetails Details(Incident incident, string description) => new()
+    {
+        IncidentNum = incident.IncidentNum,
         LocalNum = "",
         Description = description,
         CFSNum = "",
