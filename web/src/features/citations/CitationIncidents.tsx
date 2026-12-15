@@ -160,7 +160,7 @@ export function CitationIncidents({
                         variant="quiet"
                         onPress={() =>
                           act(
-                            stageRemove(staged, row.id),
+                            stageRemove(staged, row.id, linkedIds),
                             row.id,
                             added ? `${label(row)} will not be linked.` : `${label(row)} will be unlinked on save.`,
                           )

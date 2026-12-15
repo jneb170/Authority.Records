@@ -49,7 +49,8 @@ function focusRow(id: string) {
 
 /**
  * The server's labels, the same for a linked row and a staged one: the level, the statute (code and citation), the
- * state's offence code only where the server gives one (never a DPS code outside Texas), the NIBRS label.
+ * state's offence code only where the server gives one (never a DPS code outside Texas), the NIBRS label, said
+ * to be one (it may read "not reportable").
  */
 const chargeMeta = (c: {
   levelLabel?: string | null | undefined;
@@ -62,7 +63,7 @@ const chargeMeta = (c: {
     c.levelLabel,
     c.statuteLabel || c.statuteCitation,
     c.dpsOffenseCode ? `Offense code ${c.dpsOffenseCode}` : undefined,
-    c.nibrsLabel,
+    c.nibrsLabel ? `NIBRS ${c.nibrsLabel}` : undefined,
   ]
     .filter(Boolean)
     .join(' · ');

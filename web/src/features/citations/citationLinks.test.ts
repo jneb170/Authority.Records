@@ -61,4 +61,10 @@ describe('reconcileCitationLinks', () => {
       chargeIdsToRemove: [],
     });
   });
+
+  it('unlinks a staged link someone else made meanwhile, and only drops one not linked', () => {
+    const staged = stageAdd(noCitationLinks, inc('i2'), []);
+    expect(stageRemove(staged, 'i2', ['i2']).removeIncidentIds).toEqual(['i2']);
+    expect(stageRemove(staged, 'i2', [])).toMatchObject({ addIncidents: [], removeIncidentIds: [] });
+  });
 });

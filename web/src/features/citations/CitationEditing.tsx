@@ -51,6 +51,7 @@ import { CitationIncidents, incidentLinkCodes } from './CitationIncidents';
 import {
   hasCitationLinkChanges,
   noCitationLinks,
+  pruneCitationLinks,
   reconcileCitationLinks,
   type CitationLinkChanges,
   type StagedCitationLinks,
@@ -422,11 +423,21 @@ export function useCitationEditing(
     linkedCharges.data?.map((c) => c.chargeId),
   );
   const dirty = formState.isDirty || staged || linksChanged;
-  // Once the edit ends without saving (the lock lapsed, was lost or taken over), staged links someone else has since
-  // made, which no longer change anything, go: the next Modify would otherwise show them again as still to do.
+  // Once the edit has ended without saving (the lock lapsed, was lost or taken over, a version conflict), each staged
+  // link change someone else has since made goes, as the newest read shows it: no longer this user's to do, it would
+  // otherwise come back as still to do if they undid it. The changes still to do stay, as unsaved work.
+  const incidentsData = linkedIncidents.data;
+  const chargesData = linkedCharges.data;
   useEffect(() => {
-    if (!editing && !linksChanged && hasCitationLinkChanges(links)) setLinks(noCitationLinks);
-  }, [editing, linksChanged, links]);
+    if (editing) return;
+    setLinks((current) =>
+      pruneCitationLinks(
+        current,
+        incidentsData?.map((l) => l.incidentId),
+        chargesData?.map((c) => c.chargeId),
+      ),
+    );
+  }, [editing, incidentsData, chargesData]);
   const [confirmRelease, setConfirmRelease] = useState(false);
   const clearStaged = () => {
     setStagedDefendant(undefined);

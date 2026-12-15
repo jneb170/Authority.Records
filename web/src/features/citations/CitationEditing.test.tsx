@@ -1291,6 +1291,32 @@ describe('charges and incidents, staged in Modify and sent with the save', () =>
     expect(saved[0]).toMatchObject({ expectedVersion: 'v7', incidentIdsToAdd: [incB] });
   });
 
+  it('drops a staged link someone else made once the edit ends unsaved, and keeps one still to do', async () => {
+    saveAnswer = new ApiProblem(409, { status: 409, code: 'concurrency', title: 'Changed' });
+    await modify();
+    await link222();
+    await addSpeeding();
+    await save();
+    expect(await screen.findByText(/This citation changed since you began editing/)).toBeInTheDocument();
+    // The edit ended: what is staged stays, read only, as unsaved work.
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+    // Another user linked 26-000222 meanwhile; Speeding is still not on the citation.
+    incidentsRead = [...incidentsRead, linkedIncident(incB, '26-000222', 10022)];
+    await act(() => client.invalidateQueries({ queryKey: ['citations', 'detail', id] }));
+    await waitFor(() =>
+      expect(within(screen.getByRole('region', { name: 'Incidents' })).getAllByRole('listitem')).toHaveLength(2),
+    );
+    expect(screen.getByText('To be added on save')).toBeInTheDocument();
+    // Then they unlinked it again: the link made meanwhile was not this user's to do, so it is not staged again.
+    incidentsRead = incidentsRead.filter((l) => l.incidentId !== incB);
+    await act(() => client.invalidateQueries({ queryKey: ['citations', 'detail', id] }));
+    await waitFor(() =>
+      expect(within(screen.getByRole('region', { name: 'Incidents' })).getAllByRole('listitem')).toHaveLength(1),
+    );
+    expect(screen.queryByText('To be linked on save')).toBeNull();
+    expect(screen.getByText('To be added on save')).toBeInTheDocument();
+  });
+
   it('sends nothing when the links cannot be read again before the save', async () => {
     await modify();
     await link222();
