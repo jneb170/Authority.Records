@@ -272,7 +272,10 @@ builder takes the recommendation and notes it in the PR. These should be answere
   fails otherwise). Recommended: cover them.
 - **1.14 PR 3b:** two rulings of 7 December disagree on whether a protected pseudonym victim is found by
   the Names search for a non-holder (1.19's "the name's own page and search" against 1.14 question 1).
-  Recommended: 1.14's, and correct the 1.19 wording.
+  Recommended: 1.14's, and correct the 1.19 wording. The attack of 15 December adds: the possible-matches check
+  still shows such a victim's record; kept so by default (`Documents/rulings/1.14.md`), with the choice that
+  closes the gap left open for the owner ([1.14-attack-notes](1.14-attack-notes.md), question 1). Does not hold
+  PR 2 or 3a.
 - **1.20 PR 9 and 1.6 PR 13:** the subject rows are answered (#620: updated in place, `Documents/rulings/1.20.md`).
   Open since the attack of 9 December ([1.20-attack-notes](1.20-attack-notes.md), question 2): 1.6 PR 13 takes
   update rights on the audit tables from the application's database roles, and a tombstone is an update.
@@ -482,6 +485,8 @@ Attacked before PR 2 (9 December), against the rulings, the classic retirement p
 ### 1.14 Search across all indices
 
 Spec `Documents/specs/1.14-search-across-indices.md`. PR 6 waits for 1.13 PR 3b.
+
+Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability items, the classic retirement plan and the MVP split: [1.14-attack-notes](1.14-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 15 December 2026") and the questions, taken as recommended (`Documents/rulings/1.14.md`). It goes when the last 1.14 packet does. PR 6 is not in the MVP (1.13 is deferred).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
