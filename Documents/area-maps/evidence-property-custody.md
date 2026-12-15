@@ -48,7 +48,7 @@ Under `Modules.Records.Application/`:
 | `Evidence/Locations/EvidenceDefaults.cs` | 14-96 | `StarterTree` (33), `CreateStarterTree` (47), `AddMissingAsync` (65) | Starter tree, picklist defaults; a new agency's at setup (`Configurations/Setup/AgencyDefaults.cs:139-146`). |
 | `Abstractions/Permissions.cs` | 85-103 | `EvidenceRead` (85), `EvidenceCustody` (92), `EvidenceManage` (103) | The seven (D23). |
 | `Abstractions/PermissionCatalog.cs` | 45-134 | `ActsOnTheArea` (125) | Rows 45-51; every act requires the read. |
-| `Abstractions/RolePermissions.cs` | 75-270 | `EvidenceIntake` (78), `EvidenceOversight` (84), `RestrictedAccess` (238) | Default grants; the restricted three. |
+| `Abstractions/RolePermissions.cs` | 75-275 | `EvidenceIntake` (77), `EvidenceOversight` (83), `RestrictedAccess` (241) | Default grants; the restricted three. |
 | `Abstractions/PermissionScope.cs` | 56-79 | `ScopableOutsideModules` (61), `AppliedByVisibility` (73) | Only `evidence.read` takes a scope; applied by `WhereVisibleTo` (PR 3c). |
 | `Abstractions/ModuleCatalog.cs` | 40-69 | `Evidence` (40) | The switchable module. |
 | `Configurations/Settings/SettingsCatalog.cs` | 616-683 | `EvidenceTagSource` (619), `EvidenceCategoryClasses` (668) | The four declarations. |
@@ -78,7 +78,7 @@ Under `Modules.Records.UI/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Api/EvidenceApiEndpoints.cs` | 1-189 | `MapEvidenceApi`, `AddJsonConverters`, `MapItems` | Every evidence route; the item's enumerations as strings. |
-| `Api/ApiContracts.cs` | 539-552 | `CreateEvidenceLocationRequest` (539), `UpdateEvidenceLocationRequest` (547), `MoveEvidenceLocationRequest` (552) | Bodies. |
+| `Api/ApiContracts.cs` | 543-556 | `CreateEvidenceLocationRequest` (543), `UpdateEvidenceLocationRequest` (551), `MoveEvidenceLocationRequest` (556) | Bodies. |
 | `Demo/DemoModules.cs` | 16-27 | `WithoutScreens` (24) | The demo's module is off until PR 9. |
 | `Demo/DemoEvidence.cs` | 17-323 | `Technician`, `Witness`, `SupervisorGains` (57), `EnsureStaffAsync` (67), `EnsureSafelyAsync` (113), `Chains` (183), `PlansAsync` (249) | PR 3c: the three seeded items' chains through the real commands, each act by its person, as honest late entries; the visitor's evidence grants. Called last in both seeding orders of `DemoDataset.SeedAsync`, before the modules are switched off. |
 

@@ -58,9 +58,9 @@ Under `Modules.Records.Application/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Abstractions/Permissions.cs` | 15-350 | `AuditRead` (278), `AuditManage` (285), `All` (314), `Retired` (346) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
+| `Abstractions/Permissions.cs` | 15-352 | `AuditRead` (281), `AuditManage` (288), `All` (316), `Retired` (348) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
 | `Abstractions/PermissionScope.cs` | 13-226 | `AllowedFor` (153), `Grant` (181) | Scopes; stored as `permission@scope`. |
-| `Abstractions/RolePermissions.cs` | 14-320 | `RestrictedAccess` (238), `For` (276), `ScopeFor` (284), `LockedFor` (288) | Default role sets. |
+| `Abstractions/RolePermissions.cs` | 14-346 | `RestrictedAccess` (241), `For` (279), `ScopeFor` (287), `LockedFor` (291) | Default role sets. |
 | `Abstractions/RecordTargets.cs` | 19-145 | `ITargetsRecords` (19), `RecordTarget` (84), `CreatesRecordAttribute` (137), `ScopeCheckedInHandlerAttribute` (145) | How a command names its records. |
 | `Abstractions/QueryFilterNames.cs`, `Abstractions/SystemAccess.cs` | Named filters; system mode for background work. |
 | `Common/Behaviors/AuthorizationBehavior.cs` | 14-43 | `Handle` (24) | Enforces `RequiresPermissionAttribute`. |

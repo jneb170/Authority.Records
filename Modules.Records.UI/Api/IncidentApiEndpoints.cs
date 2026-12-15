@@ -83,7 +83,8 @@ public static class IncidentApiEndpoints
             .WithSummary("Create a draft incident")
             .WithDescription("201 with the record; or with only { recordNumber } when your roles may create but not read it.");
         incidents.MapPut("/{id:guid}", SaveAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Save the incident's fields and charge links (requires the lock)");
+            .WithSummary("Save the incident's fields and charge links (requires the lock)")
+            .WithDescription("incidentNum must be the number the incident has: a different one is refused (422 incident.number.read-only); POST /incidents/{id}/correct-number changes it.");
         incidents.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the incident (it can be restored)");
         incidents.MapPost("/{id:guid}/restore", RestoreAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)

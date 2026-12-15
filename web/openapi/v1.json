@@ -46720,6 +46720,7 @@
         ]
       },
       "put": {
+        "description": "incidentNum must be the number the incident has: a different one is refused (422 incident.number.read-only); POST /incidents/{id}/correct-number changes it.",
         "parameters": [
           {
             "in": "path",

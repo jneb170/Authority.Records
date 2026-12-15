@@ -148,6 +148,10 @@ public sealed record CreateIncidentRequest(
 /// field below: a field left out is cleared (<see cref="LocationId"/>, <see cref="OccurredOn"/>). Charges are
 /// changed by listing the ones to link and to unlink; the rest stay as they are.
 /// </summary>
+/// <param name="IncidentNum">
+/// The incident's number as it is stored: read only once the incident exists. A different number is refused (422
+/// <c>incident.number.read-only</c>); POST <c>/incidents/{id}/correct-number</c> changes it, with a reason.
+/// </param>
 /// <param name="OccurredOn">When the incident occurred, with its UTC offset (ISO 8601).</param>
 /// <param name="OccurredOnTimeZoneId">
 /// The IANA zone the incident keeps for <see cref="OccurredOn"/>, such as <c>America/Chicago</c>. Left out, the
