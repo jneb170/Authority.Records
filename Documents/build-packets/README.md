@@ -113,7 +113,6 @@ packet proposes smaller PRs; the conductor decides whether to take the split. **
 
 No unbuilt dependency at `b3c335b`:
 
-- **Closing out an item:** web-citations PR 8 (PR 5, PR 7 and 1.25 are built).
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
   (4a) and PR 7a, 1.11 PR 4, PR 6, PR 7a, PR 8 and PR 9 (PR 3c is built, #691).
@@ -172,7 +171,7 @@ No unbuilt dependency at `b3c335b`:
   rolls back. A0 meets no other packet.
 - **Classic A1 and A2 against 1.23**: they delete the classic rows of `a11y.js` (1.23 PR 2 edits around that list) and
   change `web/src/layout/AppShell.tsx` (1.23 PR 3, 1.5 PR 3a and 3b), `web/src/features/incidents/` and
-  `web/src/features/arrests/` (1.23 PR 7; web-citations PR 8 changes the same lines of `LinkedRecordsSections.tsx`) and
+  `web/src/features/arrests/` (1.23 PR 7) and
   `web/src/features/locations/` (1.23 PR 8): one at a time on each, either order. Classic A2 (#679) deleted `LocationCreate.razor`, and 1.12 PR 10's packet no longer edits it.
 - **Packets that edit a classic page** (`NavMenu.razor`, `MainLayout.razor`, `Users.razor` and the others in the plan's
   "Packets to rewrite") are rewritten before they start: the classic pages are frozen (`Documents/rulings/process.md`,
@@ -255,7 +254,7 @@ Lanes that seldom meet, for choosing what to run side by side: **NIBRS** (1.10N,
 **access** (1.3 PR 7, 1.3R); **sign-in** (1.5; shares the accounts database with 1.3R PR 5b onward);
 **audit** (1.20 PR 9); **court orders** (1.20); **indexes** (1.12, 1.13, then 1.14);
 **new modules** (1.11, 1.17, 1.8: new folders, meeting others only in the shared files above);
-**leftovers** (1.25, 1.9 PR 7, web-citations, #134); **layout** (1.23: no server code, but it meets every
+**leftovers** (1.25, 1.9 PR 7, #134); **layout** (1.23: no server code, but it meets every
 React PR in the shared components and the feature folders). Two PRs with a records migration can still run side
 by side: the second to merge regenerates its migration (runbook, "Migrations", "Regenerating a migration").
 
@@ -336,12 +335,9 @@ deleted its packet. No 1.25 packet is left.
 
 ### React citation screens
 
-Spec `Documents/specs/web-citations.md`. Not a numbered roadmap item, but on the wrap-up's queue (item 7). PR 5
-(charges and incidents) and PR 7 (issue and delete) are built; their packets are deleted.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [web-citations-pr8](web-citations-pr8.md) | narratives, print and export | S to M | Opus `xhigh` |  | nothing unmerged |
+Spec `Documents/specs/web-citations.md`. Not a numbered roadmap item, but on the wrap-up's queue (item 7). Finished:
+PR 5 (charges and incidents), PR 7 (issue and delete) and PR 8 (narratives and print) are built, and their packets
+are deleted.
 
 ### 1.15 Texas NIBRS submission
 

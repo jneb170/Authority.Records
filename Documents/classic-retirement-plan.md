@@ -46,10 +46,10 @@ Sizes S/M/L are for the port, not the removal.
 | `ArrestDetails` (`/arrests/{n}`, `/incidents/{i}/arrests/{n}`) | Arrest editor under lock | Partial: re-copy the snapshot, mugshot add/remove (`ArrestScreen.tsx:4`), and the arrestee NIBRS section (`ArrestNibrsSection`, `ArrestDetails.razor:773`; no NIBRS code in `web/src/features/arrests/`, confirmed by review) | ArrestRead; also ArrestWrite, ArrestDelete, IncidentRead | A11Y x2, SMOKE, BASE, `ArrestNibrsSectionTests` | PORT-THEN-REMOVE, M (L with the NIBRS section) |
 | `ArrestRelationships` | Graph | None | ArrestRead | RL | PORT-THEN-REMOVE (shared) |
 | `CitationList` (`/citations`) | List | Full | CitationRead; also CitationWrite | A11Y, SMOKE, NAV, BASE | REMOVE |
-| `CitationCreate` (`/citations/create`, `/incidents/{i}/citations/create`) | New citation, optionally on an incident | Full (`CitationCreateScreen`); `LinkedRecordsSections.tsx:223` still links the classic form | CitationWrite; also IncidentRead | A11Y, BASE, RL | REMOVE |
-| `CitationDetails` (`/citations/{n}`, `/incidents/{i}/citations/{n}`) | Citation editor, corrections | Partial: charges and incidents are changed on the classic page (`CitationScreen.tsx:1-6`); print is classic | CitationRead; also CitationWrite, CitationDelete, IncidentRead | A11Y x2, SMOKE, BASE, RL, `e2e/citations.spec.ts:80` asserts the classic link | PORT-THEN-REMOVE, M |
+| `CitationCreate` (`/citations/create`, `/incidents/{i}/citations/create`) | New citation, optionally on an incident | Full (`CitationCreateScreen`); the incident's "Add citation" opens it too (`LinkedRecordsSections.tsx`) | CitationWrite; also IncidentRead | A11Y, BASE, RL | REMOVE |
+| `CitationDetails` (`/citations/{n}`, `/incidents/{i}/citations/{n}`) | Citation editor, corrections | Partial: removing the defendant is classic, and Print links to the classic print page (web-citations PR 8) | CitationRead; also CitationWrite, CitationDelete, IncidentRead | A11Y x2, SMOKE, BASE, RL, `e2e/citations.spec.ts:87` asserts the classic link | PORT-THEN-REMOVE, M |
 | `CitationRelationships` | Graph | None | CitationRead | RL | PORT-THEN-REMOVE (shared) |
-| `CitationTexasPrint` (`/citations/{n}/texas-print`) | Printable Texas citation form (two sizes) | None; packet web-citations-pr8 queues it | CitationRead | `CitationDetails` Print button; `Pages/Citations/TexasCitationPdf.cshtml` and `Printing/CitationTexas*` stay | PORT-THEN-REMOVE, M |
+| `CitationTexasPrint` (`/citations/{n}/texas-print`) | Printable Texas citation form (two sizes) | None; the React record links to it (web-citations PR 8, built) | CitationRead | `CitationDetails` Print button; `Pages/Citations/TexasCitationPdf.cshtml` and `Printing/CitationTexas*` stay | PORT-THEN-REMOVE, M |
 | `CaseList` (`/cases`) | Queues with counts, My tasks | Full (`CaseListScreen`) | CaseRead + IncidentRead; also CaseSupervise | A11Y, NAV, BASE | REMOVE |
 | `CaseDetails` (`/incidents/{n}/case`) | The case: tasks, activity, screening, filings | Partial (checked by the attack): `CaseSteps` and `api.ts` have assign, status, close, screen, task, filing and Log activity, and `CaseScreen` prints the case report; the `CaseScreen` header's "read only" is stale. **Not in React:** closing or asking to close as "Cleared by exceptional means" (reason, date, the four conditions; `caseCodes.ts`, `closeChoices` leaves it out by decision 5 of `Documents/specs/web-cases.md`) and the still-cleared warning on a reopened case (`CaseDetails.razor:203`). `/cases/by-incident/{n}` exists; the "Open in the classic view" link (`CaseScreen.tsx:153`) goes with the page | CaseRead + IncidentRead; also CaseSupervise, IncidentClear, ArrestRead | A11Y x2, BASE, RL, packet PDF `FilingPacketPdf.cshtml` stays | ~~PORT-THEN-REMOVE, S to M (NIBRS clearance: PR B17)~~ Removed in B17 (#681): the close forms offer the exceptional clearance and the reopened case says the incident is still cleared; `/incidents/{n}/case` redirects to `/app/cases/by-incident/{n}` |
 
@@ -178,7 +178,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 | 1.25-pr13 (built API-only, #698; packet deleted) | `navigationUrl` is the classic address | B3 emits React routes with the Relationships screen |
 | 1.25-pr14 | `Charges.razor` import reference | API only; the Charges port (B5) is its React half |
 | 1.25-cleanup (built; packet deleted) | Waited for every client to send `expectedVersion` | Done: the Blazor pages and React screens send it, and the save validators require it |
-| web-citations-pr8 | Reads `CitationDetails.razor`, `CitationTexasPrint.razor` for the classic Print | React print buttons call the server PDF; deletes the classic print page |
+| web-citations-pr8 (built; packet deleted) | Read `CitationDetails.razor`, `CitationTexasPrint.razor` for the classic Print | Built as links to the classic print page; B6 ports it, then the React links call the server PDF and the print page goes |
 | 0.134-step5 | `grep ... --include=*.razor` (about 60 files) | Fewer files after removals; re-count at its base |
 
 ## Proposed PR sequence
@@ -209,7 +209,7 @@ bUnit test covered.
 | B3 | Relationships screen (five record types) over 1.25 PR 13's routes (#698), `navigationUrl` to React routes; removes 5 pages | 1.12-pr2, 1.12-pr10 (2) | M | Opus high |
 | B4 | Incident details gaps (NIBRS arrestees, Texas segments, report status); removes `IncidentDetails` | 1.15 PR 8 (built) | L | Opus xhigh |
 | B5 | Picklists and Charges (with 1.25-pr14); removes 3 pages | 1.25-pr14 (1) | M | Opus high |
-| B6 | Citation Texas print and citation details gaps; removes `CitationTexasPrint`, `CitationDetails` | web-citations-pr8 (1) | M | Opus high |
+| B6 | Citation Texas print and citation details gaps; removes `CitationTexasPrint`, `CitationDetails` | web-citations PR 8 (built) | M | Opus high |
 | B7 | Agencies admin; removes `Admin/Agencies` | 1.3R-pr9 (1) | M | Opus xhigh (access) |
 | B8 | Names completion: `by-number` routes, profile items, merge history, links, photo management, licence search; removes `NameList`, `NameDetails` | 0 | L | Opus xhigh |
 | B9 | Name duplicates and merge; removes 2 pages | 0 | M | Opus xhigh (merge is destructive) |

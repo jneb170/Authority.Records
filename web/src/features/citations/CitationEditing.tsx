@@ -92,6 +92,8 @@ export const citationFormId = 'citation';
 
 export interface CitationEditing {
   editing: boolean;
+  /** The plain Modify is on offer now (a pending citation this user may edit, not being edited): the narratives say so. */
+  offersModify: boolean;
   /**
    * The fields are shown, not the record's facts: while editing, and after an edit ended unsaved (the lock lapsed or was
    * lost, or a version conflict), when they show the values typed, read only, so they can be copied or saved again.
@@ -640,7 +642,8 @@ export function useCitationEditing(
       {editing && correcting && (
         <StatusMessage kind="warning" title="Correcting an issued citation">
           The defendant holds the copy issued to them, and a change here does not change it. Correct it here only as
-          your agency&rsquo;s procedure allows.
+          your agency&rsquo;s procedure allows. Narratives can be changed too: each change is saved at once, asks for no
+          reason and is not listed in the corrections, though the audit trail records it.
         </StatusMessage>
       )}
       {!mayWrite && <StatusMessage kind="info">You can read this citation but not edit it.</StatusMessage>}
@@ -902,7 +905,8 @@ export function useCitationEditing(
         }}
       >
         This citation has been issued. The defendant holds the copy issued to them, and a change here does not change
-        it. Correct it here only as your agency&rsquo;s procedure allows.
+        it. Correct it here only as your agency&rsquo;s procedure allows. Its narratives can be changed while you
+        correct it; those changes are saved at once, ask for no reason and are not listed in the corrections.
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={confirmBlankNumber && editing}
@@ -956,6 +960,7 @@ export function useCitationEditing(
 
   return {
     editing,
+    offersModify: mayModify && !correcting && !editing && !lock.takenOver,
     showFields,
     locationId: location.value,
     top,
