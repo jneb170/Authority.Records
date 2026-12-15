@@ -552,6 +552,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         }
         await SendAsync(DemoEmail, new GetPropertyItemsPageQuery("13", "Z", "Apple", "iPhone", "phone"));
         await SendAsync(DemoEmail, new SearchPropertyBySerialQuery("ABC1234"));
+        // The citations left for a person to link to a vehicle (1.9 PR 7): links joined to the citations the caller may write.
+        foreach (var state in Modules.Records.Domain.Entities.CitationVehicleLinkStates.ToLink.Prepend(null))
+            await SendAsync(DemoEmail, new Modules.Records.Application.Vehicles.Queries.GetCitationVehiclesToLinkQuery(state));
 
         await SendAsync(DemoEmail, new GetReportsAwaitingReviewQuery());
         await SendAsync(DemoEmail, new GetReportsReturnedToMeQuery());

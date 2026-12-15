@@ -139,6 +139,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.PropertyStolenNotice)]
     [InlineData(ConfigurationKeys.VehicleDuplicateMatch)]
     [InlineData(ConfigurationKeys.VehicleDuplicateVinMatch)]
+    [InlineData(ConfigurationKeys.VehicleIndexFromCitations)]
     [InlineData(ConfigurationKeys.OrganizationScope)]
     [InlineData(ConfigurationKeys.UserAdminRestrictedMode)]
     [InlineData(ConfigurationKeys.ReportApprovalMode)]
@@ -166,6 +167,7 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.PropertyStolenNotice => PropertyStolenNoticeModes.All,
             ConfigurationKeys.VehicleDuplicateMatch => VehicleDuplicateMatchModes.All,
             ConfigurationKeys.VehicleDuplicateVinMatch => VehicleDuplicateVinMatchModes.All,
+            ConfigurationKeys.VehicleIndexFromCitations => VehicleIndexFromCitationsModes.All,
             ConfigurationKeys.OrganizationScope => OrganizationScopes.All,
             ConfigurationKeys.UserAdminRestrictedMode => SeparationModes.All,
             ConfigurationKeys.ReportApprovalMode => ReportApprovalModes.All,
@@ -244,6 +246,7 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.VehicleDuplicateVinMatch, null }, { ConfigurationKeys.VehicleDuplicateVinMatch, "RequireReason" }, { ConfigurationKeys.VehicleDuplicateVinMatch, "Allow" },
         { ConfigurationKeys.VehicleStatusSupervised, null }, { ConfigurationKeys.VehicleStatusSupervised, "released, impounded" }, { ConfigurationKeys.VehicleStatusSupervised, "None" }, { ConfigurationKeys.VehicleStatusSupervised, "Seized" },
         { ConfigurationKeys.VehicleStatusNotice, null }, { ConfigurationKeys.VehicleStatusNotice, " Stolen " }, { ConfigurationKeys.VehicleStatusNotice, "None" }, { ConfigurationKeys.VehicleStatusNotice, "Everything" },
+        { ConfigurationKeys.VehicleIndexFromCitations, null }, { ConfigurationKeys.VehicleIndexFromCitations, " Off " }, { ConfigurationKeys.VehicleIndexFromCitations, "Sometimes" },
         { ConfigurationKeys.CaseStalledAfterDays, null }, { ConfigurationKeys.CaseStalledAfterDays, "7" }, { ConfigurationKeys.CaseStalledAfterDays, "0" },
         { ConfigurationKeys.CaseSupplementIntervalDays, null }, { ConfigurationKeys.CaseSupplementIntervalDays, "0" }, { ConfigurationKeys.CaseSupplementIntervalDays, "400" },
         { ConfigurationKeys.CaseFilingInCustodyDays, null }, { ConfigurationKeys.CaseFilingInCustodyDays, "3" }, { ConfigurationKeys.CaseFilingInCustodyDays, "31" },
@@ -413,6 +416,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.VehicleDuplicateVinMatch: return (await VehicleSettings.GetAsync(db, agencyId, ct)).DuplicateVinMatch;
             case ConfigurationKeys.VehicleStatusSupervised: return List((await VehicleSettings.GetAsync(db, agencyId, ct)).StatusSupervised, VehicleStatusValues.None);
             case ConfigurationKeys.VehicleStatusNotice: return List((await VehicleSettings.GetAsync(db, agencyId, ct)).StatusNotice, VehicleStatusValues.None);
+            case ConfigurationKeys.VehicleIndexFromCitations: return (await VehicleSettings.GetAsync(db, agencyId, ct)).IndexFromCitations;
             case ConfigurationKeys.CaseStalledAfterDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).StalledAfterDays.ToString();
             case ConfigurationKeys.CaseSupplementIntervalDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).SupplementIntervalDays.ToString();
             case ConfigurationKeys.CaseFilingInCustodyDays: return (await CaseCommandSupport.GetClockAsync(db, agencyId, DateTime.UtcNow, ct)).InCustodyFilingDays.ToString();

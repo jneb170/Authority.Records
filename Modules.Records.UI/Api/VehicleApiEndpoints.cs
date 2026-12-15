@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkVehicleInvolvement;
 using Modules.Records.Application.Involvements.Commands.RefreshReportVehicle;
@@ -34,7 +35,7 @@ namespace Modules.Records.UI.Api;
 /// <para>A VIN, plate or owner-applied number never travels in a URL: the list has no number filter, and the match
 /// search, the plate search and the VIN search take a POST body.</para>
 /// <para>The incident routes for vehicles live here, so the incidents file is untouched. An arrest's vehicles come with
-/// the arrests API; a citation's vehicle link with 1.9 PR 7.</para>
+/// the arrests API. A citation's vehicle link (1.9 PR 7) lives here too, so the citations file is untouched.</para>
 /// </remarks>
 public static class VehicleApiEndpoints
 {
@@ -65,8 +66,9 @@ public static class VehicleApiEndpoints
             .WithDescription("Another agency's reports are never listed. A report type you cannot read, because your roles do not or "
                 + "the agency switched its module off, is withheld rather than returned empty: involvements is null when you can "
                 + "read neither incidents nor arrests, propertyInvolvements is null without property.read or any readable report "
-                + "type, and withheldReportTypes names each report type (Incident, Arrest, and Citation with property.read) whose "
-                + "entries are left out for that reason.");
+                + "type, and withheldReportTypes names each report type (Incident, Arrest, Citation) whose entries are left out for "
+                + "that reason. citationLinks lists your agency's issued citations linked to the vehicle, and is null without "
+                + "citation.read.");
         vehicles.MapGet("/{id:guid}/status", GetStatusAsync).Produces<VehicleStatusHistoryDto>()
             .WithSummary("Your agency's status history of the vehicle, newest first, and what other agencies let be known of theirs")
             .WithDescription("Another agency's entries are never listed; its notices name the status and the agency only, as its "
@@ -186,6 +188,29 @@ public static class VehicleApiEndpoints
             .WithDescription("Reaches every role the vehicle has on the incident. Refused once the incident is closed: it keeps what it was closed with.");
         incidents.MapDelete("/{involvementId:guid}", UnlinkFromIncidentAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take the vehicle off the incident (kept as history)");
+
+        // Roadmap 1.9 PR 7 (D16): which vehicle record an issued citation's vehicle is. The citation is read first through its
+        // own query, so another agency's citation, or one the caller cannot read, is the route's 404; without vehicle.read the
+        // link is withheld, 403. Nothing here changes the citation, its DTO or its print.
+        var citationLink = api.MapGroup("/citations/{id:guid}/vehicle-link").WithTags("Vehicles");
+        citationLink.MapGet("/", GetCitationLinkAsync).Produces<CitationVehicleLinkDto>()
+            .WithSummary("Which vehicle record the citation's vehicle is linked to, and how")
+            .WithDescription("state is None until the citation vehicle indexer reaches the citation (a draft never is), then Pending, "
+                + "Linked, Ambiguous, NotIndexable, Failed or Off; failureCode says why a citation was left ambiguous or failed. Needs "
+                + "citation.read and vehicle.read. Never the plate, make or year the link read.");
+        citationLink.MapPut("/", LinkCitationAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Link or relink the issued citation's vehicle to a vehicle record")
+            .WithDescription("Needs citation.write and vehicle.read; the citation's lock must not be another user's (409). From then on "
+                + "the indexer leaves the citation alone. A vehicle that is not there is a 422.");
+        citationLink.MapDelete("/", UnlinkCitationAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Hand the citation's vehicle back to the citation vehicle indexer")
+            .WithDescription("The link becomes Pending and the indexer looks at the citation again on its next pass; a vehicle it made "
+                + "stays. Audited. A citation with no link is left as it is.");
+        api.MapGet("/citations/vehicle-links", ListCitationsToLinkAsync).WithTags("Vehicles")
+            .Produces<PagedResult<CitationVehicleToLinkDto>>()
+            .WithSummary("The agency's citations whose vehicle is for a person to link: Ambiguous and Failed, oldest first")
+            .WithDescription("state narrows it to Ambiguous or Failed. Needs citation.write and vehicle.read, and lists only the "
+                + "citations your citation.write scope covers.");
 
         return vehicles;
     }
@@ -398,6 +423,38 @@ public static class VehicleApiEndpoints
         await sender.Send(new GetReportVehiclesQuery(InvolvementOwnerTypes.Incident, id), ct) is { } vehicles
             ? TypedResults.Ok(vehicles)
             : ApiProblems.NotFound("incident");
+
+    private static async Task<IResult> GetCitationLinkAsync(Guid id, ISender sender, CancellationToken ct)
+    {
+        if (await sender.Send(new GetCitationByIdQuery(id), ct) is null)
+            return ApiProblems.NotFound("citation");
+        return await sender.Send(new GetCitationVehicleLinkQuery(id), ct) is { } link
+            ? TypedResults.Ok(link)
+            : ApiProblems.NotFound("citation");
+    }
+
+    private static async Task<IResult> LinkCitationAsync(Guid id, LinkCitationVehicleRequest request, ISender sender, CancellationToken ct)
+    {
+        if (await sender.Send(new GetCitationByIdQuery(id), ct) is null)
+            return ApiProblems.NotFound("citation");
+        return await ReferencingAsync(async () =>
+        {
+            await sender.Send(new LinkCitationVehicleCommand(id, request.VehicleId ?? Guid.Empty), ct);
+            return TypedResults.NoContent();
+        });
+    }
+
+    private static async Task<IResult> UnlinkCitationAsync(Guid id, ISender sender, CancellationToken ct)
+    {
+        if (await sender.Send(new GetCitationByIdQuery(id), ct) is null)
+            return ApiProblems.NotFound("citation");
+        await sender.Send(new UnlinkCitationVehicleCommand(id), ct);
+        return TypedResults.NoContent();
+    }
+
+    private static Task<PagedResult<CitationVehicleToLinkDto>> ListCitationsToLinkAsync(
+        string? state, int? page, int? pageSize, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetCitationVehiclesToLinkQuery(NullIfBlank(state), page ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct);
 
     private static async Task<IResult> LinkToIncidentAsync(Guid id, LinkVehicleRequest request, ISender sender, CancellationToken ct)
     {
@@ -698,6 +755,9 @@ public sealed record RecordVehicleStatusRequest(
     // The remarks stay out of logs.
     public override string ToString() => $"{nameof(RecordVehicleStatusRequest)} {{ StatusId = {StatusId} }}";
 }
+
+/// <summary>The vehicle record an issued citation's vehicle is (roadmap 1.9, D16). The citation is the route's.</summary>
+public sealed record LinkCitationVehicleRequest(Guid? VehicleId);
 
 /// <summary>
 /// A vehicle put on a report in a role (the agency's <c>VehicleInvolvementRole</c> picklist), with what the report says

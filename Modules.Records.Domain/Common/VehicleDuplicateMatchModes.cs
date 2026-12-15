@@ -41,3 +41,20 @@ public static class VehicleDuplicateVinMatchModes
         All.FirstOrDefault(m => string.Equals(m, value?.Trim(), StringComparison.Ordinal)) ?? Default;
 }
 
+
+/// <summary>The values of <see cref="ConfigurationKeys.VehicleIndexFromCitations"/> (roadmap 1.9, D17).</summary>
+public static class VehicleIndexFromCitationsModes
+{
+    /// <summary>The indexer links and makes vehicle records from issued citations. The default.</summary>
+    public const string On = "On";
+
+    /// <summary>The indexer marks the citations it reaches Off and makes nothing.</summary>
+    public const string Off = "Off";
+
+    public const string Default = On;
+
+    public static readonly IReadOnlyList<string> All = [On, Off];
+
+    public static string Resolve(string? value) =>
+        All.FirstOrDefault(m => string.Equals(m, value?.Trim(), StringComparison.Ordinal)) ?? Default;
+}
