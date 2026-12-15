@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -18,9 +19,23 @@ public sealed class CreatePicklistItemHandler : IRequestHandler<CreatePicklistIt
 
     public async Task<Guid> Handle(CreatePicklistItemCommand request, CancellationToken cancellationToken)
     {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var agencyId = _tenantProvider.GetAgencyId();
+
+        // The code is unique in the agency's list (the table's unique index); refused here with a message rather than
+        // left to the index, whose refusal would be a server error. An inactive item with the code counts: activate it.
+        if (await _dbContext.PicklistItems.AnyAsync(p =>
+                p.JurisdictionId == jurisdictionId &&
+                p.AgencyId == agencyId &&
+                p.PicklistType == request.PicklistType &&
+                p.Value == request.Value,
+                cancellationToken))
+            throw new InvalidOperationException(
+                "This list already has an item with that code. Edit it, or activate it if it is inactive.");
+
         var item = new PicklistItem(
-            _tenantProvider.GetJurisdictionId(),
-            _tenantProvider.GetAgencyId(),
+            jurisdictionId,
+            agencyId,
             request.PicklistType,
             request.Value,
             request.Label,

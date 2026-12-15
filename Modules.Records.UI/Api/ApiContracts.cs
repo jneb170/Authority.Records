@@ -1291,3 +1291,69 @@ public sealed record SetRecordAccessListRequest(IReadOnlyList<Guid>? UserIds, IR
 /// <param name="Category"><c>Sensitive</c> or <c>Internal</c>; null or empty clears the unit's default.</param>
 /// <param name="Reason">Why the unit's records are restricted, or no longer are; required either way.</param>
 public sealed record SetUnitDefaultRestrictionRequest(string? Category, string? Reason);
+
+/// <summary>
+/// A charge the agency adds to its catalog (roadmap 1.25 PR 14): an ordinance or a local row; the state's list comes from
+/// its import. The fields are the Charges page's. The level is required: left out it would bind as the first level, a
+/// capital felony.
+/// </summary>
+/// <param name="UcrCode">The NIBRS offense code; blank for a charge NIBRS does not collect.</param>
+public sealed record CreateChargeRequest(
+    string OffenseName,
+    string UcrCategory,
+    string NibrsGroup,
+    string CrimeAgainst,
+    string UcrCode,
+    [property: JsonRequired] OffenseLevel OffenseLevel,
+    bool IsCitationEligible,
+    bool IsActive = true,
+    string? StatuteCode = null,
+    string? StatuteCitation = null,
+    string? DpsOffenseCode = null)
+{
+    public Modules.Records.Application.Charges.Commands.CreateCharge.CreateChargeCommand ToCommand() =>
+        new(OffenseName, UcrCategory, NibrsGroup, CrimeAgainst, UcrCode, OffenseLevel, IsCitationEligible, IsActive,
+            StatuteCode, StatuteCitation, DpsOffenseCode);
+}
+
+/// <summary>
+/// An agency-defined charge's every field, as the Charges page's Save sends them (roadmap 1.25 PR 14): a field left out
+/// is cleared, and the level and active state are required. A row imported from the state's list cannot be edited.
+/// </summary>
+public sealed record UpdateChargeRequest(
+    string OffenseName,
+    string UcrCategory,
+    string NibrsGroup,
+    string CrimeAgainst,
+    string UcrCode,
+    [property: JsonRequired] OffenseLevel OffenseLevel,
+    bool IsCitationEligible,
+    [property: JsonRequired] bool IsActive,
+    string? StatuteCode = null,
+    string? StatuteCitation = null,
+    string? DpsOffenseCode = null)
+{
+    public Modules.Records.Application.Charges.Commands.UpdateCharge.UpdateChargeCommand ToCommand(Guid chargeId) =>
+        new(chargeId, OffenseName, UcrCategory, NibrsGroup, CrimeAgainst, UcrCode, OffenseLevel, IsCitationEligible, IsActive,
+            StatuteCode, StatuteCitation, DpsOffenseCode);
+}
+
+/// <summary>An item added to one of the agency's picklists (roadmap 1.25 PR 14); the list is the route's.</summary>
+/// <param name="Value">The code stored on a record; unique in the list, and never changed once added.</param>
+/// <param name="Label">What the pickers show.</param>
+/// <param name="SortOrder">Its place in the list, lowest first.</param>
+public sealed record CreatePicklistItemRequest(string Value, string Label, int SortOrder)
+{
+    public Modules.Records.Application.Picklists.Commands.CreatePicklistItem.CreatePicklistItemCommand ToCommand(string picklistType) =>
+        new(picklistType, Value, Label, SortOrder);
+}
+
+/// <summary>A picklist item's label and place in its list (roadmap 1.25 PR 14); its code never changes.</summary>
+public sealed record UpdatePicklistItemRequest(string Label, int SortOrder)
+{
+    public Modules.Records.Application.Picklists.Commands.UpdatePicklistItem.UpdatePicklistItemCommand ToCommand(Guid itemId) =>
+        new(itemId, Label, SortOrder);
+}
+
+/// <summary>Whether the record pages that use a picklist require a value from it (roadmap 1.25 PR 14).</summary>
+public sealed record SetPicklistSettingRequest([property: JsonRequired] bool IsRequired);

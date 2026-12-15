@@ -582,6 +582,7 @@ public sealed class AuditBehaviorTests
         // 1.21's issued file (PublicOutputRules.IssuedNotFound): the 404 says "No issued output with that id".
         Assert.Equal("issued output", RequestExceptionClassifier.NotFoundRecordType("Issued output not found."));
         Assert.Equal("evidence location", RequestExceptionClassifier.NotFoundRecordType("Evidence location record not found."));
+        Assert.Equal("picklist item", RequestExceptionClassifier.NotFoundRecordType("Picklist item not found."));
         Assert.False(RequestExceptionClassifier.IsNotFound("One or more charges were not found."));
     }
 

@@ -1,7 +1,6 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Domain.Common.Exceptions;
 
 namespace Modules.Records.Application.Names.Nicknames.Commands.SetNicknameActive;
 
@@ -18,7 +17,7 @@ public sealed class SetNicknameActiveHandler : IRequestHandler<SetNicknameActive
     {
         // The jurisdiction filter keeps another jurisdiction's pairs out of reach.
         var pair = await _db.NameNicknames.FirstOrDefaultAsync(n => n.Id == request.NicknameId, cancellationToken)
-            ?? throw new DomainException("nickname.not-found", "That nickname pair was not found.");
+            ?? throw new InvalidOperationException("Nickname not found.");
 
         if (request.IsActive)
             pair.Activate();

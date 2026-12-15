@@ -24,7 +24,8 @@ public static partial class RequestExceptionClassifier
         DbUpdateConcurrencyException => AuditOutcomes.Conflict,
         ValidationException or DomainException or PossibleDuplicateNameException or PossibleDuplicatePropertyException
             or PossibleDuplicateVehicleException
-            or DemoLimitExceededException or AuditLookupLimitExceededException => AuditOutcomes.Rejected,
+            or DemoLimitExceededException or AuditLookupLimitExceededException
+            or Charges.Commands.ImportDpsOffenseCodes.DpsOffenseCodeFileException => AuditOutcomes.Rejected,
         InvalidOperationException invalid when IsOurs(invalid) && IsNotFound(invalid.Message) => AuditOutcomes.NotFound,
         InvalidOperationException invalid when IsOurs(invalid) => AuditOutcomes.Rejected,
         _ => AuditOutcomes.Failed,
@@ -64,6 +65,6 @@ public static partial class RequestExceptionClassifier
     public static bool IsOurs(Exception exception) =>
         exception.TargetSite?.DeclaringType?.Assembly.GetName().Name?.StartsWith("Modules.Records.", StringComparison.Ordinal) == true;
 
-    [GeneratedRegex(@"^(?<what>Property item|Protection order|Court order|Saved report|Code group|Narrative template|Prepared output|Issued output|Person link|Status entry|Evidence location|Evidence item|Separation rule|\w+)( record)? not found\.$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?<what>Property item|Protection order|Court order|Saved report|Code group|Narrative template|Prepared output|Issued output|Person link|Status entry|Evidence location|Evidence item|Separation rule|Picklist item|\w+)( record)? not found\.$", RegexOptions.CultureInvariant)]
     private static partial Regex NotFoundMessage();
 }

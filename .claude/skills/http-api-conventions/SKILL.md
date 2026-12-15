@@ -59,6 +59,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - user roles (1.3 PR 7b: `/users/{id}/roles`, over the role writer, with the last-administrator rule; Super's `/agencies/{agencyId}/roles/{role}/reset`)
 - separation of duties (1.3 PR 7c: `/separation-rules`, `/separation-rules/{id}`, `/separation-rules/{id}/users`, `/permission-conflicts`, `/permission-conflicts/{id}`; 403 `separation-of-duties` with `rule`)
 - the court order register (1.20 and 3.3 PR 3: `/court-orders`, `/court-orders/kinds`, an order's `/matters`, `/candidates`, `/scope`, `/set-aside`, `/confirm`, `/hold`, `/receipt`, `/due-date`, `/close`)
+- charge, picklist and nickname administration and the read-model rebuild (1.25 PR 14: `/admin/charges` with `dps-offense-codes` and `dps-nibrs-mapping`, `/admin/picklists/{type}/items`, `/setting`, `/ncic-import`, `/admin/picklist-items/{id}`, `/admin/nicknames`, `/admin/read-models/rebuild`; 422 `dps-file-refused`)
 
 ## Adding an endpoint: the checklist
 
