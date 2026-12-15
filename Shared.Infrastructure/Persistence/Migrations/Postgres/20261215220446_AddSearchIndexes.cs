@@ -25,6 +25,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
             ("IX_IncidentReadModels_LocalNum_LowerTrgm", "IncidentReadModels", "LocalNum"),
             ("IX_ArrestReadModels_ArrestNum_LowerTrgm", "ArrestReadModels", "ArrestNum"),
             ("IX_CitationReadModels_CitationNum_LowerTrgm", "CitationReadModels", "CitationNum"),
+            ("IX_CaseReadModels_IncidentNum_LowerTrgm", "CaseReadModels", "IncidentNum"),
         ];
 
         /// <inheritdoc />
@@ -143,7 +144,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            // Hand-written, as in Up; dropped before the extension their operator class belongs to.
+            // Hand-written, as in Up. pg_trgm itself stays: Npgsql drops no extension in Down (the AlterDatabase
+            // below only records the old annotation).
             foreach (var (name, _, _) in LowerTrigramIndexes)
                 migrationBuilder.Sql($"DROP INDEX IF EXISTS \"{name}\";");
 

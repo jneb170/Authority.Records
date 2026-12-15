@@ -52,6 +52,7 @@ public sealed class PostgresSearchIndexTests(ITestOutputHelper output)
         ("IncidentReadModels", "IX_IncidentReadModels_LocalNum_LowerTrgm", "lower(\"LocalNum\") LIKE '%l4583%'"),
         ("ArrestReadModels", "IX_ArrestReadModels_ArrestNum_LowerTrgm", "lower(\"ArrestNum\") LIKE '%ar-0045%'"),
         ("CitationReadModels", "IX_CitationReadModels_CitationNum_LowerTrgm", "lower(\"CitationNum\") LIKE '%ct00045%'"),
+        ("CaseReadModels", "IX_CaseReadModels_IncidentNum_LowerTrgm", "lower(\"IncidentNum\") LIKE '%004583%'"),
 
         // Plain indexes (A3).
         ("IncidentReadModels", "IX_IncidentReadModels_JurisdictionId_RecordNumber", "\"JurisdictionId\" = '{j}' AND \"RecordNumber\" = 14583"),
@@ -102,21 +103,13 @@ public sealed class PostgresSearchIndexTests(ITestOutputHelper output)
         Assert.NotNull(app.GetService<IDesignTimeModel>().Model.FindAnnotation("Npgsql:PostgresExtension:pg_trgm"));
     }
 
-    [PostgresFact]
+    [PostgresRoleMakerFact]
     public async Task The_migrations_apply_for_a_database_owner_who_is_not_a_superuser()
     {
         var database = new PostgresTestDatabase();
         var role = "authority_test_owner_" + Guid.NewGuid().ToString("N");
         try
         {
-            // Creating the role needs CREATEROLE, and handing it the database CREATEDB; CI's role is a superuser.
-            if (database.Query(
-                    "SELECT rolsuper OR (rolcreaterole AND rolcreatedb) FROM pg_roles WHERE rolname = current_user").Single() != "True")
-            {
-                output.WriteLine("Not run: the test server's role cannot create a role and give it a database.");
-                return;
-            }
-
             database.Query($"CREATE ROLE \"{role}\" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE");
             database.Query($"GRANT \"{role}\" TO CURRENT_USER");
             database.Query($"ALTER DATABASE \"{database.Name}\" OWNER TO \"{role}\"");
@@ -194,7 +187,7 @@ public sealed class PostgresSearchIndexTests(ITestOutputHelper output)
         string[] rewritten =
         [
             "NameReadModels", "NameMatchKeyReadModels", "IncidentReadModels", "ArrestReadModels", "CitationReadModels",
-            "VehicleReadModels", "PropertyItemReadModels",
+            "CaseReadModels", "VehicleReadModels", "PropertyItemReadModels",
         ];
 
         using (var full = SearchVolumeFixture.Create(SearchVolumeFixture.NameCount, SearchVolumeFixture.RowCount))
@@ -320,5 +313,39 @@ public sealed class SearchRebuildTimingFactAttribute : FactAttribute
             Skip = $"Needs a PostgreSQL server: set {PostgresTestServer.EnvironmentVariable}.";
         else if (Environment.GetEnvironmentVariable(EnvironmentVariable) != "1")
             Skip = $"A timing, run on request: set {EnvironmentVariable}=1.";
+    }
+}
+
+/// <summary>
+/// A test that creates a role and hands it a database: skipped, with the reason, unless the test server's role may do
+/// both (a superuser, as CI's is, or a role with CREATEROLE and CREATEDB).
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class PostgresRoleMakerFactAttribute : FactAttribute
+{
+    public PostgresRoleMakerFactAttribute()
+    {
+        if (!PostgresTestServer.IsConfigured)
+        {
+            Skip = $"Needs a PostgreSQL server: set {PostgresTestServer.EnvironmentVariable}.";
+            return;
+        }
+
+        try
+        {
+            var builder = new NpgsqlConnectionStringBuilder(PostgresTestServer.ConnectionString) { Pooling = false };
+            if (string.IsNullOrEmpty(builder.Database))
+                builder.Database = "postgres";
+            using var connection = new NpgsqlConnection(builder.ConnectionString);
+            connection.Open();
+            using var command = new NpgsqlCommand(
+                "SELECT rolsuper OR (rolcreaterole AND rolcreatedb) FROM pg_roles WHERE rolname = current_user", connection);
+            if (command.ExecuteScalar() is not true)
+                Skip = "The test server's role cannot create a role and give it a database (needs CREATEROLE and CREATEDB).";
+        }
+        catch (NpgsqlException error)
+        {
+            Skip = $"Could not ask the test server what its role may do: {error.Message}";
+        }
     }
 }

@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Common;
+
 namespace Infrastructure.IntegrationTests.Postgres;
 
 /// <summary>
@@ -5,11 +7,11 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// selective term of each kind the search reads, the planner, with its own settings, chooses the index this PR made for
 /// it; and with sequential scans off, every index serves a predicate of the search's shape (D10), which on an empty
 /// table the planner's estimates cannot show. The terms are taken from the fixture's rows, so each matches a few rows at
-/// most. Columns whose every value is shared by thousands of rows (a city, a vehicle model, a property make, a middle
-/// name from the common first names) are not here: a word that matches a tenth of a table is read faster without an
-/// index, and the search narrows by the term's other words (PR 3a's plans).
+/// most. The city is not here: every city is shared by thousands of locations, and a word that matches a tenth of a
+/// table is read faster without an index, so the search narrows by the term's other words (PR 3a's plans).
 /// </summary>
-public sealed class PostgresSearchVolumeTests(SearchVolumeFixture fixture) : IClassFixture<SearchVolumeFixture>
+[Collection(SearchVolumeCollection.Name)]
+public sealed class PostgresSearchVolumeTests(SearchVolumeFixture fixture)
 {
     [PostgresFact]
     public void The_fixture_holds_the_volume_and_the_rows_the_visibility_filters_read()
@@ -27,11 +29,28 @@ public sealed class PostgresSearchVolumeTests(SearchVolumeFixture fixture) : ICl
                  })
             Assert.Equal(fixture.Rows, Count($"SELECT count(*) FROM \"{table}\""));
 
+        // The record-number counters are past the loaded rows, so a record added through the application gets a new number.
+        Assert.Equal(10_000 + fixture.Names + 1, Count("SELECT nextval(pg_get_serial_sequence('\"Names\"', 'RecordNumber'))"));
+
         var involved = Enumerable.Range(1, fixture.Names).Count(SearchVolumeFixture.IsInvolved);
         Assert.Equal(involved, Count("SELECT count(*) FROM \"NameInvolvements\""));
         Assert.Equal(involved, Count("SELECT count(*) FROM \"InvolvementReadModels\""));
         Assert.Equal(Enumerable.Range(1, fixture.Names).Count(SearchVolumeFixture.IsJuvenileOnly),
             Count("SELECT count(*) FROM \"JuvenileOnlyNameRecords\""));
+        Assert.Equal(Enumerable.Range(1, fixture.Rows).Count(fixture.IsJuvenileArrest),
+            Count($"SELECT count(*) FROM \"RestrictedRecords\" WHERE \"Restrictions\" = {(int)RecordRestrictions.Juvenile}"));
+        Assert.Equal(Enumerable.Range(1, fixture.Rows).Count(SearchVolumeFixture.IsSensitiveIncident),
+            Count($"SELECT count(*) FROM \"RestrictedRecords\" WHERE \"Restrictions\" = {(int)RecordRestrictions.Sensitive}"));
+
+        // Each juvenile-only name is on its own juvenile arrest, and on no citation.
+        Assert.Equal(0, Count(
+            "SELECT count(*) FROM \"JuvenileOnlyNameRecords\" j " +
+            "WHERE NOT EXISTS (SELECT 1 FROM \"ArrestReadModels\" a WHERE a.\"Id\" = j.\"RecordId\" AND a.\"NameId\" = j.\"NameId\" " +
+            "AND a.\"AgencyId\" = j.\"AgencyId\") " +
+            "OR NOT EXISTS (SELECT 1 FROM \"RestrictedRecords\" r WHERE r.\"RecordId\" = j.\"RecordId\") " +
+            "OR EXISTS (SELECT 1 FROM \"CitationReadModels\" c WHERE c.\"DefendantNameId\" = j.\"NameId\")"));
+        Assert.Equal(SearchVolumeFixture.IdOf("arrest", fixture.ArrestOf(101)).ToString(),
+            database.Query($"SELECT \"RecordId\"::text FROM \"JuvenileOnlyNameRecords\" WHERE \"NameId\" = '{SearchVolumeFixture.IdOf("name", 101)}'").Single());
         Assert.Equal(Enumerable.Range(1, fixture.Names).Count(SearchVolumeFixture.HasPseudonym),
             Count("SELECT count(*) FROM \"VictimPseudonyms\" WHERE \"WithdrawnAtUtc\" IS NULL"));
 
@@ -85,6 +104,11 @@ public sealed class PostgresSearchVolumeTests(SearchVolumeFixture fixture) : ICl
         var plate = Value($"SELECT \"Number\" FROM \"VehiclePlates\" WHERE \"Id\" = '{SearchVolumeFixture.IdOf("plate", 4583)}'");
         var vin = Of("VehicleReadModels", "Vin", "vehicle", 4583);
         var serial = Of("PropertyItemReadModels", "SerialNumber", "property", 4583);
+        // Name 13 has an invented middle name; vehicle and property 4580 an invented model and make.
+        var middle = Of("NameReadModels", "MiddleName", "name", 13);
+        var vehicleModel = Of("VehicleReadModels", "Model", "vehicle", 4580);
+        var propertyMake = Of("PropertyItemReadModels", "Make", "property", 4580);
+        var propertyModel = Of("PropertyItemReadModels", "Model", "property", 4580);
 
         (string Table, string Index, string Predicate)[] cases =
         [
@@ -98,6 +122,10 @@ public sealed class PostgresSearchVolumeTests(SearchVolumeFixture fixture) : ICl
             ("PropertyItemReadModels", "IX_PropertyItemReadModels_OwnerAppliedNumber", "\"OwnerAppliedNumber\" LIKE '%OAN4581%'"),
             ("NameReadModels", "IX_NameReadModels_LastOrBusinessName_LowerTrgm", $"lower(\"LastOrBusinessName\") LIKE '%{Middle(last, 4).ToLowerInvariant()}%'"),
             ("NameReadModels", "IX_NameReadModels_FirstName_LowerTrgm", $"lower(\"FirstName\") LIKE '{first.ToLowerInvariant()}%'"),
+            ("NameReadModels", "IX_NameReadModels_MiddleName_LowerTrgm", $"lower(\"MiddleName\") LIKE '%{Middle(middle, 4).ToLowerInvariant()}%'"),
+            ("VehicleReadModels", "IX_VehicleReadModels_Model_LowerTrgm", $"lower(\"Model\") LIKE '%{Middle(vehicleModel, 4).ToLowerInvariant()}%'"),
+            ("PropertyItemReadModels", "IX_PropertyItemReadModels_Make_LowerTrgm", $"lower(\"Make\") LIKE '%{Middle(propertyMake, 4).ToLowerInvariant()}%'"),
+            ("PropertyItemReadModels", "IX_PropertyItemReadModels_Model_LowerTrgm", $"lower(\"Model\") LIKE '%{Middle(propertyModel, 4).ToLowerInvariant()}%'"),
             ("LocationReadModels", "IX_LocationReadModels_StreetAddress_LowerTrgm", $"lower(\"StreetAddress\") LIKE '%{Middle(street, 4).ToLowerInvariant()}%'"),
             ("LocationReadModels", "IX_LocationReadModels_CommonPlaceName_LowerTrgm", $"lower(\"CommonPlaceName\") LIKE '%{Middle(place, 4).ToLowerInvariant()}%'"),
             ("IncidentReadModels", "IX_IncidentReadModels_IncidentNum_LowerTrgm", "lower(\"IncidentNum\") LIKE '%004583%'"),
@@ -105,6 +133,7 @@ public sealed class PostgresSearchVolumeTests(SearchVolumeFixture fixture) : ICl
             ("IncidentReadModels", "IX_IncidentReadModels_LocalNum_LowerTrgm", "lower(\"LocalNum\") LIKE '%l4583%'"),
             ("ArrestReadModels", "IX_ArrestReadModels_ArrestNum_LowerTrgm", "lower(\"ArrestNum\") LIKE '%ar-004583%'"),
             ("CitationReadModels", "IX_CitationReadModels_CitationNum_LowerTrgm", "lower(\"CitationNum\") LIKE '%ct0004583%'"),
+            ("CaseReadModels", "IX_CaseReadModels_IncidentNum_LowerTrgm", "lower(\"IncidentNum\") LIKE '%004583%'"),
             ("IncidentReadModels", "IX_IncidentReadModels_JurisdictionId_RecordNumber", $"\"JurisdictionId\" = '{j}' AND \"RecordNumber\" = 14583"),
             ("ArrestReadModels", "IX_ArrestReadModels_JurisdictionId_RecordNumber", $"\"JurisdictionId\" = '{j}' AND \"RecordNumber\" = 14583"),
             ("CitationReadModels", "IX_CitationReadModels_JurisdictionId_RecordNumber", $"\"JurisdictionId\" = '{j}' AND \"RecordNumber\" = 14583"),
@@ -116,15 +145,10 @@ public sealed class PostgresSearchVolumeTests(SearchVolumeFixture fixture) : ICl
             ("LocationReadModels", "IX_LocationReadModels_StreetNumber", $"\"StreetNumber\" LIKE '{streetNumber}%'"),
         ];
 
-        // Every index this PR adds is covered here, but the five whose columns no selective term reaches (see above).
-        var unselective = new[]
-        {
-            "IX_NameReadModels_MiddleName_LowerTrgm", "IX_LocationReadModels_City_LowerTrgm",
-            "IX_VehicleReadModels_Model_LowerTrgm", "IX_PropertyItemReadModels_Make_LowerTrgm",
-            "IX_PropertyItemReadModels_Model_LowerTrgm",
-        };
+        // Every index this PR adds is covered here, but the city's (see above).
         Assert.Equal(
-            PostgresSearchIndexTests.SearchIndexes.Select(i => i.Index).Except(unselective).Order(StringComparer.Ordinal),
+            PostgresSearchIndexTests.SearchIndexes.Select(i => i.Index).Except(["IX_LocationReadModels_City_LowerTrgm"])
+                .Order(StringComparer.Ordinal),
             cases.Select(c => c.Index).Distinct().Order(StringComparer.Ordinal));
 
         foreach (var (table, index, predicate) in cases)

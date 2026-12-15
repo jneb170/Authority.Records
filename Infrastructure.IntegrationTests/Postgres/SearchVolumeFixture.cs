@@ -13,9 +13,11 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// <summary>
 /// A migrated PostgreSQL database holding the search's tables at an agency's volume (roadmap 1.14, amendment A2): about
 /// 100,000 names with their match keys and about 50,000 rows of each other table the search reads, with what its
-/// visibility filters read (involvements for a fifth of the names, juvenile-only names under 1.3 D15, pseudonyms in force
-/// under 1.27), loaded by one <c>INSERT ... SELECT generate_series</c> a table and then vacuumed and analysed, so a test can
-/// read the planner's own plan for a search predicate. PR 2's index tests use it; PRs 3a and 3b assert their plans on it.
+/// visibility filters read (involvements for three names in twenty, juvenile-only names on their own juvenile arrests
+/// under 1.3 D15, sensitive incidents under 1.3 D11, pseudonyms in force under 1.27), loaded by one
+/// <c>INSERT ... SELECT generate_series</c> a table and then vacuumed and analysed, so a test can read the planner's own
+/// plan for a search predicate. Shared by the test classes of <see cref="SearchVolumeCollection"/>, so it loads once a run:
+/// PR 2's index tests use it; PRs 3a and 3b assert their plans on it.
 /// </summary>
 /// <remarks>
 /// <para>Every value is derived from the row's number <c>g</c> (1 to the table's count), never random, so a test can
@@ -24,11 +26,15 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// incident numbers <c>26-</c> and six digits, CFS numbers <c>CFS</c> and the number, local numbers <c>L</c> and the
 /// number, arrest numbers <c>AR-</c> and six digits, citation numbers <c>CT</c> and seven digits. A name's surname is one
 /// of forty common ones for every third name (<see cref="CommonSurnames"/>) and an invented one otherwise; a twentieth
-/// of the names are businesses. Every twentieth report belongs to <see cref="OtherAgencyId"/>.</para>
+/// of the names are businesses. A quarter of the middle names, vehicle models and property makes and models are
+/// invented too, so a selective term reaches each indexed column but the city. Every twentieth report belongs to
+/// <see cref="OtherAgencyId"/>. Arrest <c>a</c>'s subject is name <c>2a - 1</c>; citation <c>c</c>'s defendant an even
+/// name, so a juvenile-only name is on its arrest alone.</para>
 /// <para>The aggregate rows the read models are made from (names, incidents, arrests, citations, vehicles and their
 /// plates, property) are loaded too, so <c>RebuildReadModelsCommand</c> can be timed on it (A3). Columns a row does not
 /// set are filled with a neutral value for their type (<see cref="InsertAsync"/>): the rows are for searching and
-/// planning, not for opening a record's page.</para>
+/// planning, not for opening a record's page. The record-number counters are moved past the loaded rows, so a test may
+/// add records through the application.</para>
 /// <para>About 40 seconds to load on a four-core machine. Skipped, with nothing created, when no PostgreSQL server is
 /// configured (<see cref="PostgresTestServer"/>).</para>
 /// </remarks>
@@ -136,7 +142,7 @@ public sealed class SearchVolumeFixture : IDisposable
     public static Guid IdOf(string kind, int g) =>
         Guid.ParseExact(Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes($"{kind}:{g}"))), "N");
 
-    /// <summary>A name involved in a report: every fifth person.</summary>
+    /// <summary>A name involved in a report: every fifth name that is not a business, three names in twenty.</summary>
     public static bool IsInvolved(int g) => g % 5 == 0 && !IsBusiness(g);
 
     /// <summary>A business, not a person: every twentieth name.</summary>
@@ -144,6 +150,15 @@ public sealed class SearchVolumeFixture : IDisposable
 
     /// <summary>A name that is only a juvenile subject (1.3 D15): every hundredth name, from its first.</summary>
     public static bool IsJuvenileOnly(int g) => g % 100 == 1;
+
+    /// <summary>The arrest whose subject name <paramref name="g"/> is (an odd name; arrest <c>a</c>'s subject is <c>2a - 1</c>).</summary>
+    public int ArrestOf(int g) => (g - 1) / 2 % Rows + 1;
+
+    /// <summary>An arrest restricted as Juvenile (1.3 D11, D12): the arrest of each juvenile-only name.</summary>
+    public bool IsJuvenileArrest(int a) => IsJuvenileOnly(2 * a - 1) && 2 * a - 1 <= Names;
+
+    /// <summary>An incident restricted as Sensitive (1.3 D11): one in fifty.</summary>
+    public static bool IsSensitiveIncident(int g) => g % 50 == 7;
 
     /// <summary>The incident a name's involvement is on.</summary>
     public int IncidentOfInvolvement(int g) => g / 5 % Rows + 1;
@@ -165,7 +180,8 @@ public sealed class SearchVolumeFixture : IDisposable
         var surname = $"CASE WHEN g % 3 = 0 THEN (ARRAY[{Array(CommonSurnames)}])[1 + g / 3 % {CommonSurnames.Count}] ELSE {Invented("'last:' || g")} END";
         var lastName = $"CASE WHEN g % 20 = 0 THEN {Invented("'business:' || g")} || ' ' || (ARRAY['Motors', 'Market', 'Supply', 'Grill', 'Storage'])[1 + g % 5] ELSE {surname} END";
         var firstName = $"CASE WHEN g % 20 = 0 THEN NULL WHEN g % 5 = 4 THEN {Invented("'first:' || g")} ELSE (ARRAY[{Array(CommonFirstNames)}])[1 + g % {CommonFirstNames.Count}] END";
-        var middleName = $"CASE WHEN g % 20 = 0 OR g % 4 <> 1 THEN NULL ELSE (ARRAY[{Array(CommonFirstNames)}])[1 + g / 7 % {CommonFirstNames.Count}] END";
+        // A middle name for every fourth person: a common first name, or an invented one for every eighth.
+        var middleName = $"CASE WHEN g % 20 = 0 OR g % 4 <> 1 THEN NULL WHEN g % 8 = 5 THEN {Invented("'middle:' || g")} ELSE (ARRAY[{Array(CommonFirstNames)}])[1 + g / 7 % {CommonFirstNames.Count}] END";
         var nameType = $"CASE WHEN g % 20 = 0 THEN '{NameTypes.Business}' ELSE '{NameTypes.Person}' END";
         // A juvenile-only name is fourteen; every other person is born between 1950 and 2018.
         var birth = $"CASE WHEN g % 20 = 0 THEN NULL WHEN g % 100 = 1 THEN timestamp '2012-03-01' + (g % 300) * interval '1 day' ELSE timestamp '1950-01-01' + (g * 7919 % 25000) * interval '1 day' END";
@@ -265,9 +281,9 @@ public sealed class SearchVolumeFixture : IDisposable
             ["UpdatedAtUtc"] = created,
         });
 
-        // A fifth of the persons are on an incident (each on a different one), a hundredth of the names are only a
-        // juvenile subject (on an arrest, the record D15 reads), and one in every thousand involved names is a victim
-        // with a pseudonym in force on the incident.
+        // Three names in twenty, persons all, are on an incident (five names an incident), a hundredth of the names are
+        // only a juvenile subject (on their own arrest, below), and one in every thousand names, an involved one, is a
+        // victim with a pseudonym in force on the incident.
         var involvedIncident = $"md5('incident:' || (g / 5 % {Rows} + 1))::uuid";
         var involvedAgency = $"CASE WHEN (g / 5 % {Rows} + 1) % 20 = 0 THEN '{OtherAgencyId}'::uuid ELSE '{agency}'::uuid END";
         await InsertAsync(connection, "NameInvolvements", Series(Names), new()
@@ -318,7 +334,7 @@ public sealed class SearchVolumeFixture : IDisposable
             ["AgencyId"] = reportAgency,
             ["RecordNumber"] = "10000 + g",
             ["ArrestNum"] = "'AR-' || lpad(g::text, 6, '0')",
-            ["NameId"] = $"md5('name:' || (g * 2 % {Names} + 1))::uuid",
+            ["NameId"] = $"md5('name:' || ((g - 1) * 2 % {Names} + 1))::uuid",
             ["ArrestedAt"] = occurred,
             ["Status"] = ((int)RecordStatus.Open).ToString(),
             ["CreatedAt"] = created,
@@ -329,20 +345,40 @@ public sealed class SearchVolumeFixture : IDisposable
             ["AgencyId"] = reportAgency,
             ["RecordNumber"] = "10000 + g",
             ["ArrestNum"] = "'AR-' || lpad(g::text, 6, '0')",
-            ["NameId"] = $"md5('name:' || (g * 2 % {Names} + 1))::uuid",
+            ["NameId"] = $"md5('name:' || ((g - 1) * 2 % {Names} + 1))::uuid",
             ["ArrestedAt"] = occurred,
             ["Status"] = $"'{RecordStatus.Open}'",
             ["CreatedAtUtc"] = created,
             ["UpdatedAtUtc"] = created,
         });
+        // A juvenile-only name is the subject of its own arrest (ArrestOf), which is restricted as Juvenile; one incident
+        // in fifty is Sensitive. The rows the visibility rule reads with EXISTS (1.3 D11, D15).
+        var arrestOfName = $"((g - 1) / 2 % {Rows} + 1)";
         await InsertAsync(connection, "JuvenileOnlyNameRecords", Series(Names), new()
         {
             ["NameId"] = Id("name"),
-            ["RecordId"] = $"md5('arrest:' || (g % {Rows} + 1))::uuid",
+            ["RecordId"] = $"md5('arrest:' || {arrestOfName})::uuid",
             ["RecordType"] = $"'{RestrictableRecordTypes.Arrest}'",
+            ["AgencyId"] = $"CASE WHEN {arrestOfName} % 20 = 0 THEN '{OtherAgencyId}'::uuid ELSE '{agency}'::uuid END",
             ["RecordDeleted"] = "false",
             ["StampedAtUtc"] = created,
-        }, where: "g % 100 = 1");
+        }, where: $"g % 100 = 1 AND g <= 2 * {Rows}");
+        await InsertAsync(connection, "RestrictedRecords", Series(Rows), new()
+        {
+            ["RecordId"] = Id("arrest"),
+            ["AgencyId"] = reportAgency,
+            ["RecordType"] = $"'{RestrictableRecordTypes.Arrest}'",
+            ["Restrictions"] = ((int)RecordRestrictions.Juvenile).ToString(),
+            ["ChangedAtUtc"] = created,
+        }, where: $"(2 * g - 1) % 100 = 1 AND 2 * g - 1 <= {Names}");
+        await InsertAsync(connection, "RestrictedRecords", Series(Rows), new()
+        {
+            ["RecordId"] = Id("incident"),
+            ["AgencyId"] = reportAgency,
+            ["RecordType"] = $"'{RestrictableRecordTypes.Incident}'",
+            ["Restrictions"] = ((int)RecordRestrictions.Sensitive).ToString(),
+            ["ChangedAtUtc"] = created,
+        }, where: "g % 50 = 7");
 
         await InsertAsync(connection, "Citations", Series(Rows), new()
         {
@@ -350,7 +386,7 @@ public sealed class SearchVolumeFixture : IDisposable
             ["AgencyId"] = reportAgency,
             ["RecordNumber"] = "10000 + g",
             ["CitationNum"] = "'CT' || lpad(g::text, 7, '0')",
-            ["DefendantNameId"] = $"md5('name:' || (g * 3 % {Names} + 1))::uuid",
+            ["DefendantNameId"] = $"md5('name:' || (g * 2 % {Names} + 2))::uuid",
             ["IssueDate"] = occurred,
             ["IsIssued"] = "true",
             ["Status"] = ((int)RecordStatus.Open).ToString(),
@@ -362,7 +398,7 @@ public sealed class SearchVolumeFixture : IDisposable
             ["AgencyId"] = reportAgency,
             ["RecordNumber"] = "10000 + g",
             ["CitationNum"] = "'CT' || lpad(g::text, 7, '0')",
-            ["DefendantNameId"] = $"md5('name:' || (g * 3 % {Names} + 1))::uuid",
+            ["DefendantNameId"] = $"md5('name:' || (g * 2 % {Names} + 2))::uuid",
             ["IssueDate"] = occurred,
             ["IsIssued"] = "true",
             ["CreatedAtUtc"] = created,
@@ -401,7 +437,7 @@ public sealed class SearchVolumeFixture : IDisposable
         var vin = Characters("'vin:' || g", 17);
         var plate = Characters("'plate:' || g", 7);
         var make = $"(ARRAY[{Array(VehicleMakes)}])[1 + g % {VehicleMakes.Length}]";
-        var model = $"(ARRAY[{Array(VehicleModels)}])[1 + g / 3 % {VehicleModels.Length}]";
+        var model = $"CASE WHEN g % 4 = 0 THEN {Invented("'model:' || g")} ELSE (ARRAY[{Array(VehicleModels)}])[1 + g / 3 % {VehicleModels.Length}] END";
         await InsertAsync(connection, "Vehicles", Series(Rows), new()
         {
             ["Id"] = Id("vehicle"),
@@ -450,8 +486,8 @@ public sealed class SearchVolumeFixture : IDisposable
         // Property: four items in five identifiable, with a serial.
         var serial = $"CASE WHEN g % 5 <> 0 THEN {Characters("'serial:' || g", 10)} END";
         var serialState = $"CASE WHEN g % 5 <> 0 THEN '{PropertySerialStates.Known}' ELSE '{PropertySerialStates.None}' END";
-        var propertyMake = $"(ARRAY[{Array(PropertyMakes)}])[1 + g % {PropertyMakes.Length}]";
-        var propertyModel = $"(ARRAY[{Array(PropertyModels)}])[1 + g % {PropertyModels.Length}]";
+        var propertyMake = $"CASE WHEN g % 4 = 0 THEN {Invented("'make:' || g")} ELSE (ARRAY[{Array(PropertyMakes)}])[1 + g % {PropertyMakes.Length}] END";
+        var propertyModel = $"CASE WHEN g % 4 = 0 THEN {Invented("'property-model:' || g")} ELSE (ARRAY[{Array(PropertyModels)}])[1 + g % {PropertyModels.Length}] END";
         await InsertAsync(connection, "PropertyItems", Series(Rows), new()
         {
             ["Id"] = Id("property"),
@@ -486,9 +522,30 @@ public sealed class SearchVolumeFixture : IDisposable
         });
 
         await ExecuteAsync(connection, $"DROP TABLE {NamesTable}");
+        await MoveRecordNumbersPastTheRowsAsync(connection);
         // VACUUM as well as ANALYZE: rows added after a GIN index was built wait in its pending list, which the planner
         // prices as unindexed, until a VACUUM (or autovacuum's analyze, in production) moves them into the index.
         await ExecuteAsync(connection, "VACUUM ANALYZE");
+    }
+
+    /// <summary>
+    /// Moves each identity column's counter (the record numbers) past the largest value loaded, since rows inserted
+    /// with their own number leave it where it was.
+    /// </summary>
+    private static async Task MoveRecordNumbersPastTheRowsAsync(NpgsqlConnection connection)
+    {
+        var identities = new List<(string Table, string Column)>();
+        await using (var command = new NpgsqlCommand(
+            "SELECT table_name, column_name FROM information_schema.columns " +
+            "WHERE table_schema = 'public' AND is_identity = 'YES'", connection))
+        await using (var reader = await command.ExecuteReaderAsync())
+            while (await reader.ReadAsync())
+                identities.Add((reader.GetString(0), reader.GetString(1)));
+
+        foreach (var (table, column) in identities)
+            await ExecuteAsync(connection,
+                $"SELECT setval(pg_get_serial_sequence('\"{table}\"', '{column}'), max(\"{column}\")) " +
+                $"FROM \"{table}\" HAVING max(\"{column}\") IS NOT NULL");
     }
 
     /// <summary>
@@ -621,4 +678,14 @@ public sealed class SearchVolumeFixture : IDisposable
         $"left({keyExpression}, 1) || lpad((('x' || substr(md5({keyExpression}), 1, 6))::bit(24)::int % 1000)::text, 3, '0')";
 
     private static string Array(IEnumerable<string> values) => string.Join(", ", values.Select(v => $"'{v}'"));
+}
+
+/// <summary>
+/// The test classes that share one <see cref="SearchVolumeFixture"/>, so its database loads once a run (each class of
+/// PRs 3a and 3b that reads it joins with <c>[Collection(SearchVolumeCollection.Name)]</c>). Its tests only read it.
+/// </summary>
+[CollectionDefinition(Name)]
+public sealed class SearchVolumeCollection : ICollectionFixture<SearchVolumeFixture>
+{
+    public const string Name = "Search volume";
 }

@@ -12,9 +12,9 @@ namespace Modules.Records.Application.Search;
 /// collation production uses (<c>.claude/skills/production-operations/references/postgresql.md</c>, "Case and
 /// sorting"), but for two cases where ICU looks at more than the letter: a capital sigma ending a word, which
 /// <c>lower()</c> makes a final sigma and this a plain one, and a capital I with a dot, which <c>lower()</c> makes an i
-/// and a combining dot and this leaves as it is. A word typed in capitals with either does not find the stored name;
-/// typed in lower case it does. SQLite, the tests' database, folds A to Z only, so a non-ASCII letter's match is proven
-/// on PostgreSQL.
+/// and a combining dot and this leaves as it is. So a word holding either letter does not find a stored name that
+/// holds it in capitals, unless the sigma is typed as a final sigma (ς) or the word leaves the dotted I out. SQLite,
+/// the tests' database, folds A to Z only, so a non-ASCII letter's match is proven on PostgreSQL.
 /// The PostgreSQL indexes that serve these patterns are the trigram ones of D11 (migration <c>AddSearchIndexes</c>).
 /// </remarks>
 public static class SearchText

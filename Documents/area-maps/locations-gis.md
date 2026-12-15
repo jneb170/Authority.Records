@@ -43,7 +43,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/Configurations/LocationConfiguration.cs` | 9-42 | `Configure` (9), `HasIdentityOptions` (16), `Coordinates` (31), `HasIndex` (37) | Numbers from 20000; five indexes led by `JurisdictionId`. `LocationReadModelConfiguration.cs`: the same columns. |
+| `Persistence/Configurations/LocationConfiguration.cs` | 9-42 | `Configure` (9), `HasIdentityOptions` (16), `Coordinates` (31), `HasIndex` (37) | Numbers from 20000; five indexes led by `JurisdictionId`. `LocationReadModelConfiguration.cs`: the same columns, and for 1.14's search `(JurisdictionId, RecordNumber)` and `text_pattern_ops` on `Zip` and `StreetNumber` (with trigram indexes on `lower()` of the address, city and place name in the `AddSearchIndexes` migration). |
 | `Api/LocationApiEndpoints.cs` | 28-162 | `MapLocationApi` (28), `ListAsync` (76), `CreateAsync` (98), `SaveAsync` (109), `Locked` (137), `LocationListParameters` (153) | Routes to 72; then thin handlers, writes under the lock. |
 | `Api/ApiContracts.cs` | 361-412 | `LocationRequest` (361), `UpdateLocationRequest` (390), `ToCommand` (377) | The bodies. |
 | `Demo/DemoDataset.cs` | 453-544 | `Places` (457), `RelocateLegacyPlacesAsync` (529) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (973). |
