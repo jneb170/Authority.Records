@@ -122,6 +122,9 @@ export function ArrestScreen({ id, modify }: { id: string; modify?: boolean | un
         // Restored elsewhere (another tab or user) meanwhile: the mark goes and the arrest is read again.
         onRetry={() => {
           clearArrestDeleted(queryClient, id);
+          // Asked for outright: once its record has left the cache (the list opened), the query was set up with no
+          // fetch allowed, and the mark's going is not a change of options that would start one.
+          void queryClient.invalidateQueries({ queryKey: arrestKeys.detail(id), exact: true });
           setRetried((n) => n + 1);
           // The button goes with the screen: the next page heading (the arrest's, or not found) takes focus.
           requestAnimationFrame(requestHeadingFocus);

@@ -665,6 +665,17 @@ describe('the arrest record', () => {
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 
+  it('reads an arrest again on Try again when Back finds it deleted here with its record gone from the cache', async () => {
+    // Back to the arrest after the list opened: only the mark is left, and the screen's read was set up with no fetch allowed.
+    mount((c) => markArrestDeleted(c, id));
+    expect(await screen.findByRole('heading', { level: 1, name: /not found/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
+    // Restored elsewhere since: Try again reads it.
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+  });
+
   it('keeps the version the edit began from while only links or charges are staged', async () => {
     saved.length = 0;
     mount();
@@ -992,6 +1003,36 @@ describe('the arrest record', () => {
     expect(screen.getByText('To be linked on save')).toBeInTheDocument();
     // Read only now: the staged change is shown, but nothing offers to change it.
     expect(screen.queryByRole('button', { name: 'Unlink 26-000222' })).toBeNull();
+  });
+
+  it('unlinks a staged link someone else made meanwhile, rather than only dropping it', async () => {
+    saved.length = 0;
+    record = { ...base, primaryIncidentId: incA };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+    await screen.findByRole('option', { name: /26-000222/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+    // Another user linked 26-000222 meanwhile: its row shows once, as linked.
+    linkedIncidents = [
+      ...linkedIncidents,
+      {
+        linkId: 'l2',
+        incidentId: incB,
+        incidentRecordNumber: 10022,
+        incidentNum: '26-000222',
+        arrestId: id,
+        linkedAtUtc: '2026-11-20T20:31:00',
+      },
+    ];
+    await act(() => client.invalidateQueries({ queryKey: ['arrests', 'detail', id, 'incidents'] }));
+    await waitFor(() => expect(screen.queryByText('To be linked on save')).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink 26-000222' }));
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ incidentIdsToAdd: [], incidentIdsToRemove: [incB] });
   });
 
   it('keeps focus on the row when it is made primary, or its unlink undone', async () => {
