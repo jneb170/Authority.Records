@@ -198,6 +198,21 @@
         ],
         "type": "object"
       },
+      "AddNicknameCommand": {
+        "properties": {
+          "givenName": {
+            "type": "string"
+          },
+          "nickname": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "givenName",
+          "nickname"
+        ],
+        "type": "object"
+      },
       "AddPermissionConflictRequest": {
         "properties": {
           "first": {
@@ -7566,6 +7581,63 @@
         ],
         "type": "object"
       },
+      "CreateChargeRequest": {
+        "properties": {
+          "crimeAgainst": {
+            "type": "string"
+          },
+          "dpsOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isActive": {
+            "default": true,
+            "type": "boolean"
+          },
+          "isCitationEligible": {
+            "type": "boolean"
+          },
+          "nibrsGroup": {
+            "type": "string"
+          },
+          "offenseLevel": {
+            "$ref": "#/components/schemas/OffenseLevel"
+          },
+          "offenseName": {
+            "type": "string"
+          },
+          "statuteCitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ucrCategory": {
+            "type": "string"
+          },
+          "ucrCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "offenseName",
+          "ucrCategory",
+          "nibrsGroup",
+          "crimeAgainst",
+          "ucrCode",
+          "offenseLevel",
+          "isCitationEligible"
+        ],
+        "type": "object"
+      },
       "CreateCitationRequest": {
         "properties": {
           "chargeIds": {
@@ -8071,6 +8143,26 @@
           "kind",
           "typeLabel",
           "parentId"
+        ],
+        "type": "object"
+      },
+      "CreatePicklistItemRequest": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "sortOrder"
         ],
         "type": "object"
       },
@@ -8923,6 +9015,108 @@
           "Miles",
           null
         ]
+      },
+      "DpsNibrsMappingImportResult": {
+        "properties": {
+          "catalogRowsWithoutMapping": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mapped": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notInCatalog": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rowsRead": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetName": {
+            "type": "string"
+          },
+          "unchanged": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sheetName",
+          "rowsRead",
+          "mapped",
+          "unchanged",
+          "notInCatalog",
+          "catalogRowsWithoutMapping",
+          "conflicts",
+          "notes"
+        ],
+        "type": "object"
+      },
+      "DpsOffenseCodeImportResult": {
+        "properties": {
+          "added": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "changedCatalog": {
+            "type": "boolean"
+          },
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "effectiveFrom": {
+            "format": "date",
+            "type": "string"
+          },
+          "retired": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "rowsRead": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "superseded": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "unchanged": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "effectiveFrom",
+          "rowsRead",
+          "added",
+          "unchanged",
+          "superseded",
+          "retired",
+          "conflicts"
+        ],
+        "type": "object"
       },
       "DriversLicenseScanAddress": {
         "properties": {
@@ -18526,6 +18720,49 @@
         ],
         "type": "object"
       },
+      "NcicCodeNotInTable": {
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "isActive"
+        ],
+        "type": "object"
+      },
+      "NcicCodeTableImportResult": {
+        "properties": {
+          "added": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "alreadyPresent": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "notInTable": {
+            "items": {
+              "$ref": "#/components/schemas/NcicCodeNotInTable"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "added",
+          "alreadyPresent",
+          "notInTable"
+        ],
+        "type": "object"
+      },
       "NibrsAge": {
         "properties": {
           "high": {
@@ -20852,6 +21089,63 @@
           "acceptedOn",
           "changedAtUtc",
           "changeSummary"
+        ],
+        "type": "object"
+      },
+      "NicknameDto": {
+        "properties": {
+          "givenName": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isStandard": {
+            "type": "boolean"
+          },
+          "nickname": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "givenName",
+          "nickname",
+          "isActive",
+          "isStandard"
+        ],
+        "type": "object"
+      },
+      "NicknamePageDto": {
+        "properties": {
+          "activeCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NicknameDto"
+            },
+            "type": "array"
+          },
+          "tableCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "tableCount",
+          "activeCount"
         ],
         "type": "object"
       },
@@ -25892,6 +26186,83 @@
         "required": [
           "password",
           "code"
+        ],
+        "type": "object"
+      },
+      "RebuildReadModelsResult": {
+        "properties": {
+          "arrestLinksRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "arrestsRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "casesRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "citationLinksRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "citationsRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "elapsed": {
+            "pattern": "^-?(\\d+\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$",
+            "type": "string"
+          },
+          "incidentsRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "involvementsRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "mugshotLinksRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "mugshotsRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "nameMatchKeysRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "namesRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "propertyItemsRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "vehiclesRebuilt": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "namesRebuilt",
+          "arrestsRebuilt",
+          "citationsRebuilt",
+          "incidentsRebuilt",
+          "arrestLinksRebuilt",
+          "citationLinksRebuilt",
+          "mugshotsRebuilt",
+          "mugshotLinksRebuilt",
+          "casesRebuilt",
+          "involvementsRebuilt",
+          "nameMatchKeysRebuilt",
+          "propertyItemsRebuilt",
+          "vehiclesRebuilt",
+          "elapsed"
         ],
         "type": "object"
       },
@@ -31953,6 +32324,17 @@
         ],
         "type": "object"
       },
+      "SetPicklistSettingRequest": {
+        "properties": {
+          "isRequired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isRequired"
+        ],
+        "type": "object"
+      },
       "SetRecordAccessListRequest": {
         "properties": {
           "unitIds": {
@@ -33610,6 +33992,63 @@
         ],
         "type": "object"
       },
+      "UpdateChargeRequest": {
+        "properties": {
+          "crimeAgainst": {
+            "type": "string"
+          },
+          "dpsOffenseCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isCitationEligible": {
+            "type": "boolean"
+          },
+          "nibrsGroup": {
+            "type": "string"
+          },
+          "offenseLevel": {
+            "$ref": "#/components/schemas/OffenseLevel"
+          },
+          "offenseName": {
+            "type": "string"
+          },
+          "statuteCitation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statuteCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ucrCategory": {
+            "type": "string"
+          },
+          "ucrCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "offenseName",
+          "ucrCategory",
+          "nibrsGroup",
+          "crimeAgainst",
+          "ucrCode",
+          "offenseLevel",
+          "isCitationEligible",
+          "isActive"
+        ],
+        "type": "object"
+      },
       "UpdateCitationRequest": {
         "properties": {
           "atTimeOfName": {
@@ -34460,6 +34899,22 @@
           "typeLabel",
           "parentId",
           "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "UpdatePicklistItemRequest": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "sortOrder"
         ],
         "type": "object"
       },
@@ -38606,6 +39061,658 @@
   },
   "openapi": "3.1.1",
   "paths": {
+    "/api/v1/admin/charges": {
+      "get": {
+        "description": "By offense name. Every word of q must match the literal, statute citation, DPS offense code, NIBRS code or level. Rows of another state's law are included (an agency that changed state still sees its old rows); inactive rows only with includeInactive=true, and rows a later state list closed only with includeHistorical=true. At most 100. Needs charge.read, as the lookups do.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeInactive",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeHistorical",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChargeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Search the agency's whole charge catalog, as the Charges page does",
+        "tags": [
+          "Charge catalog"
+        ]
+      },
+      "post": {
+        "description": "The row follows the agency's state's law: outside Texas only felony and misdemeanor levels are taken. offenseLevel and isCitationEligible are required. A row with the same UCR code and offense name is a 422. Needs admin.charges; audited.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateChargeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedIdResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add an agency-defined charge (an ordinance or a local row)",
+        "tags": [
+          "Charge catalog"
+        ]
+      }
+    },
+    "/api/v1/admin/charges/dps-nibrs-mapping": {
+      "post": {
+        "description": "multipart/form-data with file (txucroffensecodetable.xlsx from the DPS NIBRS Technical Documentation page, at most 10 MB; a larger one is a 400 under errors.Content, or a 413 when the server refuses the body before reading it). Each current DPS row gets the NIBRS offense code or codes DPS assigns to it. Import the offense code list first. Texas agencies only: any other agency's import is a 422. Needs admin.charges; audited.",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DpsNibrsMappingImportResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Apply the Texas DPS UCR Offense Code Table to the catalog's DPS rows",
+        "tags": [
+          "Charge catalog"
+        ]
+      }
+    },
+    "/api/v1/admin/charges/dps-offense-codes": {
+      "post": {
+        "description": "multipart/form-data with file (the workbook as downloaded from DPS, at most 10 MB; a larger one is a 400 under errors.Content, or a 413 when the server refuses the body before reading it) and effectiveFrom (the first offense date the list applies to; optional for a version the application knows, and the revision date for a corrected reissue). Codes new to the catalog are added, changed ones close the old row and add a new one, and current codes absent from the file are closed; conflicts lists the rows not applied. Texas agencies only: any other agency's import is a 422. Needs admin.charges; audited.",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "allOf": [
+                  {
+                    "properties": {
+                      "file": {
+                        "$ref": "#/components/schemas/IFormFile"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "effectiveFrom": {
+                        "format": "date",
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  }
+                ],
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DpsOffenseCodeImportResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Import the Texas DPS offense code list into the agency's catalog",
+        "tags": [
+          "Charge catalog"
+        ]
+      }
+    },
+    "/api/v1/admin/charges/{id}": {
+      "delete": {
+        "description": "A charge linked to any incident, arrest or citation is refused with a 422: switch it off instead. Needs admin.charges; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Delete a charge no record holds",
+        "tags": [
+          "Charge catalog"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field, as the Charges page's Save does: a field left out is cleared (the four NIBRS fields are sent blank, never left out), and offenseLevel, isCitationEligible and isActive are required. A row imported from the state's list cannot be edited (a 422). Needs admin.charges; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateChargeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save an agency-defined charge",
+        "tags": [
+          "Charge catalog"
+        ]
+      }
+    },
+    "/api/v1/admin/charges/{id}/activate": {
+      "post": {
+        "description": "Needs admin.charges; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Switch a charge on, so the pickers offer it again",
+        "tags": [
+          "Charge catalog"
+        ]
+      }
+    },
+    "/api/v1/admin/charges/{id}/deactivate": {
+      "post": {
+        "description": "Needs admin.charges; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Switch a charge off: the pickers stop offering it, and the records that hold it keep it",
+        "tags": [
+          "Charge catalog"
+        ]
+      }
+    },
+    "/api/v1/admin/nicknames": {
+      "get": {
+        "description": "search matches either name, ignoring case and punctuation (at most 50 characters). Inactive pairs are included unless includeInactive=false. page is 1-based; pageSize defaults to 50, at most 200. totalCount counts the pairs that match, tableCount and activeCount the whole table. Needs admin.name-index.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeInactive",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NicknamePageDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A page of the jurisdiction's nickname pairs, by given name",
+        "tags": [
+          "Nicknames"
+        ]
+      },
+      "post": {
+        "description": "A pair the table already holds is refused. The next duplicate scan reads the table again. Needs admin.name-index; audited.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddNicknameCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedIdResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add a local given name and nickname pair, for names the standard list lacks",
+        "tags": [
+          "Nicknames"
+        ]
+      }
+    },
+    "/api/v1/admin/nicknames/{id}/activate": {
+      "post": {
+        "description": "Needs admin.name-index; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Switch a nickname pair back on, so it counts as a match again",
+        "tags": [
+          "Nicknames"
+        ]
+      }
+    },
+    "/api/v1/admin/nicknames/{id}/deactivate": {
+      "post": {
+        "description": "Pairs are never deleted, so a pair from the standard list stays off when the list is loaded again. Needs admin.name-index; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Switch a nickname pair off: it stops counting as a match",
+        "tags": [
+          "Nicknames"
+        ]
+      }
+    },
+    "/api/v1/admin/picklist-items/{id}": {
+      "put": {
+        "description": "Its code never changes: the records that hold it keep it. Needs admin.picklists; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePicklistItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Change a picklist item's label and its place in the list",
+        "tags": [
+          "Picklist administration"
+        ]
+      }
+    },
+    "/api/v1/admin/picklist-items/{id}/activate": {
+      "post": {
+        "description": "Needs admin.picklists; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Switch a picklist item on, so the pickers offer it again",
+        "tags": [
+          "Picklist administration"
+        ]
+      }
+    },
+    "/api/v1/admin/picklist-items/{id}/deactivate": {
+      "post": {
+        "description": "Items are never deleted. Needs admin.picklists; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Switch a picklist item off: the pickers stop offering it, and the records that hold it keep it",
+        "tags": [
+          "Picklist administration"
+        ]
+      }
+    },
+    "/api/v1/admin/picklists/{type}/items": {
+      "get": {
+        "description": "As the Picklists page lists them. A list the agency has never used gets the system defaults first. Needs picklist.read, as the lookups do.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PicklistItemDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every item in one of the agency's picklists, inactive ones included, in display order",
+        "tags": [
+          "Picklist administration"
+        ]
+      },
+      "post": {
+        "description": "value is the code stored on records (at most 100 characters, unique in the list: one already there, active or not, is a 422), label what the pickers show (at most 200). A type that is not a picklist is a 400 under errors.PicklistType. Needs admin.picklists; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePicklistItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedIdResponse"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Add an item to one of the agency's picklists",
+        "tags": [
+          "Picklist administration"
+        ]
+      }
+    },
+    "/api/v1/admin/picklists/{type}/ncic-import": {
+      "post": {
+        "description": "The table is built in, so nothing is uploaded. Every NCIC code the list does not hold, active or not, is added after the existing items; nothing is removed or relabelled, so repeating it adds nothing. notInTable lists the list's codes NCIC does not have, for review. A list with no NCIC table is a 400. Needs admin.code-tables; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NcicCodeTableImportResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Load the NCIC code table into one of the agency's picklists",
+        "tags": [
+          "Picklist administration"
+        ]
+      }
+    },
+    "/api/v1/admin/picklists/{type}/setting": {
+      "put": {
+        "description": "GET /picklists/{type}/setting reads it. Needs admin.picklists; audited.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPicklistSettingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Make a value from this picklist required, or optional, on the record pages that use it",
+        "tags": [
+          "Picklist administration"
+        ]
+      }
+    },
+    "/api/v1/admin/read-models/rebuild": {
+      "post": {
+        "description": "The lists and searches read the read models, so this repairs a list that disagrees with its records. It runs while the request waits, which can take minutes for a large jurisdiction; the answer counts what each model got and how long it took. It runs to the end even if the client stops waiting. Needs admin.maintenance; audited.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RebuildReadModelsResult"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Clear and repopulate every read model of the jurisdiction from the records",
+        "tags": [
+          "Maintenance"
+        ]
+      }
+    },
     "/api/v1/agencies": {
       "post": {
         "description": "Checks every value against the settings catalog's rules for the chosen state (a refusal is a 400 under the setting's key, or state; a code another agency of the jurisdiction uses is a 400 under code), stores the state, the time zone and any chosen value that is not the default, gives every picklist that is not an official code table its default items, and creates the agency, active, with the caller as a member. Roles keep their defaults and no charges are loaded. Audited, under the new agency.",
@@ -61570,6 +62677,18 @@
     },
     {
       "name": "Lookups"
+    },
+    {
+      "name": "Charge catalog"
+    },
+    {
+      "name": "Picklist administration"
+    },
+    {
+      "name": "Nicknames"
+    },
+    {
+      "name": "Maintenance"
     },
     {
       "name": "Users"

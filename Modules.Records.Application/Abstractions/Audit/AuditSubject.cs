@@ -99,12 +99,18 @@ public static class AuditSubjects
     /// <summary>An evidence item (roadmap 1.11), by its id: the record type its change rows carry.</summary>
     public const string EvidenceItem = "EvidenceItem";
 
+    /// <summary>An item of an agency's picklist, by its id: the record type its change rows carry, "Picklist" (1.25 PR 14).</summary>
+    public const string PicklistItem = "Picklist";
+
+    /// <summary>A pair of the jurisdiction's nickname table, by its id: the record type its change rows carry, "Nickname" (1.25 PR 14).</summary>
+    public const string NameNickname = "Nickname";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
         CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
-        NibrsSubmission, EvidenceItem,
+        NibrsSubmission, EvidenceItem, PicklistItem, NameNickname,
     };
 
     /// <summary>

@@ -113,8 +113,8 @@ packet proposes smaller PRs; the conductor decides whether to take the split. **
 
 No unbuilt dependency at `b3c335b`:
 
-- **Closing out an item:** 1.25 PR 8, PR 13, PR 14 and
-  cleanup A, web-citations PR 5.
+- **Closing out an item:** 1.25 PR 8, PR 13 and
+  cleanup A, web-citations PR 5 (1.25 PR 14 is built).
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
   (4a) and PR 7a, 1.11 PR 4, PR 6, PR 7a, PR 8 and PR 9 (PR 3c is built, #691).
@@ -139,8 +139,8 @@ No unbuilt dependency at `b3c335b`:
 - **1.12 and 1.13** both change `Locations`, `Names`, `LocationApiEndpoints.cs` and the React location
   screen (1.12 PR 8 against 1.13 PR 5). One item at a time is cheapest. 1.13 PR 3b's strong match compares
   location ids, so it is worth most once 1.12 PR 4 checks a new location for duplicates.
-- **1.13 PR 2 (2a) before 1.25 PR 14 (14b)**, which puts the picklist commands under `/api/v1`: 2a makes them
-  refuse a retired list. **1.13 PR 4 and 1.20 PR 4**: whichever lands second counts a contact row in the executor's
+- **1.13 PR 2 (2a)** makes the picklist commands refuse a retired list; 1.25 PR 14 (built) already puts them under
+  `/api/v1`, so 2a's tests cover the `/admin/picklists` routes too. **1.13 PR 4 and 1.20 PR 4**: whichever lands second counts a contact row in the executor's
   "name still referred to" check. **1.13 PR 5 (5b) and classic B8** build the same profile sections on the React name
   screen: whichever is second extends the first's ([1.13-attack-notes](1.13-attack-notes.md)).
 - **1.12 PR 6 and 1.17 PR 4a:** whichever lands second stamps areas on field contacts (1.12 D19).
@@ -336,7 +336,6 @@ Spec `Documents/specs/1.25-http-api-remaining.md`. Less is left than the Progres
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.25-pr14](1.25-pr14.md) | Slice G, administration no other track owns | M | Opus `xhigh` | proposed | nothing unmerged |
 | [1.25-cleanup](1.25-cleanup.md) | delete `UpdateArrestDetailsCommand`, record versions required, item finished | S and M | Opus `xhigh` (A may be Sonnet `medium`: see the packet) | A (built), B (two PRs) | A: nothing. B: 1.25 PR 8, 13 and 14 |
 
 ### React citation screens

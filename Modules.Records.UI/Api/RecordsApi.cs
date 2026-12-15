@@ -240,6 +240,10 @@ public static class RecordsApi
         api.MapProtectionOrderApi();
         api.MapWarrantApi();
         api.MapLookupApi();
+        api.MapChargeAdminApi();
+        api.MapPicklistAdminApi();
+        api.MapNicknameApi();
+        api.MapMaintenanceApi();
         api.MapUserApi();
         api.MapModuleApi();
         api.MapRoleApi();

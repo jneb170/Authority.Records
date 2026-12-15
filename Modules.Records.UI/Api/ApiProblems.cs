@@ -73,6 +73,8 @@ namespace Modules.Records.UI.Api;
 /// file over 1 MB.</description></item>
 /// <item><term>422</term><description>A report over the fixed limits (roadmap 1.21, D34: <c>report-too-large</c>): more
 /// than 5,000 figures, more than 100,000 rows, or reads past the 30-second timeout.</description></item>
+/// <item><term>422</term><description>A DPS import's file the reader refuses (<c>dps-file-refused</c>, roadmap 1.25 PR 14):
+/// not the workbook it reads, rows it cannot read, or far larger than any DPS file once unpacked.</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
 /// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user. A link
 /// refused because of its incident (<c>incident.link.voided</c>, <c>incident.link.archived</c>) also carries
@@ -95,6 +97,8 @@ namespace Modules.Records.UI.Api;
 public static class ApiProblems
 {
     public const string ValidationCode = "validation";
+    /// <summary>An upload that is not the DPS file the import reads (roadmap 1.25 PR 14).</summary>
+    public const string DpsFileRefusedCode = "dps-file-refused";
     public const string UnauthenticatedCode = "unauthenticated";
 
     /// <summary>
@@ -354,6 +358,11 @@ public static class ApiProblems
 
         DomainException domain => Problem(StatusCodes.Status422UnprocessableEntity, domain.Code, "Refused", domain.Message),
 
+        // A DPS file that is not the workbook it should be, or holds rows that cannot be read (roadmap 1.25 PR 14): the
+        // reader's message says what to upload instead, as the Charges page shows it.
+        Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes.DpsOffenseCodeFileException file =>
+            Problem(StatusCodes.Status422UnprocessableEntity, DpsFileRefusedCode, "File refused", file.Message),
+
         // Reports (roadmap 1.21, D34): not built yet is not the client's fault and passes; too large is narrowed by the client.
         ReportFactsBuildingException building => Problem(StatusCodes.Status503ServiceUnavailable, building.Code,
             "Figures are being prepared", building.Message),
@@ -496,7 +505,7 @@ public static class ApiProblems
     private static IResult NotFoundFrom(string message)
     {
         var what = RequestExceptionClassifier.NotFoundRecordType(message);
-        return NotFound(what, what is "name" or "location" or "property item" or "vehicle" or "plate" or "person link" ? "jurisdiction" : "agency");
+        return NotFound(what, what is "name" or "location" or "property item" or "vehicle" or "plate" or "person link" or "nickname" ? "jurisdiction" : "agency");
     }
 
     /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.", "Protection order not found.": the record is gone or out of reach.</summary>

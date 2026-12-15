@@ -86,11 +86,11 @@ screen over `GetRecordRelationshipsQuery`, whose DTO still carries the classic a
 | `Admin/HotkeySettings` | Agency shortcut defaults | Partial: a user's own shortcuts `/app/settings/shortcuts` | AdminConfig | A11Y, NAV | PORT-THEN-REMOVE, S |
 | `Admin/LocationSettings` | Location index settings | None | AdminConfig | A11Y, NAV | PORT-THEN-REMOVE, S |
 | `Admin/NameIndexSettings` | Match thresholds | None; API exists | AdminNameIndex | A11Y, NAV | PORT-THEN-REMOVE, S |
-| `Admin/Nicknames` | Nickname pairs | None | AdminNameIndex | A11Y x2, NAV | PORT-THEN-REMOVE, S |
-| `Admin/PicklistTypeList`, `Admin/PicklistItems` | Picklists | None in admin (React reads them); API exists | AdminPicklists; AdminCodeTables | A11Y, NAV, `PicklistAdminMetadataTests` | PORT-THEN-REMOVE, M (one PR, both pages) |
-| `Admin/Charges` | Charge catalogue, DPS import, seed | None; picker only; API partial (packet 1.25-pr14) | ChargeSeed or AdminCharges | A11Y, NAV, `AdminChargesPageTests` | PORT-THEN-REMOVE, M |
+| `Admin/Nicknames` | Nickname pairs | None; API built (1.25 PR 14, `/admin/nicknames`; the standard list's load is not exposed) | AdminNameIndex | A11Y x2, NAV | PORT-THEN-REMOVE, S |
+| `Admin/PicklistTypeList`, `Admin/PicklistItems` | Picklists | None in admin (React reads them); API exists, admin routes too (1.25 PR 14, `/admin/picklists`) | AdminPicklists; AdminCodeTables | A11Y, NAV, `PicklistAdminMetadataTests` | PORT-THEN-REMOVE, M (one PR, both pages) |
+| `Admin/Charges` | Charge catalogue, DPS import, seed | None; picker only; API built (1.25 PR 14, `/admin/charges`) | ChargeSeed or AdminCharges | A11Y, NAV, `AdminChargesPageTests` | PORT-THEN-REMOVE, M |
 | `Admin/Logs` | Audit log, integrity panel | None; API exists (`AuditApiEndpoints`, 1.4 PR 6) | AuditRead | A11Y x3, NAV, `AuditLogViewerTests`, `AuditAlertBannerTests` | PORT-THEN-REMOVE, M (audit) |
-| `Admin/ReadModelRebuild` | Rebuild projections | None | AdminMaintenance | A11Y, SMOKE, NAV | PORT-THEN-REMOVE, S (owner question 2) |
+| `Admin/ReadModelRebuild` | Rebuild projections | None; API built (1.25 PR 14, `POST /admin/read-models/rebuild`) | AdminMaintenance | A11Y, SMOKE, NAV | PORT-THEN-REMOVE, S (owner question 2) |
 | `Admin/TestDataGeneration` | Demo-only fake data | None, none wanted | DemoTestData | A11Y, SMOKE, NAV, `FakeNameGenerator` | REMOVE with no port (owner question 1) |
 | `Super/Jurisdictions`, `Super/JurisdictionAdmins` | Jurisdictions and their admins | None | SuperJurisdictions | NAV | PORT-THEN-REMOVE, M (one PR, access) |
 | `Super/Logs` | Cross-agency audit | None | SuperAuditRead | NAV | PORT-THEN-REMOVE: same screen as `Admin/Logs` (audit PR) |

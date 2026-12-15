@@ -574,6 +574,8 @@ public sealed class AuditBehaviorTests
     {
         // Handlers in this assembly say "X not found." (the convention ApiProblems maps to 404).
         Assert.Equal(AuditOutcomes.NotFound, RequestExceptionClassifier.Classify(NotFoundFromOurCode()));
+        Assert.Equal(AuditOutcomes.Rejected, RequestExceptionClassifier.Classify(
+            new Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes.DpsOffenseCodeFileException("Not a DPS workbook.")));
         Assert.True(RequestExceptionClassifier.IsNotFound("Incident record not found."));
         Assert.Equal("property item", RequestExceptionClassifier.NotFoundRecordType("Property item not found."));
         Assert.Equal("protection order", RequestExceptionClassifier.NotFoundRecordType("Protection order not found."));
@@ -582,6 +584,7 @@ public sealed class AuditBehaviorTests
         // 1.21's issued file (PublicOutputRules.IssuedNotFound): the 404 says "No issued output with that id".
         Assert.Equal("issued output", RequestExceptionClassifier.NotFoundRecordType("Issued output not found."));
         Assert.Equal("evidence location", RequestExceptionClassifier.NotFoundRecordType("Evidence location record not found."));
+        Assert.Equal("picklist item", RequestExceptionClassifier.NotFoundRecordType("Picklist item not found."));
         Assert.False(RequestExceptionClassifier.IsNotFound("One or more charges were not found."));
     }
 

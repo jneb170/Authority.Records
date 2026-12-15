@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
 using Modules.Records.Application.Picklists.Commands.ConvertLegacyDescriptorCodes;
-using Modules.Records.Application.Picklists.Commands.CreatePicklistItem;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 using Modules.Records.Domain.Common;
 
@@ -92,6 +91,16 @@ public sealed class LegacyDescriptorCodeTests : MasterIndexHarness
         Assert.All(await db.PicklistItems.ToListAsync(), i => Assert.True(i.IsActive));
     }
 
-    private Task<Guid> Legacy(string type, string value, string label) =>
-        Send(new CreatePicklistItemCommand(type, value, label, 1));
+    /// <summary>
+    /// An item as such a database holds it: written directly, since the create command now seeds the list's NCIC defaults
+    /// first (1.25 PR 14), as no database from before them had.
+    /// </summary>
+    private async Task<Guid> Legacy(string type, string value, string label)
+    {
+        await using var db = CreateDb();
+        var item = new Modules.Records.Domain.Entities.PicklistItem(JurisdictionId, Acting.AgencyId, type, value, label, 1);
+        db.PicklistItems.Add(item);
+        await db.SaveChangesAsync();
+        return item.Id;
+    }
 }

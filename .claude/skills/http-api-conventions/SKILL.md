@@ -59,6 +59,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - user roles (1.3 PR 7b: `/users/{id}/roles`, over the role writer, with the last-administrator rule; Super's `/agencies/{agencyId}/roles/{role}/reset`)
 - separation of duties (1.3 PR 7c: `/separation-rules`, `/separation-rules/{id}`, `/separation-rules/{id}/users`, `/permission-conflicts`, `/permission-conflicts/{id}`; 403 `separation-of-duties` with `rule`)
 - the court order register (1.20 and 3.3 PR 3: `/court-orders`, `/court-orders/kinds`, an order's `/matters`, `/candidates`, `/scope`, `/set-aside`, `/confirm`, `/hold`, `/receipt`, `/due-date`, `/close`)
+- charge, picklist and nickname administration and the read-model rebuild (1.25 PR 14: `/admin/charges` with `dps-offense-codes` and `dps-nibrs-mapping`, `/admin/picklists/{type}/items`, `/setting`, `/ncic-import`, `/admin/picklist-items/{id}`, `/admin/nicknames`, `/admin/read-models/rebuild`; 422 `dps-file-refused`)
 
 ## Adding an endpoint: the checklist
 
@@ -143,8 +144,8 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
   and needs the token: `POST
   /incidents/search`, `/arrests/search`, `/names/search`, `/locations/search`. A client sends
   typed text there; the GET stays for links and filters that carry none (an empty incident
-  search, a status, a date). Free text about no one, such as the charge catalog's `q`, stays a
-  GET. A new list or search with such a filter gets both forms from the start. The body's
+  search, a status, a date). Free text about no one, such as the charge catalog's `q` or the nickname table's `search`
+  (given names and nicknames, 1.25 PR 14), stays a GET. A new list or search with such a filter gets both forms from the start. The body's
   property names are camelCase (`q`, `pageSize`, `suspectContains`), while the OpenAPI
   document spells the GET's query parameters as the record does (`Q`, `PageSize`); the
   server reads either case, and the generated types follow the document. The incident
@@ -189,7 +190,9 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
 - Visibility rules belong in the query, so the API cannot widen them. Where a request
   type has a flag that would (the charge search's `IncludeOtherStates`,
   `IncludeInactive`), the endpoint fixes it to the page's value and does not expose it
-  (`LookupApiEndpoints.cs`).
+  (`LookupApiEndpoints.cs`). The one exception is reference data the owner ruled on (1.25 PR 14, Q3 of
+  15 December): the admin lists `GET /admin/charges` and `GET /admin/picklists/{type}/items` pass those flags
+  under the queries' own `charge.read` and `picklist.read`, as the evidence locations and units already do.
 - Validation is the validators' (`ValidationBehavior.cs`); the demo create quota is
   `DemoRateLimitBehavior.cs` (requests marked `IRateLimitedCommand`); locks and
   lifecycle are the aggregates'. The API inherits all of them by sending the request.
@@ -261,7 +264,7 @@ in the remarks on `ApiProblems`:
 | 401 | `unauthenticated` | Not signed in |
 | 401 | `session-locked` | The session locked for inactivity (roadmap 1.5 PR 3a): every route but `GET auth/session`, `POST auth/reauthenticate`, the antiforgery token and sign-out, answered before anything else (`agency-changed` included); `SessionStateMiddleware` |
 | 403 | `forbidden`, `module-switched-off`, `mfa-required`, `password-change-required`, `own-password-reset`, `own-authenticator-reset`, `DemoAccount` | `AuthorizationBehavior` (and a lock takeover the agency's `LockTakeoverRoles` does not allow); an administrator's reset of their own password from user administration (classic B1a, with `setPasswordPath`) or of their own authenticator app (classic B1b, with `mfaPath`); a demo account's reset, deactivation, deletion, e-mail change or role change while the demo runs (`DemoAccount`, the owner's rulings); in user administration, a role the caller cannot give, and the deactivation or deletion of their own account or of a user who holds more (`forbidden`, roadmap 1.3 PR 7b), and a role taken away from or a reactivation of such a user (1.3 PR 7b-2); the request's module is switched off for the agency (403, not 404: the route and records exist, and the refusal is the agency's configuration, which its users may know); a session without a second factor; an account that must set a new password first (roadmap 1.5 PR 6b-1: its sign-in, and every route but the exempt ones) |
-| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item", "Protection order", "Person link", "Status entry") gives the record and the scope (a vehicle, its plate or person link: "jurisdiction"); a NIBRS submission's item that is not in the submission the route names (`NibrsSubmission.ItemNotFoundCode`, 1.15 PR 6a) |
+| 404 | `not-found` | `ApiProblems.NotFound("incident")` (scope "agency"), `NotFound("name", "jurisdiction")` for the shared indices, or a handler's "Name record not found.", whose first word (or "Property item", "Protection order", "Person link", "Status entry", "Picklist item") gives the record and the scope (a vehicle, its plate or person link, a nickname: "jurisdiction"); a NIBRS submission's item that is not in the submission the route names (`NibrsSubmission.ItemNotFoundCode`, 1.15 PR 6a) |
 | 404 | `nibrs.texas.unavailable` | The Texas DPS NIBRS segments (`/incidents/{id}/nibrs/texas/...`) for an agency whose state has no addendum (`TexasNibrsAvailability.UnavailableCode`, roadmap 1.2): they do not exist for it |
 | 409 | the domain's `record.lock*` code | A lock refusal, with `lockedBy` and `canTakeOver` when another user holds it, and `takenOver` when the caller's own lock was taken over |
 | 409 | `record.lock.takeover.conflict` | A lock takeover that lost a race with another takeover or a save |
@@ -276,6 +279,7 @@ in the remarks on `ApiProblems`:
 | 413 | `too-large` | A body over the route's `RequestSizeLimit`, which Kestrel applies (the configuration import's 1 MB); the test server does not, so test the endpoint's metadata |
 | 422 | `incident.link.voided`, `incident.link.archived` | A link to or from a voided or archived incident (`IncidentLinkRefusedException`, 1.25 PR 8), with `incidentId` and `incidentRecordNumber` |
 | 422 | `confirmation-required` | A role change that gives or widens restricted access, or a permission of a module limited to units, without `confirmRestrictedAccess: true` (roadmap 1.3R, R10), with `permissions` naming each: nothing changed |
+| 422 | `dps-file-refused` | A DPS import's file that is not the workbook it reads, or holds rows it cannot read, or is far larger than any DPS file once unpacked (`DpsOffenseCodeFileException`, 1.25 PR 14), with the reader's message |
 | 422 | `role-retired` | A change to a retired role (roadmap 1.3R, R5): reinstate it first |
 | 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user. A citation not ready to issue is `citation.issue.incomplete` with the `problems` that block it; a VIN that fails its checks without a reason is `vehicle.vin-warning` with the `warnings` (codes, never the VIN) |
 | 429 | `demo-limit`, `rate-limited`, `audit-lookup-limit` | The demo quota; the sign-in limit; an identifier lookup in the audit log past the agency's hourly limit for each user, or switched off (1.4 PR 6b2), with `limit` and `retryAfterSeconds` |

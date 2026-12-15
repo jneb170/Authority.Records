@@ -1,0 +1,255 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
+using Modules.Records.Domain.Common;
+using static Modules.Records.UI.Tests.Api.ApiRecords;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>
+/// The charge catalog's administration through the HTTP API (roadmap 1.25 PR 14, slice G), over the real host: the
+/// admin list, the agency-defined row's create, save, switch off and on, and delete, and the two DPS imports with their
+/// refusals (another agency's row, a non-Texas agency, a file too large, the permission, the token).
+/// </summary>
+public sealed class ChargeAdminApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    private const string Route = "/api/v1/admin/charges";
+
+    private static Dictionary<string, object?> Charge(string name, OffenseLevel? level = OffenseLevel.ClassCMisdemeanor, bool? active = null)
+    {
+        var body = new Dictionary<string, object?>
+        {
+            ["offenseName"] = name,
+            ["ucrCategory"] = "",
+            ["nibrsGroup"] = "",
+            ["crimeAgainst"] = "",
+            ["ucrCode"] = "",
+            ["isCitationEligible"] = true,
+            ["statuteCode"] = "LG",
+            ["statuteCitation"] = "Ord. 12-3",
+        };
+        // Left out, not sent as null: the test of a missing level sends no level at all.
+        if (level is not null)
+            body["offenseLevel"] = level;
+        if (active is not null)
+            body["isActive"] = active;
+        return body;
+    }
+
+    private static async Task<List<JsonElement>> ListAsync(ApiClient client, string query) =>
+        (await JsonAsync(await client.GetAsync($"{Route}?{query}"))).EnumerateArray().ToList();
+
+    [Fact]
+    public async Task AnAgencyRow_IsAdded_Saved_SwitchedOffAndOn_Listed_AndDeleted_AndAudited()
+    {
+        var agency = Guid.NewGuid();
+        var account = await host.CreateUserAsync(RoleNames.Admin, agency);
+        using var admin = await host.SignedInAsync(account);
+        var name = $"Loud music {Guid.NewGuid():N}";
+
+        var created = await admin.PostAsync(Route, Charge(name));
+        var id = (await JsonAsync(created, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        var row = Assert.Single(await ListAsync(admin, $"q={Uri.EscapeDataString(name)}"));
+        Assert.Equal(id, row.GetProperty("id").GetGuid());
+        Assert.True(row.GetProperty("isActive").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await admin.PutAsync($"{Route}/{id}", Charge(name + " (amended)", active: true))).StatusCode);
+        Assert.Equal(name + " (amended)",
+            Assert.Single(await ListAsync(admin, $"q={Uri.EscapeDataString(name)}")).GetProperty("offenseName").GetString());
+
+        // Off: the admin list shows it only with includeInactive, and the picker no longer offers it.
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"{Route}/{id}/deactivate")).StatusCode);
+        Assert.Empty(await ListAsync(admin, $"q={Uri.EscapeDataString(name)}"));
+        Assert.False(Assert.Single(await ListAsync(admin, $"q={Uri.EscapeDataString(name)}&includeInactive=true"))
+            .GetProperty("isActive").GetBoolean());
+        Assert.Empty((await JsonAsync(await admin.GetAsync($"/api/v1/charges?q={Uri.EscapeDataString(name)}"))).EnumerateArray());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"{Route}/{id}/activate")).StatusCode);
+        Assert.Single(await ListAsync(admin, $"q={Uri.EscapeDataString(name)}"));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"{Route}/{id}")).StatusCode);
+        Assert.Empty(await ListAsync(admin, $"q={Uri.EscapeDataString(name)}&includeInactive=true"));
+        await Problem.ReadAsync(await admin.DeleteAsync($"{Route}/{id}"), HttpStatusCode.NotFound);
+
+        // Each change is in the trail from the API: its change rows, which stand for the request's own row (D5).
+        var rows = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.AggregateId == id && r.Category == "Change").ToList();
+        Assert.True(rows.Count >= 5, string.Join(", ", rows.Select(r => r.ActionType)));
+        Assert.All(rows, r => Assert.Equal(AuditSources.Api, r.Source));
+    }
+
+    [Fact]
+    public async Task Refusals_AreTheRequestsOwn()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+
+        // The validator's 400s, by field.
+        var blank = await Problem.ReadAsync(await admin.PostAsync(Route, Charge("")), HttpStatusCode.BadRequest);
+        Assert.True(blank.GetProperty("errors").TryGetProperty("OffenseName", out _), blank.GetRawText());
+        var tooLong = await Problem.ReadAsync(await admin.PostAsync(Route, Charge(new string('x', 201))), HttpStatusCode.BadRequest);
+        Assert.True(tooLong.GetProperty("errors").TryGetProperty("OffenseName", out _), tooLong.GetRawText());
+
+        // The level is required: left out it would bind as a capital felony.
+        var noLevel = await Problem.ReadAsync(await admin.PostAsync(Route, Charge("No level", level: null)), HttpStatusCode.BadRequest);
+        Assert.Equal("bad-request", Problem.Code(noLevel));
+
+        // A level that is not one: the validator's 400, on create and save alike.
+        var charge = await host.AddChargeAsync(agency, $"Levels {Guid.NewGuid():N}");
+        foreach (var level in new[] { 99, -1 })
+        {
+            var create = Charge("Odd level");
+            create["offenseLevel"] = level;
+            var unknownLevel = await Problem.ReadAsync(await admin.PostAsync(Route, create), HttpStatusCode.BadRequest);
+            Assert.True(unknownLevel.GetProperty("errors").TryGetProperty("OffenseLevel", out _), unknownLevel.GetRawText());
+            var save = Charge("Odd level", active: true);
+            save["offenseLevel"] = level;
+            await Problem.ReadAsync(await admin.PutAsync($"{Route}/{charge}", save), HttpStatusCode.BadRequest);
+        }
+
+        // The NIBRS fields are sent blank, never left out or null (the columns are required); citation eligibility is required.
+        foreach (var field in new[] { "ucrCategory", "ucrCode", "nibrsGroup", "crimeAgainst" })
+        {
+            var missing = Charge("Missing field");
+            missing.Remove(field);
+            await Problem.ReadAsync(await admin.PostAsync(Route, missing), HttpStatusCode.BadRequest);
+            var nulled = Charge("Null field", active: true);
+            nulled[field] = null;
+            await Problem.ReadAsync(await admin.PutAsync($"{Route}/{charge}", nulled), HttpStatusCode.BadRequest);
+        }
+        var noEligibility = Charge("No eligibility");
+        noEligibility.Remove("isCitationEligible");
+        Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(await admin.PostAsync(Route, noEligibility), HttpStatusCode.BadRequest)));
+
+        // The same UCR code and offense name twice: the handler's refusal.
+        var name = $"Twice {Guid.NewGuid():N}";
+        await JsonAsync(await admin.PostAsync(Route, Charge(name)), HttpStatusCode.Created);
+        Assert.Equal("refused", Problem.Code(await Problem.ReadAsync(await admin.PostAsync(Route, Charge(name)), (HttpStatusCode)422)));
+
+        // A charge that is not the agency's own (another agency's, or none) is a 404 on every route.
+        var other = await host.AddChargeAsync(ApiTestHost.AgencyA, $"Agency A's {Guid.NewGuid():N}");
+        foreach (var id in new[] { other, Guid.NewGuid() })
+        {
+            await Problem.ReadAsync(await admin.PutAsync($"{Route}/{id}", Charge("Taken", active: true)), HttpStatusCode.NotFound);
+            await Problem.ReadAsync(await admin.PostAsync($"{Route}/{id}/deactivate"), HttpStatusCode.NotFound);
+            await Problem.ReadAsync(await admin.PostAsync($"{Route}/{id}/activate"), HttpStatusCode.NotFound);
+            await Problem.ReadAsync(await admin.DeleteAsync($"{Route}/{id}"), HttpStatusCode.NotFound);
+        }
+        Assert.DoesNotContain(await ListAsync(admin, "includeInactive=true&includeHistorical=true"), r => r.GetProperty("id").GetGuid() == other);
+    }
+
+    [Fact]
+    public async Task AnOfficer_IsForbidden_AndAChange_NeedsTheToken_AndASignIn()
+    {
+        var officerAccount = await host.CreateUserAsync(RoleNames.Officer);
+        using var officer = await host.SignedInAsync(officerAccount);
+        var id = await host.AddChargeAsync(ApiTestHost.AgencyA, $"Officer's {Guid.NewGuid():N}");
+
+        await Problem.ReadAsync(await officer.PostAsync(Route, Charge("Mine")), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await officer.PutAsync($"{Route}/{id}", Charge("Mine", active: true)), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await officer.PostAsync($"{Route}/{id}/deactivate"), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await officer.DeleteAsync($"{Route}/{id}"), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await UploadAsync(officer, "dps-offense-codes", [1, 2, 3]), HttpStatusCode.Forbidden);
+        await Problem.ReadAsync(await UploadAsync(officer, "dps-nibrs-mapping", [1, 2, 3]), HttpStatusCode.Forbidden);
+        Assert.Contains(await host.AuditRowsForAsync(officerAccount.UserId),
+            r => r.RequestName == "ImportDpsOffenseCodesCommand" && r.Outcome == AuditOutcomes.Denied);
+
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+        Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(
+            await admin.SendAsync(HttpMethod.Post, Route, Charge("No token"), withToken: false), HttpStatusCode.BadRequest)));
+        var upload = new MultipartFormDataContent { { new ByteArrayContent([1, 2, 3]), "file", "list.xls" } };
+        Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(
+            await admin.SendAsync(HttpMethod.Post, $"{Route}/dps-offense-codes", upload, withToken: false), HttpStatusCode.BadRequest)));
+
+        using var anonymous = host.NewClient();
+        await Problem.ReadAsync(await anonymous.GetAsync(Route), HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task TheDpsImports_AreTexasOnly_RefuseALargeFile_AndReadTheWorkbook()
+    {
+        var texas = Guid.NewGuid();
+        var account = await host.CreateUserAsync(RoleNames.Admin, texas);
+        using var admin = await host.SignedInAsync(account);
+
+        // Not a workbook: the reader's refusal, not a server error, and audited as refused rather than failed.
+        Assert.Equal("dps-file-refused", Problem.Code(
+            await Problem.ReadAsync(await UploadAsync(admin, "dps-offense-codes", [1, 2, 3, 4]), (HttpStatusCode)422)));
+        Assert.Contains(await host.AuditRowsForAsync(account.UserId),
+            r => r.RequestName == "ImportDpsOffenseCodesCommand" && r.Outcome == AuditOutcomes.Rejected);
+        // Empty: the validator names the file.
+        var empty = await Problem.ReadAsync(await UploadAsync(admin, "dps-nibrs-mapping", []), HttpStatusCode.BadRequest);
+        Assert.True(empty.GetProperty("errors").TryGetProperty("Content", out _), empty.GetRawText());
+        // Over 10 MB: the validator's 400 (Kestrel's 413 comes first on a real server; the route's limit is checked below).
+        var large = await Problem.ReadAsync(
+            await UploadAsync(admin, "dps-offense-codes", new byte[ImportDpsOffenseCodesCommandValidator.MaxFileBytes + 1]),
+            HttpStatusCode.BadRequest);
+        Assert.True(large.GetProperty("errors").TryGetProperty("Content", out _), large.GetRawText());
+
+        // The real Version 20 list, then its NIBRS table, into a new Texas agency.
+        var list = await JsonAsync(await UploadAsync(admin, "dps-offense-codes", await File.ReadAllBytesAsync(DpsFile("v20offensecodes.xls"))));
+        Assert.True(list.GetProperty("added").GetInt32() > 1000, list.GetRawText());
+        Assert.Equal(20, list.GetProperty("version").GetInt32());
+        var mapping = await JsonAsync(await UploadAsync(admin, "dps-nibrs-mapping", await File.ReadAllBytesAsync(DpsFile("txucroffensecodetable.xlsx"))));
+        Assert.True(mapping.GetProperty("mapped").GetInt32() > 0, mapping.GetRawText());
+
+        // Outside Texas the lists do not apply: the handler refuses, whatever the file.
+        var oklahoma = Guid.NewGuid();
+        await host.SetAgencySettingAsync(oklahoma, ConfigurationKeys.AgencyState, "OK");
+        using var oklahomaAdmin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, oklahoma));
+        foreach (var route in new[] { "dps-offense-codes", "dps-nibrs-mapping" })
+        {
+            var refused = await Problem.ReadAsync(await UploadAsync(oklahomaAdmin, route, [1, 2, 3, 4]), (HttpStatusCode)422);
+            Assert.Contains("apply only to Texas agencies", refused.GetProperty("detail").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task TheImports_AreLimitedTo10MbAndTheirForm_AndAnOfficersLargeFile_IsRefusedAsForbidden()
+    {
+        // Kestrel applies the routes' limit (a 413); the test server has no body-size feature to apply it to, so the limit
+        // itself is checked: the file and the form's boundaries.
+        var endpoints = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText is $"{Route}/dps-offense-codes" or $"{Route}/dps-nibrs-mapping")
+            .ToList();
+        Assert.Equal(2, endpoints.Count);
+        Assert.All(endpoints, e => Assert.Equal(ImportDpsOffenseCodesCommandValidator.MaxFileBytes + 64 * 1024,
+            e.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize));
+
+        // The permission comes before the size, so the refusal is the officer's and is audited.
+        var account = await host.CreateUserAsync(RoleNames.Officer);
+        using var officer = await host.SignedInAsync(account);
+        await Problem.ReadAsync(
+            await UploadAsync(officer, "dps-offense-codes", new byte[ImportDpsOffenseCodesCommandValidator.MaxFileBytes + 1]),
+            HttpStatusCode.Forbidden);
+        Assert.Contains(await host.AuditRowsForAsync(account.UserId),
+            r => r.RequestName == "ImportDpsOffenseCodesCommand" && r.Outcome == AuditOutcomes.Denied);
+    }
+
+    private static Task<HttpResponseMessage> UploadAsync(ApiClient client, string route, byte[] content)
+    {
+        var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(content);
+        file.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.ms-excel");
+        form.Add(file, "file", "list.xls");
+        return client.PostAsync($"{Route}/{route}", form);
+    }
+
+    private static string DpsFile(string name)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, "Documents", "dps", name);
+            if (File.Exists(path))
+                return path;
+        }
+        throw new FileNotFoundException(name);
+    }
+}

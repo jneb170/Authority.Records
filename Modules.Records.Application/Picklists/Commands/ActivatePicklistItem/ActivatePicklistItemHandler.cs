@@ -21,7 +21,9 @@ public sealed class ActivatePicklistItemHandler : IRequestHandler<ActivatePickli
         var item = await _dbContext.PicklistItems
             .FirstOrDefaultAsync(p =>
                 p.Id == request.ItemId &&
-                p.JurisdictionId == _tenantProvider.GetJurisdictionId(),
+                p.JurisdictionId == _tenantProvider.GetJurisdictionId() &&
+                // Each agency keeps its own picklists: another agency's item in the jurisdiction is not found.
+                p.AgencyId == _tenantProvider.GetAgencyId(),
                 cancellationToken)
             ?? throw new InvalidOperationException("Picklist item not found.");
 

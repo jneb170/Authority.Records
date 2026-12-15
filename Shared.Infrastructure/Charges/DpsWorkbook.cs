@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 using ExcelDataReader;
 
@@ -15,16 +16,74 @@ internal static class DpsWorkbook
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
     }
 
-    /// <summary>Reads every sheet. Throws whatever the spreadsheet library throws for a file it cannot read.</summary>
+    /// <summary>The most columns a sheet may declare: the DPS files use about 20.</summary>
+    public const int MaxColumns = 100;
+
+    /// <summary>The most rows read across the workbook's sheets: the DPS files hold a few thousand.</summary>
+    public const int MaxRows = 50_000;
+
+    /// <summary>
+    /// The most an .xlsx may hold once unpacked: the UCR Offense Code Table unpacks to about 1.4 MB. The spreadsheet
+    /// library reads a part such as the shared strings whole before the first row, and a part compresses without limit,
+    /// so a small upload could otherwise ask for gigabytes before <see cref="MaxRows"/> is reached.
+    /// </summary>
+    public const long MaxUnpackedBytes = 16L * 1024 * 1024;
+
+    /// <summary>
+    /// Refuses an .xlsx (a zip) that unpacks to more than <see cref="MaxUnpackedBytes"/>, counting the bytes as they are
+    /// unpacked, since the sizes the zip declares can lie. An .xls is not compressed, so the upload's own limit bounds it.
+    /// The stream is left where it was.
+    /// </summary>
+    private static void EnsureUnpackedSizeFits(Stream content)
+    {
+        if (!content.CanSeek)
+            return;
+        var start = content.Position;
+        Span<byte> signature = stackalloc byte[4];
+        var isZip = content.ReadAtLeast(signature, 4, throwOnEndOfStream: false) == 4
+            && signature[0] == (byte)'P' && signature[1] == (byte)'K' && signature[2] == 3 && signature[3] == 4;
+        content.Position = start;
+        if (!isZip)
+            return;
+
+        using (var zip = new ZipArchive(content, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            var buffer = new byte[81920];
+            long unpacked = 0;
+            foreach (var entry in zip.Entries)
+            {
+                using var part = entry.Open();
+                int read;
+                while ((read = part.Read(buffer, 0, buffer.Length)) > 0)
+                    if ((unpacked += read) > MaxUnpackedBytes)
+                        throw new InvalidDataException(
+                            $"the workbook unpacks to more than the {MaxUnpackedBytes / (1024 * 1024)} MB a DPS file can hold");
+            }
+        }
+        content.Position = start;
+    }
+
+    /// <summary>
+    /// Reads every sheet. Throws whatever the spreadsheet library throws for a file it cannot read. A workbook wider or
+    /// longer than any DPS file is refused while it is read: a sheet can declare a million empty rows in a few bytes, and
+    /// the library would hand each one over, and an .xlsx is refused first if it unpacks to more than any DPS file
+    /// (<see cref="MaxUnpackedBytes"/>) (roadmap 1.25 PR 14, which put the imports on the HTTP API).
+    /// </summary>
     public static List<Sheet> ReadSheets(Stream content)
     {
+        EnsureUnpackedSizeFits(content);
         using var reader = ExcelReaderFactory.CreateReader(content);
         var sheets = new List<Sheet>();
+        var rowsRead = 0;
         do
         {
+            if (reader.FieldCount > MaxColumns)
+                throw new InvalidDataException($"a sheet has {reader.FieldCount} columns, more than the {MaxColumns} a DPS file can have");
             var rows = new List<object?[]>();
             while (reader.Read())
             {
+                if (++rowsRead > MaxRows)
+                    throw new InvalidDataException($"the workbook has more than the {MaxRows} rows a DPS file can have");
                 var cells = new object?[reader.FieldCount];
                 for (var c = 0; c < reader.FieldCount; c++)
                     cells[c] = reader.GetValue(c);

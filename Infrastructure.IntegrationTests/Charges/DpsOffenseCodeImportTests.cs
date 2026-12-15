@@ -68,6 +68,66 @@ public sealed class DpsOffenseCodeImportTests : IDisposable
         Assert.Contains(file.Rows, r => r.Code == "01050001" && r.Literal == "SEDITION");
     }
 
+    [Theory]
+    [InlineData("A1:XFD1048576", "XFD1048576", 1048576)] // a million declared rows, one cell, a few bytes
+    [InlineData("A1:XFD1", "XFD1", 1)]               // 16,384 declared columns
+    [InlineData("A1:B60000", "B60000", 60_000)]      // more rows than any DPS file
+    public void Reader_RefusesAWorkbookFarLargerThanAnyDpsFile_BeforeReadingIt(string dimension, string lastCell, int lastRow)
+    {
+        // Put on the HTTP API by 1.25 PR 14: the declared size, not the upload's, is what the reader would fill in.
+        var content = Workbook(dimension, $"<row r=\"{lastRow}\"><c r=\"{lastCell}\" t=\"inlineStr\"><is><t>x</t></is></c></row>");
+
+        var refused = Assert.Throws<DpsOffenseCodeFileException>(() => new DpsOffenseCodeWorkbookReader().Read(new MemoryStream(content)));
+        Assert.Contains("a DPS file can have", refused.Message);
+        Assert.Throws<DpsOffenseCodeFileException>(() => new DpsNibrsMappingWorkbookReader().Read(new MemoryStream(content)));
+    }
+
+    [Fact]
+    public void Reader_RefusesAnXlsxThatUnpacksToFarMoreThanAnyDpsFile()
+    {
+        // A shared strings part of 17 MB of one repeated string compresses to a few kilobytes; the library would read it whole.
+        var strings = "<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+            + string.Concat(Enumerable.Repeat("<si><t>a</t></si>", 17 * 1024 * 1024 / 16)) + "</sst>";
+        var content = Workbook("A1:A1", "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>", strings);
+        Assert.True(content.Length < 1024 * 1024);
+
+        var refused = Assert.Throws<DpsOffenseCodeFileException>(() => new DpsOffenseCodeWorkbookReader().Read(new MemoryStream(content)));
+        Assert.Contains("unpacks to more than", refused.Message);
+        Assert.Throws<DpsOffenseCodeFileException>(() => new DpsNibrsMappingWorkbookReader().Read(new MemoryStream(content)));
+    }
+
+    /// <summary>A minimal .xlsx with one sheet of the given dimension and row XML, and a shared strings part if given.</summary>
+    private static byte[] Workbook(string dimension, string rows, string? sharedStrings = null)
+    {
+        using var buffer = new MemoryStream();
+        using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+        {
+            void Add(string name, string xml)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+                writer.Write(xml);
+            }
+
+            Add("[Content_Types].xml", """
+                <?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>
+                """);
+            Add("_rels/.rels", """
+                <?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>
+                """);
+            Add("xl/workbook.xml", """
+                <?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Version 20 Code Order" sheetId="1" r:id="rId1"/></sheets></workbook>
+                """);
+            Add("xl/_rels/workbook.xml.rels", """
+                <?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>
+                """);
+            if (sharedStrings is not null)
+                Add("xl/sharedStrings.xml", sharedStrings);
+            Add("xl/worksheets/sheet1.xml",
+                $"""<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="{dimension}"/><sheetData>{rows}</sheetData></worksheet>""");
+        }
+        return buffer.ToArray();
+    }
+
     [Fact]
     public void Reader_RejectsAFileThatIsNotAWorkbook()
     {
