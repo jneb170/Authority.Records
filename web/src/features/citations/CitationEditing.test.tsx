@@ -33,6 +33,39 @@ const saved: unknown[] = [];
 let courtRequired = false;
 let saveAnswer: unknown;
 let acquired = 0;
+const incA = 'aaaa0000-0000-4000-8000-000000000001';
+const incB = 'bbbb0000-0000-4000-8000-000000000002';
+const linkedCharge = (chargeId: string, offenseName: string) => ({
+  chargeId,
+  offenseName,
+  chargeLevel: 'Misdemeanor',
+  levelLabel: 'Class C misdemeanor',
+  statuteLabel: 'TC 545.351',
+  isActive: true,
+  isCitationEligible: true,
+  linkedAtUtc: '2026-11-20T20:05:00',
+  stateClass: null,
+  ucrCode: '90Z',
+});
+const linkedIncident = (incidentId: string, incidentNum: string, incidentRecordNumber: number) => ({
+  linkId: `link-${incidentId}`,
+  citationId: id,
+  incidentId,
+  incidentNum,
+  incidentRecordNumber,
+  linkedAtUtc: '2026-11-20T20:05:00',
+});
+/** The citation's charges and incidents as the server answers them now. */
+let chargesRead: ReturnType<typeof linkedCharge>[] = [];
+let incidentsRead: ReturnType<typeof linkedIncident>[] = [];
+/** How many times the lock was renewed. */
+let renewals = 0;
+/** When set, the read of the citation's links fails. */
+let linksReadFails = false;
+/** The searched incident waits for supervisor review. */
+let incidentUnderReview = false;
+/** The in-effect requests (GET /charges/in-effect), as { on, ids }. */
+const inEffectAsked: { on: string; ids: readonly string[] }[] = [];
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -45,8 +78,51 @@ vi.mock('../../auth/session', () => ({
   useCurrentUser: () => user,
   hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
 }));
+vi.mock('../../api/lookups', async (original) => ({
+  ...(await original<typeof import('../../api/lookups')>()),
+  // The server's rule, not the raw dates: no charge was in effect on Nov 21, 2026; every one was on any other date.
+  chargesInEffectQuery: (on: string, ids: readonly string[]) => ({
+    queryKey: ['charges', 'in-effect', on, [...ids]],
+    queryFn: () => {
+      inEffectAsked.push({ on, ids: [...ids] });
+      return Promise.resolve(ids.map((cid) => ({ chargeId: cid, inEffect: on !== '2026-11-21' })));
+    },
+  }),
+  chargeSearchQuery: (q: string, effectiveOn: string | undefined, citationEligibleOnly?: boolean) => ({
+    queryKey: ['charges', 'search', q, effectiveOn ?? null, citationEligibleOnly ?? false],
+    queryFn: () =>
+      Promise.resolve([
+        {
+          id: 'c2',
+          offenseName: 'Speeding',
+          levelLabel: 'Class C misdemeanor',
+          statuteCitation: 'TC 545.351',
+          isActive: true,
+          isCitationEligible: true,
+        },
+      ]),
+  }),
+}));
 vi.mock('../arrests/api', async (original) => ({
   ...(await original<typeof import('../arrests/api')>()),
+  // As the server answers with excludeVoidedAndArchived: no voided or archived ones.
+  incidentSearchQuery: (term: string) => ({
+    queryKey: ['incidents', 'search', term],
+    queryFn: () =>
+      Promise.resolve({
+        page: {
+          items: [
+            {
+              id: incB,
+              recordNumber: 10022,
+              status: 'Open',
+              reviewStatus: incidentUnderReview ? 'Pending' : 'Approved',
+              details: { incidentNum: '26-000222', description: 'Crash' },
+            },
+          ],
+        },
+      }),
+  }),
   picklistQuery: (type: string) => ({
     queryKey: ['picklists', type],
     queryFn: () =>
@@ -92,6 +168,14 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve([]),
   }),
   displayNamesQuery: () => ({ queryKey: ['users'], queryFn: () => Promise.resolve({}) }),
+  citationChargesQuery: (cid: string) => ({
+    queryKey: ['citations', 'detail', cid, 'charges'],
+    queryFn: () => (linksReadFails ? Promise.reject(new Error('links read failed')) : Promise.resolve(chargesRead)),
+  }),
+  citationIncidentsQuery: (cid: string) => ({
+    queryKey: ['citations', 'detail', cid, 'incidents'],
+    queryFn: () => (linksReadFails ? Promise.reject(new Error('links read failed')) : Promise.resolve(incidentsRead)),
+  }),
   violationFlagsQuery: () => ({
     queryKey: ['violation-flags'],
     queryFn: () =>
@@ -108,7 +192,10 @@ vi.mock('./api', async (original) => ({
       record = { ...record, isLocked: true, lockedByUserId: 'me' };
       return Promise.resolve();
     },
-    renew: () => Promise.resolve(),
+    renew: () => {
+      renewals += 1;
+      return Promise.resolve();
+    },
     release: () => {
       record = { ...record, isLocked: false, lockedByUserId: null };
       return Promise.resolve();
@@ -1044,5 +1131,337 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
       entryTimeZoneId: 'America/Chicago',
       offenseDetails: { courtAppearanceDateTime: '2027-01-05T08:30:00' },
     });
+  });
+});
+
+describe('charges and incidents, staged in Modify and sent with the save', () => {
+  beforeEach(() => {
+    user = {
+      userId: 'me',
+      permissions: ['citation.read', 'citation.write', 'picklist.read', 'charge.read', 'incident.read'],
+    };
+    record = base;
+    saved.length = 0;
+    saveAnswer = undefined;
+    acquired = 0;
+    courtRequired = false;
+    inEffectAsked.length = 0;
+    linksReadFails = false;
+    incidentUnderReview = false;
+    chargesRead = [linkedCharge('c1', 'Running a red light')];
+    incidentsRead = [linkedIncident(incA, '26-000111', 10011)];
+  });
+
+  async function modify() {
+    const view = mount();
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    await screen.findByText(/You are editing/);
+    return view;
+  }
+  async function addSpeeding() {
+    await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'speed');
+    await screen.findByRole('option', { name: /Speeding/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await within(screen.getByRole('region', { name: 'Charges' })).findByText('To be added on save');
+  }
+  async function link222() {
+    await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '222');
+    await screen.findByRole('option', { name: /26-000222/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await within(screen.getByRole('region', { name: 'Incidents' })).findByText('To be linked on save');
+  }
+
+  it('adds a charge and links an incident in Modify, saved together with every other part as read', async () => {
+    const { container } = await modify();
+    await addSpeeding();
+    await link222();
+    expect((await axe(container)).violations).toEqual([]);
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      chargeIdsToAdd: ['c2'],
+      chargeIdsToRemove: [],
+      incidentIdsToAdd: [incB],
+      incidentIdsToRemove: [],
+      description: 'Speeding',
+      citationNum: 'CT-1',
+      expectedVersion: 'v7',
+      officerProfile: { officerName: 'Ofc. Chen' },
+      vehicle: { plateNumber: 'ABC1234' },
+    });
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    // The edit is over and nothing stays staged.
+    expect(screen.queryByText('To be added on save')).toBeNull();
+    expect(screen.queryByText('To be linked on save')).toBeNull();
+  });
+
+  it('unlinks an incident and removes a charge, sending both', async () => {
+    await modify();
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Running a red light' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink 26-000111' }));
+    expect(screen.getByText('To be removed on save')).toBeInTheDocument();
+    expect(screen.getByText('To be unlinked on save')).toBeInTheDocument();
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: ['c1'],
+      incidentIdsToAdd: [],
+      incidentIdsToRemove: [incA],
+    });
+  });
+
+  it('drops a staged add someone else linked meanwhile, and a remove no longer linked', async () => {
+    await modify();
+    await addSpeeding();
+    await link222();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Running a red light' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink 26-000111' }));
+    // Another user, meanwhile: Speeding added and the red light removed; 26-000222 linked and 26-000111 unlinked.
+    chargesRead = [linkedCharge('c2', 'Speeding')];
+    incidentsRead = [linkedIncident(incB, '26-000222', 10022)];
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
+      incidentIdsToAdd: [],
+      incidentIdsToRemove: [],
+    });
+  });
+
+  it('undoes a staged removal, keeping focus on the row, and sends nothing for it', async () => {
+    await modify();
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove Running a red light' }));
+    await waitFor(() => expect(document.getElementById('citation-charge-c1')).toHaveFocus());
+    expect(screen.getByText('Running a red light will be removed on save.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo removal of Running a red light' }));
+    await waitFor(() => expect(document.getElementById('citation-charge-c1')).toHaveFocus());
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink 26-000111' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Undo unlink of 26-000111' }));
+    await waitFor(() => expect(document.getElementById(`citation-incident-${incA}`)).toHaveFocus());
+    expect(screen.queryByText(/To be (removed|unlinked) on save/)).toBeNull();
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ chargeIdsToRemove: [], incidentIdsToRemove: [] });
+  });
+
+  it('asks before releasing when only links are staged, and discards them on the user’s word', async () => {
+    await modify();
+    await link222();
+    await userEvent.click(screen.getByRole('button', { name: /^Release/ }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Release without saving?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Discard changes' }));
+    expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+    expect(screen.queryByText('To be linked on save')).toBeNull();
+    expect(saved).toHaveLength(0);
+  });
+
+  it('renews the lock when the user only searches and stages links', async () => {
+    await modify();
+    // A third of the lock's timeout has passed since it was taken: the next input renews it (useRecordLock).
+    const start = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start + 250_000);
+    try {
+      const before = renewals;
+      await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '2');
+      await waitFor(() => expect(renewals).toBe(before + 1));
+      // Staging alone, once another third has passed.
+      clock.mockReturnValue(start + 500_000);
+      await screen.findByRole('option', { name: /26-000222/ });
+      await userEvent.keyboard('{ArrowDown}{Enter}');
+      await waitFor(() => expect(renewals).toBe(before + 2));
+      // And typing in the charge search.
+      clock.mockReturnValue(start + 750_000);
+      await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 's');
+      await waitFor(() => expect(renewals).toBe(before + 3));
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('keeps the version the edit began from once only links are staged', async () => {
+    await modify();
+    await link222();
+    // A newer read arrives (someone saved while this user's lock had lapsed): the edit still began from v7.
+    record = { ...record, version: 'v9' };
+    await act(() => client.invalidateQueries({ queryKey: ['citations', 'detail', id] }));
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ expectedVersion: 'v7', incidentIdsToAdd: [incB] });
+  });
+
+  it('drops a staged link someone else made once the edit ends unsaved, and keeps one still to do', async () => {
+    saveAnswer = new ApiProblem(409, { status: 409, code: 'concurrency', title: 'Changed' });
+    await modify();
+    await link222();
+    await addSpeeding();
+    await save();
+    expect(await screen.findByText(/This citation changed since you began editing/)).toBeInTheDocument();
+    // The edit ended: what is staged stays, read only, as unsaved work.
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+    // Another user linked 26-000222 meanwhile; Speeding is still not on the citation.
+    incidentsRead = [...incidentsRead, linkedIncident(incB, '26-000222', 10022)];
+    await act(() => client.invalidateQueries({ queryKey: ['citations', 'detail', id] }));
+    await waitFor(() =>
+      expect(within(screen.getByRole('region', { name: 'Incidents' })).getAllByRole('listitem')).toHaveLength(2),
+    );
+    expect(screen.getByText('To be added on save')).toBeInTheDocument();
+    // Then they unlinked it again: the link made meanwhile was not this user's to do, so it is not staged again.
+    incidentsRead = incidentsRead.filter((l) => l.incidentId !== incB);
+    await act(() => client.invalidateQueries({ queryKey: ['citations', 'detail', id] }));
+    await waitFor(() =>
+      expect(within(screen.getByRole('region', { name: 'Incidents' })).getAllByRole('listitem')).toHaveLength(1),
+    );
+    expect(screen.queryByText('To be linked on save')).toBeNull();
+    expect(screen.getByText('To be added on save')).toBeInTheDocument();
+  });
+
+  it('sends nothing when the links cannot be read again before the save', async () => {
+    await modify();
+    await link222();
+    linksReadFails = true;
+    await save();
+    expect(await screen.findByText(/Could not save the citation/)).toBeInTheDocument();
+    expect(saved).toHaveLength(0);
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+  });
+
+  it('says which staged link waits for review when the server refuses one for review', async () => {
+    saveAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'incident.review.pending',
+      title: 'Incident under review',
+      detail: "This report is waiting for review, so it can't be changed.",
+    });
+    incidentUnderReview = true;
+    await modify();
+    await link222();
+    await save();
+    const incidents = screen.getByRole('region', { name: 'Incidents' });
+    expect(await within(incidents).findByText(/Waiting for review: 26-000222/)).toBeInTheDocument();
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+  });
+
+  it('names an incident the refusal is about by its number when it is not listed', async () => {
+    saveAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'incident.link.archived',
+      title: 'Incident not linkable',
+      detail: 'This incident has been archived.',
+      incidentId: 'dddd0000-0000-4000-8000-000000000004',
+      incidentRecordNumber: 10044,
+    });
+    await modify();
+    await link222();
+    await save();
+    const incidents = screen.getByRole('region', { name: 'Incidents' });
+    expect(
+      await within(incidents).findByText(/The incident links were not saved: Incident 10044 is archived/),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['charge.read', 'Charges', 'Incidents'],
+    ['incident.read', 'Incidents', 'Charges'],
+  ])('with only %s, renders the %s section and not the %s one', async (permission, shown, hidden) => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read', permission] };
+    await modify();
+    expect(screen.getByRole('region', { name: shown })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: hidden })).toBeNull();
+  });
+
+  it('shows the incident refusal as the save’s own error to a role without the Incidents section', async () => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read', 'charge.read'] };
+    saveAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'incident.link.voided',
+      title: 'Incident not linkable',
+      detail: 'This incident has been voided.',
+    });
+    await modify();
+    await save();
+    expect(await screen.findByText(/This incident has been voided/)).toBeInTheDocument();
+    expect(screen.getByText(/Could not save the citation/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['incident.link.voided', 'This incident has been voided.', 'Voided'],
+    ['incident.link.archived', 'This incident has been archived.', 'Archived'],
+  ])('shows a %s refusal on the Incidents section, naming the incident, with all kept', async (code, detail, why) => {
+    saveAnswer = new ApiProblem(422, {
+      status: 422,
+      code,
+      title: 'Incident not linkable',
+      detail,
+      incidentId: incB,
+      incidentRecordNumber: 10022,
+    });
+    await modify();
+    await addSpeeding();
+    await link222();
+    await save();
+    const incidents = screen.getByRole('region', { name: 'Incidents' });
+    expect(await within(incidents).findByText(new RegExp(detail))).toBeInTheDocument();
+    expect(
+      within(incidents).getByText(new RegExp(`The incident links were not saved: 26-000222 is ${why.toLowerCase()}`)),
+    ).toBeInTheDocument();
+    expect(within(incidents).getByText(`${why}: the link was refused`)).toBeInTheDocument();
+    await waitFor(() => expect(document.getElementById('citation-incidents-title')).toHaveFocus());
+    // Everything staged is kept, and the edit goes on.
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+    expect(screen.getByText('To be added on save')).toBeInTheDocument();
+    expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+    expect(screen.queryByText(/Could not save the citation/)).toBeNull();
+  });
+
+  it('shows a charge not in effect on the issue date on the Charges section, in the server’s words', async () => {
+    saveAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'charge.not-in-effect',
+      title: 'Charge not in effect',
+      detail: '"Speeding" was in effect from 2027-01-01, not on 2026-11-20, the date of the citation.',
+    });
+    await modify();
+    await addSpeeding();
+    await save();
+    const charges = screen.getByRole('region', { name: 'Charges' });
+    expect(await within(charges).findByText(/was in effect from 2027-01-01/)).toBeInTheDocument();
+    expect(within(charges).getByText(/The charges were not saved/)).toBeInTheDocument();
+    expect(screen.getByText('To be added on save')).toBeInTheDocument();
+    expect(screen.queryByText(/Could not save the citation/)).toBeNull();
+  });
+
+  it('warns, as the server answers, about a charge not in effect on a changed issue date', async () => {
+    await modify();
+    await waitFor(() => expect(inEffectAsked).toContainEqual({ on: '2026-11-20', ids: ['c1'] }));
+    expect(screen.queryByText(/Not in effect/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/^Issue date and time/), { target: { value: '2026-11-21T10:00' } });
+    expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
+  });
+
+  it('renders no Charges section without charge.read and no Incidents section without incident.read', async () => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read'] };
+    await modify();
+    expect(screen.queryByRole('region', { name: 'Charges' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Incidents' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Add a charge' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Link an incident' })).toBeNull();
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
+      incidentIdsToAdd: [],
+      incidentIdsToRemove: [],
+    });
+  });
+
+  it('offers no staging in read mode', async () => {
+    mount();
+    expect(await screen.findByText('Running a red light')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: '26-000111' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Remove|^Unlink/ })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /Add a charge|Link an incident/ })).toBeNull();
   });
 });

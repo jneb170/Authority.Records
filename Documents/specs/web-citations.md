@@ -43,7 +43,8 @@ listed under [Build on what exists](#build-on-what-exists).
       docket and page are edited only where `hasStateCitationForm`, the earlier-hearing demand shown only where
       `citationMinimumWaivedOnEarlierHearingDemand`. The officer can be taken from a name record (`sourceNameId` and its
       number). The citation's vehicle stays its own text: 1.9 PR 7 (#722) links it to the vehicle index beside it (`CitationVehicleLink`), never changing it.
-- [ ] **PR 5. Charges and incidents, under the lock**, staged and sent in the one save.
+- [x] **PR 5. Charges and incidents, under the lock**, staged and sent in the one save (see
+      [As built: charges and incidents](#as-built-charges-and-incidents)).
 - [x] **PR 6. New citation**, `/app/citations/new` and `?incident=<id>`, in one press: since #382 one POST carries the
       defendant, place, court, incidents and charges, so there is no second step.
 - [ ] **PR 7. Issue and delete.** The issue checklist before Issue, Issue under the lock, delete for a draft with
@@ -57,6 +58,30 @@ listed under [Build on what exists](#build-on-what-exists).
 
 PRs 3 to 8 may merge in another order when the API or a shared piece lands first; the order above is the preferred
 one.
+
+## As built: charges and incidents
+
+PR 5. Owner rulings for this item: `Documents/rulings/web-citations.md`.
+
+- **Sections.** `CitationCharges.tsx` and `CitationIncidents.tsx`, returned by `useCitationEditing` (`parts.charges`,
+  `parts.incidents`) and rendered in read mode too, each only for a role that may read its type (`charge.read`,
+  `incident.read`). The charge search is the shared `ChargePicker` (citation-eligible only, `effectiveOn` the issue
+  date's date part as typed); the incident search is the arrest's `IncidentSearch` (voided and archived incidents left
+  out by the server).
+- **Staging.** `citationLinks.ts` reuses the arrest's staging functions (`arrests/links.ts`) with no arrestee and no
+  primary. Each staging button replaces itself, focus goes to the row (or the search when the row is gone), and a
+  polite status says what changed. Staging renews the lock, as typing in either search does.
+- **The save.** With the newest citation it reads the linked incidents and charges whose changes are staged
+  (`staleTime: 0`), reconciles (`reconcileCitationLinks`: an add already linked, a remove no longer linked, dropped)
+  and sends the four lists in the one `PUT` (`toUpdateCitationRequest`'s `links`). Saved, nothing stays staged.
+- **Refusals.** `incident.review.pending`, `incident.link.voided` and `incident.link.archived` show on the Incidents
+  section (naming the incident from the problem's `incidentId`), `charge.not-in-effect` on the Charges section, focus
+  on the section's heading, everything staged kept and the edit going on. For a role without the section, the same
+  refusal is the save's own error.
+- **Unsaved.** Staged links that still change the citation (against the links as last read) count as unsaved: Release
+  asks, leaving asks, and the version the edit began from stays.
+- **In effect.** Every row, linked or staged, is asked about on the issue date (`useChargesInEffect`); a "Not in effect
+  on …" line where the server says so, none on a row being removed or while the answer is unknown.
 
 ## As built: warn, don't block, on drafts
 
@@ -264,11 +289,12 @@ The sections, in the paper citation's order:
   state code only where the server gives one, so an agency outside Texas never sees a DPS code), "Citation
   eligible", "Inactive" (dimmed, with the word), date linked. In Modify (PR 5): add with the charge picker,
   citation-eligible charges only, searched as in effect on the issue date (`effectiveOn`); remove staged with Undo.
-  The screen does not judge whether a linked charge is in effect on a changed issue date: `RecordChargeDto` has no
-  effective dates and the rule is the server's, which the citation save does not yet apply (see
-  [API gaps](#api-gaps)).
+  Whether a charge is in effect on the issue date (as typed while editing) is the server's answer
+  (`GET /charges/in-effect`), shown as a warning as on arrests, never compared on screen; the save refuses a new charge
+  not in effect (`charge.not-in-effect`), shown on the section (the owner's ruling of 15 December 2026,
+  `Documents/rulings/web-citations.md`).
 - **Incidents** (`incident.read`): incident # and record #, linked, date linked. In Modify (PR 5): link with the
-  incident search (a voided incident not offered), unlink staged with Undo.
+  incident search (no voided or archived incident offered), unlink staged with Undo.
 - **Narratives** (PR 8, `records.read`).
 - **Record:** record #, created and updated, each at a time and by a person ("you" for the user).
 - **A record type the user cannot read is not rendered at all**, never as an empty section or "None": without
@@ -483,7 +509,8 @@ on the owner. 14 is the API session's PR 15. 3 stays with the Data track. 6 and 
 7. **A deleted-citations list**, so a delete can be restored after the Undo notice is gone.
 8. **The citation save does not apply `IncidentLinkRules`**: a link to a voided or archived incident is accepted,
    where the arrest save refuses it (#317, the conductor's ruling of 2026-11-27). The incident picker does not offer
-   a voided incident meanwhile.
+   a voided incident meanwhile. Built: the save applies `IncidentLinkRules` to the links it adds or removes
+   (`incident.link.voided`, `incident.link.archived`), shown on the Incidents section since PR 5.
 9. **Correcting an issued citation:** a required correction reason, kept in the record's history and the audit, and
    an agency setting for the roles that may correct an issued citation, with a default the owner sets. The reason is
    built (the owner's decision of 30 November 2026): `correctionReason` on the save, required while the agency's
@@ -494,7 +521,8 @@ on the owner. 14 is the API session's PR 15. 3 stays with the Data track. 6 and 
 11. **`needsCorrection` on `CitationDto`**, so the list and record can mark an issued citation that lacks an
     element without the filter.
 12. **The citation save does not check that a charge is in effect on the issue date** (`SaveArrestPageHandler`
-    does, `ChargeEffectivePeriods`).
+    does, `ChargeEffectivePeriods`). Built: the save refuses a new charge not in effect on the issue date
+    (`ChargeAvailability.EnsureInEffectAsync`, `charge.not-in-effect`), shown on the Charges section since PR 5.
 13. **The issue check does not count an unknown issue time as missing** the date and time of the offence, an
     element every citation must carry (`CitationIssueRequirements`, the offence date and time).
 14. **Search text out of URLs** (API PR 15): the name and incident searches the shared pickers use.

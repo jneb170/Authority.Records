@@ -1,6 +1,13 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
+import {
+  attachDiagnostics,
+  createIncident,
+  focusInView,
+  signInAsVisitor,
+  waitUntilSearchable,
+  watchForErrors,
+} from './helpers';
 
 /**
  * A draft arrest of this visitor's own, made through the API (the demo seeds only a few arrests, and tests that lock
@@ -20,73 +27,6 @@ async function createArrest(page: Page): Promise<{ id: string; recordNumber: num
   });
   expect(response.status(), await response.text()).toBe(201);
   return (await response.json()) as { id: string; recordNumber: number };
-}
-
-/**
- * A Draft incident of the test's own, so the link does not depend on the seeded reports or their review status. Its
- * description carries a word no other incident has (`token`), so a search finds it and only it, however many incidents
- * exist and however the search orders or caps its results. Letters only: a long run of digits is held back by the
- * picker's SSN guard (searchTerm.ts), and an ID or number can also match other incidents' numbers.
- */
-async function createIncident(
-  page: Page,
-): Promise<{ id: string; recordNumber: number; label: string; token: string; createAnswer: string }> {
-  const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
-    headerName: string;
-    requestToken: string;
-  };
-  const token = `arrlink${`${Date.now()}${Math.floor(Math.random() * 1000)}`.replace(/\d/g, (d) => 'abcdefghij'[Number(d)] ?? 'z')}`;
-  const description = `Arrest link e2e ${token}`;
-  const response = await page.request.post('/api/v1/incidents', {
-    headers: { [anti.headerName]: anti.requestToken },
-    data: { incidentNum: '', localNum: '', cfsNum: '', description },
-  });
-  const createAnswer = `${response.status()} ${await response.text()}`;
-  expect(response.status(), createAnswer).toBe(201);
-  const created = (await response.json()) as { id: string; recordNumber: number; details?: { incidentNum?: string } };
-  const incidentNum = created.details?.incidentNum ?? '';
-  return {
-    id: created.id,
-    recordNumber: created.recordNumber,
-    label: incidentNum || `Incident ${created.recordNumber}`,
-    token,
-    createAnswer,
-  };
-}
-
-/**
- * Waits until the incident search returns the test's own incident. The search reads the IncidentReadModels projection,
- * which the in-process event dispatch writes after the create commits (and the outbox retries if that dispatch fails),
- * so a new incident can be missing from it for a moment. A bounded wait for the projection, not a longer UI timeout;
- * on failure it says what the server last answered.
- */
-async function waitUntilSearchable(page: Page, incident: { id: string; token: string }) {
-  const deadline = Date.now() + 30_000;
-  let last = '';
-  for (;;) {
-    const r = await page.request.get(`/api/v1/incidents/search?Q=${encodeURIComponent(incident.token)}&PageSize=10`);
-    const body = await r.text();
-    last = `${r.status()} ${body}`;
-    if (
-      r.ok() &&
-      ((JSON.parse(body) as { page?: { items?: { id: string }[] } }).page?.items ?? []).some(
-        (i) => i.id === incident.id,
-      )
-    )
-      return;
-    if (Date.now() > deadline)
-      throw new Error(
-        `The incident search (IncidentReadModels projection) did not return incident ${incident.id} within 30 s. Last answer: ${last}`,
-      );
-    await page.waitForTimeout(500);
-  }
-}
-
-/** Attaches what a failed lookup needs to be read: the server's answers, and who was signed in (a wrong user or quota). */
-async function attachDiagnostics(page: Page, parts: Record<string, string>) {
-  const me = await page.request.get('/api/v1/auth/me').catch(() => undefined);
-  const all = { ...parts, 'GET /auth/me': me ? `${me.status()} ${await me.text()}` : 'No answer.' };
-  for (const [name, body] of Object.entries(all)) await test.info().attach(name, { body, contentType: 'text/plain' });
 }
 
 async function openArrests(page: Page) {

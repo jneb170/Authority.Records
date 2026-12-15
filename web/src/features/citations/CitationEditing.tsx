@@ -9,8 +9,9 @@
 // or created, or a fresh copy from the name record, is staged and done by the server on save; the snapshot's own fields
 // are edited as the citation's record, never the name record's (DefendantSection.tsx). The vehicle, the violation and
 // its flags, the court appearance, the officer, the acknowledgement and the state's form fields (PR 4) are edited here
-// too (CitationParts.tsx); a part not changed goes back exactly as read (citationForm.ts). Charges and incidents are
-// edited in a later slice and sent unchanged.
+// too (CitationParts.tsx); a part not changed goes back exactly as read (citationForm.ts). Charges and incidents (PR 5)
+// are staged in their sections (CitationCharges.tsx, CitationIncidents.tsx) and sent in the same save, reconciled with
+// the newest read of the links (citationLinks.ts); a refusal about one of them is shown on its section, all kept.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useController, useForm, useWatch, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -35,7 +36,26 @@ import { useRecordLock } from '../../locks/useRecordLock';
 import { resolveLocal, toLocalInput } from '../../time/zonedTime';
 import { picklistSettingQuery } from '../arrests/api';
 import { PicklistField } from '../arrests/PicklistField';
-import { CitationPicklists, citationKeys, citationLockRoutes, citationQuery, saveCitation, type Citation } from './api';
+import {
+  CitationPicklists,
+  citationChargesQuery,
+  citationIncidentsQuery,
+  citationKeys,
+  citationLockRoutes,
+  citationQuery,
+  saveCitation,
+  type Citation,
+} from './api';
+import { CitationCharges } from './CitationCharges';
+import { CitationIncidents, incidentLinkCodes } from './CitationIncidents';
+import {
+  hasCitationLinkChanges,
+  noCitationLinks,
+  pruneCitationLinks,
+  reconcileCitationLinks,
+  type CitationLinkChanges,
+  type StagedCitationLinks,
+} from './citationLinks';
 import { blankSnapshot, snapshotFields, type SnapshotField } from '../arrests/arrestForm';
 import {
   citationFormSchema,
@@ -94,6 +114,9 @@ export interface CitationEditing {
     officer: ReactNode;
     acknowledgement: ReactNode;
     stateForm: ReactNode;
+    /** The Charges and Incidents sections, in read mode too: in Modify they stage changes sent with Save. */
+    charges: ReactNode;
+    incidents: ReactNode;
   };
   /** The confirmations. */
   dialogs: ReactNode;
@@ -104,7 +127,9 @@ export function useCitationEditing(
   citation: Citation,
   settings: AgencySettings,
   /** The lock holder's display name, as the record screen read it. */
-  holderName?: string,
+  holderName: string | undefined,
+  /** Formats a UTC instant in the agency's zone and clock, for the dates the link sections show. */
+  when: (utc: string) => string,
   /** When the snapshot was last recorded, formatted, and by whom (a copy or a save of typed details). */
   lastRecorded?: string,
 ): CitationEditing {
@@ -144,6 +169,17 @@ export function useCitationEditing(
   // put it on another (someone else changed the defendant meanwhile) is not sent.
   const [startedDefendantId, setStartedDefendantId] = useState<string | null | undefined>(citation.defendantNameId);
   const [defendantChanged, setDefendantChanged] = useState(false);
+  // The incidents and charges staged in Modify (citationLinks.ts), sent with Save, and a save's refusal about them,
+  // shown on their section with everything staged kept.
+  const [links, setLinks] = useState<StagedCitationLinks>(noCitationLinks);
+  const [incidentRefusal, setIncidentRefusal] = useState<unknown>();
+  const [chargeRefusal, setChargeRefusal] = useState<unknown>();
+  // The links as last read (the sections read the same queries), so a staged change someone else already made no
+  // longer counts as unsaved. Read only by a role that may (incident.read, charge.read).
+  const mayReadIncidents = hasPermission(user, Permissions.incidentRead);
+  const mayReadCharges = hasPermission(user, Permissions.chargeRead);
+  const linkedIncidents = useQuery({ ...citationIncidentsQuery(citation.id), enabled: mayReadIncidents });
+  const linkedCharges = useQuery({ ...citationChargesQuery(citation.id), enabled: mayReadCharges });
 
   const defaults = useMemo(() => citationValues(citation, zone), [citation, zone]);
   const form = useForm<CitationFormValues>({
@@ -174,8 +210,11 @@ export function useCitationEditing(
   const [saving, setSaving] = useState(false);
   useRefreshFromRead(form, defaults, { paused: saving });
   const staged = Boolean(stagedDefendant) || copyStaged;
-  // Staging a defendant or a copy is a change too: the version the edit began from stays from then on.
-  const editBase = useEditBaseVersion(citation.version ?? undefined, formState.isDirty || staged);
+  // Staging a defendant, a copy or a link is a change too: the version the edit began from stays from then on.
+  const editBase = useEditBaseVersion(
+    citation.version ?? undefined,
+    formState.isDirty || staged || hasCitationLinkChanges(links),
+  );
   // The defendant follows each read while nothing in the snapshot is typed and nothing is staged: the snapshot's
   // untouched fields follow the same read (useRefreshFromRead), so what the user then edits is the new defendant's.
   const snapshotTyped = snapshotFields.some((f) => formState.dirtyFields[f as SnapshotField]);
@@ -223,11 +262,32 @@ export function useCitationEditing(
     setSaveError(undefined);
     setUnplaced([]);
     setSaved(false);
+    setIncidentRefusal(undefined);
+    setChargeRefusal(undefined);
     try {
-      // The newest read, so every part not edited here goes back as it is now, not as this screen loaded it.
+      // The newest read, so every part not edited here goes back as it is now, not as this screen loaded it, and with
+      // it the links whose changes are staged, so those are reconciled with the same moment (never a cached read, or
+      // an empty list from a first load that failed).
+      const incidentsStaged = links.addIncidents.length > 0 || links.removeIncidentIds.length > 0;
+      const chargesStaged = links.addCharges.length > 0 || links.removeChargeIds.length > 0;
       let latest: Citation;
+      let linkChanges: CitationLinkChanges;
       try {
-        latest = await queryClient.fetchQuery({ ...citationQuery(citation.id), staleTime: 0 });
+        const [fresh, incidents, charges] = await Promise.all([
+          queryClient.fetchQuery({ ...citationQuery(citation.id), staleTime: 0 }),
+          incidentsStaged
+            ? queryClient.fetchQuery({ ...citationIncidentsQuery(citation.id), staleTime: 0 })
+            : Promise.resolve(undefined),
+          chargesStaged
+            ? queryClient.fetchQuery({ ...citationChargesQuery(citation.id), staleTime: 0 })
+            : Promise.resolve(undefined),
+        ]);
+        latest = fresh;
+        linkChanges = reconcileCitationLinks(
+          links,
+          incidents?.map((l) => l.incidentId) ?? [],
+          charges?.map((c) => c.chargeId) ?? [],
+        );
       } catch (e) {
         setSaveError(e);
         return;
@@ -246,6 +306,7 @@ export function useCitationEditing(
         { zone, modes, earlierHearingWaives: settings.citationMinimumWaivedOnEarlierHearingDemand },
         editBase.current ?? null,
         defendant,
+        linkChanges,
       );
       try {
         const updated = await saveCitation(citation.id, body);
@@ -274,6 +335,7 @@ export function useCitationEditing(
         setStagedDefendant(undefined);
         setCopyStaged(false);
         setDefendantChanged(false);
+        setLinks(noCitationLinks);
         setSaved(true);
         // The edit is over once it is saved, as on the incident: nothing on the server needs the lock kept, and a
         // lock left held made the next Modify look like a resumed one ("Resume editing") with its warning again.
@@ -285,6 +347,20 @@ export function useCitationEditing(
           void queryClient.invalidateQueries({ queryKey: citationKeys.all });
           focusWhenPresent(() => document.getElementById('citation-version-conflict'));
           return;
+        }
+        // A refusal about one of the links goes on its section, everything staged kept. Without the section (a role
+        // that cannot read that type) it is the save's own error.
+        if (e instanceof ApiProblem && e.code !== undefined) {
+          if (mayReadIncidents && incidentLinkCodes.includes(e.code)) {
+            setIncidentRefusal(e);
+            focusWhenPresent(() => document.getElementById('citation-incidents-title'));
+            return;
+          }
+          if (mayReadCharges && e.code === 'charge.not-in-effect') {
+            setChargeRefusal(e);
+            focusWhenPresent(() => document.getElementById('citation-charges-title'));
+            return;
+          }
         }
         const { handled, unplaced: rest } = applyServerErrors(
           e,
@@ -341,16 +417,42 @@ export function useCitationEditing(
     () => setFailedSubmits((n) => n + 1),
   );
 
-  const dirty = formState.isDirty || staged;
+  const linksChanged = hasCitationLinkChanges(
+    links,
+    linkedIncidents.data?.map((l) => l.incidentId),
+    linkedCharges.data?.map((c) => c.chargeId),
+  );
+  const dirty = formState.isDirty || staged || linksChanged;
+  // Once the edit has ended without saving (the lock lapsed, was lost or taken over, a version conflict), each staged
+  // link change someone else has since made goes, as the newest read shows it: no longer this user's to do, it would
+  // otherwise come back as still to do if they undid it. The changes still to do stay, as unsaved work.
+  const incidentsData = linkedIncidents.data;
+  const chargesData = linkedCharges.data;
+  useEffect(() => {
+    if (editing) return;
+    setLinks((current) =>
+      pruneCitationLinks(
+        current,
+        incidentsData?.map((l) => l.incidentId),
+        chargesData?.map((c) => c.chargeId),
+      ),
+    );
+  }, [editing, incidentsData, chargesData]);
   const [confirmRelease, setConfirmRelease] = useState(false);
-  const release = async () => {
-    if (dirty) return setConfirmRelease(true);
-    await lock.stopEditing();
-  };
   const clearStaged = () => {
     setStagedDefendant(undefined);
     setCopyStaged(false);
     setDefendantChanged(false);
+    setLinks(noCitationLinks);
+    setIncidentRefusal(undefined);
+    setChargeRefusal(undefined);
+  };
+  const release = async () => {
+    if (dirty) return setConfirmRelease(true);
+    // Nothing that would still change the citation, but a staged link someone else has since made may remain: it
+    // goes too, so read mode and the next Modify do not show it.
+    clearStaged();
+    await lock.stopEditing();
   };
   const showNewest = () => {
     reset(defaults, citation.version ?? null);
@@ -424,6 +526,19 @@ export function useCitationEditing(
   const blocker = useUnsavedGuard(unsaved);
 
   const typed = form.watch('issueDate');
+  // The issue date's date part, as typed while editing (the charge search's effectiveOn and the "not in effect"
+  // warning); the record's otherwise, and while the typed one is incomplete.
+  const issuedOn = /^\d{4}-\d{2}-\d{2}/.test(showFields ? typed : '')
+    ? typed.slice(0, 10)
+    : /^\d{4}-\d{2}-\d{2}/.test(citation.issueDate)
+      ? citation.issueDate.slice(0, 10)
+      : undefined;
+  // Staging a link is the user's input too: it renews the lock, so a user who only searches and stages is not timed
+  // out mid-work.
+  const stageLinks = (next: StagedCitationLinks) => {
+    lock.noteActivity();
+    setLinks(next);
+  };
   const repeated = typed ? resolveLocal(typed, zone)?.kind === 'ambiguous' : false;
   const askChoice =
     editing &&
@@ -664,6 +779,36 @@ export function useCitationEditing(
     officer: <OfficerFields {...partsProps} />,
     acknowledgement: <AcknowledgementFields {...partsProps} />,
     stateForm: <StateFormFields {...partsProps} />,
+    charges: (
+      <CitationCharges
+        citationId={citation.id}
+        when={when}
+        editing={editing}
+        staged={links}
+        onStage={(next) => {
+          stageLinks(next);
+          // A refusal was about what was staged then; once that changes it no longer describes the screen.
+          setChargeRefusal(undefined);
+        }}
+        issuedOn={issuedOn}
+        refusal={chargeRefusal}
+        onActivity={lock.noteActivity}
+      />
+    ),
+    incidents: (
+      <CitationIncidents
+        citationId={citation.id}
+        when={when}
+        editing={editing}
+        staged={links}
+        onStage={(next) => {
+          stageLinks(next);
+          setIncidentRefusal(undefined);
+        }}
+        refusal={incidentRefusal}
+        onActivity={lock.noteActivity}
+      />
+    ),
   };
 
   const dialogs = (

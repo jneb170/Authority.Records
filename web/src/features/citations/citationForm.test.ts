@@ -261,6 +261,43 @@ describe('the citation save body', () => {
   });
 });
 
+describe('the incident and charge links in the save body', () => {
+  it('sends empty lists when nothing is staged', () => {
+    const body = toUpdateCitationRequest(citationValues(stored, zone), stored, none, { zone, modes }, 'v7');
+    expect(body).toMatchObject({
+      incidentIdsToAdd: [],
+      incidentIdsToRemove: [],
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
+    });
+  });
+
+  it('carries the reconciled lists as given', () => {
+    const links = {
+      incidentIdsToAdd: ['i2'],
+      incidentIdsToRemove: ['i1'],
+      chargeIdsToAdd: ['c2'],
+      chargeIdsToRemove: ['c1'],
+    };
+    const body = toUpdateCitationRequest(
+      citationValues(stored, zone),
+      stored,
+      none,
+      { zone, modes },
+      'v7',
+      undefined,
+      links,
+    );
+    expect(body).toMatchObject(links);
+    // Nothing else changes with them: the citation goes back as read.
+    expect(body).toMatchObject({
+      description: stored.description,
+      citationNum: stored.citationNum,
+      atTimeOfName: null,
+    });
+  });
+});
+
 describe('the defendant and the snapshot in the save body', () => {
   const values = citationValues(stored, zone);
 
