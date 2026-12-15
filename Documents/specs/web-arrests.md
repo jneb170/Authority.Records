@@ -101,13 +101,14 @@ agency's ArrestType picklist setting requires a type:
   agency needs an arrest type before the arrest is finalized. You can save without one for now." while it is empty
   (`arrestTypeDraftWarning`, `arrestForm.ts`), and the record's readiness checklist lists "an arrest type"
   (`GetArrestReadinessQuery`).
-- **Finalize and Close block.** `FinalizeArrestHandler` and `CloseArrestHandler` refuse an arrest without a type with
-  the 422 `arrest.finalize.type-required` or `arrest.close.type-required` (`ArrestTypeRequirement`; Close asks after
-  the arrest's own rules, and its force does not skip it), so the actions answer says why each is not offered. Close
+- **Finalize and Close block.** `FinalizeArrestHandler` (on an open arrest) and `CloseArrestHandler` refuse an arrest
+  without a type with the 422 `arrest.finalize.type-required` or `arrest.close.type-required` (`ArrestTypeRequirement`;
+  each asks after the arrest's own rules, and Close's force does not skip it), so the actions answer says why each is
+  not offered, and the record does not offer them (`arrestActions`, `typeMissing`). Close
   blocks too because a closed arrest is no longer edited, so it would never get the type. Open and Submit for review
   do not ask for it.
-- **A final arrest's save blocks**, as before ("Arrest type is required.", `SaveArrestPageCommandValidator`), so
-  finality never holds an arrest without the type; the field is then marked required.
+- **A final arrest's save blocks**, as before ("Arrest type is required.", `SaveArrestPageCommandValidator`), so a
+  save never takes the type off a final arrest; the field is then marked required.
 - **What finalizing asks of a closed arrest.** Finalize asks for the type of an open arrest only. A closed arrest cannot
   be locked to add one, and an incident in a jurisdiction that requires its arrests final closes only once they are, so
   a closed arrest left without a type (closed before this rule, or before the agency required the type) can still be

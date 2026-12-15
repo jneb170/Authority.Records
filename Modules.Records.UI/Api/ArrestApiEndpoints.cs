@@ -103,7 +103,8 @@ public static class ArrestApiEndpoints
             .WithSummary("Open a draft arrest");
         arrests.MapPost("/{id:guid}/finalize", FinalizeAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Mark an open arrest final")
-            .WithDescription("Refused (422 arrest.finalize.type-required) without an arrest type where the agency's ArrestType picklist setting requires one.");
+            .WithDescription("An open arrest is refused (422 arrest.finalize.type-required) without an arrest type where the agency's "
+                + "ArrestType picklist setting requires one; a closed one, which cannot be locked to add it, is not.");
         arrests.MapPost("/{id:guid}/close", CloseAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Close an open arrest")
             .WithDescription("Refused (422) when the agency's lifecycle rules are not met, as on the page; there is no override. "

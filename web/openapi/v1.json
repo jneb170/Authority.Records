@@ -39647,7 +39647,7 @@
     },
     "/api/v1/arrests/{id}/finalize": {
       "post": {
-        "description": "Refused (422 arrest.finalize.type-required) without an arrest type where the agency's ArrestType picklist setting requires one.",
+        "description": "An open arrest is refused (422 arrest.finalize.type-required) without an arrest type where the agency's ArrestType picklist setting requires one; a closed one, which cannot be locked to add it, is not.",
         "parameters": [
           {
             "in": "path",

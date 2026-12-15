@@ -400,8 +400,9 @@ describe('the arrest record', () => {
     saved.length = 0;
     typeRequired = true;
     const view = mount();
-    // Not in view mode, where nothing can be saved.
+    // Not in view mode, where nothing can be saved: asked once the setting has been read.
     const modify = await screen.findByRole('button', { name: /Modify/ });
+    await waitFor(() => expect(client.getQueryData(['setting', 'ArrestType', true])).toBeDefined());
     expect(screen.queryByText(arrestTypeDraftWarning)).toBeNull();
     await userEvent.click(modify);
     expect(await screen.findByText(arrestTypeDraftWarning)).toBeInTheDocument();

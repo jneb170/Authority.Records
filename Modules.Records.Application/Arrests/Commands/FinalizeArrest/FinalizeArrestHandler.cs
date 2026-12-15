@@ -46,16 +46,18 @@ public sealed class FinalizeArrestHandler : IRequestHandler<FinalizeArrestComman
         if (arrest.Status is not (RecordStatus.Open or RecordStatus.Closed))
             throw new DomainException("arrest.finalize.status", "Only an open or closed arrest can be finalized.");
 
-        // Finalizing is the officer's statement that the arrest is complete, so an open arrest needs the arrest type where
-        // the agency requires one: the save only warns before then (usability item 7, "warn, don't block, on drafts"). Not
-        // asked of a closed arrest, which cannot be locked to add one (closed before the rule, or before the agency
-        // required a type) and which an incident may need final to close, nor of one already final (nothing changes).
-        if (arrest.Status == RecordStatus.Open && !arrest.IsFinalized)
-            await ArrestTypeRequirement.EnsureAsync(_dbContext, arrest, ArrestTypeRequirement.FinalizeCode, "finalizing", cancellationToken);
-
         // Where the agency reviews arrest reports (roadmap 1.1 PR 7), an open arrest is finalized only once a supervisor has approved it.
         var review = await Review.ArrestReviewSupport.GetPolicyAsync(_dbContext, arrest.AgencyId, cancellationToken);
+        var wasFinal = arrest.IsFinalized;
         arrest.Finalize(review.ApprovalRequired);
+
+        // Finalizing is the officer's statement that the arrest is complete, so an open arrest needs the arrest type where
+        // the agency requires one: the save only warns before then (usability item 7, "warn, don't block, on drafts").
+        // Asked after the arrest's own rules, so a finalize they refuse says why in their words; nothing is saved on a
+        // refusal. Not asked of a closed arrest, which cannot be locked to add one (closed before the rule, or before the
+        // agency required a type) and which an incident may need final to close, nor of one already final (nothing changes).
+        if (arrest.Status == RecordStatus.Open && !wasFinal)
+            await ArrestTypeRequirement.EnsureAsync(_dbContext, arrest, ArrestTypeRequirement.FinalizeCode, "finalizing", cancellationToken);
 
         if (!save)
             return;

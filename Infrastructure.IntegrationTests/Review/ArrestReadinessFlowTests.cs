@@ -105,16 +105,19 @@ public sealed partial class IncidentReviewFlowTests
 
     /// <summary>
     /// A closed arrest cannot be locked to add a type, and an incident may need it final to close: one closed before the
-    /// agency required a type is still finalized, and finalizing it again asks nothing.
+    /// agency required a type is still finalized, and finalizing an arrest already final asks nothing.
     /// </summary>
     [Fact]
     public async Task A_closed_arrest_without_a_type_is_still_finalized_after_the_agency_requires_one()
     {
         var arrest = await CreateArrestAsync(AgencyA, named: true);
+        var alreadyFinal = await CreateArrestAsync(AgencyA, named: true);
         ActAsOfficer();
         await SetAsync(ConfigurationKeys.ReportApprovalRequired, "Incident,Supplement");
         await Send(new OpenArrestCommand(arrest.Id));
         await Send(new CloseArrestCommand(arrest.Id));
+        await Send(new OpenArrestCommand(alreadyFinal.Id));
+        await Send(new FinalizeArrestCommand(alreadyFinal.Id));
 
         await using (var db = CreateDb())
         {
@@ -124,6 +127,8 @@ public sealed partial class IncidentReviewFlowTests
 
         await Send(new FinalizeArrestCommand(arrest.Id));
         await Send(new FinalizeArrestCommand(arrest.Id));
+        // An open arrest final before the agency required a type: finalizing it again changes nothing and asks nothing.
+        await Send(new FinalizeArrestCommand(alreadyFinal.Id));
         await using (var db = CreateDb())
         {
             var stored = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrest.Id);

@@ -701,11 +701,22 @@ describe('editing a citation', () => {
   it('saves a pending citation without the court the agency requires, warning; an issued one needs it', async () => {
     courtRequired = true;
     record = { ...base, courtId: null };
-    const view = mount();
-    // Not in view mode, where nothing can be saved.
-    const modify = await screen.findByRole('button', { name: /^Modify/ });
+    // Not on fields kept on screen read only (a save refused for a newer version), where nothing can be saved.
+    const conflicted = mount();
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    expect(await screen.findByText(courtDraftWarning)).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' again');
+    saveAnswer = new ApiProblem(409, { status: 409, code: 'concurrency', title: 'Changed' });
+    await save();
+    expect(await screen.findByText('This citation changed since you began editing')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('Speeding again');
     expect(screen.queryByText(courtDraftWarning)).toBeNull();
-    await userEvent.click(modify);
+    conflicted.unmount();
+
+    saved.length = 0;
+    saveAnswer = undefined;
+    const view = mount();
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
     expect(await screen.findByText(courtDraftWarning)).toBeInTheDocument();
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));
