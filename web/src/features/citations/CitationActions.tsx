@@ -65,6 +65,10 @@ export function CitationActions({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ done: string } | { problem: unknown; action: string }>();
   const focusResult = () => focusWhenPresent(() => document.getElementById(messageId));
+  // The edit ended while Issue was being asked (the lock lapsed or was taken over behind the dialog): the question goes,
+  // so the lapse shows and nothing is issued without this user's lock.
+  // Adjusted while rendering, as React advises for state that follows a prop, rather than in an effect.
+  if (asking?.kind === 'issue' && !canIssue) setAsking(undefined);
 
   // Issue, step 1: save what is unsaved (keeping the lock), then ask with the fresh check's problems.
   const startIssue = async () => {

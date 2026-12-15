@@ -497,11 +497,15 @@ export function useCitationEditing(
     clearStaged();
     await lock.stopEditing();
   };
-  const showNewest = () => {
+  // Back to the record as read: also after a version conflict, so its notice and the withheld Modify go with the values.
+  const discard = () => {
     reset(defaults, citation.version ?? null);
     clearStaged();
     setStartedDefendantId(citation.defendantNameId);
     setConflict(false);
+  };
+  const showNewest = () => {
+    discard();
     focusWhenPresent(() => document.getElementById('citation-details-title'));
   };
   const [confirmNewest, setConfirmNewest] = useState(false);
@@ -966,10 +970,7 @@ export function useCitationEditing(
     unsaved,
     saving: saving || formState.isSubmitting,
     saveForIssue,
-    discard: () => {
-      reset(defaults, citation.version ?? null);
-      clearStaged();
-    },
+    discard,
   };
 }
 

@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
+import { lockEvents } from '../../locks/lockEvents';
 import type { Citation } from './api';
 
 const settings = {
@@ -71,6 +72,10 @@ let citationReads = 0;
 let checkProblems: { code: string; message: string }[] = [];
 let issueAnswer: unknown;
 let deleteAnswer: unknown;
+/** When the delete was sent: whether this tab was still in edit mode, and whether the citation was marked deleted. */
+let atDelete: { editing: boolean; marked: boolean } | undefined;
+/** Reads of the citation's sub-resources (the issue check and its charges). */
+let subReads = 0;
 /** How many times the lock was renewed. */
 let renewals = 0;
 /** When set, the read of the citation's links fails. */
@@ -193,12 +198,16 @@ vi.mock('./api', async (original) => ({
   },
   deleteCitation: () => {
     calls.push('delete');
+    atDelete = { editing: lockEvents.editing(), marked: client.getQueryData(['citations', 'deleted', id]) === true };
     if (deleteAnswer instanceof Error) return Promise.reject(deleteAnswer);
     return Promise.resolve();
   },
   issueCheckQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'issue-check'],
-    queryFn: () => Promise.resolve({ problems: checkProblems, warnings: [] }),
+    queryFn: () => {
+      subReads += 1;
+      return Promise.resolve({ problems: checkProblems, warnings: [] });
+    },
   }),
   citationCorrectionsQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'corrections'],
@@ -207,7 +216,10 @@ vi.mock('./api', async (original) => ({
   displayNamesQuery: () => ({ queryKey: ['users'], queryFn: () => Promise.resolve({}) }),
   citationChargesQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'charges'],
-    queryFn: () => (linksReadFails ? Promise.reject(new Error('links read failed')) : Promise.resolve(chargesRead)),
+    queryFn: () => {
+      subReads += 1;
+      return linksReadFails ? Promise.reject(new Error('links read failed')) : Promise.resolve(chargesRead);
+    },
   }),
   citationIncidentsQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'incidents'],
@@ -1516,6 +1528,8 @@ describe('issue and delete', () => {
     calls.length = 0;
     navigated.length = 0;
     blockedAtNavigate.length = 0;
+    atDelete = undefined;
+    subReads = 0;
     citationReads = 0;
     acquired = 0;
     courtRequired = false;
@@ -1616,9 +1630,12 @@ describe('issue and delete', () => {
     await modify();
     await userEvent.click(issueButton() as HTMLElement);
     const dialog = await screen.findByRole('alertdialog', { name: 'Issue citation CT-1?' });
+    const readsBefore = citationReads;
     await userEvent.click(within(dialog).getByRole('button', { name: 'Issue' }));
     const checklist = await screen.findByRole('region', { name: 'Issue checklist' });
     expect(within(checklist).getByText('The citation was not issued')).toBeInTheDocument();
+    // The citation is read again, so its lock and actions follow the server.
+    await waitFor(() => expect(citationReads).toBeGreaterThan(readsBefore));
     expect(within(checklist).getByText('The server says the defendant’s name is missing.')).toBeInTheDocument();
     await waitFor(() => expect(document.getElementById('citation-checklist')).toHaveFocus());
     expect(screen.queryByText('Issued.')).toBeNull();
@@ -1626,6 +1643,11 @@ describe('issue and delete', () => {
     // Still editing, under the lock.
     expect(calls).toEqual(['issue']);
     expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+    // A newer check (after a save, say) replaces the refusal's words with its own.
+    checkProblems = [{ code: 'Court', message: 'Court is missing.' }];
+    await act(() => client.invalidateQueries({ queryKey: ['citations', 'detail', id, 'issue-check'] }));
+    await waitFor(() => expect(within(checklist).queryByText('The citation was not issued')).toBeNull());
+    expect(within(checklist).getByText(/Court is missing/)).toBeInTheDocument();
   });
 
   it('deletes a pending citation after asking and leads to the list, which says so', async () => {
@@ -1648,11 +1670,28 @@ describe('issue and delete', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(navigated).toHaveLength(1));
     expect(calls).toEqual(['release', 'delete']);
+    // Sent once the tab has left edit mode (a write in edit mode renews the lock first, which is gone), and marked first.
+    expect(atDelete).toEqual({ editing: false, marked: true });
     expect(saved).toHaveLength(0);
     const readsAfter = citationReads;
+    const subReadsAfter = subReads;
     // A refetch the release asked for, or a focus, reads nothing of the deleted citation.
     await act(() => client.invalidateQueries());
     expect(citationReads).toBe(readsAfter);
+    expect(subReads).toBe(subReadsAfter);
+  });
+
+  it('lets go of this user’s lock held in another tab before deleting', async () => {
+    record = { ...base, isLocked: true, lockedByUserId: 'me' };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete…' }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog', { name: 'Delete this pending citation?' })).getByRole('button', {
+        name: 'Delete',
+      }),
+    );
+    await waitFor(() => expect(navigated).toHaveLength(1));
+    expect(calls).toEqual(['release', 'delete']);
   });
 
   it('discards values left from an edit that ended unsaved, so the list opens without asking to leave', async () => {
