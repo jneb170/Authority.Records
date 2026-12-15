@@ -8,7 +8,8 @@ namespace Modules.Records.Application.Arrests;
 
 /// <summary>
 /// The agency's rule that an arrest has a type (its <see cref="PicklistTypes.ArrestType"/> picklist setting). An arrest
-/// that is not yet final may lack one, and the readiness checklist says so; finalizing or closing needs one, and so does
+/// that is not yet final may lack one, and the readiness checklist says so; finalizing an open arrest or closing one needs
+/// one (a closed arrest, which cannot be locked to add it, is still finalized), and so does
 /// a save of a final arrest (usability item 7, "warn, don't block, on drafts").
 /// </summary>
 internal static class ArrestTypeRequirement

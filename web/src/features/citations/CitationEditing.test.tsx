@@ -702,7 +702,10 @@ describe('editing a citation', () => {
     courtRequired = true;
     record = { ...base, courtId: null };
     const view = mount();
-    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    // Not in view mode, where nothing can be saved.
+    const modify = await screen.findByRole('button', { name: /^Modify/ });
+    expect(screen.queryByText(courtDraftWarning)).toBeNull();
+    await userEvent.click(modify);
     expect(await screen.findByText(courtDraftWarning)).toBeInTheDocument();
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));

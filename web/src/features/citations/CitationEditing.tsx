@@ -580,7 +580,7 @@ export function useCitationEditing(
         isReadOnly={readOnly}
         loadedId={defaults.courtId}
         isRequired={courtNeededToSave}
-        description={courtRequired && !citation.isIssued && !typedCourt ? courtDraftWarning : undefined}
+        description={!readOnly && courtRequired && !citation.isIssued && !typedCourt ? courtDraftWarning : undefined}
       />
       <div className={styles.wide}>
         <FormTextField

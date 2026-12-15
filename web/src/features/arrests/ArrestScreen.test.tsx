@@ -400,7 +400,10 @@ describe('the arrest record', () => {
     saved.length = 0;
     typeRequired = true;
     const view = mount();
-    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    // Not in view mode, where nothing can be saved.
+    const modify = await screen.findByRole('button', { name: /Modify/ });
+    expect(screen.queryByText(arrestTypeDraftWarning)).toBeNull();
+    await userEvent.click(modify);
     expect(await screen.findByText(arrestTypeDraftWarning)).toBeInTheDocument();
     await userEvent.click(firstSave());
     await waitFor(() => expect(saved).toHaveLength(1));

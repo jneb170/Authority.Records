@@ -985,7 +985,9 @@ function ArrestEditor({
                   loadedId={baseline.arrestTypeId}
                   isRequired={typeNeededToSave}
                   description={
-                    arrestTypeRequired && !arrest.isFinalized && !typedType ? arrestTypeDraftWarning : undefined
+                    changeable && arrestTypeRequired && !arrest.isFinalized && !typedType
+                      ? arrestTypeDraftWarning
+                      : undefined
                   }
                 />
               </div>

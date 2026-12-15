@@ -385,7 +385,9 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Contains(check.GetProperty("problems").EnumerateArray(), p => p.GetProperty("code").GetString() == "Court");
 
         // Issuing asks for it.
-        await Problem.ReadAsync(await officer.PostAsync($"/api/v1/citations/{id}/issue"), HttpStatusCode.UnprocessableEntity);
+        var refused = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/citations/{id}/issue"), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("citation.issue.incomplete", Problem.Code(refused));
+        Assert.Contains(refused.GetProperty("problems").EnumerateArray(), p => p.GetProperty("code").GetString() == "Court");
         Assert.False((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("isIssued").GetBoolean());
 
         Assert.Equal(choices.Court, (await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(choices.Court)))).GetProperty("courtId").GetGuid());

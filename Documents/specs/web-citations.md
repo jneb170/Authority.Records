@@ -70,6 +70,7 @@ agency's Court picklist setting requires a court:
   `citation.issue.incomplete`).
 - **An issued citation's save blocks**, as before ("Court is required.", `SaveCitationPageCommandValidator`): a
   correction cannot clear the court; the field is then marked required.
+- **The warning shows while editing**, and on New citation, never in view mode, where nothing can be saved.
 
 ## Who it is for
 
@@ -220,7 +221,8 @@ The sections, in the paper citation's order:
 - **Citation:** citation number (at most 50; on a pending citation, clearing a saved number asks first, as arrests:
   a number is assigned only on create; on an issued one it cannot be cleared, "An issued citation keeps its citation
   number."), issue date and time (see [Times](#times)), description (at most 500), court (the Court picklist;
-  required when `/picklists/Court/setting` says so; a retired item or another agency's is kept, as `PicklistField`
+  where `/picklists/Court/setting` requires it, an issued citation's save needs it and a pending one's only warns, see
+  [As built: warn, don't block, on drafts](#as-built-warn-dont-block-on-drafts); a retired item or another agency's is kept, as `PicklistField`
   does), issued (read only).
 - **Defendant at the time of the citation** (the snapshot), with a link to the name record. Its description:
   "As recorded on this citation. Changes here do not change the name record." Fields as the classic card: name type,
@@ -339,9 +341,9 @@ citations have no primary incident), charges (citation-eligible, searched as in 
 - **`?incident=<id>`** is read with `GET /incidents/{id}` (needs `incident.read`) to get its record number, which the
   create takes; without `incident.read`, or when it cannot be read, the incident is not preselected and the form
   says so.
-- **Before anything is sent**, the whole form passes its Zod rules, among
-  them the court where `/picklists/Court/setting` requires it, so a citation is not created only for the save after
-  it to be refused on a rule the form could have checked.
+- **Before anything is sent**, the whole form passes its Zod rules. The court is not among them: where
+  `/picklists/Court/setting` requires it, the field warns and the citation is created without it, since a pending
+  citation's save does not need it either (see [As built: warn, don't block, on drafts](#as-built-warn-dont-block-on-drafts)).
 - **The create takes everything the form holds** (#382: `defendantNameId`, `locationId`, `courtId`, `chargeIds`, with
   the issue date, number, description, time unknown and incident record numbers), so the screen sends one POST and
   nothing is saved in a second step. The court is still checked only on the save (`SaveCitationPageCommandValidator`),

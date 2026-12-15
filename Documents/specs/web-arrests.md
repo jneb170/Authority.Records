@@ -108,6 +108,13 @@ agency's ArrestType picklist setting requires a type:
   do not ask for it.
 - **A final arrest's save blocks**, as before ("Arrest type is required.", `SaveArrestPageCommandValidator`), so
   finality never holds an arrest without the type; the field is then marked required.
+- **What finalizing asks of a closed arrest.** Finalize asks for the type of an open arrest only. A closed arrest cannot
+  be locked to add one, and an incident in a jurisdiction that requires its arrests final closes only once they are, so
+  a closed arrest left without a type (closed before this rule, or before the agency required the type) can still be
+  finalized; finalizing an arrest that is already final asks nothing either.
+- **The warning shows while editing**, and on New arrest, never in view mode, where nothing can be saved.
+- **The classic arrest page** (`ArrestDetails.razor`, while it stands) still refuses a save without the type, the old
+  stricter rule; it is not changed under the React-only rule and goes with classic retirement.
 
 ## Who it is for
 
@@ -426,7 +433,8 @@ what the create could not take.
      the officer in one form. If the React Names track has shipped its own create dialog by then, use theirs.
 2. **Arrested at** (required), defaulting to now, with "Time unknown".
 3. **Arrest number.** Optional, "Generated when left blank", as the server does.
-4. **Arrest type.** Required when the agency's setting says so.
+4. **Arrest type.** Where the agency's setting requires it, the field warns and the arrest is created without it (see
+   [As built: warn, don't block, on drafts](#as-built-warn-dont-block-on-drafts)).
 5. **Primary incident** and **other incidents**, by search.
    - From an incident (`?incident=<incident id>`), the incident is the primary. Create waits until it is read.
      Cancel goes back to it; a created arrest opens with "Back to incident …" in its notice, since the incident screen

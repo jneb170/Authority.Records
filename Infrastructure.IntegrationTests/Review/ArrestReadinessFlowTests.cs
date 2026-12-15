@@ -103,6 +103,35 @@ public sealed partial class IncidentReviewFlowTests
         Assert.Equal([ArrestReadinessItems.ArrestType], (await Send(new GetArrestReadinessQuery(arrest.Id)))!.Missing);
     }
 
+    /// <summary>
+    /// A closed arrest cannot be locked to add a type, and an incident may need it final to close: one closed before the
+    /// agency required a type is still finalized, and finalizing it again asks nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_closed_arrest_without_a_type_is_still_finalized_after_the_agency_requires_one()
+    {
+        var arrest = await CreateArrestAsync(AgencyA, named: true);
+        ActAsOfficer();
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, "Incident,Supplement");
+        await Send(new OpenArrestCommand(arrest.Id));
+        await Send(new CloseArrestCommand(arrest.Id));
+
+        await using (var db = CreateDb())
+        {
+            db.PicklistSettings.Add(new PicklistSetting(JurisdictionId, AgencyA, PicklistTypes.ArrestType, isRequired: true));
+            await db.SaveChangesAsync();
+        }
+
+        await Send(new FinalizeArrestCommand(arrest.Id));
+        await Send(new FinalizeArrestCommand(arrest.Id));
+        await using (var db = CreateDb())
+        {
+            var stored = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrest.Id);
+            Assert.True(stored.IsFinalized);
+            Assert.Null(stored.ArrestTypeId);
+        }
+    }
+
     [Fact]
     public async Task Finality_is_listed_only_where_the_jurisdiction_requires_it_to_close_and_clears_once_final()
     {
