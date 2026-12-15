@@ -48,8 +48,7 @@ public sealed class FinalizeArrestHandler : IRequestHandler<FinalizeArrestComman
 
         // Finalizing is the officer's statement that the arrest is complete, so it needs the arrest type where the agency
         // requires one: the save only warns before then (usability item 7, "warn, don't block, on drafts").
-        if (arrest.ArrestTypeId is null && await ArrestTypeRequirement.IsRequiredAsync(_dbContext, arrest.AgencyId, cancellationToken))
-            throw new DomainException(ArrestTypeRequirement.FinalizeCode, ArrestTypeRequirement.FinalizeMessage);
+        await ArrestTypeRequirement.EnsureAsync(_dbContext, arrest, ArrestTypeRequirement.FinalizeCode, "finalizing", cancellationToken);
 
         // Where the agency reviews arrest reports (roadmap 1.1 PR 7), an open arrest is finalized only once a supervisor has approved it.
         var review = await Review.ArrestReviewSupport.GetPolicyAsync(_dbContext, arrest.AgencyId, cancellationToken);

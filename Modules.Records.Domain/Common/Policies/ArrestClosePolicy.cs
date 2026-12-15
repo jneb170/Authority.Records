@@ -55,7 +55,7 @@ public sealed class ArrestClosePolicy : IClosePolicy<Arrest>
     }
 }
 
-/// <summary>The codes of what an arrest still needs before it is complete (roadmap 2.6), in display order: what closing it and saving it require.</summary>
+/// <summary>The codes of what an arrest still needs before it is complete (roadmap 2.6), in display order: what closing it and finalizing it require.</summary>
 public static class ArrestReadinessItems
 {
     public const string Arrestee = "Arrestee";

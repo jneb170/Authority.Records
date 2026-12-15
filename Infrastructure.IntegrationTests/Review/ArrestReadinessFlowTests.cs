@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.CloseArrest;
 using Modules.Records.Application.Arrests.Commands.FinalizeArrest;
 using Modules.Records.Application.Arrests.Commands.OpenArrest;
 using Modules.Records.Application.Arrests.Queries.GetArrestReadiness;
@@ -67,10 +68,10 @@ public sealed partial class IncidentReviewFlowTests
 
     /// <summary>
     /// Usability item 7, "warn, don't block, on drafts": the arrest type the agency requires is listed, not demanded,
-    /// until the arrest is finalized, which is refused without one. Another agency's setting is not this agency's.
+    /// until the arrest is finalized or closed, each refused without one. Another agency's setting is not this agency's.
     /// </summary>
     [Fact]
-    public async Task Finalizing_is_refused_without_the_arrest_type_the_agency_requires()
+    public async Task Finalizing_and_closing_are_refused_without_the_arrest_type_the_agency_requires()
     {
         var arrest = await CreateArrestAsync(AgencyA, named: true);
         await using (var db = CreateDb())
@@ -90,8 +91,15 @@ public sealed partial class IncidentReviewFlowTests
 
         var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new FinalizeArrestCommand(arrest.Id)));
         Assert.Equal("arrest.finalize.type-required", refused.Code);
+        // Closing too, even forced: a closed arrest is not edited again, so it would never get one.
+        var closeRefused = await Assert.ThrowsAsync<DomainException>(() => Send(new CloseArrestCommand(arrest.Id, Force: true)));
+        Assert.Equal("arrest.close.type-required", closeRefused.Code);
         await using (var db = CreateDb())
-            Assert.False((await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrest.Id)).IsFinalized);
+        {
+            var stored = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrest.Id);
+            Assert.False(stored.IsFinalized);
+            Assert.Equal(RecordStatus.Open, stored.Status);
+        }
         Assert.Equal([ArrestReadinessItems.ArrestType], (await Send(new GetArrestReadinessQuery(arrest.Id)))!.Missing);
     }
 

@@ -51,6 +51,11 @@ public sealed class CloseArrestHandler : IRequestHandler<CloseArrestCommand>, IT
         var review = await Review.ArrestReviewSupport.GetPolicyAsync(_dbContext, arrest.AgencyId, cancellationToken);
         arrest.Close(_modificationContext, _lifecyclePolicy, request.Force, approvalRequiredNow: review.ApprovalRequired);
 
+        // Closing ends the work on the arrest, so it needs the arrest type where the agency requires one, as finalizing does:
+        // the save only warns before then (usability item 7, "warn, don't block, on drafts"). Force doesn't skip it. Asked
+        // after the arrest's own rules, so a close they refuse says why in their words; nothing is saved on a refusal.
+        await ArrestTypeRequirement.EnsureAsync(_dbContext, arrest, ArrestTypeRequirement.CloseCode, "closing", cancellationToken);
+
         if (!save)
             return;
 

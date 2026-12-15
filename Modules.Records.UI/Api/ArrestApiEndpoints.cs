@@ -87,7 +87,7 @@ public static class ArrestApiEndpoints
         arrests.MapPut("/{id:guid}", SaveAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the arrest's fields, its arrestee snapshot, and its incident and charge links (requires the lock)")
             .WithDescription("Replaces every field it carries. Where the agency's ArrestType picklist setting requires an arrest type, a final "
-                + "arrest's save needs one; an arrest not yet final is saved without it, and finalize refuses it.");
+                + "arrest's save needs one; an arrest not yet final is saved without it, and finalize and close refuse it.");
         arrests.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the arrest (it can be restored)");
         arrests.MapPost("/{id:guid}/restore", RestoreAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
@@ -106,7 +106,8 @@ public static class ArrestApiEndpoints
             .WithDescription("Refused (422 arrest.finalize.type-required) without an arrest type where the agency's ArrestType picklist setting requires one.");
         arrests.MapPost("/{id:guid}/close", CloseAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Close an open arrest")
-            .WithDescription("Refused (422) when the agency's lifecycle rules are not met, as on the page; there is no override.");
+            .WithDescription("Refused (422) when the agency's lifecycle rules are not met, as on the page; there is no override. "
+                + "Refused (422 arrest.close.type-required) without an arrest type where the agency's ArrestType picklist setting requires one.");
         arrests.MapPost("/{id:guid}/archive", ArchiveAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Archive a closed arrest");
 

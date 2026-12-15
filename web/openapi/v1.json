@@ -39422,7 +39422,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field it carries. Where the agency's ArrestType picklist setting requires an arrest type, a final arrest's save needs one; an arrest not yet final is saved without it, and finalize refuses it.",
+        "description": "Replaces every field it carries. Where the agency's ArrestType picklist setting requires an arrest type, a final arrest's save needs one; an arrest not yet final is saved without it, and finalize and close refuse it.",
         "parameters": [
           {
             "in": "path",
@@ -39612,7 +39612,7 @@
     },
     "/api/v1/arrests/{id}/close": {
       "post": {
-        "description": "Refused (422) when the agency's lifecycle rules are not met, as on the page; there is no override.",
+        "description": "Refused (422) when the agency's lifecycle rules are not met, as on the page; there is no override. Refused (422 arrest.close.type-required) without an arrest type where the agency's ArrestType picklist setting requires one.",
         "parameters": [
           {
             "in": "path",

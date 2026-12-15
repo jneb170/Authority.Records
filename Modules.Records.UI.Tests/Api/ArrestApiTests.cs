@@ -308,13 +308,19 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Contains("ArrestType", (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/readiness")))
             .GetProperty("missing").EnumerateArray().Select(m => m.GetString()));
 
-        // Finalizing asks for it, and the actions say why Finalize is not offered.
+        // Finalizing and closing ask for it, and the actions say why neither is offered.
         var refused = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/arrests/{id}/finalize"), HttpStatusCode.UnprocessableEntity);
         Assert.Equal("arrest.finalize.type-required", Problem.Code(refused));
-        var finalize = (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/actions"))).GetProperty("finalize");
-        Assert.False(finalize.GetProperty("allowed").GetBoolean());
-        Assert.Equal("arrest.finalize.type-required", finalize.GetProperty("code").GetString());
-        Assert.False((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("isFinalized").GetBoolean());
+        Assert.Equal("arrest.close.type-required", Problem.Code(await Problem.ReadAsync(
+            await officer.PostAsync($"/api/v1/arrests/{id}/close"), HttpStatusCode.UnprocessableEntity)));
+        var actions = await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/actions"));
+        Assert.False(actions.GetProperty("finalize").GetProperty("allowed").GetBoolean());
+        Assert.Equal("arrest.finalize.type-required", actions.GetProperty("finalize").GetProperty("code").GetString());
+        Assert.False(actions.GetProperty("close").GetProperty("allowed").GetBoolean());
+        Assert.Equal("arrest.close.type-required", actions.GetProperty("close").GetProperty("code").GetString());
+        var stillOpen = await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"));
+        Assert.False(stillOpen.GetProperty("isFinalized").GetBoolean());
+        Assert.Equal("Open", stillOpen.GetProperty("status").GetString());
 
         await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = "2026-11-20T14:30:00", arrestTypeId = otherAgencysType }), HttpStatusCode.UnprocessableEntity);
