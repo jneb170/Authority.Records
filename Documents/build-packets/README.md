@@ -171,7 +171,7 @@ No unbuilt dependency at `b3c335b`:
   rolls back. A0 meets no other packet.
 - **Classic A1 and A2 against 1.23**: they delete the classic rows of `a11y.js` (1.23 PR 2 edits around that list) and
   change `web/src/layout/AppShell.tsx` (1.23 PR 3, 1.5 PR 3a and 3b), `web/src/features/incidents/` and
-  `web/src/features/arrests/` (1.23 PR 7; web-citations PR 8 changes the same lines of `LinkedRecordsSections.tsx`) and
+  `web/src/features/arrests/` (1.23 PR 7) and
   `web/src/features/locations/` (1.23 PR 8): one at a time on each, either order. Classic A2 (#679) deleted `LocationCreate.razor`, and 1.12 PR 10's packet no longer edits it.
 - **Packets that edit a classic page** (`NavMenu.razor`, `MainLayout.razor`, `Users.razor` and the others in the plan's
   "Packets to rewrite") are rewritten before they start: the classic pages are frozen (`Documents/rulings/process.md`,

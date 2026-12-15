@@ -346,7 +346,8 @@ The sections, in the paper citation's order:
   `Documents/rulings/web-citations.md`).
 - **Incidents** (`incident.read`): incident # and record #, linked, date linked. In Modify (PR 5): link with the
   incident search (no voided or archived incident offered), unlink staged with Undo.
-- **Narratives** (PR 8, `records.read`).
+- **Narratives** (PR 8, `records.read`): changed while the citation is edited, an issued one's while it is corrected
+  (see [As built: narratives and print](#as-built-narratives-and-print)).
 - **Record:** record #, created and updated, each at a time and by a person ("you" for the user).
 - **A record type the user cannot read is not rendered at all**, never as an empty section or "None": without
   `incident.read` no Incidents section; without `name.read` no name link and no defendant column; without
@@ -462,8 +463,8 @@ citations have no primary incident), charges (citation-eligible, searched as in 
 ### Narratives (PR 8)
 
 The shared `NarrativesSection` (`components/NarrativesSection.tsx`) with a citation owner
-(`citationNarratives.ts`, as `arrestNarratives.ts`): list, add, edit under the narrative's own lock, delete, while
-the citation is being edited. Add and edit need `records.write` and `citation.write`; delete `records.delete` and
+(`citationNarratives.ts`, as `incidentNarratives.ts`): list, add, edit under the narrative's own lock, delete, while
+the citation is being edited, an issued one's while it is corrected (owner ruling). Add and edit need `records.write` and `citation.write`; delete `records.delete` and
 `citation.write`; the server refuses them on a deleted citation.
 
 ## Build on what exists
@@ -546,7 +547,7 @@ on the owner. 14 is the API session's PR 15. 3 stays with the Data track. 6 and 
    `StateProfile`: whether the state has its own printed citation form (Print, docket and page) and whether a
    demanded earlier hearing waives the minimum days. Coming as two booleans on `ClientSettingsDto` (working names
    `hasStateCitationForm`, `citationMinimumWaivedOnEarlierHearingDemand`). Built (#382) and used since PR 4 for the
-   docket and page and the earlier-hearing demand; Print follows in PR 8.
+   docket and page and the earlier-hearing demand, and since PR 8 for Print.
 2. **The violation flag catalogue's labels and groups** over HTTP (coming as `GET /citations/violation-flags`). The contract has the keys (`ViolationFlagKey`,
    an enum of names such as `UnableToStop`), not what the form calls them or how it groups them; the grid must not
    invent either. Built (#382): since PR 4 the flags are the catalogue's boxes, by its labels and sections.

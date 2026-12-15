@@ -6,8 +6,8 @@
 // sent with the same save (CitationCharges.tsx, CitationIncidents.tsx); its narratives change while it is edited, each
 // saved at once (citationNarratives.ts), and Print links to the state's printed form where there is one. A record type
 // the user cannot read is not rendered at all, never as an empty section or "None": the snapshot, vehicle, violation and
-// officer are the citation's own record. What only some states' law has (the docket and page of a state's printed form, a demand for an earlier
-// hearing) shows only where the server's StateProfile answers say the agency's state has it.
+// officer are the citation's own record. What only some states' law has (the docket and page of a state's printed form,
+// a demand for an earlier hearing) shows only where the server's StateProfile answers say the agency's state has it.
 import { useEffect, useState, type ReactNode } from 'react';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
@@ -19,7 +19,6 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { LockBadge } from '../../components/LockBadge';
 import { NarrativesSection } from '../../components/NarrativesSection';
-import { citationNarrativeOwner } from './citationNarratives';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -43,6 +42,7 @@ import {
   type Citation,
 } from './api';
 import { citationFormId, useCitationEditing } from './CitationEditing';
+import { citationNarrativeOwner } from './citationNarratives';
 import { CitationActions, type IssueProblem } from './CitationActions';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { issueTargets } from './issueTargets';

@@ -211,7 +211,10 @@ vi.mock('./api', async (original) => ({
   }),
   citationNarrativesQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'narratives'],
-    queryFn: () => Promise.resolve([]),
+    queryFn: () => {
+      subReads += 1;
+      return Promise.resolve([]);
+    },
   }),
   citationCorrectionsQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'corrections'],
@@ -1687,10 +1690,11 @@ describe('issue and delete', () => {
   });
 
   it('lets its own lock go first while editing, then deletes, and reads nothing of the citation after', async () => {
-    // A role that reads the linked incidents and charges too, so their reads are gated as well.
-    user = { ...user, permissions: [...user.permissions, 'incident.read', 'charge.read'] };
+    // A role that reads the linked incidents, charges and narratives too, so their reads are gated as well.
+    user = { ...user, permissions: [...user.permissions, 'incident.read', 'charge.read', 'records.read'] };
     await modify();
-    expect(subReads).toBeGreaterThanOrEqual(3);
+    // The issue check, the linked incidents and charges, and the narratives.
+    expect(subReads).toBeGreaterThanOrEqual(4);
     await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' at night');
     await userEvent.click(screen.getByRole('button', { name: 'Delete…' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete this pending citation?' });
