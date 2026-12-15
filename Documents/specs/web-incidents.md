@@ -350,15 +350,18 @@ everywhere else.
   The NIBRS check's DE 2 findings (115, 117, RMS-001) name the action.
 - **Who.** `CorrectIncidentNumberCommand` (`Incidents/Commands/CorrectIncidentNumber/`) requires
   `incident.correct-number` ("Correct a report's incident number, with a reason"; requires `incident.read`), held by
-  default by Records, Records supervisor and Admin, not Officer or Supervisor. A role an agency edited does not gain it:
-  1.3R R9 shows it as pending once PR 4 ships (it is not in `RolePermissions.AsOfRoleEditor`), or the administrator
-  adds it on the Roles page; no data step gives it.
+  default by Records, Records supervisor and Admin, not Officer or Supervisor. A role an agency edited does not gain it
+  (it is not in `RolePermissions.AsOfRoleEditor`), and no data step gives it (owner decision of 15 December): 1.3R R9
+  shows it as pending once PR 4 ships. Until then it is added on the Roles page, and only by someone who holds it (D37).
+  So an agency that edited its Admin role, and whose administrators hold no unedited Records or Records supervisor role,
+  has nobody who may add it: a Super user adds it or resets the role.
 - **The number.** Trimmed and put in capitals, then held to NIBRS data element 2
   (`IncidentNumberCorrectionRules`, in the validator and the domain): required, no blank (error 115), only A to Z,
   0 to 9 and hyphens (117), at most 12 characters, and not the number the report has now. No other incident of the
-  agency may have it, deleted and restricted ones included, in any letter case (`incident.number.taken`, a read to
-  decide, so the refusal names no report); the agency's unique index is the last word. The reason is required, at
-  most 500 characters.
+  agency may have it, deleted and restricted ones included, in any letter case and with blanks around a stored number
+  ignored, as NIBRS sends it (`incident.number.taken`, a read to decide, so the refusal names no report). The agency's
+  unique index on the number catches only the same number in the same case saved at the same moment: the handler's
+  check is the real one. The reason is required, at most 500 characters.
 - **When.** On a Draft, Open or Closed report, approved ones included, with no amendment and no return for
   re-approval: a records act, not authorship (`IncidentReviewFreeze` treats `IncidentNumberCorrectedDomainEvent` as a
   status change, so the corrector does not become an author). Refused on a deleted, voided or archived report, while
@@ -375,6 +378,9 @@ everywhere else.
   holder sees "Correct incident number" on a Draft, Open or Closed report not waiting for review;
   `CorrectNumberDialog.tsx` asks for the number and the reason, says the server's refusals on their fields and keeps
   what was typed on any other. Every reader sees "Number corrected from ... on ... Reason: ..." under the numbers.
+- **Not done: the classic editor.** `/incidents/{n}` (`IncidentDetails.razor`, until classic B4 removes it) still
+  offers the Incident Number field in Modify mode. Changing it there is refused by the server like any other save,
+  and the refusal shows as a page banner, not on the field. Left for B4 under the React-only rule for classic pages.
 
 ## Room for report approval
 

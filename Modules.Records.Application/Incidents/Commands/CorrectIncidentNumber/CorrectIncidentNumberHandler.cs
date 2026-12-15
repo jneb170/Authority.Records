@@ -62,14 +62,16 @@ public sealed class CorrectIncidentNumberHandler(
 
     /// <summary>
     /// Whether another incident of the agency has the number, deleted ones and those the user may not open included (the
-    /// unique index counts them), in any letter case: a read to decide (<c>ReadToDecide</c>), so the answer says only that
-    /// the number is in use, never which report has it.
+    /// unique index counts them), in any letter case and with blanks around a stored number ignored, as NIBRS reports it
+    /// (data element 2 goes out trimmed and in capitals, so " 26-1" and "26-1" would be one number at the state): a read
+    /// to decide (<c>ReadToDecide</c>), so the answer says only that the number is in use, never which report has it.
     /// </summary>
     private Task<bool> NumberTakenAsync(Incident incident, CancellationToken cancellationToken)
     {
+        // The corrected number is already trimmed and in capitals (IncidentNumberCorrectionRules.Normalize).
         var number = incident.IncidentNum.ToLower();
         return dbContext.Incidents.AsNoTracking().ReadToDecide(dbContext.Access)
-            .AnyAsync(i => i.Id != incident.Id && i.IncidentNum.ToLower() == number, cancellationToken);
+            .AnyAsync(i => i.Id != incident.Id && i.IncidentNum.Trim().ToLower() == number, cancellationToken);
     }
 
     private static DomainException Taken(string number) =>

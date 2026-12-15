@@ -74,7 +74,7 @@ public sealed class IncidentNumberCorrectionTests : ProjectionHarness
     }
 
     [Fact]
-    public async Task A_number_another_incident_of_the_agency_has_is_refused_in_any_case_and_even_if_that_incident_is_deleted()
+    public async Task A_number_another_incident_of_the_agency_has_is_refused_in_any_case_with_blanks_around_it_and_even_if_that_incident_is_deleted()
     {
         var other = await CreateIncidentAsync("26-00301", open: false);
         var deleted = await CreateIncidentAsync("26-00302", open: false);
@@ -90,6 +90,11 @@ public sealed class IncidentNumberCorrectionTests : ProjectionHarness
         await CreateIncidentAsync("26-abc", open: false);
         var cased = await Assert.ThrowsAsync<DomainException>(() => Send(new CorrectIncidentNumberCommand(id, "26-ABC", "Typed wrong.")));
         Assert.Equal("incident.number.taken", cased.Code);
+
+        // Nor do blanks a client stored around another incident's number make it free: NIBRS sends both as 26-00303.
+        await CreateIncidentAsync(" 26-00303 ", open: false);
+        var blanks = await Assert.ThrowsAsync<DomainException>(() => Send(new CorrectIncidentNumberCommand(id, "26-00303", "Typed wrong.")));
+        Assert.Equal("incident.number.taken", blanks.Code);
 
         var dto = await Send(new GetIncidentByIdQuery(id));
         Assert.Equal("26-0030X", dto!.Details.IncidentNum);

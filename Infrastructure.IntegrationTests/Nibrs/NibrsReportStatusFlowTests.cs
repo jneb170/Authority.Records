@@ -8,6 +8,7 @@ using Modules.Records.Application.Arrests.Commands.ReleaseArrestLock;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.CorrectIncidentNumber;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
@@ -379,6 +380,33 @@ public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
             (replayed!.Status, replayed.ChangeSummary, replayed.ChangedAtUtc, replayed.CurrentFingerprint));
         await using (var db = CreateDb())
             Assert.Equal(before, AuditRows(db));
+    }
+
+    [Fact]
+    public async Task A_corrected_number_marks_the_accepted_report_and_a_replay_of_the_correction_changes_nothing()
+    {
+        // Data element 2 changed: the state holds the report under the old number, so it needs replacing.
+        var incidentId = await OpenRobberyAsync();
+        var accepted = await AcceptIncidentAsync(incidentId);
+        string previous;
+        await using (var db = CreateDb())
+            previous = (await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incidentId)).IncidentNum;
+
+        await Send(new CorrectIncidentNumberCommand(incidentId, "26-RENUM1", "Typed the wrong year."));
+
+        var stored = await StoredAsync(NibrsReportSourceKind.Incident, incidentId);
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, stored!.Status);
+        var view = await IncidentStatusAsync(incidentId);
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, view.Status);
+        Assert.NotEqual(accepted.CurrentFingerprint, view.CurrentFingerprint);
+        Assert.Equal(incidentId, Assert.Single((await Send(new GetNibrsWorkQueueQuery())).Items).SourceId);
+
+        // The outbox processor delivers the correction again.
+        await Publish(new IncidentNumberCorrectedDomainEvent(incidentId, UserA, previous, "26-RENUM1", "Typed the wrong year."));
+
+        var replayed = await StoredAsync(NibrsReportSourceKind.Incident, incidentId);
+        Assert.Equal((stored.Status, stored.ChangeSummary, stored.ChangedAtUtc, stored.CurrentFingerprint),
+            (replayed!.Status, replayed.ChangeSummary, replayed.ChangedAtUtc, replayed.CurrentFingerprint));
     }
 
     [Fact]
