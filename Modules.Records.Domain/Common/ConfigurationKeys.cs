@@ -418,6 +418,14 @@ public static class ConfigurationKeys
     public const string VehicleStatusNotice = "VehicleStatusNotice";
 
     /// <summary>
+    /// Whether the citation vehicle indexer makes and links vehicle records from the agency's issued citations (roadmap 1.9,
+    /// D17): <see cref="VehicleIndexFromCitationsModes.On"/> (default) or <see cref="VehicleIndexFromCitationsModes.Off"/>. Off
+    /// marks the citations the indexer reaches <c>Off</c> and makes nothing; back to On queues them again. A user can still
+    /// link a citation by hand.
+    /// </summary>
+    public const string VehicleIndexFromCitations = "VehicleIndexFromCitations";
+
+    /// <summary>
     /// How many days before its stated expiry an order in effect is flagged "expiring soon" on lists and name records
     /// (roadmap 1.18, D15). Whole number 0 to 90; 0 switches the flag off. Read through
     /// <c>ProtectionOrderSettings.ExpiringSoonDays</c>.

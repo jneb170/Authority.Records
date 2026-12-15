@@ -159,9 +159,9 @@ internal static class VehicleRules
     /// Refuses a change that would leave a shared vehicle with no identifier (D1) unless the user is of the agency
     /// that entered it and everything recorded on it is that agency's: otherwise the vehicle would vanish from the
     /// agencies that relied on it, or from the shared property items that name it (D24). Plates, person links, status
-    /// entries and involvements (removed and unlinked ones too, which are history) count, and so do property items;
-    /// citation links come with PR 7. A vehicle nothing identifies belongs to one report (D1), so the agency's own
-    /// involvements must all be on one report. The checks across agencies answer only yes or no.
+    /// entries and involvements (removed and unlinked ones too, which are history) count, and so do property items and
+    /// citation links (PR 7). A vehicle nothing identifies belongs to one report (D1), so the agency's own involvements and
+    /// citation links must all be on one report. The checks across agencies answer only yes or no.
     /// </summary>
     public static async Task EnsureMayLoseIdentityAsync(
         IApplicationDbContext db, ITenantProvider tenantProvider, Vehicle vehicle, bool wasIdentified, CancellationToken cancellationToken)
@@ -180,7 +180,10 @@ internal static class VehicleRules
                                  .AnyAsync(e => e.VehicleId == vehicle.Id && e.AgencyId != vehicle.AgencyId, cancellationToken)
                              || await db.VehicleInvolvements.AsNoTracking()
                                  .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
-                                 .AnyAsync(i => i.VehicleId == vehicle.Id && i.AgencyId != vehicle.AgencyId, cancellationToken);
+                                 .AnyAsync(i => i.VehicleId == vehicle.Id && i.AgencyId != vehicle.AgencyId, cancellationToken)
+                             || await db.CitationVehicleLinks.AsNoTracking()
+                                 .IgnoreQueryFilters([QueryFilterNames.Agency])
+                                 .AnyAsync(l => l.VehicleId == vehicle.Id && l.AgencyId != vehicle.AgencyId, cancellationToken);
         if (othersRecorded)
             throw new DomainException("vehicle.identity",
                 "This vehicle's VIN, plate or owner-applied number cannot all be removed while other agencies have recorded on it.");
@@ -190,7 +193,10 @@ internal static class VehicleRules
             .Where(i => i.VehicleId == vehicle.Id)
             .Select(i => new { i.OwnerType, i.OwnerId })
             .Distinct()
-            .CountAsync(cancellationToken);
+            .CountAsync(cancellationToken)
+            + await db.CitationVehicleLinks.AsNoTracking()
+                .IgnoreQueryFilters([QueryFilterNames.Agency])
+                .CountAsync(l => l.VehicleId == vehicle.Id, cancellationToken);
         if (reports > 1)
             throw new DomainException("vehicle.identity",
                 "This vehicle is on more than one report, so its VIN, plate or owner-applied number cannot all be removed.");
@@ -207,7 +213,7 @@ internal static class VehicleRules
 
     /// <summary>
     /// D19: a vehicle any agency still relies on is not deleted: one on a report (linked), with a status entry not removed,
-    /// or named by a property item not deleted (D24); citation links come with PR 7. The checks look across agencies and
+    /// named by a property item not deleted (D24), or linked to a citation (PR 7). The checks look across agencies and
     /// name none of them.
     /// </summary>
     public static async Task EnsureMayDeleteAsync(IApplicationDbContext db, Vehicle vehicle, CancellationToken cancellationToken)
@@ -220,6 +226,10 @@ internal static class VehicleRules
                 .IgnoreQueryFilters([QueryFilterNames.Agency])
                 .AnyAsync(p => p.VehicleId == vehicle.Id, cancellationToken))
             throw new DomainException("vehicle.in-use", "A property record names this vehicle, so it cannot be deleted.");
+        if (await db.CitationVehicleLinks.AsNoTracking()
+                .IgnoreQueryFilters([QueryFilterNames.Agency])
+                .AnyAsync(l => l.VehicleId == vehicle.Id, cancellationToken))
+            throw new DomainException("vehicle.in-use", "This vehicle is linked to citations, so it cannot be deleted.");
 
         if (await db.VehicleStatusEntries.AsNoTracking()
                 .IgnoreQueryFilters([QueryFilterNames.Agency])

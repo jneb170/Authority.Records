@@ -277,6 +277,29 @@ describe('VehicleScreen', () => {
     expect(within(card).getByText(/Property entries naming this vehicle are withheld/)).toBeInTheDocument();
   });
 
+  it('lists the citations linked to the vehicle, and does not call it on no report', async () => {
+    reports = {
+      involvements: [],
+      propertyInvolvements: [],
+      withheldReportTypes: [],
+      citationLinks: [
+        {
+          citationId: '6f1c2d3e-0000-4000-8000-000000000001',
+          citationNumber: 'C-2026-00017',
+          issuedAtUtc: '2026-10-14T14:30:00Z',
+          linkedBy: 'Indexer',
+          linkedAtUtc: '2026-10-14T15:00:00Z',
+        },
+      ],
+    };
+    show();
+    const card = await screen.findByRole('region', { name: 'Your agency’s reports' });
+    const list = await within(card).findByRole('list', { name: 'Citations the vehicle is linked to' });
+    expect(within(list).getByRole('link', { name: 'Citation C-2026-00017' })).toBeInTheDocument();
+    expect(within(list).getByText('Linked from the citation')).toBeInTheDocument();
+    expect(within(card).queryByText('Not on any report you can open.')).not.toBeInTheDocument();
+  });
+
   it('shows the reports to a role with vehicle.read but not records.read: the server withholds by type itself', async () => {
     user.permissions = user.permissions.filter((p) => p !== 'records.read');
     reports = {

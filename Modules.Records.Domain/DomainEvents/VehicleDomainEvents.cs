@@ -97,3 +97,26 @@ public sealed record ReportVehicleSnapshotRefreshedDomainEvent(
     string OwnerType,
     Guid OwnerId,
     Guid UserId) : DomainEvent;
+
+/// <summary>
+/// An issued citation's vehicle was linked to an index vehicle (roadmap 1.9, D16), by the indexer (<paramref name="UserId"/>
+/// empty) or a user. Ids and who only: never the plate, make or year the link read (D21).
+/// </summary>
+public sealed record CitationVehicleLinkedDomainEvent(
+    Guid LinkId,
+    Guid CitationId,
+    Guid VehicleId,
+    string LinkedBy,
+    Guid UserId) : DomainEvent;
+
+/// <summary>
+/// A citation's vehicle link took another state than linked: ambiguous or failed with its reason code, not indexable, off, or
+/// handed back to the indexer (pending). Ids, the state and who only (D21).
+/// </summary>
+public sealed record CitationVehicleLinkStateChangedDomainEvent(
+    Guid LinkId,
+    Guid CitationId,
+    string State,
+    string? FailureCode,
+    string LinkedBy,
+    Guid UserId) : DomainEvent;

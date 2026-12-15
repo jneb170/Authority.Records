@@ -913,6 +913,22 @@ internal static partial class AuditLogEntryFactory
             case VehicleStatusRemovedDomainEvent removed:
                 return new AuditLogMetadata("Warning", "VehicleStatus", "Removed",
                     Truncate($"Vehicle status entry removed as entered in error. Reason: {Scrubbed(removed.Reason, tokenizer)}", AuditMessageMaxLength));
+
+            // A citation's vehicle link (D16): the citation's agency's own trail, ids and the state only, never the plate.
+            case CitationVehicleLinkedDomainEvent linked:
+                return new AuditLogMetadata("Information", "CitationVehicleLink", "Linked", linked.LinkedBy == CitationVehicleLinkers.User
+                    ? "Citation vehicle linked to a vehicle record by a user."
+                    : "Citation vehicle linked to a vehicle record by the citation vehicle indexer.");
+            case CitationVehicleLinkStateChangedDomainEvent changed:
+                return new AuditLogMetadata("Information", "CitationVehicleLink", changed.State, changed.State switch
+                {
+                    CitationVehicleLinkStates.Pending => "Citation vehicle link handed back to the citation vehicle indexer.",
+                    CitationVehicleLinkStates.Ambiguous => $"Citation vehicle left for a person to link ({changed.FailureCode}).",
+                    CitationVehicleLinkStates.Failed => $"Citation vehicle could not be indexed ({changed.FailureCode}).",
+                    CitationVehicleLinkStates.NotIndexable => "Citation vehicle has no plate to index.",
+                    CitationVehicleLinkStates.Off => "Citation vehicle not indexed: the agency's VehicleIndexFromCitations is Off.",
+                    _ => "Citation vehicle link changed.",
+                });
         }
 
         // Finalising an arrest lets its incidents close and the arrest be archived (roadmap 1.4 PR 4c).

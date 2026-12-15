@@ -113,7 +113,7 @@ packet proposes smaller PRs; the conductor decides whether to take the split. **
 
 No unbuilt dependency at `b3c335b`:
 
-- **Closing out an item:** 1.9 PR 7, 1.25 PR 8, PR 13, PR 14 and
+- **Closing out an item:** 1.25 PR 8, PR 13, PR 14 and
   cleanup A, web-citations PR 5.
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
@@ -338,14 +338,6 @@ Spec `Documents/specs/1.25-http-api-remaining.md`. Less is left than the Progres
 |---|---|---|---|---|---|
 | [1.25-pr14](1.25-pr14.md) | Slice G, administration no other track owns | M | Opus `xhigh` | proposed | nothing unmerged |
 | [1.25-cleanup](1.25-cleanup.md) | delete `UpdateArrestDetailsCommand`, record versions required, item finished | S and M | Opus `xhigh` (A may be Sonnet `medium`: see the packet) | A (built), B (two PRs) | A: nothing. B: 1.25 PR 8, 13 and 14 |
-
-### 1.9 Vehicle index
-
-Spec `Documents/specs/1.9-vehicle-index.md`. The last PR.
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.9-pr7](1.9-pr7.md) | the citation's vehicle as a snapshot of an index record | L | Opus `xhigh` | proposed | nothing unmerged |
 
 ### React citation screens
 

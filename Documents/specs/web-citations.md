@@ -42,7 +42,7 @@ listed under [Build on what exists](#build-on-what-exists).
       (`GET /citations/violation-flags`), the hand-ticked ones sent once changed, a charge's shown and never sent. The
       docket and page are edited only where `hasStateCitationForm`, the earlier-hearing demand shown only where
       `citationMinimumWaivedOnEarlierHearingDemand`. The officer can be taken from a name record (`sourceNameId` and its
-      number). The citation's vehicle stays its own text: linking it to the vehicle index is 1.9 PR 7.
+      number). The citation's vehicle stays its own text: 1.9 PR 7 (#722) links it to the vehicle index beside it (`CitationVehicleLink`), never changing it.
 - [ ] **PR 5. Charges and incidents, under the lock**, staged and sent in the one save.
 - [x] **PR 6. New citation**, `/app/citations/new` and `?incident=<id>`, in one press: since #382 one POST carries the
       defendant, place, court, incidents and charges, so there is no second step.

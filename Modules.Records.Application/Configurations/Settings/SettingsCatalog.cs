@@ -759,6 +759,22 @@ public static class SettingsCatalog
             ResolveWith = (stored, _state) =>
                 VehicleStatusValues.Join(VehicleStatusValues.FromSetting(stored, VehicleStatusValues.NoticeDefault)),
         },
+        new()
+        {
+            Key = ConfigurationKeys.VehicleIndexFromCitations,
+            Area = SettingAreas.Vehicles,
+            Title = "Vehicle records from citations",
+            Description = "Whether the citation vehicle indexer links each issued citation's vehicle to a vehicle record, by its plate and " +
+                          "state, and makes one when no vehicle carries the plate. On by default. Off makes nothing and marks the citations it " +
+                          "reaches Off; switching back to On indexes them. Nothing printed on a citation changes either way, and a user with " +
+                          "citation.write and vehicle.read can still link a citation by hand.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((VehicleIndexFromCitationsModes.On, "Link and make vehicle records from issued citations"),
+                                    (VehicleIndexFromCitationsModes.Off, "Do not index citations")),
+            DefaultFor = _ => VehicleIndexFromCitationsModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.VehicleIndexFromCitations, VehicleIndexFromCitationsModes.All),
+        },
 
         // ---- Cases ----
         new()

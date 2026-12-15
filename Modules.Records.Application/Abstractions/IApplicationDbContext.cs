@@ -35,6 +35,9 @@ public interface IApplicationDbContext
     DbSet<VehiclePlate> VehiclePlates { get; }
     DbSet<VehiclePersonLink> VehiclePersonLinks { get; }
     DbSet<VehicleStatusEntry> VehicleStatusEntries { get; }
+
+    /// <summary>Which index vehicle each issued citation's vehicle is (roadmap 1.9, D16). Agency-owned.</summary>
+    DbSet<CitationVehicleLink> CitationVehicleLinks { get; }
     DbSet<ProtectionOrder> ProtectionOrders { get; }
     DbSet<Warrant> Warrants { get; }
     DbSet<Mugshot> Mugshots { get; }

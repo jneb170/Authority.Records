@@ -627,6 +627,31 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>
+    /// Test arrangement only: an issued citation of <paramref name="agencyId"/> recording a vehicle with
+    /// <paramref name="plate"/> (state unknown), written as the citation screens leave one, for the citation vehicle link
+    /// (1.9 PR 7); its id.
+    /// </summary>
+    public async Task<Guid> AddIssuedCitationWithVehicleAsync(Guid agencyId, string plate)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var citation = new Modules.Records.Domain.Entities.Citation(
+            JurisdictionId, agencyId, "Speeding", new DateTime(2026, 10, 14, 9, 30, 0), "VL-" + Guid.NewGuid().ToString("N")[..10]);
+        db.Citations.Add(citation);
+        db.Entry(citation).Property(nameof(Modules.Records.Domain.Entities.Citation.IsIssued)).CurrentValue = true;
+        db.CitationReadModels.Add(Modules.Records.Application.ReadModels.CitationReadModel.From(citation));
+        db.CitationVehicles.Add(new Modules.Records.Domain.Entities.CitationVehicle(
+            JurisdictionId, agencyId, citation.Id, plate, null, 2027, 2019, "Toyota", null, null, false, false));
+        await db.SaveChangesAsync();
+        return citation.Id;
+    }
+
+    /// <summary>
     /// Test arrangement only: makes a vehicle its entering agency's only (1.9 D1), as removing its last identifier would,
     /// without the guards that refuse it while a shared item names it. For tests of what other agencies are shown.
     /// </summary>

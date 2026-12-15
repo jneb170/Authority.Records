@@ -38,9 +38,9 @@ Start-up, health and settings:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Modules.Records.UI/Program.cs` | 56-65 | `AddDataProtection` (62), `SetApplicationName` (63), `PersistKeysToFileSystem` (64) | Keys in a directory when `DataProtection:KeysPath` is set; the application name is set only in this branch. |
-| `Modules.Records.UI/Program.cs` | 75-112 | `DemoVisitorCleanupService` (79), `NameDuplicateScanService` (85), `UserSessionSweeper` (88), `RecordTimeBackfillService` (93), `ReportFactsWorker` (99), `NibrsSubmissionWorker` (105), `NibrsRecheckWorker` (112) | Seven of the hosted services, each "in the one deployed host". |
-| `Modules.Records.UI/Program.cs` | 191-213 | `AddRecordsHealthChecks` (191), `UseHsts` (211), `CanonicalHostRedirectMiddleware` (212) | Health registered; HSTS and the `www` redirect outside Development. |
-| `Modules.Records.UI/Program.cs` | 269-380 | `PrepareAsync` (288), `AuditIntegrityStartup` (296), `LegacyMugshotUrlRepair` (300), `RecordRestrictionBackfill` (314), `RunStartupMaintenanceAsync` (357), `SuperUserBootstrapper` (362), `DemoSeeder` (377) | **Everything that writes before `app.Run()`**: migrate, the audit epoch, the once-only data steps, maintenance, the first Super user, the demo seed. 1.6I PR 2 splits this. |
+| `Modules.Records.UI/Program.cs` | 75-118 | `DemoVisitorCleanupService` (79), `NameDuplicateScanService` (85), `CitationVehicleIndexerService` (91), `UserSessionSweeper` (94), `RecordTimeBackfillService` (99), `ReportFactsWorker` (105), `NibrsSubmissionWorker` (111), `NibrsRecheckWorker` (118) | Eight of the hosted services, each "in the one deployed host". |
+| `Modules.Records.UI/Program.cs` | 197-219 | `AddRecordsHealthChecks` (197), `UseHsts` (217), `CanonicalHostRedirectMiddleware` (218) | Health registered; HSTS and the `www` redirect outside Development. |
+| `Modules.Records.UI/Program.cs` | 275-386 | `PrepareAsync` (294), `AuditIntegrityStartup` (302), `LegacyMugshotUrlRepair` (306), `RecordRestrictionBackfill` (320), `RunStartupMaintenanceAsync` (363), `SuperUserBootstrapper` (368), `DemoSeeder` (383) | **Everything that writes before `app.Run()`**: migrate, the audit epoch, the once-only data steps, maintenance, the first Super user, the demo seed. 1.6I PR 2 splits this. |
 | `Modules.Records.UI/Endpoints/HealthEndpoints.cs` | 31-99 | `Path` (33), `LivePath` (34), `ReadyPath` (35), `AddRecordsHealthChecks` (43), `MapRecordsHealthChecks` (58) | Three anonymous endpoints; bodies hold statuses, check names and the commit only. |
 | `Modules.Records.UI/Endpoints/HealthEndpoints.cs` | 116-222 | `ReadinessOptions` (116), `DatabaseHealthCheck` (132), `PendingMigrationsHealthCheck` (159), `OutboxLagHealthCheck` (189) | `/health` runs the first; `/health/ready` all three. No other worker is checked. |
 | `Shared.Infrastructure/Persistence/PostgresDatabaseStartup.cs` | 34-79 | `PrepareAsync` (46) | Waits for the server, then both contexts; answers whether the records database is empty. |
@@ -105,7 +105,7 @@ See "Shared files" and "Order between items" in `Documents/build-packets/README.
 - **`Dockerfile`**: 1.6I PR 4 (the new project, the RDS certificate bundle) against 1.8 PR 2 (the attachments path).
 - **`Modules.Records.UI/Endpoints/HealthEndpoints.cs`**: 1.6I PR 3 and 8a, 1.6 PR 6 (the scanner check), and 1.20 PR 4 (a readiness check for its restore check).
 - **1.20 PR 4** also keeps a journal file on a new compose volume and deletes files at both mugshot locations: on AWS the journal needs a home that outlives a task, and the delete is the S3 store's (1.6I, "Risks" and D23).
-- **A hosted service added by another item** after 1.6I PR 3 reports to the worker status, and after PR 8a waits for leadership; the packets of 1.8 PR 3 (the orphan sweeper), 1.9 PR 7, 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5 and 1.20 PR 4 name such services.
+- **A hosted service added by another item** after 1.6I PR 3 reports to the worker status, and after PR 8a waits for leadership; the packets of 1.8 PR 3 (the orphan sweeper), 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5 and 1.20 PR 4 name such services, and 1.9 PR 7 added `CitationVehicleIndexerService`.
 
 What the packets add (`Documents/build-packets/1.6I-*.md`):
 

@@ -98,6 +98,8 @@ public static class CourtOrderStoreCatalog
             "DefendantSignatureText", "ComplainantSignatureText"),
         new("CitationViolationFlags", CourtOrderStoreClass.PartOf, Citations),
         new("CitationVehicles", CourtOrderStoreClass.PartOf, Citations),
+        // Which index vehicle the citation's vehicle is (1.9, D16): the plate, state, make and year it read.
+        new("CitationVehicleLinks", CourtOrderStoreClass.PartOf, Citations),
         new("CitationCorrections", CourtOrderStoreClass.PartOf, Citations, "Reason"),
 
         // ---- Part of an incident ----
