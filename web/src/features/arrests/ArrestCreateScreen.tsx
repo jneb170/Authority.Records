@@ -42,6 +42,7 @@ import {
   createArrest,
   droppedIncidents,
   newArrestDefaults,
+  nextArrestDefaults,
   newArrestLabels,
   newArrestSchema,
   newArrestServerFields,
@@ -237,9 +238,9 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
         search: outcome.kind === 'partly-saved' ? { modify: 1 } : {},
       });
     } else if (saveAndNew.current) {
-      // Save and new: the incident stays, the rest is cleared.
+      // Save and new: the incident stays, and so do the time, the place and the type; the rest is cleared.
       saveAndNew.current = false;
-      form.reset(newArrestDefaults(zone));
+      form.reset(nextArrestDefaults(zone, form.getValues()));
       setArrestee(undefined);
       setOthers([]);
       setCharges([]);
