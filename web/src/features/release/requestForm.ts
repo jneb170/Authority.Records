@@ -197,7 +197,7 @@ export const fieldLabels: Record<keyof RequestFormValues, string> = {
   requesterKind: 'Kind of requester',
   requesterOrganization: 'Organization',
   requesterContact: 'Contact details',
-  receivedVia: 'Received by',
+  receivedVia: 'How it arrived',
   receivedAt: 'Received at',
   postmarkedOn: 'Postmark date',
   description: 'What was asked for',

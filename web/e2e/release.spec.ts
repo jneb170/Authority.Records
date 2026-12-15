@@ -29,7 +29,7 @@ test('log a request, prepare its basic information, be refused as its preparer, 
   await expect(page.getByRole('heading', { level: 1, name: 'Log a request' })).toBeVisible();
   await page.getByRole('textbox', { name: /^Requester/ }).fill('Quinn Example');
   await chooseOption(page, /Kind of requester/, 'News media');
-  await chooseOption(page, /Received by/, 'E-mail');
+  await chooseOption(page, /How it arrived/, 'E-mail');
   await page.getByRole('textbox', { name: /^What was asked for/ }).fill('Basic information on the bar fight report.');
   // Scrolled into view and focused first, then typed as a user does: fill() can scroll the page, and React Aria closes an
   // open list when the page scrolls (#478), so on a full run the option never showed.
