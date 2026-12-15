@@ -4,6 +4,7 @@ using Modules.Records.Application.Arrests.Commands.FinalizeArrest;
 using Modules.Records.Application.Arrests.Commands.OpenArrest;
 using Modules.Records.Application.Arrests.Queries.GetArrestReadiness;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
@@ -62,6 +63,36 @@ public sealed partial class IncidentReviewFlowTests
         var other = await CreateArrestAsync(AgencyB, named: true);
         ActAs(OtherAgencySergeant, AgencyB, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.True((await Send(new GetArrestReadinessQuery(other.Id)))!.IsComplete);
+    }
+
+    /// <summary>
+    /// Usability item 7, "warn, don't block, on drafts": the arrest type the agency requires is listed, not demanded,
+    /// until the arrest is finalized, which is refused without one. Another agency's setting is not this agency's.
+    /// </summary>
+    [Fact]
+    public async Task Finalizing_is_refused_without_the_arrest_type_the_agency_requires()
+    {
+        var arrest = await CreateArrestAsync(AgencyA, named: true);
+        await using (var db = CreateDb())
+        {
+            db.PicklistSettings.Add(new PicklistSetting(JurisdictionId, AgencyB, PicklistTypes.ArrestType, isRequired: true));
+            await db.SaveChangesAsync();
+        }
+        ActAsOfficer();
+        await SetAsync(ConfigurationKeys.ReportApprovalRequired, "Incident,Supplement");
+        await Send(new OpenArrestCommand(arrest.Id));
+
+        await using (var db = CreateDb())
+        {
+            db.PicklistSettings.Add(new PicklistSetting(JurisdictionId, AgencyA, PicklistTypes.ArrestType, isRequired: true));
+            await db.SaveChangesAsync();
+        }
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new FinalizeArrestCommand(arrest.Id)));
+        Assert.Equal("arrest.finalize.type-required", refused.Code);
+        await using (var db = CreateDb())
+            Assert.False((await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == arrest.Id)).IsFinalized);
+        Assert.Equal([ArrestReadinessItems.ArrestType], (await Send(new GetArrestReadinessQuery(arrest.Id)))!.Missing);
     }
 
     [Fact]

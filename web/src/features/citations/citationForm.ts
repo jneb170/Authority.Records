@@ -218,7 +218,10 @@ function checkIssueDate(
 /* ---------------------------------------------------------------------------------------------------------------- */
 
 export interface EditContext extends TimeCheck {
-  /** Whether the agency requires a court (GET /picklists/Court/setting): the save refuses a citation without one. */
+  /**
+   * Whether a save needs a court: the agency requires one (GET /picklists/Court/setting) and the citation is issued. A
+   * pending one is saved without it, and the field warns (courtDraftWarning).
+   */
   courtRequired: boolean;
   /** The citation as loaded: its time of day is unknown (the field starts empty). */
   timeUnknown: boolean;
@@ -240,6 +243,13 @@ export interface EditContext extends TimeCheck {
    */
   loadedSnapshot?: Record<SnapshotField, string>;
 }
+
+/**
+ * What the court field says while the agency requires a court and a pending citation has none: it can be saved, and
+ * issuing will ask for it (usability item 7, "warn, don't block, on drafts").
+ */
+export const courtDraftWarning =
+  'Your agency needs a court before the citation is issued. You can save without one for now.';
 
 export const citationFormSchema = (ctx: EditContext) =>
   z
@@ -822,7 +832,7 @@ export function toPartRequests(
 /* A new citation (PR 6): one POST, which since #382 takes the defendant, place, court and charges too.               */
 /* ---------------------------------------------------------------------------------------------------------------- */
 
-export const newCitationSchema = (ctx: TimeCheck & { courtRequired: boolean; defendantRequired?: boolean }) =>
+export const newCitationSchema = (ctx: TimeCheck & { defendantRequired?: boolean }) =>
   z
     .object({
       timeUnknown: z.boolean(),
@@ -837,11 +847,10 @@ export const newCitationSchema = (ctx: TimeCheck & { courtRequired: boolean; def
       locationId: z.string(),
     })
     .superRefine((v, issues) => {
-      const add = (path: 'issueDate' | 'issueDateChoice' | 'courtId' | 'defendantNameId', message: string) =>
+      const add = (path: 'issueDate' | 'issueDateChoice' | 'defendantNameId', message: string) =>
         issues.addIssue({ code: 'custom', path: [path], message });
-      // The create does not check the court; the first save after it would refuse a citation without one where the
-      // agency requires it (SaveCitationPageCommandValidator), so the form asks for it now (spec, "New citation").
-      if (ctx.courtRequired && !v.courtId) add('courtId', 'Court is required.');
+      // The court is not asked for, even where the agency requires one: a new citation is pending, saved without one,
+      // and the screen warns; issuing refuses it without one (usability item 7, "warn, don't block, on drafts").
       // The create accepts none ("or leave it out"), but a citation with no defendant is blank on every list, so the form
       // asks for one where the role can search and create names (so one can always be had); other roles are left as the server allows.
       if (ctx.defendantRequired && !v.defendantNameId) add('defendantNameId', 'Choose the defendant.');

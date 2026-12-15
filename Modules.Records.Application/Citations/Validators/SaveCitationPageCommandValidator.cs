@@ -30,11 +30,13 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
                 !string.IsNullOrWhiteSpace(number) || dbFactory is null || !await IsIssuedAsync(dbFactory, cmd.CitationId, cancellationToken))
             .WithMessage("An issued citation keeps its citation number.");
 
-        // The citation page marks the court required when the agency's Court picklist setting says so (1.25 slice C:
-        // the page's rule, held here so every client meets it, as for the arrest type).
+        // Where the agency's Court picklist setting requires a court, a pending citation is saved without one and the page
+        // warns (the issue check lists it); issuing is refused without one, as the law requires a court whatever the
+        // setting (CitationIssueRequirements). Only an issued citation's save is refused without a court (usability
+        // item 7, "warn, don't block, on drafts"; 1.25 slice C held the rule here so every client meets it).
         RuleFor(x => x.CourtId)
             .MustAsync(async (cmd, courtId, cancellationToken) =>
-                courtId is not null || dbFactory is null || !await CourtRequiredAsync(dbFactory, cmd.CitationId, cancellationToken))
+                courtId is not null || dbFactory is null || !await IssuedAndCourtRequiredAsync(dbFactory, cmd.CitationId, cancellationToken))
             .WithMessage("Court is required.");
 
         RuleFor(x => x.IssueDate)
@@ -105,14 +107,17 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
         return await lease.Context.Citations.AnyAsync(c => c.Id == citationId && c.IsIssued, cancellationToken);
     }
 
-    /// <summary>Whether the agency the citation belongs to requires a court (its <see cref="PicklistTypes.Court"/> setting).</summary>
-    private static async Task<bool> CourtRequiredAsync(IApplicationDbContextFactory dbFactory, Guid citationId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether the citation has been issued and the agency it belongs to requires a court (its
+    /// <see cref="PicklistTypes.Court"/> setting): only then does a save need one.
+    /// </summary>
+    private static async Task<bool> IssuedAndCourtRequiredAsync(IApplicationDbContextFactory dbFactory, Guid citationId, CancellationToken cancellationToken)
     {
         await using var lease = dbFactory.Create();
         var db = lease.Context;
         return await (
             from citation in db.Citations
-            where citation.Id == citationId
+            where citation.Id == citationId && citation.IsIssued
             join setting in db.PicklistSettings on citation.AgencyId equals setting.AgencyId
             where setting.PicklistType == PicklistTypes.Court && setting.IsRequired
             select setting.Id).AnyAsync(cancellationToken);

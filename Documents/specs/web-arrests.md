@@ -92,6 +92,21 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 
 PRs 3 to 5 follow whichever shared pieces merge first; the order above is the preferred one.
 
+## As built: warn, don't block, on drafts
+
+Usability item 7 (`Documents/backlog-react-usability.md`; rulings in `Documents/rulings/usability.md`). Where the
+agency's ArrestType picklist setting requires a type:
+
+- **Create and save warn.** New arrest and an arrest that is not final are saved without a type. The field says "Your
+  agency needs an arrest type before the arrest is finalized. You can save without one for now." while it is empty
+  (`arrestTypeDraftWarning`, `arrestForm.ts`), and the record's readiness checklist lists "an arrest type"
+  (`GetArrestReadinessQuery`).
+- **Finalize blocks.** `FinalizeArrestHandler` refuses an arrest without a type with the 422
+  `arrest.finalize.type-required` (`ArrestTypeRequirement`), so the actions answer says why Finalize is not offered.
+  Open and Submit for review do not ask for it.
+- **A final arrest's save blocks**, as before ("Arrest type is required.", `SaveArrestPageCommandValidator`), so
+  finality never holds an arrest without the type; the field is then marked required.
+
 ## Who it is for
 
 From `Documents/personas.md`, the `rms-data-entry` skill (`references/arrest-booking-citation-entry.md`) and the
@@ -235,7 +250,9 @@ column:
     allowed on a save, but the server does not generate one then, so clearing a saved number asks first: "This
     arrest will have no arrest number. A blank number is generated only when an arrest is created."
   - Arrested at: see [Times](#times).
-  - Arrest type: the ArrestType picklist. It is required when `/picklists/ArrestType/setting` says so, and an item
+  - Arrest type: the ArrestType picklist. Where `/picklists/ArrestType/setting` requires it, an arrest that is not
+    final is saved (and created) without one and the field warns; a final arrest's save needs one, and Finalize is
+    refused without one (see [As built: warn, don't block, on drafts](#as-built-warn-dont-block-on-drafts)). An item
     that is retired or another agency's is kept, as `PicklistField` does for locations.
   - The arrestee, the primary incident and the location, each as a link to its record (React where the screen
     exists, else classic). In edit mode each is a picker (PR 3).

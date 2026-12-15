@@ -86,7 +86,8 @@ public static class ArrestApiEndpoints
                 + "201 with the record; or with only { recordNumber } when your roles may create but not read it.");
         arrests.MapPut("/{id:guid}", SaveAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the arrest's fields, its arrestee snapshot, and its incident and charge links (requires the lock)")
-            .WithDescription("Replaces every field it carries. An arrest type is required when the agency's ArrestType picklist setting says so.");
+            .WithDescription("Replaces every field it carries. Where the agency's ArrestType picklist setting requires an arrest type, a final "
+                + "arrest's save needs one; an arrest not yet final is saved without it, and finalize refuses it.");
         arrests.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the arrest (it can be restored)");
         arrests.MapPost("/{id:guid}/restore", RestoreAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
@@ -97,11 +98,12 @@ public static class ArrestApiEndpoints
             .WithDescription("Each action is { allowed, code, reason }, as for incidents (GET /incidents/{id}/actions).");
         arrests.MapGet("/{id:guid}/readiness", GetReadinessAsync).Produces<ArrestReadinessDto>()
             .WithSummary("What the arrest still lacks that the rules in force require (roadmap 2.6)")
-            .WithDescription("`missing` holds item codes in display order: Arrestee, ArrestDate, ArrestType, Finalized. Each is a requirement the close policy or the save already enforces; nothing new is required.");
+            .WithDescription("`missing` holds item codes in display order: Arrestee, ArrestDate, ArrestType, Finalized. Each is a requirement the close policy, finalize or the save already enforces; nothing new is required.");
         arrests.MapPost("/{id:guid}/open", OpenAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Open a draft arrest");
         arrests.MapPost("/{id:guid}/finalize", FinalizeAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Mark an open arrest final");
+            .WithSummary("Mark an open arrest final")
+            .WithDescription("Refused (422 arrest.finalize.type-required) without an arrest type where the agency's ArrestType picklist setting requires one.");
         arrests.MapPost("/{id:guid}/close", CloseAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Close an open arrest")
             .WithDescription("Refused (422) when the agency's lifecycle rules are not met, as on the page; there is no override.");

@@ -37,7 +37,7 @@ import {
 } from './api';
 import { NameSearch } from './ArresteePicker';
 import { NewNameDialog } from './NewNameDialog';
-import { arrestedAtChoices } from './arrestForm';
+import { arrestTypeDraftWarning, arrestedAtChoices } from './arrestForm';
 import {
   createArrest,
   droppedIncidents,
@@ -107,16 +107,19 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     ...picklistSettingQuery(ArrestPicklists.arrestType),
     enabled: can.followUp,
   });
+  // Where the agency requires an arrest type, a new arrest is created without one and the field warns: finalizing asks
+  // for it (usability item 7, "warn, don't block, on drafts").
   const arrestTypeRequired = can.followUp && (typeSetting.data?.isRequired ?? false);
 
   const form = useForm<NewArrestValues>({
-    resolver: zodResolver(newArrestSchema({ zone, modes: settings, arrestTypeRequired })),
+    resolver: zodResolver(newArrestSchema({ zone, modes: settings })),
     shouldFocusError: false,
     defaultValues: newArrestDefaults(zone),
   });
   const { control, handleSubmit, formState, setValue } = form;
   const { field: location } = useController({ name: 'locationId', control });
   const { field: timeUnknown } = useController({ name: 'timeUnknown', control });
+  const typedType = useWatch({ control, name: 'arrestTypeId' });
 
   // From an incident: it is the primary, read for its number (its record number is what the create takes).
   const fromIncident = useQuery({
@@ -502,7 +505,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                 picklist={ArrestPicklists.arrestType}
                 isReadOnly={false}
                 loadedId=""
-                isRequired={arrestTypeRequired}
+                description={arrestTypeRequired && !typedType ? arrestTypeDraftWarning : undefined}
               />
             )}
           </div>

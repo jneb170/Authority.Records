@@ -709,19 +709,17 @@ describe('the citation form rules', () => {
 });
 
 describe('a new citation', () => {
-  const schema = newCitationSchema({ zone, modes, now, courtRequired: true });
+  const schema = newCitationSchema({ zone, modes, now });
   const defaults = newCitationDefaults(zone, now);
 
-  it('starts now on the agency clock and asks for the court the agency requires', () => {
+  it('starts now on the agency clock and never asks for the court: a new citation is pending, and the screen warns', () => {
     expect(defaults.issueDate).toBe('2026-11-29T12:00');
-    const r = schema.safeParse(defaults);
-    expect(r.success).toBe(false);
-    expect(r.error?.issues.map((i) => i.message)).toEqual(['Court is required.']);
+    expect(schema.safeParse(defaults).success).toBe(true);
   });
 
   it('asks for a defendant only where the role can choose one', () => {
     const ready = { ...defaults, courtId: 'court1' };
-    const asks = newCitationSchema({ zone, modes, now, courtRequired: true, defendantRequired: true });
+    const asks = newCitationSchema({ zone, modes, now, defendantRequired: true });
     expect(asks.safeParse(ready).error?.issues.map((i) => i.message)).toEqual(['Choose the defendant.']);
     expect(asks.safeParse({ ...ready, defendantNameId: 'name1' }).success).toBe(true);
     expect(schema.safeParse(ready).success).toBe(true);

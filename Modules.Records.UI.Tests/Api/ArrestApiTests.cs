@@ -281,8 +281,13 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal(locationId, saved.GetProperty("atTimeOfName").GetProperty("primaryAddress").GetProperty("locationId").GetGuid());
     }
 
+    /// <summary>
+    /// Usability item 7, "warn, don't block, on drafts": where the agency requires an arrest type, an arrest that is not
+    /// final is saved without one (the readiness lists it), finalizing is refused without one, and a final arrest's save
+    /// needs one. A type is always one of the agency's own.
+    /// </summary>
     [Fact]
-    public async Task TheArrestType_IsRequiredWhereTheAgencySaysSo_AndMustBeOneOfItsTypes()
+    public async Task TheArrestType_TheAgencyRequires_IsAskedForAtFinalize_NotOnTheSaveBefore_AndMustBeOneOfItsTypes()
     {
         var agency = Guid.NewGuid();
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
@@ -292,13 +297,24 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var onView = await host.AddPicklistItemAsync(agency, PicklistTypes.ArrestType, "OV", "On view");
         var otherAgencysType = await host.AddPicklistItemAsync(ApiTestHost.AgencyB, PicklistTypes.ArrestType, "WA", "Warrant");
 
-        // Not required yet: a save without a type is fine.
+        // Not required: a save without a type is fine.
         await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }));
 
+        // Required: a draft and an open arrest that is not final are still saved without one, and the readiness says so.
         await host.SetPicklistRequiredAsync(agency, PicklistTypes.ArrestType);
-        var missing = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
-            new { nameId, arrestedAt = "2026-11-20T14:30:00" }), HttpStatusCode.BadRequest);
-        Assert.Equal("Arrest type is required.", missing.GetProperty("errors").GetProperty("ArrestTypeId")[0].GetString());
+        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }));
+        Assert.Equal("Open", (await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/open"))).GetProperty("status").GetString());
+        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }));
+        Assert.Contains("ArrestType", (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/readiness")))
+            .GetProperty("missing").EnumerateArray().Select(m => m.GetString()));
+
+        // Finalizing asks for it, and the actions say why Finalize is not offered.
+        var refused = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/arrests/{id}/finalize"), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("arrest.finalize.type-required", Problem.Code(refused));
+        var finalize = (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/actions"))).GetProperty("finalize");
+        Assert.False(finalize.GetProperty("allowed").GetBoolean());
+        Assert.Equal("arrest.finalize.type-required", finalize.GetProperty("code").GetString());
+        Assert.False((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("isFinalized").GetBoolean());
 
         await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = "2026-11-20T14:30:00", arrestTypeId = otherAgencysType }), HttpStatusCode.UnprocessableEntity);
@@ -307,6 +323,13 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
         var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00", arrestTypeId = onView }));
         Assert.Equal(onView, saved.GetProperty("arrestTypeId").GetGuid());
+        Assert.True((await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/finalize"))).GetProperty("isFinalized").GetBoolean());
+
+        // Final: a save can no longer clear the type.
+        var missing = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+            new { nameId, arrestedAt = "2026-11-20T14:30:00" }), HttpStatusCode.BadRequest);
+        Assert.Equal("Arrest type is required.", missing.GetProperty("errors").GetProperty("ArrestTypeId")[0].GetString());
+        Assert.Equal(onView, (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("arrestTypeId").GetGuid());
     }
 
     /// <summary>

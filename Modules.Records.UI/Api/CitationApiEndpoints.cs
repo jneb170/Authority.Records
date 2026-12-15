@@ -81,8 +81,8 @@ public static class CitationApiEndpoints
             .WithSummary("Save the citation's fields, its defendant snapshot, officer, vehicle and offense, and its incident and charge links (requires the lock)")
             .WithDescription("Replaces every field and block it carries; one left out is cleared, with two exceptions: violationFlags "
                 + "left out are kept, and atTimeOfName left out is copied from the defendant's name record when defendantNameId changes "
-                + "(or the citation has none yet) and otherwise kept; a snapshot is never removed. A court is required when the agency's "
-                + "Court picklist setting says so. Texas details are ignored outside Texas. Saving an issued citation is a correction: "
+                + "(or the citation has none yet) and otherwise kept; a snapshot is never removed. Where the agency's Court picklist "
+                + "setting requires a court, an issued citation's save needs one; a pending one is saved without it, and issue refuses it. Texas details are ignored outside Texas. Saving an issued citation is a correction: "
                 + "every such save needs correctionReason while the agency's CitationCorrectionReason setting says so (400 on "
                 + "correctionReason otherwise, checked before the lock), and each one that changes something is kept in its history "
                 + "(GET corrections).");

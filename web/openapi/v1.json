@@ -39422,7 +39422,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field it carries. An arrest type is required when the agency's ArrestType picklist setting says so.",
+        "description": "Replaces every field it carries. Where the agency's ArrestType picklist setting requires an arrest type, a final arrest's save needs one; an arrest not yet final is saved without it, and finalize refuses it.",
         "parameters": [
           {
             "in": "path",
@@ -39647,6 +39647,7 @@
     },
     "/api/v1/arrests/{id}/finalize": {
       "post": {
+        "description": "Refused (422 arrest.finalize.type-required) without an arrest type where the agency's ArrestType picklist setting requires one.",
         "parameters": [
           {
             "in": "path",
@@ -40310,7 +40311,7 @@
     },
     "/api/v1/arrests/{id}/readiness": {
       "get": {
-        "description": "`missing` holds item codes in display order: Arrestee, ArrestDate, ArrestType, Finalized. Each is a requirement the close policy or the save already enforces; nothing new is required.",
+        "description": "`missing` holds item codes in display order: Arrestee, ArrestDate, ArrestType, Finalized. Each is a requirement the close policy, finalize or the save already enforces; nothing new is required.",
         "parameters": [
           {
             "in": "path",
@@ -42957,7 +42958,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field and block it carries; one left out is cleared, with two exceptions: violationFlags left out are kept, and atTimeOfName left out is copied from the defendant's name record when defendantNameId changes (or the citation has none yet) and otherwise kept; a snapshot is never removed. A court is required when the agency's Court picklist setting says so. Texas details are ignored outside Texas. Saving an issued citation is a correction: every such save needs correctionReason while the agency's CitationCorrectionReason setting says so (400 on correctionReason otherwise, checked before the lock), and each one that changes something is kept in its history (GET corrections).",
+        "description": "Replaces every field and block it carries; one left out is cleared, with two exceptions: violationFlags left out are kept, and atTimeOfName left out is copied from the defendant's name record when defendantNameId changes (or the citation has none yet) and otherwise kept; a snapshot is never removed. Where the agency's Court picklist setting requires a court, an issued citation's save needs one; a pending one is saved without it, and issue refuses it. Texas details are ignored outside Texas. Saving an issued citation is a correction: every such save needs correctionReason while the agency's CitationCorrectionReason setting says so (400 on correctionReason otherwise, checked before the lock), and each one that changes something is kept in its history (GET corrections).",
         "parameters": [
           {
             "in": "path",

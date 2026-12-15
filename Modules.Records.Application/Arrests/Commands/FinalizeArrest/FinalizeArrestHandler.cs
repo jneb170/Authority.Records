@@ -46,8 +46,12 @@ public sealed class FinalizeArrestHandler : IRequestHandler<FinalizeArrestComman
         if (arrest.Status is not (RecordStatus.Open or RecordStatus.Closed))
             throw new DomainException("arrest.finalize.status", "Only an open or closed arrest can be finalized.");
 
-        // Finalizing is the officer's statement that the arrest is complete; where the agency reviews arrest reports
-        // (roadmap 1.1 PR 7), an open arrest is finalized only once a supervisor has approved it.
+        // Finalizing is the officer's statement that the arrest is complete, so it needs the arrest type where the agency
+        // requires one: the save only warns before then (usability item 7, "warn, don't block, on drafts").
+        if (arrest.ArrestTypeId is null && await ArrestTypeRequirement.IsRequiredAsync(_dbContext, arrest.AgencyId, cancellationToken))
+            throw new DomainException(ArrestTypeRequirement.FinalizeCode, ArrestTypeRequirement.FinalizeMessage);
+
+        // Where the agency reviews arrest reports (roadmap 1.1 PR 7), an open arrest is finalized only once a supervisor has approved it.
         var review = await Review.ArrestReviewSupport.GetPolicyAsync(_dbContext, arrest.AgencyId, cancellationToken);
         arrest.Finalize(review.ApprovalRequired);
 

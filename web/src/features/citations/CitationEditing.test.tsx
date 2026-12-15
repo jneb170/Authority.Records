@@ -29,6 +29,8 @@ const id = 'cccc0000-0000-4000-8000-000000000001';
 let user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read'] };
 let record: Citation;
 const saved: unknown[] = [];
+/** The agency's Court picklist setting: whether it requires a court. */
+let courtRequired = false;
 let saveAnswer: unknown;
 let acquired = 0;
 
@@ -74,8 +76,8 @@ vi.mock('../arrests/api', async (original) => ({
       }),
   }),
   picklistSettingQuery: (type: string) => ({
-    queryKey: ['setting', type],
-    queryFn: () => Promise.resolve({ picklistType: type, isRequired: false }),
+    queryKey: ['setting', type, courtRequired],
+    queryFn: () => Promise.resolve({ picklistType: type, isRequired: courtRequired }),
   }),
 }));
 vi.mock('./api', async (original) => ({
@@ -122,6 +124,7 @@ vi.mock('./api', async (original) => ({
 }));
 
 const { CitationScreen } = await import('./CitationScreen');
+const { courtDraftWarning } = await import('./citationForm');
 
 let client: QueryClient;
 function mount() {
@@ -546,6 +549,7 @@ describe('editing a citation', () => {
     saved.length = 0;
     saveAnswer = undefined;
     acquired = 0;
+    courtRequired = false;
     settings.citationCorrectionReasonRequired = true;
   });
 
@@ -692,6 +696,29 @@ describe('editing a citation', () => {
     await userEvent.click(screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement);
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ description: 'Speeding again', correctionReason: null });
+  });
+
+  it('saves a pending citation without the court the agency requires, warning; an issued one needs it', async () => {
+    courtRequired = true;
+    record = { ...base, courtId: null };
+    const view = mount();
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    expect(await screen.findByText(courtDraftWarning)).toBeInTheDocument();
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ courtId: null });
+    view.unmount();
+
+    // Issued: the save is refused without a court, as the server refuses it, and the field no longer warns.
+    saved.length = 0;
+    settings.citationCorrectionReasonRequired = false;
+    record = { ...base, courtId: null, isIssued: true };
+    mount();
+    await startCorrection();
+    await save();
+    expect((await screen.findAllByText('Court is required.')).length).toBeGreaterThan(0);
+    expect(saved).toHaveLength(0);
+    expect(screen.queryByText(courtDraftWarning)).toBeNull();
   });
 
   it('asks no reason when a pending citation is modified', async () => {
