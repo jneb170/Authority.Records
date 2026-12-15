@@ -117,6 +117,26 @@ public sealed class IncidentNumberCorrectionApiTests(ApiTestHost host) : IClassF
     }
 
     [Fact]
+    public async Task The_actions_offer_the_correction_on_an_open_report_and_not_once_it_is_voided()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records));
+        var id = await CreateCompleteIncidentAsync(officer);
+        Assert.Equal("Open", (await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/open"))).GetProperty("status").GetString());
+        Assert.True((await ActionAsync(clerk, id)).GetProperty("allowed").GetBoolean());
+
+        await JsonAsync(await supervisor.PostAsync($"/api/v1/incidents/{id}/void", new { reason = "Duplicate of another report" }));
+
+        var action = await ActionAsync(clerk, id);
+        Assert.False(action.GetProperty("allowed").GetBoolean());
+        Assert.Equal("incident.number.voided", action.GetProperty("code").GetString());
+        var refused = await Problem.ReadAsync(await clerk.PostAsync($"/api/v1/incidents/{id}/correct-number",
+            new { incidentNumber = "26-VOID01", reason = "Typed wrong." }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("incident.number.voided", Problem.Code(refused));
+    }
+
+    [Fact]
     public async Task The_openapi_document_has_the_route_its_request_and_the_action()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));

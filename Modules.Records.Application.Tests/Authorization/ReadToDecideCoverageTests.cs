@@ -169,6 +169,11 @@ public sealed class ReadToDecideCoverageTests
             ["Common/Extensions/RestrictedScopeExtensions.cs"] = (3, "Restricted records' owning units, for qualification at unit scope."),
             ["Common/Scopes/RecordScopeCheck.cs"] = (1, "A case found by its incident's number: the case's id only."),
 
+            // Incidents.
+            ["Incidents/Commands/CorrectIncidentNumber/CorrectIncidentNumberHandler.cs"] = (1,
+                "Whether another incident of the agency, deleted or restricted ones included, has the corrected number: the "
+                + "correction is refused, naming no report."),
+
             // Cases.
             ["Cases/CaseVisibility.cs"] = (2, "Whether a case's incident is deleted or hidden from the reader: the case is hidden or the work refused."),
             ["Cases/Filing/CaseFilingSupport.cs"] = (2,

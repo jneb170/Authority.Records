@@ -6,7 +6,6 @@ using Modules.Records.Application.Incidents.Commands.CorrectIncidentNumber;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
-using Modules.Records.Application.Incidents.Queries.GetIncidentActions;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
@@ -51,7 +50,7 @@ public sealed class IncidentNumberCorrectionTests : ProjectionHarness
 
         var dto = await Send(new GetIncidentByIdQuery(id));
         Assert.NotNull(dto);
-        Assert.Equal("26-00107", dto!.IncidentNum);
+        Assert.Equal("26-00107", dto!.Details.IncidentNum);
         Assert.Equal("26-00I07", dto.PreviousIncidentNum);
         Assert.Equal("Letter I typed for the digit 1.", dto.NumberCorrectionReason);
         Assert.Equal(UserId, dto.NumberCorrectedByUserId);
@@ -67,7 +66,7 @@ public sealed class IncidentNumberCorrectionTests : ProjectionHarness
         await Send(new RebuildReadModelsCommand());
 
         var dto = await Send(new GetIncidentByIdQuery(id));
-        Assert.Equal("26-00201", dto!.IncidentNum);
+        Assert.Equal("26-00201", dto!.Details.IncidentNum);
         Assert.Equal("26-BAD 1", dto.PreviousIncidentNum);
         Assert.Equal("A blank in the number.", dto.NumberCorrectionReason);
         Assert.Equal(UserId, dto.NumberCorrectedByUserId);
@@ -92,9 +91,9 @@ public sealed class IncidentNumberCorrectionTests : ProjectionHarness
         Assert.Equal("incident.number.taken", cased.Code);
 
         var dto = await Send(new GetIncidentByIdQuery(id));
-        Assert.Equal("26-0030X", dto!.IncidentNum);
+        Assert.Equal("26-0030X", dto!.Details.IncidentNum);
         Assert.Null(dto.PreviousIncidentNum);
-        Assert.Equal("26-00301", (await Send(new GetIncidentByIdQuery(other)))!.IncidentNum);
+        Assert.Equal("26-00301", (await Send(new GetIncidentByIdQuery(other)))!.Details.IncidentNum);
     }
 
     [Theory]
@@ -109,13 +108,14 @@ public sealed class IncidentNumberCorrectionTests : ProjectionHarness
 
         await Assert.ThrowsAsync<ValidationException>(() => Send(new CorrectIncidentNumberCommand(id, number, reason)));
 
-        Assert.Equal("26-00400", (await Send(new GetIncidentByIdQuery(id)))!.IncidentNum);
+        Assert.Equal("26-00400", (await Send(new GetIncidentByIdQuery(id)))!.Details.IncidentNum);
     }
 
     [Fact]
     public async Task A_save_that_changes_the_number_is_refused_and_one_that_keeps_it_is_not()
     {
-        var id = await CreateIncidentAsync("26-00501");
+        // A draft, which saves without the lock: the number is the only refusal.
+        var id = await CreateIncidentAsync("26-00501", open: false);
 
         var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateIncidentDetailsCommand(id,
             new IncidentDetails { IncidentNum = "26-00599", Description = "Changed", LocalNum = string.Empty }, null, null, null)));
@@ -124,25 +124,24 @@ public sealed class IncidentNumberCorrectionTests : ProjectionHarness
         await Send(new UpdateIncidentDetailsCommand(id,
             new IncidentDetails { IncidentNum = "26-00501", Description = "Changed", LocalNum = string.Empty }, null, null, null));
         var dto = await Send(new GetIncidentByIdQuery(id));
-        Assert.Equal("26-00501", dto!.IncidentNum);
-        Assert.Equal("Changed", dto.Description);
+        Assert.Equal("26-00501", dto!.Details.IncidentNum);
+        Assert.Equal("Changed", dto.Details.Description);
     }
 
     [Fact]
-    public async Task The_actions_offer_the_correction_on_an_open_report_and_not_on_a_voided_one()
+    public async Task A_voided_or_deleted_reports_number_is_not_corrected()
     {
-        var open = await CreateIncidentAsync("26-00601");
-        var voided = await CreateIncidentAsync("26-00602");
+        var voided = await CreateIncidentAsync("26-00601");
         await Send(new VoidIncidentCommand(voided, "Duplicate of another report"));
+        var deleted = await CreateIncidentAsync("26-00602", open: false);
+        await Send(new SoftDeleteIncidentCommand(deleted));
 
-        var offered = await Send(new GetIncidentActionsQuery(open));
-        Assert.True(offered!.CorrectNumber.Allowed);
-
-        var refused = await Send(new GetIncidentActionsQuery(voided));
-        Assert.False(refused!.CorrectNumber.Allowed);
-        Assert.Equal("incident.number.voided", refused.CorrectNumber.Code);
         var error = await Assert.ThrowsAsync<DomainException>(() => Send(new CorrectIncidentNumberCommand(voided, "26-00699", "Typed wrong.")));
         Assert.Equal("incident.number.voided", error.Code);
+        // A deleted report is not found by the command, as by every incident command.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new CorrectIncidentNumberCommand(deleted, "26-00698", "Typed wrong.")));
+        await using var db = CreateDb();
+        Assert.Equal("26-00602", (await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == deleted)).IncidentNum);
     }
 
     private AppDbContext CreateDb() => Provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();

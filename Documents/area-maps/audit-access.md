@@ -115,6 +115,7 @@ See "Shared files" in `Documents/build-packets/README.md`.
 
 - `Modules.Records.Application.Tests/Authorization/RequestRolesBaseline.tsv`: a line per new request.
 - `Permissions.cs`, `PermissionCatalog.cs`, `RolePermissions.cs`: a new permission goes in all three, and in Admin's default or `RestrictedAccess`.
+- `Infrastructure.IntegrationTests/Postgres/EditedRoleGrantTests.cs` says how each permission the Admin default gained reaches an edited Admin role: a data step, or, for one added after the defaults were frozen (`RolePermissions.AsOfRoleEditor`), pending under 1.3R R9 with no step (`incident.correct-number`, the Correct incident number action).
 - `RecordAccess.cs` (a flag in `For`) and `AgencyScopeExtensions.cs` (a `WhereVisibleTo`) for a new record type; `AppDbContext.cs` for a new aggregate or save rule.
 - `ChangesNamingNoRecord` (in `Modules.Records.Application.Tests/Audit/RequestAuditCoverageTests.Changes.cs`), with why, for a change about no record.
 - `SettingsCatalog.cs`, `ConfigurationKeys.cs`; `ApiContracts.cs` and `web/openapi/v1.json` for a route; a migration snapshot.

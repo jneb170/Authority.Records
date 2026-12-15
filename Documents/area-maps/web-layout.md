@@ -64,8 +64,8 @@ Locks, theme and the reference screen, under `web/src/`:
 | `theme/preferences.ts` | 5-76 | `ThemeChoice` (5), `DensityChoice` (11), `direction` (14), `applyPreferences` (42), `setDensity` (61), `usePreferences` (72) | Theme and density in `localStorage`, written to `data-theme` and `data-density` on the root; Automatic (the default, and the fallback for an unknown stored value) removes `data-density`, every other choice, Standard included, writes it. |
 | `theme/tokens.test.ts` | 6-109 | `block` (9), `luminance` (21), `contrast` (30) | Reads the token file and checks contrast pairs. **Checks no size.** |
 | `features/incidents/IncidentScreen.tsx` | 118-142 | `IncidentScreen` (118), `IncidentEditor` (140) | The reference screen. |
-| `features/incidents/IncidentScreen.tsx` | 415-630 | `saveBlocked` (419), `useShortcuts` (425), `LockBanner` (551), `ErrorSummary` (607), `layout` (615), `Form` (617) | Save held while a subform holds input it would strand (1.23 PR 6a); hotkeys offered by state; banner, summary, then a two-column layout: the form's sections and an aside. |
-| `features/incidents/IncidentScreen.tsx` | 627-900 | `card` (627), `cardTitle` (628), `anchorTarget` (725), `aside` (889) | Thirteen `h2` sections as cards; some headings take focus (`tabIndex={-1}`) for the readiness links. No section navigation. |
+| `features/incidents/IncidentScreen.tsx` | 435-656 | `saveBlocked` (439), `useShortcuts` (445), `LockBanner` (571), `ErrorSummary` (633), `layout` (641), `Form` (643) | Save held while a subform holds input it would strand (1.23 PR 6a); hotkeys offered by state; banner, summary, then a two-column layout: the form's sections and an aside. |
+| `features/incidents/IncidentScreen.tsx` | 653-944 | `card` (653), `cardTitle` (654), `anchorTarget` (769), `aside` (933) | Thirteen `h2` sections as cards; some headings take focus (`tabIndex={-1}`) for the readiness links. No section navigation. |
 
 Stylesheets (ranges by hand):
 
