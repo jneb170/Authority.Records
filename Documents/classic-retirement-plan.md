@@ -177,7 +177,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 | 1.15-pr8 (built; packet deleted) | `NibrsReportStatusPanel.razor` read-only line | Dropped: React only (`LastSubmissionBlock`) |
 | 1.25-pr13 (built API-only, #698; packet deleted) | `navigationUrl` is the classic address | B3 emits React routes with the Relationships screen |
 | 1.25-pr14 | `Charges.razor` import reference | API only; the Charges port (B5) is its React half |
-| 1.25-cleanup | Waits for "React screens and the Blazor pages all send `expectedVersion`" | Trigger is met when the pages are gone; re-state it that way |
+| 1.25-cleanup (built; packet deleted) | Waited for every client to send `expectedVersion` | Done: the Blazor pages and React screens send it, and the save validators require it |
 | web-citations-pr8 | Reads `CitationDetails.razor`, `CitationTexasPrint.razor` for the classic Print | React print buttons call the server PDF; deletes the classic print page |
 | 0.134-step5 | `grep ... --include=*.razor` (about 60 files) | Fewer files after removals; re-count at its base |
 

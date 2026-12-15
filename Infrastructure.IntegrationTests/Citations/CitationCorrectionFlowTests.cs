@@ -187,7 +187,7 @@ public sealed class CitationCorrectionFlowTests : IDisposable
         return citationId;
     }
 
-    private SaveCitationPageCommand CompleteSave(Guid citationId) => new(
+    private SaveCitationPageCommand CompleteSave(Guid citationId) => Versioned(new SaveCitationPageCommand(
         CitationId: citationId,
         DefendantNameId: null,
         Description: "Open container of alcohol in a vehicle",
@@ -203,7 +203,7 @@ public sealed class CitationCorrectionFlowTests : IDisposable
             ViolationSourceTypeId: _choices.ViolationSourceTypeId,
             ViolationSection: "PC 49.031",
             CourtAppearanceDateTime: IssuedAt.Date.AddDays(21).AddHours(9),
-            CourtAppearanceLocationId: _choices.CourtLocationId));
+            CourtAppearanceLocationId: _choices.CourtLocationId)));
 
     private async Task<Guid> CreateCitationAsync()
     {
@@ -233,6 +233,9 @@ public sealed class CitationCorrectionFlowTests : IDisposable
             .OrderBy(a => a.AggregateVersion)
             .ToListAsync();
     }
+
+    /// <summary>The save at its record's present version (<see cref="TestRecordVersions"/>).</summary>
+    private T Versioned<T>(T command) where T : class => TestRecordVersions.Current(_provider, command);
 
     private async Task<T> Send<T>(IRequest<T> request)
     {

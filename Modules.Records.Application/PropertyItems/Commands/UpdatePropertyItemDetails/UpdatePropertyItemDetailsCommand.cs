@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -42,6 +43,7 @@ public sealed class UpdatePropertyItemDetailsCommandValidator : AbstractValidato
     public UpdatePropertyItemDetailsCommandValidator()
     {
         RuleFor(x => x.PropertyItemId).NotEmpty();
+        RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
         RuleFor(x => x.Details).NotNull().SetValidator(new PropertyItemDetailsValidator());
     }
 }

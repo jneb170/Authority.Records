@@ -156,8 +156,8 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
         await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, item, await Role("7"), null,
             new ReportPropertyFactsInput { Quantity = 4 }));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new UpdatePropertyItemDetailsCommand(item,
-            tyres with { PropertyDescriptionCode = "03" })));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(Versioned(new UpdatePropertyItemDetailsCommand(item,
+            tyres with { PropertyDescriptionCode = "03" }))));
     }
 
     [Fact]
@@ -245,7 +245,7 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
         var item = await ItemAsync(bag);
         await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, item, await Role("7"), null));
 
-        await Send(new UpdatePropertyItemDetailsCommand(item, bag with { IsIdentifiable = false }));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(item, bag with { IsIdentifiable = false })));
 
         Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!);
     }
@@ -389,8 +389,8 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
         Assert.Equal(7m, Assert.Single(Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!).DrugLines).Quantity);
 
         // The item cannot stop being drugs while a report lists drug lines for it.
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new UpdatePropertyItemDetailsCommand(drugs,
-            Drugs() with { PropertyDescriptionCode = "11" })));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(Versioned(new UpdatePropertyItemDetailsCommand(drugs,
+            Drugs() with { PropertyDescriptionCode = "11" }))));
     }
 
     [Fact]
@@ -408,14 +408,14 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
 
         ActAs(UserB, AgencyB);
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await Send(new UpdatePropertyItemDetailsCommand(drugs, shared with { PropertyDescriptionCode = "11" })));
+            await Send(Versioned(new UpdatePropertyItemDetailsCommand(drugs, shared with { PropertyDescriptionCode = "11" }))));
         Assert.DoesNotContain("drug", refused.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("depends on its present description", refused.Message);
 
         // The report's own agency is told why.
         ActAs(UserA, AgencyA);
         var own = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await Send(new UpdatePropertyItemDetailsCommand(drugs, shared with { PropertyDescriptionCode = "11" })));
+            await Send(Versioned(new UpdatePropertyItemDetailsCommand(drugs, shared with { PropertyDescriptionCode = "11" }))));
         Assert.Contains("list drugs", own.Message);
     }
 
@@ -444,7 +444,7 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
         await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(), item, await Role("FOUND"), null));
 
         ActAs(UserA, AgencyA);
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new UpdatePropertyItemDetailsCommand(item, bag with { IsIdentifiable = false })));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(Versioned(new UpdatePropertyItemDetailsCommand(item, bag with { IsIdentifiable = false }))));
     }
 
     [Fact]
@@ -533,7 +533,7 @@ public sealed class PropertyOnReportsFlowTests : MasterIndexHarness
         var incident = await CreateIncidentAsync();
         var laptop = await ItemAsync(Laptop());
         var stolen = await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, laptop, await Role("7"), null));
-        await Send(new UpdatePropertyItemDetailsCommand(laptop, Laptop("C02XK1235")));
+        await Send(Versioned(new UpdatePropertyItemDetailsCommand(laptop, Laptop("C02XK1235"))));
 
         Assert.Equal("C02XK1234", Assert.Single((await Send(new GetReportPropertyQuery(InvolvementOwnerTypes.Incident, incident)))!).SerialNumberAsMarked);
         await Send(new RefreshReportPropertyCommand(stolen));

@@ -185,9 +185,9 @@ public sealed partial class CaseManagementFlowTests
         await Send(new CloseIncidentCommand(incident.Id));
         ActAs(DetectiveB, AgencyA, RoleNames.Investigator);
         Assert.Equal("incident.supplement.case", (await Assert.ThrowsAsync<DomainException>(() => Send(
-            new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Rewritten")))).Code);
+            Versioned(new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Rewritten"))))).Code);
         ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
-        await Send(new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Canvass done; no witnesses"));
+        await Send(Versioned(new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Canvass done; no witnesses")));
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public sealed partial class CaseManagementFlowTests
         // Another supervisor works the case too, but did not write this supplement.
         ActAs(Guid.NewGuid(), AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         var notTheAuthor = await Assert.ThrowsAsync<DomainException>(() => Send(
-            new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Rewritten by someone else")));
+            Versioned(new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Rewritten by someone else"))));
         Assert.Equal("incident.supplement.author", notTheAuthor.Code);
         Assert.Equal("incident.supplement.author",
             (await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireNarrativeLockCommand(supplement.Id)))).Code);
@@ -219,7 +219,7 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal("incident.supplement.remove",
             (await Assert.ThrowsAsync<DomainException>(() => Send(new RestoreNarrativeCommand(supplement.Id)))).Code);
 
-        await Send(new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Canvass done; no witnesses"));
+        await Send(Versioned(new UpdateNarrativeContentCommand(supplement.Id, "Follow-up", "Canvass done; no witnesses")));
         Assert.Equal("Canvass done; no witnesses",
             (await Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id))).Single(n => n.IsSupplement).Content);
     }
@@ -245,7 +245,7 @@ public sealed partial class CaseManagementFlowTests
         }
 
         Assert.Equal("arrest.narrative.closed", (await Assert.ThrowsAsync<DomainException>(() => Send(
-            new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the close")))).Code);
+            Versioned(new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the close"))))).Code);
         Assert.Equal("arrest.narrative.closed", (await Assert.ThrowsAsync<DomainException>(() => Send(
             new AcquireNarrativeLockCommand(narrative.Id)))).Code);
         Assert.Equal("arrest.narrative.closed", (await Assert.ThrowsAsync<DomainException>(() => Send(
@@ -269,7 +269,7 @@ public sealed partial class CaseManagementFlowTests
         ActAsWithPermissions(DetectiveB, AgencyA,
             RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.ArrestWrite), RoleNames.Officer);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(
-            new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten")));
+            Versioned(new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten"))));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(
             new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Late addition", "Text")));
 
@@ -281,11 +281,11 @@ public sealed partial class CaseManagementFlowTests
         // Roadmap 1.3, D30: a deleted arrest is not found by a user without arrest.delete, nor is anything on it.
         ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
         Assert.Equal("Narrative record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(
-            new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the delete")))).Message);
+            Versioned(new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the delete"))))).Message);
         // A supervisor, who may see and restore it, is told why its narratives can't be changed.
         ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         Assert.Equal("arrest.narrative.deleted", (await Assert.ThrowsAsync<DomainException>(() => Send(
-            new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the delete")))).Code);
+            Versioned(new UpdateNarrativeContentCommand(narrative.Id, "Arrest narrative", "Rewritten after the delete"))))).Code);
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public sealed partial class CaseManagementFlowTests
         var mine = narratives.Single(n => n.IsSupplement);
         var report = narratives.Single(n => !n.IsSupplement);
 
-        await Send(new UpdateNarrativeContentCommand(mine.Id, "Follow-up", "Canvass done; two witnesses"));
+        await Send(Versioned(new UpdateNarrativeContentCommand(mine.Id, "Follow-up", "Canvass done; two witnesses")));
 
         // The case path never deletes: even holding records.delete, a user without incident.write is refused by the guard.
         ActAsWithPermissions(DetectiveA, AgencyA, noIncidentWrite.Append(Permissions.RecordsDelete), RoleNames.Investigator);
@@ -314,7 +314,7 @@ public sealed partial class CaseManagementFlowTests
         Assert.StartsWith("Deleting or restoring this report's narratives", refused.Message);
         ActAsWithPermissions(DetectiveA, AgencyA, noIncidentWrite, RoleNames.Investigator);
         Assert.Equal("incident.supplement.author", (await Assert.ThrowsAsync<DomainException>(() => Send(
-            new UpdateNarrativeContentCommand(report.Id, "Initial report", "Rewritten")))).Code);
+            Versioned(new UpdateNarrativeContentCommand(report.Id, "Initial report", "Rewritten"))))).Code);
     }
 
     [Fact]
@@ -518,11 +518,11 @@ public sealed partial class CaseManagementFlowTests
         string number;
         await using (var db = CreateDb())
             number = await db.Incidents.AsNoTracking().Where(i => i.Id == incidentId).Select(i => i.IncidentNum).SingleAsync();
-        await Send(new SaveIncidentPageCommand(
+        await Send(Versioned(new SaveIncidentPageCommand(
             incidentId,
             new IncidentDetails { IncidentNum = number, LocalNum = "", Description = "Burglary of a business", CFSNum = "" },
             LocationId: location.Id,
-            OccurredOn: new DateTime(2026, 11, 17, 18, 43, 0)));
+            OccurredOn: new DateTime(2026, 11, 17, 18, 43, 0))));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incidentId, "Initial report", narrative));
     }
 

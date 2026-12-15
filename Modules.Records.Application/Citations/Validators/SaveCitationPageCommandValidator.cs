@@ -17,6 +17,7 @@ public sealed class SaveCitationPageCommandValidator : AbstractValidator<SaveCit
     {
         RuleFor(x => x.CitationId)
             .NotEmpty().WithMessage("Citation is required.");
+        RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
 
         RuleFor(x => x.Description)
             .MaximumLength(500).WithMessage("Description must not exceed 500 characters.");

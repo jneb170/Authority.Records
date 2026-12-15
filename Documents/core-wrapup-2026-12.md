@@ -48,9 +48,10 @@
 > - [classic-retirement.md](rulings/classic-retirement.md): retiring the classic Blazor pages
 > - [process.md](rulings/process.md): the conductor, CI, tests, review and documentation
 
-## Core progress (as of 15 December 2026, after #725)
+## Core progress (as of 15 December 2026, after 1.25 cleanup B)
 
-**Weighted core progress: about 42%** (all of tiers 0, 1 and 1G; 42.1%). Without 1G, which waits on outside parties, about 57% (56.7%).
+**Weighted core progress: about 42%** (all of tiers 0, 1 and 1G; 42.4%). Without 1G, which waits on outside parties, about 57% (57.1%).
+1.25 is built since #725's figure: PR 14 (#732) and cleanup B, +0.3 point (+0.4 without 1G).
 Since 12 December (41% and 55%) the table gained 1.3 permissions (done), 1.3R PRs 2 and 3a, 1.23 PRs 2 and 3, 1.25 PRs 8 and 13 and 1.5 PR 6a. Range 37 to 55% on 12 December; the assumptions that move it are listed below. This replaces the "+0.8 point per merged PR" running figure.
 
 **Method.** Core is tiers 0, 1 and 1G of the roadmap. Each item has a **size weight** (S=1, M=2, L=4, XL=8; the sizes are
@@ -68,7 +69,7 @@ classic-page retirement and tiers 2 and up.
 | 1.1, 1.4, 1.6D, 1.7, 1.18 | M | 2 each | done | 100% |
 | 1.2, 1.3, 1.10, 1.15, 1.16, 1.19, 1.21, 1.26, 1.27, 1.28 | L | 4 each | done (1.3 since PR 7) | 100% |
 | 1.9 vehicles | L | 4 | 6/7 (PR 7, #722, open) | 86% |
-| 1.25 HTTP API | L | 4 | 16/18 (PR 14, cleanup B) | 89% |
+| 1.25 HTTP API | L | 4 | built | 100% |
 | React citations (`web-citations`) | M | 2 | 5/8 | 62% |
 | 1.5 session and passwords | M | 2 | 4/11 | 36% |
 | 1.20 sealing and expunction | L | 4 | 3/12 | 25% |
@@ -85,7 +86,7 @@ classic-page retirement and tiers 2 and up.
 | 1.23 field-usable layout | M | 2 | 2/8 | 25% |
 | 1G.1, 1G.3, 1G.4, 1G.5 | XL | 8 each | not built (gated) | 0% |
 | 1G.2, 1G.6 | L | 4 each | not built (gated) | 0% |
-| **Total** | | 156 | | **42.1%** (56.7% without 1G, weight 116) |
+| **Total** | | 156 | | **42.4%** (57.1% without 1G, weight 116) |
 
 **Update rule (one minute per merge).** When a build PR merges: add 1 to that item's "built" (the packet is deleted
 in the same PR, so `ls Documents/build-packets/<item>-pr*.md` gives the remaining count; total stays the same unless a

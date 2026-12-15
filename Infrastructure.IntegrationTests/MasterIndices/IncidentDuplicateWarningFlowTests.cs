@@ -23,7 +23,7 @@ public sealed class IncidentDuplicateWarningFlowTests : MasterIndexHarness
         var number = NextIncidentNumber("26-");
         var id = await CreateIncidentAsync(open: false, number: number);
         var details = new IncidentDetails { IncidentNum = number, LocalNum = "", CFSNum = cfs, Description = "Disturbance" };
-        await Send(new SaveIncidentPageCommand(id, details, location, occurred));
+        await Send(Versioned(new SaveIncidentPageCommand(id, details, location, occurred)));
         var incident = await Send(new GetIncidentByIdQuery(id));
         return (id, incident!.RecordNumber);
     }

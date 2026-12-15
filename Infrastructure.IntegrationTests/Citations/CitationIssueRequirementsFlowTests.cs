@@ -87,7 +87,7 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
     public async Task Issue_CompleteCitation_IsIssued_AndTheQueryAgrees()
     {
         var citationId = await CreateCitationAsync();
-        await Send(CompleteSave(citationId));
+        await Send(Versioned(CompleteSave(citationId)));
 
         Assert.Empty((await Send(new GetCitationIssueProblemsQuery(citationId)))!);
 
@@ -100,7 +100,7 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
     public async Task Query_MatchesWhatIssueRefuses()
     {
         var citationId = await CreateCitationAsync();
-        await Send(CompleteSave(citationId) with { CourtId = null });
+        await Send(Versioned(CompleteSave(citationId) with { CourtId = null }));
 
         var problems = await Send(new GetCitationIssueProblemsQuery(citationId));
         var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
@@ -115,7 +115,7 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationIssueRequiredFields, CitationIssueRequirements.None));
         var citationId = await CreateCitationAsync();
         var save = CompleteSave(citationId);
-        await Send(save with { OffenseDetails = save.OffenseDetails! with { ViolationSourceTypeId = null, ViolationSection = null }, OfficerProfile = null });
+        await Send(Versioned(save with { OffenseDetails = save.OffenseDetails! with { ViolationSourceTypeId = null, ViolationSection = null }, OfficerProfile = null }));
 
         var problems = await Send(new GetCitationIssueProblemsQuery(citationId));
 
@@ -127,7 +127,7 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
     {
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationIssueRequiredFields, "ViolationStatute,OfficerIdentifier,VehiclePlate"));
         var citationId = await CreateCitationAsync();
-        await Send(CompleteSave(citationId));
+        await Send(Versioned(CompleteSave(citationId)));
 
         var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
 
@@ -139,13 +139,13 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
     {
         var citationId = await CreateCitationAsync();
         var save = CompleteSave(citationId);
-        await Send(save with { OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(5).AddHours(9) } });
+        await Send(Versioned(save with { OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(5).AddHours(9) } }));
 
         var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
         Assert.Equal(CitationIssueRequirements.AppearanceTooSoon, Assert.Single(ex.Problems).Code);
 
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationMinimumDaysToAppearance, "30"));
-        await Send(save with { OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(21).AddHours(9) } });
+        await Send(Versioned(save with { OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(21).AddHours(9) } }));
         ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
         Assert.Contains("30 days", Assert.Single(ex.Problems).Message);
 
@@ -160,12 +160,12 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         var citationId = await CreateCitationAsync();
         var save = CompleteSave(citationId);
         var soon = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(3).AddHours(9) };
-        await Send(save with { OffenseDetails = soon });
+        await Send(Versioned(save with { OffenseDetails = soon }));
 
         var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
         Assert.Equal(CitationIssueRequirements.AppearanceTooSoon, Assert.Single(ex.Problems).Code);
 
-        await Send(save with { OffenseDetails = soon with { DefendantDemandedEarlierHearing = true } });
+        await Send(Versioned(save with { OffenseDetails = soon with { DefendantDemandedEarlierHearing = true } }));
         Assert.Empty((await Send(new GetCitationIssueProblemsQuery(citationId)))!);
         await Send(new IssueCitationCommand(citationId));
 
@@ -182,14 +182,14 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationMinimumDaysToAppearance, "14"));
         var citationId = await CreateCitationAsync();
         var save = CompleteSave(citationId);
-        await Send(save with
+        await Send(Versioned(save with
         {
             OffenseDetails = save.OffenseDetails! with
             {
                 CourtAppearanceDateTime = IssuedAt.Date.AddDays(3).AddHours(9),
                 DefendantDemandedEarlierHearing = true,
             },
-        });
+        }));
 
         var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
         Assert.Equal(CitationIssueRequirements.AppearanceTooSoon, Assert.Single(ex.Problems).Code);
@@ -205,7 +205,7 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
     {
         // Issued before the floor was enforced: the appearance is 3 days out, written straight to the row.
         var citationId = await CreateCitationAsync();
-        await Send(CompleteSave(citationId));
+        await Send(Versioned(CompleteSave(citationId)));
         await Send(new IssueCitationCommand(citationId));
         using (var scope = _provider.CreateScope())
         {
@@ -220,23 +220,23 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
 
         // Issued, so each save is a correction, which says why (the CitationCorrectionReason setting's default).
         var save = CompleteSave(citationId) with { CorrectionReason = "Defendant demanded an earlier hearing" };
-        await Send(save with
+        await Send(Versioned(save with
         {
             OffenseDetails = save.OffenseDetails! with
             {
                 CourtAppearanceDateTime = IssuedAt.Date.AddDays(3).AddHours(9),
                 DefendantDemandedEarlierHearing = true,
             },
-        });
+        }));
 
         Assert.Empty(await Send(new GetCitationIssueWarningsQuery(citationId)) ?? []);
         Assert.True(await IsIssuedAsync(citationId));
 
         // Unticked again, the warning comes back.
-        await Send(save with
+        await Send(Versioned(save with
         {
             OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(3).AddHours(9) },
-        });
+        }));
         Assert.Equal(CitationIssueRequirements.AppearanceUnderStateFloor, Assert.Single(await Send(new GetCitationIssueWarningsQuery(citationId)) ?? []).Code);
     }
 
@@ -258,7 +258,7 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
 
         var citationId = await CreateCitationAsync();
         var save = CompleteSave(citationId);
-        await Send(save with { OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(5).AddHours(9) } });
+        await Send(Versioned(save with { OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(5).AddHours(9) } }));
 
         await Send(new IssueCitationCommand(citationId));
         Assert.True(await IsIssuedAsync(citationId));
@@ -278,7 +278,7 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
 
         var citationId = await CreateCitationAsync();
         var save = CompleteSave(citationId);
-        await Send(save with { OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(2).AddHours(9) } });
+        await Send(Versioned(save with { OffenseDetails = save.OffenseDetails! with { CourtAppearanceDateTime = IssuedAt.Date.AddDays(2).AddHours(9) } }));
 
         var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
         var problem = Assert.Single(ex.Problems);
@@ -290,10 +290,10 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
     public async Task IssuedCitation_IsNotRecheckedAgainstSettingsTightenedAfterIssue()
     {
         var issuedId = await CreateCitationAsync();
-        await Send(CompleteSave(issuedId));
+        await Send(Versioned(CompleteSave(issuedId)));
         await Send(new IssueCitationCommand(issuedId));
         var draftId = await CreateCitationAsync();
-        await Send(CompleteSave(draftId));
+        await Send(Versioned(CompleteSave(draftId)));
 
         // Tighten both settings after the citation was handed to the defendant (its appearance is 21 days out).
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationIssueRequiredFields, "ViolationStatute,OfficerIdentifier,VehiclePlate,DefendantSignature"));
@@ -312,7 +312,7 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
     public async Task IssuedCitation_StillReportsAMissingLegalElement()
     {
         var citationId = await CreateCitationAsync();
-        await Send(CompleteSave(citationId));
+        await Send(Versioned(CompleteSave(citationId)));
         await Send(new IssueCitationCommand(citationId));
 
         // Simulates a citation issued before the rule existed: the court is gone from the record.
@@ -374,6 +374,9 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         return await db.Citations.Where(c => c.Id == citationId).Select(c => c.IsIssued).SingleAsync();
     }
+
+    /// <summary>The save at its record's present version (<see cref="TestRecordVersions"/>).</summary>
+    private T Versioned<T>(T command) where T : class => TestRecordVersions.Current(_provider, command);
 
     private async Task<T> Send<T>(IRequest<T> request)
     {

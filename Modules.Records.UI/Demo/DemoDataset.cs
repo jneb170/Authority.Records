@@ -583,7 +583,9 @@ internal static partial class DemoDataset
                     Coordinates: FormatCoordinates(p.Lat, p.Lng),
                     CommonPlaceName: p.PlaceName,
                     Comments: l.Comments,
-                    Address: FormatAddress(p)));
+                    Address: FormatAddress(p),
+                    // Read before the lock, which does not change it (1.25: a save names the version it began from).
+                    ExpectedVersion: l.ContentVersion));
                 moved++;
             }
             finally
@@ -1024,6 +1026,8 @@ internal static partial class DemoDataset
                 await _sender.Send(new AcquireNameLockCommand(nameId));
                 try
                 {
+                    var version = await db.Names.AsNoTracking()
+                        .Where(n => n.Id == nameId).Select(n => n.ContentVersion).SingleAsync();
                     await _sender.Send(new UpdateNameDetailsCommand(
                         nameId, NameTypes.Person, p.Last, p.First, p.Middle,
                         Pick(PicklistTypes.Sex, p.Sex), Pick(PicklistTypes.Race, p.Race), p.Dob,
@@ -1032,7 +1036,8 @@ internal static partial class DemoDataset
                         SuffixId: null, PlaceOfBirth: null, FbiNumber: null, LocalNumber: null,
                         SocialSecurityNumber: null, IsCitizen: true, DeceasedDate: null,
                         PrimaryLocationId: homeId, PrimaryPhone: p.Phone,
-                        EthnicityId: Pick(PicklistTypes.Ethnicity, p.Ethnicity)));
+                        EthnicityId: Pick(PicklistTypes.Ethnicity, p.Ethnicity),
+                        ExpectedVersion: version));
                 }
                 finally
                 {
@@ -1054,8 +1059,9 @@ internal static partial class DemoDataset
             };
 
             var recordNumber = await _sender.Send(new CreateIncidentCommand(details));
-            var id = await db.Incidents.AsNoTracking()
-                .Where(i => i.RecordNumber == recordNumber).Select(i => i.Id).SingleAsync();
+            var created = await db.Incidents.AsNoTracking()
+                .Where(i => i.RecordNumber == recordNumber).Select(i => new { i.Id, i.ContentVersion }).SingleAsync();
+            var id = created.Id;
             Incidents[s.Key] = (id, recordNumber);
 
             // Drafts can be edited without a lock.
@@ -1063,7 +1069,8 @@ internal static partial class DemoDataset
                 id, details,
                 LocationId: Locations[s.PlaceKey],
                 OccurredOn: Ago(s.Ago),
-                ChargeIdsToAdd: ChargeIds(s.Charges)));
+                ChargeIdsToAdd: ChargeIds(s.Charges),
+                ExpectedVersion: created.ContentVersion));
 
             await _sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, id, "Initial report", s.Narrative));
         }
@@ -1087,7 +1094,7 @@ internal static partial class DemoDataset
 
             var arrest = await db.Arrests.AsNoTracking()
                 .Where(a => a.RecordNumber == recordNumber)
-                .Select(a => new { a.Id, a.ArrestNum })
+                .Select(a => new { a.Id, a.ArrestNum, a.ContentVersion })
                 .SingleAsync();
             Arrests[s.Key] = arrest.Id;
 
@@ -1097,7 +1104,8 @@ internal static partial class DemoDataset
                 ArrestNum: arrest.ArrestNum ?? string.Empty,
                 LocationId: locationId,
                 PrimaryIncidentId: incident.Id,
-                ChargeIdsToAdd: ChargeIds(s.Charges)));
+                ChargeIdsToAdd: ChargeIds(s.Charges),
+                ExpectedVersion: arrest.ContentVersion));
 
             if (s.Narrative is not null)
                 await _sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", s.Narrative));
@@ -1115,7 +1123,7 @@ internal static partial class DemoDataset
                 IssueDateChoice: issueTime.ChoiceIn(DemoZone)));
             var citation = await db.Citations.AsNoTracking()
                 .Where(c => c.RecordNumber == recordNumber)
-                .Select(c => new { c.Id, c.CitationNum })
+                .Select(c => new { c.Id, c.CitationNum, c.ContentVersion })
                 .SingleAsync();
             Citations[s.Key] = citation.Id;
 
@@ -1134,7 +1142,8 @@ internal static partial class DemoDataset
                     null, s, issuedAt,
                     Pick(PicklistTypes.ViolationSourceType, StateStatuteCode),
                     Locations.TryGetValue(CourtPlaceKey, out var court) ? court : null),
-                ChargeIdsToAdd: ChargeIds(s.Charges)));
+                ChargeIdsToAdd: ChargeIds(s.Charges),
+                ExpectedVersion: citation.ContentVersion));
 
             // Issuing needs the citation's lock, as on the page, where Issue is offered only in Modify.
             await _sender.Send(new AcquireCitationLockCommand(citation.Id));

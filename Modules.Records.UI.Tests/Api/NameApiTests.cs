@@ -33,7 +33,7 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/names/{id}/lock")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/names/{id}/lock/renew")).StatusCode);
 
-        var saved = await client.PutAsync($"/api/v1/names/{id}", new
+        var saved = await client.SaveAsync($"/api/v1/names/{id}", new
         {
             nameType = "Person",
             lastOrBusinessName = last,
@@ -158,13 +158,13 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.DoesNotContain("512-44-7391", listed);
 
         // The masked value sent back keeps the number; a mask that is not this name's is refused as not an SSN.
-        var saved = await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Ivy", socialSecurityNumber = "***-**-7391" });
+        var saved = await client.SaveAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Ivy", socialSecurityNumber = "***-**-7391" });
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         var savedText = await saved.Content.ReadAsStringAsync();
         Assert.Contains("***-**-7391", savedText);
         Assert.DoesNotContain("512-44-7391", savedText);
         var wrongMask = await Problem.ReadAsync(
-            await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Ivy", socialSecurityNumber = "***-**-0000" }),
+            await client.SaveAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Ivy", socialSecurityNumber = "***-**-0000" }),
             HttpStatusCode.BadRequest);
         Assert.True(wrongMask.GetProperty("errors").TryGetProperty("SocialSecurityNumber", out _), wrongMask.GetRawText());
 
@@ -190,7 +190,7 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
                      ("SecondaryLocationId", new { nameType = "Person", lastOrBusinessName = last, firstName = "Rae", secondaryLocationId = theirLocation }),
                  })
         {
-            var problem = await Problem.ReadAsync(await client.PutAsync($"/api/v1/names/{id}", body), HttpStatusCode.BadRequest);
+            var problem = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/names/{id}", body), HttpStatusCode.BadRequest);
             Assert.Equal("validation", Problem.Code(problem));
             Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _), problem.GetRawText());
         }
@@ -209,11 +209,11 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var work = await CreateLocationAsync(client, Unique("Work St"));
         var last = Unique("Kept");
         var id = await CreateNameAsync(client, new { nameType = "Person", lastOrBusinessName = last, firstName = "Bo" });
-        Assert.Equal(HttpStatusCode.OK, (await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Bo", primaryLocationId = home, secondaryLocationId = work })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.SaveAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Bo", primaryLocationId = home, secondaryLocationId = work })).StatusCode);
         await host.SoftDeleteLocationAsync(home);
 
         // Swapped, and with the deleted one still held: neither is newly chosen, so the save goes through.
-        var saved = await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Bo", primaryLocationId = work, secondaryLocationId = home });
+        var saved = await client.SaveAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Bo", primaryLocationId = work, secondaryLocationId = home });
 
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         var read = await saved.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
@@ -222,7 +222,7 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 
         // A deleted location cannot be newly chosen.
         var other = await CreateNameAsync(client, new { nameType = "Person", lastOrBusinessName = Unique("Other"), firstName = "Cy" });
-        var refused = await Problem.ReadAsync(await client.PutAsync($"/api/v1/names/{other}", new { nameType = "Person", lastOrBusinessName = "Other", firstName = "Cy", primaryLocationId = home }), HttpStatusCode.BadRequest);
+        var refused = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/names/{other}", new { nameType = "Person", lastOrBusinessName = "Other", firstName = "Cy", primaryLocationId = home }), HttpStatusCode.BadRequest);
         Assert.True(refused.GetProperty("errors").TryGetProperty("PrimaryLocationId", out _), refused.GetRawText());
     }
 
@@ -236,14 +236,14 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var id = await CreateNameAsync(client, new { nameType = "Person", lastOrBusinessName = Unique("Placeholder"), firstName = "Chidi" });
         var edit = new { nameType = "Person", lastOrBusinessName = last, firstName = "Chidi", dateOfBirth = "1985-06-07" };
 
-        var problem = await Problem.ReadAsync(await client.PutAsync($"/api/v1/names/{id}", edit), HttpStatusCode.Conflict);
+        var problem = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/names/{id}", edit), HttpStatusCode.Conflict);
 
         Assert.Equal("name.possible-duplicate", Problem.Code(problem));
         Assert.Contains(problem.GetProperty("matches").EnumerateArray(), m => m.GetProperty("candidate").GetProperty("nameId").GetGuid() == existing);
         var unchanged = await (await client.GetAsync($"/api/v1/names/{id}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
         Assert.NotEqual(last, unchanged.GetProperty("lastOrBusinessName").GetString());
 
-        var saved = await client.PutAsync($"/api/v1/names/{id}", new { edit.nameType, edit.lastOrBusinessName, edit.firstName, edit.dateOfBirth, reviewedMatchNameIds = new[] { existing } });
+        var saved = await client.SaveAsync($"/api/v1/names/{id}", new { edit.nameType, edit.lastOrBusinessName, edit.firstName, edit.dateOfBirth, reviewedMatchNameIds = new[] { existing } });
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.Equal(last, (await saved.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("lastOrBusinessName").GetString());
     }
@@ -282,7 +282,7 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
                      await client.PostAsync("/api/v1/names", new { nameType = "Robot", lastOrBusinessName = Unique("Typed") }),
                      await client.PostAsync("/api/v1/names", new { lastOrBusinessName = Unique("Typed") }),
                      await client.PostAsync("/api/v1/names", new { nameType = "person", lastOrBusinessName = Unique("Typed") }),
-                     await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Robot", lastOrBusinessName = "Typed" }),
+                     await client.SaveAsync($"/api/v1/names/{id}", new { nameType = "Robot", lastOrBusinessName = "Typed" }),
                  })
         {
             var problem = await Problem.ReadAsync(response, HttpStatusCode.BadRequest);
@@ -307,12 +307,12 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 
         // A person turned into a business must drop the SSN too: sending its mask back is refused, not kept.
         var save = await Problem.ReadAsync(
-            await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Business", lastOrBusinessName = last, socialSecurityNumber = "***-**-7391" }),
+            await client.SaveAsync($"/api/v1/names/{id}", new { nameType = "Business", lastOrBusinessName = last, socialSecurityNumber = "***-**-7391" }),
             HttpStatusCode.BadRequest);
         Assert.True(save.GetProperty("errors").TryGetProperty("SocialSecurityNumber", out _), save.GetRawText());
         Assert.DoesNotContain("512-66-7391", save.GetRawText());
 
-        var business = await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Business", lastOrBusinessName = last, primaryPhone = "972-555-0100" });
+        var business = await client.SaveAsync($"/api/v1/names/{id}", new { nameType = "Business", lastOrBusinessName = last, primaryPhone = "972-555-0100" });
         Assert.Equal(HttpStatusCode.OK, business.StatusCode);
         var read = await business.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
         Assert.Equal("Business", read.GetProperty("nameType").GetString());
@@ -443,9 +443,9 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
                  {
                      await outside.GetAsync($"/api/v1/names/{id}"),
                      await outside.PostAsync($"/api/v1/names/{id}/lock"),
-                     await outside.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = "Stolen" }),
+                     await outside.SaveAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = "Stolen" }),
                      // With a masked SSN too: still the 404, not the SSN rule's 400.
-                     await outside.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = "Stolen", socialSecurityNumber = "***-**-7391" }),
+                     await outside.SaveAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = "Stolen", socialSecurityNumber = "***-**-7391" }),
                  })
         {
             var problem = await Problem.ReadAsync(response, HttpStatusCode.NotFound);
@@ -470,7 +470,7 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         using var client = await host.SignedInAsync(other);
 
         var acquire = await Problem.ReadAsync(await client.PostAsync($"/api/v1/names/{id}/lock"), HttpStatusCode.Conflict);
-        var save = await Problem.ReadAsync(await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Taken" }), HttpStatusCode.Conflict);
+        var save = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = last, firstName = "Taken" }), HttpStatusCode.Conflict);
 
         Assert.Equal("record.locked", Problem.Code(acquire));
         Assert.Equal("record.lock.ownership", Problem.Code(save));

@@ -342,8 +342,8 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
             adult = await db.Names.IgnoreQueryFilters().Where(n => n.Id == people.AdultSuspect)
                 .Select(n => new ValueTuple<string, string?, DateTime?>(n.LastOrBusinessName, n.FirstName, n.DateOfBirth)).SingleAsync();
         await Send(new AcquireNameLockCommand(people.AdultSuspect));
-        await Send(new UpdateNameDetailsCommand(people.AdultSuspect, NameTypes.Person, adult.Last, adult.First, null, null, null,
-            adult.Born, null, null, null, 181, null, null, null, null, null, null, null, false, null));
+        await Send(Versioned(new UpdateNameDetailsCommand(people.AdultSuspect, NameTypes.Person, adult.Last, adult.First, null, null, null,
+            adult.Born, null, null, null, 181, null, null, null, null, null, null, null, false, null)));
         Assert.Equal(0, await JuvenileRowsAsync());
 
         // A save of the report works out everyone on it.

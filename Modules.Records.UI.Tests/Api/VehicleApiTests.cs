@@ -67,6 +67,12 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
             HttpStatusCode.Conflict);
         Assert.Equal("concurrency", Problem.Code(stale));
 
+        // A save that sends no version is refused, naming the field (1.25 cleanup B).
+        var missing = await Problem.ReadAsync(await client.PutAsync(path, new { details = Details(vin, model) }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(missing));
+        Assert.True(missing.GetProperty("errors").TryGetProperty("ExpectedVersion", out _));
+        Assert.Equal("BLK", (await JsonAsync(await client.GetAsync(path))).GetProperty("primaryColorCode").GetString());
+
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{path}/lock")).StatusCode);
         Assert.False((await JsonAsync(await client.GetAsync(path))).GetProperty("isLocked").GetBoolean());
 
@@ -220,7 +226,7 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         foreach (var refused in new[]
         {
             await dispatcher.PostAsync("/api/v1/vehicles", new { details = Details(NewVin()) }),
-            await dispatcher.PutAsync($"/api/v1/vehicles/{id}", new { details = Details(NewVin()) }),
+            await dispatcher.SaveAsync($"/api/v1/vehicles/{id}", new { details = Details(NewVin()) }),
             await dispatcher.PostAsync($"/api/v1/vehicles/{id}/lock"),
             await dispatcher.PostAsync($"/api/v1/vehicles/{id}/plates", new { number = NewPlate(), stateCode = "TX" }),
             await dispatcher.PostAsync($"/api/v1/vehicles/{id}/lock/take-over", new { reason = "Mine now" }),
@@ -342,7 +348,7 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         var id = await CreateVehicleAsync(holding, vin);
         Assert.Equal(HttpStatusCode.NoContent, (await holding.PostAsync($"/api/v1/vehicles/{id}/lock")).StatusCode);
 
-        var refused = await Problem.ReadAsync(await colleague.PutAsync($"/api/v1/vehicles/{id}", new { details = Details(vin) }), HttpStatusCode.Conflict);
+        var refused = await Problem.ReadAsync(await colleague.SaveAsync($"/api/v1/vehicles/{id}", new { details = Details(vin) }), HttpStatusCode.Conflict);
         Assert.StartsWith("record.lock", Problem.Code(refused));
         Assert.Equal(holder.UserId, refused.GetProperty("lockedBy").GetProperty("userId").GetGuid());
         Assert.False(refused.GetProperty("canTakeOver").GetBoolean());
@@ -532,7 +538,7 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         var other = await CreateVehicleAsync(supervisor, NewVin());
 
         // A save that gives another vehicle this VIN meets the VIN rule as a create does.
-        var saved = await Problem.ReadAsync(await supervisor.PutAsync($"/api/v1/vehicles/{other}", new { details = Details(vin) }), HttpStatusCode.Conflict);
+        var saved = await Problem.ReadAsync(await supervisor.SaveAsync($"/api/v1/vehicles/{other}", new { details = Details(vin) }), HttpStatusCode.Conflict);
         Assert.Equal("vehicle.possible-duplicate", Problem.Code(saved));
         Assert.True(saved.GetProperty("blocked").GetBoolean());
         Assert.Equal(existing, Assert.Single(saved.GetProperty("matches").EnumerateArray()).GetProperty("vehicleId").GetGuid());
@@ -553,7 +559,7 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         await host.SetAgencyRolePermissionsAsync(noRead, RoleNames.Supervisor,
             RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.VehicleRead).ToArray());
         using var writer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, noRead));
-        var withheldSave = await writer.PutAsync($"/api/v1/vehicles/{other}", new { details = Details(vin) });
+        var withheldSave = await writer.SaveAsync($"/api/v1/vehicles/{other}", new { details = Details(vin) });
         Assert.Equal(HttpStatusCode.Forbidden, withheldSave.StatusCode);
         Assert.DoesNotContain(existing.ToString(), await withheldSave.Content.ReadAsStringAsync());
         var withheldRestore = await writer.PostAsync($"/api/v1/vehicles/{deleted}/restore");
@@ -706,7 +712,7 @@ public sealed class VehicleApiTests(ApiTestHost host) : IClassFixture<ApiTestHos
         var id = await CreateVehicleAsync(client, vin);
 
         Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(
-            await client.PutAsync($"/api/v1/vehicles/{id}", new { details = new { makeCode = "FORD" } }), HttpStatusCode.BadRequest)));
+            await client.SaveAsync($"/api/v1/vehicles/{id}", new { details = new { makeCode = "FORD" } }), HttpStatusCode.BadRequest)));
         Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(
             await client.PostAsync("/api/v1/vehicles", new { details = new { makeCode = "FORD", model = "F-150" } }), HttpStatusCode.BadRequest)));
 

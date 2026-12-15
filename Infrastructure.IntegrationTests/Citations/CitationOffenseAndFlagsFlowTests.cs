@@ -106,7 +106,7 @@ public sealed class CitationOffenseAndFlagsFlowTests : IDisposable
         Assert.Empty(dto!.ViolationFlags ?? []);
     }
 
-    private SaveCitationPageCommand BuildSave(Guid citationId, IReadOnlyCollection<ViolationFlagKey> flags) => new(
+    private SaveCitationPageCommand BuildSave(Guid citationId, IReadOnlyCollection<ViolationFlagKey> flags) => Versioned(new SaveCitationPageCommand(
         CitationId: citationId,
         DefendantNameId: null,
         Description: "Traffic stop",
@@ -119,7 +119,7 @@ public sealed class CitationOffenseAndFlagsFlowTests : IDisposable
             SpeedMph: 72,
             ZoneMph: 55,
             ViolationSection: "545.351"),
-        ViolationFlags: flags);
+        ViolationFlags: flags));
 
     private async Task<Guid> CreateCitationAsync()
     {
@@ -138,6 +138,9 @@ public sealed class CitationOffenseAndFlagsFlowTests : IDisposable
     }
 
     private Task<CitationDto?> Query(long recordNumber) => Send(new GetCitationByRecordNumberQuery(recordNumber));
+
+    /// <summary>The save at its record's present version (<see cref="TestRecordVersions"/>).</summary>
+    private T Versioned<T>(T command) where T : class => TestRecordVersions.Current(_provider, command);
 
     private async Task<T> Send<T>(IRequest<T> request)
     {

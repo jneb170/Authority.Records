@@ -78,7 +78,7 @@ public sealed partial class IncidentReviewFlowTests
     private async Task EditSupplementAsync(Guid narrativeId, string text)
     {
         await Send(new AcquireNarrativeLockCommand(narrativeId));
-        await Send(new UpdateNarrativeContentCommand(narrativeId, "Follow-up", text));
+        await Send(Versioned(new UpdateNarrativeContentCommand(narrativeId, "Follow-up", text)));
         await Send(new ReleaseNarrativeLockCommand(narrativeId)); // as the page does on save
     }
 
@@ -95,7 +95,7 @@ public sealed partial class IncidentReviewFlowTests
         var pendingLock = await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireNarrativeLockCommand(narrativeId)));
         Assert.Equal("supplement.review.pending", pendingLock.Code);
         var pending = await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new UpdateNarrativeContentCommand(narrativeId, "Follow-up", "Changed while it waits.")));
+            Send(Versioned(new UpdateNarrativeContentCommand(narrativeId, "Follow-up", "Changed while it waits."))));
         Assert.Equal("supplement.review.pending", pending.Code);
 
         ActAsLieutenant();
@@ -110,7 +110,7 @@ public sealed partial class IncidentReviewFlowTests
         var fixedLock = await Assert.ThrowsAsync<DomainException>(() => Send(new AcquireNarrativeLockCommand(narrativeId)));
         Assert.Equal("incident.supplement.approved", fixedLock.Code);
         var fixedText = await Assert.ThrowsAsync<DomainException>(() =>
-            Send(new UpdateNarrativeContentCommand(narrativeId, "Follow-up", "Changed after approval.")));
+            Send(Versioned(new UpdateNarrativeContentCommand(narrativeId, "Follow-up", "Changed after approval."))));
         Assert.Equal("incident.supplement.approved", fixedText.Code);
 
         await using var db = CreateDb();

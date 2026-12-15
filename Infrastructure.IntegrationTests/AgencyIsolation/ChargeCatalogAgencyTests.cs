@@ -31,19 +31,19 @@ public sealed class ChargeCatalogAgencyTests : MasterIndexHarness
 
         var details = new IncidentDetails { IncidentNum = "26-000777", Description = "Master index test incident", LocalNum = string.Empty };
         Assert.Equal("One or more charges were not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new SaveIncidentPageCommand(incidentId, details, ChargeIdsToAdd: [own, other])))).Message);
+            Send(Versioned(new SaveIncidentPageCommand(incidentId, details, ChargeIdsToAdd: [own, other]))))).Message);
 
         var arrest = (await Send(new GetArrestByIdQuery(arrestId)))!;
         SaveArrestPageCommand ArrestPage(Guid chargeId) =>
-            new(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, null, arrest.ArrestNum, ChargeIdsToAdd: [chargeId]);
+            Versioned(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, null, arrest.ArrestNum, ChargeIdsToAdd: [chargeId]));
         Assert.Equal("One or more charges were not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(ArrestPage(other)))).Message);
 
         Citation citation;
         await using (var db = CreateDb())
             citation = await db.Citations.AsNoTracking().SingleAsync(c => c.Id == citationId);
-        SaveCitationPageCommand CitationPage(Guid chargeId) => new(citationId, citation.DefendantNameId, citation.Description,
-            citation.IssueDate, citation.CourtId, citation.CitationNum, ChargeIdsToAdd: [chargeId]);
+        SaveCitationPageCommand CitationPage(Guid chargeId) => Versioned(new SaveCitationPageCommand(citationId, citation.DefendantNameId, citation.Description,
+            citation.IssueDate, citation.CourtId, citation.CitationNum, ChargeIdsToAdd: [chargeId]));
         Assert.Equal("One or more charges were not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(CitationPage(other)))).Message);
 
@@ -54,7 +54,7 @@ public sealed class ChargeCatalogAgencyTests : MasterIndexHarness
             Assert.False(await db.CitationChargeLinks.AnyAsync());
         }
 
-        await Send(new SaveIncidentPageCommand(incidentId, details, ChargeIdsToAdd: [own]));
+        await Send(Versioned(new SaveIncidentPageCommand(incidentId, details, ChargeIdsToAdd: [own])));
         await Send(ArrestPage(own));
         await Send(CitationPage(own));
         await using var check = CreateDb();

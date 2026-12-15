@@ -525,7 +525,7 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     {
         var incidentNum = (await JsonAsync(await client.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("details").GetProperty("incidentNum").GetString();
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
-        await JsonAsync(await client.PutAsync($"/api/v1/incidents/{id}", new { incidentNum, description }));
+        await JsonAsync(await client.SaveAsync($"/api/v1/incidents/{id}", new { incidentNum, description }));
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
     }
 
@@ -533,7 +533,7 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     private static async Task SaveArrestAsync(ApiClient client, Guid id, Guid nameId, string arrestNum)
     {
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
-        await JsonAsync(await client.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00", arrestNum }));
+        await JsonAsync(await client.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00", arrestNum }));
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
     }
 
@@ -541,7 +541,7 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     private static async Task SaveCitationAsync(ApiClient client, Guid id, string description)
     {
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
-        await JsonAsync(await client.PutAsync($"/api/v1/citations/{id}", new { issueDate = "2026-11-20T14:30:00", description }));
+        await JsonAsync(await client.SaveAsync($"/api/v1/citations/{id}", new { issueDate = "2026-11-20T14:30:00", description }));
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/citations/{id}/lock")).StatusCode);
     }
 
@@ -550,7 +550,7 @@ public sealed class MyWorkApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     {
         var lastName = (await JsonAsync(await client.GetAsync($"/api/v1/names/{id}"))).GetProperty("lastOrBusinessName").GetString();
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/names/{id}/lock")).StatusCode);
-        await JsonAsync(await client.PutAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = lastName, firstName }));
+        await JsonAsync(await client.SaveAsync($"/api/v1/names/{id}", new { nameType = "Person", lastOrBusinessName = lastName, firstName }));
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/names/{id}/lock")).StatusCode);
     }
 

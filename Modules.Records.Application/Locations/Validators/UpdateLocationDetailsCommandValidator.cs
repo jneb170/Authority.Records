@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using FluentValidation;
 using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 
@@ -11,6 +12,7 @@ public sealed class UpdateLocationDetailsCommandValidator : AbstractValidator<Up
 {
     public UpdateLocationDetailsCommandValidator()
     {
+        RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
         RuleFor(x => x.StreetAddress)
             .NotEmpty().WithMessage("Street address is required.")
             .MaximumLength(200).WithMessage("Street address must not exceed 200 characters.");

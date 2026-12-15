@@ -22,7 +22,7 @@ public sealed class SaveIncidentPageCommandValidatorTests
                 CFSNum = "CFS-100"
             },
             ChargeIdsToAdd: [Guid.NewGuid()],
-            ChargeIdsToRemove: [Guid.NewGuid()]);
+            ChargeIdsToRemove: [Guid.NewGuid()], ExpectedVersion: Guid.NewGuid());
 
         var result = _validator.Validate(command);
 
@@ -39,7 +39,7 @@ public sealed class SaveIncidentPageCommandValidatorTests
                 Description = "Incident",
                 IncidentNum = "INC-1",
                 LocalNum = "LOC-1"
-            });
+            }, ExpectedVersion: Guid.NewGuid());
 
         var result = _validator.Validate(command);
 

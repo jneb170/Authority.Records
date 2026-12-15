@@ -1,3 +1,4 @@
+using Modules.Records.Application.Common;
 using FluentValidation;
 using Modules.Records.Domain.Entities;
 
@@ -8,6 +9,7 @@ public sealed class UpdateNarrativeContentValidator : AbstractValidator<UpdateNa
     public UpdateNarrativeContentValidator()
     {
         RuleFor(x => x.NarrativeId).NotEmpty();
+        RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
 
         RuleFor(x => x.Title)
             .NotEmpty().WithMessage("Narrative title is required.")

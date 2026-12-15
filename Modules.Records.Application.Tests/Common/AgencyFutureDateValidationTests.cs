@@ -51,7 +51,7 @@ public sealed class AgencyFutureDateValidationTests
             NameId: Guid.NewGuid(),
             ArrestedAt: arrestedAt,
             ArrestTypeId: null,
-            ArrestNum: "AR-100"));
+            ArrestNum: "AR-100", ExpectedVersion: Guid.NewGuid()));
 
         Assert.Equal(valid, result.IsValid);
         if (!valid) Assert.Contains(result.Errors, e => e.PropertyName == nameof(SaveArrestPageCommand.ArrestedAt));
@@ -80,7 +80,7 @@ public sealed class AgencyFutureDateValidationTests
             Description: "Traffic stop",
             IssueDate: issueDate,
             CourtId: null,
-            CitationNum: "CT-100"));
+            CitationNum: "CT-100", ExpectedVersion: Guid.NewGuid()));
 
         Assert.Equal(valid, result.IsValid);
     }
@@ -112,7 +112,7 @@ public sealed class AgencyFutureDateValidationTests
             ArrestedAt: arrestedAt,
             ArrestTypeId: null,
             ArrestNum: "AR-100",
-            EntryTimeZoneId: entryZone));
+            EntryTimeZoneId: entryZone, ExpectedVersion: Guid.NewGuid()));
 
         Assert.Equal(valid, result.IsValid);
     }
@@ -130,7 +130,7 @@ public sealed class AgencyFutureDateValidationTests
             IssueDate: issueDate,
             CourtId: null,
             CitationNum: "CT-100",
-            EntryTimeZoneId: entryZone));
+            EntryTimeZoneId: entryZone, ExpectedVersion: Guid.NewGuid()));
 
         Assert.Equal(valid, result.IsValid);
     }

@@ -45,7 +45,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 |---|---|---|---|
 | `Persistence/Configurations/LocationConfiguration.cs` | 9-42 | `Configure` (9), `HasIdentityOptions` (16), `Coordinates` (31), `HasIndex` (37) | Numbers from 20000; five indexes led by `JurisdictionId`. `LocationReadModelConfiguration.cs`: the same columns. |
 | `Api/LocationApiEndpoints.cs` | 28-162 | `MapLocationApi` (28), `ListAsync` (76), `CreateAsync` (98), `SaveAsync` (109), `Locked` (137), `LocationListParameters` (153) | Routes to 72; then thin handlers, writes under the lock. |
-| `Api/ApiContracts.cs` | 357-408 | `LocationRequest` (357), `UpdateLocationRequest` (386), `ToCommand` (373) | The bodies. |
+| `Api/ApiContracts.cs` | 361-412 | `LocationRequest` (361), `UpdateLocationRequest` (390), `ToCommand` (377) | The bodies. |
 | `Demo/DemoDataset.cs` | 453-544 | `Places` (457), `RelocateLegacyPlacesAsync` (529) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (969). |
 
 The server makes no call to Google (the Places client went with the test-data page, classic retirement A3).
@@ -73,7 +73,7 @@ See "Shared files" and "Order between items" in `Documents/build-packets/README.
 - **1.13** also changes `Locations`, `Names`, `LocationApiEndpoints.cs` and the React location screen (PR 8 against 1.13 PR 5): one item at a time.
 - **1.14 PR 2** hand-writes `lower()` indexes on `LocationReadModels`; a migration regenerated after it keeps them.
 - **PR 6 and 1.17 PR 4a**: whichever lands second stamps areas on field contacts (D19).
-- **1.25 cleanup B and PR 10**: B makes `expectedVersion` required on `UpdateLocationDetailsCommand`, which PR 10 deletes.
+- **1.25 cleanup B (built) and PR 10**: B made `expectedVersion` required on `UpdateLocationDetailsCommand`, which PR 10 deletes; its replacement keeps the rule (`RecordVersionRules.RequiredRecordVersion`).
 - **PR 11 only after PR 10 has deployed.**
 - Every server PR: the records migration snapshot, `CourtOrderStoreCatalog.cs`, `RequestRolesBaseline.tsv`, `web/openapi/v1.json`, `ARCHITECTURE.md`. Also `SettingsCatalog.cs`, `ConfigurationKeys.cs` (2, 4, 6, 7), the three permission files (5), `AppDbContext.cs` (2, 5, 6, 7).
 

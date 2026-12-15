@@ -83,7 +83,7 @@ public static class ApiRecords
         var incidentNum = (await JsonAsync(await client.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("details").GetProperty("incidentNum").GetString();
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
-        await JsonAsync(await client.PutAsync($"/api/v1/incidents/{id}", new
+        await JsonAsync(await client.SaveAsync($"/api/v1/incidents/{id}", new
         {
             incidentNum,
             description,

@@ -12,7 +12,7 @@ public sealed class UpdateLocationDetailsCommandValidatorTests
 
     [Fact]
     public void Validate_WithRequiredFieldsOnly_IsValid() =>
-        Assert.True(_validator.Validate(new UpdateLocationDetailsCommand(Guid.NewGuid(), "Main St", "Springfield")).IsValid);
+        Assert.True(_validator.Validate(new UpdateLocationDetailsCommand(Guid.NewGuid(), "Main St", "Springfield", ExpectedVersion: Guid.NewGuid())).IsValid);
 
     [Theory]
     [InlineData("", "Springfield", "StreetAddress")]
@@ -20,7 +20,7 @@ public sealed class UpdateLocationDetailsCommandValidatorTests
     [InlineData("Main St", "", "City")]
     public void Validate_WithoutAStreetOrCity_IsInvalid(string street, string city, string field)
     {
-        var result = _validator.Validate(new UpdateLocationDetailsCommand(Guid.NewGuid(), street, city));
+        var result = _validator.Validate(new UpdateLocationDetailsCommand(Guid.NewGuid(), street, city, ExpectedVersion: Guid.NewGuid()));
 
         Assert.Contains(result.Errors, e => e.PropertyName == field);
     }
@@ -38,7 +38,7 @@ public sealed class UpdateLocationDetailsCommandValidatorTests
             Coordinates: new string('0', 101),
             CommonPlaceName: new string('p', 251),
             Comments: new string('m', 501),
-            Address: new string('x', 501)));
+            Address: new string('x', 501), ExpectedVersion: Guid.NewGuid()));
 
         Assert.Equal(
             ["Address", "AptSuite", "City", "Comments", "CommonPlaceName", "Coordinates", "StreetAddress", "StreetNumber", "Zip"],

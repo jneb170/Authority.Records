@@ -188,7 +188,7 @@ public sealed class IncidentAmendmentApiTests(ApiTestHost host) : IClassFixture<
     private static async Task SaveDescriptionAsync(ApiClient client, Guid id, JsonElement incident, string description)
     {
         var details = incident.GetProperty("details");
-        await JsonAsync(await client.PutAsync($"/api/v1/incidents/{id}", new
+        await JsonAsync(await client.SaveAsync($"/api/v1/incidents/{id}", new
         {
             incidentNum = details.GetProperty("incidentNum").GetString(),
             description,

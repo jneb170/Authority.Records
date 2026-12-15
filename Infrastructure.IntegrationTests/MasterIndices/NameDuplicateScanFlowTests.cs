@@ -241,9 +241,9 @@ public sealed class NameDuplicateScanFlowTests : MasterIndexHarness
     private async Task UpdateAsync(Guid nameId, string last, DateTime dob)
     {
         await Send(new AcquireNameLockCommand(nameId));
-        await SendPastDuplicateCheckAsync(new UpdateNameDetailsCommand(
+        await SendPastDuplicateCheckAsync(Versioned(new UpdateNameDetailsCommand(
             nameId, NameTypes.Person, last, "Marcus", null, null, null, dob, null, null, null, null, null, null,
-            null, null, null, null, null, false, null),
+            null, null, null, null, null, false, null)),
             (cmd, ids, reason) => cmd with { ReviewedMatchNameIds = ids, NotDuplicateReason = reason });
     }
 }

@@ -21,7 +21,7 @@ public sealed class SaveArrestPageCommandValidatorTests
             IncidentIdsToAdd: [Guid.NewGuid()],
             IncidentIdsToRemove: [Guid.NewGuid()],
             ChargeIdsToAdd: [Guid.NewGuid()],
-            ChargeIdsToRemove: [Guid.NewGuid()]);
+            ChargeIdsToRemove: [Guid.NewGuid()], ExpectedVersion: Guid.NewGuid());
 
         var result = await _validator.ValidateAsync(command);
 
@@ -36,7 +36,7 @@ public sealed class SaveArrestPageCommandValidatorTests
             NameId: Guid.Empty,
             ArrestedAt: DateTime.UtcNow.AddMinutes(-5),
             ArrestTypeId: null,
-            ArrestNum: "AR-100");
+            ArrestNum: "AR-100", ExpectedVersion: Guid.NewGuid());
 
         var result = await _validator.ValidateAsync(command);
 
@@ -55,7 +55,7 @@ public sealed class SaveArrestPageCommandValidatorTests
             ArrestTypeId: null,
             ArrestNum: "AR-100",
             PrimaryIncidentId: primaryId,
-            IncidentIdsToRemove: [primaryId]);
+            IncidentIdsToRemove: [primaryId], ExpectedVersion: Guid.NewGuid());
 
         var result = await _validator.ValidateAsync(command);
 

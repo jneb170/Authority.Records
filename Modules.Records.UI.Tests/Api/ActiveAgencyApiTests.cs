@@ -126,7 +126,7 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         foreach (var request in new (HttpMethod Method, string Route, object? Body)[]
                  {
                      (HttpMethod.Post, $"/api/v1/incidents/{homeIncident}/lock", null),
-                     (HttpMethod.Put, $"/api/v1/incidents/{homeIncident}", new { description = "Written from the other agency" }),
+                     (HttpMethod.Put, $"/api/v1/incidents/{homeIncident}", new { description = "Written from the other agency", expectedVersion = Guid.Empty }),
                      (HttpMethod.Delete, $"/api/v1/incidents/{homeIncident}", null),
                      (HttpMethod.Post, $"/api/v1/incidents/{homeIncident}/report", null),
                      (HttpMethod.Post, $"/api/v1/arrests/{homeArrest}/lock", null),

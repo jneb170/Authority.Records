@@ -278,9 +278,9 @@ public sealed class NameEditDuplicateCheckFlowTests : MasterIndexHarness
         IReadOnlyList<Guid>? reviewed = null, string? reason = null, Guid? sex = null)
     {
         await Send(new AcquireNameLockCommand(nameId));
-        await Send(new UpdateNameDetailsCommand(
+        await Send(Versioned(new UpdateNameDetailsCommand(
             nameId, NameTypes.Person, last, first, null, sex, null, dob, dl, dlState, null, weight, null, null,
             null, null, fbi, null, ssn, false, null,
-            ReviewedMatchNameIds: reviewed, NotDuplicateReason: reason));
+            ReviewedMatchNameIds: reviewed, NotDuplicateReason: reason)));
     }
 }

@@ -130,11 +130,11 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         var created = await Send(new CreateVehicleCommand(Accord()));
 
         ActAs(UserB, AgencyB);
-        await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateVehicleDetailsCommand(created.Id, Accord(vin: null))));
+        await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, Accord(vin: null)))));
 
         var plateId = (await Send(new RecordVehiclePlateCommand(created.Id, Plate("XYZ987")))).PlateId;
         ActAs(UserA, AgencyA);
-        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord(vin: null))); // still identified by B's plate
+        await Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, Accord(vin: null)))); // still identified by B's plate
         await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveVehiclePlateCommand(created.Id, plateId)));
 
         Assert.True((await Send(new GetVehicleByIdQuery(created.Id)))!.IsIdentified);
@@ -146,7 +146,7 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         ActAs(UserA, AgencyA);
         var created = await Send(new CreateVehicleCommand(Accord()));
 
-        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord(vin: null)));
+        await Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, Accord(vin: null))));
 
         ActAs(UserB, AgencyB);
         Assert.Null(await Send(new GetVehicleByIdQuery(created.Id)));
@@ -187,7 +187,7 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         Assert.Null(audit.AgencyId);
 
         // Keeping that VIN on a later save needs no new reason and writes no new override row.
-        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord(BadCheckDigitVin) with { Model = "Accord EX" }));
+        await Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, Accord(BadCheckDigitVin) with { Model = "Accord EX" })));
         Assert.Equal(1, await db.AuditLogReadModels.CountAsync(a => a.EventType == VehicleVinOverrideAudit.EventType));
     }
 
@@ -201,13 +201,13 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         ActAs(UserB, AgencyB);
         await Assert.ThrowsAsync<DomainException>(() => Send(new CreateVehicleCommand(Accord("1M8GDM9AXKP042788"))));
         // A's vehicle has no make or plate: B may still correct its colour.
-        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord() with { MakeCode = null, PrimaryColorCode = "BLK" }));
+        await Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, Accord() with { MakeCode = null, PrimaryColorCode = "BLK" })));
 
         ActAs(UserA, AgencyA);
-        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord() with { PrimaryColorCode = "BLK" }));
+        await Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, Accord() with { PrimaryColorCode = "BLK" })));
         ActAs(UserB, AgencyB);
         await Assert.ThrowsAsync<DomainException>(
-            () => Send(new UpdateVehicleDetailsCommand(created.Id, Accord() with { MakeCode = null, PrimaryColorCode = "BLK" })));
+            () => Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, Accord() with { MakeCode = null, PrimaryColorCode = "BLK" }))));
     }
 
     [Fact]
@@ -255,12 +255,12 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
             Accord(BadCheckDigitVin), VinOverrideReason: $"Read from the door jamb as {BadCheckDigitVin.ToLowerInvariant()[..8]}-{BadCheckDigitVin[8..]}")));
         var created = await Send(new CreateVehicleCommand(Accord(BadCheckDigitVin), VinOverrideReason: "Read from the door jamb"));
 
-        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new UpdateVehicleDetailsCommand(
-            created.Id, Accord("1HGCM82633A00435"), VinOverrideReason: "Typed 1HGCM82633A00435 from the title")));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(Versioned(new UpdateVehicleDetailsCommand(
+            created.Id, Accord("1HGCM82633A00435"), VinOverrideReason: "Typed 1HGCM82633A00435 from the title"))));
 
         // Nor the VIN it replaces, which only the handler knows.
-        var oldVin = await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateVehicleDetailsCommand(
-            created.Id, Accord("1HGCM82633A00435"), VinOverrideReason: $"Was {BadCheckDigitVin} on the dash plate")));
+        var oldVin = await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(new UpdateVehicleDetailsCommand(
+            created.Id, Accord("1HGCM82633A00435"), VinOverrideReason: $"Was {BadCheckDigitVin} on the dash plate"))));
         Assert.Equal("vehicle.reason.vin", oldVin.Code);
     }
 
@@ -282,10 +282,10 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         var afterPlate = (await Send(new GetVehicleByIdQuery(created.Id)))!;
         Assert.True(afterPlate.IsIdentified);
         Assert.Equal(read.Version, afterPlate.Version);
-        await Send(new UpdateVehicleDetailsCommand(created.Id, new VehicleDetailsInput
+        await Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, new VehicleDetailsInput
         {
             PrimaryColorCode = "RED", VehicleTypeCode = VehicleTypes.Truck, Model = "Box truck"
-        }, ExpectedVersion: read.Version));
+        }, ExpectedVersion: read.Version)));
 
         // Removing the plate again leaves the version of that save alone too.
         var saved = (await Send(new GetVehicleByIdQuery(created.Id)))!;
@@ -432,7 +432,7 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         Assert.True(Assert.Single((await Send(new GetVehiclesPageQuery())).Items).IsLocked);
 
         ActAs(UserB, AgencyB);
-        await Assert.ThrowsAsync<DomainException>(() => Send(new UpdateVehicleDetailsCommand(created.Id, Accord() with { Model = "Civic" })));
+        await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, Accord() with { Model = "Civic" }))));
         await Assert.ThrowsAsync<DomainException>(() => Send(new SoftDeleteVehicleCommand(created.Id)));
 
         ActAs(UserA, AgencyA);
@@ -476,14 +476,14 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         Assert.NotEqual(Guid.Empty, read.Version);
 
         ActAs(UserB, AgencyB);
-        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord() with { Model = "Civic" }, ExpectedVersion: read.Version));
+        await Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, Accord() with { Model = "Civic" }, ExpectedVersion: read.Version)));
 
         ActAs(UserA, AgencyA);
         await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.RecordVersionConflictException>(
-            () => Send(new UpdateVehicleDetailsCommand(created.Id, Accord() with { Model = "Accord EX" }, ExpectedVersion: read.Version)));
+            () => Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, Accord() with { Model = "Accord EX" }, ExpectedVersion: read.Version))));
         // A stale save is told so before it is asked for a VIN override reason it could not use.
         await Assert.ThrowsAsync<Modules.Records.Domain.Common.Exceptions.RecordVersionConflictException>(
-            () => Send(new UpdateVehicleDetailsCommand(created.Id, Accord(BadCheckDigitVin), ExpectedVersion: read.Version)));
+            () => Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, Accord(BadCheckDigitVin), ExpectedVersion: read.Version))));
         Assert.Equal("Civic", (await Send(new GetVehicleByIdQuery(created.Id)))!.Model);
     }
 
@@ -553,7 +553,7 @@ public sealed class VehicleIndexFlowTests : MasterIndexHarness
         var created = await Send(new CreateVehicleCommand(Accord() with { OwnerAppliedNumber = "TXDL12345678" }, Plate("ZZZ999")));
         var plate = (await Send(new RecordVehiclePlateCommand(created.Id, Plate("QQQ111")))).PlateId;
         await Send(new RemoveVehiclePlateCommand(created.Id, plate));
-        await Send(new UpdateVehicleDetailsCommand(created.Id, Accord("1M8GDM9AXKP042788") with { OwnerAppliedNumber = "TXDL12345678" }));
+        await Send(Versioned(new UpdateVehicleDetailsCommand(created.Id, Accord("1M8GDM9AXKP042788") with { OwnerAppliedNumber = "TXDL12345678" })));
 
         await using var db = CreateDb();
         var payloads = string.Join("\n",

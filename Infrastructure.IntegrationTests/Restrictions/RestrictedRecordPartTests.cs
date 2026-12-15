@@ -183,25 +183,25 @@ public sealed class RestrictedRecordPartTests : MasterIndexHarness
 
         // Their save sends none, as the page shows them: the arrest keeps its primary incident and its link.
         await Send(new AcquireArrestLockCommand(arrestId));
-        await Send(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum));
+        await Send(Versioned(new SaveArrestPageCommand(arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum)));
 
         // Asking to unlink either hidden incident, the primary one included, is refused as an incident not found, as one
         // that does not exist is: the answer does not say which ids the arrest is linked to.
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveArrestPageCommand(
-            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, IncidentIdsToRemove: [otherIncidentId])));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Versioned(new SaveArrestPageCommand(
+            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, IncidentIdsToRemove: [otherIncidentId]))));
         Assert.Equal("One or more linked incidents were not found.", refused.Message);
-        var primaryRefused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveArrestPageCommand(
-            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, IncidentIdsToRemove: [incidentId])));
+        var primaryRefused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Versioned(new SaveArrestPageCommand(
+            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, IncidentIdsToRemove: [incidentId]))));
         Assert.Equal(refused.Message, primaryRefused.Message);
 
         // Naming the hidden primary incident as the primary is a new choice, answered as a made-up id is.
-        var named = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveArrestPageCommand(
-            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, PrimaryIncidentId: incidentId)));
-        var madeUp = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveArrestPageCommand(
-            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, PrimaryIncidentId: Guid.NewGuid())));
+        var named = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Versioned(new SaveArrestPageCommand(
+            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, PrimaryIncidentId: incidentId))));
+        var madeUp = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Versioned(new SaveArrestPageCommand(
+            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, PrimaryIncidentId: Guid.NewGuid()))));
         Assert.Equal(madeUp.Message, named.Message);
-        var unknown = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SaveArrestPageCommand(
-            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, IncidentIdsToRemove: [Guid.NewGuid()])));
+        var unknown = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(Versioned(new SaveArrestPageCommand(
+            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, IncidentIdsToRemove: [Guid.NewGuid()]))));
         Assert.Equal(refused.Message, unknown.Message);
 
         await using (var db = CreateDb())
@@ -234,13 +234,13 @@ public sealed class RestrictedRecordPartTests : MasterIndexHarness
 
         // The save is not refused because the unchanged primary incident is deleted.
         await Send(new AcquireArrestLockCommand(arrestId));
-        await Send(new SaveArrestPageCommand(
-            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, "AR-CHANGED", PrimaryIncidentId: incidentId));
+        await Send(Versioned(new SaveArrestPageCommand(
+            arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, "AR-CHANGED", PrimaryIncidentId: incidentId)));
 
         // The page lists the other deleted incident for them with its unlink, and the unlink is done.
-        await Send(new SaveArrestPageCommand(
+        await Send(Versioned(new SaveArrestPageCommand(
             arrestId, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, "AR-CHANGED", PrimaryIncidentId: incidentId,
-            IncidentIdsToRemove: [otherIncidentId]));
+            IncidentIdsToRemove: [otherIncidentId])));
 
         await using var db = CreateDb();
         var saved = await db.Arrests.IgnoreQueryFilters().SingleAsync(a => a.Id == arrestId);

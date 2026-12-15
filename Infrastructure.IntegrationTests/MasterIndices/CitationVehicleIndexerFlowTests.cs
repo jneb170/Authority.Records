@@ -629,10 +629,10 @@ public sealed class CitationVehicleIndexerFlowTests : MasterIndexHarness
         await Send(new LinkCitationVehicleCommand(citationId, other));
         await Send(new LinkCitationVehicleCommand(citationId, made));
         await Send(new AcquireVehicleLockCommand(made));
-        await Send(new UpdateVehicleDetailsCommand(made, new VehicleDetailsInput
+        await Send(Versioned(new UpdateVehicleDetailsCommand(made, new VehicleDetailsInput
         {
             VinState = VehicleVinStates.Unknown, ModelYear = 2020, MakeCode = "HOND", PrimaryColorCode = "WHI",
-        }));
+        })));
         await Send(new ReleaseVehicleLockCommand(made));
 
         Assert.Equal(dto, JsonSerializer.Serialize(await Send(new GetCitationByIdQuery(citationId))));

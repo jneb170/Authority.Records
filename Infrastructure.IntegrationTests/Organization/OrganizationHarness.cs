@@ -135,6 +135,9 @@ public abstract class OrganizationHarness : IDisposable
         }
     }
 
+    /// <summary>The save at its record's present version (<see cref="TestRecordVersions"/>).</summary>
+    protected T Versioned<T>(T command) where T : class => TestRecordVersions.Current(_provider, command);
+
     protected async Task<T> Send<T>(IRequest<T> request)
     {
         using var scope = _provider.CreateScope();

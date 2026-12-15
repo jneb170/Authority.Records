@@ -58,7 +58,7 @@ public sealed class ChargeInEffectFlowTests : MasterIndexHarness
         IncidentDetails details;
         await using (var db = CreateDb())
             details = (await db.Incidents.SingleAsync(i => i.Id == incidentId)).Details;
-        await Send(new SaveIncidentPageCommand(incidentId, details, OccurredOn: occurredOn, ChargeIdsToAdd: add));
+        await Send(Versioned(new SaveIncidentPageCommand(incidentId, details, OccurredOn: occurredOn, ChargeIdsToAdd: add)));
     }
 
     [Fact]

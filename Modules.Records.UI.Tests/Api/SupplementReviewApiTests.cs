@@ -61,7 +61,7 @@ public sealed class SupplementReviewApiTests(ApiTestHost host) : IClassFixture<A
         // Fixed now (locking and editing are both refused), and the report's own review is untouched.
         var fixedLock = await Problem.ReadAsync(await sergeant.PostAsync($"/api/v1/narratives/{narrativeId}/lock"), HttpStatusCode.UnprocessableEntity);
         Assert.Equal("incident.supplement.approved", Problem.Code(fixedLock));
-        var fixedText = await Problem.ReadAsync(await sergeant.PutAsync($"/api/v1/narratives/{narrativeId}",
+        var fixedText = await Problem.ReadAsync(await sergeant.SaveAsync($"/api/v1/narratives/{narrativeId}",
             new { title = "Follow-up", content = "Changed after approval." }), HttpStatusCode.UnprocessableEntity);
         Assert.Equal("incident.supplement.approved", Problem.Code(fixedText));
         Assert.Equal("Approved", (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}/review"))).GetProperty("reviewStatus").GetString());

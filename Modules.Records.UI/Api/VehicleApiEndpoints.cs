@@ -101,7 +101,7 @@ public static class VehicleApiEndpoints
         vehicles.MapPut("/{id:guid}", SaveAsync).Produces<UpdateVehicleDetailsResult>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the vehicle's details (requires the lock while someone else may hold it); 200 with the fields that changed and the cross-references")
             .WithDescription("Replaces every field in details; a field left out is cleared, but details.vinState is required (400 bad-request). expectedVersion is the vehicle's version "
-                + "as read; a save over a newer one is a 409 (concurrency), checked before the VIN. A new VIN that fails the checks "
+                + "as read, and required (400 validation naming ExpectedVersion); a save over a newer one is a 409 (concurrency), checked before the VIN. A new VIN that fails the checks "
                 + "needs vinOverrideReason (422 vehicle.vin-warning). A save that sets or changes the VIN, or that makes the vehicle "
                 + "agree with another that has its VIN, meets the duplicate check as a create does (409 vehicle.possible-duplicate). "
                 + "Any other match never refuses a save and comes back as crossReferences. A save that would take away the last "

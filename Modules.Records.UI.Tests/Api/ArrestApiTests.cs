@@ -52,7 +52,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var second = await CreateIncidentAsync(officer);
         var save = new { nameId, arrestedAt = "2026-11-20T14:30:00", arrestNum = "A-77", primaryIncidentId = incidentId, incidentIdsToAdd = new[] { second } };
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", save));
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", save));
         Assert.Equal("A-77", saved.GetProperty("arrestNum").GetString());
         Assert.Contains((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/incidents"))).EnumerateArray(),
             link => link.GetProperty("incidentId").GetGuid() == second);
@@ -64,7 +64,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
         // Past Draft, only the lock holder saves.
         Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
-        Assert.StartsWith("record.lock", Problem.Code(await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", save), HttpStatusCode.Conflict)));
+        Assert.StartsWith("record.lock", Problem.Code(await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", save), HttpStatusCode.Conflict)));
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
 
         Assert.False((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("isFinalized").GetBoolean());
@@ -119,7 +119,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal("EST", newYork.GetProperty("arrestedAtZone").GetString());
         var id = newYork.GetProperty("id").GetGuid();
         var read = await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"));
-        var resaved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+        var resaved = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = read.GetProperty("arrestedAt").GetString(), arrestNum = "NY-1" }));
         Assert.Equal("2026-11-20T14:30:00", resaved.GetProperty("arrestedAt").GetString());
         Assert.Equal("EST", resaved.GetProperty("arrestedAtZone").GetString());
@@ -147,7 +147,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", firstName = "Ada", dateOfBirth = "1988-04-12", socialSecurityNumber = ssn },
         };
 
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", Save("512-66-7393")));
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", Save("512-66-7393")));
         Assert.Equal("***-**-7393", saved.GetProperty("atTimeOfName").GetProperty("socialSecurityNumber").GetString());
         Assert.Equal("1988-04-12T00:00:00", saved.GetProperty("atTimeOfName").GetProperty("dateOfBirth").GetString());
 
@@ -161,18 +161,18 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             Assert.DoesNotContain("512-66-7393", body.GetRawText());
 
         // The mask sent back keeps the stored number; a mask of another number is refused, never stored.
-        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", Save("***-**-7393")));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", Save("***-**-7393")));
         Assert.Equal("512-66-7393", await host.StoredArrestSnapshotSsnAsync(id));
-        var wrongMask = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", Save("***-**-0000")), HttpStatusCode.BadRequest);
+        var wrongMask = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", Save("***-**-0000")), HttpStatusCode.BadRequest);
         Assert.True(wrongMask.GetProperty("errors").TryGetProperty("AtTimeOfName.SocialSecurityNumber", out _), wrongMask.GetRawText());
         Assert.Equal("512-66-7393", await host.StoredArrestSnapshotSsnAsync(id));
 
         // A mask is not an SSN: a look-alike is refused too.
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", Save("XXX-XX-7393")), HttpStatusCode.BadRequest);
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", Save("XXX-XX-7393")), HttpStatusCode.BadRequest);
 
         // The mask stands for the arrestee it was read with: sent with another person, it keeps nothing.
         var otherPerson = await CreatePersonAsync(officer);
-        var switched = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        var switched = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new
         {
             nameId = otherPerson,
             arrestedAt = "2026-11-20T14:30:00",
@@ -223,9 +223,9 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             nameId, arrestedAt = "2026-11-20T14:30:00",
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", socialSecurityNumber = ssn },
         };
-        Assert.True((await writer.PutAsync($"/api/v1/arrests/{id}", Save("512-66-7393"))).IsSuccessStatusCode);
+        Assert.True((await writer.SaveAsync($"/api/v1/arrests/{id}", Save("512-66-7393"))).IsSuccessStatusCode);
         // A reader is shown the mask, and sending it back keeps what is stored.
-        Assert.True((await writer.PutAsync($"/api/v1/arrests/{id}", Save("***-**-7393"))).IsSuccessStatusCode);
+        Assert.True((await writer.SaveAsync($"/api/v1/arrests/{id}", Save("***-**-7393"))).IsSuccessStatusCode);
         Assert.Equal("512-66-7393", await host.StoredArrestSnapshotSsnAsync(id));
 
         // D34 (roadmap 1.3 PR 6): a role stored with arrest.write but not arrest.read holds no arrest.write.
@@ -256,24 +256,24 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             (new { nameType = "Person", lastOrBusinessName = "Okafor", dateOfBirth = DateTime.UtcNow.AddDays(3).ToString("yyyy-MM-dd") }, "AtTimeOfName.DateOfBirth"),
         })
         {
-            var problem = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", Save(snapshot)), HttpStatusCode.BadRequest);
+            var problem = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", Save(snapshot)), HttpStatusCode.BadRequest);
             Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _), problem.GetRawText());
         }
 
         // Picklist values and addresses are what the page's pickers offer: the agency's choices, the jurisdiction's locations.
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}",
             Save(new { nameType = "Person", lastOrBusinessName = "Okafor", sexId = Guid.NewGuid() })), HttpStatusCode.UnprocessableEntity);
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}",
             Save(new { nameType = "Person", lastOrBusinessName = "Okafor", primaryAddress = new { locationId = Guid.NewGuid(), address = "1 Main St" } })),
             HttpStatusCode.UnprocessableEntity);
         var locationId = await CreateLocationAsync(officer);
         var location = await JsonAsync(await officer.GetAsync($"/api/v1/locations/{locationId}"));
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", Save(new
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", Save(new
         {
             nameType = "Person", lastOrBusinessName = "Okafor",
             primaryAddress = new { locationId, locationRecordNumber = location.GetProperty("recordNumber").GetInt64() + 1, address = "1 Main St" },
         })), HttpStatusCode.UnprocessableEntity);
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", Save(new
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", Save(new
         {
             nameType = "Person", lastOrBusinessName = "Okafor",
             primaryAddress = new { locationId, locationRecordNumber = location.GetProperty("recordNumber").GetInt64(), address = "1 Main St" },
@@ -298,13 +298,13 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var otherAgencysType = await host.AddPicklistItemAsync(ApiTestHost.AgencyB, PicklistTypes.ArrestType, "WA", "Warrant");
 
         // Not required: a save without a type is fine.
-        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }));
 
         // Required: a draft and an open arrest that is not final are still saved without one, and the readiness says so.
         await host.SetPicklistRequiredAsync(agency, PicklistTypes.ArrestType);
-        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }));
         Assert.Equal("Open", (await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/open"))).GetProperty("status").GetString());
-        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }));
         Assert.Contains("ArrestType", (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/readiness")))
             .GetProperty("missing").EnumerateArray().Select(m => m.GetString()));
 
@@ -322,17 +322,17 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.False(stillOpen.GetProperty("isFinalized").GetBoolean());
         Assert.Equal("Open", stillOpen.GetProperty("status").GetString());
 
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = "2026-11-20T14:30:00", arrestTypeId = otherAgencysType }), HttpStatusCode.UnprocessableEntity);
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = "2026-11-20T14:30:00", locationId = Guid.NewGuid(), arrestTypeId = onView }), HttpStatusCode.UnprocessableEntity);
 
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00", arrestTypeId = onView }));
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00", arrestTypeId = onView }));
         Assert.Equal(onView, saved.GetProperty("arrestTypeId").GetGuid());
         Assert.True((await JsonAsync(await officer.PostAsync($"/api/v1/arrests/{id}/finalize"))).GetProperty("isFinalized").GetBoolean());
 
         // Final: a save can no longer clear the type.
-        var missing = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+        var missing = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = "2026-11-20T14:30:00" }), HttpStatusCode.BadRequest);
         Assert.Equal("Arrest type is required.", missing.GetProperty("errors").GetProperty("ArrestTypeId")[0].GetString());
         Assert.Equal(onView, (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"))).GetProperty("arrestTypeId").GetGuid());
@@ -421,7 +421,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         }), HttpStatusCode.Created)).GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
 
-        var corrected = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        var corrected = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new
         {
             nameId, arrestedAt = "2026-11-19T00:00:00", arrestedAtTimeUnknown = true, entryTimeZoneId = "America/Chicago",
         }));
@@ -432,7 +432,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.EndsWith("Z", corrected.GetProperty("arrestedAtUtc").GetString());
 
         // A time of day sent with the flag is dropped: only the date is known.
-        var cut = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        var cut = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new
         {
             nameId, arrestedAt = "2026-11-18T21:15:00", arrestedAtTimeUnknown = true, entryTimeZoneId = "America/Chicago",
         }));
@@ -440,25 +440,25 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal("2026-11-18T00:00:00", cut.GetProperty("arrestedAt").GetString());
 
         // Left out, as before the field existed: an unchanged date keeps the flag...
-        var unchanged = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        var unchanged = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new
         {
             nameId, arrestedAt = "2026-11-18T00:00:00", entryTimeZoneId = "America/Chicago",
         }));
         Assert.True(unchanged.GetProperty("arrestedAtTimeUnknown").GetBoolean());
 
         // ...and a changed one is a time entered now, so it is known.
-        var entered = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        var entered = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new
         {
             nameId, arrestedAt = "2026-11-17T00:00:00", entryTimeZoneId = "America/Chicago",
         }));
         Assert.False(entered.GetProperty("arrestedAtTimeUnknown").GetBoolean());
 
         // Saying the time is known records it as known.
-        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new
         {
             nameId, arrestedAt = "2026-11-17T00:00:00", arrestedAtTimeUnknown = true, entryTimeZoneId = "America/Chicago",
         }));
-        var timed = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        var timed = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new
         {
             nameId, arrestedAt = "2026-11-19T21:15:00", arrestedAtTimeUnknown = false, entryTimeZoneId = "America/Chicago",
         }));
@@ -505,25 +505,25 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var id = await CreateArrestAsync(officer, nameId);
 
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
-        await JsonAsync(await officer.PutAsync($"/api/v1/names/{nameId}", new { nameType = "Person", lastOrBusinessName = lastName, firstName = "Patricia" }));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/names/{nameId}", new { nameType = "Person", lastOrBusinessName = lastName, firstName = "Patricia" }));
         Assert.Equal(HttpStatusCode.NoContent, (await officer.DeleteAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
 
-        var kept = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }));
+        var kept = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }));
         Assert.Equal("Pat", kept.GetProperty("atTimeOfName").GetProperty("firstName").GetString());
 
-        var refreshed = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+        var refreshed = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = "2026-11-20T14:30:00", refreshAtTimeOfName = true }));
         Assert.Equal("Patricia", refreshed.GetProperty("atTimeOfName").GetProperty("firstName").GetString());
         Assert.NotEqual(kept.GetProperty("version").GetGuid(), refreshed.GetProperty("version").GetGuid());
 
         // Copying again from a name unchanged since the copy changes nothing, so the version stays.
-        var again = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+        var again = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = "2026-11-20T14:30:00", refreshAtTimeOfName = true }));
         Assert.Equal(refreshed.GetProperty("version").GetGuid(), again.GetProperty("version").GetGuid());
         Assert.Equal("Patricia", again.GetProperty("atTimeOfName").GetProperty("firstName").GetString());
 
-        var both = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        var both = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new
         {
             nameId, arrestedAt = "2026-11-20T14:30:00", refreshAtTimeOfName = true,
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = lastName },
@@ -562,10 +562,10 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             new { nameId, arrestedAt = "2026-11-20T14:30:00", locationId, refreshAtTimeOfName = true },
             new { nameId, arrestedAt = "2026-11-20T14:30:00", locationId = otherLocation },
         })
-            await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", refused), HttpStatusCode.UnprocessableEntity);
+            await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", refused), HttpStatusCode.UnprocessableEntity);
 
         // What the arrest already links is kept, and the rest of the arrest saves.
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T15:00:00", locationId }));
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T15:00:00", locationId }));
         Assert.Equal(nameId, saved.GetProperty("nameId").GetGuid());
         Assert.Equal(locationId, saved.GetProperty("locationId").GetGuid());
         Assert.Equal("2026-11-20T15:00:00", saved.GetProperty("arrestedAt").GetString());
@@ -588,7 +588,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var tag = Guid.NewGuid().ToString("N")[..12];
         var nameId = await CreatePersonAsync(supervisor, $"Index{tag}");
         var id = await CreateArrestAsync(supervisor, nameId);
-        await JsonAsync(await supervisor.PutAsync($"/api/v1/arrests/{id}", new
+        await JsonAsync(await supervisor.SaveAsync($"/api/v1/arrests/{id}", new
         {
             nameId, arrestedAt = "2026-11-20T14:30:00",
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = $"Recorded{tag}", firstName = "Pat" },
@@ -605,7 +605,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/arrests?suspectContains=Index{tag}"))).GetProperty("items").EnumerateArray());
 
         // The officer's own save answers alike.
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T15:00:00" }));
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T15:00:00" }));
         Assert.Equal($"Recorded{tag}, Pat", saved.GetProperty("suspectName").GetString());
         Assert.Equal(JsonValueKind.Null, saved.GetProperty("nameRecordNumber").ValueKind);
         Assert.Equal(JsonValueKind.Null, saved.GetProperty("atTimeOfName").GetProperty("sourceNameRecordNumber").ValueKind);
@@ -621,7 +621,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         // record of the person sorts last.
         var otherName = await CreatePersonAsync(supervisor, $"Aaa{tag}");
         var other = await CreateArrestAsync(supervisor, otherName);
-        await JsonAsync(await supervisor.PutAsync($"/api/v1/arrests/{other}", new
+        await JsonAsync(await supervisor.SaveAsync($"/api/v1/arrests/{other}", new
         {
             nameId = otherName, arrestedAt = "2026-11-20T14:30:00",
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = $"Zzz{tag}", firstName = "Pat" },
@@ -635,7 +635,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         // An arrest with no record of the person yet (an older or imported one) gets none from such a reader's save:
         // it would be the index's details.
         await host.RemoveArrestSnapshotAsync(other);
-        var bare = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{other}", new { nameId = otherName, arrestedAt = "2026-11-20T15:00:00" }));
+        var bare = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{other}", new { nameId = otherName, arrestedAt = "2026-11-20T15:00:00" }));
         Assert.Equal(JsonValueKind.Null, bare.GetProperty("atTimeOfName").ValueKind);
         Assert.Equal(JsonValueKind.Null, bare.GetProperty("suspectName").ValueKind);
         Assert.Equal(otherName, bare.GetProperty("nameId").GetGuid());
@@ -669,7 +669,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var home = await CreateLocationAsync(officerB);
         var homeNumber = (await JsonAsync(await officerB.GetAsync($"/api/v1/locations/{home}"))).GetProperty("recordNumber").GetInt64();
         Assert.Equal(HttpStatusCode.NoContent, (await officerB.PostAsync($"/api/v1/names/{nameId}/lock")).StatusCode);
-        await JsonAsync(await officerB.PutAsync($"/api/v1/names/{nameId}", new
+        await JsonAsync(await officerB.SaveAsync($"/api/v1/names/{nameId}", new
         {
             nameType = "Person", lastOrBusinessName = lastName, firstName = "Pat", sexId = bSex, primaryLocationId = home,
         }));
@@ -683,26 +683,26 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         };
 
         // As the page sends it after "Copy current Name": the name's own sex and address, agency B's.
-        var copied = await JsonAsync(await officerA.PutAsync($"/api/v1/arrests/{id}",
+        var copied = await JsonAsync(await officerA.SaveAsync($"/api/v1/arrests/{id}",
             Save(bSex, new { locationId = home, locationRecordNumber = homeNumber })));
         Assert.Equal(bSex, copied.GetProperty("atTimeOfName").GetProperty("sexId").GetGuid());
         Assert.Equal(home, copied.GetProperty("atTimeOfName").GetProperty("primaryAddress").GetProperty("locationId").GetGuid());
 
         // Another of agency B's items, which the name does not hold, is not agency A's to choose.
-        await Problem.ReadAsync(await officerA.PutAsync($"/api/v1/arrests/{id}", Save(bOtherSex)), HttpStatusCode.UnprocessableEntity);
+        await Problem.ReadAsync(await officerA.SaveAsync($"/api/v1/arrests/{id}", Save(bOtherSex)), HttpStatusCode.UnprocessableEntity);
 
         // A user who cannot read names gets no such allowance: what the name holds is not theirs to probe for.
         Assert.Equal(HttpStatusCode.NoContent, (await officerA.DeleteAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await cannotReadNames.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
-        await JsonAsync(await cannotReadNames.PutAsync($"/api/v1/arrests/{id}", Save(null)));
-        await Problem.ReadAsync(await cannotReadNames.PutAsync($"/api/v1/arrests/{id}", Save(bSex)), HttpStatusCode.UnprocessableEntity);
+        await JsonAsync(await cannotReadNames.SaveAsync($"/api/v1/arrests/{id}", Save(null)));
+        await Problem.ReadAsync(await cannotReadNames.SaveAsync($"/api/v1/arrests/{id}", Save(bSex)), HttpStatusCode.UnprocessableEntity);
         Assert.Equal(HttpStatusCode.NoContent, (await cannotReadNames.DeleteAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await officerA.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
 
         // A record number travels with its location: another number for the same location, or one with no location, is refused.
-        await Problem.ReadAsync(await officerA.PutAsync($"/api/v1/arrests/{id}",
+        await Problem.ReadAsync(await officerA.SaveAsync($"/api/v1/arrests/{id}",
             Save(bSex, new { locationId = home, locationRecordNumber = homeNumber + 1000 })), HttpStatusCode.UnprocessableEntity);
-        await Problem.ReadAsync(await officerA.PutAsync($"/api/v1/arrests/{id}",
+        await Problem.ReadAsync(await officerA.SaveAsync($"/api/v1/arrests/{id}",
             Save(bSex, new { locationRecordNumber = homeNumber })), HttpStatusCode.UnprocessableEntity);
     }
 
@@ -718,23 +718,23 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var anotherAgencys = await host.AddChargeAsync(Guid.NewGuid());
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
 
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = "2026-11-20T14:30:00", chargeIdsToAdd = new[] { own, anotherAgencys } }), HttpStatusCode.UnprocessableEntity);
         Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/charges"))).EnumerateArray());
 
-        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00", chargeIdsToAdd = new[] { own } }));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00", chargeIdsToAdd = new[] { own } }));
         Assert.Equal(own, Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/charges"))).EnumerateArray())
             .GetProperty("chargeId").GetGuid());
 
         // A new link is to a charge in effect on the arrest's date, as on create; one already linked stays linked.
         var ended = await host.AddChargeAsync(agency, "Ended before the arrest");
         await host.SetChargeEffectivePeriodAsync(ended, new DateOnly(2020, 1, 1), new DateOnly(2026, 11, 1));
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = "2026-11-20T14:30:00", chargeIdsToAdd = new[] { ended } }), HttpStatusCode.UnprocessableEntity);
-        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+        await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = "2026-10-20T14:30:00", chargeIdsToAdd = new[] { ended } }));
         Assert.Equal(2, (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}/charges"))).GetArrayLength());
-        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00", chargeIdsToAdd = new[] { ended } }));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00", chargeIdsToAdd = new[] { ended } }));
     }
 
     /// <summary>
@@ -800,7 +800,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var first = await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}"));
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
         // The voided incident becomes the arrest's primary incident first, as the pages set it.
-        await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}", new
+        await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", new
         {
             nameId, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = linkedThenVoided, incidentIdsToAdd = new[] { alsoLinkedThenVoided },
         }));
@@ -817,7 +817,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             Assert.Equal(numbers[incidentId], problem.GetProperty("incidentRecordNumber").GetInt64());
         }
         async Task RefusedAsync(object body, string code, Guid incidentId) =>
-            Names(await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", body), HttpStatusCode.UnprocessableEntity), code, incidentId);
+            Names(await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", body), HttpStatusCode.UnprocessableEntity), code, incidentId);
         await RefusedAsync(new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { voided } }, "incident.link.voided", voided);
         await RefusedAsync(new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { archived } }, "incident.link.archived", archived);
         await RefusedAsync(new { nameId, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = voided }, "incident.link.voided", voided);
@@ -828,7 +828,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
         // The link it already has stays, and the rest of the arrest saves, as the pages send it: with the stored
         // primary incident, which the save always counts among its links.
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = "2026-11-20T15:00:00", primaryIncidentId = linkedThenVoided }));
         Assert.Equal("2026-11-20T15:00:00", saved.GetProperty("arrestedAt").GetString());
         Assert.Equal(linkedThenVoided, saved.GetProperty("primaryIncidentId").GetGuid());
@@ -859,7 +859,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var id = await CreateArrestAsync(holder, nameId);
         Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
 
-        var save = await Problem.ReadAsync(await supervisor.PutAsync($"/api/v1/arrests/{id}",
+        var save = await Problem.ReadAsync(await supervisor.SaveAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = "2026-11-20T14:30:00" }), HttpStatusCode.Conflict);
         Assert.Equal(holderAccount.UserId, save.GetProperty("lockedBy").GetProperty("userId").GetGuid());
         Assert.True(save.GetProperty("canTakeOver").GetBoolean());
@@ -911,7 +911,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var id = await CreateArrestAsync(officer, nameId);
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
 
-        var refused = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}",
+        var refused = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}",
             new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { incidentId } }), HttpStatusCode.UnprocessableEntity);
 
         Assert.Equal("incident.review.pending", Problem.Code(refused));
@@ -1117,7 +1117,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 
         // The arrest's own record of the person is named apart from the index's name, so the filter shows which it searches.
         Assert.Equal(HttpStatusCode.NoContent, (await writer.PostAsync($"/api/v1/arrests/{linked}/lock")).StatusCode);
-        await JsonAsync(await writer.PutAsync($"/api/v1/arrests/{linked}", new
+        await JsonAsync(await writer.SaveAsync($"/api/v1/arrests/{linked}", new
         {
             nameId = linkedName, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = linkedIncident,
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = recorded, firstName = "Pat" },
@@ -1173,7 +1173,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             await otherAgency.GetAsync($"/api/v1/arrests/{id}/charges"),
             await otherAgency.GetAsync($"/api/v1/arrests/{id}/readiness"),
             await otherAgency.PostAsync($"/api/v1/arrests/{id}/lock"),
-            await otherAgency.PutAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }),
+            await otherAgency.SaveAsync($"/api/v1/arrests/{id}", new { nameId, arrestedAt = "2026-11-20T14:30:00" }),
         })
         {
             var text = await response.Content.ReadAsStringAsync();
@@ -1206,7 +1206,7 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             new { nameId, arrestedAt = "2026-11-20T14:30:00", primaryIncidentId = theirIncident },
             new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { theirIncident } },
         })
-            await Problem.ReadAsync(await officer.PutAsync($"/api/v1/arrests/{id}", save), HttpStatusCode.UnprocessableEntity);
+            await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", save), HttpStatusCode.UnprocessableEntity);
         var linkedByNumber = await JsonAsync(await officer.PostAsync("/api/v1/arrests",
             new { nameId, arrestedAt = "2026-11-20T14:30:00", incidentRecordNumbers = new[] { theirNumber } }), HttpStatusCode.Created);
         Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{linkedByNumber.GetProperty("id").GetGuid()}/incidents"))).EnumerateArray());

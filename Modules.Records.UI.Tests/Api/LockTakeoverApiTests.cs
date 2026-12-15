@@ -47,7 +47,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         // The former holder's save and renew are refused, saying who took the lock, when and why.
         foreach (var refused in new[]
         {
-            await holder.PutAsync($"/api/v1/incidents/{id}", new { description = "My late edit" }),
+            await holder.SaveAsync($"/api/v1/incidents/{id}", new { description = "My late edit" }),
             await holder.PostAsync($"/api/v1/incidents/{id}/lock/renew"),
         })
         {
@@ -60,7 +60,7 @@ public sealed class LockTakeoverApiTests(ApiTestHost host) : IClassFixture<ApiTe
         }
 
         // Nobody else hears about it: the takeover notice is for the user the lock was taken from.
-        var otherSees = await Problem.ReadAsync(await other.PutAsync($"/api/v1/incidents/{id}", new { description = "x" }), HttpStatusCode.Conflict);
+        var otherSees = await Problem.ReadAsync(await other.SaveAsync($"/api/v1/incidents/{id}", new { description = "x" }), HttpStatusCode.Conflict);
         Assert.False(otherSees.TryGetProperty("takenOver", out _));
         Assert.Equal("Complete report", (await JsonAsync(await supervisor.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("details").GetProperty("description").GetString());
     }

@@ -17,6 +17,7 @@ public sealed class SaveArrestPageCommandValidator : AbstractValidator<SaveArres
     {
         RuleFor(x => x.ArrestId)
             .NotEmpty().WithMessage("Arrest is required.");
+        RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
 
         RuleFor(x => x.NameId)
             .NotEmpty().WithMessage("Linked name is required.");

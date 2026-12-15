@@ -712,7 +712,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         IncidentDetails details;
         await using (var db = CreateDb())
             details = (await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId)).Details;
-        await Send(new SaveIncidentPageCommand(incidentId, details, ChargeIdsToAdd: [chargeId]));
+        await Send(Versioned(new SaveIncidentPageCommand(incidentId, details, ChargeIdsToAdd: [chargeId])));
     }
 
     /// <summary>A charge link saved as the acting user, alone: no request, no change to the report itself.</summary>
@@ -788,6 +788,9 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
     }
 
     private AppDbContext CreateDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
+
+    /// <summary>The save at its record's present version (<see cref="TestRecordVersions"/>).</summary>
+    private T Versioned<T>(T command) where T : class => TestRecordVersions.Current(_provider, command);
 
     private async Task<T> Send<T>(IRequest<T> request)
     {

@@ -127,9 +127,9 @@ public sealed class ChargeStateTests : IDisposable
         await using var db = NewDb();
         var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
         var handler = new SaveIncidentPageHandler(db, Tenant(), new UserModificationContext(_userId), new Modules.Records.Application.Common.Behaviors.NullCurrentUserContext());
-        await handler.Handle(new SaveIncidentPageCommand(incidentId,
+        await handler.Handle(Versioned(new SaveIncidentPageCommand(incidentId,
             new IncidentDetails { Description = incident.Description, IncidentNum = incident.IncidentNum, LocalNum = incident.LocalNum },
-            ChargeIdsToAdd: add), CancellationToken.None);
+            ChargeIdsToAdd: add)), CancellationToken.None);
     }
 
     private async Task<Guid> AddIncidentAsync()
@@ -191,6 +191,9 @@ public sealed class ChargeStateTests : IDisposable
         public Guid GetUserId() => userId;
         public void SetJurisdictionId(Guid id) => _jurisdictionId = id;
     }
+
+    /// <summary>The save at its record's present version (<see cref="TestRecordVersions"/>).</summary>
+    private T Versioned<T>(T command) where T : class => TestRecordVersions.Current(_provider, command);
 
     private AppDbContext NewDb() => _provider.CreateScope().ServiceProvider.GetRequiredService<AppDbContext>();
 

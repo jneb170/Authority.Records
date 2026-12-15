@@ -34,7 +34,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/incidents/{id}/lock/renew")).StatusCode);
 
         var occurredOn = new DateTimeOffset(2026, 11, 20, 14, 30, 0, TimeSpan.FromHours(-6));
-        var saved = await client.PutAsync($"/api/v1/incidents/{id}", new
+        var saved = await client.SaveAsync($"/api/v1/incidents/{id}", new
         {
             incidentNum = number,
             localNum = "L-2",
@@ -118,7 +118,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var id = await CreateIncidentAsync(client);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
 
-        var response = await client.PutAsync($"/api/v1/incidents/{id}", new
+        var response = await client.SaveAsync($"/api/v1/incidents/{id}", new
         {
             incidentNum = new string('1', 451),
             localNum = new string('2', 31),
@@ -137,12 +137,12 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         const string longNumber = "PLANO-POLICE-INCIDENT-2026-000123";
         var longId = (await JsonAsync(await client.PostAsync("/api/v1/incidents", new { incidentNum = longNumber }), HttpStatusCode.Created))
             .GetProperty("id").GetGuid();
-        var longSave = await client.PutAsync($"/api/v1/incidents/{longId}", new { incidentNum = longNumber, description = "Saved" });
+        var longSave = await client.SaveAsync($"/api/v1/incidents/{longId}", new { incidentNum = longNumber, description = "Saved" });
         Assert.Equal(HttpStatusCode.OK, longSave.StatusCode);
 
         // The description's limit is the domain's, a refusal the incident page shows at the field.
         var number = (await JsonAsync(await client.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("details").GetProperty("incidentNum").GetString();
-        var description = await Problem.ReadAsync(await client.PutAsync($"/api/v1/incidents/{id}", new
+        var description = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/incidents/{id}", new
         {
             incidentNum = number,
             description = new string('x', 50_001),
@@ -199,7 +199,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
                      await clientB.GetAsync($"/api/v1/incidents/{id}/narratives"),
                      await clientB.GetAsync($"/api/v1/incidents/{id}/charges"),
                      await clientB.PostAsync($"/api/v1/incidents/{id}/lock"),
-                     await clientB.PutAsync($"/api/v1/incidents/{id}", new { incidentNum = "stolen" }),
+                     await clientB.SaveAsync($"/api/v1/incidents/{id}", new { incidentNum = "stolen" }),
                      await clientB.PostAsync($"/api/v1/incidents/{id}/narratives", new { title = "t", content = "c" }),
                  })
         {
@@ -336,10 +336,10 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var id = await CreateIncidentAsync(client);
         var incidentNum = (await JsonAsync(await client.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("details").GetProperty("incidentNum").GetString();
         // A draft no one has locked may be saved without the lock, as on the page (DefaultAuthorizationPolicy).
-        Assert.Equal(HttpStatusCode.OK, (await client.PutAsync($"/api/v1/incidents/{id}", new { incidentNum, description = "Draft" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.SaveAsync($"/api/v1/incidents/{id}", new { incidentNum, description = "Draft" })).StatusCode);
         await host.SetIncidentStatusAsync(id, Modules.Records.Domain.Common.RecordStatus.Open);
 
-        var problem = await Problem.ReadAsync(await client.PutAsync($"/api/v1/incidents/{id}", new { incidentNum, description = "No lock" }), HttpStatusCode.Conflict);
+        var problem = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/incidents/{id}", new { incidentNum, description = "No lock" }), HttpStatusCode.Conflict);
 
         Assert.Equal("record.lock.required", Problem.Code(problem));
         Assert.False(problem.TryGetProperty("lockedBy", out _));
@@ -356,7 +356,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         using var client = await host.SignedInAsync(other);
 
         var acquire = await Problem.ReadAsync(await client.PostAsync($"/api/v1/incidents/{id}/lock"), HttpStatusCode.Conflict);
-        var save = await Problem.ReadAsync(await client.PutAsync($"/api/v1/incidents/{id}", new { incidentNum = "26-TAKEN" }), HttpStatusCode.Conflict);
+        var save = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/incidents/{id}", new { incidentNum = "26-TAKEN" }), HttpStatusCode.Conflict);
         var release = await Problem.ReadAsync(await client.DeleteAsync($"/api/v1/incidents/{id}/lock"), HttpStatusCode.Conflict);
 
         Assert.Equal("record.locked", Problem.Code(acquire));

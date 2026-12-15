@@ -168,6 +168,7 @@ public sealed class UpdateVehicleDetailsCommandValidator : AbstractValidator<Upd
     public UpdateVehicleDetailsCommandValidator()
     {
         RuleFor(x => x.VehicleId).NotEmpty();
+        RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
         RuleFor(x => x.Details).NotNull().SetValidator(new VehicleDetailsValidator());
         RuleFor(x => x.VinOverrideReason).MaximumLength(VehicleVinOverrideAudit.ReasonMaxLength);
         VehicleReasonRules.KeepVinOut(this, x => x.VinOverrideReason, x => x.Details);

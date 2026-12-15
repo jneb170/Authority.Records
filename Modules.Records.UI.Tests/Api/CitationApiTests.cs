@@ -98,7 +98,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // The save fills it in, links another incident and ticks a violation box, by name.
         var second = await CreateIncidentAsync(officer);
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum!, extra: new
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Complete(choices, citationNum!, extra: new
         {
             incidentIdsToAdd = new[] { second },
             violationFlags = new[] { "UnreasonableForConditions" },
@@ -127,10 +127,10 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // Issued, it is the charging document the defendant holds: it is corrected only under the editor's own lock,
         // though no one holds it now.
         using var colleague = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
-        Assert.Equal("record.lock.required", Problem.Code(await Problem.ReadAsync(await colleague.PutAsync($"/api/v1/citations/{id}",
+        Assert.Equal("record.lock.required", Problem.Code(await Problem.ReadAsync(await colleague.SaveAsync($"/api/v1/citations/{id}",
             Complete(choices, citationNum!, extra: new { description = "Changed without the lock", correctionReason = "Typo" })), HttpStatusCode.Conflict)));
         Assert.Equal(HttpStatusCode.NoContent, (await colleague.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
-        await JsonAsync(await colleague.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum!, extra: new { description = "Corrected", correctionReason = "Typo" })));
+        await JsonAsync(await colleague.SaveAsync($"/api/v1/citations/{id}", Complete(choices, citationNum!, extra: new { description = "Corrected", correctionReason = "Typo" })));
         Assert.Equal(HttpStatusCode.NoContent, (await colleague.DeleteAsync($"/api/v1/citations/{id}/lock")).StatusCode);
 
         // The list filters on issued.
@@ -195,12 +195,12 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // The court appearance is a time on the clock too.
         var id = dateOnly.GetProperty("id").GetGuid();
         var citationNum = dateOnly.GetProperty("citationNum").GetString();
-        Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", new
+        Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}", new
         {
             description = "Speeding", issueDate = "2026-11-19T00:00:00", citationNum,
             offenseDetails = new { courtAppearanceDateTime = "2026-12-15T09:00:00Z" },
         }), HttpStatusCode.BadRequest)));
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", new
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", new
         {
             description = "Speeding", issueDate = dateOnly.GetProperty("issueDate").GetString(), citationNum,
             offenseDetails = new { courtAppearanceDateTime = "2026-12-15T09:00:00", affidavitSignedDate = "2026-11-19" },
@@ -228,7 +228,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", firstName = "Ada", dateOfBirth = "1988-04-12", socialSecurityNumber = ssn },
         };
 
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save("512-66-7393")));
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save("512-66-7393")));
         Assert.Equal("***-**-7393", saved.GetProperty("atTimeOfName").GetProperty("socialSecurityNumber").GetString());
         Assert.Equal("1988-04-12T00:00:00", saved.GetProperty("atTimeOfName").GetProperty("dateOfBirth").GetString());
 
@@ -243,14 +243,14 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             Assert.DoesNotContain("512-66-7393", body.GetRawText());
 
         // The mask sent back keeps the stored number; a mask of another number is refused, never stored.
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save("***-**-7393")));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save("***-**-7393")));
         Assert.Equal("512-66-7393", await host.StoredCitationSnapshotSsnAsync(id));
-        var wrongMask = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save("***-**-0000")), HttpStatusCode.BadRequest);
+        var wrongMask = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save("***-**-0000")), HttpStatusCode.BadRequest);
         Assert.True(wrongMask.GetProperty("errors").TryGetProperty("AtTimeOfName.SocialSecurityNumber", out _), wrongMask.GetRawText());
         Assert.Equal("512-66-7393", await host.StoredCitationSnapshotSsnAsync(id));
 
         // The mask stands for the defendant it was read with: sent with another person, it keeps nothing.
-        var switched = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        var switched = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             Save("***-**-7393", await CreatePersonAsync(officer))), HttpStatusCode.BadRequest);
         Assert.True(switched.GetProperty("errors").TryGetProperty("AtTimeOfName.SocialSecurityNumber", out _), switched.GetRawText());
         Assert.Equal("512-66-7393", await host.StoredCitationSnapshotSsnAsync(id));
@@ -273,9 +273,9 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             description = "Speeding", issueDate = "2026-11-20T14:30:00",
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", socialSecurityNumber = ssn },
         };
-        Assert.True((await writer.PutAsync($"/api/v1/citations/{id}", Save("512-66-7393"))).IsSuccessStatusCode);
+        Assert.True((await writer.SaveAsync($"/api/v1/citations/{id}", Save("512-66-7393"))).IsSuccessStatusCode);
         // A reader is shown the mask, and sending it back keeps what is stored.
-        Assert.True((await writer.PutAsync($"/api/v1/citations/{id}", Save("***-**-7393"))).IsSuccessStatusCode);
+        Assert.True((await writer.SaveAsync($"/api/v1/citations/{id}", Save("***-**-7393"))).IsSuccessStatusCode);
         Assert.Equal("512-66-7393", await host.StoredCitationSnapshotSsnAsync(id));
 
         // D34 (roadmap 1.3 PR 6): a role stored with citation.write but not citation.read holds neither.
@@ -313,7 +313,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             (new { violationFlags = new[] { "NotAFlag" } }, ""),
         })
         {
-            var problem = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(fields)), HttpStatusCode.BadRequest);
+            var problem = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(fields)), HttpStatusCode.BadRequest);
             if (field.Length > 0)
                 Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _), problem.GetRawText());
         }
@@ -334,14 +334,14 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             new { offenseDetails = new { courtAppearanceLocationId = Guid.NewGuid() } },
             new { officerProfile = new { sourceNameId = Guid.NewGuid(), sourceNameRecordNumber = (long?)null, officerName = "Ofc. Diaz" } },
         })
-            await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(fields)), HttpStatusCode.UnprocessableEntity);
+            await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(fields)), HttpStatusCode.UnprocessableEntity);
         Assert.Null((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("courtId").GetString());
 
         // The real choices save.
         var officerName = await CreatePersonAsync(officer);
         var officerNumber = (await JsonAsync(await officer.GetAsync($"/api/v1/names/{officerName}"))).GetProperty("recordNumber").GetInt64();
         var plateState = await host.AddPicklistItemAsync(agency, PicklistTypes.State, "TX", "Texas");
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(new
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(new
         {
             vehicle = new { plateNumber = "ABC123", plateStateId = plateState, make = "Ford" },
             officerProfile = new { sourceNameId = officerName, sourceNameRecordNumber = officerNumber, officerName = "Ofc. Diaz" },
@@ -350,7 +350,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(officerName, saved.GetProperty("officerProfile").GetProperty("sourceNameId").GetGuid());
 
         // A block left out is cleared, as on the page.
-        var cleared = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum)));
+        var cleared = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Complete(choices, citationNum)));
         Assert.Equal(JsonValueKind.Null, cleared.GetProperty("vehicle").ValueKind);
     }
 
@@ -379,7 +379,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
 
         // Pending: saved without the court, and the issue check lists it.
-        var pending = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(null)));
+        var pending = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(null)));
         Assert.Equal(JsonValueKind.Null, pending.GetProperty("courtId").ValueKind);
         var check = await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/issue-check"));
         Assert.Contains(check.GetProperty("problems").EnumerateArray(), p => p.GetProperty("code").GetString() == "Court");
@@ -390,11 +390,11 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Contains(refused.GetProperty("problems").EnumerateArray(), p => p.GetProperty("code").GetString() == "Court");
         Assert.False((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("isIssued").GetBoolean());
 
-        Assert.Equal(choices.Court, (await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(choices.Court)))).GetProperty("courtId").GetGuid());
+        Assert.Equal(choices.Court, (await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(choices.Court)))).GetProperty("courtId").GetGuid());
         Assert.True((await JsonAsync(await officer.PostAsync($"/api/v1/citations/{id}/issue"))).GetProperty("isIssued").GetBoolean());
 
         // Issued: a correction can no longer clear the court.
-        var missing = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        var missing = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             Save(null, new { correctionReason = "Court cleared" })), HttpStatusCode.BadRequest);
         Assert.Equal("Court is required.", missing.GetProperty("errors").GetProperty("CourtId")[0].GetString());
         Assert.Equal(choices.Court, (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("courtId").GetGuid());
@@ -406,7 +406,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var texas = Guid.NewGuid();
         using var texasOfficer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, texas));
         var texasCitation = await CreateCitationAsync(texasOfficer);
-        var kept = await JsonAsync(await texasOfficer.PutAsync($"/api/v1/citations/{texasCitation}", new
+        var kept = await JsonAsync(await texasOfficer.SaveAsync($"/api/v1/citations/{texasCitation}", new
         {
             description = "Speeding", issueDate = "2026-11-20T14:30:00", texasDetails = new { docketNumber = "D-1", pageNumber = "4" },
         }));
@@ -419,7 +419,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         await host.SetAgencySettingAsync(oklahoma, ConfigurationKeys.AgencyState, "OK");
         using var oklahomaOfficer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, oklahoma));
         var id = await CreateCitationAsync(oklahomaOfficer);
-        var saved = await JsonAsync(await oklahomaOfficer.PutAsync($"/api/v1/citations/{id}", new
+        var saved = await JsonAsync(await oklahomaOfficer.SaveAsync($"/api/v1/citations/{id}", new
         {
             description = "Speeding", issueDate = "2026-11-20T14:30:00", texasDetails = new { docketNumber = "D-2", pageNumber = "5" },
             offenseDetails = new { defendantDemandedEarlierHearing = true },
@@ -445,10 +445,10 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(HttpStatusCode.NoContent, (await officer.GetAsync($"/api/v1/citations/{id}/charge-statute")).StatusCode);
 
         var notForCitations = await host.AddChargeAsync(agency);
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(notForCitations)), HttpStatusCode.UnprocessableEntity);
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(notForCitations)), HttpStatusCode.UnprocessableEntity);
 
         var speeding = await host.AddCitationChargeAsync(agency, "TRC", "545.351", "Speeding");
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(speeding)));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(speeding)));
         Assert.Contains((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/charges"))).EnumerateArray(),
             c => c.GetProperty("chargeId").GetGuid() == speeding);
         var statute = await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/charge-statute"));
@@ -457,13 +457,13 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // A new link is to a charge in effect on the citation's date, as on an arrest; one already linked stays linked.
         var ended = await host.AddCitationChargeAsync(agency, "TRC", "545.352", "Ended before the citation");
         await host.SetChargeEffectivePeriodAsync(ended, new DateOnly(2020, 1, 1), new DateOnly(2026, 11, 1));
-        var notInEffect = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(ended)), HttpStatusCode.UnprocessableEntity);
+        var notInEffect = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(ended)), HttpStatusCode.UnprocessableEntity);
         Assert.Equal("charge.not-in-effect", Problem.Code(notInEffect));
         Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/charges"))).EnumerateArray());
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             new { description = "Speeding", issueDate = "2026-10-20T14:30:00", chargeIdsToAdd = new[] { ended } }));
         Assert.Equal(2, (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/charges"))).GetArrayLength());
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(ended)));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(ended)));
     }
 
     [Fact]
@@ -475,7 +475,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var id = await CreateCitationAsync(holder);
         Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
 
-        var save = await Problem.ReadAsync(await supervisor.PutAsync($"/api/v1/citations/{id}",
+        var save = await Problem.ReadAsync(await supervisor.SaveAsync($"/api/v1/citations/{id}",
             new { description = "Changed", issueDate = "2026-11-20T14:30:00" }), HttpStatusCode.Conflict);
         Assert.Equal(holderAccount.UserId, save.GetProperty("lockedBy").GetProperty("userId").GetGuid());
         Assert.True(save.GetProperty("canTakeOver").GetBoolean());
@@ -495,7 +495,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // A takeover, with the reason; the former holder's next save is told who and why.
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/citations/{id}/lock/take-over",
             new { reason = "Officer off shift" })).StatusCode);
-        var lost = await Problem.ReadAsync(await holder.PutAsync($"/api/v1/citations/{id}",
+        var lost = await Problem.ReadAsync(await holder.SaveAsync($"/api/v1/citations/{id}",
             new { description = "Mine", issueDate = "2026-11-20T14:30:00" }), HttpStatusCode.Conflict);
         Assert.Equal("Officer off shift", lost.GetProperty("takenOver").GetProperty("reason").GetString());
 
@@ -524,22 +524,22 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         };
 
         // A save that changes nothing keeps the version; one that changes only the vehicle moves it.
-        Assert.Equal(version, (await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(version)))).GetProperty("version").GetGuid());
-        var moved = (await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(version, new { plateNumber = "ABC123" }))))
+        Assert.Equal(version, (await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(version)))).GetProperty("version").GetGuid());
+        var moved = (await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(version, new { plateNumber = "ABC123" }))))
             .GetProperty("version").GetGuid();
         Assert.NotEqual(version, moved);
         Assert.Equal(moved, (await JsonAsync(await officer.GetAsync("/api/v1/citations?pageSize=200"))).GetProperty("items").EnumerateArray()
             .Single(c => c.GetProperty("id").GetGuid() == id).GetProperty("version").GetGuid());
 
         // Each thing the save keeps beside the citation moves it too: a flag, an incident link.
-        var withFlag = (await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", new
+        var withFlag = (await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", new
         {
             description = "Speeding", issueDate = "2026-11-20T14:30:00", citationNum, expectedVersion = moved,
             vehicle = new { plateNumber = "ABC123" }, violationFlags = new[] { "NoSignal" },
         }))).GetProperty("version").GetGuid();
         Assert.NotEqual(moved, withFlag);
         var incidentId = await CreateIncidentAsync(officer);
-        var withLink = (await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", new
+        var withLink = (await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", new
         {
             description = "Speeding", issueDate = "2026-11-20T14:30:00", citationNum, expectedVersion = withFlag,
             vehicle = new { plateNumber = "ABC123" }, incidentIdsToAdd = new[] { incidentId },
@@ -547,12 +547,13 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.NotEqual(withFlag, withLink);
 
         // The old version again is stale: refused, nothing changed.
-        var stale = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(version)), HttpStatusCode.Conflict);
+        var stale = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(version)), HttpStatusCode.Conflict);
         Assert.Equal("concurrency", Problem.Code(stale));
         Assert.Equal("ABC123", (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("vehicle").GetProperty("plateNumber").GetString());
 
-        // Without a version the save is not checked.
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(null)));
+        // Without a version the save is refused (1.25 cleanup B), naming the field.
+        var missing = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Save(null)), HttpStatusCode.BadRequest);
+        Assert.True(missing.GetProperty("errors").TryGetProperty("ExpectedVersion", out _));
     }
 
     [Fact]
@@ -572,7 +573,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(HttpStatusCode.NotFound, (await supervisor.PostAsync($"/api/v1/citations/{id}/issue")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await supervisor.GetAsync($"/api/v1/citations/by-number/{recordNumber}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await supervisor.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await supervisor.PutAsync($"/api/v1/citations/{id}",
+        Assert.Equal(HttpStatusCode.NotFound, (await supervisor.SaveAsync($"/api/v1/citations/{id}",
             new { description = "Speeding", issueDate = "2026-11-20T14:30:00" })).StatusCode);
         Assert.Equal("citation.narrative.deleted", Problem.Code(await Problem.ReadAsync(await supervisor.PostAsync(
             $"/api/v1/citations/{id}/narratives", new { title = "Late", content = "After the delete." }), HttpStatusCode.UnprocessableEntity)));
@@ -611,7 +612,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             await otherAgency.GetAsync($"/api/v1/citations/{id}/narratives"),
             await otherAgency.GetAsync($"/api/v1/citations/{id}/issue-check"),
             await otherAgency.GetAsync($"/api/v1/citations/{id}/charge-statute"),
-            await otherAgency.PutAsync($"/api/v1/citations/{id}", save),
+            await otherAgency.SaveAsync($"/api/v1/citations/{id}", save),
             await otherAgency.PostAsync($"/api/v1/citations/{id}/lock"),
             await otherAgency.PostAsync($"/api/v1/citations/{id}/lock/renew"),
             await otherAgency.DeleteAsync($"/api/v1/citations/{id}/lock"),
@@ -635,7 +636,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var theirIncident = await CreateIncidentAsync(otherAgency);
         var theirNumber = (await JsonAsync(await otherAgency.GetAsync($"/api/v1/incidents/{theirIncident}"))).GetProperty("recordNumber").GetInt64();
         Assert.Equal(HttpStatusCode.NotFound, (await officer.GetAsync($"/api/v1/incidents/{theirIncident}/citations")).StatusCode);
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             new { description = "x", issueDate = "2026-11-20T14:30:00", incidentIdsToAdd = new[] { theirIncident } }), HttpStatusCode.UnprocessableEntity);
         var linkedByNumber = await CreateCitationAsync(officer, incidentRecordNumbers: [theirNumber]);
         Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{linkedByNumber}/incidents"))).EnumerateArray());
@@ -679,11 +680,11 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var lateNum = (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{late}"))).GetProperty("citationNum").GetString()!;
         var complete = Complete(choices, lateNum, extra: new { description = marker });
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{late}/lock")).StatusCode);
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{late}", complete));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{late}", complete));
         await JsonAsync(await officer.PostAsync($"/api/v1/citations/{late}/issue"));
         complete["atTimeOfName"] = new { nameType = "Person", lastOrBusinessName = "Okafor", firstName = "Ada" };
         complete["correctionReason"] = "Address withdrawn";
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{late}", complete));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{late}", complete));
 
         // Typed search text travels in the body of a POST, never in a URL.
         async Task<List<Guid>> SearchAsync(object filters)
@@ -733,7 +734,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var id = await CreateCitationAsync(officer);
         var citationNum = (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("citationNum").GetString()!;
 
-        var copied = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum, nameId, new
+        var copied = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Complete(choices, citationNum, nameId, new
         {
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Shared", firstName = "Ira", sexId = theirSex },
         })));
@@ -742,7 +743,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // On another citation, without the name, that value is not one this agency offers.
         var other = await CreateCitationAsync(officer);
         var otherNum = (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{other}"))).GetProperty("citationNum").GetString()!;
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{other}", Complete(choices, otherNum, extra: new
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{other}", Complete(choices, otherNum, extra: new
         {
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Shared", sexId = theirSex },
         })), HttpStatusCode.UnprocessableEntity);
@@ -756,11 +757,11 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
                 primaryAddress = new { locationId = (Guid?)null, locationRecordNumber = choices.LocationNumber, address = "1 Main St" } } },
             new { officerProfile = new { sourceNameId = (Guid?)null, sourceNameRecordNumber = 12345L, officerName = "Ofc. Diaz" } },
         })
-            await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum, extra: fields)),
+            await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Complete(choices, citationNum, extra: fields)),
                 HttpStatusCode.UnprocessableEntity);
 
         // Violation flags travel by name only: a number is refused, not read as whichever flag holds it today.
-        Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             Complete(choices, citationNum, extra: new { violationFlags = new[] { 0 } })), HttpStatusCode.BadRequest)));
     }
 
@@ -789,7 +790,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             new { description = "Speeding", issueDate = "2026-11-20T14:30:00", offenseDetails = new { courtAppearanceLocationId = locationId } },
         })
         {
-            var refused = await Problem.ReadAsync(await limited.PutAsync($"/api/v1/citations/{id}", Save(fields)), HttpStatusCode.UnprocessableEntity);
+            var refused = await Problem.ReadAsync(await limited.SaveAsync($"/api/v1/citations/{id}", Save(fields)), HttpStatusCode.UnprocessableEntity);
             Assert.DoesNotContain("Okafor", refused.GetRawText());
         }
         var stored = await JsonAsync(await limited.GetAsync($"/api/v1/citations/{id}"));
@@ -806,13 +807,13 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var housedId = await CreatePersonAsync(colleague, $"Housed{Guid.NewGuid():N}");
         await host.SetNamePrimaryLocationAsync(housedId, locationId);
         var own = await CreateCitationAsync(namesReader);
-        var copied = await JsonAsync(await namesReader.PutAsync($"/api/v1/citations/{own}", Save(new
+        var copied = await JsonAsync(await namesReader.SaveAsync($"/api/v1/citations/{own}", Save(new
         {
             description = "Speeding", issueDate = "2026-11-20T14:30:00", defendantNameId = housedId,
             atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Housed", primaryAddress = new { locationId, locationRecordNumber = homeNumber, address = "Home" } },
         })));
         Assert.Equal(locationId, copied.GetProperty("atTimeOfName").GetProperty("primaryAddress").GetProperty("locationId").GetGuid());
-        await Problem.ReadAsync(await namesReader.PutAsync($"/api/v1/citations/{own}", Save(new
+        await Problem.ReadAsync(await namesReader.SaveAsync($"/api/v1/citations/{own}", Save(new
         {
             description = "Speeding", issueDate = "2026-11-20T14:30:00", defendantNameId = housedId, locationId,
         })), HttpStatusCode.UnprocessableEntity);
@@ -821,7 +822,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var citation = await CreateCitationAsync(officer);
         var theirCharge = await host.AddCitationChargeAsync(ApiTestHost.AgencyB, "TRC", "545.351", "Their speeding");
-        await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{citation}",
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{citation}",
             new { description = "Speeding", issueDate = "2026-11-20T14:30:00", chargeIdsToAdd = new[] { theirCharge } }), HttpStatusCode.UnprocessableEntity);
         Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{citation}/charges"))).EnumerateArray());
     }
@@ -856,20 +857,20 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
 
         // Not yet issued: edited, not corrected, so no reason is asked for and none is listed.
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum)));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Complete(choices, citationNum)));
         Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/corrections"))).EnumerateArray());
         await JsonAsync(await officer.PostAsync($"/api/v1/citations/{id}/issue"));
 
         // Issued: a change without a reason is refused on the field, and nothing is saved.
-        var refused = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        var refused = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             Complete(choices, citationNum, extra: new { description = "Speeding, 50 in a 30", correctionReason = "   " })), HttpStatusCode.BadRequest);
         Assert.Equal("Say why you are correcting this issued citation.", refused.GetProperty("errors").GetProperty("CorrectionReason")[0].GetString());
         Assert.Equal("Speeding, 45 in a 30", (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("description").GetString());
-        Assert.Equal(HttpStatusCode.BadRequest, (await officer.PutAsync($"/api/v1/citations/{id}",
+        Assert.Equal(HttpStatusCode.BadRequest, (await officer.SaveAsync($"/api/v1/citations/{id}",
             Complete(choices, citationNum, extra: new { correctionReason = new string('r', 501) }))).StatusCode);
 
         // With one, it is saved and kept in the history, as typed and trimmed.
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             Complete(choices, citationNum, extra: new { description = "Speeding, 50 in a 30", correctionReason = "  Speed misread  " })));
         var first = Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/corrections"))).EnumerateArray());
         Assert.Equal("Speed misread", first.GetProperty("reason").GetString());
@@ -877,14 +878,14 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(officerAccount.DisplayName, first.GetProperty("userName").GetString());
 
         // A save that changes nothing is no correction, reason or not.
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             Complete(choices, citationNum, extra: new { description = "Speeding, 50 in a 30", correctionReason = "Again" })));
         Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/corrections"))).EnumerateArray());
 
         // The agency may let a correction go without a reason: it is still listed, newest first, with who and when.
         await host.SetAgencySettingAsync(agency, ConfigurationKeys.CitationCorrectionReason, CitationCorrectionReasonModes.Optional);
         Assert.False((await JsonAsync(await officer.GetAsync("/api/v1/agency/settings"))).GetProperty("citationCorrectionReasonRequired").GetBoolean());
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             Complete(choices, citationNum, extra: new { description = "Speeding, 55 in a 30" })));
         var corrections = (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/corrections"))).EnumerateArray().ToList();
         Assert.Equal(2, corrections.Count);
@@ -908,13 +909,13 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var id = await CreateCitationAsync(officer);
         var citationNum = (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("citationNum").GetString()!;
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
-        await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", Complete(choices, citationNum)));
+        await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Complete(choices, citationNum)));
         await JsonAsync(await officer.PostAsync($"/api/v1/citations/{id}/issue"));
 
         // Taken over with a reason: the former holder's next save of the issued citation says who took it and why (#127).
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/citations/{id}/lock/take-over",
             new { reason = "Court date correction" })).StatusCode);
-        var lost = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}",
+        var lost = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}",
             Complete(choices, citationNum, extra: new { correctionReason = "Court date" })), HttpStatusCode.Conflict);
         Assert.StartsWith("record.lock", Problem.Code(lost));
         Assert.Equal("Court date correction", lost.GetProperty("takenOver").GetProperty("reason").GetString());
@@ -922,7 +923,7 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         // The number identifies the charging document the defendant holds: a save that leaves it out is refused.
         var complete = Complete(choices, citationNum, extra: new { correctionReason = "Court date" });
         complete.Remove("citationNum");
-        var blank = await Problem.ReadAsync(await supervisor.PutAsync($"/api/v1/citations/{id}", complete), HttpStatusCode.BadRequest);
+        var blank = await Problem.ReadAsync(await supervisor.SaveAsync($"/api/v1/citations/{id}", complete), HttpStatusCode.BadRequest);
         Assert.Equal("An issued citation keeps its citation number.", blank.GetProperty("errors").GetProperty("CitationNum")[0].GetString());
         Assert.Equal(citationNum, (await JsonAsync(await supervisor.GetAsync($"/api/v1/citations/{id}"))).GetProperty("citationNum").GetString());
 
@@ -981,14 +982,14 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
             var body = JsonSerializer.SerializeToElement(save, ApiClient.Json).EnumerateObject()
                 .Concat(JsonSerializer.SerializeToElement(extra, ApiClient.Json).EnumerateObject())
                 .ToDictionary(p => p.Name, p => (object)p.Value);
-            Names(await Problem.ReadAsync(await officer.PutAsync($"/api/v1/citations/{id}", body), HttpStatusCode.UnprocessableEntity), code, incidentId);
+            Names(await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}", body), HttpStatusCode.UnprocessableEntity), code, incidentId);
         }
         await RefusedAsync(new { incidentIdsToAdd = new[] { voided } }, "incident.link.voided", voided);
         await RefusedAsync(new { incidentIdsToAdd = new[] { archived } }, "incident.link.archived", archived);
         await RefusedAsync(new { incidentIdsToRemove = new[] { linkedThenVoided } }, "incident.link.voided", linkedThenVoided);
 
         // The link it already has stays, and the rest of the citation saves.
-        var saved = await JsonAsync(await officer.PutAsync($"/api/v1/citations/{id}", new { description = "Speeding, corrected", issueDate = "2026-11-20T14:30:00" }));
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", new { description = "Speeding, corrected", issueDate = "2026-11-20T14:30:00" }));
         Assert.Equal("Speeding, corrected", saved.GetProperty("description").GetString());
         Assert.Equal(linkedThenVoided, Assert.Single((await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}/incidents"))).EnumerateArray())
             .GetProperty("incidentId").GetGuid());

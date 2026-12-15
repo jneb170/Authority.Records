@@ -124,8 +124,8 @@ public sealed class JuvenileOnlyNameInputTests : MasterIndexHarness
         Assert.Equal(1, await RowsAsync(juvenile));
 
         await Send(new AcquireNameLockCommand(juvenile));
-        await Send(new UpdateNameDetailsCommand(juvenile, NameTypes.Person, "YOUNG", "KIDCORRECTED", null, null, null, YearsAgo(40),
-            null, null, null, null, null, null, null, null, null, null, null, false, null));
+        await Send(Versioned(new UpdateNameDetailsCommand(juvenile, NameTypes.Person, "YOUNG", "KIDCORRECTED", null, null, null, YearsAgo(40),
+            null, null, null, null, null, null, null, null, null, null, null, false, null)));
         await Send(new AcquireIncidentLockCommand(incidentId));
         await Send(new RefreshReportPersonCommand(involvement));
 

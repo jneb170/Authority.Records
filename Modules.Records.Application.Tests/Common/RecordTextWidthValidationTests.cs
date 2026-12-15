@@ -29,7 +29,7 @@ public sealed class RecordTextWidthValidationTests
         var create = new CreateArrestCommandValidator(TestAgencyClocks.Utc());
         var save = new SaveArrestPageCommandValidator(TestAgencyClocks.Utc());
         CreateArrestCommand Create(int length) => new(Guid.NewGuid(), Earlier, [], ArrestNum: Text(length));
-        SaveArrestPageCommand Save(int length) => new(Guid.NewGuid(), Guid.NewGuid(), Earlier, null, Text(length));
+        SaveArrestPageCommand Save(int length) => new(Guid.NewGuid(), Guid.NewGuid(), Earlier, null, Text(length), ExpectedVersion: Guid.NewGuid());
 
         Assert.True((await create.ValidateAsync(Create(50))).IsValid);
         AssertRefused(await create.ValidateAsync(Create(51)), "ArrestNum");
@@ -37,7 +37,7 @@ public sealed class RecordTextWidthValidationTests
         AssertRefused(await save.ValidateAsync(Save(51)), "ArrestNum");
         // The arrest snapshot's names are held to the same widths.
         AssertRefused(await save.ValidateAsync(new SaveArrestPageCommand(Guid.NewGuid(), Guid.NewGuid(), Earlier, null, "AR-1",
-            AtTimeOfName: new NameSnapshotInput("Person", "Driver", Text(101)))), "AtTimeOfName.FirstName");
+            AtTimeOfName: new NameSnapshotInput("Person", "Driver", Text(101)), ExpectedVersion: Guid.NewGuid())), "AtTimeOfName.FirstName");
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class RecordTextWidthValidationTests
 
         Assert.True((await create.ValidateAsync(new CreateCitationCommand("Speeding", Earlier, [], CitationNum: Text(50)))).IsValid);
         AssertRefused(await create.ValidateAsync(new CreateCitationCommand("Speeding", Earlier, [], CitationNum: Text(51))), "CitationNum");
-        AssertRefused(await save.ValidateAsync(new SaveCitationPageCommand(Guid.NewGuid(), null, "Speeding", Earlier, null, Text(51))), "CitationNum");
+        AssertRefused(await save.ValidateAsync(new SaveCitationPageCommand(Guid.NewGuid(), null, "Speeding", Earlier, null, Text(51), ExpectedVersion: Guid.NewGuid())), "CitationNum");
         AssertRefused(await update.ValidateAsync(new UpdateCitationDetailsCommand(Guid.NewGuid(), null, "Speeding", Earlier, null, Text(51))), "CitationNum");
     }
 
@@ -74,12 +74,12 @@ public sealed class RecordTextWidthValidationTests
 
         foreach (var (snapshot, property) in cases)
         {
-            AssertRefused(await save.ValidateAsync(new SaveCitationPageCommand(Guid.NewGuid(), null, "Speeding", Earlier, null, "CT-1", AtTimeOfName: snapshot)), property);
+            AssertRefused(await save.ValidateAsync(new SaveCitationPageCommand(Guid.NewGuid(), null, "Speeding", Earlier, null, "CT-1", AtTimeOfName: snapshot, ExpectedVersion: Guid.NewGuid())), property);
             AssertRefused(await update.ValidateAsync(new UpdateCitationDetailsCommand(Guid.NewGuid(), null, "Speeding", Earlier, null, "CT-1", AtTimeOfName: snapshot)), property);
         }
 
         var valid = new NameSnapshotInput("Person", "Driver", "Jamie", SocialSecurityNumber: "123-45-6789");
-        Assert.True((await save.ValidateAsync(new SaveCitationPageCommand(Guid.NewGuid(), null, "Speeding", Earlier, null, "CT-1", AtTimeOfName: valid))).IsValid);
+        Assert.True((await save.ValidateAsync(new SaveCitationPageCommand(Guid.NewGuid(), null, "Speeding", Earlier, null, "CT-1", AtTimeOfName: valid, ExpectedVersion: Guid.NewGuid()))).IsValid);
     }
 
     /// <summary>The details-only update had no field rules; it now has the full save's for what it sends.</summary>

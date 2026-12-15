@@ -230,9 +230,9 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
 
         // Saving what the screen showed keeps the stored text; changing it is refused.
         await Send(new AcquireNarrativeLockCommand(narrativeId));
-        await Send(new UpdateNarrativeContentCommand(narrativeId, listed.Title, listed.Content));
+        await Send(Versioned(new UpdateNarrativeContentCommand(narrativeId, listed.Title, listed.Content)));
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
-            Send(new UpdateNarrativeContentCommand(narrativeId, listed.Title, listed.Content + " More.")));
+            Send(Versioned(new UpdateNarrativeContentCommand(narrativeId, listed.Title, listed.Content + " More."))));
         await Send(new ReleaseNarrativeLockCommand(narrativeId));
         await using (var db = CreateDb())
             Assert.Equal(content, (await db.Narratives.SingleAsync(n => n.Id == narrativeId)).Content);
@@ -241,7 +241,7 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
         ActWith(Holder);
         Assert.Equal(content, (await Send(new GetNarrativeByIdQuery(narrativeId)))!.Content);
         await Send(new AcquireNarrativeLockCommand(narrativeId));
-        await Send(new UpdateNarrativeContentCommand(narrativeId, "Statement", content + " More."));
+        await Send(Versioned(new UpdateNarrativeContentCommand(narrativeId, "Statement", content + " More.")));
         await Send(new ReleaseNarrativeLockCommand(narrativeId));
     }
 

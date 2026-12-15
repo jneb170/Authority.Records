@@ -130,6 +130,9 @@ public abstract class MasterIndexHarness : IDisposable
         _actor.AgencyId = agencyId;
     }
 
+    /// <summary>The save at its record's present version (<see cref="TestRecordVersions"/>).</summary>
+    protected T Versioned<T>(T command) where T : class => TestRecordVersions.Current(Provider, command);
+
     protected async Task<T> Send<T>(IRequest<T> request)
     {
         using var scope = Provider.CreateScope();

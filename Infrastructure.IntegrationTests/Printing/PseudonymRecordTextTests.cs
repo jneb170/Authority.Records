@@ -114,8 +114,8 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
     }
 
     private Task SaveDescriptionAsync(IncidentDto incident, string description) =>
-        Send(new SaveIncidentPageCommand(incident.Id, incident.Details with { Description = description },
-            incident.LocationId, incident.OccurredOn));
+        Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details with { Description = description },
+            incident.LocationId, incident.OccurredOn)));
 
     private IReadOnlyList<AuditAccessEntry> Rows(string requestName) =>
         _audit.Entries.Where(e => e.RequestName == requestName).ToList();
@@ -461,14 +461,14 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         Assert.Equal("Statement of [A.B.]", holders.TitleWithPseudonym);
         Assert.Equal("[A.B.] said Dale Suspectson followed her.", holders.ContentWithPseudonym);
         await Send(new AcquireNarrativeLockCommand(narrativeId));
-        await Send(new UpdateNarrativeContentCommand(narrativeId, holders.TitleWithPseudonym!, holders.ContentWithPseudonym!));
+        await Send(Versioned(new UpdateNarrativeContentCommand(narrativeId, holders.TitleWithPseudonym!, holders.ContentWithPseudonym!)));
         await Send(new ReleaseNarrativeLockCommand(narrativeId));
 
         ActWith(NonHolder);
         var corrected = (await Send(new GetNarrativeByIdQuery(narrativeId)))!;
         Assert.False(corrected.TextWithheld);
         await Send(new AcquireNarrativeLockCommand(narrativeId));
-        await Send(new UpdateNarrativeContentCommand(narrativeId, corrected.Title, corrected.Content + " She left."));
+        await Send(Versioned(new UpdateNarrativeContentCommand(narrativeId, corrected.Title, corrected.Content + " She left.")));
         await Send(new ReleaseNarrativeLockCommand(narrativeId));
         await using (var db = CreateDb())
             Assert.Equal("[A.B.] said Dale Suspectson followed her. She left.", (await db.Narratives.SingleAsync(n => n.Id == narrativeId)).Content);

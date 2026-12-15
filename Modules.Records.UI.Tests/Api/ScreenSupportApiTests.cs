@@ -147,7 +147,7 @@ public sealed class ScreenSupportApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.Equal("Date of birth cannot be in the future.", create.GetProperty("errors").GetProperty("DateOfBirth")[0].GetString());
 
         var id = await CreatePersonAsync(officer);
-        var save = await Problem.ReadAsync(await officer.PutAsync($"/api/v1/names/{id}",
+        var save = await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/names/{id}",
             new { nameType = "Person", lastOrBusinessName = "Kim", dateOfBirth = tomorrowAndThen }), HttpStatusCode.BadRequest);
         Assert.Equal("Date of birth cannot be in the future.", save.GetProperty("errors").GetProperty("DateOfBirth")[0].GetString());
     }
