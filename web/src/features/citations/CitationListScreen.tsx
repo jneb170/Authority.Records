@@ -2,10 +2,10 @@
 // search lives in the history entry's state, so typed text is never in an address and Back still restores it. The
 // server filters, sorts and pages (GET /api/v1/citations, or POST /citations/search with a description), as
 // CitationList.razor does, and each row opens the citation (Documents/specs/web-citations.md, "List").
-import { useEffect, useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
-import { Search, X } from 'lucide-react';
+import { Search, Undo2, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -16,13 +16,17 @@ import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { SelectField, TextField } from '../../components/fields';
+import { claimFocus } from '../../layout/focusHeading';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { formatWallClock } from '../../time/wallClock';
 import {
   CitationSort,
   citationListQuery,
+  clearCitationDeleted,
+  restoreCitation,
   displayNamesQuery,
   exportCitationList,
   snapshotName,
@@ -180,6 +184,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
+      <DeletedNotice />
       {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore; the description
           follows the history entry inside, so typing is never interrupted. */}
       <Filters
@@ -343,5 +348,67 @@ function Filters({
         )}
       </div>
     </form>
+  );
+}
+
+/**
+ * "Citation #n deleted." with Undo, after the record's Delete (CitationActions: the history entry's state, never the
+ * URL). Shown once: the state is copied here and cleared from the history entry at once, so Back, Forward or a reload
+ * does not say it again, and the notice takes focus so a screen reader reads it. Undo restores the citation
+ * (citation.delete, which the delete needed too) and opens it. With no list of deleted citations yet (API gaps, 7), this
+ * is the only way back.
+ */
+function DeletedNotice() {
+  const inState = useRouterState({ select: (s) => s.location.state.citationDeleted });
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [deleted, setDeleted] = useState(inState);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<unknown>();
+  const noticeRef = useRef<HTMLDivElement>(null);
+  const problemRef = useRef<HTMLDivElement>(null);
+  // The replace that clears the state stays on this path, so the shell leaves focus alone (useFocusOnNavigate.ts);
+  // claimFocus also cancels any heading focus the navigation here asked for.
+  useEffect(() => {
+    if (inState !== undefined)
+      void Promise.resolve(navigate({ to: '/citations', search: true, state: {}, replace: true })).finally(() =>
+        claimFocus(noticeRef.current),
+      );
+  }, [inState, navigate]);
+  if (!deleted) return null;
+  const undo = async () => {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await restoreCitation(deleted.id);
+      clearCitationDeleted(queryClient, deleted.id);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['citations'] }),
+        queryClient.invalidateQueries({ queryKey: ['incidents'] }),
+      ]);
+      await navigate({ to: '/citations/$citationId', params: { citationId: deleted.id } });
+    } catch (e) {
+      setProblem(e);
+      // The Undo button is disabled while it runs, so focus goes to what went wrong, never to the page body.
+      requestAnimationFrame(() => problemRef.current?.focus());
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div ref={noticeRef} tabIndex={-1}>
+      <StatusMessage kind="success" dismissible onDismiss={() => setDeleted(undefined)}>
+        Citation #{deleted.recordNumber} deleted.{' '}
+        <Button variant="quiet" isDisabled={busy} onPress={() => void undo()}>
+          <Undo2 aria-hidden="true" />
+          Undo
+        </Button>
+      </StatusMessage>
+      <div ref={problemRef} tabIndex={-1}>
+        {problem !== undefined && problem !== null && (
+          <ProblemMessage error={problem} action={`Could not restore citation #${deleted.recordNumber}`} />
+        )}
+      </div>
+    </div>
   );
 }

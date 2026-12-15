@@ -5,7 +5,7 @@
 // or a link added to or removed from a voided or archived one, #317) is shown here, naming the incident, with everything
 // staged kept. Each staging button replaces itself, so focus moves to the row it acted on, or to the search when the
 // row is gone, and a polite status says what changed.
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Trash2, Undo2 } from 'lucide-react';
 import { ApiProblem } from '../../api/problems';
@@ -14,7 +14,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { IncidentSearch } from '../arrests/IncidentLinks';
 import { useAnnouncement } from '../arrests/useAnnouncement';
-import { citationIncidentsQuery } from './api';
+import { citationIncidentsQuery, unlessDeleted } from './api';
 import { stageAdd, stageRemove, undoRemove, type StagedCitationLinks } from './citationLinks';
 import styles from './citations.module.css';
 
@@ -51,7 +51,11 @@ export function CitationIncidents({
   refusal,
   onActivity,
 }: CitationIncidentsProps) {
-  const { data, error, isPending } = useQuery(citationIncidentsQuery(citationId));
+  const queryClient = useQueryClient();
+  const { data, error, isPending } = useQuery({
+    ...citationIncidentsQuery(citationId),
+    enabled: unlessDeleted(queryClient, citationId),
+  });
   const [announcement, say] = useAnnouncement();
   const linked = (data ?? []).map((l) => ({
     id: l.incidentId,

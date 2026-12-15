@@ -58,5 +58,7 @@ declare module '@tanstack/history' {
     citationDescription?: string;
     /** The record number of a citation just created, shown on its record ("Citation #n created."). */
     citationCreated?: number;
+    /** A citation just deleted from its record, so the list can say so and offer Undo (never the URL). */
+    citationDeleted?: { id: string; recordNumber: number };
   }
 }

@@ -2,7 +2,7 @@
 // every mutation invalidates exactly what it changed. The defendant snapshot's SSN comes back masked (***-**-1234):
 // nothing here unmasks, logs or stores it, and no query key or URL carries one. The description search goes in a POST
 // body, never a URL (Documents/specs/web-citations.md, "List").
-import { keepPreviousData, queryOptions } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 
@@ -60,7 +60,30 @@ export const citationKeys = {
   incidents: (id: string) => ['citations', 'detail', id, 'incidents'] as const,
   narratives: (id: string) => ['citations', 'detail', id, 'narratives'] as const,
   corrections: (id: string) => ['citations', 'detail', id, 'corrections'] as const,
+  /** Set in this tab's cache while the citation is being deleted here, and after; never fetched (CitationActions). */
+  deleted: (id: string) => ['citations', 'deleted', id] as const,
 };
+
+/**
+ * Marks the citation deleted in this tab, so none of its reads runs again (each would answer 404). Set before the
+ * delete is sent, so a read the lock's release starts cannot reach the server after it; cleared if the delete fails.
+ */
+export const markCitationDeleted = (client: QueryClient, id: string) => {
+  // Nothing observes the mark, so it is kept until cleared rather than collected after the default five minutes.
+  client.setQueryDefaults(citationKeys.deleted(id), { gcTime: Infinity });
+  client.setQueryData<boolean>(citationKeys.deleted(id), true);
+};
+
+/** Clears the mark: the delete failed, the list's Undo restored the citation, or not found's Try again reads it again. */
+export const clearCitationDeleted = (client: QueryClient, id: string) =>
+  client.removeQueries({ queryKey: citationKeys.deleted(id), exact: true });
+
+/**
+ * `enabled` for every read of one citation: a function, so the cache is asked when a fetch is decided (a refetch on
+ * focus, an invalidation, a remount) rather than when the screen last rendered.
+ */
+export const unlessDeleted = (client: QueryClient, id: string) => () =>
+  client.getQueryData<boolean>(citationKeys.deleted(id)) !== true;
 
 /** The Issued filter as the API takes it: Issued, Pending, or issued and lacking an element (needs correction). */
 export function issuedQuery(issued: IssuedFilter | undefined): { isIssued?: boolean; needsCorrection?: boolean } {
@@ -227,6 +250,21 @@ export const saveCitation = (id: string, body: components['schemas']['UpdateCita
  */
 export const postCitation = (body: components['schemas']['CreateCitationRequest']) =>
   unwrap(() => api.POST('/api/v1/citations', { body })) as Promise<Citation | { recordNumber: number }>;
+
+/**
+ * Issues the citation (citation.write, under the caller's own lock): from then on it is the charging document the
+ * defendant holds. Refused with 422 `citation.issue.incomplete` and its `problems` until it carries what is required.
+ */
+export const issueCitation = (id: string) =>
+  unwrap(() => api.POST('/api/v1/citations/{id}/issue', { params: { path: { id } } })) as Promise<Citation | undefined>;
+
+/** Deletes a pending citation (citation.delete); `citation.delete.not-draft` for an issued one. It can be restored. */
+export const deleteCitation = (id: string) =>
+  unwrap(() => api.DELETE('/api/v1/citations/{id}', { params: { path: { id } } }));
+
+/** Restores a deleted citation (citation.delete): the list's Undo after a delete. */
+export const restoreCitation = (id: string) =>
+  unwrap(() => api.POST('/api/v1/citations/{id}/restore', { params: { path: { id } } }));
 
 /** The citation's lock routes, for useRecordLock; take-over comes from takeOverRoutes.ts. */
 export const citationLockRoutes = (id: string) => ({

@@ -47,8 +47,8 @@ listed under [Build on what exists](#build-on-what-exists).
       [As built: charges and incidents](#as-built-charges-and-incidents)).
 - [x] **PR 6. New citation**, `/app/citations/new` and `?incident=<id>`, in one press: since #382 one POST carries the
       defendant, place, court, incidents and charges, so there is no second step.
-- [ ] **PR 7. Issue and delete.** The issue checklist before Issue, Issue under the lock, delete for a draft with
-      Undo on the list.
+- [x] **PR 7. Issue and delete.** The issue checklist before Issue, Issue under the lock, delete for a draft with
+      Undo on the list (see [As built: issue and delete](#as-built-issue-and-delete)).
 - [ ] **PR 8. Narratives, print and export.** The shared `NarrativesSection`; the state's printed citation (a link
       to the classic print page); the list's CSV export (built, Export to CSV on the list). The incident screen's citation links move to
       `/app/citations/by-number/…` (with the Incidents (web) session), and the location screen's own `unlessDeleted`
@@ -58,6 +58,38 @@ listed under [Build on what exists](#build-on-what-exists).
 
 PRs 3 to 8 may merge in another order when the API or a shared piece lands first; the order above is the preferred
 one.
+
+## As built: issue and delete
+
+PR 7. `CitationActions.tsx`, in a "Status" card under the issue checklist; the calls in `api.ts` (`issueCitation`,
+`deleteCitation`, `restoreCitation`).
+
+- **When offered.** No allowed-actions route exists (API gaps, 6), so the screen decides and the server still does:
+  Issue for `citation.write` on a pending citation while this user edits it (the server issues only under the caller's
+  lock); Delete for `citation.delete` on a pending citation not locked by another user. Neither on an issued citation,
+  even while it is corrected. The button reads "Issue…" whether or not it saves first: a name starting "Save" would read
+  as the form's Save.
+- **Issue.** With unsaved changes (typed, or a defendant, copy or link staged) the hook's `saveForIssue` saves first
+  through the same rules as Save and keeps the lock; a save that fails, is refused or stops on a question sends no
+  Issue, its own message shown and the edit kept. Then `issue-check` is read again (`staleTime: 0`) and the
+  confirmation ("Issue citation {number}?") lists that check's problems. A 422 `citation.issue.incomplete` puts the
+  refusal's `problems` in the checklist ("The citation was not issued"), in the server's words, focus on the
+  checklist, until a newer check is read; the edit goes on. Issued: "Issued.", the lock released, every citation read
+  again.
+- **Delete.** Asked first ("Delete this pending citation?", saying unsaved changes are discarded). While editing, the
+  edits are dropped and this user's lock released, and the delete is sent once the lock has left edit mode (the location
+  screen's way); a lock this user holds in another tab is released first. From the moment it is sent the citation is
+  marked deleted in this tab's cache (`markCitationDeleted`), and every read of it (the record, the checklist, charges,
+  incidents, corrections, narratives) is gated by `unlessDeleted` from `api.ts`; a refused delete clears the mark,
+  shows the refusal as worded (`citation.delete.not-draft`) and reads the citation again. Deleted, the list says
+  "Citation #n deleted." once (history state `citationDeleted`, never the URL) with Undo, which restores the citation
+  and opens it. Back to it in the same tab says "Citation not found" with Try again, which clears the mark and reads it
+  again (restored elsewhere meanwhile), as the arrest screen does. Edits still shown after an edit that ended unsaved
+  (lapsed, a version conflict) are discarded too, so the list opens without the leave prompt.
+- **Not here.** The location screen's own being-deleted gate stays in `locations/api.ts` (PR 8's line); citations use
+  the arrests' cache mark, not `web/src/api/deletedRecords.ts`: that helper reads `isDeleted` from the cached record,
+  and the citation read has no such field (a deleted citation is a 404). The accessibility crawl has no pending citation to show Issue on (the demo seeds issued
+  ones), so the dialogs are checked by axe in the Vitest tests.
 
 ## As built: charges and incidents
 
@@ -395,7 +427,7 @@ citations have no primary incident), charges (citation-eligible, searched as in 
   lock. The server refuses an issued one with `citation.delete.not-draft`, which is shown as worded. While editing,
   the lock is released first and the delete is sent once the lock has left edit mode, as the location screen does.
   After it, the list says "Citation #n deleted." with Undo, which restores it. No read of a deleted citation runs
-  again (`unlessDeleted` from `web/src/api/deletedRecords.ts`).
+  again (a cache mark, as the arrests'; see "As built: issue and delete").
 
 ### Print and export (PR 8)
 
@@ -420,7 +452,8 @@ the citation is being edited. Add and edit need `records.write` and `citation.wr
 Not forked; if one lacks something it is changed in place, and the Incidents (web) session is told first:
 
 - `useRecordLock` and `LockBanner` (take-over); `useRefreshFromRead` with `paused`, `useEditBaseVersion`
-  (`components/formRefresh.ts`); `unlessDeleted` (`api/deletedRecords.ts`); `requireRead` (`layout/areas.ts`);
+  (`components/formRefresh.ts`); `unlessDeleted` (`api/deletedRecords.ts`, for a record whose read carries
+  `isDeleted`; the citation's has none, so its gate is a cache mark in `api.ts`); `requireRead` (`layout/areas.ts`);
   `claimFocus`.
 - `SearchComboBox`, `LocationPicker`, `ChargePicker`, `useDebounced`; `DuplicateReview` and `web/src/api/names.ts`
   for a new defendant; `NarrativesSection`; `DownloadButtons`.
