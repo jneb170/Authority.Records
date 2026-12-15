@@ -29,8 +29,13 @@ public sealed class PostgresSearchVolumeTests(SearchVolumeFixture fixture)
                  })
             Assert.Equal(fixture.Rows, Count($"SELECT count(*) FROM \"{table}\""));
 
-        // The record-number counters are past the loaded rows, so a record added through the application gets a new number.
-        Assert.Equal(10_000 + fixture.Names + 1, Count("SELECT nextval(pg_get_serial_sequence('\"Names\"', 'RecordNumber'))"));
+        // The record-number counters are past the loaded rows, so a record added through the application gets a new
+        // number. Read without moving them (another test of the collection may have added a record since).
+        int Counter(string sequence) =>
+            Count($"SELECT last_value FROM pg_sequences WHERE schemaname = 'public' AND sequencename = '{sequence}'");
+        Assert.True(Counter("Names_RecordNumber_seq") >= 10_000 + fixture.Names);
+        Assert.True(Counter("Arrests_RecordNumber_seq") >= 10_000 + fixture.Rows);
+        Assert.True(Counter("Locations_RecordNumber_seq") >= 20_000 + fixture.Rows);
 
         var involved = Enumerable.Range(1, fixture.Names).Count(SearchVolumeFixture.IsInvolved);
         Assert.Equal(involved, Count("SELECT count(*) FROM \"NameInvolvements\""));

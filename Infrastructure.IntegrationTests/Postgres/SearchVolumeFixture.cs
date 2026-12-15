@@ -26,15 +26,16 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// incident numbers <c>26-</c> and six digits, CFS numbers <c>CFS</c> and the number, local numbers <c>L</c> and the
 /// number, arrest numbers <c>AR-</c> and six digits, citation numbers <c>CT</c> and seven digits. A name's surname is one
 /// of forty common ones for every third name (<see cref="CommonSurnames"/>) and an invented one otherwise; a twentieth
-/// of the names are businesses. A quarter of the middle names, vehicle models and property makes and models are
-/// invented too, so a selective term reaches each indexed column but the city. Every twentieth report belongs to
+/// of the names are businesses. Half the middle names, and a quarter of the vehicle models and property makes and
+/// models, are invented too, so a selective term reaches each indexed column but the city. Every twentieth report belongs to
 /// <see cref="OtherAgencyId"/>. Arrest <c>a</c>'s subject is name <c>2a - 1</c>; citation <c>c</c>'s defendant an even
 /// name, so a juvenile-only name is on its arrest alone.</para>
 /// <para>The aggregate rows the read models are made from (names, incidents, arrests, citations, vehicles and their
 /// plates, property) are loaded too, so <c>RebuildReadModelsCommand</c> can be timed on it (A3). Columns a row does not
 /// set are filled with a neutral value for their type (<see cref="InsertAsync"/>): the rows are for searching and
-/// planning, not for opening a record's page. The record-number counters are moved past the loaded rows, so a test may
-/// add records through the application.</para>
+/// planning, not for opening a record's page. The record-number counters are moved past the loaded rows (the
+/// locations' past their read models', the only location rows loaded), so a test may add records through the
+/// application.</para>
 /// <para>About 40 seconds to load on a four-core machine. Skipped, with nothing created, when no PostgreSQL server is
 /// configured (<see cref="PostgresTestServer"/>).</para>
 /// </remarks>
@@ -530,7 +531,8 @@ public sealed class SearchVolumeFixture : IDisposable
 
     /// <summary>
     /// Moves each identity column's counter (the record numbers) past the largest value loaded, since rows inserted
-    /// with their own number leave it where it was.
+    /// with their own number leave it where it was; the locations' past their read models' numbers, since only those
+    /// are loaded.
     /// </summary>
     private static async Task MoveRecordNumbersPastTheRowsAsync(NpgsqlConnection connection)
     {
@@ -546,6 +548,9 @@ public sealed class SearchVolumeFixture : IDisposable
             await ExecuteAsync(connection,
                 $"SELECT setval(pg_get_serial_sequence('\"{table}\"', '{column}'), max(\"{column}\")) " +
                 $"FROM \"{table}\" HAVING max(\"{column}\") IS NOT NULL");
+        await ExecuteAsync(connection,
+            "SELECT setval(pg_get_serial_sequence('\"Locations\"', 'RecordNumber'), max(\"RecordNumber\")) " +
+            "FROM \"LocationReadModels\" HAVING max(\"RecordNumber\") IS NOT NULL");
     }
 
     /// <summary>
@@ -682,7 +687,8 @@ public sealed class SearchVolumeFixture : IDisposable
 
 /// <summary>
 /// The test classes that share one <see cref="SearchVolumeFixture"/>, so its database loads once a run (each class of
-/// PRs 3a and 3b that reads it joins with <c>[Collection(SearchVolumeCollection.Name)]</c>). Its tests only read it.
+/// PRs 3a and 3b that reads it joins with <c>[Collection(SearchVolumeCollection.Name)]</c>). PR 2's tests only read it;
+/// a later test that adds rows must leave the loaded ones, which the others count and plan on, as they are.
 /// </summary>
 [CollectionDefinition(Name)]
 public sealed class SearchVolumeCollection : ICollectionFixture<SearchVolumeFixture>
