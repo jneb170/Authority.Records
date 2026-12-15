@@ -83,9 +83,12 @@ PR 7. `CitationActions.tsx`, in a "Status" card under the issue checklist; the c
   incidents, corrections, narratives) is gated by `unlessDeleted` from `api.ts`; a refused delete clears the mark,
   shows the refusal as worded (`citation.delete.not-draft`) and reads the citation again. Deleted, the list says
   "Citation #n deleted." once (history state `citationDeleted`, never the URL) with Undo, which restores the citation
-  and opens it.
+  and opens it. Back to it in the same tab says "Citation not found" with Try again, which clears the mark and reads it
+  again (restored elsewhere meanwhile), as the arrest screen does. Edits still shown after an edit that ended unsaved
+  (lapsed, a version conflict) are discarded too, so the list opens without the leave prompt.
 - **Not here.** The location screen's own being-deleted gate stays in `locations/api.ts` (PR 8's line); citations use
-  the arrests' cache mark. The accessibility crawl has no pending citation to show Issue on (the demo seeds issued
+  the arrests' cache mark, not `web/src/api/deletedRecords.ts`: that helper reads `isDeleted` from the cached record,
+  and the citation read has no such field (a deleted citation is a 404). The accessibility crawl has no pending citation to show Issue on (the demo seeds issued
   ones), so the dialogs are checked by axe in the Vitest tests.
 
 ## As built: charges and incidents
@@ -424,7 +427,7 @@ citations have no primary incident), charges (citation-eligible, searched as in 
   lock. The server refuses an issued one with `citation.delete.not-draft`, which is shown as worded. While editing,
   the lock is released first and the delete is sent once the lock has left edit mode, as the location screen does.
   After it, the list says "Citation #n deleted." with Undo, which restores it. No read of a deleted citation runs
-  again (`unlessDeleted` from `web/src/api/deletedRecords.ts`).
+  again (a cache mark, as the arrests'; see "As built: issue and delete").
 
 ### Print and export (PR 8)
 
@@ -449,7 +452,8 @@ the citation is being edited. Add and edit need `records.write` and `citation.wr
 Not forked; if one lacks something it is changed in place, and the Incidents (web) session is told first:
 
 - `useRecordLock` and `LockBanner` (take-over); `useRefreshFromRead` with `paused`, `useEditBaseVersion`
-  (`components/formRefresh.ts`); `unlessDeleted` (`api/deletedRecords.ts`); `requireRead` (`layout/areas.ts`);
+  (`components/formRefresh.ts`); `unlessDeleted` (`api/deletedRecords.ts`, for a record whose read carries
+  `isDeleted`; the citation's has none, so its gate is a cache mark in `api.ts`); `requireRead` (`layout/areas.ts`);
   `claimFocus`.
 - `SearchComboBox`, `LocationPicker`, `ChargePicker`, `useDebounced`; `DuplicateReview` and `web/src/api/names.ts`
   for a new defendant; `NarrativesSection`; `DownloadButtons`.

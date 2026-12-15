@@ -60,6 +60,9 @@ let chargesRead: ReturnType<typeof linkedCharge>[] = [];
 let incidentsRead: ReturnType<typeof linkedIncident>[] = [];
 /** Where the screen navigated to. */
 const navigated: unknown[] = [];
+/** The unsaved-changes guard as last rendered, and whether it would have asked at each navigation. */
+let shouldBlock: (() => boolean) | undefined;
+const blockedAtNavigate: boolean[] = [];
 /** The writes about the citation and the lock's release, in order. */
 const calls: string[] = [];
 /** How many times the citation itself was read. */
@@ -79,8 +82,12 @@ const inEffectAsked: { on: string; ids: readonly string[] }[] = [];
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
-  useBlocker: () => ({ status: 'idle' }),
+  useBlocker: (options: { shouldBlockFn: () => boolean }) => {
+    shouldBlock = options.shouldBlockFn;
+    return { status: 'idle' };
+  },
   useNavigate: () => (to: unknown) => {
+    blockedAtNavigate.push(shouldBlock?.() ?? false);
     navigated.push(to);
     return Promise.resolve();
   },
@@ -1508,6 +1515,7 @@ describe('issue and delete', () => {
     checkProblems = [];
     calls.length = 0;
     navigated.length = 0;
+    blockedAtNavigate.length = 0;
     citationReads = 0;
     acquired = 0;
     courtRequired = false;
@@ -1645,6 +1653,49 @@ describe('issue and delete', () => {
     // A refetch the release asked for, or a focus, reads nothing of the deleted citation.
     await act(() => client.invalidateQueries());
     expect(citationReads).toBe(readsAfter);
+  });
+
+  it('discards values left from an edit that ended unsaved, so the list opens without asking to leave', async () => {
+    await modify();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' again');
+    saveAnswer = new ApiProblem(409, { status: 409, code: 'concurrency', title: 'Changed' });
+    await userEvent.click(screen.getAllByRole('button', { name: /^Save/ })[0] as HTMLElement);
+    await screen.findByText('This citation changed since you began editing');
+    expect(shouldBlock?.()).toBe(true);
+    calls.length = 0;
+    await userEvent.click(screen.getByRole('button', { name: 'Delete…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete this pending citation?' });
+    expect(within(dialog).getByText(/Your unsaved changes are discarded/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(navigated).toHaveLength(1));
+    expect(calls).toEqual(['delete']);
+    expect(blockedAtNavigate).toEqual([false]);
+  });
+
+  it('answers Back to a citation deleted here as not found, and Try again reads it again', async () => {
+    const view = mount();
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete…' }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog', { name: 'Delete this pending citation?' })).getByRole('button', {
+        name: 'Delete',
+      }),
+    );
+    await waitFor(() => expect(navigated).toHaveLength(1));
+    view.unmount();
+    // Back: the same tab's cache, with the citation's record gone from it and the mark still set.
+    const reads = citationReads;
+    render(
+      <QueryClientProvider client={client}>
+        <CitationScreen id={id} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Citation not found' })).toBeInTheDocument();
+    expect(screen.getByText(/This citation was deleted here/)).toBeInTheDocument();
+    expect(citationReads).toBe(reads);
+    // Restored elsewhere meanwhile: Try again reads it.
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/Speeding/)).toBeInTheDocument();
+    expect(citationReads).toBeGreaterThan(reads);
   });
 
   it('shows the server’s refusal of a delete as worded and reads the citation again', async () => {

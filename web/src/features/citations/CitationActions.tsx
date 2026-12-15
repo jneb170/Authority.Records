@@ -116,9 +116,10 @@ export function CitationActions({
   const remove = async () => {
     setBusy(true);
     setResult(undefined);
+    // The user confirmed the delete, which drops what is on screen with the citation: typed while editing, or still
+    // shown after an edit that ended unsaved (lapsed, a conflict), which would otherwise ask before the list opens.
+    if (edit.unsaved) edit.discard();
     if (edit.editing) {
-      // The user confirmed the delete, which drops what is on screen with the citation.
-      edit.discard();
       deleteOnceReleased.current = true;
       await edit.lock.stopEditing().catch(() => undefined);
       return;
@@ -238,7 +239,7 @@ export function CitationActions({
         }}
       >
         It leaves the citations list. You can undo this from the message that follows.
-        {edit.editing && edit.dirty && ' Your unsaved changes are discarded.'}
+        {edit.unsaved && ' Your unsaved changes are discarded.'}
       </ConfirmDialog>
     </section>
   );

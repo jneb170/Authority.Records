@@ -184,9 +184,9 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />
       )}
+      <DeletedNotice />
       {/* Keyed on the URL's filters, so Back and Forward show the filters of the list they restore; the description
           follows the history entry inside, so typing is never interrupted. */}
-      <DeletedNotice />
       <Filters
         key={JSON.stringify([params.issued, params.from, params.to])}
         params={params}

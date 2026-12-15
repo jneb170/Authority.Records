@@ -78,12 +78,14 @@ const rows: Partial<Citation>[] = [
     atTimeOfName: null,
   },
 ];
+/** When set, the restore fails. */
+let restoreFails = false;
 const listAsked: { params: CitationListParams; description: string | undefined }[] = [];
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   restoreCitation: (cid: string) => {
     restored.push(cid);
-    return Promise.resolve();
+    return restoreFails ? Promise.reject(new Error('offline')) : Promise.resolve();
   },
   citationListQuery: (params: CitationListParams, description: string | undefined) => {
     listAsked.push({ params, description });
@@ -251,6 +253,20 @@ describe('after a citation is deleted from its record', () => {
   });
   afterEach(() => {
     routerState = {};
+    restoreFails = false;
+  });
+
+  it('says why when Undo fails, with focus there, and opens nothing', async () => {
+    restoreFails = true;
+    routerState = { citationDeleted: { id: 'c9', recordNumber: 40009 } };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText(/Could not restore citation #40009/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText(/Could not restore citation #40009/).closest('[tabindex="-1"]')).toHaveFocus(),
+    );
+    expect(navigate).not.toHaveBeenCalledWith(expect.objectContaining({ to: '/citations/$citationId' }));
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
   });
 
   it('says so once, clearing the history entry’s state, and Undo restores and opens the citation', async () => {

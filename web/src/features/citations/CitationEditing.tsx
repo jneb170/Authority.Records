@@ -126,6 +126,11 @@ export interface CitationEditing {
   lock: RecordLockState;
   /** Changes on screen not saved yet: typed, or a defendant, copy or link staged. */
   dirty: boolean;
+  /**
+   * Changes that leaving would lose and the leave prompt guards: `dirty` while editing, and after an edit that ended
+   * unsaved (the lock lapsed or lost, a version conflict), while the values typed still show.
+   */
+  unsaved: boolean;
   /** A save is being sent. */
   saving: boolean;
   /** The save before an Issue, keeping the lock: true only when it was saved (CitationActions). */
@@ -958,6 +963,7 @@ export function useCitationEditing(
     submit,
     lock,
     dirty,
+    unsaved,
     saving: saving || formState.isSubmitting,
     saveForIssue,
     discard: () => {

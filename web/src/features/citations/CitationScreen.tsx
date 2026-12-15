@@ -31,7 +31,9 @@ import {
   citationByNumberQuery,
   citationCorrectionsQuery,
   citationNarrativesQuery,
+  citationKeys,
   citationQuery,
+  clearCitationDeleted,
   displayNamesQuery,
   issueCheckQuery,
   picklistLabelsQuery,
@@ -47,12 +49,16 @@ import { issueTargets } from './issueTargets';
 import { Facts, LocationFact, sections } from './CitationParts';
 import styles from './citations.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
+import { Button } from '../../components/Button';
+import { requestHeadingFocus } from '../../layout/focusHeading';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function CitationScreen({ id, incidentId }: { id: string; incidentId?: string | undefined }) {
   const queryClient = useQueryClient();
   const notDeleted = unlessDeleted(queryClient, id);
+  // Renders again once "Try again" clears the deleted mark (nothing observes the mark itself).
+  const [, setRetried] = useState(0);
   const { data: citation, error } = useQuery({
     ...citationQuery(id),
     refetchOnWindowFocus: true,
@@ -71,6 +77,24 @@ export function CitationScreen({ id, incidentId }: { id: string; incidentId?: st
         settings={settings}
         refreshError={error}
         incidentId={incidentId}
+      />
+    );
+  // Deleted in this tab (CitationActions), and gone from the cache once the list opened: its reads are off, so the
+  // mark answers as the server's 404 would (Back to it, or a link from an incident). While the delete is on its way the
+  // record is still cached, and shown above.
+  if (uuid.test(id) && !notDeleted())
+    return (
+      <CitationNotFound
+        // Restored elsewhere (another tab or user) meanwhile: the mark goes and the citation is read again.
+        onRetry={() => {
+          clearCitationDeleted(queryClient, id);
+          // Asked for outright: once its record has left the cache (the list opened), the query was set up with no
+          // fetch allowed, and the mark's going is not a change of options that would start one.
+          void queryClient.invalidateQueries({ queryKey: citationKeys.detail(id), exact: true });
+          setRetried((n) => n + 1);
+          // The button goes with the screen: the next page heading (the citation's, or not found) takes focus.
+          requestAnimationFrame(requestHeadingFocus);
+        }}
       />
     );
   // Another agency's citation, a deleted one or one never there is a 404.
@@ -739,7 +763,7 @@ function CorrectionsSection({
 }
 
 /** As the Blazor RecordNotFound: say so, and lead back to the list. */
-function CitationNotFound() {
+function CitationNotFound({ onRetry }: { onRetry?: () => void }) {
   useEffect(() => {
     document.title = 'Citation not found — Authority Records';
   }, []);
@@ -748,10 +772,15 @@ function CitationNotFound() {
       <PageHeader
         eyebrow="Citations"
         title="Citation not found"
-        meta="There is no citation at this address, or it is not in your agency."
+        meta={
+          onRetry
+            ? 'This citation was deleted here. If it has been restored since, try again.'
+            : 'There is no citation at this address, or it is not in your agency.'
+        }
       />
       <OtherAgencyHint />
       <div className={styles.linkRow}>
+        {onRetry && <Button onPress={onRetry}>Try again</Button>}
         <Link to="/citations" search={{}}>
           Back to citations
         </Link>
