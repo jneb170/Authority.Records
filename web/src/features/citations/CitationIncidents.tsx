@@ -115,10 +115,10 @@ export function CitationIncidents({
       )}
       {/* When the links cannot be read, what is staged is still listed: it is sent with the save. */}
       {error && <ProblemMessage error={error} action="Could not load the linked incidents" />}
-      {isPending && !error ? (
-        <p aria-busy="true">Loading the incidents…</p>
-      ) : rows.length === 0 ? (
-        !error && <p className={styles.muted}>Not linked to an incident.</p>
+      {/* While the list loads, what is staged already shows under this line. */}
+      {isPending && !error && <p aria-busy="true">Loading the incidents…</p>}
+      {rows.length === 0 ? (
+        !isPending && !error && <p className={styles.muted}>Not linked to an incident.</p>
       ) : (
         <ul className={styles.rows} aria-label="Incidents this citation is linked to">
           {rows.map((row) => {

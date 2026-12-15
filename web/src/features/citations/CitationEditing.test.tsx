@@ -58,6 +58,12 @@ const linkedIncident = (incidentId: string, incidentNum: string, incidentRecordN
 /** The citation's charges and incidents as the server answers them now. */
 let chargesRead: ReturnType<typeof linkedCharge>[] = [];
 let incidentsRead: ReturnType<typeof linkedIncident>[] = [];
+/** How many times the lock was renewed. */
+let renewals = 0;
+/** When set, the read of the citation's links fails. */
+let linksReadFails = false;
+/** The searched incident waits for supervisor review. */
+let incidentUnderReview = false;
 /** The in-effect requests (GET /charges/in-effect), as { on, ids }. */
 const inEffectAsked: { on: string; ids: readonly string[] }[] = [];
 
@@ -110,7 +116,7 @@ vi.mock('../arrests/api', async (original) => ({
               id: incB,
               recordNumber: 10022,
               status: 'Open',
-              reviewStatus: 'Approved',
+              reviewStatus: incidentUnderReview ? 'Pending' : 'Approved',
               details: { incidentNum: '26-000222', description: 'Crash' },
             },
           ],
@@ -164,11 +170,11 @@ vi.mock('./api', async (original) => ({
   displayNamesQuery: () => ({ queryKey: ['users'], queryFn: () => Promise.resolve({}) }),
   citationChargesQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'charges'],
-    queryFn: () => Promise.resolve(chargesRead),
+    queryFn: () => (linksReadFails ? Promise.reject(new Error('links read failed')) : Promise.resolve(chargesRead)),
   }),
   citationIncidentsQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'incidents'],
-    queryFn: () => Promise.resolve(incidentsRead),
+    queryFn: () => (linksReadFails ? Promise.reject(new Error('links read failed')) : Promise.resolve(incidentsRead)),
   }),
   violationFlagsQuery: () => ({
     queryKey: ['violation-flags'],
@@ -186,7 +192,10 @@ vi.mock('./api', async (original) => ({
       record = { ...record, isLocked: true, lockedByUserId: 'me' };
       return Promise.resolve();
     },
-    renew: () => Promise.resolve(),
+    renew: () => {
+      renewals += 1;
+      return Promise.resolve();
+    },
     release: () => {
       record = { ...record, isLocked: false, lockedByUserId: null };
       return Promise.resolve();
@@ -1137,6 +1146,8 @@ describe('charges and incidents, staged in Modify and sent with the save', () =>
     acquired = 0;
     courtRequired = false;
     inEffectAsked.length = 0;
+    linksReadFails = false;
+    incidentUnderReview = false;
     chargesRead = [linkedCharge('c1', 'Running a red light')];
     incidentsRead = [linkedIncident(incA, '26-000111', 10011)];
   });
@@ -1244,6 +1255,108 @@ describe('charges and incidents, staged in Modify and sent with the save', () =>
     expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
     expect(screen.queryByText('To be linked on save')).toBeNull();
     expect(saved).toHaveLength(0);
+  });
+
+  it('renews the lock when the user only searches and stages links', async () => {
+    await modify();
+    // A third of the lock's timeout has passed since it was taken: the next input renews it (useRecordLock).
+    const start = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start + 250_000);
+    try {
+      const before = renewals;
+      await userEvent.type(screen.getByRole('combobox', { name: 'Link an incident' }), '2');
+      await waitFor(() => expect(renewals).toBe(before + 1));
+      // Staging alone, once another third has passed.
+      clock.mockReturnValue(start + 500_000);
+      await screen.findByRole('option', { name: /26-000222/ });
+      await userEvent.keyboard('{ArrowDown}{Enter}');
+      await waitFor(() => expect(renewals).toBe(before + 2));
+      // And typing in the charge search.
+      clock.mockReturnValue(start + 750_000);
+      await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 's');
+      await waitFor(() => expect(renewals).toBe(before + 3));
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('keeps the version the edit began from once only links are staged', async () => {
+    await modify();
+    await link222();
+    // A newer read arrives (someone saved while this user's lock had lapsed): the edit still began from v7.
+    record = { ...record, version: 'v9' };
+    await act(() => client.invalidateQueries({ queryKey: ['citations', 'detail', id] }));
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ expectedVersion: 'v7', incidentIdsToAdd: [incB] });
+  });
+
+  it('sends nothing when the links cannot be read again before the save', async () => {
+    await modify();
+    await link222();
+    linksReadFails = true;
+    await save();
+    expect(await screen.findByText(/Could not save the citation/)).toBeInTheDocument();
+    expect(saved).toHaveLength(0);
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+  });
+
+  it('says which staged link waits for review when the server refuses one for review', async () => {
+    saveAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'incident.review.pending',
+      title: 'Incident under review',
+      detail: "This report is waiting for review, so it can't be changed.",
+    });
+    incidentUnderReview = true;
+    await modify();
+    await link222();
+    await save();
+    const incidents = screen.getByRole('region', { name: 'Incidents' });
+    expect(await within(incidents).findByText(/Waiting for review: 26-000222/)).toBeInTheDocument();
+    expect(screen.getByText('To be linked on save')).toBeInTheDocument();
+  });
+
+  it('names an incident the refusal is about by its number when it is not listed', async () => {
+    saveAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'incident.link.archived',
+      title: 'Incident not linkable',
+      detail: 'This incident has been archived.',
+      incidentId: 'dddd0000-0000-4000-8000-000000000004',
+      incidentRecordNumber: 10044,
+    });
+    await modify();
+    await link222();
+    await save();
+    const incidents = screen.getByRole('region', { name: 'Incidents' });
+    expect(
+      await within(incidents).findByText(/The incident links were not saved: Incident 10044 is archived/),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['charge.read', 'Charges', 'Incidents'],
+    ['incident.read', 'Incidents', 'Charges'],
+  ])('with only %s, renders the %s section and not the %s one', async (permission, shown, hidden) => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read', permission] };
+    await modify();
+    expect(screen.getByRole('region', { name: shown })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: hidden })).toBeNull();
+  });
+
+  it('shows the incident refusal as the save’s own error to a role without the Incidents section', async () => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read', 'charge.read'] };
+    saveAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'incident.link.voided',
+      title: 'Incident not linkable',
+      detail: 'This incident has been voided.',
+    });
+    await modify();
+    await save();
+    expect(await screen.findByText(/This incident has been voided/)).toBeInTheDocument();
+    expect(screen.getByText(/Could not save the citation/)).toBeInTheDocument();
   });
 
   it.each([

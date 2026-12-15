@@ -300,13 +300,13 @@ test('adds a charge and links an incident in Modify, saved together and read bac
   await signInAsVisitor(page);
   const citation = await createCitation(page);
   const incident = await createIncident(page, 'citlink', 'Citation link e2e');
-  // Taken from the API, so the test does not depend on which charges were seeded: citation eligible, in effect on the
-  // issue date.
+  // Taken from the API, so the test does not depend on which charges were seeded: any citation-eligible one in effect
+  // on the issue date (a one-letter term, since the route needs one).
   const charges = (await (
-    await page.request.get('/api/v1/charges?q=speed&effectiveOn=2026-11-20&citationEligibleOnly=true')
+    await page.request.get('/api/v1/charges?q=a&effectiveOn=2026-11-20&citationEligibleOnly=true')
   ).json()) as { id: string; offenseName: string }[];
   const charge = charges[0];
-  expect(charge, 'a citation-eligible charge matching "speed" in effect on the issue date').toBeDefined();
+  expect(charge, 'a citation-eligible charge in effect on the issue date').toBeDefined();
 
   await page.goto(`/app/citations/${citation.id}`);
   await page.getByRole('button', { name: /^Modify/ }).click();

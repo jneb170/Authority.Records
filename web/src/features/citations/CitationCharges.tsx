@@ -9,7 +9,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Trash2, Undo2 } from 'lucide-react';
 import { Button } from '../../components/Button';
-import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
+import { ChargePicker } from '../../components/ChargePicker';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { useChargesInEffect } from '../../api/useChargesInEffect';
@@ -47,6 +47,26 @@ function focusRow(id: string) {
   focusWhenPresent(() => document.getElementById(rowId(id)) ?? document.getElementById(chargeSearchId));
 }
 
+/**
+ * The server's labels, the same for a linked row and a staged one: the level, the statute (code and citation), the
+ * state's offence code only where the server gives one (never a DPS code outside Texas), the NIBRS label.
+ */
+const chargeMeta = (c: {
+  levelLabel?: string | null | undefined;
+  statuteLabel?: string | null | undefined;
+  statuteCitation?: string | null | undefined;
+  dpsOffenseCode?: string | null | undefined;
+  nibrsLabel?: string | null | undefined;
+}) =>
+  [
+    c.levelLabel,
+    c.statuteLabel || c.statuteCitation,
+    c.dpsOffenseCode ? `Offense code ${c.dpsOffenseCode}` : undefined,
+    c.nibrsLabel,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
 interface Row {
   chargeId: string;
   offenseName: string;
@@ -74,15 +94,7 @@ export function CitationCharges({
     ...linked.map((c) => ({
       chargeId: c.chargeId,
       offenseName: c.offenseName,
-      // The state's offence code only where the server gives one: never a DPS code outside Texas.
-      summary: [
-        c.levelLabel,
-        c.statuteLabel,
-        c.dpsOffenseCode ? `Offense code ${c.dpsOffenseCode}` : undefined,
-        c.nibrsLabel,
-      ]
-        .filter(Boolean)
-        .join(' · '),
+      summary: chargeMeta(c),
       isActive: c.isActive,
       isCitationEligible: c.isCitationEligible,
       linkedAtUtc: c.linkedAtUtc,
@@ -93,7 +105,7 @@ export function CitationCharges({
       .map((c) => ({
         chargeId: c.id,
         offenseName: c.offenseName,
-        summary: chargeSummary({ ...c, statuteCitation: c.statuteLabel || c.statuteCitation }),
+        summary: chargeMeta(c),
         isActive: c.isActive,
         isCitationEligible: c.isCitationEligible,
       })),
@@ -121,10 +133,10 @@ export function CitationCharges({
       )}
       {/* When the charges cannot be read, what is staged is still listed: it is sent with the save. */}
       {error && <ProblemMessage error={error} action="Could not load the charges" />}
-      {isPending && !error ? (
-        <p aria-busy="true">Loading the charges…</p>
-      ) : rows.length === 0 ? (
-        !error && <p className={styles.muted}>No charges on this citation.</p>
+      {/* While the list loads, what is staged already shows under this line. */}
+      {isPending && !error && <p aria-busy="true">Loading the charges…</p>}
+      {rows.length === 0 ? (
+        !isPending && !error && <p className={styles.muted}>No charges on this citation.</p>
       ) : (
         <>
           {effect.checkFailed && <p className={styles.muted}>Could not check the charges against the issue date.</p>}

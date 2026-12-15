@@ -422,6 +422,11 @@ export function useCitationEditing(
     linkedCharges.data?.map((c) => c.chargeId),
   );
   const dirty = formState.isDirty || staged || linksChanged;
+  // Once the edit ends without saving (the lock lapsed, was lost or taken over), staged links someone else has since
+  // made, which no longer change anything, go: the next Modify would otherwise show them again as still to do.
+  useEffect(() => {
+    if (!editing && !linksChanged && hasCitationLinkChanges(links)) setLinks(noCitationLinks);
+  }, [editing, linksChanged, links]);
   const [confirmRelease, setConfirmRelease] = useState(false);
   const clearStaged = () => {
     setStagedDefendant(undefined);

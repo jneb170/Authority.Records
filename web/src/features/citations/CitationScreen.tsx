@@ -3,10 +3,10 @@
 // place), the defendant with their snapshot, the vehicle, the violation and its flags, the court appearance, the
 // officer, the acknowledgement and the state's form fields are edited here under the lock, an issued one only through
 // "Correct issued citation…" (CitationEditing.tsx, CitationParts.tsx), and so are its charges and incidents, staged and
-// sent with the same save (CitationCharges.tsx, CitationIncidents.tsx). A record type the user cannot read is not rendered at all, never as an empty section or "None": the
-// snapshot, vehicle, violation and officer are the citation's own record. What only some states' law has (the docket
-// and page of a state's printed form, a demand for an earlier hearing) shows only where the server's StateProfile
-// answers say the agency's state has it.
+// sent with the same save (CitationCharges.tsx, CitationIncidents.tsx). A record type the user cannot read is not
+// rendered at all, never as an empty section or "None": the snapshot, vehicle, violation and officer are the citation's
+// own record. What only some states' law has (the docket and page of a state's printed form, a demand for an earlier
+// hearing) shows only where the server's StateProfile answers say the agency's state has it.
 import { useEffect, useState, type ReactNode } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';

@@ -93,7 +93,10 @@ test('the administrator adds a shift crossing midnight, changes it, and deactiva
   await dialog.getByRole('textbox', { name: /^Ends at/ }).fill('06:00');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText(`${name} is saved.`)).toBeVisible();
-  const card = page.getByRole('list', { name: 'Shifts' }).getByRole('listitem').filter({ has: page.getByRole('heading', { name }) });
+  const card = page
+    .getByRole('list', { name: 'Shifts' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name }) });
   await expect(card).toContainText('Active · 22:00 to 06:00 the next day');
 
   await card.getByRole('button', { name: `Change ${name}` }).click();
