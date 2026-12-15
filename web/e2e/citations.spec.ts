@@ -1,6 +1,13 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import {
+  attachDiagnostics,
+  createIncident,
+  focusInView,
+  signInAsVisitor,
+  waitUntilSearchable,
+  watchForErrors,
+} from './helpers';
 
 /** Every request URL the page makes, to show typed text never reaches an address. */
 function recordUrls(page: Page): string[] {
@@ -262,5 +269,79 @@ test('the vehicle, violation, flags, court appearance and officer: edited under 
   await expect(violation).toContainText(flagName);
   await expect(page.getByRole('region', { name: 'Court appearance' })).toContainText('Mar 4, 2027');
   await expect(page.getByRole('region', { name: 'Officer or complainant' })).toContainText(`Ofc. ${word}`);
+  noErrors();
+});
+
+/** A pending citation of the test's own, with a defendant, by the API (the demo seeds issued citations only). */
+async function createCitation(page: Page): Promise<{ id: string; recordNumber: number }> {
+  const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  const names = (await (await page.request.get('/api/v1/names?NameType=Person&PageSize=1')).json()) as {
+    items: { id: string }[];
+  };
+  const response = await page.request.post('/api/v1/citations', {
+    headers: { [anti.headerName]: anti.requestToken },
+    data: {
+      defendantNameId: names.items[0]?.id,
+      issueDate: '2026-11-20T14:30:00',
+      issueTimeUnknown: false,
+      entryTimeZoneId: 'America/Chicago',
+      description: `E2E citation ${uniqueWord('citlinks')}`,
+    },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  return (await response.json()) as { id: string; recordNumber: number };
+}
+
+test('adds a charge and links an incident in Modify, saved together and read back', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const citation = await createCitation(page);
+  const incident = await createIncident(page, 'citlink', 'Citation link e2e');
+  // Taken from the API, so the test does not depend on which charges were seeded: citation eligible, in effect on the
+  // issue date.
+  const charges = (await (
+    await page.request.get('/api/v1/charges?q=speed&effectiveOn=2026-11-20&citationEligibleOnly=true')
+  ).json()) as { id: string; offenseName: string }[];
+  const charge = charges[0];
+  expect(charge, 'a citation-eligible charge matching "speed" in effect on the issue date').toBeDefined();
+
+  await page.goto(`/app/citations/${citation.id}`);
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText(/You are editing/)).toBeVisible();
+
+  const chargeSearch = page.getByRole('combobox', { name: 'Add a charge' });
+  await focusInView(chargeSearch);
+  await page.keyboard.type(charge?.offenseName ?? '');
+  await page
+    .getByRole('option', { name: new RegExp((charge?.offenseName ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })
+    .first()
+    .click();
+  await expect(page.getByText('To be added on save')).toBeVisible();
+
+  // Focus, then type as a user does: fill() can scroll the page, and React Aria closes a popover when it scrolls.
+  const incidentSearch = page.getByRole('combobox', { name: 'Link an incident' });
+  await focusInView(incidentSearch);
+  const option = page.getByRole('option').filter({ hasText: `ID ${incident.recordNumber}` });
+  try {
+    await waitUntilSearchable(page, incident);
+    await page.keyboard.type(incident.token);
+    await expect(option).toBeVisible();
+  } catch (e) {
+    await attachDiagnostics(page, { 'POST /incidents (the test incident)': incident.createAnswer });
+    throw e;
+  }
+  await option.click();
+  await expect(page.getByText('To be linked on save')).toBeVisible();
+
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await page.reload();
+  const chargeList = page.getByRole('list', { name: 'Charges on this citation' });
+  await expect(chargeList.getByText(charge?.offenseName ?? '', { exact: true })).toBeVisible();
+  const incidentList = page.getByRole('list', { name: 'Incidents this citation is linked to' });
+  await expect(incidentList.getByRole('link', { name: incident.label })).toBeVisible();
   noErrors();
 });

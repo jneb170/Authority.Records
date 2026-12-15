@@ -336,12 +336,12 @@ deleted its packet. No 1.25 packet is left.
 
 ### React citation screens
 
-Spec `Documents/specs/web-citations.md`. Not a numbered roadmap item, but on the wrap-up's queue (item 7).
+Spec `Documents/specs/web-citations.md`. Not a numbered roadmap item, but on the wrap-up's queue (item 7). PR 5
+(charges and incidents) is built; its packet is deleted.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [web-citations-pr5](web-citations-pr5.md) | charges and incidents, under the lock | M | Opus `high` |  | nothing unmerged |
-| [web-citations-pr7](web-citations-pr7.md) | issue and delete | M | Opus `xhigh` |  | web-citations PR 5 |
+| [web-citations-pr7](web-citations-pr7.md) | issue and delete | M | Opus `xhigh` |  | nothing unmerged |
 | [web-citations-pr8](web-citations-pr8.md) | narratives, print and export | S to M | Opus `xhigh` |  | web-citations PR 5 and 7 |
 
 ### 1.15 Texas NIBRS submission

@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { expect } from './test';
+import { expect, test } from './test';
 
 /**
  * Signs in as a new demo visitor (each one is its own account: its own locks and create quota) through the sign-in
@@ -340,4 +340,75 @@ export async function createUserOnUsersScreen(page: Page, user: NewUser): Promis
   await shown.getByRole('button', { name: 'Done' }).click();
   await expect(shown).toHaveCount(0);
   return password;
+}
+
+/**
+ * A Draft incident of the test's own, so the link does not depend on the seeded reports or their review status. Its
+ * description carries a word no other incident has (`token`), so a search finds it and only it, however many incidents
+ * exist and however the search orders or caps its results. Letters only: a long run of digits is held back by the
+ * picker's SSN guard (searchTerm.ts), and an ID or number can also match other incidents' numbers.
+ */
+export async function createIncident(
+  page: Page,
+  /** Letters only, naming the test, at the start of the token. */
+  prefix = 'arrlink',
+  /** The description's words before the token. */
+  words = 'Arrest link e2e',
+): Promise<{ id: string; recordNumber: number; label: string; token: string; createAnswer: string }> {
+  const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  const token = `${prefix}${`${Date.now()}${Math.floor(Math.random() * 1000)}`.replace(/\d/g, (d) => 'abcdefghij'[Number(d)] ?? 'z')}`;
+  const description = `${words} ${token}`;
+  const response = await page.request.post('/api/v1/incidents', {
+    headers: { [anti.headerName]: anti.requestToken },
+    data: { incidentNum: '', localNum: '', cfsNum: '', description },
+  });
+  const createAnswer = `${response.status()} ${await response.text()}`;
+  expect(response.status(), createAnswer).toBe(201);
+  const created = (await response.json()) as { id: string; recordNumber: number; details?: { incidentNum?: string } };
+  const incidentNum = created.details?.incidentNum ?? '';
+  return {
+    id: created.id,
+    recordNumber: created.recordNumber,
+    label: incidentNum || `Incident ${created.recordNumber}`,
+    token,
+    createAnswer,
+  };
+}
+
+/**
+ * Waits until the incident search returns the test's own incident. The search reads the IncidentReadModels projection,
+ * which the in-process event dispatch writes after the create commits (and the outbox retries if that dispatch fails),
+ * so a new incident can be missing from it for a moment. A bounded wait for the projection, not a longer UI timeout;
+ * on failure it says what the server last answered.
+ */
+export async function waitUntilSearchable(page: Page, incident: { id: string; token: string }) {
+  const deadline = Date.now() + 30_000;
+  let last = '';
+  for (;;) {
+    const r = await page.request.get(`/api/v1/incidents/search?Q=${encodeURIComponent(incident.token)}&PageSize=10`);
+    const body = await r.text();
+    last = `${r.status()} ${body}`;
+    if (
+      r.ok() &&
+      ((JSON.parse(body) as { page?: { items?: { id: string }[] } }).page?.items ?? []).some(
+        (i) => i.id === incident.id,
+      )
+    )
+      return;
+    if (Date.now() > deadline)
+      throw new Error(
+        `The incident search (IncidentReadModels projection) did not return incident ${incident.id} within 30 s. Last answer: ${last}`,
+      );
+    await page.waitForTimeout(500);
+  }
+}
+
+/** Attaches what a failed lookup needs to be read: the server's answers, and who was signed in (a wrong user or quota). */
+export async function attachDiagnostics(page: Page, parts: Record<string, string>) {
+  const me = await page.request.get('/api/v1/auth/me').catch(() => undefined);
+  const all = { ...parts, 'GET /auth/me': me ? `${me.status()} ${await me.text()}` : 'No answer.' };
+  for (const [name, body] of Object.entries(all)) await test.info().attach(name, { body, contentType: 'text/plain' });
 }

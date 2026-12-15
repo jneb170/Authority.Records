@@ -2,8 +2,8 @@
 // server's words (Documents/specs/web-citations.md, "Record"). Its own details (number, issue date, description, court,
 // place), the defendant with their snapshot, the vehicle, the violation and its flags, the court appearance, the
 // officer, the acknowledgement and the state's form fields are edited here under the lock, an issued one only through
-// "Correct issued citation…" (CitationEditing.tsx, CitationParts.tsx); charges and incidents are still changed on the
-// classic page. A record type the user cannot read is not rendered at all, never as an empty section or "None": the
+// "Correct issued citation…" (CitationEditing.tsx, CitationParts.tsx), and so are its charges and incidents, staged and
+// sent with the same save (CitationCharges.tsx, CitationIncidents.tsx). A record type the user cannot read is not rendered at all, never as an empty section or "None": the
 // snapshot, vehicle, violation and officer are the citation's own record. What only some states' law has (the docket
 // and page of a state's printed form, a demand for an earlier hearing) shows only where the server's StateProfile
 // answers say the agency's state has it.
@@ -29,9 +29,7 @@ import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   addCitationNarrative,
   citationByNumberQuery,
-  citationChargesQuery,
   citationCorrectionsQuery,
-  citationIncidentsQuery,
   citationNarrativesQuery,
   citationQuery,
   displayNamesQuery,
@@ -177,7 +175,7 @@ function CitationRecord({
         .filter(Boolean)
         .join(' ')
     : undefined;
-  const edit = useCitationEditing(citation, settings, holderName, lastRecorded);
+  const edit = useCitationEditing(citation, settings, holderName, when, lastRecorded);
   // Just created (CitationCreateScreen): said once on this history entry.
   const created = useRouterState({ select: (s) => s.location.state.citationCreated });
   const [createdShown, setCreatedShown] = useState(true);
@@ -482,8 +480,8 @@ function CitationRecord({
 
           {/* A citation not yet issued is edited, not corrected, so it has none. */}
           {citation.isIssued && <CorrectionsSection citationId={citation.id} when={when} userId={user.userId} />}
-          {canReadCharges && <ChargesSection citationId={citation.id} when={when} />}
-          {canReadIncidents && <IncidentsSection citationId={citation.id} when={when} />}
+          {canReadCharges && edit.parts.charges}
+          {canReadIncidents && edit.parts.incidents}
           {canReadRecords && (
             <NarrativesSection
               owner={readOnlyNarratives(citation.id)}
@@ -521,8 +519,8 @@ function CitationRecord({
           </dl>
           {may(Permissions.citationWrite) && (
             <p className={styles.asideNote}>
-              The charges and incidents are changed, the defendant removed, and the citation issued or printed, in{' '}
-              <a href={classic}>the classic view</a> for now.
+              The defendant is removed, and the citation issued or printed, in <a href={classic}>the classic view</a>{' '}
+              for now.
             </p>
           )}
         </aside>
@@ -658,43 +656,6 @@ function Card({ id, title, intro, children }: { id: string; title: string; intro
 /** Formats a UTC instant in the agency's zone and clock. */
 type When = (utc: string) => string;
 
-function ChargesSection({ citationId, when }: { citationId: string; when: When }) {
-  const { data, error } = useQuery(citationChargesQuery(citationId));
-  return (
-    <Card id="citation-charges" title="Charges">
-      {error ? (
-        <ProblemMessage error={error} action="Could not load the charges" />
-      ) : !data ? (
-        <p aria-busy="true">Loading the charges…</p>
-      ) : data.length === 0 ? (
-        <p className={styles.muted}>No charges on this citation.</p>
-      ) : (
-        <ul className={styles.rows}>
-          {data.map((c) => (
-            <li key={c.chargeId} className={c.isActive ? undefined : styles.inactive}>
-              <span className={styles.rowTitle}>{c.offenseName}</span>
-              <span className={styles.rowMeta}>
-                {[
-                  c.levelLabel,
-                  c.statuteLabel,
-                  // The state's offence code only where the server gives one: never a DPS code outside Texas.
-                  c.dpsOffenseCode ? `Offense code ${c.dpsOffenseCode}` : undefined,
-                  c.nibrsLabel,
-                  c.isCitationEligible ? 'Citation eligible' : undefined,
-                  c.isActive ? undefined : 'Inactive',
-                  `Linked ${when(c.linkedAtUtc)}`,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  );
-}
-
 /**
  * The changes saved to the issued citation (GET /citations/{id}/corrections), newest first, with who made each and why:
  * the history an issued citation keeps because a change to it does not change the defendant's copy.
@@ -716,34 +677,6 @@ function CorrectionsSection({ citationId, when, userId }: { citationId: string; 
               <span className={styles.rowTitle}>{c.reason ?? 'No reason given'}</span>
               <span className={styles.rowMeta}>
                 {when(c.correctedAtUtc)} by {c.userId === userId ? 'you' : (c.userName ?? 'another user')}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  );
-}
-
-function IncidentsSection({ citationId, when }: { citationId: string; when: When }) {
-  const { data, error } = useQuery(citationIncidentsQuery(citationId));
-  return (
-    <Card id="citation-incidents" title="Incidents">
-      {error ? (
-        <ProblemMessage error={error} action="Could not load the linked incidents" />
-      ) : !data ? (
-        <p aria-busy="true">Loading the incidents…</p>
-      ) : data.length === 0 ? (
-        <p className={styles.muted}>Not linked to an incident.</p>
-      ) : (
-        <ul className={styles.rows}>
-          {data.map((l) => (
-            <li key={l.linkId}>
-              <Link to="/incidents/$incidentId" params={{ incidentId: l.incidentId }} className={styles.rowTitle}>
-                {l.incidentNum}
-              </Link>
-              <span className={styles.rowMeta}>
-                Record #{l.incidentRecordNumber} · Linked {when(l.linkedAtUtc)}
               </span>
             </li>
           ))}

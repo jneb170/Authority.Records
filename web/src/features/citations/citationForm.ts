@@ -18,6 +18,7 @@ import {
   type SnapshotField,
 } from '../arrests/arrestForm';
 import type { Citation } from './api';
+import { noLinkChanges, type CitationLinkChanges } from './citationLinks';
 
 export type UpdateCitationRequest = components['schemas']['UpdateCitationRequest'];
 export type CreateCitationRequest = components['schemas']['CreateCitationRequest'];
@@ -578,7 +579,8 @@ const calendar = (value: string | null | undefined) => wallClockParts(value)?.da
  * - The time: untouched, exactly as read, with no choice and the time-unknown flag left as it is, so the citation keeps
  *   its time and zone. Changed, the wall time in the agency's zone with `entryTimeZoneId` and, in a repeated hour, the
  *   choice, and the time known.
- * - No incident or charge changes (spec, PR 5).
+ * - The incident and charge changes staged, as reconciled with the newest read of the links (citationLinks.ts); none
+ *   when nothing is staged. A citation has no primary incident.
  * - The correction's reason, trimmed, only for a citation the newest read says is issued (the server ignores it on one
  *   not yet issued).
  */
@@ -591,6 +593,8 @@ export function toUpdateCitationRequest(
   expectedVersion: string | null,
   /** The defendant's staged change; left out, the defendant goes back as read. */
   defendant?: DefendantChange,
+  /** The staged link changes, reconciled (reconcileCitationLinks); left out, none. */
+  links: CitationLinkChanges = noLinkChanges,
 ): UpdateCitationRequest {
   const defendantNameId = defendant?.stagedId ?? latest.defendantNameId ?? null;
   const newDefendant = defendantNameId !== (latest.defendantNameId ?? null);
@@ -631,10 +635,10 @@ export function toUpdateCitationRequest(
     atTimeOfName: snapshotEdited ? toSnapshotRequest(values, latest.atTimeOfName ?? undefined, changed) : null,
     refreshAtTimeOfName: refresh,
     ...parts,
-    incidentIdsToAdd: [],
-    incidentIdsToRemove: [],
-    chargeIdsToAdd: [],
-    chargeIdsToRemove: [],
+    incidentIdsToAdd: links.incidentIdsToAdd,
+    incidentIdsToRemove: links.incidentIdsToRemove,
+    chargeIdsToAdd: links.chargeIdsToAdd,
+    chargeIdsToRemove: links.chargeIdsToRemove,
     correctionReason: latest.isIssued && values.correctionReason.trim() ? values.correctionReason.trim() : null,
   } satisfies Required<UpdateCitationRequest>;
 }
