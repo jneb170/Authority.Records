@@ -10,7 +10,11 @@ namespace Modules.Records.Application.Search;
 /// <remarks>
 /// <see cref="Lower"/> folds every letter, not only A to Z, as PostgreSQL's <c>lower()</c> does under the ICU
 /// collation production uses (<c>.claude/skills/production-operations/references/postgresql.md</c>, "Case and
-/// sorting"). SQLite, the tests' database, folds A to Z only, so a non-ASCII letter's match is proven on PostgreSQL.
+/// sorting"), but for two cases where ICU looks at more than the letter: a capital sigma ending a word, which
+/// <c>lower()</c> makes a final sigma and this a plain one, and a capital I with a dot, which <c>lower()</c> makes an i
+/// and a combining dot and this leaves as it is. A word typed in capitals with either does not find the stored name;
+/// typed in lower case it does. SQLite, the tests' database, folds A to Z only, so a non-ASCII letter's match is proven
+/// on PostgreSQL.
 /// The PostgreSQL indexes that serve these patterns are the trigram ones of D11 (migration <c>AddSearchIndexes</c>).
 /// </remarks>
 public static class SearchText
@@ -18,7 +22,7 @@ public static class SearchText
     /// <summary>The escape character every pattern built here uses: pass it as <c>EF.Functions.Like</c>'s third argument.</summary>
     public const string Escape = "\\";
 
-    /// <summary>The word lower-cased as <c>lower()</c> does it on PostgreSQL: every letter, by invariant rules.</summary>
+    /// <summary>The word lower-cased as <c>lower()</c> does it on PostgreSQL: every letter, by invariant rules (see remarks).</summary>
     public static string Lower(string value) => value.ToLowerInvariant();
 
     /// <summary>

@@ -5,7 +5,8 @@ namespace Modules.Records.Application.Tests.Search;
 /// <summary>
 /// How a search word becomes a LIKE pattern (roadmap 1.14, D10): the wildcards and the escape character typed in a
 /// word match only themselves, and display text is lowered by invariant rules, every letter, as PostgreSQL's ICU
-/// <c>lower()</c> does, not A to Z only as SQLite's.
+/// <c>lower()</c> does (but for two context-sensitive cases, pinned in <c>PostgresSearchIndexTests</c>), not A to Z only
+/// as SQLite's.
 /// </summary>
 public sealed class SearchTextTests
 {
@@ -56,7 +57,7 @@ public sealed class SearchTextTests
     public void Stored_form_patterns_are_escaped_but_keep_their_case()
     {
         Assert.Equal("%ABC123%", SearchText.Contains("ABC123"));
-        Assert.Equal(@"GARC\%", SearchText.StartsWith("GARC%"));
+        Assert.Equal(@"GARC\%%", SearchText.StartsWith("GARC%"));
     }
 
     [Fact]

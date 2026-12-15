@@ -109,10 +109,11 @@ public sealed class PostgresSearchIndexTests(ITestOutputHelper output)
         var role = "authority_test_owner_" + Guid.NewGuid().ToString("N");
         try
         {
-            if (database.Query("SELECT rolsuper OR rolcreaterole FROM pg_roles WHERE rolname = current_user").Single() != "True")
+            // Creating the role needs CREATEROLE, and handing it the database CREATEDB; CI's role is a superuser.
+            if (database.Query(
+                    "SELECT rolsuper OR (rolcreaterole AND rolcreatedb) FROM pg_roles WHERE rolname = current_user").Single() != "True")
             {
-                // A role that cannot create roles cannot run this; CI's can (a superuser).
-                output.WriteLine("Not run: the test server's role can neither create roles nor is a superuser.");
+                output.WriteLine("Not run: the test server's role cannot create a role and give it a database.");
                 return;
             }
 
@@ -168,6 +169,14 @@ public sealed class PostgresSearchIndexTests(ITestOutputHelper output)
 
         foreach (var word in new[] { "NÚÑEZ", "ÉLODIE", "GARCÍA-LÓPEZ", "STRAßE", "ØSTERGÅRD", "ŁUKASZ", "ÇAĞLAR", "26-004583" })
             Assert.Equal(SearchText.Lower(word), database.Query($"SELECT lower('{word}')").Single());
+
+        // The two known differences (SearchText's remarks): ICU lowers a word-final capital sigma to a final sigma, and
+        // a capital I with a dot to an i and a combining dot; invariant lowering does neither. If this starts to fail,
+        // one side changed, and the remarks and postgresql.md should say so.
+        Assert.Equal("οδυσσευς", database.Query("SELECT lower('ΟΔΥΣΣΕΥΣ')").Single());
+        Assert.Equal("οδυσσευσ", SearchText.Lower("ΟΔΥΣΣΕΥΣ"));
+        Assert.Equal("i\u0307stanbul", database.Query("SELECT lower('İSTANBUL')").Single());
+        Assert.Equal("İstanbul", SearchText.Lower("İSTANBUL"));
     }
 
     /// <summary>

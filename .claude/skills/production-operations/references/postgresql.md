@@ -300,7 +300,9 @@ rest: `(JurisdictionId, RecordNumber)` on the incident, arrest, citation, name a
 date of birth and first-name Soundex, and `text_pattern_ops` on a location's ZIP code and street number (a plain B-tree
 serves `LIKE 'x%'` only under the C collation). The search lowers a typed word with `SearchText.Lower`
 (`ToLowerInvariant`), which folds every letter as `lower()` does under ICU `en-US` (checked on the database), not A to
-Z only as the charge search's `LowerAscii` above; both escape `%`, `_` and `\` through `SearchText.EscapeLike`. Rows
+Z only as the charge search's `LowerAscii` above, but for two context-sensitive cases ICU alone handles: a word-final
+capital sigma (`lower()` gives ς, `Lower` σ) and a dotted capital I (`lower()` gives i and a combining dot, `Lower`
+leaves İ), so such a word typed in capitals does not find the stored name; both escape `%`, `_` and `\` through `SearchText.EscapeLike`. Rows
 written after a GIN index is built wait in its pending list, which the planner prices as unindexed, until a `VACUUM` or
 autovacuum's analyze moves them in; a manual `ANALYZE` alone does not. `PostgresSearchVolumeTests` shows the planner
 choosing each index on its own at 50,000 to 100,000 rows (`SearchVolumeFixture`).

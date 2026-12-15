@@ -29,7 +29,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// plates, property) are loaded too, so <c>RebuildReadModelsCommand</c> can be timed on it (A3). Columns a row does not
 /// set are filled with a neutral value for their type (<see cref="InsertAsync"/>): the rows are for searching and
 /// planning, not for opening a record's page.</para>
-/// <para>About ten seconds to load on a four-core machine. Skipped, with nothing created, when no PostgreSQL server is
+/// <para>About 40 seconds to load on a four-core machine. Skipped, with nothing created, when no PostgreSQL server is
 /// configured (<see cref="PostgresTestServer"/>).</para>
 /// </remarks>
 public sealed class SearchVolumeFixture : IDisposable
