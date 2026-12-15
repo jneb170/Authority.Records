@@ -3,7 +3,7 @@
 ## Owner decisions (15 December, about 18:48 UTC)
 
 Answered by: the owner
-Source: the web-citations PR 5 and PR 8 build packets' "Open for the owner" questions (#PR5)
+Source: the web-citations PR 5 and PR 8 build packets' "Open for the owner" questions (#735)
 
 - PR 5: the citation's Charges section shows the server's "not in effect on the issue date" warning as the arrest's
   does (the server decides through `GET /charges/in-effect`, nothing is compared on screen), and the spec's stale text
