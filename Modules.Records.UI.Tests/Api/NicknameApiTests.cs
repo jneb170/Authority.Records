@@ -50,7 +50,8 @@ public sealed class NicknameApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var changes = rows.Where(r => r.AggregateId == id && r.Category == "Change").ToList();
         Assert.True(changes.Count >= 3, string.Join(", ", changes.Select(r => r.ActionType)));
         Assert.All(changes, r => Assert.Equal(AuditSources.Api, r.Source));
-        Assert.Contains(rows, r => r.RequestName == "SetNicknameActiveCommand" && r.Outcome == AuditOutcomes.NotFound);
+        var probe = Assert.Single(rows, r => r.RequestName == "SetNicknameActiveCommand" && r.Outcome == AuditOutcomes.NotFound);
+        Assert.Equal(changes[0].RecordType, probe.RecordType); // named as its change rows name a pair
     }
 
     [Fact]

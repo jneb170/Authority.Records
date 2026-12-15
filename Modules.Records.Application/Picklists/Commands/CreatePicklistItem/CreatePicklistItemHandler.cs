@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MediatR;
+using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
@@ -10,15 +11,22 @@ public sealed class CreatePicklistItemHandler : IRequestHandler<CreatePicklistIt
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ISender _sender;
 
-    public CreatePicklistItemHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public CreatePicklistItemHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, ISender sender)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _sender = sender;
     }
 
     public async Task<Guid> Handle(CreatePicklistItemCommand request, CancellationToken cancellationToken)
     {
+        // A list's defaults are seeded when it is first read; an item added to a list nobody has read yet would otherwise
+        // stand alone, and the defaults would never come (a read seeds them only while the list is empty). The Picklists page
+        // always reads first; an HTTP client need not (1.25 PR 14). Seeding first also refuses a default's code below.
+        await _sender.Send(new SeedDefaultPicklistItemsCommand(request.PicklistType), cancellationToken);
+
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
 

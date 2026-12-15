@@ -63,6 +63,23 @@ public sealed class PicklistAdminApiTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
+    public async Task AnItemAddedToAListNobodyHasRead_JoinsItsDefaults()
+    {
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+
+        await JsonAsync(await admin.PostAsync($"{Lists}/{PicklistTypes.ArrestType}/items", new { value = "WRIT", label = "Writ", sortOrder = 90 }),
+            HttpStatusCode.Created);
+
+        var items = (await JsonAsync(await admin.GetAsync($"/api/v1/picklists/{PicklistTypes.ArrestType}"))).EnumerateArray().ToList();
+        Assert.Contains(items, i => i.GetProperty("value").GetString() == "WRIT");
+        Assert.Contains(items, i => i.GetProperty("isSystemDefault").GetBoolean());
+        // A default's code is taken too.
+        var aDefault = items.First(i => i.GetProperty("isSystemDefault").GetBoolean()).GetProperty("value").GetString();
+        await Problem.ReadAsync(await admin.PostAsync($"{Lists}/{PicklistTypes.ArrestType}/items", new { value = aDefault, label = "Again", sortOrder = 91 }),
+            (HttpStatusCode)422);
+    }
+
+    [Fact]
     public async Task AnotherAgencysItem_InTheSameJurisdiction_IsNotFound_AndLeftAsItWas()
     {
         // Agencies A and B share the test jurisdiction, and picklist items are kept per agency.
@@ -75,9 +92,12 @@ public sealed class PicklistAdminApiTests(ApiTestHost host) : IClassFixture<ApiT
         await Problem.ReadAsync(await admin.PostAsync($"{Items}/{other}/deactivate"), HttpStatusCode.NotFound);
         await Problem.ReadAsync(await admin.PostAsync($"{Items}/{other}/activate"), HttpStatusCode.NotFound);
         await Problem.ReadAsync(await admin.PostAsync($"{Items}/{Guid.NewGuid()}/deactivate"), HttpStatusCode.NotFound);
-        // The refusal names the item tried, so an auditor sees which agency's item was probed.
-        Assert.Contains(await host.AuditRowsForAsync(account.UserId),
-            r => r.RequestName == "UpdatePicklistItemCommand" && r.Outcome == AuditOutcomes.NotFound && r.AggregateId == other);
+        // The refusal names the item tried, as the record type its change rows carry, so an auditor sees which item was probed
+        // beside what was done to it.
+        var probe = Assert.Single(await host.AuditRowsForAsync(account.UserId),
+            r => r.RequestName == "UpdatePicklistItemCommand" && r.Outcome == AuditOutcomes.NotFound);
+        Assert.Equal(other, probe.AggregateId);
+        Assert.Equal("Picklist", probe.RecordType);
 
         using var adminA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agencyId: ApiTestHost.AgencyA));
         var item = (await ItemAsync(adminA, PicklistTypes.Court, other))!.Value;
@@ -105,8 +125,12 @@ public sealed class PicklistAdminApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.True(wide.GetProperty("errors").TryGetProperty("Value", out _), wide.GetRawText());
         Assert.True(wide.GetProperty("errors").TryGetProperty("Label", out _), wide.GetRawText());
         var blank = await Problem.ReadAsync(await admin.PostAsync($"{Lists}/{PicklistTypes.Court}/items",
-            new { value = " ", label = "", sortOrder = 1 }), HttpStatusCode.BadRequest);
+            new { value = "", label = "", sortOrder = 1 }), HttpStatusCode.BadRequest);
+        Assert.True(blank.GetProperty("errors").TryGetProperty("Value", out _), blank.GetRawText());
         Assert.True(blank.GetProperty("errors").TryGetProperty("Label", out _), blank.GetRawText());
+        var spaced = await Problem.ReadAsync(await admin.PostAsync($"{Lists}/{PicklistTypes.Court}/items",
+            new { value = " X", label = "Spaced", sortOrder = 1 }), HttpStatusCode.BadRequest);
+        Assert.True(spaced.GetProperty("errors").TryGetProperty("Value", out _), spaced.GetRawText());
 
         var id = (await JsonAsync(await admin.PostAsync($"{Lists}/{PicklistTypes.Court}/items", new { value = "DUP", label = "First", sortOrder = 1 }),
             HttpStatusCode.Created)).GetProperty("id").GetGuid();
