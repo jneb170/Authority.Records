@@ -223,7 +223,10 @@ vi.mock('./api', async (original) => ({
   }),
   citationIncidentsQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'incidents'],
-    queryFn: () => (linksReadFails ? Promise.reject(new Error('links read failed')) : Promise.resolve(incidentsRead)),
+    queryFn: () => {
+      subReads += 1;
+      return linksReadFails ? Promise.reject(new Error('links read failed')) : Promise.resolve(incidentsRead);
+    },
   }),
   violationFlagsQuery: () => ({
     queryKey: ['violation-flags'],
@@ -1573,7 +1576,9 @@ describe('issue and delete', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'Issue citation CT-1?' });
     expect(within(dialog).getByText(/cannot be set back to pending/)).toBeInTheDocument();
     expect(within(dialog).getByText('The defendant’s address is missing.')).toBeInTheDocument();
+    // The dialog is portalled out of the screen's container: the page and the dialog both.
     expect((await axe(container)).violations).toEqual([]);
+    expect((await axe(dialog)).violations).toEqual([]);
     const readsBefore = citationReads;
     await userEvent.click(within(dialog).getByRole('button', { name: 'Issue' }));
     expect(await screen.findByText('Issued.')).toBeInTheDocument();
@@ -1601,6 +1606,21 @@ describe('issue and delete', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Issue' }));
     expect(await screen.findByText('Issued.')).toBeInTheDocument();
     expect(calls).toEqual(['issue', 'release']);
+  });
+
+  it('takes the Issue question away when the lock lapses behind it, issuing nothing', async () => {
+    await modify();
+    await userEvent.click(issueButton() as HTMLElement);
+    await screen.findByRole('alertdialog', { name: 'Issue citation CT-1?' });
+    // The lock's timeout passes while the question is open (the countdown checks each second).
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 700_000);
+    try {
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull(), { timeout: 3000 });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(screen.queryByText(/You are editing/)).toBeNull();
+    expect(calls).toEqual([]);
   });
 
   it('sends no Issue when the save before it fails, showing the save’s error and keeping the edit', async () => {
@@ -1655,6 +1675,7 @@ describe('issue and delete', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Delete…' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete this pending citation?' });
     expect((await axe(container)).violations).toEqual([]);
+    expect((await axe(dialog)).violations).toEqual([]);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(navigated).toHaveLength(1));
     expect(calls).toEqual(['delete']);
@@ -1662,7 +1683,10 @@ describe('issue and delete', () => {
   });
 
   it('lets its own lock go first while editing, then deletes, and reads nothing of the citation after', async () => {
+    // A role that reads the linked incidents and charges too, so their reads are gated as well.
+    user = { ...user, permissions: [...user.permissions, 'incident.read', 'charge.read'] };
     await modify();
+    expect(subReads).toBeGreaterThanOrEqual(3);
     await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' at night');
     await userEvent.click(screen.getByRole('button', { name: 'Delete…' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete this pending citation?' });

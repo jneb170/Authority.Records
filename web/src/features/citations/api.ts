@@ -74,7 +74,7 @@ export const markCitationDeleted = (client: QueryClient, id: string) => {
   client.setQueryData<boolean>(citationKeys.deleted(id), true);
 };
 
-/** Clears the mark: the delete failed, or the list's Undo restored the citation. */
+/** Clears the mark: the delete failed, the list's Undo restored the citation, or not found's Try again reads it again. */
 export const clearCitationDeleted = (client: QueryClient, id: string) =>
   client.removeQueries({ queryKey: citationKeys.deleted(id), exact: true });
 

@@ -100,7 +100,8 @@ export function CitationActions({
       await queryClient.invalidateQueries({ queryKey: citationKeys.all });
       setResult({ done: 'Issued.' });
     } catch (e) {
-      if (e instanceof ApiProblem && e.code === 'citation.issue.incomplete') {
+      // With its problems for the checklist; one without any is shown here like any other refusal.
+      if (e instanceof ApiProblem && e.code === 'citation.issue.incomplete' && e.problem.problems?.length) {
         refused = true;
         onIssueRefused(e.problem.problems ?? []);
       } else {
