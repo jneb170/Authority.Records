@@ -98,6 +98,33 @@ public sealed class ChargeAdminApiTests(ApiTestHost host) : IClassFixture<ApiTes
         var noLevel = await Problem.ReadAsync(await admin.PostAsync(Route, Charge("No level", level: null)), HttpStatusCode.BadRequest);
         Assert.Equal("bad-request", Problem.Code(noLevel));
 
+        // A level that is not one: the validator's 400, on create and save alike.
+        var charge = await host.AddChargeAsync(agency, $"Levels {Guid.NewGuid():N}");
+        foreach (var level in new[] { 99, -1 })
+        {
+            var create = Charge("Odd level");
+            create["offenseLevel"] = level;
+            var unknownLevel = await Problem.ReadAsync(await admin.PostAsync(Route, create), HttpStatusCode.BadRequest);
+            Assert.True(unknownLevel.GetProperty("errors").TryGetProperty("OffenseLevel", out _), unknownLevel.GetRawText());
+            var save = Charge("Odd level", active: true);
+            save["offenseLevel"] = level;
+            await Problem.ReadAsync(await admin.PutAsync($"{Route}/{charge}", save), HttpStatusCode.BadRequest);
+        }
+
+        // The NIBRS fields are sent blank, never left out or null (the columns are required); citation eligibility is required.
+        foreach (var field in new[] { "ucrCategory", "ucrCode", "nibrsGroup", "crimeAgainst" })
+        {
+            var missing = Charge("Missing field");
+            missing.Remove(field);
+            await Problem.ReadAsync(await admin.PostAsync(Route, missing), HttpStatusCode.BadRequest);
+            var nulled = Charge("Null field", active: true);
+            nulled[field] = null;
+            await Problem.ReadAsync(await admin.PutAsync($"{Route}/{charge}", nulled), HttpStatusCode.BadRequest);
+        }
+        var noEligibility = Charge("No eligibility");
+        noEligibility.Remove("isCitationEligible");
+        Assert.Equal("bad-request", Problem.Code(await Problem.ReadAsync(await admin.PostAsync(Route, noEligibility), HttpStatusCode.BadRequest)));
+
         // The same UCR code and offense name twice: the handler's refusal.
         var name = $"Twice {Guid.NewGuid():N}";
         await JsonAsync(await admin.PostAsync(Route, Charge(name)), HttpStatusCode.Created);
@@ -146,10 +173,14 @@ public sealed class ChargeAdminApiTests(ApiTestHost host) : IClassFixture<ApiTes
     public async Task TheDpsImports_AreTexasOnly_RefuseALargeFile_AndReadTheWorkbook()
     {
         var texas = Guid.NewGuid();
-        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, texas));
+        var account = await host.CreateUserAsync(RoleNames.Admin, texas);
+        using var admin = await host.SignedInAsync(account);
 
-        // Not a workbook: the reader's refusal, not a server error.
-        await Problem.ReadAsync(await UploadAsync(admin, "dps-offense-codes", [1, 2, 3, 4]), (HttpStatusCode)422);
+        // Not a workbook: the reader's refusal, not a server error, and audited as refused rather than failed.
+        Assert.Equal("dps-file-refused", Problem.Code(
+            await Problem.ReadAsync(await UploadAsync(admin, "dps-offense-codes", [1, 2, 3, 4]), (HttpStatusCode)422)));
+        Assert.Contains(await host.AuditRowsForAsync(account.UserId),
+            r => r.RequestName == "ImportDpsOffenseCodesCommand" && r.Outcome == AuditOutcomes.Rejected);
         // Empty: the validator names the file.
         var empty = await Problem.ReadAsync(await UploadAsync(admin, "dps-nibrs-mapping", []), HttpStatusCode.BadRequest);
         Assert.True(empty.GetProperty("errors").TryGetProperty("Content", out _), empty.GetRawText());

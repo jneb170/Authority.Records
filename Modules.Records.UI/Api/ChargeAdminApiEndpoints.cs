@@ -38,13 +38,13 @@ public static class ChargeAdminApiEndpoints
             .Produces<CreatedIdResponse>(StatusCodes.Status201Created)
             .WithSummary("Add an agency-defined charge (an ordinance or a local row)")
             .WithDescription("The row follows the agency's state's law: outside Texas only felony and misdemeanor levels are taken. "
-                + "offenseLevel is required. A row with the same UCR code and offense name is a 422. Needs admin.charges; audited.");
+                + "offenseLevel and isCitationEligible are required. A row with the same UCR code and offense name is a 422. Needs admin.charges; audited.");
 
         charges.MapPut("/{id:guid}", UpdateAsync)
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save an agency-defined charge")
-            .WithDescription("Replaces every field, as the Charges page's Save does: a field left out is cleared, and offenseLevel and "
-                + "isActive are required. A row imported from the state's list cannot be edited (a 422). Needs admin.charges; audited.");
+            .WithDescription("Replaces every field, as the Charges page's Save does: a field left out is cleared (the four NIBRS "
+                + "fields are sent blank, never left out), and offenseLevel, isCitationEligible and isActive are required. A row imported from the state's list cannot be edited (a 422). Needs admin.charges; audited.");
 
         charges.MapPost("/{id:guid}/activate", (Guid id, ISender sender, CancellationToken ct) => NoContentAsync(new ActivateChargeCommand(id), sender, ct))
             .Produces(StatusCodes.Status204NoContent)

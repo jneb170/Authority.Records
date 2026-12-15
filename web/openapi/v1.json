@@ -39108,7 +39108,7 @@
         ]
       },
       "post": {
-        "description": "The row follows the agency's state's law: outside Texas only felony and misdemeanor levels are taken. offenseLevel is required. A row with the same UCR code and offense name is a 422. Needs admin.charges; audited.",
+        "description": "The row follows the agency's state's law: outside Texas only felony and misdemeanor levels are taken. offenseLevel and isCitationEligible are required. A row with the same UCR code and offense name is a 422. Needs admin.charges; audited.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -39254,7 +39254,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field, as the Charges page's Save does: a field left out is cleared, and offenseLevel and isActive are required. A row imported from the state's list cannot be edited (a 422). Needs admin.charges; audited.",
+        "description": "Replaces every field, as the Charges page's Save does: a field left out is cleared (the four NIBRS fields are sent blank, never left out), and offenseLevel, isCitationEligible and isActive are required. A row imported from the state's list cannot be edited (a 422). Needs admin.charges; audited.",
         "parameters": [
           {
             "in": "path",
@@ -39694,7 +39694,7 @@
     },
     "/api/v1/admin/read-models/rebuild": {
       "post": {
-        "description": "The lists and searches read the read models, so this repairs a list that disagrees with its records. It runs while the request waits, which can take minutes for a large jurisdiction; the answer counts what each model got and how long it took. Needs admin.maintenance; audited.",
+        "description": "The lists and searches read the read models, so this repairs a list that disagrees with its records. It runs while the request waits, which can take minutes for a large jurisdiction; the answer counts what each model got and how long it took. It runs to the end even if the client stops waiting. Needs admin.maintenance; audited.",
         "responses": {
           "200": {
             "content": {
