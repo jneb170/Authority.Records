@@ -66,14 +66,21 @@ export function stageAdd(s: StagedLinks, incident: IncidentRef, linkedIds: reado
   return { ...s, addIncidents: [...s.addIncidents, incident] };
 }
 
-/** Stage an incident to unlink: a staged add is dropped, a linked one marked. The primary cannot be unlinked. */
-export function stageRemove(s: StagedLinks, id: string): StagedLinks {
+/**
+ * Stage an incident to unlink: a staged add is dropped, a linked one marked. The primary cannot be unlinked. A staged
+ * add someone else linked meanwhile (`linkedIds`) is both: its row shows it as linked, so unlinking it must unlink it
+ * (as `stageChargeRemove` does).
+ */
+export function stageRemove(s: StagedLinks, id: string, linkedIds: readonly string[] = []): StagedLinks {
   if (s.addIncidents.some((i) => i.id === id)) {
-    return {
+    const dropped = {
       ...s,
       addIncidents: s.addIncidents.filter((i) => i.id !== id),
       primaryIncidentId: s.primaryIncidentId === id ? undefined : s.primaryIncidentId,
     };
+    return linkedIds.includes(id) && !s.removeIncidentIds.includes(id)
+      ? { ...dropped, removeIncidentIds: [...s.removeIncidentIds, id] }
+      : dropped;
   }
   if (s.removeIncidentIds.includes(id)) return s;
   return { ...s, removeIncidentIds: [...s.removeIncidentIds, id] };
