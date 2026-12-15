@@ -344,9 +344,10 @@ number) is fixed by a separate action, audited, with a reason, for users granted
 everywhere else.
 
 - **Read only on the server too.** `Incident.UpdateDetails` refuses a save whose number differs from the report's
-  (`incident.number.read-only`, 422, naming the action), whatever page or client sends it; the API's
-  `PUT /incidents/{id}` replaces every field, so a body without `incidentNum` is a change to a blank and is refused.
-  Only `Incident.CorrectIncidentNumber` (`Incident.NumberCorrection.cs`) changes it.
+  (`incident.number.read-only`, 422, naming the action), whatever page or client sends it; blanks around either
+  number are no change, and the stored number is kept as it is. A save with no number at all was refused already
+  (`incident.incidentnum.empty`). Only `Incident.CorrectIncidentNumber` (`Incident.NumberCorrection.cs`) changes it.
+  The NIBRS check's DE 2 findings (115, 117, RMS-001) name the action.
 - **Who.** `CorrectIncidentNumberCommand` (`Incidents/Commands/CorrectIncidentNumber/`) requires
   `incident.correct-number` ("Correct a report's incident number, with a reason"; requires `incident.read`), held by
   default by Records, Records supervisor and Admin, not Officer or Supervisor. A role an agency edited does not gain it:

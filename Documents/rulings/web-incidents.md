@@ -40,3 +40,20 @@ Source: PR 724 (read-only incident number)
   number) is fixed by a separate **"Correct incident number" action**: audited, with a reason, limited to users
   granted a permission for it, not by leaving the field editable. Queued as its own Opus build after vehicles PR 7;
   not built yet.
+
+## Owner decisions (15 December, about 07:49 UTC)
+
+Answered by: no reply in 15 minutes; taken as recommended under the owner's standing rule of 9 Dec
+Source: #729 (the Correct incident number action that the 14 December, about 22:42 entry asked for; built there)
+
+- Ordinary saves cannot change an existing report's number, on the server too (`incident.number.read-only`); the
+  Correct incident number action is the only way. Carried out in `Incident.UpdateDetails` and
+  `Incident.NumberCorrection.cs`.
+- Correcting an approved report's number needs no amendment and does not send the report back for re-approval: an
+  audited act of its own, whose actor does not become an author (`IncidentReviewFreeze`).
+- `incident.correct-number` is held by default by Records, Records supervisor and Admin, not Officer or Supervisor.
+  Roles an agency edited get it as a pending default under 1.3R R9, with no data step.
+- A corrected number is one NIBRS takes (DE 2: at most 12 characters, A to Z, 0 to 9 and hyphens, no blank), saved in
+  capitals (`IncidentNumberCorrectionRules`).
+- A correction is refused on a voided, archived or deleted report and while the report waits for review.
+- Each is described in `Documents/specs/web-incidents.md`, "As built: Correct incident number".

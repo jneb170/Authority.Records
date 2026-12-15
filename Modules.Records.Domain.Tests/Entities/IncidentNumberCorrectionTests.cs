@@ -229,6 +229,23 @@ public sealed class IncidentNumberCorrectionTests
     }
 
     [Fact]
+    public void A_number_stored_with_blanks_around_it_is_kept_by_a_save_that_sends_it_trimmed()
+    {
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = new Guid("0c1e2d3f-0000-4000-8000-0000000000aa"),
+            AgencyId = new Guid("0c1e2d3f-0000-4000-8000-0000000000bb"),
+            Details = new IncidentDetails { IncidentNum = " 26-0001 ", LocalNum = "", Description = "Burglary", CFSNum = "" },
+        });
+
+        incident.UpdateDetails(
+            new IncidentDetails { IncidentNum = "26-0001", LocalNum = "", Description = "Changed", CFSNum = "" }, null, As(Officer));
+
+        Assert.Equal("Changed", incident.Description);
+        Assert.Equal(" 26-0001 ", incident.IncidentNum);
+    }
+
+    [Fact]
     public void The_check_alone_refuses_what_the_correction_would_and_changes_nothing()
     {
         var incident = Opened();

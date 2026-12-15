@@ -20,7 +20,8 @@ namespace Infrastructure.IntegrationTests.Projections;
 /// <summary>
 /// "Correct incident number" (the owner's ruling of 14 December 2026) through the real pipeline: the validator, the
 /// handler's check that no other incident of the agency has the number, the projections, a rebuild and the audit trail
-/// with the reason. The review side is in <c>IncidentNumberCorrectionReviewTests</c>.
+/// with the reason. The review side is in <c>IncidentNumberCorrectionReviewTests</c>, restricted records and other agencies
+/// in <c>IncidentNumberCorrectionVisibilityTests</c>.
 /// </summary>
 public sealed class IncidentNumberCorrectionTests : ProjectionHarness
 {

@@ -224,7 +224,6 @@ public sealed partial class Incident
 
         Description = details.Description;
         CFSNum      = details.CFSNum;
-        IncidentNum = details.IncidentNum;
         LocalNum    = details.LocalNum;
         var timeEntered = occurredOn != OccurredOn;
         OccurredOn  = occurredOn;

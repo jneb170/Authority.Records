@@ -26,11 +26,12 @@ public sealed partial class Incident
     /// <summary>
     /// Refuses a save that would change the incident number (the owner's ruling of 14 December 2026): only
     /// <see cref="CorrectIncidentNumber"/> changes it, so a page or API client cannot change it without the permission,
-    /// the reason and the audit entry that act needs.
+    /// the reason and the audit entry that act needs. Blanks around either side are not a change: a screen trims what it
+    /// sends, and a number stored with them (an import, an older client) is still the report's, kept as it is.
     /// </summary>
     private void EnsureNumberUnchanged(IncidentDetails details)
     {
-        if (!string.Equals(details.IncidentNum, IncidentNum, StringComparison.Ordinal))
+        if (!string.Equals(details.IncidentNum?.Trim(), IncidentNum?.Trim(), StringComparison.Ordinal))
             Refuse("incident.number.read-only",
                 "The incident number can't be changed by editing the report. Use Correct incident number, which needs a reason.");
     }
