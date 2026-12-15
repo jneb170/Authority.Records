@@ -74,7 +74,7 @@ public static class CourtOrderStoreCatalog
         // ---- Subjects ----
         new(Arrests, CourtOrderStoreClass.Subject),
         new(Citations, CourtOrderStoreClass.Subject, null, "Description"),
-        new(Incidents, CourtOrderStoreClass.Subject, null, "Description", "VoidReason", "ReopenReason"),
+        new(Incidents, CourtOrderStoreClass.Subject, null, "Description", "VoidReason", "ReopenReason", "NumberCorrectionReason"),
         new(Cases, CourtOrderStoreClass.Subject, null, "DispositionReason"),
         new(Names, CourtOrderStoreClass.Subject, null, "ModusOperandi"),
 

@@ -410,6 +410,12 @@ public sealed record UpdateLocationRequest(
 public sealed record ReasonRequest(string? Reason);
 
 /// <summary>
+/// Correcting an incident's number (the owner's ruling of 14 December 2026): the corrected number and why. The rules for
+/// both (the number one NIBRS can report, the reason required) are the command's validator's.
+/// </summary>
+public sealed record CorrectIncidentNumberRequest(string? IncidentNumber, string? Reason);
+
+/// <summary>
 /// Taking over another user's lock (issue #127): the reason, and the holder the client was shown (1.25 PR 7). With
 /// <c>expectedHolderUserId</c>, a takeover is refused as a 409 <c>record.lock.takeover.conflict</c> when someone else
 /// holds the lock by then, so it never takes the lock from a user the client did not show. Left out, it is not checked.

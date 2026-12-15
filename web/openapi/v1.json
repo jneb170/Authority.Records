@@ -6335,6 +6335,27 @@
         ],
         "type": "object"
       },
+      "CorrectIncidentNumberRequest": {
+        "properties": {
+          "incidentNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "incidentNumber",
+          "reason"
+        ],
+        "type": "object"
+      },
       "CourtOrderCandidateBody": {
         "properties": {
           "recordId": {
@@ -11826,6 +11847,9 @@
           "close": {
             "$ref": "#/components/schemas/RecordActionDto"
           },
+          "correctNumber": {
+            "$ref": "#/components/schemas/RecordActionDto"
+          },
           "declineReopenRequest": {
             "$ref": "#/components/schemas/RecordActionDto"
           },
@@ -11880,7 +11904,8 @@
           "requestReopen",
           "withdrawReopenRequest",
           "approveReopenRequest",
-          "declineReopenRequest"
+          "declineReopenRequest",
+          "correctNumber"
         ],
         "type": "object"
       },
@@ -12277,6 +12302,26 @@
               "string"
             ]
           },
+          "numberCorrectedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "numberCorrectedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "numberCorrectionReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "occurredOn": {
             "format": "date-time",
             "type": [
@@ -12292,6 +12337,12 @@
             ]
           },
           "occurredOnTimeZoneId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "previousIncidentNum": {
             "type": [
               "null",
               "string"
@@ -46983,6 +47034,51 @@
           }
         },
         "summary": "Close the incident",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{id}/correct-number": {
+      "post": {
+        "description": "The number is read only on every save after the incident is created; this is the one way to change it. The number is trimmed and put in capitals, and must be one NIBRS can report (A to Z, 0 to 9 and hyphens, at most 12 characters) that no other incident of the agency has (incident.number.taken). Refused on a deleted, voided or archived incident, while it waits for review, and while another user holds its lock. The number it replaces and the reason are kept on the incident (previousIncidentNum, numberCorrectionReason) and in the audit log.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectIncidentNumberRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Correct the incident number, with the reason (needs incident.correct-number)",
         "tags": [
           "Incidents"
         ]

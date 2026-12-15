@@ -50,6 +50,21 @@ public sealed record IncidentDto(
     public Guid Version { get; init; }
 
     /// <summary>
+    /// The incident number before its latest correction (the owner's ruling of 14 December 2026, "Correct incident
+    /// number"); null if it was never corrected. The reason, when and who are the three properties after it.
+    /// </summary>
+    public string? PreviousIncidentNum { get; init; }
+
+    /// <summary>Why the number was last corrected, as typed (screened as the void and reopen reasons are).</summary>
+    public string? NumberCorrectionReason { get; init; }
+
+    /// <summary>When the number was last corrected (UTC).</summary>
+    public DateTime? NumberCorrectedAtUtc { get; init; }
+
+    /// <summary>Who last corrected the number.</summary>
+    public Guid? NumberCorrectedByUserId { get; init; }
+
+    /// <summary>
     /// The description names a victim who has a pseudonym and was shown with their name, phone, address or date of birth
     /// replaced, since the caller may not see them (roadmap 1.27). Only a user who may can change it; a save that sends it
     /// back as shown keeps the description as recorded.
@@ -74,6 +89,7 @@ public sealed record IncidentDto(
             Details = Details with { Description = description },
             VoidReason = screen.Text(VoidReason),
             ReopenReason = screen.Text(ReopenReason),
+            NumberCorrectionReason = screen.Text(NumberCorrectionReason),
             DescriptionWithheld = !string.Equals(description, Details.Description, StringComparison.Ordinal),
             DescriptionWithPseudonym = withCorrection ? screen.Corrected(Details.Description) : null,
         };

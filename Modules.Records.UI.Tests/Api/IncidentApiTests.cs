@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
 
@@ -24,7 +25,9 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var id = incident.GetProperty("id").GetGuid();
         Assert.Equal($"/api/v1/incidents/{id}", created.Headers.Location?.OriginalString);
         Assert.Equal("Draft", incident.GetProperty("status").GetString());
-        Assert.False(string.IsNullOrWhiteSpace(incident.GetProperty("details").GetProperty("incidentNum").GetString()));
+        // A blank number takes the agency's next one, which a save then cannot change (Correct incident number does).
+        var number = incident.GetProperty("details").GetProperty("incidentNum").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(number));
         Assert.Equal(officer.UserId, incident.GetProperty("createdBy").GetGuid());
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/incidents/{id}/lock")).StatusCode);
@@ -33,7 +36,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var occurredOn = new DateTimeOffset(2026, 11, 20, 14, 30, 0, TimeSpan.FromHours(-6));
         var saved = await client.PutAsync($"/api/v1/incidents/{id}", new
         {
-            incidentNum = "26-API-001",
+            incidentNum = number,
             localNum = "L-2",
             description = "Theft from a parked car, window broken",
             cfsNum = "CFS-78",
@@ -46,7 +49,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.True(readResponse.Headers.CacheControl?.NoStore, "Record responses must not be cached.");
         var read = await readResponse.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
         var details = read.GetProperty("details");
-        Assert.Equal("26-API-001", details.GetProperty("incidentNum").GetString());
+        Assert.Equal(number, details.GetProperty("incidentNum").GetString());
         Assert.Equal("L-2", details.GetProperty("localNum").GetString());
         Assert.Equal("Theft from a parked car, window broken", details.GetProperty("description").GetString());
         Assert.Equal("CFS-78", details.GetProperty("cfsNum").GetString());
@@ -60,9 +63,9 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.False(released.GetProperty("isLocked").GetBoolean());
 
         // Listed and found by the same queries the Incidents list and search use.
-        var page = await (await client.GetAsync("/api/v1/incidents?incidentNum=26-API-001")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        var page = await (await client.GetAsync($"/api/v1/incidents?incidentNum={Uri.EscapeDataString(number!)}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
         Assert.Contains(page.GetProperty("page").GetProperty("items").EnumerateArray(), i => i.GetProperty("id").GetGuid() == id);
-        var found = await (await client.GetAsync("/api/v1/incidents/search?q=26-API-001")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        var found = await (await client.GetAsync($"/api/v1/incidents/search?q={Uri.EscapeDataString(number!)}")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
         Assert.Contains(Items(found), i => i.GetProperty("id").GetGuid() == id);
     }
 
@@ -129,14 +132,19 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal("LocalNum must not exceed 30 characters.", errors.GetProperty("Details.LocalNum")[0].GetString());
         Assert.Equal("CFSNum must not exceed 30 characters.", errors.GetProperty("Details.CFSNum")[0].GetString());
 
-        // An agency's numbering format may make a longer incident number than the page's other numbers; it saves.
-        var longNumber = await client.PutAsync($"/api/v1/incidents/{id}", new { incidentNum = "PLANO-POLICE-INCIDENT-2026-000123" });
-        Assert.Equal(HttpStatusCode.OK, longNumber.StatusCode);
+        // An agency's numbering format may make a longer incident number than the page's other numbers; a report created
+        // with one saves with it.
+        const string longNumber = "PLANO-POLICE-INCIDENT-2026-000123";
+        var longId = (await JsonAsync(await client.PostAsync("/api/v1/incidents", new { incidentNum = longNumber }), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        var longSave = await client.PutAsync($"/api/v1/incidents/{longId}", new { incidentNum = longNumber, description = "Saved" });
+        Assert.Equal(HttpStatusCode.OK, longSave.StatusCode);
 
         // The description's limit is the domain's, a refusal the incident page shows at the field.
+        var number = (await JsonAsync(await client.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("details").GetProperty("incidentNum").GetString();
         var description = await Problem.ReadAsync(await client.PutAsync($"/api/v1/incidents/{id}", new
         {
-            incidentNum = "26-LEN-1",
+            incidentNum = number,
             description = new string('x', 50_001),
         }), HttpStatusCode.UnprocessableEntity);
         Assert.Equal("incident.description.length", Problem.Code(description));
@@ -326,11 +334,12 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = await host.SignedInAsync(officer);
         var id = await CreateIncidentAsync(client);
+        var incidentNum = (await JsonAsync(await client.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("details").GetProperty("incidentNum").GetString();
         // A draft no one has locked may be saved without the lock, as on the page (DefaultAuthorizationPolicy).
-        Assert.Equal(HttpStatusCode.OK, (await client.PutAsync($"/api/v1/incidents/{id}", new { incidentNum = "26-DRAFT" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsync($"/api/v1/incidents/{id}", new { incidentNum, description = "Draft" })).StatusCode);
         await host.SetIncidentStatusAsync(id, Modules.Records.Domain.Common.RecordStatus.Open);
 
-        var problem = await Problem.ReadAsync(await client.PutAsync($"/api/v1/incidents/{id}", new { incidentNum = "26-NOLOCK" }), HttpStatusCode.Conflict);
+        var problem = await Problem.ReadAsync(await client.PutAsync($"/api/v1/incidents/{id}", new { incidentNum, description = "No lock" }), HttpStatusCode.Conflict);
 
         Assert.Equal("record.lock.required", Problem.Code(problem));
         Assert.False(problem.TryGetProperty("lockedBy", out _));

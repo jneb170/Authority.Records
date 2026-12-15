@@ -53,6 +53,8 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
     // void, delete and restore, and a victim's or offender's name link moving (Segment 9 reads the offender's person).
     INotificationHandler<IncidentNibrsSegmentChangedDomainEvent>,
     INotificationHandler<IncidentDetailsUpdatedDomainEvent>,
+    // A corrected number is DE 2: the report the state holds under the old one needs replacing.
+    INotificationHandler<IncidentNumberCorrectedDomainEvent>,
     INotificationHandler<IncidentExceptionalClearanceChangedDomainEvent>,
     INotificationHandler<LifecycleStatusChangedDomainEvent<Incident>>,
     INotificationHandler<IncidentReopenedDomainEvent>,
@@ -95,6 +97,7 @@ public sealed class NibrsReportTracker(IApplicationDbContext db, ITenantProvider
 {
     public Task Handle(IncidentNibrsSegmentChangedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], ct: ct);
     public Task Handle(IncidentDetailsUpdatedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], ct: ct);
+    public Task Handle(IncidentNumberCorrectedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], ct: ct);
     public Task Handle(IncidentExceptionalClearanceChangedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], ct: ct);
     public Task Handle(LifecycleStatusChangedDomainEvent<Incident> e, CancellationToken ct) => TrackAsync(incidents: [e.AggregateId], ct: ct);
     public Task Handle(IncidentReopenedDomainEvent e, CancellationToken ct) => TrackAsync(incidents: [e.IncidentId], ct: ct);

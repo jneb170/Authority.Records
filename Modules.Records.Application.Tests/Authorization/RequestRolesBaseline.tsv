@@ -169,6 +169,7 @@ Modules.Records.Application.Hotkeys.SetMyHotkeysCommand	Admin,Analyst,Auditor,Co
 Modules.Records.Application.Incidents.Commands.AcquireIncidentLock.AcquireIncidentLockCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Commands.ArchiveIncident.ArchiveIncidentCommand	Admin,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Commands.CloseIncident.CloseIncidentCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
+Modules.Records.Application.Incidents.Commands.CorrectIncidentNumber.CorrectIncidentNumberCommand	Admin,Records,RecordsSupervisor	incidents
 Modules.Records.Application.Incidents.Commands.CreateIncident.CreateIncidentCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Commands.OpenIncident.OpenIncidentCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents
 Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock.ReleaseIncidentLockCommand	Admin,InternalAffairs@own,Investigator@assigned,Officer@own,Records,RecordsSupervisor,Supervisor@unit	incidents

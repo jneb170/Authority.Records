@@ -35,6 +35,8 @@ public static class Permissions
     /// clearance statistics, so it is split from writing the report.
     /// </summary>
     public const string IncidentClear = "incident.clear";
+    /// <summary>Correct a report's incident number, with a reason (the owner's ruling of 14 December 2026): read only otherwise.</summary>
+    public const string IncidentCorrectNumber = "incident.correct-number";
 
     // Arrests
     public const string ArrestRead = "arrest.read";
@@ -313,7 +315,7 @@ public static class Permissions
     /// <summary>Every permission, in catalogue order.</summary>
     public static readonly IReadOnlyList<string> All =
     [
-        IncidentRead, IncidentWrite, IncidentDelete, IncidentReopen, IncidentArchive, IncidentVoid, IncidentApprove, IncidentClear,
+        IncidentRead, IncidentWrite, IncidentDelete, IncidentReopen, IncidentArchive, IncidentVoid, IncidentApprove, IncidentClear, IncidentCorrectNumber,
         ArrestRead, ArrestWrite, ArrestDelete, ArrestApprove,
         CitationRead, CitationWrite, CitationDelete,
         NameRead, NameWrite, NameDelete, NameMerge,

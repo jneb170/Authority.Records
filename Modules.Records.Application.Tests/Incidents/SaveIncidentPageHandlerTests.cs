@@ -54,7 +54,7 @@ public sealed class SaveIncidentPageHandlerTests
             new IncidentDetails
             {
                 Description = "Updated incident",
-                IncidentNum = "INC-200",
+                IncidentNum = "INC-ORIG",
                 LocalNum = "LOC-1",
                 CFSNum = "CFS-1"
             },
@@ -69,7 +69,7 @@ public sealed class SaveIncidentPageHandlerTests
 
         var savedIncident = await db.Incidents.SingleAsync(i => i.Id == incident.Id);
         Assert.Equal("Updated incident", savedIncident.Description);
-        Assert.Equal("INC-200", savedIncident.IncidentNum);
+        Assert.Equal("INC-ORIG", savedIncident.IncidentNum);
         Assert.Equal(locationId, savedIncident.LocationId);
 
         var chargeLinks = await db.IncidentChargeLinks

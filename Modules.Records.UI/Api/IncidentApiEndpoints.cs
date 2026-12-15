@@ -8,6 +8,7 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.ArchiveIncident;
 using Modules.Records.Application.Incidents.Commands.CloseIncident;
+using Modules.Records.Application.Incidents.Commands.CorrectIncidentNumber;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.OpenIncident;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
@@ -107,6 +108,13 @@ public static class IncidentApiEndpoints
             .WithSummary("Void the incident, with the reason");
         incidents.MapPost("/{id:guid}/reopen", ReopenAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Reopen a closed incident, with the reason");
+        incidents.MapPost("/{id:guid}/correct-number", CorrectNumberAsync).Produces<IncidentDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Correct the incident number, with the reason (needs incident.correct-number)")
+            .WithDescription("The number is read only on every save after the incident is created; this is the one way to change it. "
+                + "The number is trimmed and put in capitals, and must be one NIBRS can report (A to Z, 0 to 9 and hyphens, at most 12 "
+                + "characters) that no other incident of the agency has (incident.number.taken). Refused on a deleted, voided or archived "
+                + "incident, while it waits for review, and while another user holds its lock. The number it replaces and the reason are "
+                + "kept on the incident (previousIncidentNum, numberCorrectionReason) and in the audit log.");
 
         // Supervisor review (roadmap 1.1). Each change answers with the review as it now stands, so a client has the
         // new pendingReviewId and what the caller may do next.
@@ -288,6 +296,9 @@ public static class IncidentApiEndpoints
 
     private static Task<IResult> ReopenAsync(Guid id, ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChangeAsync(new ReopenIncidentCommand(id, request.Reason ?? string.Empty), id, sender, users, user, ct);
+
+    private static Task<IResult> CorrectNumberAsync(Guid id, CorrectIncidentNumberRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(new CorrectIncidentNumberCommand(id, request.IncidentNumber ?? string.Empty, request.Reason ?? string.Empty), id, sender, users, user, ct);
 
     private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChangeAsync(new RestoreIncidentCommand(id), id, sender, users, user, ct);

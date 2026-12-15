@@ -37,6 +37,7 @@ import {
   incidentChargesQuery,
   incidentKeys,
   amendmentRequiredCode,
+  correctIncidentNumber,
   incidentLockRoutes,
   incidentQuery,
   incidentReviewQuery,
@@ -45,6 +46,7 @@ import {
   startAmendment,
   type Incident,
 } from './api';
+import { CorrectNumberDialog } from './CorrectNumberDialog';
 import { DuplicateWarning } from './DuplicateWarning';
 import { firstEditableField, focusAfterDialog } from '../../components/focusAfterDialog';
 import { incidentEditability } from './editability';
@@ -170,6 +172,7 @@ function IncidentEditor({
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [lifecycleDone, setLifecycleDone] = useState<string>();
+  const [correctingNumber, setCorrectingNumber] = useState(false);
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [staged, setStaged] = useState<StagedCharges>(noStagedCharges);
   // An Add person or Add property form holding input: it is saved by itself, so Submit waits for it.
@@ -336,6 +339,23 @@ function IncidentEditor({
   });
   const gates = reviewGates(review, incident);
   const actions = lifecycleActions(incident, user, editing, heldByOther, gates);
+  // Correct incident number (owner, 14 Dec): in read mode, for those granted it, on a report that can still change. The
+  // server refuses the rest (another user's lock, a number in use) in its own words.
+  const mayCorrectNumber =
+    !editing &&
+    !heldByOther &&
+    hasPermission(user, Permissions.incidentCorrectNumber) &&
+    !incident.isDeleted &&
+    ['Draft', 'Open', 'Closed'].includes(incident.status) &&
+    incident.reviewStatus !== 'Pending';
+  const correctNumber = async (incidentNumber: string, reason: string) => {
+    const updated = await correctIncidentNumber(incident.id, incidentNumber, reason);
+    if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
+    await queryClient.invalidateQueries({ queryKey: incidentKeys.all });
+    setCorrectingNumber(false);
+    setSaved(false);
+    setLifecycleDone(`Incident number corrected to ${incidentNumber}.`);
+  };
 
   // Modify on an approved report asks why first (1.1 PR 3): the server says so (`modifyNeedsAmendment`), and the reason
   // opens an amendment that takes the lock in place of the plain acquire. The banner's Modify and the shortcut both go
@@ -565,6 +585,12 @@ function IncidentEditor({
       />
       {/* Outside the editor's form: a submit inside the dialog's portal would reach it. */}
       <AmendmentReasonDialog isOpen={askAmendment} onCancel={() => setAskAmendment(false)} onConfirm={amend} />
+      <CorrectNumberDialog
+        isOpen={correctingNumber}
+        current={incident.details.incidentNum}
+        onCancel={() => setCorrectingNumber(false)}
+        onConfirm={correctNumber}
+      />
 
       <LifecycleBar
         incident={incident}
@@ -659,6 +685,24 @@ function IncidentEditor({
                   maxLength={incidentLimits.number}
                 />
               </div>
+              {(mayCorrectNumber || incident.previousIncidentNum) && (
+                <div className={styles.numberCorrection}>
+                  {incident.previousIncidentNum && (
+                    <p className={styles.muted}>
+                      Number corrected from <span className={styles.mono}>{incident.previousIncidentNum}</span>
+                      {incident.numberCorrectedAtUtc
+                        ? ` on ${formatInstant(utcInstant(incident.numberCorrectedAtUtc), zone, clock)}`
+                        : ''}
+                      .{incident.numberCorrectionReason ? ` Reason: ${incident.numberCorrectionReason}` : ''}
+                    </p>
+                  )}
+                  {mayCorrectNumber && (
+                    <Button variant="secondary" onPress={() => setCorrectingNumber(true)}>
+                      Correct incident number
+                    </Button>
+                  )}
+                </div>
+              )}
             </section>
 
             <section className={styles.card} aria-labelledby="sec-when">

@@ -50,6 +50,13 @@ public sealed class IncidentConfiguration : IEntityTypeConfiguration<Incident>
                .HasMaxLength(Incident.ReopenReasonMaxLength)
                .IsRequired(false);
 
+        // The latest correction of the incident number (the owner's ruling of 14 December 2026). The number it replaced is
+        // kept at any length, as the number itself is.
+        builder.Property(x => x.PreviousIncidentNum).IsRequired(false);
+        builder.Property(x => x.NumberCorrectionReason)
+               .HasMaxLength(IncidentNumberCorrectionRules.ReasonMaxLength)
+               .IsRequired(false);
+
         builder.Property(x => x.OccurredOn)
                .IsRequired(false);
 

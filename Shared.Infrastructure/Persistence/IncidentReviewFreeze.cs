@@ -76,6 +76,9 @@ internal static class IncidentReviewFreeze
         typeof(LockAcquiredDomainEvent<Incident>), typeof(LockReleasedDomainEvent<Incident>), typeof(LockOverriddenDomainEvent<Incident>),
         // Moving the report to another unit (roadmap 1.3) is routing, not authorship.
         typeof(RecordOwningUnitChangedDomainEvent),
+        // Correcting its number (the owner's ruling of 14 December 2026) is a records act, audited as such, not authorship
+        // or an amendment of an approved report.
+        typeof(IncidentNumberCorrectedDomainEvent),
     ];
 
     private static readonly HashSet<Type> LockEvents =
@@ -107,12 +110,12 @@ internal static class IncidentReviewFreeze
     internal static bool IsReopenRequestOnly(Incident incident) =>
         incident.DomainEvents.Count > 0 && incident.DomainEvents.All(e => ReopenRequestEvents.Contains(e.GetType()));
 
-    /// <summary>The save only moves the report's status (and its lock), changing nothing it says.</summary>
+    /// <summary>The save only moves the report's status (and its lock), routes it or corrects its number: no change to what it says.</summary>
     private static bool IsStatusChangeOnly(Incident incident) =>
         incident.DomainEvents.Count > 0 &&
         incident.DomainEvents.Any(e => e is LifecycleStatusChangedDomainEvent<Incident> or IncidentReopenedDomainEvent
                                        or IncidentVoidedDomainEvent or IncidentSoftDeletedDomainEvent or IncidentRestoredDomainEvent
-                                       or RecordOwningUnitChangedDomainEvent) &&
+                                       or RecordOwningUnitChangedDomainEvent or IncidentNumberCorrectedDomainEvent) &&
         incident.DomainEvents.All(e => StatusChangeEvents.Contains(e.GetType()));
 
     public static async Task ApplyAsync(AppDbContext db, Guid? actorUserId, string? exemption, CancellationToken cancellationToken)
@@ -142,7 +145,7 @@ internal static class IncidentReviewFreeze
                     if (IsReviewTransition(incident))
                         transitions.Add(incident.Id);
                     else if (IsStatusChangeOnly(incident))
-                        // Closing, reopening, archiving, voiding, deleting or re-routing the report is a supervisory act, not
+                        // Closing, reopening, archiving, voiding, deleting, re-routing or renumbering the report is a supervisory act, not
                         // authorship: still frozen while pending (the aggregate refuses it first), but the actor
                         // doesn't become an author who may not approve.
                         links.Add(incident.Id);

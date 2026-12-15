@@ -205,7 +205,7 @@ public sealed partial class Incident
     // -------------------------------------------------------
 
     /// <summary>
-    /// Updates all editable details in one call.
+    /// Updates all editable details in one call. The incident number must come back as it is: <see cref="CorrectIncidentNumber"/> changes it.
     /// Add new fields to <see cref="IncidentDetails"/> — this method never changes signature.
     /// </summary>
     /// <param name="agencyTimeZone">
@@ -220,6 +220,7 @@ public sealed partial class Incident
 
         if (Status != RecordStatus.Draft)
             EnsureUserOwnsLock(context.UserId);
+        EnsureNumberUnchanged(details);
 
         Description = details.Description;
         CFSNum      = details.CFSNum;
