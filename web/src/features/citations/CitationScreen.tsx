@@ -3,21 +3,22 @@
 // place), the defendant with their snapshot, the vehicle, the violation and its flags, the court appearance, the
 // officer, the acknowledgement and the state's form fields are edited here under the lock, an issued one only through
 // "Correct issued citation…" (CitationEditing.tsx, CitationParts.tsx), and so are its charges and incidents, staged and
-// sent with the same save (CitationCharges.tsx, CitationIncidents.tsx). A record type the user cannot read is not
-// rendered at all, never as an empty section or "None": the snapshot, vehicle, violation and officer are the citation's
-// own record. What only some states' law has (the docket and page of a state's printed form, a demand for an earlier
-// hearing) shows only where the server's StateProfile answers say the agency's state has it.
+// sent with the same save (CitationCharges.tsx, CitationIncidents.tsx); its narratives change while it is edited, each
+// saved at once (citationNarratives.ts), and Print links to the state's printed form where there is one. A record type
+// the user cannot read is not rendered at all, never as an empty section or "None": the snapshot, vehicle, violation and
+// officer are the citation's own record. What only some states' law has (the docket and page of a state's printed form,
+// a demand for an earlier hearing) shows only where the server's StateProfile answers say the agency's state has it.
 import { useEffect, useState, type ReactNode } from 'react';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
-import { ExternalLink, Network } from 'lucide-react';
+import { ExternalLink, Network, Printer } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { api, unwrap } from '../../api/client';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { LockBadge } from '../../components/LockBadge';
-import { NarrativesSection, type NarrativeOwner } from '../../components/NarrativesSection';
+import { NarrativesSection } from '../../components/NarrativesSection';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -27,10 +28,8 @@ import { FieldLink } from '../../components/ReadinessChecklist';
 import { formatWallClock, formatWallDate } from '../../time/wallClock';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
-  addCitationNarrative,
   citationByNumberQuery,
   citationCorrectionsQuery,
-  citationNarrativesQuery,
   citationKeys,
   citationQuery,
   clearCitationDeleted,
@@ -43,6 +42,7 @@ import {
   type Citation,
 } from './api';
 import { citationFormId, useCitationEditing } from './CitationEditing';
+import { citationNarrativeOwner } from './citationNarratives';
 import { CitationActions, type IssueProblem } from './CitationActions';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { issueTargets } from './issueTargets';
@@ -51,6 +51,12 @@ import styles from './citations.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { Button } from '../../components/Button';
 import { requestHeadingFocus } from '../../layout/focusHeading';
+
+/** The printed citation's sizes, as the classic header offers them. */
+const printSizes = [
+  { size: 'letter', label: 'Print citation (letter)' },
+  { size: '4', label: 'Print citation (4-inch)' },
+] as const;
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -262,6 +268,23 @@ function CitationRecord({
         }
         actions={
           <>
+            {/* The state's printed citation, only where the agency's state has one (StateProfile): links to the classic
+                print page, in a new tab as the classic header opens it, never to the PDF itself, whose every load is a
+                logged print. The print page loads it once and gates on the state again. Nothing is assembled here. */}
+            {settings.hasStateCitationForm &&
+              printSizes.map(({ size, label }) => (
+                <a
+                  key={size}
+                  className={styles.secondaryLink}
+                  href={`${classic}/texas-print?size=${size}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Printer aria-hidden="true" />
+                  {label}
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              ))}
             {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
             {canReadRecords && (
               <a className={styles.secondaryLink} href={`${classic}/relationships`}>
@@ -534,13 +557,21 @@ function CitationRecord({
           {canReadCharges && edit.parts.charges}
           {canReadIncidents && edit.parts.incidents}
           {canReadRecords && (
-            <NarrativesSection
-              owner={readOnlyNarratives(citation.id, notDeleted)}
-              user={user}
-              settings={settings}
-              addTitleId="citation-narrative-title"
-              headingId="citation-narratives-title"
-            />
+            <Card id="citation-narratives" title="Narratives">
+              <NarrativesSection
+                owner={citationNarrativeOwner(citation.id, user, {
+                  // Pending, or issued and being corrected: the server takes either (owner ruling, PR 8).
+                  isEditing: edit.editing,
+                  onActivity: edit.lock.noteActivity,
+                  enabled: notDeleted,
+                  offersModify: edit.offersModify,
+                })}
+                user={user}
+                settings={settings}
+                addTitleId="citation-narrative-title"
+                headingId="citation-narratives-title"
+              />
+            </Card>
           )}
         </div>
 
@@ -570,7 +601,7 @@ function CitationRecord({
           </dl>
           {may(Permissions.citationWrite) && (
             <p className={styles.asideNote}>
-              The defendant is removed, and the citation printed, in <a href={classic}>the classic view</a> for now.
+              The defendant is removed in <a href={classic}>the classic view</a> for now.
             </p>
           )}
         </aside>
@@ -613,20 +644,6 @@ function FlagsView({ flags }: { flags: Citation['violationFlags'] }) {
       ]}
     />
   );
-}
-
-/** The narratives, read only until the edit slices: nothing is offered to add, edit or delete. */
-function readOnlyNarratives(citationId: string, enabled: () => boolean): NarrativeOwner {
-  return {
-    list: citationNarrativesQuery(citationId),
-    enabled,
-    add: (title, content) => addCitationNarrative(citationId, title, content),
-    mayWrite: false,
-    mayDelete: false,
-    isEditing: false,
-    onActivity: () => {},
-    noun: 'citation',
-  };
 }
 
 /**

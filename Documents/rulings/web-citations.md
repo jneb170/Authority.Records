@@ -11,5 +11,6 @@ Source: the web-citations PR 5 and PR 8 build packets' "Open for the owner" ques
   (`CitationCharges.tsx`; `Documents/specs/web-citations.md`, "Record", "Charges", and API gaps 8 and 12).
 - PR 8: a citation's narratives are offered while an issued citation is being corrected, as the server allows (a
   narrative is not on the defendant's copy, asks for no correction reason, and every change is audited), and the
-  correction warning says so. The alternative, narratives changed on a pending citation only, was not chosen. To be
-  carried out in PR 8.
+  correction warning says so. The alternative, narratives changed on a pending citation only, was not chosen. Carried
+  out in PR 8 (`citationNarratives.ts`; the correction's question and warning in `CitationEditing.tsx`; the spec's
+  "As built: narratives and print").

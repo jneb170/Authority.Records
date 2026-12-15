@@ -21,6 +21,7 @@ const settings = {
   narrativeLockTimeoutSeconds: 600,
   hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' },
   citationCorrectionReasonRequired: true,
+  hasStateCitationForm: false,
 };
 const id = 'cccc0000-0000-4000-8000-000000000001';
 let user = { userId: 'me', permissions: ['citation.read', 'picklist.read'] };
@@ -160,6 +161,27 @@ describe('the citation record', () => {
     check = { problems: [], warnings: [] };
     readError = undefined;
     corrections = [];
+    settings.hasStateCitationForm = false;
+  });
+
+  it('links to the state’s printed citation in both sizes, in a new tab, only where the state has one', async () => {
+    const view = mount();
+    await screen.findByRole('heading', { level: 1, name: 'Citation TX-0001' });
+    expect(screen.queryByRole('link', { name: /^Print citation/ })).toBeNull();
+    view.unmount();
+    settings.hasStateCitationForm = true;
+    const { container } = mount();
+    const letter = await screen.findByRole('link', { name: /^Print citation \(letter\)\s*\(opens in a new tab\)$/ });
+    const thermal = screen.getByRole('link', { name: /^Print citation \(4-inch\)\s*\(opens in a new tab\)$/ });
+    expect(letter).toHaveAttribute('href', '/citations/40001/texas-print?size=letter');
+    expect(thermal).toHaveAttribute('href', '/citations/40001/texas-print?size=4');
+    for (const link of [letter, thermal]) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link.getAttribute('rel')).toContain('noopener');
+    }
+    // Never the PDF itself: each load of it is a logged print.
+    expect(container.querySelector('a[href*="texas-pdf"]')).toBeNull();
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it('shows the citation as written, the snapshot as cited, and the SSN as masked by the server', async () => {
