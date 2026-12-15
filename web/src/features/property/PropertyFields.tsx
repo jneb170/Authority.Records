@@ -9,6 +9,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { fieldId, FormTextField } from '../../components/form';
 import { SelectField, TextField } from '../../components/fields';
 import { PropertyPicklists, SerialStates, picklistQuery, type PicklistItem } from './api';
+import { useIdentifiableFromNumber } from './useIdentifiableFromNumber';
 import { isFirearm, propertyLabels, propertyLimits, type PropertyFormValues } from './propertyForm';
 import styles from './property.module.css';
 
@@ -184,6 +185,7 @@ export interface PropertyFieldsProps {
 export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {} }: PropertyFieldsProps) {
   const code = useWatch({ control, name: 'propertyDescriptionCode' });
   const serialState = useWatch({ control, name: 'serialNumberState' });
+  useIdentifiableFromNumber(control, isReadOnly);
   const firearm = isFirearm(code);
   const ncicHint = 'Your agency has not loaded this NCIC code table, so none can be chosen.';
   return (
@@ -211,7 +213,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
             options={identifiableOptions}
             isReadOnly={isReadOnly}
             isRequired
-            description="Yes puts it in the index your jurisdiction shares; no keeps it your agency's. An item with a serial or owner-applied number can be told apart."
+            description="Yes puts it in the index your jurisdiction shares; no keeps it your agency's. An item with a serial or owner-applied number can be told apart: typing one answers Yes."
           />
           <CodeField
             formId={formId}

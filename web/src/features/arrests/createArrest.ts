@@ -96,6 +96,20 @@ export const newArrestDefaults = (zone: string, now = Date.now()): NewArrestValu
   arrestedAtChoice: undefined,
 });
 
+/**
+ * The form for "Create and start another": the arrestee and the arrest number are new, while the time, the place and
+ * the arrest type are what was just entered (the next arrest is usually the same stop, so they are corrected, not typed
+ * again).
+ */
+export const nextArrestDefaults = (zone: string, previous: NewArrestValues, now = Date.now()): NewArrestValues => ({
+  ...newArrestDefaults(zone, now),
+  arrestTypeId: previous.arrestTypeId,
+  locationId: previous.locationId,
+  timeUnknown: previous.timeUnknown,
+  arrestedAt: previous.arrestedAt,
+  arrestedAtChoice: previous.arrestedAtChoice,
+});
+
 /** The user's answer for a repeated hour, sent only when the agency asks (otherwise its setting applies). */
 function choiceFor(v: NewArrestValues, zone: string, modes: TimeModes): number | null {
   if (v.timeUnknown || !v.arrestedAtChoice) return null;

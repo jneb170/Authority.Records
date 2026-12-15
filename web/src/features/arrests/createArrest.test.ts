@@ -5,6 +5,7 @@ import {
   droppedIncidents,
   needsFollowUpSave,
   newArrestDefaults,
+  nextArrestDefaults,
   newArrestSchema,
   toCreateRequest,
   toFollowUpRequest,
@@ -126,5 +127,28 @@ describe('a new arrest', () => {
 
   it('names the incidents the create did not link', () => {
     expect(droppedIncidents([incA, incB], ['ia'])).toEqual([incB]);
+  });
+});
+
+describe('the form for the next arrest', () => {
+  it('keeps the time, the place and the type, and clears the arrestee and the arrest number', () => {
+    const previous = {
+      ...newArrestDefaults(zone, Date.UTC(2026, 10, 20, 20, 30)),
+      nameId: 'n-1',
+      arrestNum: 'A-9',
+      arrestTypeId: 'type-1',
+      locationId: 'loc-1',
+      arrestedAt: '2026-11-20T14:05',
+      arrestedAtChoice: 'later' as const,
+    };
+    expect(nextArrestDefaults(zone, previous, Date.UTC(2026, 10, 21, 1, 0))).toEqual({
+      nameId: '',
+      arrestNum: '',
+      arrestTypeId: 'type-1',
+      locationId: 'loc-1',
+      timeUnknown: false,
+      arrestedAt: '2026-11-20T14:05',
+      arrestedAtChoice: 'later',
+    });
   });
 });
