@@ -39,6 +39,20 @@ describe('the answer to "Can it be told apart?"', () => {
     expect(result.current.getValues('isIdentifiable')).toBe('no');
   });
 
+  it('goes back to unanswered when the number it answered for is taken away', () => {
+    const { result } = setup();
+    act(() => result.current.setValue('serialNumber', 'SN-1'));
+    expect(result.current.getValues('isIdentifiable')).toBe('yes');
+    act(() => result.current.setValue('serialNumber', ''));
+    expect(result.current.getValues('isIdentifiable')).toBe('');
+  });
+
+  it('keeps a Yes the user chose when the number is taken away', () => {
+    const { result } = setup({ isIdentifiable: 'yes', serialNumber: 'SN-1' });
+    act(() => result.current.setValue('serialNumber', ''));
+    expect(result.current.getValues('isIdentifiable')).toBe('yes');
+  });
+
   it('answers nothing on a screen that only reads', () => {
     const { result } = setup({ serialNumber: 'SN-1' }, true);
     expect(result.current.getValues('isIdentifiable')).toBe('');

@@ -213,7 +213,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
             options={identifiableOptions}
             isReadOnly={isReadOnly}
             isRequired
-            description="Yes puts it in the index your jurisdiction shares; no keeps it your agency's. An item with a serial or owner-applied number can be told apart."
+            description="Yes puts it in the index your jurisdiction shares; no keeps it your agency's. An item with a serial or owner-applied number can be told apart: typing one answers Yes."
           />
           <CodeField
             formId={formId}

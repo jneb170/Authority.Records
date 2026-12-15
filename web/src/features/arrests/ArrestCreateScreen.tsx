@@ -193,7 +193,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
   };
   const saveAndNew = useRef(false);
 
-  const finish = async (outcome: CreateOutcome) => {
+  const finish = async (outcome: CreateOutcome, submitted: NewArrestValues) => {
     if (outcome.kind === 'no-id') {
       setNoId(outcome.recordNumber);
       return;
@@ -240,14 +240,15 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
     } else if (saveAndNew.current) {
       // Save and new: the incident stays, and so do the time, the place and the type; the rest is cleared.
       saveAndNew.current = false;
-      form.reset(nextArrestDefaults(zone, form.getValues()));
+      form.reset(nextArrestDefaults(zone, submitted));
       setArrestee(undefined);
       setOthers([]);
       setCharges([]);
       setLeaving(false);
       inFlight.current = false;
-      setCreatedNote(`Arrest #${arrest.recordNumber} created.`);
-      say(`Arrest #${arrest.recordNumber} created. Enter the next one.`);
+      const kept = 'The time, place and arrest type are kept from it: check them for this arrest.';
+      setCreatedNote(`Arrest #${arrest.recordNumber} created. ${kept}`);
+      say(`Arrest #${arrest.recordNumber} created. Enter the next one. ${kept}`);
       focusWhenPresent(() => document.getElementById(fieldId(formId, 'nameId')));
     } else {
       void navigate({ to: '/arrests/$arrestId', params: { arrestId: arrest.id } });
@@ -267,7 +268,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
       try {
         const outcome = await createArrest(values, picks, zone, settings, { create: postArrest, save: saveArrest });
         created = true;
-        await finish(outcome);
+        await finish(outcome, values);
       } catch (e) {
         const { handled, unplaced: rest } = applyServerErrors(
           e,
