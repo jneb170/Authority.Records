@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Domain.Common.Exceptions;
 using Shared.Infrastructure.Locks;
 
 namespace Shared.Infrastructure.Maintenance;
@@ -143,6 +144,14 @@ public sealed class ApplicationMaintenanceCoordinator
             // user's request happened to trigger it (issue #125).
             var handler = ActivatorUtilities.CreateInstance<RebuildReadModelsHandler>(services);
             await handler.Handle(new RebuildReadModelsCommand(), cancellationToken);
+            _rebuiltJurisdictionsInCurrentWindow.Add(jurisdictionId);
+        }
+        catch (DomainException running) when (running.Code == RebuildReadModelsHandler.AlreadyRunningCode)
+        {
+            // An administrator's rebuild is running and repopulates the same models, so this one is not needed.
+            _logger.LogInformation(
+                "Automatic read-model rebuild skipped for jurisdiction {JurisdictionId}: a rebuild is already running.",
+                jurisdictionId);
             _rebuiltJurisdictionsInCurrentWindow.Add(jurisdictionId);
         }
         catch (Exception ex)
