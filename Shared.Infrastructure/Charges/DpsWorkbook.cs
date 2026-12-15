@@ -15,16 +15,31 @@ internal static class DpsWorkbook
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
     }
 
-    /// <summary>Reads every sheet. Throws whatever the spreadsheet library throws for a file it cannot read.</summary>
+    /// <summary>The most columns a sheet may declare: the DPS files use about 20.</summary>
+    public const int MaxColumns = 100;
+
+    /// <summary>The most rows read across the workbook's sheets: the DPS files hold a few thousand.</summary>
+    public const int MaxRows = 50_000;
+
+    /// <summary>
+    /// Reads every sheet. Throws whatever the spreadsheet library throws for a file it cannot read. A workbook wider or
+    /// longer than any DPS file is refused while it is read: a sheet can declare a million empty rows in a few bytes, and
+    /// the library would hand each one over (roadmap 1.25 PR 14, which put the imports on the HTTP API).
+    /// </summary>
     public static List<Sheet> ReadSheets(Stream content)
     {
         using var reader = ExcelReaderFactory.CreateReader(content);
         var sheets = new List<Sheet>();
+        var rowsRead = 0;
         do
         {
+            if (reader.FieldCount > MaxColumns)
+                throw new InvalidDataException($"a sheet has {reader.FieldCount} columns, more than the {MaxColumns} a DPS file can have");
             var rows = new List<object?[]>();
             while (reader.Read())
             {
+                if (++rowsRead > MaxRows)
+                    throw new InvalidDataException($"the workbook has more than the {MaxRows} rows a DPS file can have");
                 var cells = new object?[reader.FieldCount];
                 for (var c = 0; c < reader.FieldCount; c++)
                     cells[c] = reader.GetValue(c);
