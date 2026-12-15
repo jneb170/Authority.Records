@@ -39139,7 +39139,7 @@
     },
     "/api/v1/admin/charges/dps-nibrs-mapping": {
       "post": {
-        "description": "multipart/form-data with file (txucroffensecodetable.xlsx from the DPS NIBRS Technical Documentation page, at most 10 MB; a larger one is a 413). Each current DPS row gets the NIBRS offense code or codes DPS assigns to it. Import the offense code list first. Texas agencies only: any other agency's import is a 422. Needs admin.charges; audited.",
+        "description": "multipart/form-data with file (txucroffensecodetable.xlsx from the DPS NIBRS Technical Documentation page, at most 10 MB; a larger one is a 400 under errors.Content, or a 413 when the server refuses the body before reading it). Each current DPS row gets the NIBRS offense code or codes DPS assigns to it. Import the offense code list first. Texas agencies only: any other agency's import is a 422. Needs admin.charges; audited.",
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -39178,7 +39178,7 @@
     },
     "/api/v1/admin/charges/dps-offense-codes": {
       "post": {
-        "description": "multipart/form-data with file (the workbook as downloaded from DPS, at most 10 MB; a larger one is a 413) and effectiveFrom (the first offense date the list applies to; optional for a version the application knows, and the revision date for a corrected reissue). Codes new to the catalog are added, changed ones close the old row and add a new one, and current codes absent from the file are closed; conflicts lists the rows not applied. Texas agencies only: any other agency's import is a 422. Needs admin.charges; audited.",
+        "description": "multipart/form-data with file (the workbook as downloaded from DPS, at most 10 MB; a larger one is a 400 under errors.Content, or a 413 when the server refuses the body before reading it) and effectiveFrom (the first offense date the list applies to; optional for a version the application knows, and the revision date for a corrected reissue). Codes new to the catalog are added, changed ones close the old row and add a new one, and current codes absent from the file are closed; conflicts lists the rows not applied. Texas agencies only: any other agency's import is a 422. Needs admin.charges; audited.",
         "requestBody": {
           "content": {
             "multipart/form-data": {

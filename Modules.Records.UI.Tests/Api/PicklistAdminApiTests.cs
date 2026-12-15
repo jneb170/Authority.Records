@@ -75,8 +75,9 @@ public sealed class PicklistAdminApiTests(ApiTestHost host) : IClassFixture<ApiT
         await Problem.ReadAsync(await admin.PostAsync($"{Items}/{other}/deactivate"), HttpStatusCode.NotFound);
         await Problem.ReadAsync(await admin.PostAsync($"{Items}/{other}/activate"), HttpStatusCode.NotFound);
         await Problem.ReadAsync(await admin.PostAsync($"{Items}/{Guid.NewGuid()}/deactivate"), HttpStatusCode.NotFound);
+        // The refusal names the item tried, so an auditor sees which agency's item was probed.
         Assert.Contains(await host.AuditRowsForAsync(account.UserId),
-            r => r.RequestName == "UpdatePicklistItemCommand" && r.Outcome == AuditOutcomes.NotFound);
+            r => r.RequestName == "UpdatePicklistItemCommand" && r.Outcome == AuditOutcomes.NotFound && r.AggregateId == other);
 
         using var adminA = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agencyId: ApiTestHost.AgencyA));
         var item = (await ItemAsync(adminA, PicklistTypes.Court, other))!.Value;

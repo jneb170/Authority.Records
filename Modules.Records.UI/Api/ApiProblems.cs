@@ -73,6 +73,8 @@ namespace Modules.Records.UI.Api;
 /// file over 1 MB.</description></item>
 /// <item><term>422</term><description>A report over the fixed limits (roadmap 1.21, D34: <c>report-too-large</c>): more
 /// than 5,000 figures, more than 100,000 rows, or reads past the 30-second timeout.</description></item>
+/// <item><term>422</term><description>A DPS import's file the reader refuses (<c>dps-file-refused</c>, roadmap 1.25 PR 14):
+/// not the workbook it reads, rows it cannot read, or far larger than any DPS file once unpacked.</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
 /// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user. A link
 /// refused because of its incident (<c>incident.link.voided</c>, <c>incident.link.archived</c>) also carries

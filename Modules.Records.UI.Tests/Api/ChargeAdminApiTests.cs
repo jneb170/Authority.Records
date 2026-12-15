@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
@@ -184,10 +187,11 @@ public sealed class ChargeAdminApiTests(ApiTestHost host) : IClassFixture<ApiTes
         // Empty: the validator names the file.
         var empty = await Problem.ReadAsync(await UploadAsync(admin, "dps-nibrs-mapping", []), HttpStatusCode.BadRequest);
         Assert.True(empty.GetProperty("errors").TryGetProperty("Content", out _), empty.GetRawText());
-        // Over 10 MB.
-        await Problem.ReadAsync(
+        // Over 10 MB: the validator's 400 (Kestrel's 413 comes first on a real server; the route's limit is checked below).
+        var large = await Problem.ReadAsync(
             await UploadAsync(admin, "dps-offense-codes", new byte[ImportDpsOffenseCodesCommandValidator.MaxFileBytes + 1]),
-            HttpStatusCode.RequestEntityTooLarge);
+            HttpStatusCode.BadRequest);
+        Assert.True(large.GetProperty("errors").TryGetProperty("Content", out _), large.GetRawText());
 
         // The real Version 20 list, then its NIBRS table, into a new Texas agency.
         var list = await JsonAsync(await UploadAsync(admin, "dps-offense-codes", await File.ReadAllBytesAsync(DpsFile("v20offensecodes.xls"))));
@@ -205,6 +209,28 @@ public sealed class ChargeAdminApiTests(ApiTestHost host) : IClassFixture<ApiTes
             var refused = await Problem.ReadAsync(await UploadAsync(oklahomaAdmin, route, [1, 2, 3, 4]), (HttpStatusCode)422);
             Assert.Contains("apply only to Texas agencies", refused.GetProperty("detail").GetString());
         }
+    }
+
+    [Fact]
+    public async Task TheImports_AreLimitedTo10MbAndTheirForm_AndAnOfficersLargeFile_IsRefusedAsForbidden()
+    {
+        // Kestrel applies the routes' limit (a 413); the test server has no body-size feature to apply it to, so the limit
+        // itself is checked: the file and the form's boundaries.
+        var endpoints = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText is $"{Route}/dps-offense-codes" or $"{Route}/dps-nibrs-mapping")
+            .ToList();
+        Assert.Equal(2, endpoints.Count);
+        Assert.All(endpoints, e => Assert.Equal(ImportDpsOffenseCodesCommandValidator.MaxFileBytes + 64 * 1024,
+            e.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize));
+
+        // The permission comes before the size, so the refusal is the officer's and is audited.
+        var account = await host.CreateUserAsync(RoleNames.Officer);
+        using var officer = await host.SignedInAsync(account);
+        await Problem.ReadAsync(
+            await UploadAsync(officer, "dps-offense-codes", new byte[ImportDpsOffenseCodesCommandValidator.MaxFileBytes + 1]),
+            HttpStatusCode.Forbidden);
+        Assert.Contains(await host.AuditRowsForAsync(account.UserId),
+            r => r.RequestName == "ImportDpsOffenseCodesCommand" && r.Outcome == AuditOutcomes.Denied);
     }
 
     private static Task<HttpResponseMessage> UploadAsync(ApiClient client, string route, byte[] content)

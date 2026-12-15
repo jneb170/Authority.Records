@@ -53,7 +53,7 @@ public static partial class RequestExceptionClassifier
         _ => new { Error = exception.GetType().Name },
     };
 
-    /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.", "Protection order not found.", "Court order record not found.", "Issued output not found.", a vehicle's "Person link not found." and "Status entry not found.", "Evidence location record not found." and "Evidence item record not found.", "Separation rule not found." (an agency's pair of permissions kept apart): the record is gone or out of reach.</summary>
+    /// <summary>"Incident not found.", "Incident record not found.", "Property item not found.", "Protection order not found.", "Court order record not found.", "Issued output not found.", a vehicle's "Person link not found." and "Status entry not found.", "Evidence location record not found." and "Evidence item record not found.", "Separation rule not found." (an agency's pair of permissions kept apart), "Picklist item not found." (an item of another agency's list included): the record is gone or out of reach.</summary>
     /// <remarks>Not "One or more charges were not found.", which is about the request, not the record addressed.</remarks>
     public static bool IsNotFound(string message) => NotFoundMessage().IsMatch(message);
 

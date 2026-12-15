@@ -69,8 +69,8 @@ public static class ChargeAdminApiEndpoints
             // framework's check for a form-bound endpoint would refuse a missing token first, as a plain bad request).
             .DisableAntiforgery()
             .WithSummary("Import the Texas DPS offense code list into the agency's catalog")
-            .WithDescription("multipart/form-data with file (the workbook as downloaded from DPS, at most 10 MB; a larger one is a 413) "
-                + "and effectiveFrom (the first offense date the list applies to; optional for a version the application knows, and the "
+            .WithDescription("multipart/form-data with file (the workbook as downloaded from DPS, at most 10 MB; a larger one is a 400 under errors.Content, "
+                + "or a 413 when the server refuses the body before reading it) and effectiveFrom (the first offense date the list applies to; optional for a version the application knows, and the "
                 + "revision date for a corrected reissue). Codes new to the catalog are added, changed ones close the old row and add a "
                 + "new one, and current codes absent from the file are closed; conflicts lists the rows not applied. Texas agencies only: "
                 + "any other agency's import is a 422. Needs admin.charges; audited.");
@@ -81,7 +81,7 @@ public static class ChargeAdminApiEndpoints
             .DisableAntiforgery()
             .WithSummary("Apply the Texas DPS UCR Offense Code Table to the catalog's DPS rows")
             .WithDescription("multipart/form-data with file (txucroffensecodetable.xlsx from the DPS NIBRS Technical Documentation page, "
-                + "at most 10 MB; a larger one is a 413). Each current DPS row gets the NIBRS offense code or codes DPS assigns to it. "
+                + "at most 10 MB; a larger one is a 400 under errors.Content, or a 413 when the server refuses the body before reading it). Each current DPS row gets the NIBRS offense code or codes DPS assigns to it. "
                 + "Import the offense code list first. Texas agencies only: any other agency's import is a 422. Needs admin.charges; audited.");
 
         return charges;
@@ -121,26 +121,26 @@ public static class ChargeAdminApiEndpoints
 
     private static async Task<IResult> ImportOffenseCodesAsync(
         IFormFile file, [FromForm] DateOnly? effectiveFrom, ISender sender, CancellationToken ct) =>
-        await ReadAsync(file, ImportDpsOffenseCodesCommandValidator.MaxFileBytes, ct) is { } content
-            ? TypedResults.Ok(await sender.Send(new ImportDpsOffenseCodesCommand(content, effectiveFrom), ct))
-            : ApiProblems.ForStatus(StatusCodes.Status413PayloadTooLarge);
+        TypedResults.Ok(await sender.Send(
+            new ImportDpsOffenseCodesCommand(await ReadAsync(file, ImportDpsOffenseCodesCommandValidator.MaxFileBytes, ct), effectiveFrom), ct));
 
     private static async Task<IResult> ImportNibrsMappingAsync(IFormFile file, ISender sender, CancellationToken ct) =>
-        await ReadAsync(file, ImportDpsNibrsMappingCommandValidator.MaxFileBytes, ct) is { } content
-            ? TypedResults.Ok(await sender.Send(new ImportDpsNibrsMappingCommand(content), ct))
-            : ApiProblems.ForStatus(StatusCodes.Status413PayloadTooLarge);
+        TypedResults.Ok(await sender.Send(
+            new ImportDpsNibrsMappingCommand(await ReadAsync(file, ImportDpsNibrsMappingCommandValidator.MaxFileBytes, ct)), ct));
 
     /// <summary>
-    /// The upload's bytes; null when the file is larger than the import takes. Kestrel refuses a body over the route's
-    /// limit with a 413 before this runs; where that limit is not applied (the test server) the file's length decides,
-    /// as for a photo (<c>MugshotApiEndpoints</c>). An empty file goes on, and the validator names it.
+    /// The upload's bytes, at most one past what the import takes. Nothing is refused here: the permission is checked
+    /// first, so a refusal is audited, and the validator judges the size (a 400 under errors.Content). Kestrel refuses a
+    /// body over the route's limit with a 413 before this runs; the test server applies no such limit.
     /// </summary>
-    private static async Task<byte[]?> ReadAsync(IFormFile file, int maxBytes, CancellationToken ct)
+    private static async Task<byte[]> ReadAsync(IFormFile file, int maxBytes, CancellationToken ct)
     {
-        if (file.Length > maxBytes)
-            return null;
-        using var buffer = new MemoryStream((int)file.Length);
-        await file.CopyToAsync(buffer, ct);
-        return buffer.ToArray();
+        var content = new byte[Math.Min(file.Length, maxBytes + 1L)];
+        await using var stream = file.OpenReadStream();
+        var length = 0;
+        int read;
+        while (length < content.Length && (read = await stream.ReadAsync(content.AsMemory(length), ct)) > 0)
+            length += read;
+        return length == content.Length ? content : content[..length];
     }
 }

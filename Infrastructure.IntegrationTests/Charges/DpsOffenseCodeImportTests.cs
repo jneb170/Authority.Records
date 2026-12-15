@@ -82,8 +82,22 @@ public sealed class DpsOffenseCodeImportTests : IDisposable
         Assert.Throws<DpsOffenseCodeFileException>(() => new DpsNibrsMappingWorkbookReader().Read(new MemoryStream(content)));
     }
 
-    /// <summary>A minimal .xlsx with one sheet of the given dimension and row XML.</summary>
-    private static byte[] Workbook(string dimension, string rows)
+    [Fact]
+    public void Reader_RefusesAnXlsxThatUnpacksToFarMoreThanAnyDpsFile()
+    {
+        // A shared strings part of 17 MB of one repeated string compresses to a few kilobytes; the library would read it whole.
+        var strings = "<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+            + string.Concat(Enumerable.Repeat("<si><t>a</t></si>", 17 * 1024 * 1024 / 16)) + "</sst>";
+        var content = Workbook("A1:A1", "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>", strings);
+        Assert.True(content.Length < 1024 * 1024);
+
+        var refused = Assert.Throws<DpsOffenseCodeFileException>(() => new DpsOffenseCodeWorkbookReader().Read(new MemoryStream(content)));
+        Assert.Contains("unpacks to more than", refused.Message);
+        Assert.Throws<DpsOffenseCodeFileException>(() => new DpsNibrsMappingWorkbookReader().Read(new MemoryStream(content)));
+    }
+
+    /// <summary>A minimal .xlsx with one sheet of the given dimension and row XML, and a shared strings part if given.</summary>
+    private static byte[] Workbook(string dimension, string rows, string? sharedStrings = null)
     {
         using var buffer = new MemoryStream();
         using (var zip = new System.IO.Compression.ZipArchive(buffer, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
@@ -106,6 +120,8 @@ public sealed class DpsOffenseCodeImportTests : IDisposable
             Add("xl/_rels/workbook.xml.rels", """
                 <?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>
                 """);
+            if (sharedStrings is not null)
+                Add("xl/sharedStrings.xml", sharedStrings);
             Add("xl/worksheets/sheet1.xml",
                 $"""<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="{dimension}"/><sheetData>{rows}</sheetData></worksheet>""");
         }
