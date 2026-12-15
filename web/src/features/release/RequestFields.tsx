@@ -165,7 +165,7 @@ export function RequestFields({ formId, control, zoneLabel, canPickIncidents }: 
             formId={formId}
             name="receivedVia"
             control={control}
-            label="Received by"
+            label="How it arrived"
             options={receivedVia}
             isRequired
           />

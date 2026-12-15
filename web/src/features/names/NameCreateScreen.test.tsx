@@ -103,6 +103,12 @@ describe('the new-name form', () => {
     }
   });
 
+  it('puts the unidentified-person box before the name it replaces', () => {
+    show({});
+    const box = screen.getByRole('checkbox', { name: /Unidentified person/ });
+    expect(box.compareDocumentPosition(lastName()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('says so to a user who may search names but not add them', () => {
     user.permissions = ['name.read'];
     show();
