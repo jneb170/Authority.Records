@@ -74,7 +74,12 @@ internal static class NameSearchFilter
             query = query.Where(n => n.EyeColorId == criteria.EyeColorId);
 
         if (!string.IsNullOrWhiteSpace(criteria.DriversLicenseNumber))
-            query = query.Where(n => n.DriversLicenseNumber == criteria.DriversLicenseNumber);
+        {
+            // Both sides lower-cased: PostgreSQL compares case-sensitively, and licence numbers are stored in capitals
+            // since the forms upper-case them, so a lowercase search must still find them.
+            var licence = criteria.DriversLicenseNumber.Trim().ToLower();
+            query = query.Where(n => n.DriversLicenseNumber != null && n.DriversLicenseNumber.ToLower() == licence);
+        }
 
         if (criteria.DriversLicenseStateId.HasValue)
             query = query.Where(n => n.DriversLicenseStateId == criteria.DriversLicenseStateId);

@@ -81,6 +81,20 @@ public sealed class ListPagingFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task NamesPage_FindsALicenceNumber_WhateverTheCaseTyped()
+    {
+        await CreateNameAsync("Licensed", "Pat", dl: "AB12345X");
+        await CreateNameAsync("Unlicensed", "Sam", dl: "ZZ99999");
+
+        foreach (var typed in new[] { "AB12345X", "ab12345x", " Ab12345x " })
+        {
+            var page = await Send(new GetNamesPageQuery(Criteria: new NameSearchCriteria(DriversLicenseNumber: typed)));
+            var found = Assert.Single(page.Items);
+            Assert.Equal("Licensed", found.LastOrBusinessName);
+        }
+    }
+
+    [Fact]
     public async Task NamesPage_AppliesTheSearchFilters_BeforePaging()
     {
         for (var i = 0; i < 5; i++)
