@@ -345,3 +345,129 @@ test('adds a charge and links an incident in Modify, saved together and read bac
   await expect(incidentList.getByRole('link', { name: incident.label })).toBeVisible();
   noErrors();
 });
+
+/** The antiforgery header every unsafe request carries. */
+async function antiforgery(page: Page): Promise<Record<string, string>> {
+  const anti = (await (await page.request.get('/api/v1/auth/antiforgery')).json()) as {
+    headerName: string;
+    requestToken: string;
+  };
+  return { [anti.headerName]: anti.requestToken };
+}
+
+/**
+ * Gives the citation every element the law and the agency's default settings require, by the API under the citation's
+ * own lock (what the screens would type, without the test depending on each field's control): a court and a violation
+ * source from the agency's picklists, a seeded location, the defendant's address, the officer and the appearance.
+ */
+async function completeForIssue(page: Page, id: string) {
+  const headers = await antiforgery(page);
+  const first = async (type: string) => {
+    const items = (await (await page.request.get(`/api/v1/picklists/${type}`)).json()) as { id: string }[];
+    expect(items[0], `a ${type} picklist item`).toBeDefined();
+    return items[0]?.id;
+  };
+  const court = await first('Court');
+  const source = await first('ViolationSourceType');
+  const locations = (await (await page.request.get('/api/v1/locations?Page=1&PageSize=1')).json()) as {
+    items: { id: string; recordNumber: number }[];
+  };
+  const location = locations.items[0];
+  expect(location, 'a seeded location').toBeDefined();
+  const current = (await (await page.request.get(`/api/v1/citations/${id}`)).json()) as {
+    version: string;
+    citationNum: string | null;
+    defendantNameId: string | null;
+  };
+  expect((await page.request.post(`/api/v1/citations/${id}/lock`, { headers })).ok()).toBe(true);
+  const saved = await page.request.put(`/api/v1/citations/${id}`, {
+    headers,
+    data: {
+      expectedVersion: current.version,
+      citationNum: current.citationNum,
+      defendantNameId: current.defendantNameId,
+      description: 'Speeding, 45 in a 30',
+      issueDate: '2026-11-20T14:30:00',
+      issueTimeUnknown: false,
+      entryTimeZoneId: 'America/Chicago',
+      courtId: court,
+      locationId: location?.id,
+      atTimeOfName: {
+        nameType: 'Person',
+        lastOrBusinessName: 'Okafor',
+        firstName: 'Ada',
+        isCitizen: false,
+        isUnidentified: false,
+        primaryAddress: {
+          locationId: location?.id,
+          locationRecordNumber: location?.recordNumber,
+          address: '1 Main St',
+        },
+      },
+      officerProfile: { officerName: 'Ofc. Diaz', badgeOrIdentifier: '4471' },
+      offenseDetails: {
+        violationSourceTypeId: source,
+        violationSection: 'TRC 545.351',
+        courtAppearanceDateTime: '2026-12-15T09:00:00',
+        courtAppearanceLocationId: location?.id,
+      },
+    },
+  });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  expect((await page.request.delete(`/api/v1/citations/${id}/lock`, { headers })).ok()).toBe(true);
+}
+
+test('Issue is refused with the checklist, then issued once the citation is complete', async ({ page }) => {
+  const noErrors = watchForErrors(page, [422]);
+  await signInAsVisitor(page);
+  const citation = await createCitation(page);
+  await page.goto(`/app/citations/${citation.id}`);
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText(/You are editing/)).toBeVisible();
+
+  // Not complete: the confirmation lists what the check says, and the server refuses.
+  await page.getByRole('button', { name: 'Issue…' }).click();
+  const ask = page.getByRole('alertdialog', { name: /^Issue citation/ });
+  await expect(ask.getByText(/The latest check says it still lacks/)).toBeVisible();
+  await ask.getByRole('button', { name: 'Issue' }).click();
+  const checklist = page.getByRole('region', { name: 'Issue checklist' });
+  await expect(checklist.getByText('The citation was not issued')).toBeVisible();
+  await expect(checklist).toBeFocused();
+  await page.getByRole('button', { name: /^Release/ }).click();
+  await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+
+  await completeForIssue(page, citation.id);
+  await page.reload();
+  await expect(page.getByText('Ready to issue.')).toBeVisible();
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText(/You are editing/)).toBeVisible();
+  await page.getByRole('button', { name: 'Issue…' }).click();
+  const again = page.getByRole('alertdialog', { name: /^Issue citation/ });
+  await expect(again.getByText(/cannot be set back to pending/)).toBeVisible();
+  await expect(again.getByText(/still lacks/)).toHaveCount(0);
+  await again.getByRole('button', { name: 'Issue' }).click();
+  await expect(page.getByText('Issued.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Correct issued citation/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: /Correct issued citation/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete…' })).toHaveCount(0);
+  noErrors();
+});
+
+test('a pending citation is deleted from its record, and Undo on the list brings it back', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const citation = await createCitation(page);
+  await page.goto(`/app/citations/${citation.id}`);
+  await page.getByRole('button', { name: 'Delete…' }).click();
+  await page
+    .getByRole('alertdialog', { name: 'Delete this pending citation?' })
+    .getByRole('button', { name: 'Delete' })
+    .click();
+  await expect(page).toHaveURL(/\/app\/citations$/);
+  await expect(page.getByText(`Citation #${citation.recordNumber} deleted.`)).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page).toHaveURL(new RegExp(`/app/citations/${citation.id}$`));
+  await expect(page.getByRole('button', { name: 'Delete…' })).toBeVisible();
+  noErrors();
+});

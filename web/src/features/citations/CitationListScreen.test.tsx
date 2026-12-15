@@ -14,7 +14,8 @@ type Nav = {
   replace?: boolean;
 };
 const navigate = vi.fn<(nav: Nav) => void>();
-let routerState: { citationDescription?: string } = {};
+let routerState: { citationDescription?: string; citationDeleted?: { id: string; recordNumber: number } } = {};
+const restored: string[] = [];
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
@@ -80,6 +81,10 @@ const rows: Partial<Citation>[] = [
 const listAsked: { params: CitationListParams; description: string | undefined }[] = [];
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
+  restoreCitation: (cid: string) => {
+    restored.push(cid);
+    return Promise.resolve();
+  },
   citationListQuery: (params: CitationListParams, description: string | undefined) => {
     listAsked.push({ params, description });
     return {
@@ -235,5 +240,36 @@ describe('the citation list', () => {
     mount();
     // The React create screen now, not the classic page (the router's Link is replaced in this test).
     expect(await screen.findByRole('link', { name: /New citation/ })).toBeInTheDocument();
+  });
+});
+
+describe('after a citation is deleted from its record', () => {
+  beforeEach(() => {
+    navigate.mockClear();
+    restored.length = 0;
+    permissions = ['citation.read'];
+  });
+  afterEach(() => {
+    routerState = {};
+  });
+
+  it('says so once, clearing the history entry’s state, and Undo restores and opens the citation', async () => {
+    routerState = { citationDeleted: { id: 'c9', recordNumber: 40009 } };
+    const { container } = mount();
+    expect(await screen.findByText(/Citation #40009 deleted\./)).toBeInTheDocument();
+    // The state is cleared at once, so Back or a reload does not say it again.
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ state: {}, replace: true })));
+    expect((await axe(container)).violations).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(restored).toEqual(['c9']));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({ to: '/citations/$citationId', params: { citationId: 'c9' } }),
+    );
+  });
+
+  it('says nothing without a deleted citation in the history entry', async () => {
+    mount();
+    await screen.findByText('TX-0001');
+    expect(screen.queryByText(/deleted\./)).toBeNull();
   });
 });

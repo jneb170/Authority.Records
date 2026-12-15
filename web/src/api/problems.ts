@@ -18,6 +18,8 @@ export interface ProblemDetails {
   /** With a link refused because of its incident (422 `incident.link.voided`, `.archived`), the incident's id and number. */
   incidentId?: string;
   incidentRecordNumber?: number;
+  /** With a citation not ready to issue (422 `citation.issue.incomplete`), what blocks it, in the server's words. */
+  problems?: { code: string; message: string }[];
   /** With a lock conflict (409 `record.lock*`), who holds the lock. */
   lockedBy?: LockHolder | null;
   /**

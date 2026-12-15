@@ -32,7 +32,7 @@ import { SelectField } from '../../components/fields';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
-import { useRecordLock } from '../../locks/useRecordLock';
+import { useRecordLock, type RecordLockState } from '../../locks/useRecordLock';
 import { resolveLocal, toLocalInput } from '../../time/zonedTime';
 import { picklistSettingQuery } from '../arrests/api';
 import { PicklistField } from '../arrests/PicklistField';
@@ -44,6 +44,7 @@ import {
   citationLockRoutes,
   citationQuery,
   saveCitation,
+  unlessDeleted,
   type Citation,
 } from './api';
 import { CitationCharges } from './CitationCharges';
@@ -121,6 +122,16 @@ export interface CitationEditing {
   /** The confirmations. */
   dialogs: ReactNode;
   submit: (e?: React.BaseSyntheticEvent) => Promise<void>;
+  /** The citation's lock, for Issue (sent under it) and Delete (which lets it go first). */
+  lock: RecordLockState;
+  /** Changes on screen not saved yet: typed, or a defendant, copy or link staged. */
+  dirty: boolean;
+  /** A save is being sent. */
+  saving: boolean;
+  /** The save before an Issue, keeping the lock: true only when it was saved (CitationActions). */
+  saveForIssue: () => Promise<boolean>;
+  /** Drops what is on screen and staged, back to the record as read (before a delete the user confirmed). */
+  discard: () => void;
 }
 
 export function useCitationEditing(
@@ -178,8 +189,15 @@ export function useCitationEditing(
   // longer counts as unsaved. Read only by a role that may (incident.read, charge.read).
   const mayReadIncidents = hasPermission(user, Permissions.incidentRead);
   const mayReadCharges = hasPermission(user, Permissions.chargeRead);
-  const linkedIncidents = useQuery({ ...citationIncidentsQuery(citation.id), enabled: mayReadIncidents });
-  const linkedCharges = useQuery({ ...citationChargesQuery(citation.id), enabled: mayReadCharges });
+  const notDeleted = unlessDeleted(queryClient, citation.id);
+  const linkedIncidents = useQuery({
+    ...citationIncidentsQuery(citation.id),
+    enabled: () => mayReadIncidents && notDeleted(),
+  });
+  const linkedCharges = useQuery({
+    ...citationChargesQuery(citation.id),
+    enabled: () => mayReadCharges && notDeleted(),
+  });
 
   const defaults = useMemo(() => citationValues(citation, zone), [citation, zone]);
   const form = useForm<CitationFormValues>({
@@ -254,7 +272,11 @@ export function useCitationEditing(
     : undefined;
 
   const savingNow = useRef(false);
-  const save = async (values: CitationFormValues) => {
+  // Whether the last save sent was saved: Issue saves first and goes on only then.
+  const lastSaveOk = useRef(false);
+  /** `keepLock`: the save before an Issue, which needs the lock it is under (the server issues only under it). */
+  const save = async (values: CitationFormValues, keepLock = false) => {
+    lastSaveOk.current = false;
     // Only under the lock: a question left open while the lock lapsed must not send the save without it.
     if (savingNow.current || conflict || lock.mode !== 'editing') return;
     savingNow.current = true;
@@ -337,9 +359,11 @@ export function useCitationEditing(
         setDefendantChanged(false);
         setLinks(noCitationLinks);
         setSaved(true);
+        lastSaveOk.current = true;
         // The edit is over once it is saved, as on the incident: nothing on the server needs the lock kept, and a
-        // lock left held made the next Modify look like a resumed one ("Resume editing") with its warning again.
-        await lock.stopEditing().catch(() => undefined);
+        // lock left held made the next Modify look like a resumed one ("Resume editing") with its warning again. The
+        // save before an Issue keeps it: Issue is sent under it next.
+        if (!keepLock) await lock.stopEditing().catch(() => undefined);
       } catch (e) {
         if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) {
           setConflict(true);
@@ -387,35 +411,49 @@ export function useCitationEditing(
   useEffect(() => {
     if (!editing) setConfirmBlankNumber(false);
   }, [editing]);
+  const checkThenSave = async (values: CitationFormValues, keepLock = false) => {
+    // A date or time input left half filled reads as blank, which the save would send as a cleared value: it is
+    // refused here instead, so a court appearance or affidavit date is never deleted by a slip of the keyboard.
+    // The defendant's date of birth and the issue date are on this form too: the same slip would clear or drop them.
+    const partial = (['issueDate', 'fAppearance', 'fAffidavitDate', 'sDateOfBirth'] as const).filter(
+      (f) => (document.getElementById(fieldId(citationFormId, f)) as HTMLInputElement | null)?.validity?.badInput,
+    );
+    if (partial.length > 0) {
+      for (const f of partial)
+        form.setError(f, {
+          type: 'partial',
+          message:
+            f === 'fAffidavitDate' || f === 'sDateOfBirth'
+              ? 'Enter the whole date, or clear the field.'
+              : 'Enter the whole date and time, or clear the field.',
+        });
+      setFailedSubmits((n) => n + 1);
+      return;
+    }
+    // A number is assigned only on create: a saved one cleared on a pending citation is not assigned again.
+    if (citation.citationNum && !values.citationNum.trim() && formState.dirtyFields.citationNum) {
+      setConfirmBlankNumber(true);
+      return;
+    }
+    await save(values, keepLock);
+  };
   const submit = handleSubmit(
-    async (values) => {
-      // A date or time input left half filled reads as blank, which the save would send as a cleared value: it is
-      // refused here instead, so a court appearance or affidavit date is never deleted by a slip of the keyboard.
-      // The defendant's date of birth and the issue date are on this form too: the same slip would clear or drop them.
-      const partial = (['issueDate', 'fAppearance', 'fAffidavitDate', 'sDateOfBirth'] as const).filter(
-        (f) => (document.getElementById(fieldId(citationFormId, f)) as HTMLInputElement | null)?.validity?.badInput,
-      );
-      if (partial.length > 0) {
-        for (const f of partial)
-          form.setError(f, {
-            type: 'partial',
-            message:
-              f === 'fAffidavitDate' || f === 'sDateOfBirth'
-                ? 'Enter the whole date, or clear the field.'
-                : 'Enter the whole date and time, or clear the field.',
-          });
-        setFailedSubmits((n) => n + 1);
-        return;
-      }
-      // A number is assigned only on create: a saved one cleared on a pending citation is not assigned again.
-      if (citation.citationNum && !values.citationNum.trim() && formState.dirtyFields.citationNum) {
-        setConfirmBlankNumber(true);
-        return;
-      }
-      await save(values);
-    },
+    (values) => checkThenSave(values),
     () => setFailedSubmits((n) => n + 1),
   );
+  /**
+   * The save before an Issue, as Save does it (the form's rules, the half-typed dates, the cleared number asked about),
+   * keeping the lock. True only when it was saved: a refusal, an invalid field or an open question stops the Issue,
+   * with the save's own message shown and the edit kept.
+   */
+  const saveForIssue = async (): Promise<boolean> => {
+    lastSaveOk.current = false;
+    await handleSubmit(
+      (values) => checkThenSave(values, true),
+      () => setFailedSubmits((n) => n + 1),
+    )();
+    return lastSaveOk.current;
+  };
 
   const linksChanged = hasCitationLinkChanges(
     links,
@@ -907,7 +945,26 @@ export function useCitationEditing(
     </>
   );
 
-  return { editing, showFields, locationId: location.value, top, details, place, defendant, parts, dialogs, submit };
+  return {
+    editing,
+    showFields,
+    locationId: location.value,
+    top,
+    details,
+    place,
+    defendant,
+    parts,
+    dialogs,
+    submit,
+    lock,
+    dirty,
+    saving: saving || formState.isSubmitting,
+    saveForIssue,
+    discard: () => {
+      reset(defaults, citation.version ?? null);
+      clearStaged();
+    },
+  };
 }
 
 function ChoiceField({ control }: { control: Control<CitationFormValues> }) {

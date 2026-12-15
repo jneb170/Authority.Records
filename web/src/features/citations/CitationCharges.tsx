@@ -6,7 +6,7 @@
 // (`charge.not-in-effect`), shown here with everything staged kept. As on the arrest, each staging button replaces
 // itself, so focus moves to the row it acted on, or to the search when the row is gone, and a polite status says what
 // changed.
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2, Undo2 } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { ChargePicker } from '../../components/ChargePicker';
@@ -15,7 +15,7 @@ import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { useChargesInEffect } from '../../api/useChargesInEffect';
 import { useAnnouncement } from '../arrests/useAnnouncement';
 import { formatWallDate } from '../arrests/wallClock';
-import { citationChargesQuery } from './api';
+import { citationChargesQuery, unlessDeleted } from './api';
 import {
   chargeOnCitation,
   stageChargeAdd,
@@ -87,7 +87,11 @@ export function CitationCharges({
   refusal,
   onActivity,
 }: CitationChargesProps) {
-  const { data, error, isPending } = useQuery(citationChargesQuery(citationId));
+  const queryClient = useQueryClient();
+  const { data, error, isPending } = useQuery({
+    ...citationChargesQuery(citationId),
+    enabled: unlessDeleted(queryClient, citationId),
+  });
   const [announcement, say] = useAnnouncement();
   const linked = data ?? [];
   const linkedIds = linked.map((c) => c.chargeId);

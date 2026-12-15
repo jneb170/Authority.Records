@@ -8,7 +8,7 @@
 // own record. What only some states' law has (the docket and page of a state's printed form, a demand for an earlier
 // hearing) shows only where the server's StateProfile answers say the agency's state has it.
 import { useEffect, useState, type ReactNode } from 'react';
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { ExternalLink, Network } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
@@ -37,9 +37,12 @@ import {
   picklistLabelsQuery,
   violationFlagsQuery,
   snapshotName,
+  unlessDeleted,
   type Citation,
 } from './api';
 import { citationFormId, useCitationEditing } from './CitationEditing';
+import { CitationActions, type IssueProblem } from './CitationActions';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { issueTargets } from './issueTargets';
 import { Facts, LocationFact, sections } from './CitationParts';
 import styles from './citations.module.css';
@@ -48,10 +51,13 @@ import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function CitationScreen({ id, incidentId }: { id: string; incidentId?: string | undefined }) {
+  const queryClient = useQueryClient();
+  const notDeleted = unlessDeleted(queryClient, id);
   const { data: citation, error } = useQuery({
     ...citationQuery(id),
     refetchOnWindowFocus: true,
-    enabled: uuid.test(id),
+    // Not once it is deleted from this tab (CitationActions): the read would answer 404.
+    enabled: () => uuid.test(id) && notDeleted(),
   });
   // The zone and clock are the agency's: the screen waits for them rather than guess.
   const { data: settings, error: settingsError } = useAgencySettings();
@@ -139,7 +145,17 @@ function CitationRecord({
     document.title = `${title} — Authority Records`;
   }, [title]);
 
-  const { data: check, error: checkError } = useQuery(issueCheckQuery(citation.id));
+  const queryClient = useQueryClient();
+  const notDeleted = unlessDeleted(queryClient, citation.id);
+  const {
+    data: check,
+    error: checkError,
+    dataUpdatedAt: checkedAt,
+  } = useQuery({ ...issueCheckQuery(citation.id), enabled: notDeleted });
+  // The server's refusal of an Issue (422 `citation.issue.incomplete`), shown in the checklist in its words until a
+  // newer check is read.
+  const [refused, setRefused] = useState<{ problems: IssueProblem[]; at: number }>();
+  const refusedNow = refused && refused.at === checkedAt ? refused.problems : undefined;
   const namesQuery = displayNamesQuery([
     citation.lockedByUserId,
     citation.createdBy,
@@ -244,8 +260,17 @@ function CitationRecord({
           Citation #{citation.recordNumber} created.
         </StatusMessage>
       )}
-      <IssueChecklist isIssued={citation.isIssued} check={check} error={checkError} />
+      <IssueChecklist isIssued={citation.isIssued} check={check} error={checkError} refused={refusedNow} />
       {edit.top}
+      <CitationActions
+        citation={citation}
+        user={user}
+        edit={edit}
+        onIssueRefused={(problems) => {
+          setRefused({ problems, at: checkedAt });
+          focusWhenPresent(() => document.getElementById('citation-checklist'));
+        }}
+      />
 
       <div className={styles.layout}>
         <div className={styles.column}>
@@ -479,12 +504,14 @@ function CitationRecord({
           </Form>
 
           {/* A citation not yet issued is edited, not corrected, so it has none. */}
-          {citation.isIssued && <CorrectionsSection citationId={citation.id} when={when} userId={user.userId} />}
+          {citation.isIssued && (
+            <CorrectionsSection citationId={citation.id} when={when} userId={user.userId} enabled={notDeleted} />
+          )}
           {canReadCharges && edit.parts.charges}
           {canReadIncidents && edit.parts.incidents}
           {canReadRecords && (
             <NarrativesSection
-              owner={readOnlyNarratives(citation.id)}
+              owner={readOnlyNarratives(citation.id, notDeleted)}
               user={user}
               settings={settings}
               addTitleId="citation-narrative-title"
@@ -519,8 +546,7 @@ function CitationRecord({
           </dl>
           {may(Permissions.citationWrite) && (
             <p className={styles.asideNote}>
-              The defendant is removed, and the citation issued or printed, in <a href={classic}>the classic view</a>{' '}
-              for now.
+              The defendant is removed, and the citation printed, in <a href={classic}>the classic view</a> for now.
             </p>
           )}
         </aside>
@@ -566,9 +592,10 @@ function FlagsView({ flags }: { flags: Citation['violationFlags'] }) {
 }
 
 /** The narratives, read only until the edit slices: nothing is offered to add, edit or delete. */
-function readOnlyNarratives(citationId: string): NarrativeOwner {
+function readOnlyNarratives(citationId: string, enabled: () => boolean): NarrativeOwner {
   return {
     list: citationNarrativesQuery(citationId),
+    enabled,
     add: (title, content) => addCitationNarrative(citationId, title, content),
     mayWrite: false,
     mayDelete: false,
@@ -586,17 +613,21 @@ function IssueChecklist({
   isIssued,
   check,
   error,
+  refused,
 }: {
   isIssued: boolean;
   check: { problems: { code: string; message: string }[]; warnings: { code: string; message: string }[] } | undefined;
   error: unknown;
+  /** The problems of an Issue the server just refused, in its words: they take the checklist's place. */
+  refused?: IssueProblem[] | undefined;
 }) {
-  if (error) return <ProblemMessage error={error} action="Could not check what this citation still needs" />;
-  if (!check) return null;
-  const problems = check.problems ?? [];
-  const warnings = check.warnings ?? [];
+  if (error && !refused)
+    return <ProblemMessage error={error} action="Could not check what this citation still needs" />;
+  if (!check && !refused) return null;
+  const problems = refused ?? check?.problems ?? [];
+  const warnings = check?.warnings ?? [];
   return (
-    <section aria-labelledby="citation-checklist-title">
+    <section id="citation-checklist" tabIndex={-1} aria-labelledby="citation-checklist-title">
       <h2 id="citation-checklist-title" className="sr-only">
         Issue checklist
       </h2>
@@ -604,6 +635,17 @@ function IssueChecklist({
         <StatusMessage kind="error">
           This citation was issued without everything a citation must carry. Its printed copy is marked &ldquo;Draft –
           not valid&rdquo;. Correct it, or deal with it as your agency&rsquo;s procedure says.
+          <ul className={styles.checklist}>
+            {problems.map((p) => (
+              <li key={p.code}>
+                <FieldLink targets={issueTargets(p.code)}>{p.message}</FieldLink>
+              </li>
+            ))}
+          </ul>
+        </StatusMessage>
+      ) : !isIssued && refused ? (
+        <StatusMessage kind="error" title="The citation was not issued">
+          Before it can be issued:
           <ul className={styles.checklist}>
             {problems.map((p) => (
               <li key={p.code}>
@@ -660,8 +702,18 @@ type When = (utc: string) => string;
  * The changes saved to the issued citation (GET /citations/{id}/corrections), newest first, with who made each and why:
  * the history an issued citation keeps because a change to it does not change the defendant's copy.
  */
-function CorrectionsSection({ citationId, when, userId }: { citationId: string; when: When; userId: string }) {
-  const { data, error } = useQuery(citationCorrectionsQuery(citationId));
+function CorrectionsSection({
+  citationId,
+  when,
+  userId,
+  enabled,
+}: {
+  citationId: string;
+  when: When;
+  userId: string;
+  enabled: () => boolean;
+}) {
+  const { data, error } = useQuery({ ...citationCorrectionsQuery(citationId), enabled });
   return (
     <Card id="citation-corrections" title="Corrections after issue">
       {error ? (

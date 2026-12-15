@@ -58,6 +58,16 @@ const linkedIncident = (incidentId: string, incidentNum: string, incidentRecordN
 /** The citation's charges and incidents as the server answers them now. */
 let chargesRead: ReturnType<typeof linkedCharge>[] = [];
 let incidentsRead: ReturnType<typeof linkedIncident>[] = [];
+/** Where the screen navigated to. */
+const navigated: unknown[] = [];
+/** The writes about the citation and the lock's release, in order. */
+const calls: string[] = [];
+/** How many times the citation itself was read. */
+let citationReads = 0;
+/** What the issue check answers now. */
+let checkProblems: { code: string; message: string }[] = [];
+let issueAnswer: unknown;
+let deleteAnswer: unknown;
 /** How many times the lock was renewed. */
 let renewals = 0;
 /** When set, the read of the citation's links fails. */
@@ -70,7 +80,10 @@ const inEffectAsked: { on: string; ids: readonly string[] }[] = [];
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
   useBlocker: () => ({ status: 'idle' }),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => (to: unknown) => {
+    navigated.push(to);
+    return Promise.resolve();
+  },
   useRouterState: () => undefined,
 }));
 vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
@@ -158,10 +171,27 @@ vi.mock('../arrests/api', async (original) => ({
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  citationQuery: (cid: string) => ({ queryKey: ['citations', 'detail', cid], queryFn: () => Promise.resolve(record) }),
+  citationQuery: (cid: string) => ({
+    queryKey: ['citations', 'detail', cid],
+    queryFn: () => {
+      citationReads += 1;
+      return Promise.resolve(record);
+    },
+  }),
+  issueCitation: () => {
+    calls.push('issue');
+    if (issueAnswer instanceof Error) return Promise.reject(issueAnswer);
+    record = { ...record, isIssued: true };
+    return Promise.resolve(record);
+  },
+  deleteCitation: () => {
+    calls.push('delete');
+    if (deleteAnswer instanceof Error) return Promise.reject(deleteAnswer);
+    return Promise.resolve();
+  },
   issueCheckQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'issue-check'],
-    queryFn: () => Promise.resolve({ problems: [], warnings: [] }),
+    queryFn: () => Promise.resolve({ problems: checkProblems, warnings: [] }),
   }),
   citationCorrectionsQuery: (cid: string) => ({
     queryKey: ['citations', 'detail', cid, 'corrections'],
@@ -197,6 +227,7 @@ vi.mock('./api', async (original) => ({
       return Promise.resolve();
     },
     release: () => {
+      calls.push('release');
       record = { ...record, isLocked: false, lockedByUserId: null };
       return Promise.resolve();
     },
@@ -1463,5 +1494,191 @@ describe('charges and incidents, staged in Modify and sent with the save', () =>
     expect(await screen.findByRole('link', { name: '26-000111' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Remove|^Unlink/ })).toBeNull();
     expect(screen.queryByRole('combobox', { name: /Add a charge|Link an incident/ })).toBeNull();
+  });
+});
+
+describe('issue and delete', () => {
+  beforeEach(() => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'citation.delete', 'picklist.read'] };
+    record = base;
+    saved.length = 0;
+    saveAnswer = undefined;
+    issueAnswer = undefined;
+    deleteAnswer = undefined;
+    checkProblems = [];
+    calls.length = 0;
+    navigated.length = 0;
+    citationReads = 0;
+    acquired = 0;
+    courtRequired = false;
+  });
+
+  async function modify() {
+    const view = mount();
+    await userEvent.click(await screen.findByRole('button', { name: /^Modify/ }));
+    await screen.findByText(/You are editing/);
+    return view;
+  }
+  const issueButton = () => screen.queryByRole('button', { name: 'Issue…' });
+
+  it('offers Issue only in Modify, on a pending citation, to a role that may write', async () => {
+    mount();
+    await screen.findByRole('button', { name: /^Modify/ });
+    expect(issueButton()).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /^Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(issueButton()).toBeInTheDocument();
+  });
+
+  it('offers neither Issue nor Delete on an issued citation, even while correcting it', async () => {
+    record = { ...base, isIssued: true };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Correct issued citation…/ }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog', { name: 'Correct this issued citation?' })).getByRole('button', {
+        name: 'Continue',
+      }),
+    );
+    await screen.findByText(/You are editing/);
+    expect(issueButton()).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Delete/ })).toBeNull();
+  });
+
+  it('issues after asking, with the fresh check’s problems, then releases the lock and reads the record again', async () => {
+    const { container } = await modify();
+    checkProblems = [{ code: 'DefendantAddress', message: 'The defendant’s address is missing.' }];
+    await userEvent.click(issueButton() as HTMLElement);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Issue citation CT-1?' });
+    expect(within(dialog).getByText(/cannot be set back to pending/)).toBeInTheDocument();
+    expect(within(dialog).getByText('The defendant’s address is missing.')).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+    const readsBefore = citationReads;
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Issue' }));
+    expect(await screen.findByText('Issued.')).toBeInTheDocument();
+    expect(calls).toEqual(['issue', 'release']);
+    // Nothing was unsaved: no save before it.
+    expect(saved).toHaveLength(0);
+    await waitFor(() => expect(citationReads).toBeGreaterThan(readsBefore));
+    expect(screen.queryByText(/You are editing/)).toBeNull();
+  });
+
+  it('saves unsaved changes first, under the lock, and lists the check read after that save', async () => {
+    await modify();
+    // The check before the save would have named the court; the one after it names only the address.
+    checkProblems = [{ code: 'CourtName', message: 'The court is missing.' }];
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' at night');
+    checkProblems = [{ code: 'DefendantAddress', message: 'The defendant’s address is missing.' }];
+    await userEvent.click(issueButton() as HTMLElement);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Issue citation CT-1?' });
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ description: 'Speeding at night' });
+    // The save kept the lock: Issue is sent under it.
+    expect(calls).toEqual([]);
+    expect(within(dialog).getByText('The defendant’s address is missing.')).toBeInTheDocument();
+    expect(within(dialog).queryByText('The court is missing.')).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Issue' }));
+    expect(await screen.findByText('Issued.')).toBeInTheDocument();
+    expect(calls).toEqual(['issue', 'release']);
+  });
+
+  it('sends no Issue when the save before it fails, showing the save’s error and keeping the edit', async () => {
+    saveAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'record.voided',
+      title: 'Refused',
+      detail: 'Refused by the server.',
+    });
+    await modify();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' at night');
+    await userEvent.click(issueButton() as HTMLElement);
+    expect(await screen.findByText(/Refused by the server/)).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(calls).toEqual([]);
+    expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('Speeding at night');
+  });
+
+  it('puts a refused Issue’s problems in the checklist in the server’s words, with focus there, issuing nothing', async () => {
+    issueAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'citation.issue.incomplete',
+      title: 'Not ready',
+      problems: [{ code: 'DefendantName', message: 'The server says the defendant’s name is missing.' }],
+    });
+    await modify();
+    await userEvent.click(issueButton() as HTMLElement);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Issue citation CT-1?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Issue' }));
+    const checklist = await screen.findByRole('region', { name: 'Issue checklist' });
+    expect(within(checklist).getByText('The citation was not issued')).toBeInTheDocument();
+    expect(within(checklist).getByText('The server says the defendant’s name is missing.')).toBeInTheDocument();
+    await waitFor(() => expect(document.getElementById('citation-checklist')).toHaveFocus());
+    expect(screen.queryByText('Issued.')).toBeNull();
+    expect(record.isIssued).toBe(false);
+    // Still editing, under the lock.
+    expect(calls).toEqual(['issue']);
+    expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+  });
+
+  it('deletes a pending citation after asking and leads to the list, which says so', async () => {
+    const { container } = mount();
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete this pending citation?' });
+    expect((await axe(container)).violations).toEqual([]);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(navigated).toHaveLength(1));
+    expect(calls).toEqual(['delete']);
+    expect(navigated[0]).toMatchObject({ to: '/citations', state: { citationDeleted: { id, recordNumber: 40001 } } });
+  });
+
+  it('lets its own lock go first while editing, then deletes, and reads nothing of the citation after', async () => {
+    await modify();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' at night');
+    await userEvent.click(screen.getByRole('button', { name: 'Delete…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete this pending citation?' });
+    expect(within(dialog).getByText(/Your unsaved changes are discarded/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(navigated).toHaveLength(1));
+    expect(calls).toEqual(['release', 'delete']);
+    expect(saved).toHaveLength(0);
+    const readsAfter = citationReads;
+    // A refetch the release asked for, or a focus, reads nothing of the deleted citation.
+    await act(() => client.invalidateQueries());
+    expect(citationReads).toBe(readsAfter);
+  });
+
+  it('shows the server’s refusal of a delete as worded and reads the citation again', async () => {
+    deleteAnswer = new ApiProblem(422, {
+      status: 422,
+      code: 'citation.delete.not-draft',
+      title: 'Refused',
+      detail: 'Only a pending citation can be deleted.',
+    });
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete…' }));
+    await userEvent.click(
+      within(await screen.findByRole('alertdialog', { name: 'Delete this pending citation?' })).getByRole('button', {
+        name: 'Delete',
+      }),
+    );
+    expect(await screen.findByText(/Only a pending citation can be deleted/)).toBeInTheDocument();
+    await waitFor(() => expect(document.getElementById('citation-action-result')).toHaveFocus());
+    expect(navigated).toHaveLength(0);
+    const before = citationReads;
+    await act(() => client.invalidateQueries({ queryKey: ['citations', 'detail', id], exact: true }));
+    expect(citationReads).toBeGreaterThan(before);
+  });
+
+  it('offers no Delete under another user’s lock, or without citation.delete', async () => {
+    record = { ...base, isLocked: true, lockedByUserId: 'someone' };
+    const view = mount();
+    await screen.findByText(/Speeding/);
+    expect(screen.queryByRole('button', { name: 'Delete…' })).toBeNull();
+    view.unmount();
+    record = base;
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read'] };
+    mount();
+    await screen.findByRole('button', { name: /^Modify/ });
+    expect(screen.queryByRole('button', { name: 'Delete…' })).toBeNull();
   });
 });
