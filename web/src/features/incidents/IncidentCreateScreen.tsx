@@ -332,6 +332,21 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
           </div>
         </section>
 
+        <DuplicateWarning
+          request={{
+            cfsNumber: watch('cfsNum'),
+            locationId: location.value,
+            occurredOn: occurredOnIso(watch(), zone, settings),
+          }}
+          zone={zone}
+          clock={settings.timeDisplayFormat}
+          onMatches={(m) => {
+            setDuplicates(m);
+            duplicatesConfirmed.current = false;
+            setAskDuplicates(false);
+          }}
+        />
+
         <section className={styles.card} aria-labelledby="new-sec-what">
           <h2 id="new-sec-what" className={styles.cardTitle}>
             What happened
@@ -359,20 +374,6 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
           />
         </section>
 
-        <DuplicateWarning
-          request={{
-            cfsNumber: watch('cfsNum'),
-            locationId: location.value,
-            occurredOn: occurredOnIso(watch(), zone, settings),
-          }}
-          zone={zone}
-          clock={settings.timeDisplayFormat}
-          onMatches={(m) => {
-            setDuplicates(m);
-            duplicatesConfirmed.current = false;
-            setAskDuplicates(false);
-          }}
-        />
         {askDuplicates && (
           <StatusMessage
             kind="warning"

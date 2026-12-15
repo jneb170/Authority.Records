@@ -66,6 +66,7 @@ export function NameFields({
               onSelectionChange={onNameType}
             />
           )}
+          {isPerson && <FormCheckbox {...b} name="isUnidentified" label="Unidentified person (John or Jane Doe)" />}
           <FormText
             {...b}
             name="lastOrBusinessName"
@@ -91,7 +92,6 @@ export function NameFields({
               />
               <FormText {...b} name="deceasedDate" label="Date of death" type="date" />
               <FormCheckbox {...b} name="isCitizen" label="US citizen" />
-              <FormCheckbox {...b} name="isUnidentified" label="Unidentified person (John or Jane Doe)" />
             </>
           )}
         </div>
