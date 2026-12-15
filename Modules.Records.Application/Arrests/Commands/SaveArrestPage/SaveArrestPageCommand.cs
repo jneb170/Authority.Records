@@ -27,7 +27,8 @@ public sealed record SaveArrestPageCommand(
     string? EntryTimeZoneId = null,
     // #134 step 4: the user's answer when the entered arrest time happened twice as the clocks went back.
     AmbiguousTimeChoice? ArrestedAtChoice = null,
-    // 1.25 PR 5: the version of the arrest the screen read; a save over a newer one is refused. Null: not checked.
+    // 1.25 PR 5: the version of the arrest the screen read; a save over a newer one is refused. Required by the validator
+    // (RecordVersionRules, 1.25 cleanup B).
     Guid? ExpectedVersion = null,
     // 1.25 PR 8: whether only the date of the arrest is known, as on create (true keeps a date-only arrest date-only
     // when its date is corrected; false records the time as known). Null, as before the field existed: a time changed

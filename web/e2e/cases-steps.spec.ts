@@ -35,7 +35,7 @@ async function newCase(
       headers: h,
       data: { incidentNum: '', localNum: '', cfsNum: '', description: `Case steps e2e: ${label}` },
     }),
-  )) as { id: string; recordNumber: number; details: { incidentNum: string } };
+  )) as { id: string; recordNumber: number; version: string; details: { incidentNum: string } };
   const locations = (await ok(await page.request.get('/api/v1/locations?PageSize=1'))) as {
     items?: { id: string }[];
   };
@@ -47,6 +47,7 @@ async function newCase(
       data: {
         // The save replaces every field: the number the create generated goes back as it is.
         incidentNum: created.details.incidentNum,
+        expectedVersion: created.version,
         localNum: '',
         cfsNum: '',
         description: `Case steps e2e: ${label}`,

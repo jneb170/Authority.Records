@@ -25,7 +25,7 @@ Under `Modules.Records.Application/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Locations/Commands/CreateLocation/CreateLocationHandler.cs` | 19-42 | `Handle` (19) | Creates what `CreateLocationCommand.cs` sends: **no duplicate check**. |
-| `Locations/Commands/UpdateLocationDetails/UpdateLocationDetailsHandler.cs` | 24-54 | `Handle` (24), `EnsureVersion` (51) | The only save: every field replaced, under the lock, then the version (null: not checked). |
+| `Locations/Commands/UpdateLocationDetails/UpdateLocationDetailsHandler.cs` | 24-54 | `Handle` (24), `EnsureVersion` (51) | The only save: every field replaced, under the lock, then the version (required by the validator since 1.25 cleanup B). |
 | `Locations/Validators/CreateLocationCommandValidator.cs` | 6-45 | `CreateLocationCommandValidator` | Street and city required, lengths; `UpdateLocationDetailsCommandValidator.cs` copies it. **No coordinate format or range.** |
 | `Locations/Queries/GetLocationsPage/GetLocationsPageHandler.cs` | 22-86 | `Handle` (22), `Sort` (67) | The list: lower-cased contains on street, "number street", place, city; ZIP prefix. |
 | `Locations/Queries/SearchLocations/SearchLocationsHandler.cs` | 22-56 | `Handle` (22) | Classic modal: plain `Contains`, **case-sensitive on PostgreSQL**; 100 rows. |

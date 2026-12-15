@@ -22,5 +22,6 @@ public sealed record UpdateLocationDetailsCommand(
     string? CommonPlaceName = null,
     string? Comments = null,
     [property: AuditRedact(AuditMask.Omit)] string? Address = null,
-    // 1.25 PR 5: the version of the location the screen read; a save over a newer one is refused. Null: not checked.
+    // 1.25 PR 5: the version of the location the screen read; a save over a newer one is refused. Required by the validator
+    // (RecordVersionRules, 1.25 cleanup B).
     Guid? ExpectedVersion = null) : IRequest;

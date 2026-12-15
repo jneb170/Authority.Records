@@ -38,12 +38,13 @@ async function draftWithRobbery(page: Page): Promise<string> {
       headers: h,
       data: { incidentNum: '', localNum: '', cfsNum: '', description: 'NIBRS e2e: robbery' },
     }),
-  )) as { id: string; details: { incidentNum: string } };
+  )) as { id: string; version: string; details: { incidentNum: string } };
   await ok(
     await page.request.put(`/api/v1/incidents/${created.id}`, {
       headers: h,
       data: {
         incidentNum: created.details.incidentNum,
+        expectedVersion: created.version,
         localNum: '',
         cfsNum: '',
         description: 'NIBRS e2e: robbery',

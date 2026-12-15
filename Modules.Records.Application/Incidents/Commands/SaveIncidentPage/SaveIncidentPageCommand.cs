@@ -18,7 +18,8 @@ public sealed record SaveIncidentPageCommand(
     // tagged with it, so its offset and zone describe the instant as it was entered even if the agency's
     // setting changed while the page was open. Null: the agency's current zone.
     string? OccurredOnTimeZoneId = null,
-    // 1.25 PR 5: the version of the incident the screen read; a save over a newer one is refused. Null: not checked.
+    // 1.25 PR 5: the version of the incident the screen read; a save over a newer one is refused. Required by the validator
+    // (RecordVersionRules, 1.25 cleanup B).
     Guid? ExpectedVersion = null) : IRequest, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>

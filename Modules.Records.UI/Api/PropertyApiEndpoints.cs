@@ -88,7 +88,9 @@ public static class PropertyApiEndpoints
             .WithSummary("Save the item's details (requires the lock while someone else may hold it); 200 with the fields that changed and the cross-references")
             .WithDescription("Replaces every field in details; a field left out is cleared. A match never refuses a save: when the serial, "
                 + "owner-applied number, make or description changed, the item's candidates come back as crossReferences. isIdentifiable "
-                + "is required. A role that may edit property but not read the index gets a 204. details.vehicleId as on the create; "
+                + "is required. expectedVersion, the item's version as read, is required too (400 validation naming ExpectedVersion), and "
+                + "a save over a newer one is a 409 concurrency. A role that may edit property but not read the index gets a 204. "
+                + "details.vehicleId as on the create; "
                 + "a vehicle link you cannot read stays when you leave it out. A vehicle-coded item keeps a serial it already has, "
                 + "but cannot take a new one without naming its vehicle (422 property.serial).");
         property.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)

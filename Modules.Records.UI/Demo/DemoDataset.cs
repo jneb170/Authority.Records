@@ -568,6 +568,9 @@ internal static partial class DemoDataset
 
             try
             {
+                // Read under the lock, as the page does when its edit begins (1.25: a save names the version it began from).
+                var version = await db.Locations.AsNoTracking()
+                    .Where(x => x.Id == l.Id).Select(x => x.ContentVersion).SingleAsync();
                 await sender.Send(new UpdateLocationDetailsCommand(
                     l.Id,
                     StreetAddress: p.Street,
@@ -584,8 +587,7 @@ internal static partial class DemoDataset
                     CommonPlaceName: p.PlaceName,
                     Comments: l.Comments,
                     Address: FormatAddress(p),
-                    // Read before the lock, which does not change it (1.25: a save names the version it began from).
-                    ExpectedVersion: l.ContentVersion));
+                    ExpectedVersion: version));
                 moved++;
             }
             finally

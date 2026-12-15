@@ -109,6 +109,7 @@ test('a save over a version saved meanwhile is refused, and the newest version c
   await description.fill('Changed on screen, not saved yet.');
 
   const read = (await (await page.request.get(`/api/v1/incidents/${id}`)).json()) as {
+    version: string;
     details: { incidentNum: string; cfsNum?: string | null; localNum?: string | null; description?: string | null };
     locationId?: string | null;
     occurredOn?: string | null;
@@ -122,6 +123,7 @@ test('a save over a version saved meanwhile is refused, and the newest version c
     headers: { [token.headerName]: token.requestToken },
     data: {
       incidentNum: read.details.incidentNum,
+      expectedVersion: read.version,
       cfsNum: read.details.cfsNum,
       localNum: read.details.localNum,
       description: 'Saved elsewhere meanwhile.',
@@ -158,6 +160,7 @@ test('a newer read landing while editing keeps the edit, and the save over it is
 
   // Another save moves the version and changes a field this user did not touch.
   const read = (await (await page.request.get(`/api/v1/incidents/${id}`)).json()) as {
+    version: string;
     details: { incidentNum: string; localNum?: string | null; description?: string | null };
     locationId?: string | null;
     occurredOn?: string | null;
@@ -172,6 +175,7 @@ test('a newer read landing while editing keeps the edit, and the save over it is
     headers: { [token.headerName]: token.requestToken },
     data: {
       incidentNum: read.details.incidentNum,
+      expectedVersion: read.version,
       cfsNum: cfs,
       localNum: read.details.localNum,
       description: read.details.description,
