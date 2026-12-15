@@ -36,6 +36,15 @@ describe('staged links', () => {
     expect(hasLinkChanges(s, ['b'])).toBe(false);
   });
 
+  it('unlinks a staged link someone else made meanwhile, and only drops one not linked', () => {
+    const staged = stageAdd(noLinks, inc('b'), []);
+    expect(stageRemove(staged, 'b', ['b']).removeIncidentIds).toEqual(['b']);
+    expect(stageRemove(staged, 'b', ['b']).addIncidents).toEqual([]);
+    expect(stageRemove(staged, 'b', [])).toMatchObject({ addIncidents: [], removeIncidentIds: [] });
+    // Unlinking it twice marks it once.
+    expect(stageRemove(stageRemove(staged, 'b', ['b']), 'b', ['b']).removeIncidentIds).toEqual(['b']);
+  });
+
   it('drops a staged add on remove, and undoes a removal', () => {
     const s = stageRemove(stageAdd(noLinks, inc('b'), []), 'b');
     expect(s.addIncidents).toEqual([]);

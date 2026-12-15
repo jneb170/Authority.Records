@@ -665,6 +665,17 @@ describe('the arrest record', () => {
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 
+  it('reads an arrest again on Try again when Back finds it deleted here with its record gone from the cache', async () => {
+    // Back to the arrest after the list opened: only the mark is left, and the screen's read was set up with no fetch allowed.
+    mount((c) => markArrestDeleted(c, id));
+    expect(await screen.findByRole('heading', { level: 1, name: /not found/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Modify/ })).toBeNull();
+    // Restored elsewhere since: Try again reads it.
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: /^Modify/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+  });
+
   it('keeps the version the edit began from while only links or charges are staged', async () => {
     saved.length = 0;
     mount();
