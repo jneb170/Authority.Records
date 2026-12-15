@@ -1844,6 +1844,23 @@ describe('narratives, changed while the citation is edited', () => {
     expect(await within(card).findByRole('form', { name: 'Add a narrative' })).toBeInTheDocument();
   });
 
+  it('renews the citation’s lock while the user types a narrative', async () => {
+    mount();
+    const card = await screen.findByRole('region', { name: 'Narratives' });
+    await userEvent.click(screen.getByRole('button', { name: /^Modify/ }));
+    await screen.findByText(/You are editing/);
+    const add = await within(card).findByRole('form', { name: 'Add a narrative' });
+    // A third of the lock's timeout has passed: typing the narrative renews it, as typing in the form would.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 250_000);
+    try {
+      const before = renewals;
+      await userEvent.type(within(add).getByRole('textbox', { name: /^Narrative/ }), 'S');
+      await waitFor(() => expect(renewals).toBe(before + 1));
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('offers no narrative change without records.write, however the citation is edited', async () => {
     user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read', 'records.read'] };
     mount();
