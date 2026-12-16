@@ -100,12 +100,18 @@ internal sealed class ListExporter(
     /// <param name="fetchPage">Sends the list's page query for a 1-based page at the maximum page size.</param>
     /// <param name="filterDescription">The filter in words, without identifiers.</param>
     /// <param name="notes">Extra notes for the end of the file, e.g. that a capped list was cut by the screen's own limit.</param>
+    /// <param name="withheldFilterDescription">
+    /// The filter in words without the text the user typed, logged instead when the list showed a victim's true name behind
+    /// a pseudonym (roadmap 1.14, D16, <see cref="AuditScope.TypedCriteriaWithheld"/>), so the log of outputs, as the audit
+    /// row, never holds the typed name beside it.
+    /// </param>
     public async Task<CsvExport> ExportAsync<TRow>(
         ExportShape<TRow> shape,
         Func<ISender, int, CancellationToken, Task<PagedResult<TRow>>> fetchPage,
         string filterDescription,
         CancellationToken cancellationToken,
-        IReadOnlyList<string>? notes = null)
+        IReadOnlyList<string>? notes = null,
+        string? withheldFilterDescription = null)
     {
         var first = await fetchPage(sender, 1, cancellationToken);
         var rows = new List<TRow>(first.Items);
@@ -125,7 +131,7 @@ internal sealed class ListExporter(
                     rows.AddRange(last.Items);
                 }
             },
-            () => lastTotal);
+            () => lastTotal, withheldFilterDescription: withheldFilterDescription);
     }
 
     /// <summary>
@@ -142,8 +148,14 @@ internal sealed class ListExporter(
 
     private async Task<CsvExport> FinishAsync<TRow>(
         ExportShape<TRow> shape, List<TRow> rows, int total, string filterDescription, CancellationToken cancellationToken,
-        IReadOnlyList<string>? notes, Func<Task> readRest, Func<int> finalTotal, bool capped = false)
+        IReadOnlyList<string>? notes, Func<Task> readRest, Func<int> finalTotal, bool capped = false,
+        string? withheldFilterDescription = null)
     {
+        // Asked when the entry is written, after the pages that decide it were read.
+        string Description() => withheldFilterDescription is not null && AuditScope.Current?.TypedCriteriaWithheld == true
+            ? withheldFilterDescription
+            : filterDescription;
+
         var agencyId = tenant.GetAgencyId();
         var (limit, marking) = await PrintSettings.ExportSettingsAsync(db, agencyId, cancellationToken);
         var log = new RecordOutputLog(db, tenant, timeZones, _clock);
@@ -151,7 +163,7 @@ internal sealed class ListExporter(
 
         if (total > limit)
         {
-            log.AddRefusedExport(reservation, shape.OutputType, RecordOutputs.Csv, filterDescription, total);
+            log.AddRefusedExport(reservation, shape.OutputType, RecordOutputs.Csv, Description(), total);
             await db.SaveChangesAsync(cancellationToken);
             throw new InvalidOperationException(
                 string.Create(System.Globalization.CultureInfo.InvariantCulture,
@@ -183,7 +195,7 @@ internal sealed class ListExporter(
         allNotes.Add($"Output {reservation.DisplayNumber}. {marking}");
 
         var content = Csv.Write(shape.Headers, kept.Select(r => shape.Cells(r)), allNotes);
-        log.AddExport(reservation, shape.OutputType, RecordOutputs.Csv, filterDescription, kept.Count, withheld);
+        log.AddExport(reservation, shape.OutputType, RecordOutputs.Csv, Description(), kept.Count, withheld);
         await db.SaveChangesAsync(cancellationToken);
 
         var stamp = AgencyTimeZone.ToAgencyTime(reservation.AtUtc, zone).ToString("yyyyMMdd-HHmm", System.Globalization.CultureInfo.InvariantCulture);

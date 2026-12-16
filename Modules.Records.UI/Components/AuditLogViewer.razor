@@ -621,6 +621,7 @@ else if (_result is not null)
             AuditIdentifier.PlateNumber => "License plate",
             AuditIdentifier.SerialNumber => "Serial number or VIN",
             AuditIdentifier.CourtDocumentNumber => "Warrant or court document number",
+            AuditIdentifier.SearchTerm => "Name or text searched (where it was withheld)",
             _ => kind.ToString(),
         }))
         .ToList();

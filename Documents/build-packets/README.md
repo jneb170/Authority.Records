@@ -270,12 +270,10 @@ builder takes the recommendation and notes it in the PR. These should be answere
   citations keep no close time. Recommended: a nullable `ClosedAtUtc` on the three report tables.
 - **1.8 PR 3:** 1.1's review freeze must cover attachments or exempt them (`ReviewFreezeCoverageTests`
   fails otherwise). Recommended: cover them.
-- **1.14 PR 3b:** two rulings of 7 December disagree on whether a protected pseudonym victim is found by
-  the Names search for a non-holder (1.19's "the name's own page and search" against 1.14 question 1).
-  Recommended: 1.14's, and correct the 1.19 wording. The attack of 15 December adds: the possible-matches check
-  still shows such a victim's record; kept so by default (`Documents/rulings/1.14.md`), with the choice that
-  closes the gap left open for the owner ([1.14-attack-notes](1.14-attack-notes.md), question 1). Does not hold
-  PR 2 or 3a.
+- **1.14 (after PR 3b):** PR 3b built 1.14's question 1 and corrected the 1.19 wording, as recommended. The
+  possible-matches check still shows a protected victim's record, kept so by default (`Documents/rulings/1.14.md`);
+  the choice that closes that gap stays open for the owner ([1.14-attack-notes](1.14-attack-notes.md), question 1).
+  It holds no PR.
 - **1.20 PR 9 and 1.6 PR 13:** the subject rows are answered (#620: updated in place, `Documents/rulings/1.20.md`).
   Open since the attack of 9 December ([1.20-attack-notes](1.20-attack-notes.md), question 2): 1.6 PR 13 takes
   update rights on the audit tables from the application's database roles, and a tombstone is an update.
@@ -490,8 +488,7 @@ Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.14-pr3b](1.14-pr3b.md) | persons and organizations, with juveniles and pseudonyms | L | Opus `xhigh` |  | nothing unmerged |
-| [1.14-pr4](1.14-pr4.md) | the HTTP API | S to M | Opus `xhigh` |  | 1.14 PR 3b |
+| [1.14-pr4](1.14-pr4.md) | the HTTP API | S to M | Opus `xhigh` |  | nothing unmerged |
 | [1.14-pr5](1.14-pr5.md) | the React screen and the command palette | M | Opus `high` |  | 1.14 PR 4 |
 | [1.14-pr6](1.14-pr6.md) | organizations from the organization index | M | Opus `xhigh` |  | 1.14 PR 3b, 4 and 5; 1.13 PR 2 and 3b |
 

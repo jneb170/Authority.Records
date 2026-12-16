@@ -5,7 +5,9 @@ using Microsoft.EntityFrameworkCore.Query;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Matching;
+using Modules.Records.Application.Printing;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Search.Sources;
@@ -14,8 +16,10 @@ namespace Modules.Records.Application.Search.Sources;
 /// Persons and organizations (roadmap 1.14, D4, D5, D14): the name index's names of one type, through the one name
 /// matcher (<see cref="NameSearchMatcher"/>, A8), so the box finds what the Names list finds. Read for a caller with
 /// <c>name.read</c> in an agency, through <c>NameReadModels.WhereVisibleTo</c>, which keeps a juvenile-only name from a
-/// caller who may see none of its records (D15 of 1.3); the jurisdiction and merges apply too. Ranked: every word a key, then every word a start, then sounds-like (persons, D5), then by last and first
-/// name. The row: the name, and for a person the date of birth, sex and race, never an identifier (D9).
+/// caller who may see none of its records (D15 of 1.3); the jurisdiction and merges apply too, and the pseudonym rule of
+/// every name lookup (D12, D13, A1: <see cref="NameSearchScreen"/>). Ranked: every word a key, then every word a start,
+/// then sounds-like (persons, D5), then by last and first name. The row: the name, and for a person the date of birth,
+/// sex and race, never an identifier (D9); for a holder, a protected victim's pseudonym beside the name.
 /// </summary>
 internal sealed class NameSearchSource(string kind, string nameType) : ISearchSource
 {
@@ -58,8 +62,13 @@ internal sealed class NameSearchSource(string kind, string nameType) : ISearchSo
             make.Parameters[0]);
 
         var rows = await Names(context).Where(n => ids.Contains(n.Id)).Select(projection).ToDictionaryAsync(r => r.Id, cancellationToken);
-        return ids.Where(rows.ContainsKey).Select(id => rows[id]).Select(r => new SearchResultItemDto(
-            Kind, r.Id, r.RecordNumber, Title(r), Details(r), null, null, MatchedOn(term, r), r.SoundsLike)).ToList();
+        var shown = ids.Where(rows.ContainsKey).ToList();
+        // A holder sees a protected victim's true name with the pseudonym beside it, as on the incident's screens, and the
+        // view is recorded (D13); the pseudonym itself only where it is shown on a screen they can open (an incident they read).
+        var pseudonyms = await context.Names.ShownAsync(shown, cancellationToken);
+        return shown.Select(id => rows[id]).Select(r => new SearchResultItemDto(
+            Kind, r.Id, r.RecordNumber, Title(r), Details(r), null, null, MatchedOn(term, r), r.SoundsLike,
+            pseudonyms.TryGetValue(r.Id, out var victim) && victim.NameCell != PrintPseudonyms.NameWithheld ? victim.Pseudonym : null)).ToList();
     }
 
     private sealed record Row(
@@ -73,12 +82,16 @@ internal sealed class NameSearchSource(string kind, string nameType) : ISearchSo
             NameSearchTerm.Read(context.Term.Token, context.Today));
     }
 
-    /// <summary>The names of this type the caller may see (D15 through <c>WhereVisibleTo</c>), not merged away.</summary>
+    /// <summary>
+    /// The names of this type the caller may see (D15 through <c>WhereVisibleTo</c>), not merged away, without a protected
+    /// victim the caller may not see the true name of (D12, by record id whatever reading matched): the one query both the
+    /// matching ids and the rows are read from, so the count is what the rows show.
+    /// </summary>
     private IQueryable<NameReadModel> Names(SearchContext context)
     {
         var jurisdictionId = context.JurisdictionId;
-        return context.Db.NameReadModels.AsNoTracking().WhereVisibleTo(context.Access)
-            .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null && n.NameType == nameType);
+        return context.Names.Findable(context.Db.NameReadModels.AsNoTracking().WhereVisibleTo(context.Access)
+            .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null && n.NameType == nameType));
     }
 
     private static string Title(Row r)

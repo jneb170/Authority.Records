@@ -200,6 +200,44 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
     }
 
     [PostgresFact]
+    public async Task A_protected_victim_is_left_out_unless_the_grant_covers_the_incident_with_no_scan_and_within_the_budget()
+    {
+        // Name 5005 (an invented surname) is a victim with a pseudonym in force ("V.6") on an incident of this agency that
+        // no one recorded as theirs (the fixture's choices).
+        const int g = 5005;
+        Assert.True(SearchVolumeFixture.HasPseudonym(g));
+        var victim = SearchVolumeFixture.IdOf("name", g);
+        var holder = new HashSet<string>(Reads) { Permissions.RecordsPseudonym };
+        (string Who, IReadOnlySet<string> Held, Func<string, PermissionScope?>? ScopeOf, bool Finds)[] readers =
+        [
+            ("a reader without records.pseudonym", Reads, null, false),
+            ("a holder agency-wide", holder, null, true),
+            ("a holder of their own records", holder, p => p == Permissions.RecordsPseudonym ? PermissionScope.Own : PermissionScope.Agency, false),
+        ];
+        var surname = Of("NameReadModels", "LastOrBusinessName", "name", g);
+        foreach (var term in new[] { surname, $"{Of("NameReadModels", "FirstName", "name", g)} {surname}", Of("NameReadModels", "RecordNumber", "name", g) })
+        foreach (var (who, held, scopeOf, finds) in readers)
+        {
+            await SearchAsync(term, held: held, scopeOf: scopeOf);
+            var (result, elapsed, commands) = await SearchAsync(term, held: held, scopeOf: scopeOf);
+            output.WriteLine($"{term}, {who}: {elapsed.TotalMilliseconds:F0} ms, {commands.Count} statements");
+
+            var row = result.Groups.SingleOrDefault(r => r.Kind == SearchKinds.Person)?.Items.SingleOrDefault(i => i.RecordId == victim);
+            Assert.True(finds == row is not null, $"\"{term}\", {who}: found {row is not null}.");
+            if (row is not null)
+                Assert.Equal("V.6", row.Pseudonym);
+            Assert.True(elapsed < TimeSpan.FromSeconds(2), $"\"{term}\", {who}: took {elapsed.TotalSeconds:F2} s.");
+            foreach (var command in commands.Where(c => SearchedTables.Any(t => c.Text.Contains($"\"{t}\"", StringComparison.Ordinal))))
+            {
+                var plan = Explain(command);
+                foreach (var table in SearchedTables)
+                    Assert.False(plan.Contains($"Seq Scan on \"{table}\"", StringComparison.Ordinal),
+                        $"\"{term}\", {who}: scans {table}:\n{command.Text}\n{plan}");
+            }
+        }
+    }
+
+    [PostgresFact]
     public async Task Case_is_ignored_on_each_number_and_address_field()
     {
         const int g = 4583;
@@ -250,16 +288,20 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
         Assert.Empty((await SearchAsync(citation[..2] + "%" + citation[^4..], SearchKinds.Citation)).Result.Groups);
     }
 
-    private async Task<(SearchAllResult Result, TimeSpan Elapsed, List<CapturedCommand> Commands)> SearchAsync(string term, string? kind = null)
+    /// <param name="held">The permissions held (<see cref="Reads"/> by default), each at <paramref name="scopeOf"/>'s scope or agency-wide.</param>
+    private async Task<(SearchAllResult Result, TimeSpan Elapsed, List<CapturedCommand> Commands)> SearchAsync(
+        string term, string? kind = null, IReadOnlySet<string>? held = null, Func<string, PermissionScope?>? scopeOf = null)
     {
+        held ??= Reads;
         var database = fixture.Database;
         var capture = new CommandCapture();
         await using var db = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database.ConnectionString).AddInterceptors(capture).Options,
             new TestTenantProvider(database.TenantId, database.AgencyId),
             new TestDomainEventDispatcher(),
-            recordAccess: new FixedAccess(RecordAccess.For(database.AgencyId, SearchVolumeFixture.Clerk, Reads.Contains)));
-        var handler = new SearchAllHandler(db, new TestTenantProvider(database.TenantId, database.AgencyId));
+            recordAccess: new FixedAccess(RecordAccess.For(database.AgencyId, SearchVolumeFixture.Clerk, held.Contains,
+                scopeOf: scopeOf is null ? null : p => held.Contains(p) ? scopeOf(p) : null)));
+        var handler = new SearchAllHandler(db, new TestTenantProvider(database.TenantId, database.AgencyId), new ReadsUser(held));
 
         var clock = Stopwatch.StartNew();
         var result = await handler.Handle(new SearchAllQuery(term, kind), CancellationToken.None);
@@ -368,7 +410,8 @@ public sealed class PostgresSearchTermTests : IDisposable
             new TestDomainEventDispatcher(),
             recordAccess: new FixedAccess(RecordAccess.For(Database.AgencyId, Guid.NewGuid(),
                 p => p is Permissions.RecordsRead or Permissions.IncidentRead or Permissions.LocationRead)));
-        var result = await new SearchAllHandler(db, new TestTenantProvider(Database.TenantId, Database.AgencyId))
+        var result = await new SearchAllHandler(db, new TestTenantProvider(Database.TenantId, Database.AgencyId),
+                new ReadsUser(new HashSet<string> { Permissions.RecordsRead, Permissions.IncidentRead, Permissions.LocationRead }))
             .Handle(new SearchAllQuery(term, kind), CancellationToken.None);
         return result.Groups.SelectMany(g => g.Items).Select(i => i.RecordId).ToList();
     }
@@ -406,4 +449,13 @@ public sealed class PostgresSearchTermTests : IDisposable
     {
         public RecordAccess Current => access;
     }
+
+}
+
+/// <summary>A user holding exactly the permissions given, agency-wide: the reader the tests' record access is made for.</summary>
+file sealed class ReadsUser(IReadOnlySet<string> held) : ICurrentUserContext
+{
+    public bool IsInRole(string roleName) => false;
+    public bool HasPermission(string permission) => held.Contains(permission);
+    public bool IsDemoUser => false;
 }

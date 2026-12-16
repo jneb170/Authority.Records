@@ -403,9 +403,12 @@ public sealed class ExportNameListHandler(ISender sender, IApplicationDbContext 
         var q = request.Query;
         var c = q.Criteria;
         // A licence number is an identifier: the log says a licence search was made, never which number.
-        var description = ExportShapes.Describe(
-            // A date typed in the name (1.14, A8) is a date of birth: the name's text is quoted without it.
-            ("type", c?.NameType), ("name contains", NameSearchTerm.WithoutDatesOfBirth(c?.NameContains)),
+        string Description(bool nameWithheld) => ExportShapes.Describe(
+            // A date typed in the name (1.14, A8) is a date of birth: the name's text is quoted without it. Where the list
+            // showed a victim's true name behind a pseudonym (1.14, D16), the log says a name was searched, never which.
+            ("type", c?.NameType),
+            ("name contains", nameWithheld ? null : NameSearchTerm.WithoutDatesOfBirth(c?.NameContains)),
+            ("name search", nameWithheld && !string.IsNullOrWhiteSpace(c?.NameContains) ? true : null),
             // A date of birth is an identifier (D11): the log says the list was narrowed by one, never to which.
             ("date of birth search",
                 c?.DateOfBirthFrom is null && c?.DateOfBirthTo is null && c?.NameContainsDateOfBirthToken is null ? null : true),
@@ -418,7 +421,7 @@ public sealed class ExportNameListHandler(ISender sender, IApplicationDbContext 
 
         return await Exporter.ExportAsync(ExportShapes.Names(Context),
             (s, page, ct) => s.Send(q with { PageNumber = page, PageSize = ListPaging.MaxPageSize }, ct),
-            description, cancellationToken);
+            Description(nameWithheld: false), cancellationToken, withheldFilterDescription: Description(nameWithheld: true));
     }
 }
 

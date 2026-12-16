@@ -15,7 +15,8 @@ namespace Modules.Records.Application.Search;
 /// </summary>
 /// <remarks>
 /// <see cref="Term"/> stays readable in the audit row with SSN- and phone-shaped runs made tokens (D16), and the three
-/// token properties let a "who searched this plate" lookup find it. <see cref="ToString"/> leaves the term out, so no
+/// token properties let a "who searched this plate" lookup find it. A search that showed a holder a protected victim's
+/// true name keeps the term only as its token (<see cref="AuditScope.WithholdTypedCriteria"/>). <see cref="ToString"/> leaves the term out, so no
 /// log line holds it; nor does any URL (#342).
 /// </remarks>
 [RequiresPermission(Permissions.RecordsRead)]
@@ -117,6 +118,11 @@ public sealed record SearchResultGroupDto(
 /// <param name="Status">A report's status; a citation's Issued or Pending.</param>
 /// <param name="MatchedOn">What the term matched, in words ("Incident number", "Record number", "Address", "Sounds like").</param>
 /// <param name="SoundsLike">A person found only by how the name sounds (D5), listed after the exact matches.</param>
+/// <param name="Pseudonym">
+/// For a holder of <c>records.pseudonym</c>, the pseudonym in force of a victim whose true name the row shows (D13), shown
+/// beside it as on the incident's screens (one of them, the same each time, for a victim with pseudonyms on several
+/// incidents, as the screens show one); null otherwise, and where the screens give the reader none to show.
+/// </param>
 public sealed record SearchResultItemDto(
     string Kind,
     Guid RecordId,
@@ -126,7 +132,8 @@ public sealed record SearchResultItemDto(
     DateOnly? Date,
     string? Status,
     string MatchedOn,
-    bool SoundsLike = false) : IAuditSubject
+    bool SoundsLike = false,
+    string? Pseudonym = null) : IAuditSubject
 {
     // A case's number is its incident's, so a case is named by its id alone, as everywhere else in the audit trail.
     public AuditSubject GetAuditSubject() => Kind == SearchKinds.Case

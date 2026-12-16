@@ -69,7 +69,7 @@ public static class PseudonymScreens
 /// prints are: what decides is never shown, only the pseudonym. The citation form and the prosecutor's filing packet keep
 /// the true name (the owner's ruling of 6 December 2026): they do not use this.
 /// </remarks>
-internal sealed class ScreenPseudonyms
+internal sealed partial class ScreenPseudonyms
 {
     /// <summary>Nothing to honour: the screens show true names, or no incident given has a pseudonym in force.</summary>
     public static readonly ScreenPseudonyms None = new(PrintPseudonyms.None, new HashSet<Guid>(), new HashSet<Guid>());
@@ -246,10 +246,23 @@ internal sealed class ScreenPseudonyms
     public static async Task<ScreenSubstitution.Shown?> ForNameAsync(
         IApplicationDbContext db, ICurrentUserContext user, Guid nameId, CancellationToken cancellationToken)
     {
+        var screens = await ForPeopleAsync(db, user, [nameId], cancellationToken);
+        var protecting = screens.IncidentsProtecting(nameId);
+        return protecting.Count == 0 ? null : screens.For(protecting.Cast<Guid?>()).PersonWithoutReveal(nameId);
+    }
+
+    /// <summary>
+    /// The pseudonyms in force on every incident the people <paramref name="nameIds"/> name are on, each with every name
+    /// merged into it (as the pseudonym's own name or as an involvement's), where the agency's screens show them: what
+    /// decides each person as <see cref="ForNameAsync"/> decides one.
+    /// </summary>
+    private static async Task<ScreenPseudonyms> ForPeopleAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
         var access = db.Access;
-        var names = new HashSet<Guid> { nameId };
-        var frontier = new List<Guid> { nameId };
-        for (var round = 0; round < 10 && frontier.Count > 0; round++)
+        var names = new HashSet<Guid>(nameIds);
+        var frontier = names.ToList();
+        for (var round = 0; round < MaxMerges && frontier.Count > 0; round++)
         {
             var batch = frontier;
             frontier = (await db.Names.AsNoTracking().ReadToDecide(access)
@@ -265,9 +278,7 @@ internal sealed class ScreenPseudonyms
                 .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident && ids.Contains(i.NameId))
                 .Select(i => i.OwnerId).ToListAsync(cancellationToken))
             .Distinct().Cast<Guid?>().ToList();
-        var screens = await LoadAsync(db, user, incidents, cancellationToken);
-        var protecting = screens.IncidentsProtecting(nameId);
-        return protecting.Count == 0 ? null : screens.For(protecting.Cast<Guid?>()).PersonWithoutReveal(nameId);
+        return await LoadAsync(db, user, incidents, cancellationToken);
     }
 
     /// <summary>

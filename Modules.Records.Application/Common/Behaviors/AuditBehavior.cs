@@ -404,7 +404,7 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         var (jurisdictionId, agencyId, userId) = actor;
         // A refused or failed search keeps its criteria too, redacted as on success: what was tried matters as much.
         // Bounded on their own, so a refusal's error codes are never cut away with long criteria.
-        var kept = rule.KeepsCriteria ? SafeCriteria(rule, request) : null;
+        var kept = rule.KeepsCriteria ? SafeCriteria(rule, request, scope.TypedCriteriaWithheld) : null;
         // A request that failed or was cancelled after its change was saved: its change rows are committed, so its row
         // says so, rather than reading as if nothing happened. The outcome stays what the caller got. A request whose
         // only change row records its own refusal (an over-cap export) saved no change.
@@ -461,12 +461,16 @@ public sealed class AuditBehavior<TRequest, TResponse>(
         };
     }
 
-    /// <summary>The criteria as the row keeps them; a request they cannot be read from must not lose its row.</summary>
-    private string SafeCriteria(AuditRequestRule rule, TRequest request)
+    /// <summary>
+    /// The criteria as the row keeps them; a request they cannot be read from must not lose its row. Read after the handler
+    /// ran, so a search that showed a victim's true name behind a pseudonym keeps its typed text as tokens only (D16 of
+    /// roadmap 1.14, <see cref="AuditScope.TypedCriteriaWithheld"/>).
+    /// </summary>
+    private string SafeCriteria(AuditRequestRule rule, TRequest request, bool withholdTypedText)
     {
         try
         {
-            return AuditCriteria.Serialize(request, tokenizer);
+            return AuditCriteria.Serialize(request, tokenizer, withholdTypedText);
         }
         catch (Exception exception)
         {

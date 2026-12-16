@@ -9,38 +9,51 @@ using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Release.Pseudonyms;
 
 namespace Modules.Records.Application.Names.Queries.GetNamesPage;
 
+/// <summary>
+/// One page of the Names list (and so of its export and the name pickers that read it): a victim who has a pseudonym in
+/// force is left out for a caller who may not see the true name before the page is counted, and a holder's view of one is
+/// recorded (roadmap 1.14, D12, D13, A1: <see cref="NameSearchScreen"/>). A caller working in no agency is listed no name.
+/// </summary>
 public sealed class GetNamesPageHandler : IRequestHandler<GetNamesPageQuery, PagedResult<NameDto>>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext _currentUser;
     private readonly TimeProvider _time;
 
     /// <param name="time">The clock that dates the agency's today, which bounds a typed date or year of birth.</param>
-    public GetNamesPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, TimeProvider? time = null)
+    public GetNamesPageHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, ICurrentUserContext currentUser, TimeProvider? time = null)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser    = currentUser;
         _time           = time ?? TimeProvider.System;
     }
 
     public async Task<PagedResult<NameDto>> Handle(GetNamesPageQuery request, CancellationToken cancellationToken)
     {
+        var screen = await ScreenPseudonyms.ForNameSearchAsync(_dbContext, _currentUser, cancellationToken);
+        if (screen.ListsNoName)
+            return new PagedResult<NameDto>([], 0, 1, request.PageSize);
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var match = request.Criteria.NeedsMatcher()
             ? await NameMatchContext.ReadAsync(_dbContext, jurisdictionId, _time, cancellationToken)
             : null;
-        var query = _dbContext.NameReadModels
-            .AsNoTracking()
-            .WhereVisibleTo(_dbContext.Access)
-            .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null)
+        var query = screen.Findable(_dbContext.NameReadModels
+                .AsNoTracking()
+                .WhereVisibleTo(_dbContext.Access)
+                .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null))
             .ApplySearch(request.Criteria, match);
 
         var (rows, totalCount, page) = await Sort(query, request.SortField, request.SortDescending, request.Criteria.SoundsLikeOnly(match))
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
+        await screen.ShownAsync(rows.Select(r => r.Id).ToList(), cancellationToken);
         return new PagedResult<NameDto>(rows.Select(r => r.ToDto()).ToList(), totalCount, page, request.PageSize);
     }
 

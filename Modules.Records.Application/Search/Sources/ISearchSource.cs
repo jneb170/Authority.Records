@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Release.Pseudonyms;
 
 using Modules.Records.Domain.Common;
 
@@ -29,14 +30,19 @@ internal interface ISearchSource
     Task<IReadOnlyList<SearchResultItemDto>> RowsAsync(SearchContext context, IReadOnlyList<Guid> ids, CancellationToken cancellationToken);
 }
 
-/// <summary>What every source reads: the handler's context, the caller's access taken once, the jurisdiction and the term.</summary>
+/// <summary>
+/// What every source reads: the handler's context, the caller's access taken once, the jurisdiction and the term, and for
+/// the name groups the pseudonym rule decided once (D12, D13: <see cref="NameSearchScreen"/>; one that lists no name when
+/// no name group runs).
+/// </summary>
 internal sealed record SearchContext(
     IApplicationDbContext Db,
     RecordAccess Access,
     Guid JurisdictionId,
     SearchTerm Term,
     AgencySettings Settings,
-    DateOnly Today);
+    DateOnly Today,
+    NameSearchScreen Names);
 
 /// <summary>The sources, in the order D2 shows their groups for a term that is not a number.</summary>
 internal static class SearchSources

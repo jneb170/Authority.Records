@@ -60,6 +60,7 @@ public sealed class AuditIdentifierTokensTests
     [InlineData(AuditIdentifier.DriversLicenseNumber, "tx 1234 5678", "TX12345678")]
     [InlineData(AuditIdentifier.SerialNumber, "1hgcm-82633-a004352", "1HGCM82633A004352")]
     [InlineData(AuditIdentifier.CourtDocumentNumber, "2026-cr-0001", "2026CR0001")]
+    [InlineData(AuditIdentifier.SearchTerm, "  Garcia,   MARÍA\t1985 ", "garcia, maría 1985")]
     [InlineData(AuditIdentifier.SocialSecurityNumber, "unknown", "UNKNOWN")] // nothing of its kind: letters and digits
     [InlineData(AuditIdentifier.PlateNumber, " -- ", "--")] // nothing at all: as typed
     public void An_identifier_is_normalized_by_its_kind(AuditIdentifier identifier, string value, string normalized) =>
@@ -74,6 +75,7 @@ public sealed class AuditIdentifierTokensTests
         // A code never changes: tokens made under it could no longer be matched.
         Assert.Equal("ssn", codes[AuditIdentifier.SocialSecurityNumber]);
         Assert.Equal("username", codes[AuditIdentifier.UserName]);
+        Assert.Equal("term", codes[AuditIdentifier.SearchTerm]);
         Assert.Throws<ArgumentOutOfRangeException>(() => AuditIdentifierTokens.Code((AuditIdentifier)999));
     }
 }

@@ -103,6 +103,9 @@ public sealed class ReadToDecideCoverageTests
             ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = ([Open, Open, Open],
                 "Deleted names and the arrest and citation name snapshots, kept as queries and reduced in the next statement to ids "
                 + "and a match profile (Snapshot) for the order's subject; nothing of them is shown."),
+            ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = ([Open, Open],
+                "The agency's pseudonyms in force and incident involvements, kept as queries (the pseudonyms narrowed to the incidents a "
+                + "holder's grant does not cover) and reduced in VictimNamesAsync's statement to name ids; nothing of them is shown."),
             ["Common/Scopes/RecordScopeCheck.cs"] = ([Open],
                 "Non-deleted incidents as a subquery of the lookup of a case by its incident's number, which yields the case's id only."),
         };
@@ -211,6 +214,7 @@ public sealed class ReadToDecideCoverageTests
                 + "the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
             ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (6, "Ids only (pseudonyms in force, merges, a name's incidents, linked arrests): where a pseudonym replaces a name."),
+            ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = (3, "Ids only (pseudonyms in force, their involvements' names, merge links): which name records a name search leaves out (1.14, D12)."),
             ["Release/Pseudonyms/VictimPseudonymRequests.cs"] = (1, "The victim's true names and aliases: a pseudonym that would reveal them is refused."),
             ["Release/Requests/ReleaseRequestCommands.cs"] = (1, "Whether issued copies withheld under a ruling, and how much: the close is decided or refused."),
             ["Release/Requests/ReleaseRequestQueries.cs"] = (1, "Whether an issued copy withholds under an exception that needs a ruling: a warning."),

@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search.Sources;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -28,6 +29,7 @@ public sealed class SearchOptions
 public sealed class SearchAllHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
+    ICurrentUserContext user,
     IOptions<SearchOptions>? options = null,
     TimeProvider? time = null) : IRequestHandler<SearchAllQuery, SearchAllResult>
 {
@@ -87,7 +89,16 @@ public sealed class SearchAllHandler(
         var settings = await AgencySettings.ReadAsync(db, access.AgencyId, cancellationToken);
         var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(_time.GetUtcNow().UtcDateTime, zone));
-        var context = new SearchContext(db, access, jurisdictionId, SearchTermReader.Read(request.Term, today), settings, today);
+        var term = SearchTermReader.Read(request.Term, today);
+        var sources = SearchSources.For(term)
+            .Where(s => s.IsReadable(access) && (request.Kind is null || request.Kind == s.Kind))
+            .ToList();
+        // The pseudonym rule is decided once, and only when a name group runs (D12): a name group that ran without it would
+        // list no name.
+        var names = sources.Any(s => s is NameSearchSource)
+            ? await ScreenPseudonyms.ForNameSearchAsync(db, user, cancellationToken, settings)
+            : NameSearchScreen.NoName;
+        var context = new SearchContext(db, access, jurisdictionId, term, settings, today, names);
 
         // Without a kind each group shows the agency's number and says whether there are more (A9); with one, that group
         // is counted to the cap and paged.
@@ -96,10 +107,8 @@ public sealed class SearchAllHandler(
 
         var groups = new List<SearchResultGroupDto>();
         var searched = new List<string>();
-        foreach (var source in SearchSources.For(context.Term))
+        foreach (var source in sources)
         {
-            if (!source.IsReadable(access) || (request.Kind is not null && request.Kind != source.Kind))
-                continue;
             searched.Add(source.Kind);
 
             var ids = await source.MatchAsync(context, cap + 1, cancellationToken);

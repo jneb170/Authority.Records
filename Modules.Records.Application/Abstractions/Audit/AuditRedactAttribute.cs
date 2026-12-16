@@ -60,6 +60,13 @@ public enum AuditIdentifier
     /// sealed warrant's number is a fact of it, so it never sits readable in the trail (D21).
     /// </summary>
     CourtDocumentNumber,
+
+    /// <summary>
+    /// Text a user typed into a search, kept whole as a token where it may not stay readable (roadmap 1.14, D16: a row that
+    /// showed a victim's true name behind a pseudonym). Tokenized trimmed, its spaces made one and lower-cased, so an
+    /// investigator who types the name as it was searched finds the row.
+    /// </summary>
+    SearchTerm,
 }
 
 /// <summary>
