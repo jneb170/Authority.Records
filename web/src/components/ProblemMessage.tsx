@@ -13,6 +13,10 @@ const titles: Record<string, string> = {
   [ProblemCodes.demoLimit]: 'Demo limit reached',
   [ProblemCodes.rateLimited]: 'Too many attempts',
   [ProblemCodes.serverError]: 'Something went wrong',
+  // Roadmap 1.14, A6: each says the search did not complete; the server's detail says why and what to do.
+  [ProblemCodes.searchTimeout]: 'The search did not complete',
+  [ProblemCodes.searchRebuilding]: 'The search did not complete',
+  [ProblemCodes.searchBusy]: 'The search did not complete',
 };
 
 export interface ProblemMessageProps {

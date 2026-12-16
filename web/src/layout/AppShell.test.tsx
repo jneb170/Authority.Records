@@ -50,8 +50,9 @@ function mountAt(
     path: '/incidents/by-number/$n',
     component: () => <h1>Opening incident</h1>,
   });
+  const search = createRoute({ getParentRoute: () => root, path: '/search', component: () => <h1>Search</h1> });
   const router = createRouter({
-    routeTree: root.addChildren([home, names, incident]),
+    routeTree: root.addChildren([home, names, incident, search]),
     basepath: '/app',
     history: createMemoryHistory({ initialEntries: [initialPath] }),
   });
@@ -146,7 +147,7 @@ describe('command palette', () => {
     const box = await screen.findByRole('combobox', { name: /Go to a screen/ });
     expect(box).toHaveFocus();
     const options = screen.getAllByRole('option').map((o) => o.textContent);
-    expect(options).toEqual(['Home', 'Names']);
+    expect(options).toEqual(['Home', 'Search', 'Names']);
     await user.type(box, 'nam');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(router.state.location.pathname).toBe('/names'));
@@ -160,13 +161,32 @@ describe('command palette', () => {
     await user.keyboard('{Control>}k{/Control}');
     const box = await screen.findByRole('combobox');
     await user.type(box, '10001');
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Open incident ID 10001by number']);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Open incident ID 10001by number',
+      'Search all records for “10001”',
+    ]);
     await user.keyboard('{Enter}');
     await waitFor(() => expect(router.state.location.pathname).toBe('/incidents/by-number/10001'));
     await user.keyboard('{Control>}k{/Control}');
     await screen.findByRole('combobox');
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('combobox')).toBeNull());
+  });
+
+  it('searches all records for what is typed, the term in the history state and never the URL (roadmap 1.14)', async () => {
+    const user = userEvent.setup();
+    const { router } = mountAt('/app/names', ['records.read', 'name.read']);
+    await screen.findByRole('heading', { level: 1, name: 'Names' });
+    await user.keyboard('{Control>}k{/Control}');
+    const box = await screen.findByRole('combobox');
+    await user.type(box, 'Do');
+    expect(screen.queryByRole('option', { name: /Search all records/ })).toBeNull();
+    await user.type(box, 'yle');
+    expect(screen.getAllByRole('option').at(-1)).toHaveTextContent('Search all records for “Doyle”');
+    await user.keyboard('{ArrowUp}{Enter}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/search'));
+    expect(router.state.location.state.typedSearch?.search).toEqual({ term: 'Doyle', run: 1 });
+    expect(router.state.location.href).not.toMatch(/doyle/i);
   });
 
   it('leaves Ctrl+K to an agency hotkey bound to it', async () => {

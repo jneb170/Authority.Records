@@ -1,5 +1,6 @@
-// The command palette's choices (roadmap 2.5): the screens the signed-in user's own navigation shows, and, for a typed
-// record number, the record types that have a by-number route. Pure, so it is tested without a screen. Nothing here
+// The command palette's choices (roadmap 2.5): the screens the signed-in user's own navigation shows, for a typed
+// record number the record types that have a by-number route, and, once 3 letters or digits are typed, "Search all
+// records" (roadmap 1.14, D20) with the term for the search screen's history state. Pure, so it is tested without a screen. Nothing here
 // decides access: it only offers entries the navigation already offers (`visibleNavigation`), so the palette never
 // shows a screen the sidebar hides, and the server still refuses what it must.
 import type { NavSection } from './navigation';
@@ -9,8 +10,19 @@ export interface PaletteItem {
   label: string;
   /** A route in this app. */
   to: string;
-  kind: 'screen' | 'record';
+  kind: 'screen' | 'record' | 'search';
+  /** For the search item: the term, which goes in the history entry's state, never the URL (#342). */
+  term?: string;
 }
+
+/** The search screen's route, and its key in the history entry's typed search (features/search/listSearch.ts). */
+export const searchAll = { to: '/search', list: 'search' } as const;
+
+/** Letters and digits a term needs before the palette offers to search for it (SearchTermReader.MinimumCharacters). */
+export const searchMinimumCharacters = 3;
+
+/** The longest term the search takes (SearchTermReader.MaxLength): the palette does not offer a longer one. */
+export const searchMaxLength = 100;
 
 /** Record types with a `/app/<area>/by-number/{n}` route, by the area's navigation route. */
 export const byNumberTypes = [
@@ -38,13 +50,24 @@ export function paletteItems(sections: readonly NavSection[], text: string): Pal
           to: `${type.area}/by-number/${number}`,
           kind: 'record',
         });
-    return items;
+    return [...items, ...searchItem(entries, query)];
   }
   const needle = query.toLowerCase();
   for (const entry of entries)
     if (entry.to && (!needle || entry.label.toLowerCase().includes(needle)))
       items.push({ key: `screen:${entry.to}`, label: entry.label, to: entry.to, kind: 'screen' });
-  return items;
+  return [...items, ...searchItem(entries, query)];
+}
+
+/**
+ * "Search all records for "…"", after the screen and record-number items, once the term has 3 letters or digits, for a
+ * user whose navigation offers the search screen (records.read). The server still checks the term and every read.
+ */
+function searchItem(entries: readonly { to?: string | undefined }[], query: string): PaletteItem[] {
+  if (!entries.some((e) => e.to === searchAll.to)) return [];
+  if ((query.match(/[\p{L}\p{N}]/gu) ?? []).length < searchMinimumCharacters || query.length > searchMaxLength)
+    return [];
+  return [{ key: 'search', label: `Search all records for “${query}”`, to: searchAll.to, kind: 'search', term: query }];
 }
 
 /**

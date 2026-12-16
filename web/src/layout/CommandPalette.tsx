@@ -1,6 +1,8 @@
 // The command palette (roadmap 2.5): Ctrl+K, or Cmd+K on a Mac, opens a modal with a combobox. Type to filter the screens
 // the navigation offers, or type a record number to open an incident, arrest, citation or protection order by it
-// (the by-number routes; no endpoint of its own). Arrow keys move through the list, Enter opens, Escape closes.
+// (the by-number routes; no endpoint of its own), or search all records for what is typed (roadmap 1.14: the search
+// screen, with the term in the history entry's state and its request to run). Arrow keys move through the list, Enter
+// opens, Escape closes.
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
@@ -8,7 +10,8 @@ import { Dialog, Heading, Input, Label, Modal, TextField } from 'react-aria-comp
 import { ModalOverlay } from './actionSlot';
 import { useAgencySettings } from '../api/agency';
 import { Button } from '../components/Button';
-import { isMac, isPaletteKey, paletteHint, paletteItems } from './commandPalette';
+import { typedSearchState } from '../components/typedSearch';
+import { isMac, isPaletteKey, paletteHint, paletteItems, searchAll } from './commandPalette';
 import { leftToControl, matchesBinding } from './shortcuts';
 import type { NavSection } from './navigation';
 import styles from './CommandPalette.module.css';
@@ -79,7 +82,14 @@ function PaletteBody({
     const item = items[i];
     if (!item) return;
     onClose();
-    void navigate({ to: item.to });
+    if (item.term !== undefined)
+      // The term in the entry's state, never the URL (#342); `run` asks the search screen to send it (A7).
+      void navigate({
+        to: item.to,
+        search: {},
+        state: typedSearchState(searchAll.list, { term: item.term, run: 1 }),
+      });
+    else void navigate({ to: item.to });
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {

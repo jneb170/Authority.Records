@@ -7,28 +7,63 @@ const all = visibleNavigation(Object.values(Permissions), false);
 const some = visibleNavigation([Permissions.recordsRead, Permissions.incidentRead], false);
 
 describe('paletteItems', () => {
+  const to = (sections: typeof all, text: string) => paletteItems(sections, text).map((i) => i.to);
+
   it('offers only screens of the navigation, filtered by the typed text', () => {
     const labels = paletteItems(some, '').map((i) => i.label);
-    expect(labels).toEqual(['Home', 'Incidents']);
-    expect(paletteItems(all, 'arrest').map((i) => i.to)).toEqual(['/arrests']);
-    expect(paletteItems(some, 'arrest')).toEqual([]);
+    expect(labels).toEqual(['Home', 'Search', 'Incidents']);
+    expect(to(all, 'arrest')).toEqual(['/arrests', '/search']);
+    expect(to(some, 'arrest')).toEqual(['/search']);
   });
   it('offers classic-view screens never (they have no route here)', () => {
     expect(paletteItems(all, '').every((i) => i.to.startsWith('/'))).toBe(true);
-    expect(paletteItems(all, 'Roles')).toEqual([]);
+    expect(to(all, 'Roles')).toEqual(['/search']);
   });
   it('turns a record number into by-number routes for the types the user may read', () => {
-    expect(paletteItems(all, '12345').map((i) => i.to)).toEqual([
+    expect(to(all, '12345')).toEqual([
       '/incidents/by-number/12345',
       '/arrests/by-number/12345',
       '/citations/by-number/12345',
       '/protection-orders/by-number/12345',
       '/warrants/by-number/12345',
+      '/search',
     ]);
-    expect(paletteItems(some, ' 007 ').map((i) => i.to)).toEqual(['/incidents/by-number/7']);
+    expect(to(some, ' 007 ')).toEqual(['/incidents/by-number/7', '/search']);
+    expect(to(some, '42')).toEqual(['/incidents/by-number/42']);
   });
   it('does not treat a number too long to be exact as a record number', () => {
-    expect(paletteItems(all, '1234567890123456')).toEqual([]);
+    expect(to(all, '1234567890123456')).toEqual(['/search']);
+  });
+});
+
+describe('the search item (roadmap 1.14)', () => {
+  const search = (sections: typeof all, text: string) => paletteItems(sections, text).find((i) => i.kind === 'search');
+
+  it('appears once 3 letters or digits are typed, not at 2', () => {
+    expect(search(all, 'jo')).toBeUndefined();
+    expect(search(all, ' j-o ')).toBeUndefined();
+    expect(search(all, 'joh')).toMatchObject({ to: '/search', label: 'Search all records for “joh”' });
+    expect(search(all, '26-')).toBeUndefined();
+    expect(search(all, 'Íñé')).toBeDefined();
+  });
+  it('comes after the screen and record-number items, last', () => {
+    expect(paletteItems(all, 'names').map((i) => i.kind)).toEqual(['screen', 'search']);
+    expect(paletteItems(all, 'nibrs').map((i) => i.kind)).toEqual(['screen', 'screen', 'search']);
+    expect(paletteItems(all, '10000').at(-1)?.kind).toBe('search');
+  });
+  it('carries the term, trimmed, for the history state, and puts nothing of it in the route', () => {
+    const item = search(all, '  Doyle, Kevin  ');
+    expect(item?.term).toBe('Doyle, Kevin');
+    expect(item?.to).toBe('/search');
+  });
+  it('is offered only to a user whose navigation has the search screen (records.read)', () => {
+    const noSearch = visibleNavigation([Permissions.incidentRead], false);
+    expect(search(noSearch, 'doyle')).toBeUndefined();
+    expect(search(noSearch, '10000')).toBeUndefined();
+  });
+  it('is not offered for a term longer than the search takes', () => {
+    expect(search(all, 'a'.repeat(100))).toBeDefined();
+    expect(search(all, 'a'.repeat(101))).toBeUndefined();
   });
 });
 

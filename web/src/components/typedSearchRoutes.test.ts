@@ -15,11 +15,12 @@ const { arrestRoutes } = await import('../features/arrests/routes');
 const { nameRoutes } = await import('../features/names/routes');
 const { locationRoutes } = await import('../features/locations/routes');
 const { vehicleRoutes } = await import('../features/vehicles/routes');
+const { searchRoutes } = await import('../features/search/routes');
 
 const user = {
   userId: 'u',
   roles: [],
-  permissions: ['arrest.read', 'name.read', 'name.write', 'location.read', 'vehicle.read'],
+  permissions: ['arrest.read', 'name.read', 'name.write', 'location.read', 'vehicle.read', 'records.read'],
 } as unknown as CurrentUser;
 
 async function open(address: string, as: CurrentUser = user) {
@@ -28,6 +29,7 @@ async function open(address: string, as: CurrentUser = user) {
     ...nameRoutes,
     ...locationRoutes,
     ...vehicleRoutes,
+    ...searchRoutes,
   ]);
   const router = createRouter({
     routeTree: tree,
@@ -51,13 +53,15 @@ describe('a list address that carries typed text', () => {
     ['/names/new?last=123-45-6789&dob=1990-01-01&type=Person', '6789', { type: 'Person' }],
     ['/locations?q=15th&city=Plano&zip=75074&place=Hall&sort=city', '15th', { sort: 'city' }],
     ['/vehicles?model=Accord&make=HOND&sort=ModelYear', 'Accord', { make: 'HOND', sort: 'ModelYear' }],
+    // The search across the indices (roadmap 1.14): neither the term nor a request to run comes from an address.
+    ['/search?term=Venn&run=1&kind=Person', 'Venn', { kind: 'Person' }],
   ])('%s is replaced by the list without it, and nothing typed is read from it', async (address, text, kept) => {
     const { href, search, entries } = await open(address);
     expect(entries).toBe(1);
     expect(href).not.toContain(text);
-    expect(href).not.toMatch(/[?&](q|ageMin|dobFrom|last|dob|city|zip|place|model)=/);
+    expect(href).not.toMatch(/[?&](q|ageMin|dobFrom|last|dob|city|zip|place|model|term|run)=/);
     expect(search).toMatchObject(kept);
-    for (const key of ['q', 'ageMin', 'dobFrom', 'last', 'dob', 'city', 'zip', 'place', 'model'])
+    for (const key of ['q', 'ageMin', 'dobFrom', 'last', 'dob', 'city', 'zip', 'place', 'model', 'term', 'run'])
       expect(search[key]).toBeUndefined();
   });
 

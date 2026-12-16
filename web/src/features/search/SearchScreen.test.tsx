@@ -1,0 +1,315 @@
+// The search screen (roadmap 1.14, Screens, A6, A7) in a real router over its own route: its states, the groups and the
+// single-kind view with its pager, an error that says the search did not complete, the term never in the URL, and a
+// search sent only when the user asks for one (never on Back, focus, reconnect or a reload). The API is replaced.
+import { QueryClient, QueryClientProvider, onlineManager, focusManager } from '@tanstack/react-query';
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import type { CurrentUser } from '../../auth/session';
+import type { SearchItem, SearchResult } from './api';
+
+const root = vi.hoisted(() => ({ route: undefined as unknown }));
+vi.mock('../../routes/base', async () => {
+  const { createRootRoute: makeRoot } = await import('@tanstack/react-router');
+  root.route = makeRoot();
+  return { signedInRoute: root.route };
+});
+
+type Body = { term: string; kind?: string; page?: number; pageSize?: number };
+type Answer = { data?: unknown; error?: unknown; status?: number };
+const sent: Body[] = [];
+let answer: (body: Body) => Answer | Promise<Answer> = () => ({ data: result([]) });
+vi.mock('../../api/client', async (original) => ({
+  ...(await original<typeof import('../../api/client')>()),
+  api: {
+    POST: async (path: string, { body }: { body: Body }) => {
+      expect(path).toBe('/api/v1/search');
+      sent.push(body);
+      const a = await answer(body);
+      const status = a.status ?? 200;
+      return { data: a.data, error: a.error, response: { ok: status < 400, status, url: path } };
+    },
+  },
+}));
+
+const { searchRoutes } = await import('./routes');
+
+function item(kind: string, n: number, extra: Partial<SearchItem> = {}): SearchItem {
+  return {
+    kind,
+    recordId: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+    recordNumber: n,
+    title: `${kind} ${n}`,
+    details: [],
+    date: null,
+    status: null,
+    matchedOn: 'Record number',
+    soundsLike: false,
+    ...extra,
+  };
+}
+
+function result(
+  groups: { kind: string; items: SearchItem[]; count?: number; countIsCapped?: boolean }[],
+  searchedKinds = ['Person', 'Location', 'Incident'],
+  page = 1,
+): SearchResult {
+  return {
+    groups: groups.map((g) => ({ count: g.items.length, countIsCapped: false, ...g })),
+    searchedKinds,
+    pageNumber: page,
+    pageSize: 50,
+  };
+}
+
+const reader = { userId: 'u', roles: [], permissions: ['records.read'] } as unknown as CurrentUser;
+
+function mount(entries: { pathname: string; state?: object }[] = [{ pathname: '/search' }]) {
+  const tree = (root.route as ReturnType<typeof createRootRoute>).addChildren([...searchRoutes]);
+  const history = createMemoryHistory({ initialEntries: entries.map((e) => e.pathname) });
+  // The entries' states, as a palette or an earlier visit left them.
+  entries.forEach((e, i) => {
+    if (e.state && i === entries.length - 1) history.replace(e.pathname, { ...e.state });
+  });
+  const router = createRouter({ routeTree: tree, history, context: { user: reader } as never });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const app = () => (
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  );
+  const view = render(app());
+  // The page loaded again over the same history entry and the same cache.
+  const reload = () => {
+    view.unmount();
+    render(app());
+  };
+  return { router, client, reload };
+}
+
+async function searchFor(text: string) {
+  const user = userEvent.setup();
+  const box = await screen.findByRole('searchbox', { name: 'Search for' });
+  await user.clear(box);
+  if (text) await user.type(box, text);
+  await user.click(screen.getByRole('button', { name: 'Search' }));
+  return user;
+}
+
+beforeEach(() => {
+  sent.length = 0;
+  answer = () => ({ data: result([]) });
+});
+
+describe('the search screen', () => {
+  it('waits for a term, and sends nothing until the user asks', async () => {
+    mount();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Search' })).toBeInTheDocument();
+    expect(screen.getByText(/then press Search/)).toBeInTheDocument();
+    await searchFor('');
+    expect(screen.getByText('Enter something to search for.')).toBeInTheDocument();
+    expect(sent).toEqual([]);
+  });
+
+  it('shows the groups in the server’s order with their counts, rows linking to each record', async () => {
+    let release: () => void = () => undefined;
+    answer = () =>
+      new Promise((resolve) => {
+        release = () =>
+          resolve({
+            data: result(
+              [
+                {
+                  kind: 'Person',
+                  items: [
+                    item('Person', 10001, {
+                      title: 'Venn, Marisol',
+                      details: ['Born 4/17/1990', 'F'],
+                      pseudonym: 'M.V.',
+                      matchedOn: 'Name',
+                    }),
+                  ],
+                  count: 10,
+                  countIsCapped: true,
+                },
+                {
+                  kind: 'Incident',
+                  items: [item('Incident', 10002, { title: '26-004583', date: '2026-11-03', status: 'Open' })],
+                },
+                { kind: 'Vehicle', items: [item('Vehicle', 10003, { title: 'BXR4518 TX' })] },
+              ],
+              ['Person', 'Location', 'Vehicle', 'Incident'],
+            ),
+          });
+      });
+    const { router } = mount();
+    await searchFor('venn');
+    expect(await screen.findByText('Searching…', { selector: 'p:not([role])' })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('Searching…');
+    act(() => release());
+
+    const persons = await screen.findByRole('region', { name: 'Persons, more than 10' });
+    const link = within(persons).getByRole('link', { name: 'Venn, Marisol' });
+    expect(link).toHaveAttribute('href', `/app/names/${item('Person', 10001).recordId}`);
+    expect(within(persons).getByText(/use M\.V\. on anything that leaves/)).toBeInTheDocument();
+    expect(within(persons).getByText('#10001')).toBeInTheDocument();
+    expect(within(persons).getByRole('button', { name: 'More persons' })).toBeInTheDocument();
+
+    const incidents = screen.getByRole('region', { name: 'Incidents, 1' });
+    expect(within(incidents).getByRole('link', { name: '26-004583' })).toHaveAttribute(
+      'href',
+      `/app/incidents/${item('Incident', 10002).recordId}`,
+    );
+    expect(within(incidents).getByText('Nov 3, 2026')).toBeInTheDocument();
+    expect(within(incidents).queryByRole('button', { name: /More/ })).toBeNull();
+    // Vehicles link to their screen (A9).
+    expect(screen.getByRole('link', { name: 'BXR4518 TX' })).toHaveAttribute(
+      'href',
+      `/app/vehicles/${item('Vehicle', 10003).recordId}`,
+    );
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Persons, more than 10',
+      'Incidents, 1',
+      'Vehicles, 1',
+    ]);
+    expect(screen.getByText('Nothing found in locations.')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent(
+      'Found persons, more than 10; incidents, 1; vehicles, 1.',
+    );
+    expect(sent).toEqual([{ term: 'venn' }]);
+    // The term is in the entry's state, and nowhere in the address.
+    expect(router.state.location.href).toBe('/search');
+    expect(router.state.location.state.typedSearch?.search).toEqual({ term: 'venn' });
+  });
+
+  it('says nothing matched and names the kinds searched', async () => {
+    answer = () => ({ data: result([], ['Person', 'Organization', 'Incident']) });
+    mount();
+    await searchFor('zzyzx');
+    expect(await screen.findByText('Nothing you can open matches.', { selector: 'p:not([role])' })).toBeVisible();
+    expect(screen.getByText('Searched persons, businesses and incidents.')).toBeInTheDocument();
+  });
+
+  it('opens one kind with "More", paged in the URL, and goes back to every kind', async () => {
+    answer = (body) =>
+      body.kind
+        ? {
+            data: result(
+              [
+                {
+                  kind: 'Person',
+                  items: [item('Person', 20000 + (body.page ?? 1))],
+                  count: 200,
+                  countIsCapped: true,
+                },
+              ],
+              ['Person'],
+              body.page,
+            ),
+          }
+        : { data: result([{ kind: 'Person', items: [item('Person', 1)], count: 10, countIsCapped: true }]) };
+    const { router } = mount();
+    const user = await searchFor('smith');
+    await user.click(await screen.findByRole('button', { name: 'More persons' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Persons, more than 200' })).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ kind: 'Person' });
+    await user.click(screen.getByRole('button', { name: /next page/i }));
+    expect(await screen.findByText('Person 20002')).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ kind: 'Person', page: 2 });
+    expect(router.state.location.href).not.toMatch(/smith/i);
+    expect(sent).toEqual([
+      { term: 'smith' },
+      { term: 'smith', kind: 'Person', page: 1, pageSize: 50 },
+      { term: 'smith', kind: 'Person', page: 2, pageSize: 50 },
+    ]);
+    await user.click(screen.getByRole('button', { name: 'All kinds' }));
+    expect(await screen.findByRole('button', { name: 'More persons' })).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({});
+  });
+
+  it('shows the term’s own validation message on the field', async () => {
+    answer = () => ({
+      status: 400,
+      error: {
+        code: 'validation',
+        title: 'Validation failed',
+        errors: { Term: ['Enter at least 3 letters or digits.'] },
+      },
+    });
+    mount();
+    await searchFor('ab');
+    expect(await screen.findByText('Enter at least 3 letters or digits.')).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Search for' })).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    ['search-timeout', 503, 'The search took too long. Add a word or search one kind.'],
+    ['search-rebuilding', 503, 'The lists are being rebuilt. Try again shortly.'],
+    ['search-busy', 429, 'You already have 2 searches running. Wait for one to finish, then search again.'],
+  ])('says the search did not complete on %s, never "nothing found"', async (code, status, detail) => {
+    answer = () => ({ status, error: { code, title: 'Search', detail } });
+    mount();
+    await searchFor('garcia');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The search did not complete');
+    expect(alert).toHaveTextContent(detail);
+    expect(screen.queryByText(/Nothing you can open matches/)).toBeNull();
+    // Not retried by itself.
+    expect(sent).toHaveLength(1);
+  });
+
+  it('runs a search the palette asked for once, and never again on Back, focus or reconnect (A7)', async () => {
+    answer = (body) => ({
+      data: result(body.term === 'garcia' ? [] : [{ kind: 'Incident', items: [item('Incident', 7)] }]),
+    });
+    const { router } = mount([
+      { pathname: '/search', state: { typedSearch: { search: { term: '26-004583', run: 1 } } } },
+    ]);
+    expect(await screen.findByRole('link', { name: 'Incident 7' })).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+    // The request to run is taken off the entry.
+    await waitFor(() => expect(router.state.location.state.typedSearch?.search).toEqual({ term: '26-004583' }));
+    expect(screen.getByRole('searchbox', { name: 'Search for' })).toHaveValue('26-004583');
+
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
+    act(() => focusManager.setFocused(undefined));
+
+    await searchFor('garcia');
+    expect(await screen.findByText('Nothing you can open matches.', { selector: 'p:not([role])' })).toBeVisible();
+    expect(sent).toHaveLength(2);
+    act(() => router.history.back());
+    // Back shows the results still in memory, without a search.
+    expect(await screen.findByRole('link', { name: 'Incident 7' })).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Search for' })).toHaveValue('26-004583');
+    act(() => router.history.forward());
+    expect(await screen.findByText('Nothing you can open matches.', { selector: 'p:not([role])' })).toBeVisible();
+    expect(sent).toHaveLength(2);
+  });
+
+  it('asks the user to press Search when the results are gone, as after a change of agency', async () => {
+    answer = () => ({ data: result([{ kind: 'Incident', items: [item('Incident', 7)] }]) });
+    const { client, reload } = mount();
+    await searchFor('26-004583');
+    expect(await screen.findByRole('link', { name: 'Incident 7' })).toBeInTheDocument();
+    // What a change of agency or user does (auth/activeAgency.ts): every query's results go, and the page starts again.
+    act(() => client.clear());
+    reload();
+    expect(await screen.findByText('Press Search to run it again.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Incident 7' })).toBeNull();
+    expect(screen.getByRole('searchbox', { name: 'Search for' })).toHaveValue('26-004583');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('never searches on arriving at an entry that holds a term but no request to run (a reload)', async () => {
+    mount([{ pathname: '/search', state: { typedSearch: { search: { term: 'venn' } } } }]);
+    expect(await screen.findByText('Press Search to run it again.')).toBeInTheDocument();
+    expect(sent).toEqual([]);
+  });
+});

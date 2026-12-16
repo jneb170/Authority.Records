@@ -75,6 +75,12 @@ export const ProblemCodes = {
    * ran. Never replayed: the page restarts in the session's agency (auth/sessionEvents.ts).
    */
   agencyChanged: 'agency-changed',
+  /** 503: a search past its 10-second budget (roadmap 1.14, A6), never answered in part. Its detail says what to do. */
+  searchTimeout: 'search-timeout',
+  /** 503: a search that met a rebuild of the lists (roadmap 1.14, A6), never "nothing found". */
+  searchRebuilding: 'search-rebuilding',
+  /** 429: a third search while two of the user's are running (roadmap 1.14, A6): nothing was searched. */
+  searchBusy: 'search-busy',
 } as const;
 
 /** An API error. Thrown by `unwrap` and by the query and mutation hooks. */
