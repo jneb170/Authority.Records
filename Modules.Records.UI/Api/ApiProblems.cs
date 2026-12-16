@@ -180,7 +180,7 @@ public static class ApiProblems
     /// <summary>A search that met a rebuild of the read models (roadmap 1.14, A6): 503, never "nothing found". Retry shortly.</summary>
     public const string SearchRebuildingCode = SearchUnavailableException.RebuildingCode;
 
-    /// <summary>A search sent while the user already has two running (roadmap 1.14, A6): 429, nothing searched. Send it once one ends.</summary>
+    /// <summary>A search sent while the user already has <see cref="SearchApiEndpoints.SearchesAtOncePerUser"/> running (roadmap 1.14, A6): 429, nothing searched. Send it once one ends.</summary>
     public const string SearchBusyCode = "search-busy";
 
     /// <summary>A problem response with a code and the trace id.</summary>
@@ -207,9 +207,9 @@ public static class ApiProblems
         Problem(StatusCodes.Status404NotFound, NotFoundCode, "Not found",
             $"No {what} with that id exists in your {scope}.");
 
-    /// <summary>A search refused because the user already has two running (roadmap 1.14, A6); see <see cref="SearchBusyCode"/>.</summary>
+    /// <summary>A search refused because the user already has <see cref="SearchApiEndpoints.SearchesAtOncePerUser"/> running (roadmap 1.14, A6); see <see cref="SearchBusyCode"/>.</summary>
     public static IResult SearchBusy() => Problem(StatusCodes.Status429TooManyRequests, SearchBusyCode, "Too many searches at once",
-        "You already have two searches running. Wait for one to finish, then search again.");
+        $"You already have {SearchApiEndpoints.SearchesAtOncePerUser} searches running. Wait for one to finish, then search again.");
 
     /// <summary>The answer to any request of a locked session but those it may make (D5).</summary>
     public static IResult SessionLocked() => Problem(StatusCodes.Status401Unauthorized, SessionLockedCode, "Session locked",

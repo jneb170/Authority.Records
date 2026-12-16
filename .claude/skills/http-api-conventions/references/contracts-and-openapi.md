@@ -78,7 +78,9 @@ apply to all of them. The section names are unchanged.
   query, with `page` (1-based; past the last returns the last), `pageSize` (default
   `ListPaging.DefaultPageSize`, over `ListPaging.MaxPageSize` is a 400 from the query's
   validator) and `sort`/`descending` from the list's sort-field constants. Never add an
-  unpaged list endpoint.
+  unpaged list endpoint. The search across indices (`POST /search`, 1.14) is not a list: one
+  kind is paged with the same `page` and `pageSize`, but a page past the last is empty, and the
+  group's `count` says how many there are.
 
 ## OpenAPI and TypeScript types
 

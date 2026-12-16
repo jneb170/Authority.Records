@@ -19,7 +19,6 @@ using Modules.Records.Application.Names.Queries.FindNameMatches;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails;
 using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
-using Modules.Records.Application.Search;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.ValueObjects;
@@ -1087,12 +1086,13 @@ public sealed record PropertySerialSearchRequest(string? Fragment, int? Page = n
 /// so they are not fields a client sends.
 /// </summary>
 /// <param name="Term">What was typed: at least 3 letters or digits unless a number, at most 100 characters and 6 words.</param>
-/// <param name="Kind">One of <see cref="SearchKinds.All"/> to page that group alone; none for every group the caller reads.</param>
+/// <param name="Kind">One of <see cref="Modules.Records.Application.Search.SearchKinds.All"/> to page that group alone; none for every group the caller reads.</param>
 /// <param name="Page">1-based, with <see cref="Kind"/>. A page past the last is empty.</param>
 /// <param name="PageSize">Rows per page with <see cref="Kind"/>, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
 public sealed record SearchRequest(string? Term, string? Kind = null, int? Page = null, int? PageSize = null)
 {
-    public SearchAllQuery ToQuery() => new(Term ?? string.Empty, Kind, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
+    public Modules.Records.Application.Search.SearchAllQuery ToQuery() =>
+        new(Term ?? string.Empty, Kind, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
 
     // The term stays out of logs.
     public override string ToString() => $"{nameof(SearchRequest)} {{ Kind = {Kind}, Page = {Page}, PageSize = {PageSize} }}";

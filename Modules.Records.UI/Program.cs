@@ -250,7 +250,7 @@ app.UseMiddleware<MustChangePasswordMiddleware>();
 app.UseMiddleware<MfaEnforcementMiddleware>();
 app.UseMiddleware<ApplicationMaintenanceMiddleware>();
 app.UseAuthorization();
-// Only endpoints that name a policy (the API's sign-in) are limited.
+// Only endpoints that name a policy (the API's sign-in, and the search's two at once per user) are limited.
 app.UseRateLimiter();
 app.UseAntiforgery();
 

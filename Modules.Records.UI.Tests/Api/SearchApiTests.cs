@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
+using Authority.Records.Testing;
 using MediatR;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -256,11 +257,19 @@ public sealed class SearchApiLimitsTests(SearchApiLimitsTests.Host host) : IClas
         var jurisdiction = Guid.NewGuid();
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid(), jurisdictionId: jurisdiction));
 
-        using (RebuildReadModelsHandler.Begin(jurisdiction))
+        // The search waits for the rebuild until its budget runs out: shortened for this test alone, so the search answers
+        // as soon as it runs out rather than after ten seconds.
+        host.Search.Budget = TimeSpan.FromMilliseconds(300);
+        try
         {
+            using var rebuild = RebuildReadModelsHandler.Begin(jurisdiction);
             var problem = await Problem.ReadAsync(await officer.PostAsync("/api/v1/search", new { term = "Main" }), HttpStatusCode.ServiceUnavailable);
             Assert.Equal(ApiProblems.SearchRebuildingCode, Problem.Code(problem));
             Assert.Equal("The lists are being rebuilt. Try again shortly.", problem.GetProperty("detail").GetString());
+        }
+        finally
+        {
+            host.Search.Budget = new SearchOptions().Budget;
         }
 
         await JsonAsync(await officer.PostAsync("/api/v1/search", new { term = "Main" }));
@@ -283,20 +292,21 @@ public sealed class SearchApiLimitsTests(SearchApiLimitsTests.Host host) : IClas
         var rows = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.RequestName == nameof(SearchAllQuery)).ToList();
         Assert.NotEmpty(rows);
         foreach (var row in rows)
-        {
-            Assert.DoesNotContain("123-45-6789", $"{row.Message} {row.Payload}");
-            Assert.DoesNotContain("123456789", $"{row.Message} {row.Payload}");
-        }
+            IdentifierLeakAssert.NotInText($"{row.Message} {row.Payload}", "123-45-6789", "123456789");
         Assert.Contains(rows, r => r.Payload.Contains(word, StringComparison.Ordinal) && r.Payload.Contains("SSN", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
-    /// The real host with a gate in the search's pipeline that holds the searches of one user until opened, a short search
-    /// budget, and every log line at the production levels (and the request lines) captured.
+    /// The real host with a gate in the search's pipeline that holds the searches of one user until opened, the search's
+    /// options (its budget the default unless a test shortens it), and every log line at the production levels (and the
+    /// request lines) captured.
     /// </summary>
     public sealed class Host : ApiTestHost
     {
         public SearchGate Gate { get; } = new();
+
+        /// <summary>Read by each search's handler when it is made.</summary>
+        public SearchOptions Search { get; } = new();
 
         public LineCapture Logs { get; } = new();
 
@@ -309,8 +319,7 @@ public sealed class SearchApiLimitsTests(SearchApiLimitsTests.Host host) : IClas
             {
                 services.AddSingleton(Gate);
                 services.AddTransient<IPipelineBehavior<SearchAllQuery, SearchAllResult>, GateBehavior>();
-                // Long enough for a search of this small database on a slow runner; the rebuild test waits it out once.
-                services.AddSingleton(Options.Create(new SearchOptions { Budget = TimeSpan.FromSeconds(2) }));
+                services.AddSingleton(Options.Create(Search));
             });
         }
     }

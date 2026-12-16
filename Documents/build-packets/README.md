@@ -489,7 +489,7 @@ Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.14-pr5](1.14-pr5.md) | the React screen and the command palette | M | Opus `high` |  | nothing unmerged |
-| [1.14-pr6](1.14-pr6.md) | organizations from the organization index | M | Opus `xhigh` |  | 1.14 PR 3b, 4 and 5; 1.13 PR 2 and 3b |
+| [1.14-pr6](1.14-pr6.md) | organizations from the organization index | M | Opus `xhigh` |  | 1.14 PR 5; 1.13 PR 2 and 3b |
 
 ### 1.17 Field interviews and field contacts
 
