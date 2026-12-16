@@ -26,7 +26,7 @@ The pipeline and the Lightsail stack:
 | `deploy/aws/deploy.sh` | 214-429 | `ensure_postgres_env` (214), `check_postgres_env` (275), `start_db` (374), `ensure_app_role` (412) | The credential files and the role `authority`, whose password is set from `postgres.env` on every deploy. 1.6I D19 is this, for a platform with no host. |
 | `deploy/aws/deploy.sh` | 447-520 | `snapshot_postgres` (447), `restore_postgres` (481) | The pre-deploy copy of each database and its restore. |
 | `deploy/aws/deploy.sh` | 647-832 | `do_rollback` (647), `finish_rollback` (692), `abandon_deploy` (717), `do_deploy` (730) | Deploy and its own rollback: the previous image against the restored snapshot. |
-| `deploy/aws/deploy.sh` | 833-1003 | `set_aside` (833), `undo_reset` (855), `do_undo_reset` (897), `do_reset` (945) | The demo reset: an empty records database, the mugshots and the attachments' files set aside (an empty `0700` attachment directory in their place; the upload buffer left alone), the accounts kept. |
+| `deploy/aws/deploy.sh` | 836-1017 | `set_aside` (836), `undo_reset` (862), `do_undo_reset` (912), `do_reset` (962) | The demo reset: an empty records database, the mugshots and the attachments' files set aside (an empty `0700` attachment directory in their place; the upload buffer left alone), the accounts kept. A token per reset keeps an undo to its own set-aside, and the reset removes `predeploy-for`, so a later rollback changes only the image. |
 | `deploy/aws/docker-compose.yml` | 17-50 | `ASPNETCORE_FORWARDEDHEADERS_ENABLED` (26), `env_file` (27) | The app: forwarded headers trusted from the proxy, `app.env` and `postgres.env`, the keys and uploads volumes. |
 | `deploy/aws/docker-compose.yml` | 52-91 | `POSTGRES_INITDB_ARGS` (67) | PostgreSQL 16 with the ICU `en-US` locale, on a network only the app shares. |
 | `deploy/aws/docker-compose.yml` | 93-113 | `SITE_ADDRESS` (103), `ACME_EMAIL` (104) | Caddy: TLS and the proxy (`deploy/aws/Caddyfile` sets HSTS). |
@@ -82,7 +82,7 @@ State that assumes one process (1.6I PR 8):
 ## Entry points
 
 - **Workflows**: `deploy.yml` (push, pull request, manual, called by the nightly), `nightly.yml`, `demo-reset.yml`, `demo-check.yml`, `deploy-script.yml`, `a11y.yml`. Actions: `.github/actions/lightsail-ssh/action.yml`, `.github/actions/test-postgres/action.yml`.
-- **On the host**: `deploy.sh deploy`, `rollback`, `reset`, `undo-reset` (`deploy/aws/deploy.sh:997-1003` (`do_deploy`, `do_rollback`, `do_reset`)), each under the host lock; `deploy/aws/run-detached.sh` for the reset and rollback.
+- **On the host**: `deploy.sh deploy`, `rollback`, `reset`, `undo-reset` (`deploy/aws/deploy.sh:1018-1024` (`do_deploy`, `do_rollback`, `do_reset`)), each under the host lock; `deploy/aws/run-detached.sh` for the reset and rollback.
 - **HTTP**: `GET /health`, `/health/live`, `/health/ready` (anonymous); `GET /mugshots/{id}` (signed in, `records.read`).
 - **Checks from outside**: `scripts/demo-browser/check-deploy.js:23-147` (`expectedRevision`, `checkHealth`, `settleReact`, `reactProblem`, `checkVisitorFlow`), which takes the site from `DEMO_BASE_URL` (`scripts/demo-browser/lib.js`); `scripts/demo-browser/smoke.js`.
 - **Locally**: `scripts/run-local-demo.sh` (lines 236 to 246 set the same settings the image does).

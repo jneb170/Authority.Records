@@ -308,8 +308,11 @@ for under a minute. If it does not come back healthy, or the visitor check after
 fails, the earlier files are moved back (`deploy.sh undo-reset`) and the run fails, which
 emails you. The set-aside data stays until the next reset. If putting it back fails,
 the script leaves `reset-undo-failed` in `/opt/authority-records` and refuses later resets
-until you recover the data from the database `authority_app_prereset` (and the mugshots and attachments from
-`/data/uploads/prereset`) and remove that file. The script refuses
+until you recover what was not put back and remove that file: the files move back first, so
+that is the database `authority_app_prereset`, and the mugshots and attachments in
+`/data/uploads/prereset` only when moving them is what failed. A reset also makes the last
+deploy's snapshot unusable (its records would come back without their files), so a rollback
+after a reset changes only the image. The script refuses
 to run when the app is not healthy beforehand or when the running app's environment turns
 the demo off (`Demo__Enabled=false`). A reset and a deploy never run at the same time on
 the host: both take the lock in `deploy.sh`. To stop the nightly reset, set the repository

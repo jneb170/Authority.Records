@@ -430,10 +430,13 @@ check "$(notes authority_app_prereset)" "$app_notes" "the old records are set as
 check "$(owner authority_app)" authority "the new database belongs to the app's role"
 check "$(volume_sh 'ls /data/uploads/mugshots | wc -l')" 0 "mugshots set aside"
 check "$(volume_sh 'ls -A /data/uploads/attachments | wc -l')" 0 "attachments set aside"
-check "$(volume_sh 'stat -c %a /data/uploads/attachments')" 700 "the new attachments directory is the app user's alone"
+check "$(volume_sh 'stat -c "%a %u" /data/uploads/attachments')" "700 1654" "the new attachments directory is the app user's alone"
 check "$(volume_sh 'cat /data/uploads/prereset/attachments/att/a/one')" pdf "the attachments are kept in the set-aside"
 check "$(volume_sh 'cat /data/uploads/incoming/upload-1')" part "the upload buffer is left alone"
 check "$(sed -n 2p "$host/prereset-complete")" postgres "the reset recorded its kind"
+check "$(volume_sh 'cat /data/uploads/prereset/.started')" "$(sed -n 3p "$host/prereset-complete")" "the volume's marker holds the reset's token"
+[ ! -e "$host/predeploy-for" ] || fail "the reset drops the pre-deploy snapshot's marker"
+pass "the reset drops the pre-deploy snapshot's marker"
 workflow_undo_reset || fail "undo-reset"
 check "$(notes authority_app)" "$app_notes" "the records from before the reset are back"
 check "$(reset_leftovers)" "authority_app authority_auth" "nothing left over"
@@ -447,12 +450,53 @@ pass "a second undo refuses"
 say "9a. A volume with no attachments directory: the reset leaves an empty one, the undo removes reseeded files"
 volume_sh 'rm -rf /data/uploads/attachments'
 workflow_reset || fail "reset"
-check "$(volume_sh '[ -d /data/uploads/attachments ] && stat -c %a /data/uploads/attachments')" 700 "an attachments directory is made"
+check "$(volume_sh '[ -d /data/uploads/attachments ] && stat -c "%a %u" /data/uploads/attachments')" "700 1654" "an attachments directory is made, the app user's alone"
 check "$(volume_sh 'ls -A /data/uploads/attachments | wc -l')" 0 "and it is empty"
 volume_sh 'mkdir -p /data/uploads/attachments/att/b; echo png > /data/uploads/attachments/att/b/seeded
   chown -R 1654 /data/uploads/attachments'
 workflow_undo_reset || fail "undo-reset"
 check "$(volume_sh 'ls -A /data/uploads/attachments | wc -l')" 0 "the reseeded attachments are gone"
+
+say "9b. A reset that fails before it clears the last set-aside leaves the files in place"
+workflow_reset || fail "reset"
+# The last reset's set-aside, with its marker, cannot be removed: the reset fails before it
+# writes its own marker, so the undo it runs must not take the last reset's copies for its own.
+volume_sh 'echo new > /data/uploads/mugshots/new.jpg
+  mkdir -p /data/uploads/attachments/att/c; echo png > /data/uploads/attachments/att/c/reseeded
+  chown -R 1654 /data/uploads/mugshots /data/uploads/attachments
+  chown 0 /data/uploads/prereset; chmod 755 /data/uploads/prereset'
+app_notes="$(notes authority_app)"
+if workflow_reset; then fail "the reset that could not clear the last set-aside reported success"; fi
+check "$(revision)" p2 "the app answers again"
+check "$(notes authority_app)" "$app_notes" "the records are left as they were"
+check "$(volume_sh 'cat /data/uploads/mugshots/new.jpg')" new "the mugshots in place are kept, not the last reset's put over them"
+check "$(volume_sh 'cat /data/uploads/attachments/att/c/reseeded')" png "and the attachments in place"
+[ ! -e "$host/reset-undo-failed" ] || fail "there was nothing to undo"
+pass "there was nothing to undo"
+volume_sh 'chown 1654 /data/uploads/prereset'
+
+say "9c. An undo-reset leaves everything as it is when the set-aside on the volume is another reset's"
+workflow_reset || fail "reset"
+volume_sh 'echo other > /data/uploads/prereset/.started'
+app_notes="$(notes authority_app)"
+if workflow_undo_reset; then fail "the undo of another reset's set-aside reported success"; fi
+check "$(revision)" p2 "the app answers again"
+check "$(notes authority_app)" "$app_notes" "the reseeded records are left in place"
+check "$(volume_sh 'ls -A /data/uploads/attachments | wc -l')" 0 "and the files"
+check "$(volume_sh 'cat /data/uploads/prereset/attachments/att/c/reseeded')" png "the set-aside is kept"
+[ -e "$host/reset-undo-failed" ] || fail "the failed undo is marked"
+pass "the failed undo is marked"
+rm -f "$host/reset-undo-failed"
+
+say "9d. A rollback after a reset changes only the image: the snapshot's records lost their files"
+deploy p1 || fail "deploy p1"
+deploy p2 || fail "deploy p2"
+workflow_reset || fail "reset"
+psql_su "INSERT INTO note VALUES ('after the reset')" authority_app >/dev/null
+app_notes="$(notes authority_app)"
+workflow_rollback || fail "rollback"
+check "$(revision)" p1 "p1 answers"
+check "$(notes authority_app)" "$app_notes" "the records since the reset are kept"
 
 say "10. A reset whose app does not come back is undone by itself"
 deploy p4fresh || fail "deploy p4fresh"
