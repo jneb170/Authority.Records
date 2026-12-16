@@ -1,3 +1,5 @@
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
@@ -126,6 +128,25 @@ public sealed class NameSearchTermTests
         var word = Assert.Single(Read("Иванов").Words);
         Assert.Equal(("", "иванов", true), (word.Key, word.Lower, word.TextOnly));
         Assert.Null(word.Soundex);
+    }
+
+    [Fact]
+    public void A_date_typed_in_a_name_search_is_audited_as_a_date_of_birth_token_and_kept_out_of_an_export_description()
+    {
+        Assert.Equal(new DateTime(1980, 4, 2), new SearchNamesQuery(NameContains: "Garza 4/2/1980").NameContainsDateOfBirthToken);
+        Assert.Null(new NameSearchCriteria(NameContains: "Garza Ana").NameContainsDateOfBirthToken);
+        Assert.Contains("token-DateOfBirth", AuditCriteria.Serialize(
+            new GetNamesPageQuery(new NameSearchCriteria(NameContains: "Garza 1980-04-02")), new KindTokenizer()));
+        Assert.Contains("token-DateOfBirth", AuditCriteria.Serialize(
+            new SearchNamesQuery(NameContains: "Garza 4/2/1980"), new KindTokenizer()));
+
+        Assert.Equal("Garza, Ana [date of birth]", NameSearchTerm.WithoutDatesOfBirth("Garza, Ana 4/2/1980"));
+        Assert.Equal("Garza 1980", NameSearchTerm.WithoutDatesOfBirth("Garza 1980"));
+    }
+
+    private sealed class KindTokenizer : IAuditIdentifierTokenizer
+    {
+        public string? Tokenize(AuditIdentifier identifier, string value) => $"token-{identifier}";
     }
 
     [Theory]

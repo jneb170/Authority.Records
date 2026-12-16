@@ -95,8 +95,12 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
                 SearchKinds.Person, SearchVolumeFixture.IdOf("name", g)),
             ($"{Of("NameReadModels", "LastOrBusinessName", "name", g)} {DateOnly.FromDateTime(DateTime.Parse(Of("NameReadModels", "DateOfBirth", "name", g), System.Globalization.CultureInfo.InvariantCulture)):M/d/yyyy}",
                 SearchKinds.Person, SearchVolumeFixture.IdOf("name", g)),
+            ($"{Of("NameReadModels", "LastOrBusinessName", "name", g)} {DateTime.Parse(Of("NameReadModels", "DateOfBirth", "name", g), System.Globalization.CultureInfo.InvariantCulture).Year}",
+                SearchKinds.Person, SearchVolumeFixture.IdOf("name", g)),
             (Of("NameReadModels", "RecordNumber", "name", g), SearchKinds.Person, SearchVolumeFixture.IdOf("name", g)),
             (Of("NameReadModels", "LastOrBusinessName", "name", 4580), SearchKinds.Organization, SearchVolumeFixture.IdOf("name", 4580)),
+            // A year beside a business name is a word of the name (the plan only).
+            (Of("NameReadModels", "LastOrBusinessName", "name", 4580) + " 1999", SearchKinds.Organization, null),
             ("Johnson P", SearchKinds.Person, null),
             (Of("NameReadModels", "LastOrBusinessName", "name", g)[..^1] + "x", SearchKinds.Person, null),
         ];

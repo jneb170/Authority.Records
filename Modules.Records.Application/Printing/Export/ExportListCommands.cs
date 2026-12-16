@@ -15,6 +15,7 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
+using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -403,9 +404,12 @@ public sealed class ExportNameListHandler(ISender sender, IApplicationDbContext 
         var c = q.Criteria;
         // A licence number is an identifier: the log says a licence search was made, never which number.
         var description = ExportShapes.Describe(
-            ("type", c?.NameType), ("name contains", c?.NameContains),
+            // A date typed in the name (1.14, A8) is a date of birth: the name's text is quoted without it.
+            ("type", c?.NameType), ("name contains", NameSearchTerm.WithoutDatesOfBirth(c?.NameContains)),
             // A date of birth is an identifier (D11): the log says the list was narrowed by one, never to which.
-            ("date of birth search", c?.DateOfBirthFrom is null && c?.DateOfBirthTo is null ? null : true), ("sex", c?.SexId), ("race", c?.RaceId),
+            ("date of birth search",
+                c?.DateOfBirthFrom is null && c?.DateOfBirthTo is null && c?.NameContainsDateOfBirthToken is null ? null : true),
+            ("sex", c?.SexId), ("race", c?.RaceId),
             ("height from", c?.HeightInchesMin), ("height to", c?.HeightInchesMax),
             ("weight from", c?.WeightLbsMin), ("weight to", c?.WeightLbsMax),
             ("hair", c?.HairColorId), ("eyes", c?.EyeColorId), ("licence state", c?.DriversLicenseStateId),

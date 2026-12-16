@@ -26,7 +26,12 @@ public sealed record NameSearchCriteria(
     Guid?   HairColorId          = null,
     Guid?   EyeColorId           = null,
     [property: AuditRedact(AuditMask.Token, AuditIdentifier.DriversLicenseNumber)] string? DriversLicenseNumber = null,
-    Guid?   DriversLicenseStateId = null);
+    Guid?   DriversLicenseStateId = null)
+{
+    /// <summary>The date of birth typed in <see cref="NameContains"/> (roadmap 1.14, A8), for the audit's lookup.</summary>
+    [AuditRedact(AuditMask.Token, AuditIdentifier.DateOfBirth)]
+    public DateTime? NameContainsDateOfBirthToken => NameSearchTerm.DateOfBirthToken(NameContains);
+}
 
 internal static class NameSearchFilter
 {

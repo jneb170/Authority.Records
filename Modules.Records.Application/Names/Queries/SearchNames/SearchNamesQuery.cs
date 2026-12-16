@@ -3,6 +3,8 @@ using MediatR;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Abstractions;
 
+using Modules.Records.Application.Names.Matching;
+
 namespace Modules.Records.Application.Names.Queries.SearchNames;
 
 /// <summary>
@@ -26,4 +28,9 @@ public sealed record SearchNamesQuery(
     Guid?   EyeColorId           = null,
     [property: AuditRedact(AuditMask.Token, AuditIdentifier.DriversLicenseNumber)] string? DriversLicenseNumber = null,
     Guid?   DriversLicenseStateId = null)
-    : IRequest<IReadOnlyList<NameDto>>;
+    : IRequest<IReadOnlyList<NameDto>>
+{
+    /// <summary>The date of birth typed in <see cref="NameContains"/> (roadmap 1.14, A8), for the audit's lookup.</summary>
+    [AuditRedact(AuditMask.Token, AuditIdentifier.DateOfBirth)]
+    public DateTime? NameContainsDateOfBirthToken => NameSearchTerm.DateOfBirthToken(NameContains);
+}

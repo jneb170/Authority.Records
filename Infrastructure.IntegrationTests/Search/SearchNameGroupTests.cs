@@ -153,6 +153,16 @@ public sealed class SearchNameGroupTests : MasterIndexHarness
         Assert.Empty(PersonsOf(result));
         Assert.Equal("Joe's Auto Shop", Assert.Single(Assert.Single(result.Groups, g => g.Kind == SearchKinds.Organization).Items).Title);
         Assert.Equal([three.Id], IdsOf(await SearchAsync("3m company"), SearchKinds.Organization));
+
+        // A year beside a business name is a word of the name, not a year of birth, which a business has none of.
+        var club = await BusinessAsync("Club 2000 Fitness");
+        await BusinessAsync("Club Sapphire");
+        var member = await PersonAsync("Club", "Ada", dob: new DateTime(2000, 6, 1));
+        var both = await SearchAsync("Club 2000");
+        Assert.Equal([club.Id], IdsOf(both, SearchKinds.Organization));
+        Assert.Equal([member.Id], PersonsOf(both));
+        Assert.Equal([club.Id], await NamesListAsync("Club 2000", NameTypes.Business));
+        Assert.Equal(new[] { club.Id, member.Id }.Order(), (await NamesListAsync("Club 2000")).Order());
     }
 
     [Fact]

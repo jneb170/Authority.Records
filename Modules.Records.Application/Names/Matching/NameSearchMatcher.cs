@@ -41,6 +41,26 @@ internal sealed record NameSearchTerm(
     /// </summary>
     public const int MaxWords = SearchTermReader.MaxWords;
 
+    /// <summary>
+    /// The term's date of birth, for the audit's date-of-birth lookup (as <c>SearchAllQuery.DateOfBirthToken</c>): any
+    /// whole date, since the audit does not know the agency's today and a future date names nothing the term does not.
+    /// </summary>
+    public static DateTime? DateOfBirthToken(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? null : Read(text, DateOnly.MaxValue).DateOfBirth?.ToDateTime(TimeOnly.MinValue);
+
+    /// <summary>
+    /// The term with each date in it replaced by "[date of birth]", for an export's filter description, which never
+    /// quotes an identifier's value (1.4).
+    /// </summary>
+    public static string? WithoutDatesOfBirth(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return text;
+        foreach (var word in Split(text).Where(w => SearchTermReader.DateOfBirthOf(w, DateOnly.MaxValue) is not null).Distinct())
+            text = text.Replace(word, "[date of birth]", StringComparison.Ordinal);
+        return text;
+    }
+
     /// <summary>The words of <paramref name="text"/> as <see cref="Read"/> counts them: split on white space and commas.</summary>
     public static int WordCount(string? text) => Split(text ?? string.Empty).Length;
 
@@ -140,10 +160,10 @@ internal sealed record NameMatchContext(IApplicationDbContext Db, Guid Jurisdict
 /// the Names search and list. A name matches when every name word matches it somewhere: the start of the last-name or
 /// first-name key of any of its match-key rows (primary, alias, other date of birth, SID), or the start of any word of
 /// its last or business, first or middle name; for a person with sounds-like on, also a key row's Soundex. A date of
-/// birth must equal a key row's, a year of birth hold one. Each word's names are a union of id sets one index serves
-/// each, so the planner never reads the whole name index for an <c>OR</c>; a name is in every word's set. A name
-/// flagged unidentified is found by its record number and date of birth only, as the duplicate check treats it.
-/// Visibility, jurisdiction and merges are the caller's query's.
+/// birth must equal a key row's, a year of birth hold one (beside a business name, the year is a word of it). Each
+/// word's names are a union of id sets one index serves each, so the planner never reads the whole name index for an
+/// <c>OR</c>; a name is in every word's set. A name flagged unidentified is found by its record number and date of birth
+/// only, as the duplicate check treats it. Visibility, jurisdiction and merges are the caller's query's.
 /// </summary>
 internal static class NameSearchMatcher
 {
@@ -159,8 +179,25 @@ internal static class NameSearchMatcher
             query = query.Where(n => set.Contains(n.Id));
         }
 
-        if (DateSet(context, term, nameType) is { } dates)
-            query = query.Where(n => dates.Contains(n.Id));
+        if (term.DateOfBirth is { } date)
+        {
+            var born = BornSet(context, nameType, date, null);
+            query = query.Where(n => born.Contains(n.Id));
+        }
+
+        if (term.BirthYear is { } year)
+        {
+            // A year of birth for a person (A8); a business has none, so for one the year is a word of its name
+            // ("Club 2000"), as a word with a digit is. A union, not an OR, as every word's set (A2).
+            var years = nameType == NameTypes.Business ? null : BornSet(context, NameTypes.Person, null, year);
+            var named = nameType == NameTypes.Person
+                ? null
+                : WordSet(context, new NameSearchWord("", year.ToString(CultureInfo.InvariantCulture), null, false, true),
+                    NameTypes.Business, soundsLike: false);
+            var set = years is null ? named! : named is null ? years : years.Union(named);
+            query = query.Where(n => set.Contains(n.Id));
+        }
+
         return query;
     }
 
@@ -280,23 +317,21 @@ internal static class NameSearchMatcher
     }
 
     /// <summary>The names with a key row born on the date or in the year; unidentified ones too (D4, A8).</summary>
-    private static IQueryable<Guid>? DateSet(NameMatchContext context, NameSearchTerm term, string? nameType)
+    private static IQueryable<Guid> BornSet(NameMatchContext context, string? nameType, DateOnly? date, int? year)
     {
-        if (term.DateOfBirth is null && term.BirthYear is null)
-            return null;
         var jurisdictionId = context.JurisdictionId;
         var keys = context.Db.NameMatchKeyReadModels.AsNoTracking().Where(k => k.JurisdictionId == jurisdictionId);
         if (nameType is not null)
             keys = keys.Where(k => k.NameType == nameType);
-        if (term.DateOfBirth is { } date)
+        if (date is { } day)
         {
-            var born = date.ToDateTime(TimeOnly.MinValue);
+            var born = day.ToDateTime(TimeOnly.MinValue);
             keys = keys.Where(k => k.DateOfBirth == born);
         }
 
-        if (term.BirthYear is { } year)
+        if (year is { } y)
         {
-            var from = new DateTime(year, 1, 1);
+            var from = new DateTime(y, 1, 1);
             var to = from.AddYears(1);
             keys = keys.Where(k => k.DateOfBirth >= from && k.DateOfBirth < to);
         }
