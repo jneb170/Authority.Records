@@ -39,8 +39,9 @@ public static class SearchApiEndpoints
                 + $"characters and {SearchTermReader.MaxWords} words, and at least {SearchTermReader.MinimumCharacters} letters or "
                 + "digits unless it is a number (400 validation, keyed Term). A kind you cannot read is not searched: its group is "
                 + "absent and it is not in searchedKinds, which lists what \"nothing found\" covers. A record you may not open is "
-                + "neither shown nor counted, and a victim with a pseudonym in force is left out unless your records.pseudonym "
-                + "covers the incident, when the row shows the true name with the pseudonym beside it. Without kind (one of "
+                + "neither shown nor counted. Where the agency shows pseudonyms on screens (its PseudonymOnScreens setting), a "
+                + "victim with a pseudonym in force is left out unless your records.pseudonym covers the incident, when the row "
+                + "shows the true name with the pseudonym beside it. Without kind (one of "
                 + string.Join(", ", SearchKinds.All) + ") "
                 + "each group gives the agency's first rows (its SearchResultsPerGroup setting), count and countIsCapped (more "
                 + $"than count matched); with kind, that group alone is paged: page (1-based; past the last is empty) and "
@@ -48,7 +49,7 @@ public static class SearchApiEndpoints
                 + $"{SearchAllHandler.KindCap}. A search is complete or it fails, never in part: 503 search-timeout after "
                 + $"{new SearchOptions().Budget.TotalSeconds:0} seconds (add a word or search one kind), 503 search-rebuilding while the lists are rebuilt, 503 "
                 + $"audit-unavailable when its audit row cannot be written. 429 search-busy while {SearchesAtOncePerUser} of your "
-                + "searches are running: send it again once one ends.");
+                + "searches are running, from any session: nothing is searched or recorded, so send it again once one ends.");
 
         return search;
     }

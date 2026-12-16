@@ -246,19 +246,21 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>Changes what <paramref name="role"/> holds in <paramref name="agencyId"/>, as an agency does on its Roles page.</summary>
-    public async Task SetAgencyRolePermissionsAsync(Guid agencyId, string role, IReadOnlyCollection<string> permissions)
+    public async Task SetAgencyRolePermissionsAsync(Guid agencyId, string role, IReadOnlyCollection<string> permissions,
+        Guid? jurisdictionId = null)
     {
+        var jurisdiction = jurisdictionId ?? JurisdictionId;
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();
         await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
             new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
                 .UseSqlite(connection).Options,
-            new FixedTenant(JurisdictionId, agencyId),
+            new FixedTenant(jurisdiction, agencyId),
             new NoDispatch());
         var agencyRole = await db.AgencyRoles.IgnoreQueryFilters().SingleOrDefaultAsync(r => r.AgencyId == agencyId && r.RoleName == role);
         if (agencyRole is null)
         {
-            agencyRole = Modules.Records.Domain.Entities.AgencyRole.Create(JurisdictionId, agencyId, role);
+            agencyRole = Modules.Records.Domain.Entities.AgencyRole.Create(jurisdiction, agencyId, role);
             db.AgencyRoles.Add(agencyRole);
         }
         // Against the default grants as stored (1.3 PR 6 narrows some) and what a legacy role holds: a list of names is the
@@ -521,19 +523,20 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     /// <c>ReportApprovalRequired</c> = <c>None</c> (roadmap 1.1), so tests that open incident reports through the API
     /// do so directly, as before review existed; a review test sets it back to <c>Incident,Supplement</c> here.
     /// </summary>
-    public async Task SetAgencySettingAsync(Guid agencyId, string key, string value)
+    public async Task SetAgencySettingAsync(Guid agencyId, string key, string value, Guid? jurisdictionId = null)
     {
+        var jurisdiction = jurisdictionId ?? JurisdictionId;
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();
         await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
             new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
                 .UseSqlite(connection).Options,
-            new FixedTenant(JurisdictionId, agencyId),
+            new FixedTenant(jurisdiction, agencyId),
             new NoDispatch());
         var existing = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstOrDefaultAsync(
             db.AgencyConfigurations, c => c.AgencyId == agencyId && c.Key == key);
         if (existing is null)
-            db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, agencyId, key, value));
+            db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(jurisdiction, agencyId, key, value));
         else
             existing.Update(value);
         await db.SaveChangesAsync();
@@ -583,16 +586,18 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     }
 
     /// <summary>Test arrangement only: adds an active value to one of an agency's picklists; its id.</summary>
-    public async Task<Guid> AddPicklistItemAsync(Guid agencyId, string picklistType, string value, string label, bool active = true)
+    public async Task<Guid> AddPicklistItemAsync(Guid agencyId, string picklistType, string value, string label, bool active = true,
+        Guid? jurisdictionId = null)
     {
+        var jurisdiction = jurisdictionId ?? JurisdictionId;
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();
         await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
             new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
                 .UseSqlite(connection).Options,
-            new FixedTenant(JurisdictionId, agencyId),
+            new FixedTenant(jurisdiction, agencyId),
             new NoDispatch());
-        var item = new Modules.Records.Domain.Entities.PicklistItem(JurisdictionId, agencyId, picklistType, value, label, sortOrder: 1);
+        var item = new Modules.Records.Domain.Entities.PicklistItem(jurisdiction, agencyId, picklistType, value, label, sortOrder: 1);
         if (!active)
             item.Deactivate();
         db.PicklistItems.Add(item);

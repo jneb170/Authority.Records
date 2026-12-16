@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -27,10 +28,20 @@ namespace Modules.Records.UI.Tests.Api;
 /// </summary>
 public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
+    /// <summary>
+    /// The jurisdiction these tests search. A rebuild of the read models is counted per jurisdiction across every test host
+    /// in the process, and a search that meets one fails (A6), so these tests stay out of the one the other classes share
+    /// and rebuild.
+    /// </summary>
+    private static readonly Guid Jurisdiction = Guid.NewGuid();
+
+    /// <summary>An account in an agency of its own (or <paramref name="agency"/>), in <see cref="Jurisdiction"/>.</summary>
+    private Task<TestAccount> UserAsync(string role, Guid? agency = null) =>
+        host.CreateUserAsync(role, agency ?? Guid.NewGuid(), jurisdictionId: Jurisdiction);
     [Fact]
     public async Task A_search_answers_what_the_query_answers_the_same_user_with_its_groups_and_paging()
     {
-        var account = await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid());
+        var account = await UserAsync(RoleNames.Officer);
         using var officer = await host.SignedInAsync(account);
         var word = UniqueWord();
         var nameId = await CreatePersonAsync(officer, word);
@@ -62,7 +73,7 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal("unauthenticated", Problem.Code(await Problem.ReadAsync(
             await signedOut.PostAsync("/api/v1/search", new { term = "Main" }), HttpStatusCode.Unauthorized)));
 
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var officer = await host.SignedInAsync(await UserAsync(RoleNames.Officer));
         var forged = await officer.SendAsync(HttpMethod.Post, "/api/v1/search", new { term = "Main" }, withToken: false);
         Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(forged, HttpStatusCode.BadRequest)));
 
@@ -86,8 +97,8 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     {
         var agency = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
-            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.RecordsRead).ToArray());
-        using var limited = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.RecordsRead).ToArray(), Jurisdiction);
+        using var limited = await host.SignedInAsync(await UserAsync(RoleNames.Officer, agency));
 
         var refused = await Problem.ReadAsync(await limited.PostAsync("/api/v1/search", new { term = "Main" }), HttpStatusCode.Forbidden);
 
@@ -97,15 +108,15 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     [Fact]
     public async Task A_reader_without_vehicle_read_gets_no_vehicle_group_and_no_vehicle_kind_searched()
     {
-        using var owner = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var owner = await host.SignedInAsync(await UserAsync(RoleNames.Officer));
         var vin = VehicleApiTests.NewVin();
         var vehicleId = await VehicleApiTests.CreateVehicleAsync(owner, vin);
         Assert.Contains(vehicleId, Ids(await SearchAsync(owner, new { term = vin }), SearchKinds.Vehicle));
 
         var agency = Guid.NewGuid();
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
-            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.VehicleRead).ToArray());
-        using var limited = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.VehicleRead).ToArray(), Jurisdiction);
+        using var limited = await host.SignedInAsync(await UserAsync(RoleNames.Officer, agency));
 
         var found = await SearchAsync(limited, new { term = vin });
 
@@ -129,10 +140,10 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     public async Task A_protected_victim_is_left_out_for_a_non_holder_and_shown_with_the_pseudonym_to_a_holder()
     {
         var agency = Guid.NewGuid();
-        var victimRole = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Victim", "Victim");
-        await host.SetAgencySettingAsync(agency, ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.On);
-        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var victimRole = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "Victim", "Victim", jurisdictionId: Jurisdiction);
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.On, Jurisdiction);
+        using var clerk = await host.SignedInAsync(await UserAsync(RoleNames.Records, agency));
+        using var officer = await host.SignedInAsync(await UserAsync(RoleNames.Officer, agency));
 
         var surname = UniqueWord();
         var incident = await CreateCompleteIncidentAsync(clerk);
@@ -165,7 +176,7 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     [Fact]
     public async Task The_document_describes_the_search_its_body_its_answer_and_its_refusals()
     {
-        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var client = await host.SignedInAsync(await UserAsync(RoleNames.Officer));
         var document = await JsonAsync(await client.GetAsync("/api/v1/openapi.json"));
         var post = document.GetProperty("paths").GetProperty("/api/v1/search").GetProperty("post");
 
@@ -214,12 +225,17 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
 /// </summary>
 public sealed class SearchApiLimitsTests(SearchApiLimitsTests.Host host) : IClassFixture<SearchApiLimitsTests.Host>
 {
+    /// <summary>The jurisdiction these tests search, out of the one other classes rebuild (see <c>SearchApiTests</c>).</summary>
+    private static readonly Guid Jurisdiction = Guid.NewGuid();
+
+    private Task<TestAccount> UserAsync(string role) => host.CreateUserAsync(role, Guid.NewGuid(), jurisdictionId: Jurisdiction);
     [Fact]
-    public async Task A_third_search_at_once_is_busy_until_one_ends_and_another_user_is_not_held_back()
+    public async Task A_third_search_at_once_from_any_session_of_the_user_is_busy_until_one_ends_and_another_user_is_not_held_back()
     {
-        var account = await host.CreateUserAsync(RoleNames.Officer);
+        var account = await UserAsync(RoleNames.Officer);
         using var officer = await host.SignedInAsync(account);
-        using var colleague = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var otherSession = await host.SignedInAsync(account);
+        using var colleague = await host.SignedInAsync(await UserAsync(RoleNames.Officer));
 
         var held = host.Gate.Hold(account.UserId);
         try
@@ -228,8 +244,8 @@ public sealed class SearchApiLimitsTests(SearchApiLimitsTests.Host host) : IClas
             var second = officer.PostAsync("/api/v1/search", new { term = "Elm" });
             await held.ArrivedAsync(2);
 
-            // A third is answered at once: it never reaches the gate.
-            var third = officer.PostAsync("/api/v1/search", new { term = "Oak" });
+            // A third, from another session of the same user, is answered at once: it never reaches the gate.
+            var third = otherSession.PostAsync("/api/v1/search", new { term = "Oak" });
             Assert.True(await Task.WhenAny(third, held.NextArrivalAsync()) == third, "A third search at once was let through.");
             var busy = await Problem.ReadAsync(await third, HttpStatusCode.TooManyRequests);
             Assert.Equal(ApiProblems.SearchBusyCode, Problem.Code(busy));
@@ -278,7 +294,7 @@ public sealed class SearchApiLimitsTests(SearchApiLimitsTests.Host host) : IClas
     [Fact]
     public async Task The_term_is_in_no_log_line_and_the_audit_row_keeps_it_with_an_ssn_masked()
     {
-        var account = await host.CreateUserAsync(RoleNames.Officer);
+        var account = await UserAsync(RoleNames.Officer);
         using var officer = await host.SignedInAsync(account);
         var word = SearchApiTests.UniqueWord();
 
@@ -289,8 +305,9 @@ public sealed class SearchApiLimitsTests(SearchApiLimitsTests.Host host) : IClas
         Assert.Contains(host.Logs.Lines, l => l.Contains("/api/v1/search", StringComparison.Ordinal));
         Assert.DoesNotContain(host.Logs.Lines, l => l.Contains(word, StringComparison.OrdinalIgnoreCase));
 
+        // One row a search, the refused one included.
         var rows = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.RequestName == nameof(SearchAllQuery)).ToList();
-        Assert.NotEmpty(rows);
+        Assert.Equal([AuditOutcomes.Rejected, AuditOutcomes.Succeeded], rows.Select(r => r.Outcome).Order());
         foreach (var row in rows)
             IdentifierLeakAssert.NotInText($"{row.Message} {row.Payload}", "123-45-6789", "123456789");
         Assert.Contains(rows, r => r.Payload.Contains(word, StringComparison.Ordinal) && r.Payload.Contains("SSN", StringComparison.OrdinalIgnoreCase));
