@@ -145,6 +145,7 @@ public sealed class SearchAllTests : MasterIndexHarness
         foreach (var (kind, (id, recordNumber)) in new[]
                  {
                      (SearchKinds.Incident, incident), (SearchKinds.Arrest, arrest), (SearchKinds.Citation, citation),
+                     (SearchKinds.Case, (caseId, incident.RecordNumber)), // a case's number is its incident's
                  })
         {
             var found = GroupOf(await SearchAsync(recordNumber.ToString()), kind)!.Items.Single(i => i.RecordId == id);
@@ -247,6 +248,35 @@ public sealed class SearchAllTests : MasterIndexHarness
         Assert.Equal([location.Id], IdsOf(await SearchAsync("909 e. 14th st."), SearchKinds.Location));
         Assert.Equal("909 E 14th St", Assert.Single(GroupOf(await SearchAsync("909 East 14th"), SearchKinds.Location)!.Items).Title);
         Assert.Null(GroupOf(await SearchAsync("909 E 14th Ave"), SearchKinds.Location));
+    }
+
+    [Fact]
+    public async Task A_direction_typed_finds_its_own_side_of_the_street_whatever_letter_the_city_or_street_begins_with()
+    {
+        var north = await RoleAsync(PicklistTypes.Direction, "N");
+        var south = await RoleAsync(PicklistTypes.Direction, "S");
+        var street = await RoleAsync(PicklistTypes.StreetType, "St");
+        var southMain = await LocationAsync("Main", "San Antonio", number: "100", preDirection: south, streetType: street);
+        await LocationAsync("Main", "San Antonio", number: "100", preDirection: north, streetType: street);
+        var southSunset = await LocationAsync("Sunset", "Seguin", number: "200", preDirection: south, streetType: street);
+        await LocationAsync("Sunset", "Seguin", number: "200", preDirection: north, streetType: street);
+        // Stored without the ids, its direction and type in the street name: found by the text, as typed.
+        var typedIn = await LocationAsync("S Main St", "Schertz", number: "300");
+
+        Assert.Equal([southMain.Id], IdsOf(await SearchAsync("100 S Main St"), SearchKinds.Location));
+        Assert.Equal([southMain.Id], IdsOf(await SearchAsync("100 South Main"), SearchKinds.Location));
+        Assert.Equal([southSunset.Id], IdsOf(await SearchAsync("200 S Sunset"), SearchKinds.Location));
+        Assert.Equal([typedIn.Id], IdsOf(await SearchAsync("300 S Main St"), SearchKinds.Location));
+    }
+
+    [Fact]
+    public async Task The_street_typed_comes_before_streets_that_hold_it()
+    {
+        var belmont = await LocationAsync("Belmont", "Plano", number: "1");
+        var elmwood = await LocationAsync("Elmwood", "Plano", number: "2");
+        var elm = await LocationAsync("Elm", "Plano", number: "3");
+
+        Assert.Equal([elm.Id, elmwood.Id, belmont.Id], IdsOf(await SearchAsync("Elm"), SearchKinds.Location));
     }
 
     [Fact]

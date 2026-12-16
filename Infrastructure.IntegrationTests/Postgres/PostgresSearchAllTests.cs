@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Search;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -84,6 +85,43 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
                     Assert.False(plan.Contains($"Seq Scan on \"{table}\"", StringComparison.Ordinal),
                         $"\"{term}\" scans {table}:\n{command.Text}\n{plan}");
             }
+        }
+    }
+
+    [PostgresFact]
+    public async Task With_direction_and_street_type_items_a_term_keeps_its_selective_words_index_and_one_of_such_words_alone_stays_within_the_budget()
+    {
+        // The fixture holds no picklist items; these two are taken out again, as the other tests read the same database.
+        var database = fixture.Database;
+        var items = new[]
+        {
+            new PicklistItem(database.TenantId, database.AgencyId, PicklistTypes.Direction, "E", "E", 1),
+            new PicklistItem(database.TenantId, database.AgencyId, PicklistTypes.StreetType, "St", "St", 1),
+        };
+        await using (var app = database.CreateAppContext())
+        {
+            app.PicklistItems.AddRange(items);
+            await app.SaveChangesAsync();
+        }
+        try
+        {
+            const int g = 4583;
+            var term = $"{Of("LocationReadModels", "StreetNumber", "location", g)} E {Of("LocationReadModels", "StreetAddress", "location", g)} St";
+            await SearchAsync(term);
+            var (_, _, commands) = await SearchAsync(term);
+            var locations = Assert.Single(commands, c => c.Text.Contains("\"LocationReadModels\"", StringComparison.Ordinal)
+                                                         && c.Text.Contains("\"PreDirectionId\"", StringComparison.Ordinal));
+            var plan = Explain(locations);
+            Assert.False(plan.Contains("Seq Scan on \"LocationReadModels\"", StringComparison.Ordinal), $"\"{term}\" scans the locations:\n{plan}");
+
+            await SearchAsync("E St");
+            var (_, alone, _) = await SearchAsync("E St");
+            output.WriteLine($"E St: {alone.TotalMilliseconds:F0} ms");
+            Assert.True(alone < TimeSpan.FromSeconds(2), $"\"E St\" took {alone.TotalSeconds:F2} s.");
+        }
+        finally
+        {
+            database.Query($"DELETE FROM \"PicklistItems\" WHERE \"Id\" IN ('{items[0].Id}', '{items[1].Id}')");
         }
     }
 

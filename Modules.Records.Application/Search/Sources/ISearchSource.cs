@@ -5,7 +5,8 @@ namespace Modules.Records.Application.Search.Sources;
 
 /// <summary>
 /// One group of the search (roadmap 1.14, D1): which kind it answers, whether the caller reads that kind, and the two
-/// statements it runs, the matching ids best first and then the rows of the ids shown (D15). Every visibility rule of
+/// queries it runs, the matching ids best first and then the rows of the ids shown (D15; the location group also reads
+/// the direction and street-type items a word names first, and the labels of its rows). Every visibility rule of
 /// the kind is in <see cref="MatchAsync"/>'s query, before ranking and counting, so a record the caller may not see is
 /// neither listed nor counted. The handler's loop over <see cref="SearchSources.InOrder"/> is the only place that decides
 /// which run.

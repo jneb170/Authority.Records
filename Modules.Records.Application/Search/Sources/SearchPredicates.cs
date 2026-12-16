@@ -18,6 +18,12 @@ internal static class SearchPredicates
         return Expression.Lambda<Func<T, bool>>(body, parameter);
     }
 
+    /// <summary>True when both are: a branch narrowed by a test of the same row.</summary>
+    public static Expression<Func<T, bool>> Both<T>(Expression<Func<T, bool>> first, Expression<Func<T, bool>> second) =>
+        Expression.Lambda<Func<T, bool>>(
+            Expression.AndAlso(first.Body, ReplacingExpressionVisitor.Replace(second.Parameters[0], first.Parameters[0], second.Body)),
+            first.Parameters[0]);
+
     /// <summary>The LIKE pattern for a word anywhere in the text but its start: after a space, lower-cased and escaped.</summary>
     public static string AfterSpaceLowered(string word) => "% " + SearchText.EscapeLike(SearchText.Lower(word)) + "%";
 }

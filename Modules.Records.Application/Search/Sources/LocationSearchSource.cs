@@ -13,11 +13,11 @@ namespace Modules.Records.Application.Search.Sources;
 /// a digit is a street number's start, ignoring case ("100B" finds "100b"), and five digits a ZIP code's start; it also
 /// matches the start of a word of the street name or place name, for a numbered route ("FM 544", "Highway 75"). A
 /// direction or street type ("E", "East", "St", "Street"), which a location stores as a picklist id, is resolved to the
-/// jurisdiction's items first and matches the location's id columns, or its text as any other word (as typed: "East"
-/// does not find a street name stored as "E 14th St" without the ids). Any other word matches the street name, city or place name,
+/// jurisdiction's items first and matches the location's id columns or, for a location without such an id, the street or
+/// place name as typed ("East" does not find a street name stored as "E 14th St" without the ids). Any other word matches the street name, city or place name,
 /// lower-cased: contained, or for one or two characters the start of a word (A5). A term of digits alone is also the
-/// record number. Through the read model's <c>WhereVisibleTo</c> and the jurisdiction. Ranked: the record number, then
-/// by street.
+/// record number. Through the read model's <c>WhereVisibleTo</c> and the jurisdiction. Ranked: the record number, the
+/// street name typed, a street name beginning with it, then by street.
 /// </summary>
 internal sealed class LocationSearchSource : ISearchSource
 {
@@ -48,8 +48,14 @@ internal sealed class LocationSearchSource : ISearchSource
                 query = query.Where(test);
         }
 
-        return await query
-            .OrderBy(l => l.RecordNumber == number ? 0 : 1)
+        // The street name typed first: the record number, then that street itself, then streets that begin with it
+        // ("Elm" before "Belmont"), then by street.
+        var lead = term.Words.Select(AddressWords.Clean)
+            .FirstOrDefault(w => w.Any(char.IsLetter) && AddressWords.DirectionForms(w).Count == 0 && AddressWords.StreetTypeForms(w).Count == 0);
+        var ordered = lead is null
+            ? query.OrderBy(l => l.RecordNumber == number ? 0 : 1)
+            : RankedByStreet(query, number, SearchText.Lower(lead), SearchText.StartsWithLowered(lead));
+        return await ordered
             .ThenBy(l => l.StreetAddress)
             .ThenBy(l => l.StreetNumber)
             .ThenByDescending(l => l.RecordNumber)
@@ -57,6 +63,13 @@ internal sealed class LocationSearchSource : ISearchSource
             .Take(take)
             .ToListAsync(cancellationToken);
     }
+
+    private static IOrderedQueryable<LocationReadModel> RankedByStreet(
+        IQueryable<LocationReadModel> query, long number, string exact, string prefix) =>
+        query.OrderBy(l => l.RecordNumber == number ? 0
+            : l.StreetAddress.ToLower() == exact ? 1
+            : EF.Functions.Like(l.StreetAddress.ToLower(), prefix, SearchText.Escape) ? 2
+            : 3);
 
     public async Task<IReadOnlyList<SearchResultItemDto>> RowsAsync(
         SearchContext context, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
@@ -122,7 +135,19 @@ internal sealed class LocationSearchSource : ISearchSource
             if (streetTypes.Count > 0)
                 branches.Add(l => l.StreetTypeId != null && streetTypes.Contains(l.StreetTypeId.Value));
 
-            branches.AddRange(TextBranches(word));
+            if (directions.Count == 0 && streetTypes.Count == 0)
+                branches.AddRange(TextBranches(word, city: true));
+            else
+            {
+                // A4's "failing that, the text": only for a location that holds no such id, and in the street and place
+                // names only, so "S" neither finds 100 N Main St by its city (San Antonio) nor by a street word (Sunset).
+                Expression<Func<LocationReadModel, bool>> noId = directions.Count > 0 && streetTypes.Count > 0
+                    ? l => l.PreDirectionId == null && l.PostDirectionId == null && l.StreetTypeId == null
+                    : directions.Count > 0
+                        ? l => l.PreDirectionId == null && l.PostDirectionId == null
+                        : l => l.StreetTypeId == null;
+                branches.Add(SearchPredicates.Both(noId, SearchPredicates.Any(TextBranches(word, city: false).ToList())));
+            }
             tests.Add(SearchPredicates.Any(branches));
         }
 
@@ -130,16 +155,18 @@ internal sealed class LocationSearchSource : ISearchSource
     }
 
     /// <summary>
-    /// The word in the street name, city or place name, lower-cased: contained when it has three or more characters and
-    /// is not digits alone, else only as the start of a word (A5; digits alone as a numbered route's number).
+    /// The word in the street name, city (unless <paramref name="city"/> is false) or place name, lower-cased: contained
+    /// when it has three or more characters and is not digits alone, else only as the start of a word (A5; digits alone
+    /// as a numbered route's number).
     /// </summary>
-    private static IEnumerable<Expression<Func<LocationReadModel, bool>>> TextBranches(string word)
+    private static IEnumerable<Expression<Func<LocationReadModel, bool>>> TextBranches(string word, bool city)
     {
         if (word.Length >= 3 && !word.All(char.IsAsciiDigit))
         {
             var contains = SearchText.ContainsLowered(word);
             yield return l => EF.Functions.Like(l.StreetAddress.ToLower(), contains, SearchText.Escape);
-            yield return l => EF.Functions.Like(l.City.ToLower(), contains, SearchText.Escape);
+            if (city)
+                yield return l => EF.Functions.Like(l.City.ToLower(), contains, SearchText.Escape);
             yield return l => l.CommonPlaceName != null && EF.Functions.Like(l.CommonPlaceName.ToLower(), contains, SearchText.Escape);
             yield break;
         }
@@ -148,7 +175,7 @@ internal sealed class LocationSearchSource : ISearchSource
         var afterSpace = SearchPredicates.AfterSpaceLowered(word);
         yield return l => EF.Functions.Like(l.StreetAddress.ToLower(), start, SearchText.Escape)
                           || EF.Functions.Like(l.StreetAddress.ToLower(), afterSpace, SearchText.Escape);
-        if (!word.All(char.IsAsciiDigit))
+        if (city && !word.All(char.IsAsciiDigit))
             yield return l => EF.Functions.Like(l.City.ToLower(), start, SearchText.Escape)
                               || EF.Functions.Like(l.City.ToLower(), afterSpace, SearchText.Escape);
         yield return l => l.CommonPlaceName != null
