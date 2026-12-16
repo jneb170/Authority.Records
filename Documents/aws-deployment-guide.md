@@ -298,7 +298,7 @@ turn it back on from **Actions → Nightly**.
 **Nightly reset.** Last, the nightly run calls `.github/workflows/demo-reset.yml`, which
 runs `deploy.sh reset` on the host and then the visitor check.
 The script stops the app, sets the records aside (the database `authority_app` renamed to
-`authority_app_prereset`) and the uploaded mugshots to `/data/uploads/prereset`, and starts
+`authority_app_prereset`) and the uploaded mugshots and attachments to `/data/uploads/prereset`, and starts
 the app, whose migrations and demo seeder build the dataset again with dates relative to that
 day. The image reset is the one the app container runs, not the one `.env` names. The accounts
 (the database `authority_auth`) are kept, so accounts,
@@ -308,8 +308,12 @@ for under a minute. If it does not come back healthy, or the visitor check after
 fails, the earlier files are moved back (`deploy.sh undo-reset`) and the run fails, which
 emails you. The set-aside data stays until the next reset. If putting it back fails,
 the script leaves `reset-undo-failed` in `/opt/authority-records` and refuses later resets
-until you recover the data from the database `authority_app_prereset` (and the mugshots from
-`/data/uploads/prereset`) and remove that file. The script refuses
+until you recover what was not put back and remove that file: the files move back first, so
+that is the database `authority_app_prereset`, and the mugshots and attachments in
+`/data/uploads/prereset` only when moving them is what failed. The last deploy's snapshot of
+the records would come back without their files after a reset, so a rollback after a reset
+restores the accounts from the snapshot and drops the records database, which the older image
+seeds again as on a first start. The script refuses
 to run when the app is not healthy beforehand or when the running app's environment turns
 the demo off (`Demo__Enabled=false`). A reset and a deploy never run at the same time on
 the host: both take the lock in `deploy.sh`. To stop the nightly reset, set the repository

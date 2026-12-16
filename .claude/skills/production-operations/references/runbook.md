@@ -122,7 +122,11 @@ A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
   compose file, so a new build never arrives with a deploy unannounced. A snapshot names the
   cluster it was taken on (its system identifier, in `predeploy-postgres`). A restore that finds
   another cluster leaves the databases alone with a warning, so a deploy whose compose file
-  moved `db`'s data directory cannot make a rollback drop the live databases. It refuses to restore a snapshot taken for another deploy, and does nothing when
+  moved `db`'s data directory cannot make a rollback drop the live databases. It refuses to restore a snapshot taken for another deploy. After a reset
+  the snapshot's records would come back without the files the reset set aside, so the reset
+  records `authority_app` as absent in `predeploy-postgres`: a rollback after a reset restores
+  the accounts and drops the records database, which the older image seeds again as on a first
+  start. It does nothing when
   the previous image is already running. The workflow runs it detached
   (`run-detached.sh`; log in `deploy-rollback.log`).
 - Re-run an earlier successful workflow run (**Actions, the run, Re-run all jobs**). This
@@ -158,17 +162,25 @@ then the visitor check; run it on demand from **Actions, Demo reset, Run workflo
 script resets the storage of the image the app container runs (read from that image, not
 from `.env`, which it sets back to that image if they differ, and it refuses an image that
 is not a PostgreSQL one). It stops the app, drops `authority_app_prereset` and renames
-`authority_app` to it, moves the mugshot directory to `/data/uploads/prereset` and starts the
+`authority_app` to it, moves the mugshot and attachment directories to `/data/uploads/prereset`
+(an empty attachment directory, `0700`, takes the old one's place; the upload buffer
+`/data/uploads/incoming` is left alone, as the app empties it of day-old files at start-up), marks
+the pre-deploy snapshot's records database as absent (see "Roll back") and starts the
 app (and Caddy, by name, never the `db` container) on an empty records database, so
 migrations and `DemoSeeder` rebuild the dataset as on a first start. `authority_auth` and the
 Data Protection keys are untouched. If `/health` does not answer within the usual wait, it
 puts the data back and exits 1. If the app comes up but the visitor check then fails (for
 example, the seeder did not fill the database), the workflow runs `deploy.sh undo-reset`,
 which puts the set-aside data back. `undo-reset` acts only on a finished set-aside
-(`prereset-complete` next to `deploy.sh`, naming the image and the kind) taken for the
-image the app container runs; one a SQLite reset left before 1.6D PR 8 is refused. Either undo always starts the app again, even if putting the
-data back fails; the set-aside copy then stays in `authority_app_prereset` and
-`/data/uploads/prereset`, and the script writes `reset-undo-failed` next to `deploy.sh`.
+(`prereset-complete` next to `deploy.sh`, naming the image, the kind and the reset's token)
+taken for the image the app container runs; one a SQLite reset left before 1.6D PR 8 is refused.
+Each reset writes its token to `/data/uploads/prereset/.started` before it moves anything, and an
+undo moves files back only when that marker holds its own reset's token, so a reset that failed
+before clearing the last night's set-aside never puts those copies over the live files. Either
+undo always starts the app again, even if putting the data back fails. The files are moved back
+before the database, so what was not put back then stays in `authority_app_prereset` (and, only
+where moving the files failed or the marker is another reset's, in `/data/uploads/prereset`),
+and the script writes `reset-undo-failed` next to `deploy.sh`.
 Resets refuse to run while that file exists, so the next night cannot delete the only copy:
 recover the data from the set-aside copy by hand, then remove the file. The reset also refuses when
 the app is unhealthy beforehand (no working state to return to) and when the running app

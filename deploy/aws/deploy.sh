@@ -10,11 +10,12 @@
 #                        restore the snapshot taken by that deploy, and put back the
 #                        Caddyfile from before it. The workflow calls this when the check
 #                        it runs from outside fails.
-#   deploy.sh reset      Return the public demo to its seeded state: set the records database
-#                        and the uploaded mugshots aside and restart, so the app and the demo
-#                        seeder build the dataset again (with dates relative to today). The
-#                        accounts database is kept, so accounts, passwords and MFA stay. If
-#                        the app does not come back healthy, the set-aside data is put back.
+#   deploy.sh reset      Return the public demo to its seeded state: set the records database,
+#                        the uploaded mugshots and the attachments' files aside and restart,
+#                        so the app and the demo seeder build the dataset again (with dates
+#                        relative to today). The accounts database is kept, so accounts,
+#                        passwords and MFA stay. If the app does not come back healthy, the
+#                        set-aside data is put back.
 #                        Run nightly by .github/workflows/demo-reset.yml.
 #   deploy.sh undo-reset Put back the data the last reset set aside, discarding the reseeded
 #                        data. The reset workflow calls this when its visitor check fails
@@ -62,10 +63,15 @@
 #   predeploy-for       the image the last snapshot was taken for, written when the snapshot
 #                       has finished, so a rollback never restores a snapshot from an older
 #                       deploy. The copies are <name>_predeploy databases, and
-#                       predeploy-postgres records which databases were present.
-#   prereset-complete   the image and storage kind (postgres) a reset set data aside for, written
+#                       predeploy-postgres records which databases were present. A reset
+#                       records authority_app there as absent: the snapshot's records lost
+#                       their files to the set-aside, so a rollback drops the records database
+#                       (the older image seeds it again) and still restores the accounts.
+#   prereset-complete   the image and storage kind (postgres) a reset set data aside for, and the
+#                       reset's token (also in /data/uploads/prereset/.started), written
 #                       when the set-aside finished. The data is in authority_app_prereset and
-#                       /data/uploads/prereset, kept until the next reset or an undo-reset.
+#                       /data/uploads/prereset (mugshots/, attachments/), kept until the next
+#                       reset or an undo-reset.
 #   reset-undo-failed   an undo that could not put the data back; resets refuse to run while
 #                       it exists, so they never delete the only copy.
 set -euo pipefail
@@ -818,19 +824,28 @@ do_deploy() {
   exit 1
 }
 
-# Sets the data of the running image aside: the database authority_app and the uploaded
-# mugshots. The accounts (authority_auth) are not touched.
-# The earlier set-aside is cleared first, then a marker is written on the volume, and only then is
-# anything moved: an undo of a set-aside that stopped part way moves back only what has the
-# marker beside it, never the previous night's copies.
+# Sets the data of the running image aside: the database authority_app, the uploaded mugshots
+# and the attachments' files (roadmap 1.8, D30: files whose rows the reseeded database no longer
+# has would be stored with nothing to reach them). The accounts (authority_auth) are not touched,
+# nor is incoming/, the upload buffer: nothing in it is a record, and the app deletes what is
+# left there over a day old when it starts.
+# An attachments directory is made before it is moved, so the set-aside always holds one, and
+# an undo puts back an empty one in place of the reseeded files even on a volume that had none.
+# The earlier set-aside is cleared first, then a marker holding this reset's token (<token>, hex)
+# is written on the volume, and only then is anything moved: an undo moves back only what has the
+# marker beside it, and only when the marker holds its reset's token, never the previous night's
+# copies (whose marker a finished reset leaves, so that it can be undone).
 set_aside() {
-  local have
+  local token="$1" have
   in_app_volumes "set -e
     rm -rf /data/uploads/prereset
     mkdir -p /data/uploads/prereset
-    : > /data/uploads/prereset/.started
+    printf '%s\\n' '$token' > /data/uploads/prereset/.started
     if [ -d /data/uploads/mugshots ]; then mv /data/uploads/mugshots /data/uploads/prereset/mugshots; fi
-    mkdir -p /data/uploads/mugshots" || return 1
+    mkdir -p /data/uploads/mugshots
+    mkdir -p -m 700 /data/uploads/attachments
+    mv /data/uploads/attachments /data/uploads/prereset/attachments
+    mkdir -m 700 /data/uploads/attachments" || return 1
   pg_drop "${PG_APP_DB}_prereset" || return 1
   have="$(pg_exists "$PG_APP_DB")" || return 1
   if [ "$have" = yes ]; then
@@ -842,22 +857,38 @@ set_aside() {
 # never leaves the demo down. Works after a set-aside that stopped part way: only what has a
 # set-aside copy is moved back, and what is in place is replaced only when the set-aside
 # finished (it is then the reseeded data, not an original that never moved).
+# <token> is the reset's (empty for a reset by a script before tokens, which is not checked):
+# files are moved only when the volume's marker holds it. A marker from another reset (the
+# last finished one, when this reset failed before clearing it) leaves the files as they are,
+# and an undo of a finished set-aside then changes nothing and fails, as its files are not there.
 undo_reset() {
-  local complete="$1" status=0 have_app have_aside
+  local complete="$1" token="${2:-}" status=0 files=0 have_app have_aside
   log "Putting the data from before the reset back."
   docker compose stop app || true
-  if ! in_app_volumes "set -e
+  in_app_volumes "set -e
     if [ ! -e /data/uploads/prereset/.started ]; then
       echo 'No set-aside of this reset on the volume; the files are left as they are.'; exit 0
+    fi
+    if [ -n '$token' ] && [ \"\$(cat /data/uploads/prereset/.started)\" != '$token' ]; then
+      echo 'The set-aside on the volume is from another reset; the files are left as they are.'; exit 3
     fi
     if [ -d /data/uploads/prereset/mugshots ]; then
       rm -rf /data/uploads/mugshots
       mv /data/uploads/prereset/mugshots /data/uploads/mugshots
     fi
-    rm -f /data/uploads/prereset/.started"; then
-    status=1
-  fi
-  if [ "$complete" = 1 ]; then
+    if [ -d /data/uploads/prereset/attachments ]; then
+      rm -rf /data/uploads/attachments
+      mv /data/uploads/prereset/attachments /data/uploads/attachments
+    fi
+    rm -f /data/uploads/prereset/.started" || files=$?
+  case "$files" in
+    0) ;;
+    3) [ "$complete" = 0 ] || status=1 ;;
+    *) status=1 ;;
+  esac
+  if [ "$complete" = 1 ] && [ "$files" = 3 ]; then
+    log "The files set aside on the volume are not this reset's; the databases are left as they are."
+  elif [ "$complete" = 1 ]; then
     pg_replace "$PG_APP_DB" "${PG_APP_DB}_prereset" || status=1
   elif have_app="$(pg_exists "$PG_APP_DB")" && have_aside="$(pg_exists "${PG_APP_DB}_prereset")"; then
     if [ "$have_app" = no ] && [ "$have_aside" = yes ]; then
@@ -881,7 +912,7 @@ undo_reset() {
 # set-aside taken for the image the app container runs, so it never puts back data from
 # before a later deploy.
 do_undo_reset() {
-  local image marker_image marker_kind
+  local image marker_image marker_kind marker_token
   # The app may have stopped since the reset; the reset set .env to the image it started.
   image="$(running_image)"
   [ -n "$image" ] || image="$(env_image)"
@@ -891,6 +922,12 @@ do_undo_reset() {
   fi
   marker_image="$(sed -n 1p prereset-complete)"
   marker_kind="$(sed -n 2p prereset-complete)"
+  # Empty for a reset by a script from before the token, whose marker holds none.
+  marker_token="$(sed -n 3p prereset-complete)"
+  if ! [[ "$marker_token" =~ ^[0-9a-f]*$ ]]; then
+    log "Unreadable token in prereset-complete; not undoing the reset."
+    exit 1
+  fi
   if [ -z "$image" ] || [ "$marker_image" != "$image" ]; then
     log "The last reset was taken for $marker_image, not the app's ${image:-(none)}; not undoing it."
     exit 1
@@ -906,7 +943,7 @@ do_undo_reset() {
     log "The database is not ready; nothing was changed."
     exit 1
   fi
-  undo_reset 1 || exit 1
+  undo_reset 1 "$marker_token" || exit 1
   log "Undid the reset."
 }
 
@@ -929,7 +966,7 @@ demo_turned_off() {
 }
 
 do_reset() {
-  local image kind
+  local image kind token
   # The image the app container runs, not .env: after a failed pull .env could name an image
   # that never started.
   image="$(running_image)"
@@ -957,15 +994,26 @@ do_reset() {
   [ "$(env_image)" = "$image" ] || { log "Setting .env back to $image, the image that runs."; set_env_image "$image"; }
   docker compose stop app
   rm -f prereset-complete
-  if ! set_aside; then
+  token="$(random_hex)"
+  if ! set_aside "$token"; then
     log "Could not set the data aside."
-    undo_reset 0 || true
+    undo_reset 0 "$token" || true
     exit 1
   fi
-  if ! printf '%s\n%s\n' "$image" "$kind" > prereset-complete; then
+  if ! printf '%s\n%s\n%s\n' "$image" "$kind" "$token" > prereset-complete; then
     log "Could not record the finished set-aside."
-    undo_reset 1 || true
+    undo_reset 1 "$token" || true
     exit 1
+  fi
+  # The pre-deploy snapshot's records lost their files to the set-aside (the next reset deletes
+  # them), so a rollback after a reset must not put those records back: it treats the records
+  # database as one the deploy created, dropping it for the older image to seed as on a first
+  # start, and still restores the accounts. (After an undo of this reset too: the demo's records
+  # are fictional, and the rollback is rare.) Should that fail, the rollback changes only the image.
+  if [ -f predeploy-postgres ] &&
+     ! sed -i "s/^$PG_APP_DB present\$/$PG_APP_DB absent/" predeploy-postgres; then
+    log "Could not mark the snapshot's records as unusable; a rollback will not restore the snapshot."
+    rm -f predeploy-for
   fi
 
   # Guarded: under set -e a failed `up` would exit with the data set aside and the app down.
@@ -976,7 +1024,7 @@ do_reset() {
 
   log "The app did not come back healthy after the reset. Recent logs:"
   docker compose logs --tail 100 app || true
-  undo_reset 1 || true
+  undo_reset 1 "$token" || true
   exit 1
 }
 

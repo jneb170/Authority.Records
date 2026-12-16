@@ -116,7 +116,7 @@ No unbuilt dependency at `b3c335b`:
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
   (4a) and PR 7a, 1.11 PR 4, PR 6, PR 7a, PR 8 and PR 9 (PR 3c is built, #691).
-- **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.8 PR 8a (PR 2 is built: #749), 1.12 PR 2, 1.13 PR 2,
+- **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.8 PR 3 (PR 2 is built: #749; PR 8a: #750), 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2. 1.23 PR 4, PR 5 (PRs 2 and 3 are built).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
 - **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
@@ -212,7 +212,7 @@ The Nightly run is off, so each of these waits for a deploy the owner asks for:
 - **1.12 PR 11** only after PR 10 has been deployed.
 - **#134 step 5** is three releases (5a, 5b, 5c), each after the one before is deployed, and the first
   needs a deploy snapshot holding the finished backfill.
-- **1.8 PR 5** (uploads reachable on the public demo) after 8a's `deploy.sh` change is on the host.
+- **1.8 PR 5** (uploads reachable on the public demo) after 8a's `deploy.sh` change (#750) is on the host.
 - **1.20 PR 7b** only after PR 7a has been deployed, and **PR 6b** only after 6a (the image before each opens or
   releases what the new flag closes).
 
@@ -447,7 +447,7 @@ the production phase; its parts are in the packets below, each of which says in 
 | [1.8-pr5](1.8-pr5.md) | the HTTP API | M | Opus `xhigh` |  | 1.8 PR 4b, and 8a (the `deploy.sh` half of PR 8) |
 | [1.8-pr6](1.8-pr6.md) | the React attachments section (6b: the index screens) | M | Opus `high` | 6b | 1.8 PR 5 |
 | [1.8-pr7](1.8-pr7.md) | prints, the filing packet and the release notice (second half) | L | Opus `xhigh` | 7a, 7b | 1.8 PR 4b (5 and 6 for the route and screen) |
-| [1.8-pr8](1.8-pr8.md) | the demo (8a first half; 8b second half) | M | 8a Opus `xhigh`, 8b Opus `high` | 8a, 8b | 8a: nothing. 8b: 1.8 PR 4a (after PR 6) |
+| [1.8-pr8](1.8-pr8.md) | the demo (8a first half, built: #750; 8b second half) | M | 8a Opus `xhigh`, 8b Opus `high` | 8a, 8b | 8a: nothing. 8b: 1.8 PR 4a (after PR 6) |
 
 Attacked before PR 2 (16 December), against the MVP split, 1.1's review freeze, 1.11's intake, 1.14 PR 3b and the
 code at `a829246`: [1.8-attack-notes](1.8-attack-notes.md), with what changed in these packets and the spec (its
