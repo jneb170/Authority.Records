@@ -6,7 +6,8 @@ namespace Modules.Records.Application.Search.Sources;
 /// <summary>
 /// One group of the search (roadmap 1.14, D1): which kind it answers, whether the caller reads that kind, and the two
 /// queries it runs, the matching ids best first and then the rows of the ids shown (D15; the location group also reads
-/// the direction and street-type items a word names first, and the labels of its rows). Every visibility rule of
+/// the direction and street-type items a word names first and the labels of its rows, and the vehicle group the
+/// agency's make items its words name first and the make labels of its rows). Every visibility rule of
 /// the kind is in <see cref="MatchAsync"/>'s query, before ranking and counting, so a record the caller may not see is
 /// neither listed nor counted. The handler's loop over <see cref="SearchSources.For"/> (the groups in order, the
 /// reports first for a number) is the only place that decides which run.
@@ -40,13 +41,20 @@ internal static class SearchSources
     public static readonly IReadOnlyList<ISearchSource> InOrder =
     [
         new LocationSearchSource(),
+        new VehicleSearchSource(),
+        new PropertySearchSource(),
         new IncidentSearchSource(),
         new ArrestSearchSource(),
         new CitationSearchSource(),
         new CaseSearchSource(),
     ];
 
-    /// <summary>The sources in the order their groups are shown for this term: the reports first for a number (D2).</summary>
+    /// <summary>
+    /// The sources in the order their groups are shown for this term: the reports first for a number (D2). A plate, VIN or
+    /// serial looks like a number too (every word holds a digit) and cannot be told from a report number by its shape, so
+    /// it keeps D2's order; the vehicle and property groups follow the reports and locations, and a group that found
+    /// nothing is not shown.
+    /// </summary>
     public static IEnumerable<ISearchSource> For(SearchTerm term) => term.LooksLikeNumber
         ? InOrder.Where(s => SearchKinds.Reports.Contains(s.Kind)).Concat(InOrder.Where(s => !SearchKinds.Reports.Contains(s.Kind)))
         : InOrder;

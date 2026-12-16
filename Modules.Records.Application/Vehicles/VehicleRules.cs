@@ -252,16 +252,23 @@ internal static class VehicleRules
         string.IsNullOrWhiteSpace(code) ? null : code.Trim().ToUpperInvariant();
 
     /// <summary>Labels for the reader: their agency's picklist, then the embedded NIEM table, then nothing (the code shows).</summary>
-    public static async Task<Func<string, string?, string?>> LabelsAsync(
+    public static Task<Func<string, string?, string?>> LabelsAsync(
         IApplicationDbContext db,
         ITenantProvider tenantProvider,
+        IEnumerable<(string PicklistType, string? Code)> wanted,
+        CancellationToken cancellationToken) =>
+        LabelsAsync(db, tenantProvider.GetAgencyId(), wanted, cancellationToken);
+
+    /// <summary>Labels for a reader working in <paramref name="agencyId"/>, as the overload above gives them.</summary>
+    public static async Task<Func<string, string?, string?>> LabelsAsync(
+        IApplicationDbContext db,
+        Guid agencyId,
         IEnumerable<(string PicklistType, string? Code)> wanted,
         CancellationToken cancellationToken)
     {
         var list = wanted.Where(w => w.Code is not null).ToList();
         var codes = list.Select(w => w.Code!).Distinct().ToList();
         var types = list.Select(w => w.PicklistType).Distinct().ToList();
-        var agencyId = tenantProvider.GetAgencyId();
         var rows = codes.Count == 0
             ? []
             : await db.PicklistItems.AsNoTracking()

@@ -416,6 +416,19 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.Contains((await SendAsync(DemoEmail, new SearchAllQuery(address))).Groups.Single(g => g.Kind == SearchKinds.Location).Items,
             l => l.RecordId == location.GetProperty("id").GetGuid());
 
+        // A vehicle by its plate, VIN and VIN's end, and an item by its serial, as the demo's lists show them (PR 3a, second part).
+        var vehicle = PageItems(await GetOkAsync(client, $"/api/v1/vehicles?pageSize={ListPaging.MaxPageSize}"))
+            .First(v => !string.IsNullOrEmpty(Text(v, "vin")) && !string.IsNullOrEmpty(Text(v, "currentPlateNumber")));
+        var vin = Text(vehicle, "vin")!;
+        foreach (var term in new[] { MixCase(Text(vehicle, "currentPlateNumber")!), MixCase(vin), vin[^6..] })
+            Assert.Contains((await SendAsync(DemoEmail, new SearchAllQuery(term))).Groups.Single(g => g.Kind == SearchKinds.Vehicle).Items,
+                v => v.RecordId == vehicle.GetProperty("id").GetGuid());
+        var item = PageItems(await GetOkAsync(client, $"/api/v1/property?pageSize={ListPaging.MaxPageSize}"))
+            .First(p => (Text(p, "serialNumber")?.Count(char.IsLetterOrDigit) ?? 0) >= PropertyNumbers.MinimumMatchLength);
+        Assert.Contains((await SendAsync(DemoEmail, new SearchAllQuery(MixCase(Text(item, "serialNumber")!)))).Groups
+                .Single(g => g.Kind == SearchKinds.Property).Items,
+            p => p.RecordId == item.GetProperty("id").GetGuid());
+
         string[] readings = ["ABC1234", "1HGCM82633A004352", "01/02/1990 Smith", "2015 Ford F150", "N Main St", "26_%\\x", "Vu T"];
         foreach (var term in readings)
             await SendAsync(DemoEmail, new SearchAllQuery(term));

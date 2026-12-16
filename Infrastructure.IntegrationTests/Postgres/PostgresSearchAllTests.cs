@@ -18,22 +18,23 @@ namespace Infrastructure.IntegrationTests.Postgres;
 
 /// <summary>
 /// Roadmap 1.14 PR 3a on PostgreSQL at an agency's volume (<see cref="SearchVolumeFixture"/>, A2): for a selective term of
-/// each reading the report and location groups take, every statement the handler sends is planned, with the planner's
-/// own settings, without a sequential scan of a searched table, and the whole search returns within 2 seconds; case is
-/// ignored on each number and address field the groups match; <c>%</c> and <c>_</c> typed are no wildcards. The terms are
-/// taken from the fixture's rows, which the tests only read.
+/// each reading the report, location, vehicle and property groups take, every statement the handler sends is planned,
+/// with the planner's own settings, without a sequential scan of a searched table, and the whole search returns within 2
+/// seconds; case is ignored on each number, address, model and make field the groups match; <c>%</c> and <c>_</c> typed
+/// are no wildcards. The terms are taken from the fixture's rows, which the tests only read.
 /// </summary>
 [Collection(SearchVolumeCollection.Name)]
 public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOutputHelper output)
 {
     private static readonly string[] SearchedTables =
-        ["IncidentReadModels", "ArrestReadModels", "CitationReadModels", "CaseReadModels", "LocationReadModels"];
+        ["IncidentReadModels", "ArrestReadModels", "CitationReadModels", "CaseReadModels", "LocationReadModels",
+            "VehicleReadModels", "VehiclePlates", "PropertyItemReadModels"];
 
     /// <summary>The reads of a records clerk, agency-wide, who qualifies for no restriction.</summary>
     private static readonly IReadOnlySet<string> Reads = new HashSet<string>
     {
         Permissions.RecordsRead, Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead,
-        Permissions.CaseRead, Permissions.LocationRead,
+        Permissions.CaseRead, Permissions.LocationRead, Permissions.VehicleRead, Permissions.PropertyRead,
     };
 
     private string Value(string sql) => fixture.Database.Query(sql).Single()!;
@@ -65,6 +66,24 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
             (Of("LocationReadModels", "CommonPlaceName", "location", 4587), SearchKinds.Location, SearchVolumeFixture.IdOf("location", 4587)),
             (Of("LocationReadModels", "Zip", "location", g) + " " + Of("LocationReadModels", "StreetAddress", "location", g),
                 SearchKinds.Location, SearchVolumeFixture.IdOf("location", g)),
+            // Vehicles: a plate (current, and a pattern), a VIN and its end, an owner-applied number (row 4580's), the record
+            // number, and row 4580's invented model with its make and year.
+            (Of("VehiclePlates", "Number", "plate", g), SearchKinds.Vehicle, SearchVolumeFixture.IdOf("vehicle", g)),
+            (Of("VehiclePlates", "Number", "plate", g)[..5] + "*", SearchKinds.Vehicle, SearchVolumeFixture.IdOf("vehicle", g)),
+            (Of("VehicleReadModels", "Vin", "vehicle", g), SearchKinds.Vehicle, SearchVolumeFixture.IdOf("vehicle", g)),
+            (Of("VehicleReadModels", "Vin", "vehicle", g)[^7..], SearchKinds.Vehicle, SearchVolumeFixture.IdOf("vehicle", g)),
+            ("OAN4580", SearchKinds.Vehicle, SearchVolumeFixture.IdOf("vehicle", 4580)),
+            (Of("VehicleReadModels", "RecordNumber", "vehicle", g), SearchKinds.Vehicle, SearchVolumeFixture.IdOf("vehicle", g)),
+            ($"{Of("VehicleReadModels", "ModelYear", "vehicle", 4580)} {Of("VehicleReadModels", "MakeCode", "vehicle", 4580)} {Of("VehicleReadModels", "Model", "vehicle", 4580)}",
+                SearchKinds.Vehicle, SearchVolumeFixture.IdOf("vehicle", 4580)),
+            // Property: a serial whole and a run of it, an owner-applied number (row 4581's), the record number, and row 4580's
+            // invented make and model.
+            (Of("PropertyItemReadModels", "SerialNumber", "property", g), SearchKinds.Property, SearchVolumeFixture.IdOf("property", g)),
+            (Of("PropertyItemReadModels", "SerialNumber", "property", g)[2..8], SearchKinds.Property, SearchVolumeFixture.IdOf("property", g)),
+            ("OAN4581", SearchKinds.Property, SearchVolumeFixture.IdOf("property", 4581)),
+            (Of("PropertyItemReadModels", "RecordNumber", "property", g), SearchKinds.Property, SearchVolumeFixture.IdOf("property", g)),
+            ($"{Of("PropertyItemReadModels", "Make", "property", 4580)} {Of("PropertyItemReadModels", "Model", "property", 4580)}",
+                SearchKinds.Property, SearchVolumeFixture.IdOf("property", 4580)),
         ];
 
         foreach (var (term, kind, expected) in terms)
@@ -126,6 +145,28 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
     }
 
     [PostgresFact]
+    public async Task A_common_year_make_and_model_and_a_make_or_a_year_alone_stay_within_the_budget()
+    {
+        // Row 4583's year, make (by the first word of its name in the NCIC table) and model: in the fixture every vehicle of
+        // that year and make is that model, so the term matches hundreds, as a make or a year alone matches thousands.
+        const int g = 4583;
+        var code = Of("VehicleReadModels", "MakeCode", "vehicle", g);
+        var make = Modules.Records.Application.Picklists.Ncic.NcicCodeTables.For(PicklistTypes.VehicleMake)!.Codes
+            .First(c => c.Value == code).Label.Split(' ')[0];
+        var common = $"{Of("VehicleReadModels", "ModelYear", "vehicle", g)} {make} {Of("VehicleReadModels", "Model", "vehicle", g)}";
+
+        var year = Of("VehicleReadModels", "ModelYear", "vehicle", g);
+        foreach (var (term, kind) in new[] { (common, SearchKinds.Vehicle), (make, (string?)null), (year, null) })
+        {
+            await SearchAsync(term, kind);
+            var (result, elapsed, _) = await SearchAsync(term, kind);
+            output.WriteLine($"{term}: {elapsed.TotalMilliseconds:F0} ms");
+            Assert.True(elapsed < TimeSpan.FromSeconds(2), $"\"{term}\" took {elapsed.TotalSeconds:F2} s.");
+            Assert.True(result.Groups.Single(r => r.Kind == SearchKinds.Vehicle).CountIsCapped, $"\"{term}\" found fewer than expected.");
+        }
+    }
+
+    [PostgresFact]
     public async Task Case_is_ignored_on_each_number_and_address_field()
     {
         const int g = 4583;
@@ -137,6 +178,9 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
             (Of("CitationReadModels", "CitationNum", "citation", g), SearchKinds.Citation, SearchVolumeFixture.IdOf("citation", g)),
             (Of("LocationReadModels", "StreetAddress", "location", g), SearchKinds.Location, SearchVolumeFixture.IdOf("location", g)),
             (Of("LocationReadModels", "CommonPlaceName", "location", 4587), SearchKinds.Location, SearchVolumeFixture.IdOf("location", 4587)),
+            (Of("VehicleReadModels", "Model", "vehicle", 4580), SearchKinds.Vehicle, SearchVolumeFixture.IdOf("vehicle", 4580)),
+            (Of("PropertyItemReadModels", "Make", "property", 4580), SearchKinds.Property, SearchVolumeFixture.IdOf("property", 4580)),
+            (Of("PropertyItemReadModels", "Model", "property", 4580), SearchKinds.Property, SearchVolumeFixture.IdOf("property", 4580)),
         ];
 
         foreach (var (value, kind, expected) in fields)

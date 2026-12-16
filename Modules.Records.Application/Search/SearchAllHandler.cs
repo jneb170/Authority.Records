@@ -20,7 +20,8 @@ public sealed class SearchOptions
 /// <summary>
 /// Runs a search (roadmap 1.14, "The handler"): reads the term once, then each source the caller reads, in the order its
 /// group is shown (D2), one after another on this handler's own context, each with two statements: the matching ids best
-/// first, capped, and the rows of those shown (D15). The whole search has <see cref="SearchOptions.Budget"/>, and waits
+/// first, capped, and the rows of those shown (D15; the location and vehicle groups also read the picklist items a word
+/// names first and the labels of their rows). The whole search has <see cref="SearchOptions.Budget"/>, and waits
 /// within it for a rebuild of the read models to end (A6); either running out fails it, as a failing group does: never a
 /// partial answer.
 /// </summary>
