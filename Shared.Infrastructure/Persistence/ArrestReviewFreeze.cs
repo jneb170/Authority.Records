@@ -12,8 +12,8 @@ namespace Shared.Infrastructure.Persistence;
 /// <summary>
 /// The pending-review freeze and contributor tracking for arrest reports (roadmap 1.1 PR 7, "Arrests" in
 /// <c>Documents/specs/1.1-report-approval.md</c>), enforced once at save time as <see cref="IncidentReviewFreeze"/> is for
-/// incidents: most commands that change what an arrest keeps beside it (charges, people, property, narratives, photos)
-/// never load the arrest.
+/// incidents: most commands that change what an arrest keeps beside it (charges, people, property, narratives, photos,
+/// attached files) never load the arrest.
 /// <list type="bullet">
 /// <item>A save that changes an arrest, or what it keeps beside it, while it waits for review is refused
 /// (<c>arrest.review.pending</c>), except the review transition itself.</item>

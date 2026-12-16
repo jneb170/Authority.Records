@@ -291,16 +291,30 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
     }
 
     // What the uploader types is shown with the record and printed, so it holds no control character (a NUL, which
-    // PostgreSQL cannot store, or a terminal escape) and no mark that turns text around to disguise it (U+202E, as
-    // CleanFileName strips from a name). A title is one line; a description or reason may hold tabs and line breaks.
-    private static bool HasControlCharacter(string text, bool multiLine) =>
-        text.Any(c => c switch
+    // PostgreSQL cannot store, or a terminal escape), no lone half of a surrogate pair (which it cannot store either) and
+    // no mark that turns text around to disguise it (U+202E, as CleanFileName strips from a name). A title is one line; a
+    // description or reason may hold tabs and line breaks.
+    private static bool HasControlCharacter(string text, bool multiLine)
+    {
+        for (var i = 0; i < text.Length; i++)
         {
-            '\t' or '\r' or '\n' => !multiLine,
-            '\u2028' or '\u2029' => !multiLine,
-            '\u061C' or '\u200E' or '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069') => true,
-            _ => char.IsControl(c),
-        });
+            var c = text[i];
+            if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                i++;
+                continue;
+            }
+            var refused = c switch
+            {
+                '\t' or '\r' or '\n' or '\u2028' or '\u2029' => !multiLine,
+                '\u061C' or '\u200E' or '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069') => true,
+                _ => char.IsControl(c) || char.IsSurrogate(c),
+            };
+            if (refused)
+                return true;
+        }
+        return false;
+    }
 }
 
 /// <summary>What the uploader says about a file (D4, D7): its type, title, description and when it was taken.</summary>

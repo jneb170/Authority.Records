@@ -318,8 +318,15 @@ public sealed partial class IncidentReviewFlowTests
         Assert.Equal(ReviewStatuses.Approved, review.ReviewStatus);
         Assert.True(review.ChangedAfterApproval);
         Assert.NotNull(Assert.Single(review.Amendments).FirstChangedAtUtc);
-        await using var db = CreateDb();
-        Assert.True(await db.ArrestContributors.AnyAsync(c => c.ArrestId == arrest.Id && c.UserId == Officer && c.LastChangedAtUtc >= beforeTheFile));
+        await using (var db = CreateDb())
+            Assert.True(await db.ArrestContributors.AnyAsync(c => c.ArrestId == arrest.Id && c.UserId == Officer && c.LastChangedAtUtc >= beforeTheFile));
+
+        // Changing its details is a change too: refused to the sergeant, who holds no amendment.
+        ActAsSergeant();
+        await using var sergeants = CreateDb();
+        (await sergeants.Attachments.IgnoreQueryFilters().SingleAsync(a => a.OwnerId == arrest.Id))
+            .UpdateDetails(new AttachmentDetails("InjuryPhotograph", "Left forearm", null, null), Sergeant);
+        Assert.Equal("arrest.amendment.required", (await Assert.ThrowsAsync<DomainException>(() => sergeants.SaveChangesAsync())).Code);
     }
 
     [Fact]

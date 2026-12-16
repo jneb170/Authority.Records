@@ -166,6 +166,8 @@ public sealed class AttachmentTests
         Assert.Equal("attachment.title", Assert.Throws<DomainException>(() => Create(details: Details(title: "Scene\u2028photo"))).Code);
         Assert.Equal("attachment.title", Assert.Throws<DomainException>(() => Create(details: Details(title: "Statement\u202Efdp.exe"))).Code);
         Assert.Equal("attachment.description", Assert.Throws<DomainException>(() => Create(details: Details(description: "Signed \u2066by\u2069 him"))).Code);
+        Assert.Equal("attachment.title", Assert.Throws<DomainException>(() => Create(details: Details(title: "Scene" + (char)0xDC00))).Code);
+        Assert.Equal("Scene \U0001F4F7", Create(details: Details(title: "Scene \U0001F4F7")).Title);
         Assert.Equal("attachment.description", Assert.Throws<DomainException>(() => Create(details: Details(description: "Front\u001B[2Jdoor"))).Code);
         Assert.Equal("Front door.\r\n\tTaken from the street.", Create(details: Details(description: "Front door.\r\n\tTaken from the street.")).Description);
 

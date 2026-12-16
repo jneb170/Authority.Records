@@ -326,6 +326,22 @@ public sealed partial class IncidentReviewFlowTests
         var contributor = await db.IncidentContributors.IgnoreQueryFilters().SingleAsync(c => c.IncidentId == incidentId && c.UserId == Officer);
         Assert.True(contributor.LastChangedAtUtc >= beforeTheFile);
         Assert.Equal(1, await db.Attachments.IgnoreQueryFilters().CountAsync(a => a.OwnerId == incidentId));
+
+        // Removing it is a change too: refused to the sergeant, who holds no amendment, and saved in the officer's.
+        ActAsSergeant();
+        await using (var sergeants = CreateDb())
+        {
+            (await sergeants.Attachments.IgnoreQueryFilters().SingleAsync(a => a.OwnerId == incidentId)).Remove("Wrong report: belongs on the burglary.", Sergeant);
+            AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => sergeants.SaveChangesAsync()));
+        }
+        ActAsOfficer();
+        await using (var officers = CreateDb())
+        {
+            (await officers.Attachments.IgnoreQueryFilters().SingleAsync(a => a.OwnerId == incidentId)).Remove("Wrong report: belongs on the burglary.", Officer);
+            await officers.SaveChangesAsync();
+        }
+        await using var after = CreateDb();
+        Assert.True((await after.Attachments.IgnoreQueryFilters().AsNoTracking().SingleAsync(a => a.OwnerId == incidentId)).IsRemoved);
     }
 
     [Fact]
