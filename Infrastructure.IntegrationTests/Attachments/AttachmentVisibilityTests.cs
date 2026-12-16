@@ -214,14 +214,18 @@ public sealed class AttachmentVisibilityTests : MasterIndexHarness, IAsyncLifeti
     }
 
     [Fact]
-    public async Task Another_agencys_report_files_are_not_found()
+    public async Task Another_agencys_report_and_case_files_are_not_found()
     {
         var incidentId = await CreateIncidentAsync();
         var file = await AddAsync(AttachmentOwnerTypes.Incident, incidentId, "Front door");
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        var caseFile = await AddAsync(AttachmentOwnerTypes.Case, caseId, "Canvass notes");
 
         ActAs(UserB, AgencyB);
         await AssertNotFoundAsync(AttachmentOwnerTypes.Incident, incidentId, file);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RestoreAttachmentCommand(file.Id)));
+        await AssertNotFoundAsync(AttachmentOwnerTypes.Case, caseId, caseFile);
+        Assert.Equal("Attachment not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new RestoreAttachmentCommand(file.Id)))).Message);
     }
 
     // ---- The owner check (D10) ----

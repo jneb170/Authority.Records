@@ -13,6 +13,9 @@ namespace Modules.Records.Application.Attachments.Queries.GetAttachment;
 [Audited(AuditKind.View, Subject = AuditSubjects.Attachment, SubjectKey = nameof(AttachmentId))]
 public sealed record GetAttachmentQuery(Guid AttachmentId) : IRequest<AttachmentDto>, ITargetsRecords
 {
-    /// <summary>The record the file is on, whose read scope the permission must cover (D33).</summary>
+    /// <summary>
+    /// The record the file is on (D33). <c>records.read</c> is held agency-wide only, so this asks no scope of it; the record's
+    /// own read scope is the owner check's, in the handler.
+    /// </summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Attachment(AttachmentId)];
 }

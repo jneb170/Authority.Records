@@ -6,6 +6,8 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
+using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
@@ -44,10 +46,28 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
     private readonly MemoryRecordFileStore _store = new();
     private readonly TestUploads _uploads = new();
 
+    /// <summary>When set, the acting user is a demo account (A4), with the demo's file space at 1 MB.</summary>
+    private bool _demo;
+
     protected override void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton<IRecordFileStore>(_store);
         services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
+        var user = services.Last(d => d.ServiceType == typeof(ICurrentUserContext));
+        services.AddScoped<ICurrentUserContext>(sp =>
+        {
+            var inner = (ICurrentUserContext)user.ImplementationFactory!(sp);
+            return _demo ? new DemoAccount(inner) : inner;
+        });
+        services.Configure<DemoRateLimitOptions>(o => o.MaxAttachmentTotalMegabytes = 1);
+    }
+
+    private sealed class DemoAccount(ICurrentUserContext inner) : ICurrentUserContext
+    {
+        public bool IsInRole(string roleName) => inner.IsInRole(roleName);
+        public bool HasPermission(string permission) => inner.HasPermission(permission);
+        public PermissionScope? ScopeOf(string permission) => inner.ScopeOf(permission);
+        public bool IsDemoUser => true;
     }
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -355,6 +375,22 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_demo_accounts_upload_past_the_demos_file_space_is_refused_and_stores_nothing()
+    {
+        var incidentId = await CreateIncidentAsync();
+        // Not a demo account: no demo limit.
+        await AddAsync(incidentId, "Front door", bytes: TestUploads.Jpeg(900 * 1024));
+
+        _demo = true;
+        var refused = await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
+            AddAsync(incidentId, "Back door", bytes: TestUploads.Jpeg(200 * 1024)));
+        Assert.Equal(AttachmentDemoSpace.FullMessage, refused.Message);
+        Assert.Single(_store.Files);
+        // What room is left is taken.
+        Assert.Equal(2, (await AddAsync(incidentId, "Side gate", bytes: TestUploads.Jpeg(100 * 1024))).Sequence);
+    }
+
+    [Fact]
     public async Task A_record_holds_no_more_files_than_the_agency_allows_and_a_restore_counts()
     {
         await SetAsync(ConfigurationKeys.AttachmentMaxPerRecord, ConfigurationKeys.MinAttachmentMaxPerRecord.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -382,6 +418,43 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
 
         await SetAsync(ConfigurationKeys.AttachmentTypeRequired, AttachmentSettingValues.Off);
         Assert.Null((await AddAsync(incidentId, "Front door", typeCode: null)).TypeCode);
+    }
+
+    [Fact]
+    public async Task An_edit_may_keep_a_retired_type_only_on_a_file_the_user_may_see()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var added = await AddAsync(incidentId, "Front door");
+        // The agency's own list, on which the file's type is retired and another is active.
+        await using (var db = CreateDb())
+        {
+            db.PicklistItems.AddRange(
+                Inactive(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.AttachmentType, Photo, "Scene photograph", 1)),
+                new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.AttachmentType, "Diagram", "Diagram", 2),
+                Inactive(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.AttachmentType, "Sketch", "Sketch", 3)));
+            await db.SaveChangesAsync();
+        }
+
+        // Its own type is kept; another retired one is refused.
+        var kept = await Send(new UpdateAttachmentDetailsCommand(added.Id, Photo, "Front door, pry marks", null, null, added.Version));
+        Assert.Equal(Photo, kept.TypeCode);
+        Assert.Contains((await Assert.ThrowsAsync<ValidationException>(() =>
+                Send(new UpdateAttachmentDetailsCommand(added.Id, "Sketch", "Front door", null, null, kept.Version)))).Errors,
+            e => e.ErrorMessage == "Choose a type from the list.");
+
+        // A user who may not see the report is answered about the type as for any file, so the answer says nothing of this one.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(new HashSet<string> { Permissions.RecordsRead, Permissions.RecordsWrite, Permissions.IncidentRead, Permissions.IncidentWrite },
+            new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own });
+        Assert.Contains((await Assert.ThrowsAsync<ValidationException>(() =>
+                Send(new UpdateAttachmentDetailsCommand(added.Id, Photo, "Front door", null, null, kept.Version)))).Errors,
+            e => e.ErrorMessage == "Choose a type from the list.");
+
+        static PicklistItem Inactive(PicklistItem item)
+        {
+            item.Deactivate();
+            return item;
+        }
     }
 
     // ---- Saving ----
