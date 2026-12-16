@@ -310,9 +310,10 @@ emails you. The set-aside data stays until the next reset. If putting it back fa
 the script leaves `reset-undo-failed` in `/opt/authority-records` and refuses later resets
 until you recover what was not put back and remove that file: the files move back first, so
 that is the database `authority_app_prereset`, and the mugshots and attachments in
-`/data/uploads/prereset` only when moving them is what failed. A reset also makes the last
-deploy's snapshot unusable (its records would come back without their files), so a rollback
-after a reset changes only the image. The script refuses
+`/data/uploads/prereset` only when moving them is what failed. The last deploy's snapshot of
+the records would come back without their files after a reset, so a rollback after a reset
+restores the accounts from the snapshot and drops the records database, which the older image
+seeds again as on a first start. The script refuses
 to run when the app is not healthy beforehand or when the running app's environment turns
 the demo off (`Demo__Enabled=false`). A reset and a deploy never run at the same time on
 the host: both take the lock in `deploy.sh`. To stop the nightly reset, set the repository

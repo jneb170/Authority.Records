@@ -434,9 +434,12 @@ check "$(volume_sh 'stat -c "%a %u" /data/uploads/attachments')" "700 1654" "the
 check "$(volume_sh 'cat /data/uploads/prereset/attachments/att/a/one')" pdf "the attachments are kept in the set-aside"
 check "$(volume_sh 'cat /data/uploads/incoming/upload-1')" part "the upload buffer is left alone"
 check "$(sed -n 2p "$host/prereset-complete")" postgres "the reset recorded its kind"
-check "$(volume_sh 'cat /data/uploads/prereset/.started')" "$(sed -n 3p "$host/prereset-complete")" "the volume's marker holds the reset's token"
-[ ! -e "$host/predeploy-for" ] || fail "the reset drops the pre-deploy snapshot's marker"
-pass "the reset drops the pre-deploy snapshot's marker"
+token="$(sed -n 3p "$host/prereset-complete")"
+[[ "$token" =~ ^[0-9a-f]{32}$ ]] || fail "the reset recorded a token: [$token]"
+pass "the reset recorded a token"
+check "$(volume_sh 'cat /data/uploads/prereset/.started')" "$token" "the volume's marker holds the reset's token"
+check "$(grep -E '^authority_(app|auth) ' "$host/predeploy-postgres" | sort | tr '\n' ' ')" "authority_app absent authority_auth present " \
+  "the snapshot's records database is marked absent, the accounts kept"
 workflow_undo_reset || fail "undo-reset"
 check "$(notes authority_app)" "$app_notes" "the records from before the reset are back"
 check "$(reset_leftovers)" "authority_app authority_auth" "nothing left over"
@@ -488,15 +491,18 @@ check "$(volume_sh 'cat /data/uploads/prereset/attachments/att/c/reseeded')" png
 pass "the failed undo is marked"
 rm -f "$host/reset-undo-failed"
 
-say "9d. A rollback after a reset changes only the image: the snapshot's records lost their files"
+say "9d. A rollback after a reset restores the accounts and seeds the records afresh: the snapshot's lost their files"
 deploy p1 || fail "deploy p1"
+auth_notes="$(notes authority_auth)"
 deploy p2 || fail "deploy p2"
+psql_su "INSERT INTO note VALUES ('after the p2 deploy')" authority_auth >/dev/null
 workflow_reset || fail "reset"
 psql_su "INSERT INTO note VALUES ('after the reset')" authority_app >/dev/null
-app_notes="$(notes authority_app)"
 workflow_rollback || fail "rollback"
 check "$(revision)" p1 "p1 answers"
-check "$(notes authority_app)" "$app_notes" "the records since the reset are kept"
+check "$(notes authority_auth)" "$auth_notes" "the accounts are restored from the snapshot"
+check "$(notes authority_app)" "created by p1" "the records database is new, seeded by p1, not the snapshot's"
+check "$(stub_tables authority_app)" "schema_p1" "with p1's schema"
 
 say "10. A reset whose app does not come back is undone by itself"
 deploy p4fresh || fail "deploy p4fresh"

@@ -64,7 +64,9 @@
 #                       has finished, so a rollback never restores a snapshot from an older
 #                       deploy. The copies are <name>_predeploy databases, and
 #                       predeploy-postgres records which databases were present. A reset
-#                       removes it: the snapshot then holds records whose files it set aside.
+#                       records authority_app there as absent: the snapshot's records lost
+#                       their files to the set-aside, so a rollback drops the records database
+#                       (the older image seeds it again) and still restores the accounts.
 #   prereset-complete   the image and storage kind (postgres) a reset set data aside for, and the
 #                       reset's token (also in /data/uploads/prereset/.started), written
 #                       when the set-aside finished. The data is in authority_app_prereset and
@@ -922,6 +924,10 @@ do_undo_reset() {
   marker_kind="$(sed -n 2p prereset-complete)"
   # Empty for a reset by a script from before the token, whose marker holds none.
   marker_token="$(sed -n 3p prereset-complete)"
+  if ! [[ "$marker_token" =~ ^[0-9a-f]*$ ]]; then
+    log "Unreadable token in prereset-complete; not undoing the reset."
+    exit 1
+  fi
   if [ -z "$image" ] || [ "$marker_image" != "$image" ]; then
     log "The last reset was taken for $marker_image, not the app's ${image:-(none)}; not undoing it."
     exit 1
@@ -999,9 +1005,16 @@ do_reset() {
     undo_reset 1 "$token" || true
     exit 1
   fi
-  # The pre-deploy snapshot now holds records whose files are set aside (and deleted by the next
-  # reset): a rollback after a reset changes only the image, as one with no snapshot does.
-  rm -f predeploy-for
+  # The pre-deploy snapshot's records lost their files to the set-aside (the next reset deletes
+  # them), so a rollback after a reset must not put those records back: it treats the records
+  # database as one the deploy created, dropping it for the older image to seed as on a first
+  # start, and still restores the accounts. (After an undo of this reset too: the demo's records
+  # are fictional, and the rollback is rare.) Should that fail, the rollback changes only the image.
+  if [ -f predeploy-postgres ] &&
+     ! sed -i "s/^$PG_APP_DB present\$/$PG_APP_DB absent/" predeploy-postgres; then
+    log "Could not mark the snapshot's records as unusable; a rollback will not restore the snapshot."
+    rm -f predeploy-for
+  fi
 
   # Guarded: under set -e a failed `up` would exit with the data set aside and the app down.
   if start_app && wait_until_up /health; then

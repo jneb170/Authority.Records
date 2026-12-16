@@ -122,9 +122,11 @@ A failed deploy rolls back by itself (see "Deploy"). By hand, three ways
   compose file, so a new build never arrives with a deploy unannounced. A snapshot names the
   cluster it was taken on (its system identifier, in `predeploy-postgres`). A restore that finds
   another cluster leaves the databases alone with a warning, so a deploy whose compose file
-  moved `db`'s data directory cannot make a rollback drop the live databases. It refuses to restore a snapshot taken for another deploy, and finds none after a
-  reset, which removes `predeploy-for` because the snapshot's records would come back without
-  the files the reset set aside: a rollback after a reset changes only the image. It does nothing when
+  moved `db`'s data directory cannot make a rollback drop the live databases. It refuses to restore a snapshot taken for another deploy. After a reset
+  the snapshot's records would come back without the files the reset set aside, so the reset
+  records `authority_app` as absent in `predeploy-postgres`: a rollback after a reset restores
+  the accounts and drops the records database, which the older image seeds again as on a first
+  start. It does nothing when
   the previous image is already running. The workflow runs it detached
   (`run-detached.sh`; log in `deploy-rollback.log`).
 - Re-run an earlier successful workflow run (**Actions, the run, Re-run all jobs**). This
@@ -162,8 +164,8 @@ from `.env`, which it sets back to that image if they differ, and it refuses an 
 is not a PostgreSQL one). It stops the app, drops `authority_app_prereset` and renames
 `authority_app` to it, moves the mugshot and attachment directories to `/data/uploads/prereset`
 (an empty attachment directory, `0700`, takes the old one's place; the upload buffer
-`/data/uploads/incoming` is left alone, as the app empties it of day-old files at start-up), removes
-`predeploy-for` (see "Roll back") and starts the
+`/data/uploads/incoming` is left alone, as the app empties it of day-old files at start-up), marks
+the pre-deploy snapshot's records database as absent (see "Roll back") and starts the
 app (and Caddy, by name, never the `db` container) on an empty records database, so
 migrations and `DemoSeeder` rebuild the dataset as on a first start. `authority_auth` and the
 Data Protection keys are untouched. If `/health` does not answer within the usual wait, it
