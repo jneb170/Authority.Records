@@ -213,10 +213,6 @@ Source: #715
 
 - **MVP split approved.** A usable, demonstrable RMS (the MVP) is finished first; production hardening and advanced administration wait for a production phase, their specifications, packets and rulings unchanged. The MVP order replaces the conductor's earlier Opus queue. Carried out in: `Documents/mvp-scope.md`.
 - **1.14 search across indices and the first half of 1.8 attachments are in the MVP** (about 10 PRs; the MVP is about 33 to 36 PRs). The second half of 1.8 is deferred. Carried out in: `Documents/mvp-scope.md`.
+  Corrected: see [1.8.md](1.8.md) (16 December): the first half of 1.8 is seven build PRs, so the MVP is about 35 to 38.
 - **1.11 evidence custody waits entirely.** PRs 4 and 5a, the D25 maintenance check and the rulings recorded for them (#691, #688) wait for the production phase; the intake already built stays. Carried out in: `Documents/mvp-scope.md`.
 - **Order inside the MVP:** the usability items and 1.23 layout PRs 3 and 6a first, then the near-finished items (1.9 vehicles PR 7, 1.25 HTTP API PR 14 and cleanup B, `web-citations` PRs 5, 7 and 8), then 1.14 and the first half of 1.8, then the classic record ports. The slot for 1.14 and 1.8 was the conductor's placement; the owner may move it. Carried out in: `Documents/mvp-scope.md`.
-
-## Pointer (16 December, about 15:39 UTC)
-
-- **1.8's first half in the MVP is seven build PRs, not about four**, so the MVP is about 35 to 38 PRs: recorded in
-  [1.8.md](1.8.md) (16 December), which corrects the count of the 14 December entry above.
