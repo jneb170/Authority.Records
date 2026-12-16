@@ -22,9 +22,31 @@ public sealed class VehicleSearchWordsTests
     [Fact]
     public void A_word_inside_a_makes_name_or_a_model_resolves_to_no_make()
     {
-        // "Ford" begins FORD's name, not "ENGLISH FORD"'s; F150 is a model, the name of no make.
-        Assert.DoesNotContain("ENGF", VehicleMakeWords.Resolve("Ford", []));
+        // "Ford" begins FORD's name, not "ENGLISH FORD"'s: every make it names has a name that begins FORD.
+        var ford = VehicleMakeWords.Resolve("Ford", []);
+        Assert.Contains("FORD", ford);
+        Assert.All(ford, code => Assert.StartsWith("FORD", VehicleMakeWords.NcicLabel(code), StringComparison.Ordinal));
+        // F150 is a model, the name of no make; ROVER is inside LAND ROVER's name.
         Assert.Empty(VehicleMakeWords.Resolve("F150", []));
+        Assert.DoesNotContain("LNDR", VehicleMakeWords.Resolve("Rover", []));
+    }
+
+    [Theory]
+    [InlineData("Land Rover", "LNDR")]
+    [InlineData("Land-Rover", "LNDR")]
+    [InlineData("Mercedes-Benz", "MERZ")]
+    [InlineData("mercedes  benz", "MERZ")]
+    [InlineData("Rolls Royce", "ROL")]
+    [InlineData("Rolls-Royce", "ROL")]
+    public void A_makes_name_of_more_than_one_word_resolves_typed_with_a_space_or_a_hyphen(string text, string expected) =>
+        Assert.Contains(expected, VehicleMakeWords.Resolve(text, []));
+
+    [Fact]
+    public void A_run_is_one_word_or_more_beside_each_other_and_a_model_year_ends_it()
+    {
+        Assert.Equal(
+            [(0, 0, "Land"), (0, 1, "Land Rover"), (1, 1, "Rover"), (3, 3, "Defender")],
+            VehicleMakeWords.Runs(["Land", "Rover", null, "Defender"]).ToList());
     }
 
     [Fact]
@@ -34,7 +56,8 @@ public sealed class VehicleSearchWordsTests
 
         Assert.Equal(["QFMW"], VehicleMakeWords.Resolve("quillfeather", agency));
         Assert.Equal(["QFMW"], VehicleMakeWords.Resolve("QFMW", agency));
-        Assert.Empty(VehicleMakeWords.Resolve("Prototype", agency));
+        // A word inside its label begins no make's name.
+        Assert.Empty(VehicleMakeWords.Resolve("Works", agency));
     }
 
     [Theory]

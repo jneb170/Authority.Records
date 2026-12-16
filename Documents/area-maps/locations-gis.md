@@ -37,7 +37,7 @@ Under `Modules.Records.Application/`:
 | `Reports/Facts/ReportFactBuilder.cs` | 777-811 | `FactPlace` (777), `ReadAsync` (781) | A report's ZIP, city, hundred block; `Version` (47) is 3. |
 | `Reports/Public/MediaBlotter.cs` | 733-737 | `Area` (733), `Masked` (736) | Public place: hundred block or ZIP, by `PublicLocationPrecision`. |
 
-Also there: coordinate text parsed per request in `Reports/Queries/GetAnalyticsMapQuery.cs:126-134` and `Reports/Queries/GetAnalyticsHotSpotsQuery.cs:135-148`; fact columns `Reports/Facts/ReportFacts.cs:78-88` (`AreaZip`, `AreaCity`, `HundredBlock`); `Abstractions/Permissions.cs:65-67` (`LocationRead`, `LocationWrite`, `LocationDelete`); `Common/Extensions/AgencyScopeExtensions.cs:125-126` and `:198-202` (`WhereVisibleTo`): deleted ones need the delete permission. Locations are not restrictable. For that file, `RecordAccess` and `AppDbContext`: `Documents/core-files-digest.md`.
+Also there: coordinate text parsed per request in `Reports/Queries/GetAnalyticsMapQuery.cs:126-134` and `Reports/Queries/GetAnalyticsHotSpotsQuery.cs:135-148`; fact columns `Reports/Facts/ReportFacts.cs:78-88` (`AreaZip`, `AreaCity`, `HundredBlock`); `Abstractions/Permissions.cs:65-67` (`LocationRead`, `LocationWrite`, `LocationDelete`); `Common/Extensions/AgencyScopeExtensions.cs:125-126` and `:212-216` (`WhereVisibleTo`): deleted ones need the delete permission. Locations are not restrictable. For that file, `RecordAccess` and `AppDbContext`: `Documents/core-files-digest.md`.
 
 Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 

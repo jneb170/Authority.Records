@@ -134,20 +134,26 @@ internal sealed class VehicleSearchSource : ISearchSource
             return "Owner-applied number";
         if (term.PlatePattern is { } plate && SearchPredicates.FitsLike(r.Plate, plate))
             return "Plate";
-        if (term.PlatePattern is not null && !term.Words.All(w => WordFits(term, w, r, make)))
+        if (term.PlatePattern is not null && !Enumerable.Range(0, term.Words.Count).All(i => WordFits(term, i, r, make)))
             return "Other plate";
         return "Year, make or model";
     }
 
-    /// <summary>The word against the row as the query matches it, the make by its code or the start of its label.</summary>
-    private static bool WordFits(SearchTerm term, string word, Row r, string? make)
+    /// <summary>
+    /// The word at <paramref name="index"/> against the row as the query matches it: the make by its code, or by the
+    /// start of the label shown or of the NCIC name, alone or with the words beside it.
+    /// </summary>
+    private static bool WordFits(SearchTerm term, int index, Row r, string? make)
     {
+        var word = term.Words[index];
         if (IsModelYear(term, word))
             return r.ModelYear == term.ModelYear;
         var lower = SearchText.Lower(word);
         var model = r.Model is null ? null : SearchText.Lower(r.Model);
+        var ncic = VehicleMakeWords.NcicLabel(r.MakeCode);
         return string.Equals(r.MakeCode, word, StringComparison.OrdinalIgnoreCase)
-               || make?.StartsWith(word, StringComparison.OrdinalIgnoreCase) == true
+               || VehicleMakeWords.Runs(MakeWords(term)).Any(run => run.Start <= index && index <= run.End
+                   && (VehicleMakeWords.Begins(make, run.Text) || VehicleMakeWords.Begins(ncic, run.Text)))
                || (model is not null && (word.Length >= 3
                    ? model.Contains(lower, StringComparison.Ordinal)
                    : model.StartsWith(lower, StringComparison.Ordinal) || model.Contains(" " + lower, StringComparison.Ordinal)));
@@ -157,16 +163,21 @@ internal sealed class VehicleSearchSource : ISearchSource
     private static bool IsModelYear(SearchTerm term, string word) =>
         term.ModelYear is { } year && word == year.ToString(CultureInfo.InvariantCulture);
 
+    /// <summary>The term's words that may name a make, in place: null for a model year, which ends a run of words.</summary>
+    private static List<string?> MakeWords(SearchTerm term) =>
+        term.Words.Select(w => IsModelYear(term, w) ? null : w).ToList();
+
     /// <summary>One test a word of the term, each true when the word matches the vehicle somewhere (A4).</summary>
     private static async Task<List<Expression<Func<VehicleReadModel, bool>>>> WordTestsAsync(
         SearchContext context, CancellationToken cancellationToken)
     {
         var term = context.Term;
         var jurisdictionId = context.JurisdictionId;
-        var makes = await VehicleMakeWords.CodesAsync(context, term.Words.Where(w => !IsModelYear(term, w)).ToList(), cancellationToken);
+        var makes = await VehicleMakeWords.CodesAsync(context, MakeWords(term), cancellationToken);
         var tests = new List<Expression<Func<VehicleReadModel, bool>>>();
-        foreach (var word in term.Words)
+        for (var i = 0; i < term.Words.Count; i++)
         {
+            var word = term.Words[i];
             if (IsModelYear(term, word))
             {
                 var year = term.ModelYear;
@@ -175,7 +186,8 @@ internal sealed class VehicleSearchSource : ISearchSource
             }
 
             var branches = new List<Expression<Func<VehicleReadModel, bool>>>();
-            if (makes.TryGetValue(word, out var codes) && codes.Count > 0)
+            var codes = makes[i];
+            if (codes.Count > 0)
                 // The jurisdiction again, so that the (jurisdiction, make, year) index serves the branch inside the OR.
                 branches.Add(v => v.JurisdictionId == jurisdictionId && v.MakeCode != null && codes.Contains(v.MakeCode!));
             if (word.Length >= 3)
@@ -199,27 +211,45 @@ internal sealed class VehicleSearchSource : ISearchSource
 }
 
 /// <summary>
-/// The make codes a word of the term names (roadmap 1.14, D6): a code equal to the word, or a make whose name begins with
-/// it, in the agency's make picklist (active or not: a vehicle keeps the code it was given) and in the NCIC table its
-/// labels fall back to (<c>VehicleRules.LabelsAsync</c>).
+/// The make codes the words of the term name (roadmap 1.14, D6): a code equal to a word, or a make whose name begins with
+/// a word or with a run of words beside each other, hyphens read as spaces ("Land Rover", "Mercedes-Benz" for MERCEDES
+/// BENZ), in the agency's make picklist (active or not: a vehicle keeps the code it was given) and in the NCIC table its
+/// labels fall back to (<c>VehicleRules.LabelsAsync</c>). Each word of a run is matched by the run's makes, so a make of
+/// more than one word typed whole does not leave a word to match nothing (A4).
 /// Read before the query, so a vehicle's make is matched by its code, which an index serves: "Ford" is FORD, not every
 /// model holding the letters.
 /// </summary>
 internal static class VehicleMakeWords
 {
-    public static async Task<Dictionary<string, List<string>>> CodesAsync(
-        SearchContext context, IReadOnlyList<string> words, CancellationToken cancellationToken)
+    private static readonly Lazy<(List<(string Value, string Label)> Codes, Dictionary<string, string> Labels)> Ncic = new(() =>
     {
-        var distinct = words.Distinct(StringComparer.Ordinal).ToList();
+        var codes = (NcicCodeTables.For(PicklistTypes.VehicleMake)?.Codes ?? [])
+            .Select(c => (Value: c.Value.Trim().ToUpperInvariant(), Label: Normal(c.Label)))
+            .ToList();
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (value, label) in codes)
+            labels.TryAdd(value, label);
+        return (codes, labels);
+    });
+
+    /// <summary>
+    /// The codes each word names, by its place in <paramref name="words"/> (empty for a null word, a model year, which
+    /// also ends a run).
+    /// </summary>
+    public static async Task<List<string>[]> CodesAsync(
+        SearchContext context, IReadOnlyList<string?> words, CancellationToken cancellationToken)
+    {
         var agencyId = context.Access.AgencyId;
         var jurisdictionId = context.JurisdictionId;
+        var present = words.OfType<string>().Distinct(StringComparer.Ordinal).ToList();
         List<(string Value, string Label)> items = [];
-        if (distinct.Count > 0 && agencyId != Guid.Empty)
+        if (present.Count > 0 && agencyId != Guid.Empty)
         {
-            var tests = distinct.Select(word =>
+            // A run begins with a word, so the labels that begin with a word's first part hold every run's makes.
+            var tests = present.Select(word =>
             {
                 var upper = word.ToUpperInvariant();
-                var start = SearchText.StartsWithLowered(word);
+                var start = SearchText.StartsWithLowered(Normal(word).Split(' ')[0]);
                 return (Expression<Func<PicklistItem, bool>>)(p => p.Value.ToUpper() == upper
                                                                    || EF.Functions.Like(p.Label.ToLower(), start, SearchText.Escape));
             }).ToList();
@@ -232,18 +262,63 @@ internal static class VehicleMakeWords
                 .ToList();
         }
 
-        return distinct.ToDictionary(w => w, w => Resolve(w, items), StringComparer.Ordinal);
+        var codes = words.Select(_ => new List<string>()).ToArray();
+        foreach (var run in Runs(words))
+        {
+            var named = Resolve(run.Text, items);
+            for (var i = run.Start; i <= run.End; i++)
+                codes[i].AddRange(named.Where(c => !codes[i].Contains(c)));
+        }
+
+        return codes;
     }
 
-    /// <summary>The codes <paramref name="word"/> names among the agency's items and the NCIC table, in capitals.</summary>
-    public static List<string> Resolve(string word, IEnumerable<(string Value, string Label)> agencyItems)
+    /// <summary>
+    /// The codes <paramref name="text"/> names among the agency's items and the NCIC table, in capitals: a code equal to
+    /// it, or a make whose name begins with it, hyphens read as spaces.
+    /// </summary>
+    public static List<string> Resolve(string text, IEnumerable<(string Value, string Label)> agencyItems)
     {
-        var table = NcicCodeTables.For(PicklistTypes.VehicleMake)?.Codes ?? [];
-        return agencyItems.Concat(table)
-            .Where(c => string.Equals(c.Value.Trim(), word, StringComparison.OrdinalIgnoreCase)
-                        || c.Label.TrimStart().StartsWith(word, StringComparison.OrdinalIgnoreCase))
-            .Select(c => c.Value.Trim().ToUpperInvariant())
+        var typed = Normal(text);
+        if (typed.Length == 0)
+            return [];
+        return agencyItems.Select(c => (Value: c.Value.Trim().ToUpperInvariant(), Label: Normal(c.Label)))
+            .Concat(Ncic.Value.Codes)
+            .Where(c => string.Equals(c.Value, text.Trim(), StringComparison.OrdinalIgnoreCase)
+                        || c.Label.StartsWith(typed, StringComparison.OrdinalIgnoreCase))
+            .Select(c => c.Value)
             .Distinct(StringComparer.Ordinal)
             .ToList();
     }
+
+    /// <summary>
+    /// Every run of words beside each other (one word or more, none of them null), with its text joined by spaces.
+    /// </summary>
+    public static IEnumerable<(int Start, int End, string Text)> Runs(IReadOnlyList<string?> words)
+    {
+        for (var start = 0; start < words.Count; start++)
+        {
+            var text = "";
+            for (var end = start; end < words.Count && words[end] is { } word; end++)
+            {
+                text = end == start ? word : text + " " + word;
+                yield return (start, end, text);
+            }
+        }
+    }
+
+    /// <summary>Whether a make's name begins with <paramref name="text"/>, case and hyphens aside.</summary>
+    public static bool Begins(string? label, string text)
+    {
+        var typed = Normal(text);
+        return label is not null && typed.Length > 0 && Normal(label).StartsWith(typed, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The NCIC name of a make code, or null.</summary>
+    public static string? NcicLabel(string? code) =>
+        code is not null && Ncic.Value.Labels.TryGetValue(code.Trim().ToUpperInvariant(), out var label) ? label : null;
+
+    /// <summary>The text with each hyphen read as a space and every run of spaces as one.</summary>
+    private static string Normal(string text) =>
+        string.Join(' ', text.Replace('-', ' ').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

@@ -157,10 +157,13 @@ public sealed class SearchAllTests : MasterIndexHarness
         return (item.Id, item.RecordNumber);
     }
 
-    private async Task PicklistItemAsync(string type, string value, string label)
+    private async Task PicklistItemAsync(string type, string value, string label, bool active = true)
     {
         await using var db = CreateDb();
-        db.PicklistItems.Add(new PicklistItem(JurisdictionId, Acting.AgencyId, type, value, label, 1));
+        var item = new PicklistItem(JurisdictionId, Acting.AgencyId, type, value, label, 1);
+        if (!active)
+            item.Deactivate();
+        db.PicklistItems.Add(item);
         await db.SaveChangesAsync();
     }
 
@@ -426,6 +429,42 @@ public sealed class SearchAllTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_make_of_more_than_one_word_is_found_typed_whole_with_a_space_or_a_hyphen()
+    {
+        var defender = await VehicleAsync(2019, "LNDR", "Defender");
+        var benz = await VehicleAsync(2019, "MERZ", "C300");
+        var royce = await VehicleAsync(2019, "ROL", "Ghost");
+
+        // NCIC names them LAND ROVER, MERCEDES BENZ and ROLLS-ROYCE.
+        var found = Assert.Single(GroupOf(await SearchAsync("Land Rover Defender"), SearchKinds.Vehicle)!.Items);
+        Assert.Equal((defender.Id, "Year, make or model"), (found.RecordId, found.MatchedOn));
+        Assert.Equal([defender.Id], IdsOf(await SearchAsync("land rover"), SearchKinds.Vehicle));
+        Assert.Equal([benz.Id], IdsOf(await SearchAsync("2019 Mercedes-Benz C300"), SearchKinds.Vehicle));
+        Assert.Equal([benz.Id], IdsOf(await SearchAsync("Mercedes Benz"), SearchKinds.Vehicle));
+        Assert.Equal([royce.Id], IdsOf(await SearchAsync("Rolls Royce Ghost"), SearchKinds.Vehicle));
+        Assert.Equal([royce.Id], IdsOf(await SearchAsync("rolls-royce"), SearchKinds.Vehicle));
+        // A make's later word alone begins no make's name, and a run is of words beside each other.
+        Assert.Null(GroupOf(await SearchAsync("Rover Defender"), SearchKinds.Vehicle));
+        Assert.Null(GroupOf(await SearchAsync("Land Defender Rover"), SearchKinds.Vehicle));
+    }
+
+    [Fact]
+    public async Task A_word_of_one_or_two_characters_matches_the_start_of_a_word_of_the_model_or_make()
+    {
+        var mustang = await VehicleAsync(2015, "FORD", "Mustang GT");
+        await VehicleAsync(2015, "FORD", "Agtron");
+        var laptop = await PropertyAsync("26", "LG", "Gram 17");
+        await PropertyAsync("26", "Bulgari", "Serpenti");
+        var watch = await PropertyAsync("26", "Garmin", "Fenix 7 Pro");
+
+        Assert.Equal([mustang.Id], IdsOf(await SearchAsync("Ford GT"), SearchKinds.Vehicle));
+        Assert.Equal([laptop.Id], IdsOf(await SearchAsync("lg gram"), SearchKinds.Property));
+        // "lg" inside Bulgari is not the start of a word.
+        Assert.Null(GroupOf(await SearchAsync("lg serpenti"), SearchKinds.Property));
+        Assert.Equal([watch.Id], IdsOf(await SearchAsync("fenix 7"), SearchKinds.Property));
+    }
+
+    [Fact]
     public async Task A_make_the_agency_added_to_its_picklist_is_found_by_the_start_of_its_label()
     {
         await PicklistItemAsync(PicklistTypes.VehicleMake, "QFMW", "Quillfeather Motor Works");
@@ -433,6 +472,15 @@ public sealed class SearchAllTests : MasterIndexHarness
 
         Assert.Equal([own.Id], IdsOf(await SearchAsync("quillfeather gust"), SearchKinds.Vehicle));
         Assert.Equal("2024 Quillfeather Motor Works Gust", Assert.Single(GroupOf(await SearchAsync("QFMW"), SearchKinds.Vehicle)!.Items).Title);
+    }
+
+    [Fact]
+    public async Task A_make_the_agency_no_longer_offers_still_finds_the_vehicles_that_carry_it()
+    {
+        await PicklistItemAsync(PicklistTypes.VehicleMake, "QFMW", "Quillfeather Motor Works", active: false);
+        var kept = await VehicleAsync(2020, "QFMW", "Gust");
+
+        Assert.Equal([kept.Id], IdsOf(await SearchAsync("quillfeather"), SearchKinds.Vehicle));
     }
 
     [Fact]
