@@ -1,0 +1,122 @@
+using Modules.Records.Application.Names.Matching;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.Names.Queries.SearchNames;
+
+namespace Modules.Records.Application.Tests.Names;
+
+/// <summary>Roadmap 1.14, D4, D5 and A8: how a name term is read, for the search box and the Names search and list.</summary>
+public sealed class NameSearchTermTests
+{
+    // A fixed day, so a date's "not after today" and a year's "this year" never move under the test.
+    private static readonly DateOnly Today = new(2026, 12, 15);
+
+    private static NameSearchTerm Read(string term) => NameSearchTerm.Read(term, Today);
+
+    [Theory]
+    [InlineData("4583", 4583L)]
+    [InlineData(" 1985 ", 1985L)] // a year alone is no name: digits alone are the record number
+    [InlineData("123456789012345", 123456789012345L)]
+    public void Digits_alone_are_the_record_number_and_nothing_else(string term, long number)
+    {
+        var read = Read(term);
+        Assert.Equal(number, read.RecordNumber);
+        Assert.Empty(read.Words);
+        Assert.Null(read.BirthYear);
+        Assert.Null(read.DateOfBirth);
+    }
+
+    [Fact]
+    public void Sixteen_digits_are_no_record_number_and_the_term_is_empty() =>
+        Assert.True(Read("1234567890123456").IsEmpty);
+
+    [Fact]
+    public void Words_before_a_comma_are_surname_words_and_a_later_comma_only_separates()
+    {
+        var read = Read("Garcia Lopez, Ana, Maria");
+        Assert.Equal(["GARCIA", "LOPEZ", "ANA", "MARIA"], read.Words.Select(w => w.Key));
+        Assert.Equal([true, true, false, false], read.Words.Select(w => w.SurnameOnly));
+    }
+
+    [Fact]
+    public void A_word_is_held_as_the_keys_are_and_as_typed_lower_cased()
+    {
+        var word = Assert.Single(Read("O'Brién").Words);
+        Assert.Equal(("OBRIEN", "o'brién"), (word.Key, word.Lower));
+    }
+
+    [Theory]
+    [InlineData("Garza 1985", 1985)]
+    [InlineData("1900 Garza", 1900)]
+    [InlineData("Garza 2026", 2026)]
+    public void A_year_from_1900_to_this_year_beside_a_name_word_is_a_year_of_birth(string term, int year)
+    {
+        var read = Read(term);
+        Assert.Equal(year, read.BirthYear);
+        Assert.Equal(["GARZA"], read.Words.Select(w => w.Key));
+    }
+
+    [Theory]
+    [InlineData("Garza 1899")]
+    [InlineData("Garza 2027")]
+    [InlineData("Garza 123")]
+    public void A_number_that_is_no_year_of_birth_is_no_name_word_either(string term)
+    {
+        var read = Read(term);
+        Assert.Null(read.BirthYear);
+        Assert.Equal(["GARZA"], read.Words.Select(w => w.Key));
+    }
+
+    [Theory]
+    [InlineData("Garza 4/2/1980")]
+    [InlineData("Garza 1980-04-02")]
+    public void A_date_not_after_today_is_a_date_of_birth(string term)
+    {
+        var read = Read(term);
+        Assert.Equal(new DateOnly(1980, 4, 2), read.DateOfBirth);
+        Assert.Equal(["GARZA"], read.Words.Select(w => w.Key));
+    }
+
+    [Fact]
+    public void A_date_alone_is_a_date_of_birth_with_no_name_word() =>
+        Assert.Equal((new DateOnly(1980, 4, 2), 0), (Read("4/2/1980").DateOfBirth!.Value, Read("4/2/1980").Words.Count));
+
+    [Fact]
+    public void A_date_after_today_is_no_date_of_birth() => Assert.Null(Read("Garza 1/1/2027").DateOfBirth);
+
+    [Fact]
+    public void A_word_with_a_digit_keeps_its_text_and_has_no_soundex()
+    {
+        var word = Assert.Single(Read("3M").Words);
+        Assert.True(word.HasDigit);
+        Assert.Null(word.Soundex);
+        Assert.Equal("3m", word.Lower);
+    }
+
+    [Theory]
+    [InlineData("Lee", "L000")]
+    [InlineData("Smyth", "S530")]
+    [InlineData("Al", null)] // under three letters: only ever a start (A5)
+    public void A_word_of_three_letters_or_more_has_a_soundex(string term, string? soundex) =>
+        Assert.Equal(soundex, Assert.Single(Read(term).Words).Soundex);
+
+    [Fact]
+    public void Punctuation_alone_is_no_word() => Assert.True(Read("- , .").IsEmpty);
+
+    [Fact]
+    public void No_more_than_six_words_are_read()
+    {
+        Assert.Equal(7, NameSearchTerm.WordCount("Ana, Maria de la Garza y Lopez"));
+        Assert.Equal(["ANA", "MARIA", "DE", "LA", "GARZA", "Y"], Read("Ana, Maria de la Garza y Lopez").Words.Select(w => w.Key));
+    }
+
+    [Theory]
+    [InlineData("Ana Maria de la Garza Lopez", true)]
+    [InlineData("Ana, Maria de la Garza y Lopez", false)]
+    [InlineData(null, true)]
+    public void The_Names_search_and_list_refuse_more_than_six_words(string? term, bool valid)
+    {
+        Assert.Equal(valid, new SearchNamesQueryValidator().Validate(new SearchNamesQuery(NameContains: term)).IsValid);
+        Assert.Equal(valid, new GetNamesPageQueryValidator().Validate(
+            new GetNamesPageQuery(new NameSearchCriteria(NameContains: term))).IsValid);
+    }
+}

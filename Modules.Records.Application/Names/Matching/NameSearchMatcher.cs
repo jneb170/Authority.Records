@@ -33,6 +33,16 @@ internal sealed record NameSearchTerm(
 {
     private const int SoundexMinimumLetters = 3;
 
+    /// <summary>
+    /// The most words a name term may hold, as the search box's (<see cref="SearchTermReader.MaxWords"/>): each word is
+    /// a union of index reads, so the Names search and list refuse more (their validators) rather than build a statement
+    /// of hundreds of them, and <see cref="Read"/> reads no more than these.
+    /// </summary>
+    public const int MaxWords = SearchTermReader.MaxWords;
+
+    /// <summary>The words of <paramref name="text"/> as <see cref="Read"/> counts them: split on spaces, tabs and commas.</summary>
+    public static int WordCount(string? text) => Split(text ?? string.Empty).Length;
+
     /// <summary>Whether the term holds anything a name could match.</summary>
     public bool IsEmpty => Words.Count == 0 && DateOfBirth is null && BirthYear is null && RecordNumber is null;
 
@@ -47,6 +57,7 @@ internal sealed record NameSearchTerm(
         var comma = trimmed.IndexOf(',');
         var tokens = (comma < 0 ? [] : Split(trimmed[..comma]).Select(t => (Text: t, Surname: true)))
             .Concat(Split(comma < 0 ? trimmed : trimmed[(comma + 1)..]).Select(t => (Text: t, Surname: false)))
+            .Take(MaxWords)
             .ToList();
 
         var words = new List<NameSearchWord>();

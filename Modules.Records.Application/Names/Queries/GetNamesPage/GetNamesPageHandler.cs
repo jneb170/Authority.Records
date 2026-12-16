@@ -15,18 +15,21 @@ public sealed class GetNamesPageHandler : IRequestHandler<GetNamesPageQuery, Pag
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly TimeProvider _time;
 
-    public GetNamesPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    /// <param name="time">The clock that dates the agency's today, which bounds a typed date or year of birth.</param>
+    public GetNamesPageHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, TimeProvider? time = null)
     {
         _dbContext      = dbContext;
         _tenantProvider = tenantProvider;
+        _time           = time ?? TimeProvider.System;
     }
 
     public async Task<PagedResult<NameDto>> Handle(GetNamesPageQuery request, CancellationToken cancellationToken)
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var match = request.Criteria.NeedsMatcher()
-            ? await NameMatchContext.ReadAsync(_dbContext, jurisdictionId, TimeProvider.System, cancellationToken)
+            ? await NameMatchContext.ReadAsync(_dbContext, jurisdictionId, _time, cancellationToken)
             : null;
         var query = _dbContext.NameReadModels
             .AsNoTracking()
