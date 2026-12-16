@@ -20,7 +20,8 @@ ENV DefaultDatabaseProvider=$PROVIDER \
 # and the snippets deploy.sh runs in one-off app containers run as that user. /data/db as the
 # images before 1.6D PR 8 had it, for the compose file of the script before this one (the test's
 # scenario 0), which still mounts the app-db volume there.
-RUN mkdir -p /data/db /data/keys /data/uploads/mugshots /www \
+RUN mkdir -p /data/db /data/keys /data/uploads/mugshots /data/uploads/attachments /data/uploads/incoming /www \
+ && chmod 700 /data/uploads/attachments /data/uploads/incoming \
  && chown -R 1654 /data /www
 USER 1654
 ENTRYPOINT ["/usr/local/bin/stub-app"]

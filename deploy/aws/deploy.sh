@@ -10,11 +10,12 @@
 #                        restore the snapshot taken by that deploy, and put back the
 #                        Caddyfile from before it. The workflow calls this when the check
 #                        it runs from outside fails.
-#   deploy.sh reset      Return the public demo to its seeded state: set the records database
-#                        and the uploaded mugshots aside and restart, so the app and the demo
-#                        seeder build the dataset again (with dates relative to today). The
-#                        accounts database is kept, so accounts, passwords and MFA stay. If
-#                        the app does not come back healthy, the set-aside data is put back.
+#   deploy.sh reset      Return the public demo to its seeded state: set the records database,
+#                        the uploaded mugshots and the attachments' files aside and restart,
+#                        so the app and the demo seeder build the dataset again (with dates
+#                        relative to today). The accounts database is kept, so accounts,
+#                        passwords and MFA stay. If the app does not come back healthy, the
+#                        set-aside data is put back.
 #                        Run nightly by .github/workflows/demo-reset.yml.
 #   deploy.sh undo-reset Put back the data the last reset set aside, discarding the reseeded
 #                        data. The reset workflow calls this when its visitor check fails
@@ -65,7 +66,8 @@
 #                       predeploy-postgres records which databases were present.
 #   prereset-complete   the image and storage kind (postgres) a reset set data aside for, written
 #                       when the set-aside finished. The data is in authority_app_prereset and
-#                       /data/uploads/prereset, kept until the next reset or an undo-reset.
+#                       /data/uploads/prereset (mugshots/, attachments/), kept until the next
+#                       reset or an undo-reset.
 #   reset-undo-failed   an undo that could not put the data back; resets refuse to run while
 #                       it exists, so they never delete the only copy.
 set -euo pipefail
@@ -818,8 +820,13 @@ do_deploy() {
   exit 1
 }
 
-# Sets the data of the running image aside: the database authority_app and the uploaded
-# mugshots. The accounts (authority_auth) are not touched.
+# Sets the data of the running image aside: the database authority_app, the uploaded mugshots
+# and the attachments' files (roadmap 1.8, D30: files whose rows the reseeded database no longer
+# has would be stored with nothing to reach them). The accounts (authority_auth) are not touched,
+# nor is incoming/, the upload buffer: nothing in it is a record, and the app deletes what is
+# left there over a day old when it starts.
+# An attachments directory is made before it is moved, so the set-aside always holds one, and
+# an undo puts back an empty one in place of the reseeded files even on a volume that had none.
 # The earlier set-aside is cleared first, then a marker is written on the volume, and only then is
 # anything moved: an undo of a set-aside that stopped part way moves back only what has the
 # marker beside it, never the previous night's copies.
@@ -830,7 +837,10 @@ set_aside() {
     mkdir -p /data/uploads/prereset
     : > /data/uploads/prereset/.started
     if [ -d /data/uploads/mugshots ]; then mv /data/uploads/mugshots /data/uploads/prereset/mugshots; fi
-    mkdir -p /data/uploads/mugshots" || return 1
+    mkdir -p /data/uploads/mugshots
+    mkdir -p -m 700 /data/uploads/attachments
+    mv /data/uploads/attachments /data/uploads/prereset/attachments
+    mkdir -m 700 /data/uploads/attachments" || return 1
   pg_drop "${PG_APP_DB}_prereset" || return 1
   have="$(pg_exists "$PG_APP_DB")" || return 1
   if [ "$have" = yes ]; then
@@ -853,6 +863,10 @@ undo_reset() {
     if [ -d /data/uploads/prereset/mugshots ]; then
       rm -rf /data/uploads/mugshots
       mv /data/uploads/prereset/mugshots /data/uploads/mugshots
+    fi
+    if [ -d /data/uploads/prereset/attachments ]; then
+      rm -rf /data/uploads/attachments
+      mv /data/uploads/prereset/attachments /data/uploads/attachments
     fi
     rm -f /data/uploads/prereset/.started"; then
     status=1

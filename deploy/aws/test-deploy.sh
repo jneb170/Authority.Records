@@ -417,6 +417,10 @@ say "9. Reset and undo-reset"
 deploy p2 || fail "deploy p2"
 psql_su "INSERT INTO note VALUES ('visitor record')" authority_app >/dev/null
 volume_sh 'mkdir -p /data/uploads/mugshots; echo jpeg > /data/uploads/mugshots/two.jpg'
+# Owned by the app's user, as the app writes them, so the reset (run as that user) can move and delete them.
+volume_sh 'mkdir -p /data/uploads/attachments/att/a /data/uploads/incoming
+  echo pdf > /data/uploads/attachments/att/a/one; echo part > /data/uploads/incoming/upload-1
+  chown -R 1654 /data/uploads/attachments /data/uploads/incoming'
 app_notes="$(notes authority_app)"
 auth_notes="$(notes authority_auth)"
 workflow_reset || fail "reset"
@@ -425,15 +429,29 @@ check "$(notes authority_auth)" "$auth_notes" "authority_auth untouched"
 check "$(notes authority_app_prereset)" "$app_notes" "the old records are set aside"
 check "$(owner authority_app)" authority "the new database belongs to the app's role"
 check "$(volume_sh 'ls /data/uploads/mugshots | wc -l')" 0 "mugshots set aside"
+check "$(volume_sh 'ls -A /data/uploads/attachments | wc -l')" 0 "attachments set aside"
+check "$(volume_sh 'stat -c %a /data/uploads/attachments')" 700 "the new attachments directory is the app user's alone"
+check "$(volume_sh 'cat /data/uploads/prereset/attachments/att/a/one')" pdf "the attachments are kept in the set-aside"
+check "$(volume_sh 'cat /data/uploads/incoming/upload-1')" part "the upload buffer is left alone"
 check "$(sed -n 2p "$host/prereset-complete")" postgres "the reset recorded its kind"
 workflow_undo_reset || fail "undo-reset"
 check "$(notes authority_app)" "$app_notes" "the records from before the reset are back"
 check "$(reset_leftovers)" "authority_app authority_auth" "nothing left over"
 check "$(volume_sh 'cat /data/uploads/mugshots/two.jpg')" jpeg "mugshots back"
+check "$(volume_sh 'cat /data/uploads/attachments/att/a/one')" pdf "attachments back"
 [ ! -e "$host/prereset-complete" ] || fail "the marker is removed after the undo"
 pass "the marker is removed after the undo"
 if workflow_undo_reset; then fail "a second undo did something"; fi
 pass "a second undo refuses"
+
+say "9a. A volume with no attachments directory: the reset leaves an empty one, the undo removes reseeded files"
+volume_sh 'rm -rf /data/uploads/attachments'
+workflow_reset || fail "reset"
+check "$(volume_sh 'ls -A /data/uploads/attachments | wc -l')" 0 "an empty attachments directory"
+volume_sh 'mkdir -p /data/uploads/attachments/att/b; echo png > /data/uploads/attachments/att/b/seeded
+  chown -R 1654 /data/uploads/attachments'
+workflow_undo_reset || fail "undo-reset"
+check "$(volume_sh 'ls -A /data/uploads/attachments | wc -l')" 0 "the reseeded attachments are gone"
 
 say "10. A reset whose app does not come back is undone by itself"
 deploy p4fresh || fail "deploy p4fresh"

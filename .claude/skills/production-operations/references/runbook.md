@@ -158,7 +158,9 @@ then the visitor check; run it on demand from **Actions, Demo reset, Run workflo
 script resets the storage of the image the app container runs (read from that image, not
 from `.env`, which it sets back to that image if they differ, and it refuses an image that
 is not a PostgreSQL one). It stops the app, drops `authority_app_prereset` and renames
-`authority_app` to it, moves the mugshot directory to `/data/uploads/prereset` and starts the
+`authority_app` to it, moves the mugshot and attachment directories to `/data/uploads/prereset`
+(an empty attachment directory, `0700`, takes the old one's place; the upload buffer `incoming/`
+is left alone, as the app empties it of day-old files at start-up) and starts the
 app (and Caddy, by name, never the `db` container) on an empty records database, so
 migrations and `DemoSeeder` rebuild the dataset as on a first start. `authority_auth` and the
 Data Protection keys are untouched. If `/health` does not answer within the usual wait, it
