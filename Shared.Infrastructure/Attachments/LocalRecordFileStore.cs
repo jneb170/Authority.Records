@@ -8,7 +8,8 @@ namespace Shared.Infrastructure.Attachments;
 /// segments are directories and its last segment the file, with no extension. A put writes to a temporary name in the
 /// key's directory and renames it into place, so a key never holds part of a file; an upload buffered in
 /// <see cref="RecordFileStorePaths.Incoming"/> on the same volume is renamed rather than copied (A6). Files are created
-/// readable by their owner only. Encryption at rest is the platform's (open question 13), so files are written plain.
+/// readable by their owner only, and the directories it makes are its owner's alone (0700). Encryption at rest is the
+/// platform's (open question 13), so files are written plain.
 /// </summary>
 public sealed class LocalRecordFileStore(RecordFileStorePaths paths, TimeProvider? time = null) : IRecordFileStore
 {
@@ -25,7 +26,7 @@ public sealed class LocalRecordFileStore(RecordFileStorePaths paths, TimeProvide
             throw new IOException($"The key '{key}' already holds a file.");
 
         var directory = Path.GetDirectoryName(target)!;
-        Directory.CreateDirectory(directory);
+        CreateOwnerOnlyDirectory(directory);
         var temporary = Path.Combine(directory, TemporaryPrefix + Guid.NewGuid().ToString("N"));
         try
         {
@@ -49,7 +50,7 @@ public sealed class LocalRecordFileStore(RecordFileStorePaths paths, TimeProvide
             Stream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, CopyBufferBytes, useAsync: true);
             return Task.FromResult<Stream?>(stream);
         }
-        catch (FileNotFoundException)
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
             return Task.FromResult<Stream?>(null);
         }
@@ -57,7 +58,16 @@ public sealed class LocalRecordFileStore(RecordFileStorePaths paths, TimeProvide
 
     public Task DeleteAsync(string key, CancellationToken cancellationToken)
     {
-        File.Delete(Resolve(key));
+        var path = Resolve(key);
+        try
+        {
+            File.Delete(path);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // No directory, so no file: nothing to delete.
+        }
+
         return Task.CompletedTask;
     }
 
@@ -67,12 +77,12 @@ public sealed class LocalRecordFileStore(RecordFileStorePaths paths, TimeProvide
         var target = Resolve(toKey);
         if (!File.Exists(source))
             return Task.FromResult(false);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        CreateOwnerOnlyDirectory(Path.GetDirectoryName(target)!);
         try
         {
             File.Move(source, target, overwrite: false);
         }
-        catch (FileNotFoundException)
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
             return Task.FromResult(false);
         }
@@ -152,6 +162,25 @@ public sealed class LocalRecordFileStore(RecordFileStorePaths paths, TimeProvide
         await content.CopyToAsync(file, CopyBufferBytes, cancellationToken);
         await file.FlushAsync(cancellationToken);
         file.Flush(flushToDisk: true);
+    }
+
+    /// <summary>
+    /// Creates a directory, and each missing parent, that the app's user alone can list and enter (0700): the mode given
+    /// to <see cref="Directory.CreateDirectory(string, UnixFileMode)"/> reaches only the last directory it makes.
+    /// </summary>
+    private static void CreateOwnerOnlyDirectory(string directory)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(directory);
+            return;
+        }
+
+        if (Directory.Exists(directory))
+            return;
+        if (Path.GetDirectoryName(directory) is { } parent)
+            CreateOwnerOnlyDirectory(parent);
+        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 
     /// <summary>The path of a key's file, refusing a malformed key or one that would leave the root.</summary>

@@ -65,6 +65,7 @@ COPY --from=build /app/publish .
 # Creating them here, owned by the non-root user, means new named volumes inherit
 # that ownership on first mount; on a volume that already exists the app creates them.
 RUN mkdir -p /data/keys /data/uploads/mugshots /data/uploads/attachments /data/uploads/incoming \
+ && chmod 700 /data/uploads/attachments /data/uploads/incoming \
  && chown -R "$APP_UID" /data
 
 ENV ASPNETCORE_ENVIRONMENT=Production \

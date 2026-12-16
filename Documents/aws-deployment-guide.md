@@ -11,7 +11,7 @@ GitHub push (master)
                                         ├── caddy  :80/:443  Let's Encrypt TLS, HTTP→HTTPS, WebSockets
                                         ├── app    :8080     Blazor Server UI (Modules.Records.UI)
                                         │     ├── volume app-keys     → /data/keys     (Data Protection keys)
-                                        │     └── volume app-uploads  → /data/uploads  (mugshots; served only via /mugshots/{id})
+                                        │     └── volume app-uploads  → /data/uploads  (mugshots, attachments; served only by authorized routes)
                                         └── db     :5432     PostgreSQL 16: the records and accounts, reachable from app only
                                               └── volume pg-data      → databases authority_app, authority_auth
 ```
@@ -424,10 +424,10 @@ The dataset is seeded once and skipped once any Name exists in the demo jurisdic
 ### Scaling
 
 - Vertical: create a larger bundle from a snapshot (`medium_3_0` = 4 GB) and move the static IP.
-- Horizontal scale-out is **not** supported by this topology: the PostgreSQL container and local mugshot
+- Horizontal scale-out is **not** supported by this topology: the PostgreSQL container and local mugshot and attachment
   storage are single-node, and Blazor Server circuits are stateful. Going multi-instance
   would mean a managed PostgreSQL (RDS or Lightsail's own, the same connection strings in
-  `postgres.env`), S3 for mugshots, a shared Data Protection key store, and an ALB with
+  `postgres.env`), S3 for mugshots and attachments, a shared Data Protection key store, and an ALB with
   sticky sessions.
 
 ### Security notes

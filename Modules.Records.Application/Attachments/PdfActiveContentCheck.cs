@@ -114,24 +114,20 @@ internal static class PdfActiveContentCheck
         long inflated = 0;
         try
         {
-            // FlateDecode: a zlib stream (a two-byte header, then deflate). A file whose header is not zlib's is read as
-            // bare deflate, as a lenient reader might; a preset dictionary cannot be read.
+            // FlateDecode: a zlib stream (a two-byte header, then deflate). Producers always write the header, and a
+            // lenient reader might decode a file without one differently from this check, so one without a valid header,
+            // or with a preset dictionary, is not read.
             content.Position = objectStream.BodyStart;
             var header = new byte[2];
             var headerBytes = await content.ReadAtLeastAsync(header, 2, throwOnEndOfStream: false, cancellationToken);
-            var start = objectStream.BodyStart;
-            if (headerBytes == 2 && (header[0] & 0x0F) == 8 && ((header[0] << 8) | header[1]) % 31 == 0)
+            if (headerBytes < 2 || (header[0] & 0x0F) != 8 || ((header[0] << 8) | header[1]) % 31 != 0 || (header[1] & 0x20) != 0)
             {
-                if ((header[1] & 0x20) != 0)
-                {
-                    found.Unreadable = true;
-                    return;
-                }
-
-                start += 2;
+                found.Unreadable = true;
+                return;
             }
 
-            await using var deflate = new DeflateStream(new LimitedReadStream(content, start, limits), CompressionMode.Decompress);
+            await using var deflate = new DeflateStream(
+                new LimitedReadStream(content, objectStream.BodyStart + 2, limits), CompressionMode.Decompress);
             int count;
             while ((count = await deflate.ReadAsync(buffer.AsMemory(0, ReadBufferBytes), cancellationToken)) > 0)
             {
@@ -210,10 +206,17 @@ internal static class PdfActiveContentCheck
 
     private sealed class InputBudgetExceededException : Exception;
 
-    /// <summary>Reads the file from a position to its end, charging every byte to the limits.</summary>
+    /// <summary>
+    /// Reads the file from a position to its end, charging every byte to the limits. Reads start small and double, so a
+    /// small object stream is charged about what it holds rather than the inflater's whole buffer, and a file with many
+    /// small ones stays within the budget.
+    /// </summary>
     private sealed class LimitedReadStream(Stream inner, long start, InflateLimits limits) : Stream
     {
+        private const int FirstReadBytes = 512;
+
         private long _position = start;
+        private int _nextRead = FirstReadBytes;
 
         public override bool CanRead => true;
         public override bool CanSeek => false;
@@ -231,7 +234,7 @@ internal static class PdfActiveContentCheck
         public override int Read(Span<byte> buffer)
         {
             inner.Position = _position;
-            var read = inner.Read(buffer);
+            var read = inner.Read(buffer[..NextReadLength(buffer.Length)]);
             Account(read);
             return read;
         }
@@ -239,9 +242,16 @@ internal static class PdfActiveContentCheck
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             inner.Position = _position;
-            var read = await inner.ReadAsync(buffer, cancellationToken);
+            var read = await inner.ReadAsync(buffer[..NextReadLength(buffer.Length)], cancellationToken);
             Account(read);
             return read;
+        }
+
+        private int NextReadLength(int asked)
+        {
+            var length = Math.Min(asked, _nextRead);
+            _nextRead = Math.Min(_nextRead * 2, ReadBufferBytes);
+            return length;
         }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
@@ -280,6 +290,35 @@ internal static class PdfActiveContentCheck
 
         public static bool IsWhiteSpace(byte b) => b is 0 or (byte)'\t' or (byte)'\n' or (byte)'\f' or (byte)'\r' or (byte)' ';
 
+        public static bool IsDigit(byte b) => b is >= (byte)'0' and <= (byte)'9';
+
+        /// <summary>A byte a number can hold: a digit, a sign or a decimal point.</summary>
+        public static bool IsNumberPart(byte b) => IsDigit(b) || b is (byte)'.' or (byte)'+' or (byte)'-';
+
+        /// <summary>
+        /// Whether a keyword is <c>obj</c> as a reader takes it: alone, after a number it is joined to (<c>0obj</c>), or
+        /// followed by digits (<c>obj12</c>).
+        /// </summary>
+        public static bool IsObjKeyword(ReadOnlySpan<byte> keyword)
+        {
+            var at = keyword.IndexOf("obj"u8);
+            if (at < 0)
+                return false;
+            foreach (var b in keyword[..at])
+            {
+                if (!IsNumberPart(b))
+                    return false;
+            }
+
+            foreach (var b in keyword[(at + 3)..])
+            {
+                if (!IsDigit(b))
+                    return false;
+            }
+
+            return true;
+        }
+
         public static int HexValue(byte b) => b switch
         {
             >= (byte)'0' and <= (byte)'9' => b - '0',
@@ -312,17 +351,28 @@ internal static class PdfActiveContentCheck
     {
         private static readonly (byte[] Name, NameKind Kind)[] Known =
         [
-            // D9's list: a script, a launch action, an embedded file and its name tree, rich media (Flash, 3D, video).
+            // D9's list: a script, a launch action, an embedded file and its name tree, a rich media annotation (the
+            // Flash, video or 3D it plays).
             ("JavaScript"u8.ToArray(), NameKind.ActiveLong),
             ("JS"u8.ToArray(), NameKind.ActiveShort),
             ("Launch"u8.ToArray(), NameKind.ActiveLong),
             ("EmbeddedFile"u8.ToArray(), NameKind.ActiveLong),
             ("EmbeddedFiles"u8.ToArray(), NameKind.ActiveLong),
             ("RichMedia"u8.ToArray(), NameKind.ActiveLong),
+            // An embedded file reached through a file specification's /EF, which needs no /Type /EmbeddedFile.
+            ("EF"u8.ToArray(), NameKind.ActiveShort),
             // Further places a reader runs a script: a rendition action's /JS, an XFA form's scripts, a 3D annotation's.
             ("Rendition"u8.ToArray(), NameKind.ActiveLong),
             ("XFA"u8.ToArray(), NameKind.ActiveShort),
             ("OnInstantiate"u8.ToArray(), NameKind.ActiveLong),
+            // Actions that reach outside the file: open another file (a network path sends the reader's credentials), go
+            // into an embedded one, send a form's data to an address, or import data into it; and the old media actions.
+            ("GoToR"u8.ToArray(), NameKind.ActiveShort),
+            ("GoToE"u8.ToArray(), NameKind.ActiveShort),
+            ("SubmitForm"u8.ToArray(), NameKind.ActiveLong),
+            ("ImportData"u8.ToArray(), NameKind.ActiveLong),
+            ("Movie"u8.ToArray(), NameKind.ActiveShort),
+            ("Sound"u8.ToArray(), NameKind.ActiveShort),
             ("Encrypt"u8.ToArray(), NameKind.Encrypt),
             // An object stream's dictionary: /Type /ObjStm, or the /First a reader needs to read one without its /Type.
             ("ObjStm"u8.ToArray(), NameKind.ObjectStreamKey),
@@ -564,11 +614,15 @@ internal static class PdfActiveContentCheck
         public readonly bool EndsEndstream(byte next) => next == (byte)'m' && _last8 == Endstrea;
 
         /// <summary>
-        /// Whether <paramref name="next"/> ends the keyword <c>obj</c>: the three bytes before it spell it, and the bytes
-        /// either side are white space or delimiters (the file's start counts as white space).
+        /// Whether <paramref name="next"/> ends the keyword <c>obj</c>: the three bytes before it spell it, the byte before
+        /// them is white space, a delimiter or part of a number (pdf.js reads <c>5 0obj</c> as <c>5 0 obj</c>), and
+        /// <paramref name="next"/> is white space, a delimiter or a digit (pdf.js takes <c>obj12</c> too). The file's
+        /// start counts as white space.
         /// </summary>
         public readonly bool EndsObjKeyword(byte next) =>
-            Chars.IsSpecial(next) && (_last8 & 0xFFFFFF) == Obj && Chars.IsSpecial((byte)(_last8 >> 24));
+            (Chars.IsSpecial(next) || Chars.IsDigit(next))
+            && (_last8 & 0xFFFFFF) == Obj
+            && (Chars.IsSpecial((byte)(_last8 >> 24)) || Chars.IsNumberPart((byte)(_last8 >> 24)));
 
         private static ulong Pack(ReadOnlySpan<byte> eight)
         {
@@ -758,7 +812,10 @@ internal static class PdfActiveContentCheck
                         continue;
 
                     case State.StreamLineEnd:
-                        // The data starts after the end of the line the keyword "stream" is on, as pdf.js reads it.
+                        // The data starts after the end of the line the keyword "stream" is on, as pdf.js reads it. An
+                        // object a reader finds by its offset may start on that line.
+                        if (ResumesAtObject(b))
+                            continue;
                         if (b == (byte)'\n')
                             StartStreamData(_position + 1);
                         else if (b == (byte)'\r')
@@ -847,9 +904,11 @@ internal static class PdfActiveContentCheck
                 return false;
             // Inside a dictionary, or between a dictionary and its "stream", the keyword is part of what a reader is
             // reading (a string's text, a comment): starting again there would forget what the dictionary said, the
-            // names of an object stream among them. No real file has one there, so the file cannot be checked.
-            if (_depth > 0 || _afterDictionaryClose)
+            // names of an object stream among them. On the line of "stream" it would forget that the stream's data
+            // starts after that line. No real file has one in either place, so the file cannot be checked.
+            if (_depth > 0 || _afterDictionaryClose || _state is State.StreamLineEnd or State.StreamLineEndAfterCr)
                 Found.Unreadable = true;
+            _pendingObjectStream = null;
             NewObject();
             _afterDictionaryClose = false;
             _state = State.Normal;
@@ -920,7 +979,7 @@ internal static class PdfActiveContentCheck
             else if (_filterValue == FilterValue.InArray)
                 _filterUnreadable = true;
 
-            if (keyword.SequenceEqual("obj"u8) || keyword.SequenceEqual("endobj"u8)
+            if (Chars.IsObjKeyword(keyword) || keyword.SequenceEqual("endobj"u8)
                 || keyword.SequenceEqual("endstream"u8) || keyword.SequenceEqual("trailer"u8))
             {
                 // Inside a dictionary a reader takes the keyword as a value: ending the object here would forget it.

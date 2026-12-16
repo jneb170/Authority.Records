@@ -68,7 +68,7 @@ inside the application.
 - No secrets in tracked files: no connection strings with passwords, no keys, no
   `app.env`. This is a `CLAUDE.md` convention and applies to documentation examples too.
 - Do not remove or rename a Docker volume in `deploy/aws/docker-compose.yml`. The
-  databases, the Data Protection keys and the mugshots live on them.
+  databases, the Data Protection keys, the mugshots and the attachments live on them.
 - Do not change `AppDbContext` from transient or put the PostgreSQL data directory on network storage.
 - Do not disable a failing migration or edit an applied migration. Add a new one.
 - Do not delete audit trail rows to save space. Retention has a legal minimum; see

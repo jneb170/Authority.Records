@@ -116,18 +116,35 @@ public sealed class AttachmentUploadTests : IDisposable
     }
 
     [Fact]
+    public async Task TheBuffersDirectory_AndEachParentItMakes_AreOnlyItsOwners()
+    {
+        var incoming = Path.Combine(_directory, "uploads", "incoming");
+
+        await using var upload = await AttachmentUpload.TryBufferAsync(
+            new MemoryStream(Bytes(10)), "a.pdf", 100, incoming, CancellationToken.None);
+
+        Assert.NotNull(upload);
+        if (!OperatingSystem.IsWindows())
+        {
+            const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            Assert.Equal(ownerOnly, File.GetUnixFileMode(incoming));
+            Assert.Equal(ownerOnly, File.GetUnixFileMode(Path.GetDirectoryName(incoming)!));
+        }
+    }
+
+    [Fact]
     public async Task TheHashStream_PassesAMatchingFileThrough()
     {
         var bytes = Bytes(100_000);
         await using var stream = new Sha256Stream(new MemoryStream(bytes), Convert.ToHexString(SHA256.HashData(bytes)));
 
         Assert.Equal(bytes, await ReadAllAsync(stream));
-        // Reading again at the end answers nothing and checks nothing again.
+        // Reading again at the end answers nothing, and the file still matches.
         Assert.Equal(0, await stream.ReadAsync(new byte[10]));
     }
 
     [Fact]
-    public async Task TheHashStream_FailsAtTheEnd_OnAFileThatChanged()
+    public async Task TheHashStream_FailsOnTheReadThatReachesTheEnd_OfAFileThatChanged()
     {
         var bytes = Bytes(100_000);
         var expected = Convert.ToHexStringLower(SHA256.HashData(bytes));
@@ -143,10 +160,41 @@ public sealed class AttachmentUploadTests : IDisposable
                 read += count;
         });
 
-        // Every byte went through before the end of the stream told: the caller aborts the response there (D16).
-        Assert.Equal(bytes.Length, read);
+        // The file's end is known, so its last bytes are never handed over: the caller aborts the response there (D16).
+        Assert.Equal(bytes.Length - (bytes.Length % buffer.Length), read);
         Assert.Equal(expected, failure.ExpectedSha256);
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes)), failure.ActualSha256);
+    }
+
+    [Fact]
+    public async Task TheHashStream_ChecksACallerThatReadsExactlyTheLength_AndNeverAsksAgain()
+    {
+        // A response with a Content-Length copies exactly that many bytes and stops.
+        var bytes = Bytes(1000);
+        await using var stream = new Sha256Stream(new MemoryStream(bytes), new string('0', 64));
+
+        await Assert.ThrowsAsync<RecordFileIntegrityException>(async () => await stream.ReadAsync(new byte[stream.Length]));
+    }
+
+    [Fact]
+    public async Task TheHashStream_OverAStreamThatCannotSeek_FailsAtItsEnd()
+    {
+        var bytes = Bytes(100_000);
+        var expected = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        bytes[50_000] ^= 0xFF;
+        await using var stream = new Sha256Stream(new NonSeekableStream(bytes), expected);
+
+        var buffer = new byte[4096];
+        var read = 0;
+        await Assert.ThrowsAsync<RecordFileIntegrityException>(async () =>
+        {
+            int count;
+            while ((count = await stream.ReadAsync(buffer)) > 0)
+                read += count;
+        });
+
+        // Every byte went through before the end of the stream told.
+        Assert.Equal(bytes.Length, read);
     }
 
     [Fact]
@@ -205,6 +253,12 @@ public sealed class AttachmentUploadTests : IDisposable
         using var copy = new MemoryStream();
         await stream.CopyToAsync(copy);
         return copy.ToArray();
+    }
+
+    /// <summary>A stream whose end is known only when a read answers nothing (a network source).</summary>
+    private sealed class NonSeekableStream(byte[] content) : MemoryStream(content)
+    {
+        public override bool CanSeek => false;
     }
 
     /// <summary>A source with no end, counting what was read from it.</summary>

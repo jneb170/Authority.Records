@@ -63,7 +63,7 @@ public sealed class AttachmentUpload : IDisposable, IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
 
-        Directory.CreateDirectory(directory);
+        CreateOwnerOnlyDirectory(Path.GetFullPath(directory));
         var path = Path.Combine(Path.GetFullPath(directory), $"upload-{Guid.NewGuid():N}");
         var completed = false;
         try
@@ -130,6 +130,25 @@ public sealed class AttachmentUpload : IDisposable, IAsyncDisposable
     /// Options for a new file only its owner may read (0600 outside Windows): an upload is criminal justice information
     /// before anything has checked it.
     /// </summary>
+    /// <summary>
+    /// Creates the buffer's directory, and each missing parent, that the app's user alone can list and enter (0700): the
+    /// mode given to <see cref="Directory.CreateDirectory(string, UnixFileMode)"/> reaches only the last directory it makes.
+    /// </summary>
+    private static void CreateOwnerOnlyDirectory(string directory)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(directory);
+            return;
+        }
+
+        if (Directory.Exists(directory))
+            return;
+        if (Path.GetDirectoryName(directory) is { } parent)
+            CreateOwnerOnlyDirectory(parent);
+        Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
     private static FileStreamOptions NewOwnerOnlyFile()
     {
         var options = new FileStreamOptions

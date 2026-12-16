@@ -36,7 +36,12 @@ public sealed class LocalRecordFileStoreTests : IDisposable
         Assert.Equal("", Path.GetExtension(path));
         Assert.Equal(bytes, await ReadAllAsync(Key));
         if (!OperatingSystem.IsWindows())
+        {
             Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+            // Every directory the put made is its owner's alone.
+            for (var directory = Path.GetDirectoryName(path)!; directory != _paths.Root; directory = Path.GetDirectoryName(directory)!)
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(directory));
+        }
     }
 
     [Fact]
@@ -132,6 +137,16 @@ public sealed class LocalRecordFileStoreTests : IDisposable
         await _store.DeleteAsync(Key, CancellationToken.None);
 
         Assert.Null(await _store.OpenReadAsync(Key, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task AKeyWhoseDirectoryWasNeverMade_HoldsNothing_ToOpenDeleteOrMove()
+    {
+        const string never = "att/never/made/00112233445566778899aabbccddeeff";
+
+        Assert.Null(await _store.OpenReadAsync(never, CancellationToken.None));
+        await _store.DeleteAsync(never, CancellationToken.None);
+        Assert.False(await _store.MoveAsync(never, Key, CancellationToken.None));
     }
 
     [Fact]

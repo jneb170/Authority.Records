@@ -6,7 +6,9 @@ namespace Modules.Records.Application.Attachments;
 /// The read-side check of roadmap 1.8's D16: a read-only pass-through stream that hashes every byte read through it and,
 /// at the end of the stream, compares the SHA-256 with the one recorded when the file was stored, throwing
 /// <see cref="RecordFileIntegrityException"/> on a mismatch (the response is aborted, so the client never holds a complete
-/// wrong file as a good one). It is the second guard: the handler hashes the whole stored file before the first byte is
+/// wrong file as a good one). Where the inner stream can seek, its end is known, so the read that reaches it is checked
+/// before its bytes are handed over: a caller copying exactly the file's length (a response with a Content-Length) never
+/// asks for more. A file that grows after that check fails at its new end. It is the second guard: the handler hashes the whole stored file before the first byte is
 /// sent (A7, <see cref="RecordFileHashes.ComputeAsync"/>), and this catches a file that changed between the two reads.
 /// </summary>
 public sealed class Sha256Stream : Stream
@@ -15,7 +17,6 @@ public sealed class Sha256Stream : Stream
     private readonly string _expectedSha256;
     private readonly bool _leaveOpen;
     private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-    private bool _verified;
 
     /// <param name="inner">The stored file, read from its start.</param>
     /// <param name="expectedSha256">The SHA-256 recorded when the file was stored, in hexadecimal.</param>
@@ -76,22 +77,22 @@ public sealed class Sha256Stream : Stream
     {
         if (read.Length > 0)
         {
-            if (_verified)
-                throw new InvalidOperationException("The stream was read past its end.");
             _hash.AppendData(read);
+            if (_inner.CanSeek && _inner.Position >= _inner.Length)
+                Verify();
             return read.Length;
         }
 
-        // A read that returns nothing into a buffer with room is the end of the stream: check once.
-        if (!_verified)
-        {
-            _verified = true;
-            var actual = Convert.ToHexStringLower(_hash.GetHashAndReset());
-            if (!RecordFileHashes.AreEqual(actual, _expectedSha256))
-                throw new RecordFileIntegrityException(_expectedSha256, actual);
-        }
-
+        // A read that returns nothing into a buffer with room is the end of the stream.
+        Verify();
         return 0;
+    }
+
+    private void Verify()
+    {
+        var actual = Convert.ToHexStringLower(_hash.GetCurrentHash());
+        if (!RecordFileHashes.AreEqual(actual, _expectedSha256))
+            throw new RecordFileIntegrityException(_expectedSha256, actual);
     }
 
     public override void Flush()

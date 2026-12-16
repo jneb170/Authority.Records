@@ -146,6 +146,13 @@ public sealed class RecordFileTypesTests
     [InlineData("<< /JS (app.alert\\(1\\)) >>")]
     [InlineData("<< /AcroForm << /XFA 9 0 R >> >>")]
     [InlineData("<< /3DD << /OnInstantiate 9 0 R >> >>")]
+    [InlineData("<< /Type /Annot /Subtype /FileAttachment /FS << /Type /Filespec /F (a.exe) /EF << /F 6 0 R >> >> >>")]
+    [InlineData("<< /S /GoToR /F (\\\\server\\share\\a.pdf) /D [0 /Fit] >>")]
+    [InlineData("<< /S /GoToE /T << /R /C /N (a) >> >>")]
+    [InlineData("<< /S /SubmitForm /F (https://example.invalid/) >>")]
+    [InlineData("<< /S /ImportData /F (a.fdf) >>")]
+    [InlineData("<< /S /Movie /T (a) >>")]
+    [InlineData("<< /S /Sound /Sound 9 0 R >>")]
     // Names with their characters escaped are the same names (ISO 32000-1, 7.3.5).
     [InlineData("<< /S /J#61vaScript /JS (x) >>")]
     [InlineData("<< /S /#4A#61#76#61#53#63#72#69#70#74 >>")]
@@ -310,6 +317,61 @@ public sealed class RecordFileTypesTests
 
         Assert.False(check.IsAccepted);
         Assert.Equal(RecordFileRefusal.PdfUnreadable, check.Refusal);
+    }
+
+    [Theory]
+    // A reader goes to object 5 by its offset, in the middle of another stream's "stream" line, and reads an object
+    // stream whose data starts after that line (review round 1).
+    [InlineData("5 0 obj")]
+    [InlineData("5 0obj")]
+    [InlineData("5 0.obj")]
+    public async Task AnObjectStream_StartingOnAnotherStreamsLine_IsRead(string objectStart)
+    {
+        var (content, first) = PdfSamples.ObjectStreamContent(["<< /S /JavaScript /JS (app.alert\\(1\\)) >>"], firstObject: 9);
+        var data = PdfSamples.Zlib(content);
+        var pdf = new PdfSamples()
+            .Text("3 0 obj\n<< /Length 0 >>\n")
+            .Text($"stream {objectStart} << /Type /ObjStm /N 1 /First {first} /Filter /FlateDecode /Length {data.Length} >> stream\n")
+            .Bytes(data)
+            .Text("\nendstream\nendobj\n")
+            .BuildWithoutTrailer();
+
+        Assert.Equal(RecordFileRefusal.PdfActiveContent, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Theory]
+    // pdf.js reads "5 0obj" as "5 0 obj", and takes "obj12" as an object's keyword too.
+    [InlineData("BT (Form) Tj ET\n9 0obj\n<< /XFA 10 0 R >>\nendobj\n")]
+    [InlineData("BT (Form) Tj ET\n9 0.obj << /XFA 10 0 R >>\nendobj\n")]
+    [InlineData("BT (Form) Tj ET\n9 0 obj7 << /XFA 10 0 R >>\nendobj\n")]
+    public async Task AnObjectHiddenInsideStreamData_IsRead_InEachSpellingOfObj(string streamData)
+    {
+        var pdf = new PdfSamples().Object(1, "<< /Type /Catalog /AcroForm 9 0 R >>").Stream(4, "", streamData).Build();
+
+        Assert.Equal(RecordFileRefusal.PdfActiveContent, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Fact]
+    public async Task ManySmallObjectStreams_AreRead_WithinTheBudget()
+    {
+        // An incrementally saved file can hold hundreds of small object streams (review round 1).
+        var pdf = new PdfSamples();
+        for (var i = 0; i < 1000; i++)
+            pdf.ObjectStream(100 + i, ["<< /Type /Pages /Kids [] /Count 0 >>", $"<< /Title ({i}) >>"], firstObject: 2000 + (i * 2));
+
+        Assert.True((await CheckAsync(pdf.BuildWithoutTrailer())).IsAccepted);
+    }
+
+    [Fact]
+    public async Task AnObjectStream_WithoutAZlibHeader_IsUnreadable()
+    {
+        // Bare deflate: a lenient reader might decode it differently from this check (review round 1).
+        var (content, first) = PdfSamples.ObjectStreamContent(["<< /Type /Pages /Kids [] /Count 0 >>"]);
+        var pdf = new PdfSamples()
+            .Stream(9, $"/Type /ObjStm /N 1 /First {first} /Filter /FlateDecode", PdfSamples.Deflate(content))
+            .BuildWithoutTrailer();
+
+        Assert.Equal(RecordFileRefusal.PdfUnreadable, (await CheckAsync(pdf)).Refusal);
     }
 
     [Fact]
