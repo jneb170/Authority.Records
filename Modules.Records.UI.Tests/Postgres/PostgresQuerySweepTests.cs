@@ -55,6 +55,7 @@ using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
 using Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.Search;
 using Modules.Records.Application.Organization.Queries;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 using Modules.Records.Application.PropertyItems.Queries.GetPropertyItemsPage;
@@ -391,6 +392,35 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         runs += 2;
 
         output.WriteLine($"Location list and location search: {runs} requests.");
+    }
+
+    /// <summary>
+    /// Roadmap 1.14: the search across indices, through MediatR (its endpoint comes with PR 4), for a term of each
+    /// reading, every kind and a term holding the characters LIKE treats as special.
+    /// </summary>
+    [PostgresFact]
+    public async Task TheSearchAcrossIndices_RunsEachReading_AndEachKind()
+    {
+        using var client = await SignedInAsync(DemoEmail);
+        var incident = IncidentItems(await GetOkAsync(client, "/api/v1/incidents/search")).First();
+        var recordNumber = incident.GetProperty("recordNumber").GetInt64();
+        var location = PageItems(await GetOkAsync(client, $"/api/v1/locations?pageSize={ListPaging.MaxPageSize}"))
+            .First(l => !string.IsNullOrEmpty(Text(l, "streetNumber")) && !string.IsNullOrEmpty(Text(l, "streetAddress")));
+        var address = $"{Text(location, "streetNumber")} {MixCase(Text(location, "streetAddress")!)}";
+
+        foreach (var term in new[] { MixCase(incident.GetProperty("details").GetProperty("incidentNum").GetString()!), recordNumber.ToString(CultureInfo.InvariantCulture) })
+        {
+            var found = await SendAsync(DemoEmail, new SearchAllQuery(term));
+            Assert.Contains(found.Groups.Single(g => g.Kind == SearchKinds.Incident).Items, i => i.RecordNumber == recordNumber);
+        }
+        Assert.Contains((await SendAsync(DemoEmail, new SearchAllQuery(address))).Groups.Single(g => g.Kind == SearchKinds.Location).Items,
+            l => l.RecordId == location.GetProperty("id").GetGuid());
+
+        string[] readings = ["ABC1234", "1HGCM82633A004352", "01/02/1990 Smith", "2015 Ford F150", "N Main St", "26_%\\x", "Vu T"];
+        foreach (var term in readings)
+            await SendAsync(DemoEmail, new SearchAllQuery(term));
+        foreach (var kind in SearchKinds.All)
+            await SendAsync(DemoEmail, new SearchAllQuery("Main", kind, PageNumber: 2, PageSize: 5));
     }
 
     [PostgresFact]

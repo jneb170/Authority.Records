@@ -37,25 +37,51 @@ public sealed class RebuildReadModelsHandler
     public const string AlreadyRunningCode = "read-models.rebuild.running";
 
     // One rebuild per jurisdiction at a time: it clears each table before refilling it, so two at once would clear
-    // each other's rows. The app runs as one process, so a process-wide set is the whole guard.
-    private static readonly ConcurrentDictionary<Guid, byte> Running = new();
+    // each other's rows. The app runs as one process, so a process-wide set is the whole guard. Each entry completes
+    // when its rebuild ends, so a reader can wait for it (WhenIdleAsync).
+    private static readonly ConcurrentDictionary<Guid, TaskCompletionSource> Running = new();
+
+    // How many rebuilds of each jurisdiction have started since the process did, so a reader can tell that one began
+    // while it read (StartedCount).
+    private static readonly ConcurrentDictionary<Guid, long> Started = new();
+
+    /// <summary>
+    /// Completes when no rebuild of the jurisdiction is running: at once when none is. A search waits for it (roadmap
+    /// 1.14, A6), because the rebuild deletes and re-adds the read models outside a transaction, and a search in
+    /// between would answer "nothing found".
+    /// </summary>
+    public static Task WhenIdleAsync(Guid jurisdictionId) =>
+        Running.TryGetValue(jurisdictionId, out var running) ? running.Task : Task.CompletedTask;
+
+    /// <summary>How many rebuilds of the jurisdiction have started: a reader that saw it change read across one.</summary>
+    public static long StartedCount(Guid jurisdictionId) => Started.GetValueOrDefault(jurisdictionId);
 
     public async Task<RebuildReadModelsResult> Handle(
         RebuildReadModelsCommand request,
         CancellationToken cancellationToken)
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
-        if (!Running.TryAdd(jurisdictionId, 0))
+        using var running = Begin(jurisdictionId);
+        return await RebuildAsync(cancellationToken);
+    }
+
+    /// <summary>Marks a rebuild of the jurisdiction as running until disposed, or refuses when one is.</summary>
+    internal static IDisposable Begin(Guid jurisdictionId)
+    {
+        var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!Running.TryAdd(jurisdictionId, running))
             throw new DomainException(AlreadyRunningCode,
                 "A rebuild of the read models is already running. Wait for it to finish, then run it again if the lists are still wrong.");
+        Started.AddOrUpdate(jurisdictionId, 1, (_, count) => count + 1);
+        return new RunningRebuild(jurisdictionId, running);
+    }
 
-        try
+    private sealed class RunningRebuild(Guid jurisdictionId, TaskCompletionSource running) : IDisposable
+    {
+        public void Dispose()
         {
-            return await RebuildAsync(cancellationToken);
-        }
-        finally
-        {
-            Running.TryRemove(jurisdictionId, out _);
+            Running.TryRemove(new KeyValuePair<Guid, TaskCompletionSource>(jurisdictionId, running));
+            running.TrySetResult();
         }
     }
 

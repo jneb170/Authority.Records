@@ -1,4 +1,5 @@
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Search;
 using Modules.Records.Application.Admin;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
 using Modules.Records.Application.Common.Locks;
@@ -1726,6 +1727,37 @@ public static class SettingsCatalog
             Check = v => MaintenanceNotice.TryParseAt(v, out _) ? null
                 : "MaintenanceNoticeAtUtc must be a UTC date and time, for example 2026-12-07T09:07:00Z. Reset the setting to remove the banner.",
             ResolveWith = (stored, _state) => MaintenanceNotice.TryParseAt(stored, out var at) ? MaintenanceNotice.Canonical(at) : null,
+        },
+
+        // ---- Search (roadmap 1.14, D19): agency choices no law fixes ----
+        new()
+        {
+            Key = ConfigurationKeys.SearchResultsPerGroup,
+            Area = SettingAreas.Search,
+            Title = "Results shown for each kind",
+            Description = "How many persons, locations, incidents and so on the search shows for each kind before \"More\". " +
+                          "\"More\" lists the rest of that kind, up to 200.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinSearchResultsPerGroup,
+            Maximum = ConfigurationKeys.MaxSearchResultsPerGroup,
+            DefaultFor = _ => ConfigurationKeys.DefaultSearchResultsPerGroup.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinSearchResultsPerGroup, ConfigurationKeys.MaxSearchResultsPerGroup,
+                $"SearchResultsPerGroup must be a whole number between {ConfigurationKeys.MinSearchResultsPerGroup} and {ConfigurationKeys.MaxSearchResultsPerGroup}."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.SearchSoundsLike,
+            Area = SettingAreas.Search,
+            Title = "Names that sound alike",
+            Description = "On: a search for a person also lists, after the exact matches and marked as such, persons whose last or " +
+                          "first name sounds like a word typed (Smyth for Smith), the commonest way a misspelt name is missed. " +
+                          "Off: only names that match what was typed.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((SearchSettings.On, "On: list names that sound alike"), (SearchSettings.Off, "Off: exact matches only")),
+            DefaultFor = _ => ConfigurationKeys.DefaultSearchSoundsLike,
+            ToCanonical = v => SearchSettings.Parse(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.SearchSoundsLike, [SearchSettings.On, SearchSettings.Off]),
         },
 
         // ---- Sign-in and sessions (roadmap 1.5): who stays signed in is user administration, so admin.users too (D9) ----

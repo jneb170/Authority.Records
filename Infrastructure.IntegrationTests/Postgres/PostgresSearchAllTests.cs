@@ -1,0 +1,328 @@
+using System.Data.Common;
+using System.Diagnostics;
+using Infrastructure.IntegrationTests.Common;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Search;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
+using Npgsql;
+using Shared.Infrastructure.Persistence;
+using Xunit.Abstractions;
+
+namespace Infrastructure.IntegrationTests.Postgres;
+
+/// <summary>
+/// Roadmap 1.14 PR 3a on PostgreSQL at an agency's volume (<see cref="SearchVolumeFixture"/>, A2): for a selective term of
+/// each reading the report and location groups take, every statement the handler sends is planned, with the planner's
+/// own settings, without a sequential scan of a searched table, and the whole search returns within 2 seconds; case is
+/// ignored on each number and address field the groups match; <c>%</c> and <c>_</c> typed are no wildcards. The terms are
+/// taken from the fixture's rows, which the tests only read.
+/// </summary>
+[Collection(SearchVolumeCollection.Name)]
+public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOutputHelper output)
+{
+    private static readonly string[] SearchedTables =
+        ["IncidentReadModels", "ArrestReadModels", "CitationReadModels", "CaseReadModels", "LocationReadModels"];
+
+    /// <summary>The reads of a records clerk, agency-wide, who qualifies for no restriction.</summary>
+    private static readonly IReadOnlySet<string> Reads = new HashSet<string>
+    {
+        Permissions.RecordsRead, Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead,
+        Permissions.CaseRead, Permissions.LocationRead,
+    };
+
+    private string Value(string sql) => fixture.Database.Query(sql).Single()!;
+
+    private string Of(string table, string column, string kind, int g) =>
+        Value($"SELECT \"{column}\" FROM \"{table}\" WHERE \"Id\" = '{SearchVolumeFixture.IdOf(kind, g)}'");
+
+    [PostgresFact]
+    public async Task For_a_selective_term_of_each_reading_no_searched_table_is_scanned_and_the_search_takes_under_two_seconds()
+    {
+        // Row 4583 of each kind: no Sensitive incident, no juvenile arrest; its location has an invented street, 4587 a
+        // place name (the fixture's choices).
+        const int g = 4583;
+        var street = $"{Of("LocationReadModels", "StreetNumber", "location", g)} {Of("LocationReadModels", "StreetAddress", "location", g)}";
+        // A street number with a letter, which none of the fixture's has: the plan only (its digits serve the index).
+        (string Term, string Kind, Guid? Expected)[] terms =
+        [
+            (Of("LocationReadModels", "StreetNumber", "location", g) + "B " + Of("LocationReadModels", "StreetAddress", "location", g),
+                SearchKinds.Location, null),
+            (Of("IncidentReadModels", "IncidentNum", "incident", g), SearchKinds.Incident, SearchVolumeFixture.IdOf("incident", g)),
+            (Of("IncidentReadModels", "CFSNum", "incident", g).ToLowerInvariant(), SearchKinds.Incident, SearchVolumeFixture.IdOf("incident", g)),
+            (Of("IncidentReadModels", "LocalNum", "incident", g), SearchKinds.Incident, SearchVolumeFixture.IdOf("incident", g)),
+            (Of("ArrestReadModels", "ArrestNum", "arrest", g), SearchKinds.Arrest, SearchVolumeFixture.IdOf("arrest", g)),
+            (Of("CitationReadModels", "CitationNum", "citation", g), SearchKinds.Citation, SearchVolumeFixture.IdOf("citation", g)),
+            (Of("CaseReadModels", "IncidentNum", "case", g), SearchKinds.Case, SearchVolumeFixture.IdOf("case", g)),
+            (Of("IncidentReadModels", "RecordNumber", "incident", g), SearchKinds.Incident, SearchVolumeFixture.IdOf("incident", g)),
+            (Of("LocationReadModels", "RecordNumber", "location", g), SearchKinds.Location, SearchVolumeFixture.IdOf("location", g)),
+            (street, SearchKinds.Location, SearchVolumeFixture.IdOf("location", g)),
+            (Of("LocationReadModels", "CommonPlaceName", "location", 4587), SearchKinds.Location, SearchVolumeFixture.IdOf("location", 4587)),
+            (Of("LocationReadModels", "Zip", "location", g) + " " + Of("LocationReadModels", "StreetAddress", "location", g),
+                SearchKinds.Location, SearchVolumeFixture.IdOf("location", g)),
+        ];
+
+        foreach (var (term, kind, expected) in terms)
+        {
+            await SearchAsync(term); // the first run of a shape compiles its queries
+            var (result, elapsed, commands) = await SearchAsync(term);
+            output.WriteLine($"{term}: {elapsed.TotalMilliseconds:F0} ms, {commands.Count} statements");
+
+            Assert.True(expected is null || result.Groups.SingleOrDefault(r => r.Kind == kind)?.Items.Any(i => i.RecordId == expected) == true,
+                $"\"{term}\" did not find the {kind} it was taken from.");
+            Assert.True(elapsed < TimeSpan.FromSeconds(2), $"\"{term}\" took {elapsed.TotalSeconds:F2} s.");
+            var searching = commands.Where(c => SearchedTables.Any(t => c.Text.Contains($"\"{t}\"", StringComparison.Ordinal))).ToList();
+            Assert.NotEmpty(searching);
+            foreach (var command in searching)
+            {
+                var plan = Explain(command);
+                foreach (var table in SearchedTables)
+                    Assert.False(plan.Contains($"Seq Scan on \"{table}\"", StringComparison.Ordinal),
+                        $"\"{term}\" scans {table}:\n{command.Text}\n{plan}");
+            }
+        }
+    }
+
+    [PostgresFact]
+    public async Task With_direction_and_street_type_items_a_term_keeps_its_selective_words_index_and_one_of_such_words_alone_stays_within_the_budget()
+    {
+        // The fixture holds no picklist items; these two are taken out again, as the other tests read the same database.
+        var database = fixture.Database;
+        var items = new[]
+        {
+            new PicklistItem(database.TenantId, database.AgencyId, PicklistTypes.Direction, "E", "E", 1),
+            new PicklistItem(database.TenantId, database.AgencyId, PicklistTypes.StreetType, "St", "St", 1),
+        };
+        await using (var app = database.CreateAppContext())
+        {
+            app.PicklistItems.AddRange(items);
+            await app.SaveChangesAsync();
+        }
+        try
+        {
+            const int g = 4583;
+            var term = $"{Of("LocationReadModels", "StreetNumber", "location", g)} E {Of("LocationReadModels", "StreetAddress", "location", g)} St";
+            await SearchAsync(term);
+            var (_, _, commands) = await SearchAsync(term);
+            var locations = Assert.Single(commands, c => c.Text.Contains("\"LocationReadModels\"", StringComparison.Ordinal)
+                                                         && c.Text.Contains("\"PreDirectionId\"", StringComparison.Ordinal));
+            var plan = Explain(locations);
+            Assert.False(plan.Contains("Seq Scan on \"LocationReadModels\"", StringComparison.Ordinal), $"\"{term}\" scans the locations:\n{plan}");
+
+            await SearchAsync("E St");
+            var (_, alone, _) = await SearchAsync("E St");
+            output.WriteLine($"E St: {alone.TotalMilliseconds:F0} ms");
+            Assert.True(alone < TimeSpan.FromSeconds(2), $"\"E St\" took {alone.TotalSeconds:F2} s.");
+        }
+        finally
+        {
+            database.Query($"DELETE FROM \"PicklistItems\" WHERE \"Id\" IN ('{items[0].Id}', '{items[1].Id}')");
+        }
+    }
+
+    [PostgresFact]
+    public async Task Case_is_ignored_on_each_number_and_address_field()
+    {
+        const int g = 4583;
+        (string Value, string Kind, Guid Expected)[] fields =
+        [
+            (Of("IncidentReadModels", "CFSNum", "incident", g), SearchKinds.Incident, SearchVolumeFixture.IdOf("incident", g)),
+            (Of("IncidentReadModels", "LocalNum", "incident", g), SearchKinds.Incident, SearchVolumeFixture.IdOf("incident", g)),
+            (Of("ArrestReadModels", "ArrestNum", "arrest", g), SearchKinds.Arrest, SearchVolumeFixture.IdOf("arrest", g)),
+            (Of("CitationReadModels", "CitationNum", "citation", g), SearchKinds.Citation, SearchVolumeFixture.IdOf("citation", g)),
+            (Of("LocationReadModels", "StreetAddress", "location", g), SearchKinds.Location, SearchVolumeFixture.IdOf("location", g)),
+            (Of("LocationReadModels", "CommonPlaceName", "location", 4587), SearchKinds.Location, SearchVolumeFixture.IdOf("location", 4587)),
+        ];
+
+        foreach (var (value, kind, expected) in fields)
+        {
+            var mixed = string.Concat(value.Select((c, i) => i % 2 == 0 ? char.ToUpperInvariant(c) : char.ToLowerInvariant(c)));
+            foreach (var typed in new[] { value.ToUpperInvariant(), value.ToLowerInvariant(), mixed })
+            {
+                var (result, _, _) = await SearchAsync(typed, kind);
+                Assert.True(result.Groups.SingleOrDefault()?.Items.Any(i => i.RecordId == expected) == true,
+                    $"\"{typed}\" did not find the {kind} whose field holds \"{value}\".");
+            }
+        }
+
+        // A city holds thousands of locations; one is enough here, through the kind's cap.
+        var city = Of("LocationReadModels", "City", "location", g);
+        var (byCity, _, _) = await SearchAsync(city.ToUpperInvariant(), SearchKinds.Location);
+        Assert.True(Assert.Single(byCity.Groups).CountIsCapped);
+    }
+
+    [PostgresFact]
+    public async Task A_percent_sign_or_underscore_typed_is_no_wildcard()
+    {
+        const int g = 4583;
+        var arrest = Of("ArrestReadModels", "ArrestNum", "arrest", g);
+        var citation = Of("CitationReadModels", "CitationNum", "citation", g);
+        Assert.Contains('-', arrest);
+
+        // "_" in place of the dash, and "%" in place of a run, would match as wildcards.
+        Assert.Empty((await SearchAsync(arrest.Replace('-', '_'), SearchKinds.Arrest)).Result.Groups);
+        Assert.Empty((await SearchAsync(citation[..2] + "%" + citation[^4..], SearchKinds.Citation)).Result.Groups);
+    }
+
+    private async Task<(SearchAllResult Result, TimeSpan Elapsed, List<CapturedCommand> Commands)> SearchAsync(string term, string? kind = null)
+    {
+        var database = fixture.Database;
+        var capture = new CommandCapture();
+        await using var db = new AppDbContext(
+            new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database.ConnectionString).AddInterceptors(capture).Options,
+            new TestTenantProvider(database.TenantId, database.AgencyId),
+            new TestDomainEventDispatcher(),
+            recordAccess: new FixedAccess(RecordAccess.For(database.AgencyId, SearchVolumeFixture.Clerk, Reads.Contains)));
+        var handler = new SearchAllHandler(db, new TestTenantProvider(database.TenantId, database.AgencyId));
+
+        var clock = Stopwatch.StartNew();
+        var result = await handler.Handle(new SearchAllQuery(term, kind), CancellationToken.None);
+        return (result, clock.Elapsed, capture.Commands);
+    }
+
+    /// <summary>The plan of a statement the handler sent, with its own parameter values, one line of text per plan line.</summary>
+    private string Explain(CapturedCommand command)
+    {
+        using var connection = new NpgsqlConnection(fixture.Database.ConnectionString);
+        connection.Open();
+        using var explain = new NpgsqlCommand("EXPLAIN " + command.Text, connection);
+        foreach (var parameter in command.Parameters)
+            explain.Parameters.Add(parameter.Clone());
+        using var reader = explain.ExecuteReader();
+        var lines = new List<string>();
+        while (reader.Read())
+            lines.Add(reader.GetString(0));
+        return string.Join('\n', lines);
+    }
+
+    private sealed record CapturedCommand(string Text, IReadOnlyList<NpgsqlParameter> Parameters);
+
+    /// <summary>Keeps each query the context sends, with copies of its parameters.</summary>
+    private sealed class CommandCapture : DbCommandInterceptor
+    {
+        public List<CapturedCommand> Commands { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(new CapturedCommand(command.CommandText, command.Parameters.Cast<NpgsqlParameter>().Select(p => p.Clone()).ToList()));
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private sealed class FixedAccess(RecordAccess access) : IRecordAccessContext
+    {
+        public RecordAccess Current => access;
+    }
+}
+
+/// <summary>
+/// Roadmap 1.14 PR 3a on PostgreSQL, on a small database of its own: a number holding <c>%</c>, <c>_</c> or <c>\</c> is
+/// found by typing those characters, which match only themselves (D10), whatever their case around them; a street
+/// number, stored as typed, is found whatever the case of its letter.
+/// </summary>
+public sealed class PostgresSearchTermTests : IDisposable
+{
+    private readonly PostgresTestDatabase? _database;
+
+    public PostgresSearchTermTests()
+    {
+        if (!PostgresTestServer.IsConfigured)
+            return;
+
+        _database = new PostgresTestDatabase();
+        try
+        {
+            using var app = _database.CreateAppContext();
+            app.Database.EnsureCreated();
+        }
+        catch
+        {
+            _database.Dispose();
+            throw;
+        }
+    }
+
+    private PostgresTestDatabase Database => _database!;
+
+    public void Dispose() => _database?.Dispose();
+
+    private async Task<Guid> IncidentAsync(string number)
+    {
+        await using var app = Database.CreateAppContext();
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = Database.TenantId,
+            AgencyId = Database.AgencyId,
+            Details = new IncidentDetails { IncidentNum = number, Description = "Search term test", CFSNum = "", LocalNum = "" },
+        });
+        app.Incidents.Add(incident);
+        await app.SaveChangesAsync();
+        app.IncidentReadModels.Add(IncidentReadModel.From(incident, 0, 0));
+        await app.SaveChangesAsync();
+        return incident.Id;
+    }
+
+    private async Task<Guid> LocationAsync(string streetNumber, string street)
+    {
+        await using var app = Database.CreateAppContext();
+        var location = new Location(Database.TenantId, street, "Plano", streetNumber: streetNumber);
+        app.Locations.Add(location);
+        await app.SaveChangesAsync();
+        app.LocationReadModels.Add(LocationReadModel.From(location));
+        await app.SaveChangesAsync();
+        return location.Id;
+    }
+
+    private async Task<IReadOnlyList<Guid>> FoundAsync(string term, string kind = SearchKinds.Incident)
+    {
+        await using var db = new AppDbContext(
+            new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).Options,
+            new TestTenantProvider(Database.TenantId, Database.AgencyId),
+            new TestDomainEventDispatcher(),
+            recordAccess: new FixedAccess(RecordAccess.For(Database.AgencyId, Guid.NewGuid(),
+                p => p is Permissions.RecordsRead or Permissions.IncidentRead or Permissions.LocationRead)));
+        var result = await new SearchAllHandler(db, new TestTenantProvider(Database.TenantId, Database.AgencyId))
+            .Handle(new SearchAllQuery(term, kind), CancellationToken.None);
+        return result.Groups.SelectMany(g => g.Items).Select(i => i.RecordId).ToList();
+    }
+
+    [PostgresFact]
+    public async Task Percent_underscore_and_backslash_match_only_themselves()
+    {
+        var percent = await IncidentAsync("26-LIT%001");
+        var underscore = await IncidentAsync("26-LIT_002");
+        var backslash = await IncidentAsync(@"26-LIT\003");
+        await IncidentAsync("26-LITX001");
+        await IncidentAsync("26-LITX002");
+        await IncidentAsync("26-LITX003");
+
+        Assert.Equal([percent], await FoundAsync("lit%001"));
+        Assert.Equal([underscore], await FoundAsync("Lit_002"));
+        Assert.Equal([backslash], await FoundAsync(@"LIT\003"));
+        Assert.Equal(6, (await FoundAsync("26-lit")).Count);
+    }
+
+    [PostgresFact]
+    public async Task A_street_number_with_a_letter_is_found_whatever_the_case_typed()
+    {
+        var lower = await LocationAsync("100b", "Elm");
+        var upper = await LocationAsync("12A", "Elm");
+        await LocationAsync("100", "Elm");
+
+        foreach (var typed in new[] { "100b", "100B", "100B elm" })
+            Assert.Equal([lower], await FoundAsync(typed, SearchKinds.Location));
+        Assert.Equal([upper], await FoundAsync("12a Elm", SearchKinds.Location));
+        Assert.Equal(2, (await FoundAsync("100 Elm", SearchKinds.Location)).Count);
+    }
+
+    private sealed class FixedAccess(RecordAccess access) : IRecordAccessContext
+    {
+        public RecordAccess Current => access;
+    }
+}

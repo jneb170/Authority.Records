@@ -251,6 +251,9 @@ public static class SettingAreas
     public const string Maps = "Maps";
     public const string Notices = "Notices";
 
+    /// <summary>The search box across the indices and reports (roadmap 1.14, D19).</summary>
+    public const string Search = "Search";
+
     /// <summary>
     /// How long a session lasts (roadmap 1.5): CJIS bounds every value, and changing one needs <c>admin.users</c> besides
     /// <c>admin.config</c> (D9), because it decides who stays signed in.
@@ -266,5 +269,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Reports, Maps, Notices, SignInAndSessions, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Reports, Maps, Notices, Search, SignInAndSessions, Audit, System];
 }

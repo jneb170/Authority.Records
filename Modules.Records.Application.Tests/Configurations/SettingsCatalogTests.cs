@@ -301,6 +301,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReportPeriodAnchorDate, "2026-13-01" }, { ConfigurationKeys.ReportPeriodAnchorDate, "1999-12-26" },
         { ConfigurationKeys.PublicMinimumCellCount, null }, { ConfigurationKeys.PublicMinimumCellCount, " 010 " },
         { ConfigurationKeys.PublicMinimumCellCount, "4" }, { ConfigurationKeys.PublicMinimumCellCount, "21" },
+        { ConfigurationKeys.SearchResultsPerGroup, null }, { ConfigurationKeys.SearchResultsPerGroup, " 025 " },
+        { ConfigurationKeys.SearchResultsPerGroup, "4" }, { ConfigurationKeys.SearchResultsPerGroup, "51" },
+        { ConfigurationKeys.SearchSoundsLike, null }, { ConfigurationKeys.SearchSoundsLike, " off " }, { ConfigurationKeys.SearchSoundsLike, "Maybe" },
         { ConfigurationKeys.PublicLocationPrecision, null }, { ConfigurationKeys.PublicLocationPrecision, " Area " }, { ConfigurationKeys.PublicLocationPrecision, "Street" },
         { ConfigurationKeys.PublicSensitiveOffensesExtra, null }, { ConfigurationKeys.PublicSensitiveOffensesExtra, "13b, 09a" },
         { ConfigurationKeys.PublicSensitiveOffensesExtra, "none" }, { ConfigurationKeys.PublicSensitiveOffensesExtra, "11A" },
@@ -516,6 +519,9 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.ReportPeriodAnchorDate:
                 return (await ReportSettings.ReadAsync(db, agencyId, ct)).PeriodAnchorDate.ToString(ReportSettingValues.DateFormat, System.Globalization.CultureInfo.InvariantCulture);
             case ConfigurationKeys.PublicMinimumCellCount: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicMinimumCellCount.ToString();
+            // The search reads both through AgencySettings, as SearchAllHandler does.
+            case ConfigurationKeys.SearchResultsPerGroup: return (await AgencySettings.ReadAsync(db, agencyId, ct)).EffectiveInt(key).ToString();
+            case ConfigurationKeys.SearchSoundsLike: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
             case ConfigurationKeys.PublicLocationPrecision: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicLocationPrecision;
             case ConfigurationKeys.PublicSensitiveOffensesExtra:
                 return List((await ReportSettings.ReadAsync(db, agencyId, ct)).PublicSensitiveOffensesExtra, ReportSettingValues.None);

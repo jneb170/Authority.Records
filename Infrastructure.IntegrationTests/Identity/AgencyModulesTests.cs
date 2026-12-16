@@ -11,6 +11,8 @@ using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
 using Modules.Records.Application.Release.Requests;
+using Modules.Records.Application.Roles.Commands.SetAgencyRolePermissions;
+using Modules.Records.Application.Search;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
@@ -52,6 +54,7 @@ public sealed class AgencyModulesTests : IDisposable
         services.AddScoped<IUserLookupService, NoUserNames>();
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
+        services.AddSingleton<IUserRoleStore, NoAccountsRoleStore>(); // the role edit reads it (separation of duties)
 
         _provider = services.BuildServiceProvider();
 
@@ -143,6 +146,40 @@ public sealed class AgencyModulesTests : IDisposable
         Assert.Equal(ModuleCatalog.Cases, casesOff.Module.Key);
         Assert.Equal(ModuleCatalog.Incidents, casesOff.Cause.Key);
         Assert.Equal("Cases is switched off for this agency, because it needs Incidents, which is switched off.", casesOff.Message);
+    }
+
+    [Fact]
+    public async Task Search_leaves_out_the_group_of_a_switched_off_module_and_of_a_read_the_role_lost()
+    {
+        await using (var db = CreateDb())
+        {
+            db.Citations.Add(new Citation(JurisdictionId, AgencyA, "Speeding", new DateTime(2026, 12, 2), "CT-MOD-0001"));
+            await db.SaveChangesAsync();
+        }
+        async Task<SearchAllResult> SearchAsOfficerAsync()
+        {
+            ActAs(RoleNames.Officer, AgencyA);
+            var result = await Send(new SearchAllQuery("CT-MOD-0001"));
+            ActAs(RoleNames.Admin, AgencyA);
+            return result;
+        }
+        Assert.Contains(SearchKinds.Citation, (await SearchAsOfficerAsync()).Groups.Select(g => g.Kind));
+
+        // Roadmap 1.14: the group goes with the module, from the groups and from the kinds searched (roadmap 1.3).
+        var version = await Send(new SetAgencyModuleCommand(ModuleCatalog.Citations, Enabled: false, ExpectedVersion: 0));
+        var off = await SearchAsOfficerAsync();
+        Assert.Empty(off.Groups);
+        Assert.DoesNotContain(SearchKinds.Citation, off.SearchedKinds);
+
+        // And with the read, when the agency edits the role (1.3R), on the next request: the citation permissions go
+        // together, as a role holds a write only with its read.
+        await Send(new SetAgencyModuleCommand(ModuleCatalog.Citations, Enabled: true, ExpectedVersion: version));
+        await Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Where(p => !p.StartsWith("citation.", StringComparison.Ordinal))],
+            ExpectedVersion: 0));
+        var lost = await SearchAsOfficerAsync();
+        Assert.Empty(lost.Groups);
+        Assert.DoesNotContain(SearchKinds.Citation, lost.SearchedKinds);
     }
 
     [Theory]
