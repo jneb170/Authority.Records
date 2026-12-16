@@ -429,6 +429,40 @@ public sealed class SearchAllTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_vehicle_or_item_typed_whole_ranks_before_a_newer_one_the_term_only_partly_matches()
+    {
+        // Older first, so newest-first alone would put each partial match on top.
+        var platedOlder = await VehicleAsync(2010, "FORD", "Exacta", plate: "KRN4821");
+        var pastPlateNewer = await VehicleAsync(2020, "FORD", "Exacta", plate: "XYZ1000", pastPlate: "KRN4821");
+        var numberedOlder = await VehicleAsync(2011, "FORD", "Exacta", ownerApplied: "RK-7000");
+        var numberedNewer = await VehicleAsync(2021, "FORD", "Exacta", ownerApplied: "XRK-70001");
+        var serialOlder = await PropertyAsync("26", "Acme", "Router", serial: "SN-55555");
+        var serialNewer = await PropertyAsync("26", "Acme", "Router", serial: "XSN-555551");
+
+        Assert.Equal([platedOlder.Id, pastPlateNewer.Id], IdsOf(await SearchAsync("KRN4821"), SearchKinds.Vehicle));
+        Assert.Equal([numberedOlder.Id, numberedNewer.Id], IdsOf(await SearchAsync("RK7000"), SearchKinds.Vehicle));
+        Assert.Equal([serialOlder.Id, serialNewer.Id], IdsOf(await SearchAsync("SN55555"), SearchKinds.Property));
+
+        // One word that could be a plate: a vehicle found by its model is not said to be found by another plate.
+        Assert.All(GroupOf(await SearchAsync("Exacta"), SearchKinds.Vehicle)!.Items,
+            item => Assert.Equal("Year, make or model", item.MatchedOn));
+    }
+
+    [Fact]
+    public async Task A_percent_sign_or_underscore_in_a_vehicle_or_item_word_matches_only_itself()
+    {
+        await VehicleAsync(2015, "FORD", "F150");
+        var underscored = await VehicleAsync(2015, "FORD", "F_50 Special");
+        await PropertyAsync("26", "Acme", "Router");
+        var percent = await PropertyAsync("26", "Ac%e Labs", "Router");
+
+        Assert.Equal([underscored.Id], IdsOf(await SearchAsync("f_50"), SearchKinds.Vehicle));
+        // A word of two characters, the start of a word only.
+        Assert.Equal([underscored.Id], IdsOf(await SearchAsync("ford f_"), SearchKinds.Vehicle));
+        Assert.Equal([percent.Id], IdsOf(await SearchAsync("ac%e"), SearchKinds.Property));
+    }
+
+    [Fact]
     public async Task A_make_of_more_than_one_word_is_found_typed_whole_with_a_space_or_a_hyphen()
     {
         var defender = await VehicleAsync(2019, "LNDR", "Defender");
