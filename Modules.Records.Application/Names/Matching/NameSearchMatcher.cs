@@ -159,11 +159,12 @@ internal sealed record NameMatchContext(IApplicationDbContext Db, Guid Jurisdict
 /// The one name matcher (roadmap 1.14, D4, D5, A2, A8), used by the search box's person and organization groups and by
 /// the Names search and list. A name matches when every name word matches it somewhere: the start of the last-name or
 /// first-name key of any of its match-key rows (primary, alias, other date of birth, SID), or the start of any word of
-/// its last or business, first or middle name; for a person with sounds-like on, also a key row's Soundex. A date of
-/// birth must equal a key row's, a year of birth hold one (beside a business name, the year is a word of it). Each
-/// word's names are a union of id sets one index serves each, so the planner never reads the whole name index for an
-/// <c>OR</c>; a name is in every word's set. A name flagged unidentified is found by its record number and date of birth
-/// only, as the duplicate check treats it. Visibility, jurisdiction and merges are the caller's query's.
+/// its last or business, first or middle name (a word of one or two letters a key's start only, A5); for a person with
+/// sounds-like on, also a key row's Soundex. A date of birth must equal a key row's, a year of birth hold one (beside a
+/// business name, the year is a word of it). Each word's names are a union of id sets one index serves each, so the
+/// planner never reads the whole name index for an <c>OR</c>; a name is in every word's set. A name flagged
+/// unidentified is found by its record number and date of birth only, as the duplicate check treats it. Visibility,
+/// jurisdiction and merges are the caller's query's.
 /// </summary>
 internal static class NameSearchMatcher
 {
@@ -253,6 +254,9 @@ internal static class NameSearchMatcher
         return all;
     }
 
+    /// <summary>A word under this many letters is matched as the start of a key only (A5).</summary>
+    private const int ShortWordLetters = 3;
+
     /// <summary>The key rows a word may match: the jurisdiction's, of the type, never an unidentified name's.</summary>
     private static IQueryable<NameMatchKeyReadModel> Keys(NameMatchContext context, string? nameType)
     {
@@ -273,6 +277,11 @@ internal static class NameSearchMatcher
             if (!word.SurnameOnly)
                 sets.Add(keys.Where(k => k.FirstNameKey != null && EF.Functions.Like(k.FirstNameKey, prefix)).Select(k => k.NameId));
         }
+
+        // A word of one or two letters (an initial, "Vu") is the start of a key only (A5): as the start of any word of the
+        // name's text it is in nearly every name, which no trigram serves.
+        if (!word.TextOnly && word.Key.Length < ShortWordLetters)
+            return SearchPredicates.Union(sets)!;
 
         var jurisdictionId = context.JurisdictionId;
         var names = context.Db.NameReadModels.AsNoTracking().Where(n => n.JurisdictionId == jurisdictionId && !n.IsUnidentified);

@@ -143,6 +143,19 @@ public sealed class SearchNameGroupTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_word_of_one_or_two_letters_is_the_start_of_a_last_or_first_name_only()
+    {
+        // A5: "Vu T" finds Vu Tran, the exact surname first; a short word is never matched inside the name's text, so a
+        // middle initial or a later word of a first name does not count.
+        var tran = await PersonAsync("Vu", "Tran");
+        var vuong = await PersonAsync("Vuong", "Thi");
+        await PersonAsync("Vu", "Anh", "Thanh");
+        await PersonAsync("Vu", "Mai Thu");
+
+        Assert.Equal([tran.Id, vuong.Id], PersonsOf(await SearchAsync("Vu T")));
+    }
+
+    [Fact]
     public async Task A_business_is_in_the_organization_group_found_by_a_word_of_its_name()
     {
         var shop = await BusinessAsync("Joe's Auto Shop");
