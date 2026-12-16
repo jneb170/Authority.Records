@@ -17,19 +17,19 @@ Under `Modules.Records.Application/Abstractions/Audit/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `AuditedAttribute.cs` | 16-31 | `Subject`, `SubjectKey`, `OpensRecord` | On every request, with its `AuditKind` (`AuditKind.cs`). |
-| `AuditRedactAttribute.cs` | 4-86 | `AuditMask` (4), `AuditIdentifier` (27), `AuditRedactAttribute` (71) | `Omit`, `Token` or `FreeText`; `AuditKeepAttribute` keeps a code readable. |
+| `AuditRedactAttribute.cs` | 4-93 | `AuditMask` (4), `AuditIdentifier` (27), `AuditRedactAttribute` (78) | `Omit`, `Token` or `FreeText`; `AuditKeepAttribute` keeps a code readable. |
 | `AuditSubject.cs` | 7-181 | `AuditSubjects` (15), `IAuditSubjectSource` (166), `IAuditSubjects` (172), `IAuditSubject` (178) | Record types; the request, response and item interfaces. |
-| `AuditAccessEntry.cs` | 7-132 | `IAuditWriter` (80), `AuditUnavailableException` (117) | The access row and its writer; `AuditScope.cs` is the request's ambient scope. |
-| `AuditIdentifierTokens.cs` | 25-181 | `Normalize` (75), `Format` (97) | Token shape; a token holds no digit. |
+| `AuditAccessEntry.cs` | 7-132 | `IAuditWriter` (80), `AuditUnavailableException` (117) | The access row and its writer; `AuditScope.cs` is the request's ambient scope (`RecordProtectedShown`; `WithholdTypedCriteria`, which writes the row's typed text as `SearchTerm` tokens, 1.14 D16). |
+| `AuditIdentifierTokens.cs` | 25-186 | `Normalize` (77), `Format` (101) | Token shape; a token holds no digit. |
 
 Under `Modules.Records.Application/Common/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Behaviors/AuditBehavior.cs` | 66-178 | `Handle` (66) | Nested request skipped; a thrown one classified, written, rethrown; a success coalesced or written; a read refused if its row fails. |
-| `Behaviors/AuditBehavior.cs` | 316-590 | `ShouldWriteSuccess` (316), `Build` (325), `SafeCriteria` (465), `SafeRequestSubjects` (541), `TryWriteAsync` (568) | A change that wrote change rows writes no access row. |
+| `Behaviors/AuditBehavior.cs` | 316-594 | `ShouldWriteSuccess` (316), `Build` (325), `SafeCriteria` (469), `SafeRequestSubjects` (545), `TryWriteAsync` (572) | A change that wrote change rows writes no access row. |
 | `Audit/AuditRequestRules.cs` | 12-164 | `For` (66), `IsRead`, `RequestSubjects` (122), `ResponseSubjects` (141) | Per request type; subjects from the request's own properties. |
-| `Audit/AuditCriteria.cs` | 30-428 | `Serialize` (60), `Walk` (194), `MaskedByName` (337), `ScrubFreeText` (408) | Criteria JSON, fail closed. |
+| `Audit/AuditCriteria.cs` | 30-446 | `Serialize` (71), `Walk` (206), `MaskedByName` (355), `ScrubFreeText` (426) | Criteria JSON, fail closed. |
 | `Audit/AuditReadCoalescer.cs`, `Audit/RequestExceptionClassifier.cs` | The 10-second window; exception to outcome. |
 | `Audit/RestrictedRecordAccessLog.cs` | 87-200 | `RecordOpenedAsync` (108), `RefusalCheck` (144), `DecideRefusalAsync` (175) | Restricted opens; was a "not found" a refusal. |
 

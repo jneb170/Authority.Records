@@ -14,6 +14,10 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Release.Copies;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Release.Requests;
+using Modules.Records.Application.Search;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
@@ -125,6 +129,56 @@ public sealed class AuditBehaviorTests
         var payload = Assert.Single(_writer.Entries).Payload;
         Assert.Contains("token:SocialSecurityNumber", payload);
         Assert.DoesNotContain("6789", payload);
+    }
+
+    [Fact]
+    public async Task A_search_that_showed_a_protected_true_name_keeps_its_typed_text_only_as_its_token()
+    {
+        // Roadmap 1.14, D16: a holder's search that showed a victim's true name behind a pseudonym names the pseudonym on
+        // its row, so the text typed beside it is kept as its token, never readable; a code the request keeps stays.
+        var behavior = Behavior<SearchAllQuery, SearchAllResult>(tokenizer: new PrefixTokenizer());
+        var pseudonym = AuditSubject.ById(AuditSubjects.VictimPseudonym, Guid.NewGuid());
+        var result = new SearchAllResult([], [SearchKinds.Person], 1, 25);
+
+        await behavior.Handle(new SearchAllQuery("Garcia, Maria 4/1/1985", SearchKinds.Person), _ =>
+        {
+            AuditScope.Current!.RecordProtectedShown(pseudonym);
+            AuditScope.Current.WithholdTypedCriteria();
+            return Task.FromResult(result);
+        }, default);
+
+        var entry = Assert.Single(_writer.Entries);
+        var criteria = JsonDocument.Parse(entry.Payload).RootElement;
+        Assert.Equal($"token:{AuditIdentifier.SearchTerm}:{"Garcia, Maria 4/1/1985".Length}", criteria.GetProperty("Term").GetString());
+        Assert.Equal(SearchKinds.Person, criteria.GetProperty("Kind").GetString());
+        Assert.Equal($"token:{AuditIdentifier.DateOfBirth}:10", criteria.GetProperty("DateOfBirthToken").GetString());
+        Assert.DoesNotContain("Garcia", entry.Payload, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(pseudonym, entry.Subjects);
+
+        // The same search that showed no protected name keeps its term readable (Q3).
+        _writer.Entries.Clear();
+        await behavior.Handle(new SearchAllQuery("Garcia, Maria", SearchKinds.Person), _ => Task.FromResult(result), default);
+        Assert.Equal("Garcia, Maria", JsonDocument.Parse(Assert.Single(_writer.Entries).Payload).RootElement.GetProperty("Term").GetString());
+    }
+
+    [Fact]
+    public async Task A_names_list_that_showed_a_protected_true_name_keeps_its_typed_filter_only_as_its_token()
+    {
+        var behavior = Behavior<GetNamesPageQuery, PagedResult<NameDto>>(tokenizer: new PrefixTokenizer());
+        var query = new GetNamesPageQuery(
+            new NameSearchCriteria(NameType: "Person", NameContains: "Garcia Maria"));
+        var page = new PagedResult<NameDto>([], 0, 1, 25);
+
+        await behavior.Handle(query, _ =>
+        {
+            AuditScope.Current!.WithholdTypedCriteria();
+            return Task.FromResult(page);
+        }, default);
+
+        var criteria = JsonDocument.Parse(Assert.Single(_writer.Entries).Payload).RootElement.GetProperty("Criteria");
+        Assert.Equal($"token:{AuditIdentifier.SearchTerm}:12", criteria.GetProperty("NameContains").GetString());
+        Assert.Equal("Person", criteria.GetProperty("NameType").GetString());
+        Assert.DoesNotContain("Garcia", _writer.Entries[0].Payload, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

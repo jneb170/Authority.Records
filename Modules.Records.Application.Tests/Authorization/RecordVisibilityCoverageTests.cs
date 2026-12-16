@@ -417,9 +417,114 @@ public sealed class RecordVisibilityCoverageTests
         Assert.True(stale.Count == 0, "Lower or remove these allow-list entries: " + string.Join(", ", stale));
     }
 
+    // ---- 5. A name lookup without the pseudonym rule (roadmap 1.14, A1) ----
+
+    /// <summary>The sets a lookup of the name index reads: the name read model and its match keys.</summary>
+    private static readonly Regex NameLookupUse = new(@"\.(NameReadModels|NameMatchKeyReadModels)\b", RegexOptions.Compiled);
+
+    /// <summary>The pseudonym rule of every name lookup, applied in the statement (<c>NameSearchScreen.Findable</c>).</summary>
+    private static readonly Regex AppliesPseudonymRule = new(@"\.Findable\s*\(", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Every file that reads the name index or its keys in a statement that does not apply the pseudonym rule, how many such
+    /// statements it holds, and why none of them finds a name by what the caller typed: a victim with a pseudonym in force
+    /// is left out of every name search for a caller who may not see the true name (roadmap 1.14, D12, A1), so a lookup by
+    /// typed criteria that skipped it would answer differently and tell who is protected.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, int> NameLookupsWithoutPseudonymRule = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+        // System mode (D19): the rebuild repopulates the name read model and the keys.
+        ["Admin/Commands/RebuildReadModels/RebuildReadModelsHandler.cs"] = 6,
+        // The audit viewer resolves a name's record number to its rows' ids, and tests the rows' names for the juvenile-only
+        // rule: it finds audit rows, never a name, and its own rules withhold rows (AuditLogPseudonyms).
+        ["Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = 2,
+        // A record's own people, by the ids the arrest or citation holds: the arrest's and citation's screens keep the true
+        // name (the owner's rulings of 6 and 7 December 2026), and the list's suspect filter finds arrests, not names.
+        ["Arrests/Queries/ArrestDtoMapper.cs"] = 1,
+        ["Arrests/Queries/GetArrestsPage/GetArrestsPageHandler.cs"] = 1,
+        ["Arrests/Queries/GetDeletedArrestsPage/GetDeletedArrestsPageQuery.cs"] = 1,
+        ["Citations/Queries/CitationDtoMapper.cs"] = 1,
+        // The caller's own locks, recent work and pins: names by the ids the caller holds, each opened from the record before.
+        ["Common/Queries/GetMyLocks/GetMyLocksHandler.cs"] = 1,
+        ["Common/Queries/GetMyRecentWork/GetMyRecentWorkHandler.cs"] = 1,
+        ["Pins/PinnableRecords.cs"] = 1,
+        // The court order register finds every record of the subject a court named, for the clerk who carries out the order
+        // (expunction, nondisclosure): leaving a protected victim out would leave records the court ordered sealed.
+        ["CourtOrderRegister/CourtOrderCandidateSearch.cs"] = 1,
+        ["CourtOrderRegister/CourtOrderQueries.cs"] = 1,
+        // The possible-matches check on New name (FindNameMatchesQuery, and the create's own check) shows a protected victim
+        // as any other: leaving them out makes every officer who meets them enter a second record, which is not protected
+        // (Documents/rulings/1.14.md, 15 December 2026; the 1.14 spec's Risks).
+        ["Names/Commands/CreateName/CreateNameHandler.cs"] = 1,
+        ["Names/Matching/NameMatchFinder.cs"] = 4,
+        // The duplicate queue's pairs, by the names each pair holds, for the reviewer who merges them.
+        ["Names/Duplicates/Queries/GetNameDuplicateCandidates/GetNameDuplicateCandidatesHandler.cs"] = 1,
+        // The name matcher's word sets are candidate ids only: each caller's own query applies the rule before ranking,
+        // counting or reading a row (the box's name groups, the Names search and list).
+        ["Names/Matching/NameSearchMatcher.cs"] = 3,
+        // The name's own page, by id or record number, keeps the true name (the owner's ruling, 1.19 decision 1), and so does
+        // its profile's employer list (names by the ids the profile holds).
+        ["Names/Queries/GetNameById/GetNameByIdHandler.cs"] = 2,
+        ["Names/Queries/GetNameByRecordNumber/GetNameByRecordNumberHandler.cs"] = 2,
+        ["Names/Queries/GetNameProfile/GetNameProfileHandler.cs"] = 1,
+        // An administrator's one-time conversion of the name index's descriptor codes: every name's codes, nothing shown.
+        ["Picklists/Commands/ConvertLegacyDescriptorCodes/ConvertLegacyDescriptorCodesHandler.cs"] = 1,
+        // An order's or a warrant's parties, and a record's related people and a vehicle's owners, by the ids the record
+        // holds: the record's own screen, under its own rules.
+        ["ProtectionOrders/ProtectionOrderPresenter.cs"] = 1,
+        ["Relationships/Queries/GetRecordRelationships/GetRecordRelationshipsHandler.cs"] = 4,
+        ["Vehicles/Queries/VehicleQueries.cs"] = 2,
+        ["Warrants/WarrantPresenter.cs"] = 1,
+    };
+
+    /// <summary>
+    /// Each read of the name sets whose statement does not apply the rule. The statement runs back to the previous
+    /// <c>;</c>, <c>{</c> or <c>}</c> whatever the depth, so a read passed to the rule (<c>screen.Findable(db.NameReadModels…)</c>)
+    /// is inside it, and on to the next <c>;</c>.
+    /// </summary>
+    private static IEnumerable<string> NameLookupsWithoutPseudonymRuleIn(string code)
+    {
+        foreach (Match match in NameLookupUse.Matches(code))
+        {
+            var start = code.LastIndexOfAny([';', '{', '}'], match.Index) + 1;
+            var end = code.IndexOf(';', match.Index);
+            var statement = code[start..(end < 0 ? code.Length : end)];
+            if (!AppliesPseudonymRule.IsMatch(statement))
+                yield return statement;
+        }
+    }
+
+    [Fact]
+    public void Every_lookup_of_the_name_index_by_what_the_caller_typed_applies_the_pseudonym_rule_unless_listed()
+    {
+        var found = Sources(path => path.Contains("/DomainEventHandlers/", StringComparison.Ordinal))
+            .Select(s => (s.Path, Count: NameLookupsWithoutPseudonymRuleIn(s.Code).Count()))
+            .Where(s => s.Count > 0)
+            .ToDictionary(s => s.Path, s => s.Count, StringComparer.Ordinal);
+
+        var unexpected = found
+            .Where(f => !NameLookupsWithoutPseudonymRule.TryGetValue(f.Key, out var allowed) || f.Value > allowed)
+            .Select(f => $"{f.Key} ({f.Value})")
+            .ToList();
+        Assert.True(unexpected.Count == 0,
+            "A victim with a pseudonym in force is left out of every name search for a caller who may not see the true name "
+            + "(roadmap 1.14, D12, A1), so a request that reads NameReadModels or NameMatchKeyReadModels by what the caller "
+            + "typed takes ScreenPseudonyms.ForNameSearchAsync and applies its Findable to the query. Apply it, or add the file "
+            + "to the list with the reason it finds no name by typed criteria: " + string.Join(", ", unexpected));
+
+        var stale = NameLookupsWithoutPseudonymRule
+            .Where(a => !found.TryGetValue(a.Key, out var count) || count < a.Value)
+            .Select(a => $"{a.Key} (listed {a.Value}, found {(found.TryGetValue(a.Key, out var c) ? c : 0)})")
+            .ToList();
+        Assert.True(stale.Count == 0, "Lower or remove these entries: " + string.Join(", ", stale));
+    }
+
     [Fact]
     public void The_scan_finds_an_unfiltered_read_and_passes_a_filtered_one()
     {
+        Assert.Single(NameLookupsWithoutPseudonymRuleIn("var rows = await db.NameReadModels.AsNoTracking().WhereVisibleTo(access).ToListAsync();"));
+        Assert.Single(NameLookupsWithoutPseudonymRuleIn("var keys = db.NameMatchKeyReadModels.Where(k => k.LastNameKey == key);"));
+        Assert.Empty(NameLookupsWithoutPseudonymRuleIn("var rows = await screen.Findable(db.NameReadModels.WhereVisibleTo(access)).ToListAsync();"));
         Assert.Single(UnfilteredNameStatements("var rows = await db.NameReadModels.AsNoTracking().Where(x => x.Id == id).ToListAsync();"));
         Assert.Empty(UnfilteredNameStatements("var rows = await db.NameReadModels.AsNoTracking().WhereVisibleTo(access).ToListAsync();"));
         Assert.Empty(UnfilteredNameStatements("var pairs = db.NameDuplicateCandidates.WhereNameAllows(access, c => c.FirstNameId);"));

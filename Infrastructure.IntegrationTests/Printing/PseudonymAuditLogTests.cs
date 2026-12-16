@@ -9,8 +9,11 @@ using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Search;
 using Modules.Records.Domain.Common;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
@@ -129,6 +132,28 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         // A search never finds a withheld row by its text: by its own message, the one text searched since roadmap 1.4 PR 6b2
         // (the true name, in the payloads, was searched before).
         await NeverFoundByTheirMessageAsync(naming);
+    }
+
+    [Fact]
+    public async Task A_holders_search_that_showed_the_victims_true_name_keeps_the_typed_name_from_every_reader_of_the_log()
+    {
+        // Roadmap 1.14, D16: the search box and the Names list, by the victim's true name, as a holder, who is shown it.
+        await ReportAsync();
+        await Send(new SearchAllQuery("Alma Pseudovictim"));
+        await Send(new GetNamesPageQuery(new NameSearchCriteria(NameContains: "Alma Pseudovictim")));
+
+        // Read by a holder: each row is there, and holds the typed name only as its token.
+        var searches = (await RowsAsync()).Where(r => r.EventType is nameof(SearchAllQuery) or nameof(GetNamesPageQuery)).ToList();
+        Assert.Equal(2, searches.Count);
+        Assert.All(searches, r => Assert.False(ShowsTrueName(r), r.Payload));
+
+        // Command reads the audit log and does not hold records.pseudonym: the rows name neither the victim nor what was
+        // typed, and no search of the log by the typed name finds them.
+        ActInRole(RoleNames.Command);
+        var rows = (await RowsAsync()).ToDictionary(r => r.Id);
+        Assert.All(searches, r => Assert.False(ShowsTrueName(rows[r.Id])));
+        foreach (var text in new[] { Surname, "Alma Pseudovictim" })
+            Assert.DoesNotContain(await RowsAsync(text), r => searches.Any(s => s.Id == r.Id));
     }
 
     [Fact]

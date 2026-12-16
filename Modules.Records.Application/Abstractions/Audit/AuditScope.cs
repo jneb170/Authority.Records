@@ -100,6 +100,19 @@ public sealed class AuditScope
                 _protectedShown.Add(subject);
     }
 
+    private int _typedCriteriaWithheld;
+
+    /// <summary>
+    /// True once the request showed a victim's true name behind a pseudonym in answer to what the caller typed (roadmap
+    /// 1.14, D16: a holder's name search that found a protected victim). Its row then keeps each text the caller typed only
+    /// as its keyed token (<see cref="AuditIdentifier.SearchTerm"/>), so the row, which names the pseudonym, never holds the
+    /// true name beside it for an audit reader who may not see it, and an investigator who tokenizes the name still finds it.
+    /// </summary>
+    public bool TypedCriteriaWithheld => Volatile.Read(ref _typedCriteriaWithheld) == 1;
+
+    /// <summary>Called by a name search that showed a protected victim's true name (<see cref="TypedCriteriaWithheld"/>).</summary>
+    public void WithholdTypedCriteria() => Interlocked.Exchange(ref _typedCriteriaWithheld, 1);
+
     /// <summary>Makes <paramref name="scope"/> current until the returned handle is disposed.</summary>
     internal static IDisposable Enter(AuditScope scope)
     {

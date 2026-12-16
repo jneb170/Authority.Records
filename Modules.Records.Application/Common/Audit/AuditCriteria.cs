@@ -56,15 +56,27 @@ public static partial class AuditCriteria
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> Properties = new();
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
 
+    /// <summary>
+    /// The mask of a typed text property on a row whose typed text is withheld (<see cref="AuditScope.TypedCriteriaWithheld"/>,
+    /// roadmap 1.14, D16): the whole text as its keyed token.
+    /// </summary>
+    private static readonly AuditRedactAttribute WithheldText = new(AuditMask.Token, AuditIdentifier.SearchTerm);
+
     /// <summary>The criteria of <paramref name="request"/> as JSON, redacted, bounded for the row (<see cref="Bound"/>).</summary>
-    public static string Serialize(object request, IAuditIdentifierTokenizer tokenizer) =>
-        Bound(SerializeFull(request, tokenizer));
+    /// <param name="withholdTypedText">
+    /// The request showed a victim's true name behind a pseudonym (<see cref="AuditScope.TypedCriteriaWithheld"/>): each
+    /// property of typed text (<see cref="AuditMask.FreeText"/>, or text marked neither way) is written as its keyed token
+    /// (<see cref="AuditIdentifier.SearchTerm"/>) instead of readable. A code (<see cref="AuditKeepAttribute"/>) stays as it is.
+    /// </param>
+    public static string Serialize(object request, IAuditIdentifierTokenizer tokenizer, bool withholdTypedText = false) =>
+        Bound(SerializeFull(request, tokenizer, withholdTypedText));
 
     /// <summary>The criteria of <paramref name="request"/> as JSON, redacted, at any length.</summary>
-    public static string SerializeFull(object request, IAuditIdentifierTokenizer tokenizer) =>
+    /// <param name="withholdTypedText">As <see cref="Serialize"/>.</param>
+    public static string SerializeFull(object request, IAuditIdentifierTokenizer tokenizer, bool withholdTypedText = false) =>
         JsonSerializer.Serialize(Walk(request, (redact, value) => value is not string && value is IEnumerable<string?> texts
                 ? RedactEach(redact, texts, tokenizer)
-                : Redact(redact, value, tokenizer), 0, static _ => NotRecorded)
+                : Redact(redact, value, tokenizer), 0, static _ => NotRecorded, withholdTypedText)
             ?? new Dictionary<string, object?>(), Json);
 
     /// <summary>
@@ -191,7 +203,8 @@ public static partial class AuditCriteria
             || t == typeof(TimeSpan);
     }
 
-    private static object? Walk(object? value, Func<AuditRedactAttribute, object, object> redactor, int depth, Func<object, string> foreign)
+    private static object? Walk(
+        object? value, Func<AuditRedactAttribute, object, object> redactor, int depth, Func<object, string> foreign, bool withholdTypedText = false)
     {
         if (value is null)
             return null;
@@ -217,7 +230,7 @@ public static partial class AuditCriteria
             {
                 if (items.Count == MaxItems)
                     break;
-                items.Add(Walk(item, redactor, depth + 1, foreign));
+                items.Add(Walk(item, redactor, depth + 1, foreign, withholdTypedText));
             }
             return items;
         }
@@ -256,8 +269,13 @@ public static partial class AuditCriteria
                 ?? (HoldsText(property.PropertyType) ? UnmarkedText : null);
             if (redact is { KindFrom: { } kindFrom })
                 redact = ChosenKind(value, type, redact, kindFrom);
+            // Typed text on a row that showed a protected true name (D16): its token only. Text marked neither way fails
+            // closed with it; a code the request keeps (AuditKeep) stays as it is.
+            if (withholdTypedText && redact is { Mask: AuditMask.FreeText }
+                && (!ReferenceEquals(redact, UnmarkedText) || !property.IsDefined(typeof(AuditKeepAttribute), inherit: true)))
+                redact = WithheldText;
             result[property.Name] = redact is null
-                ? Walk(propertyValue, redactor, next, foreign)
+                ? Walk(propertyValue, redactor, next, foreign, withholdTypedText)
                 : redactor(redact, propertyValue);
         }
 

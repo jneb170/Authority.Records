@@ -315,7 +315,12 @@ and `WhereVisibleTo` on the name read model (`WhereNameAllows` for a read that k
 reading `JuvenileOnlyNameRecords`, which the stamper keeps in the save. A new read of the name read model or the
 duplicate queue must apply one of them (`RecordVisibilityCoverageTests`);
 a duty that must reach every name (a business merge's employer rows) lifts the filter by name, and the duplicate scan runs
-in system mode. A protection order and a warrant name their people to all their readers alike, past D15, and a court
+in system mode. Since 1.14 PR 3b every lookup of the name index by what the caller typed (the search box's person and
+organization groups, the Names search and list with its export and pickers, the jurisdiction's names) also leaves out,
+in the query, each victim with a pseudonym in force whom the caller's `records.pseudonym` grant does not cover
+(`ScreenPseudonyms.ForNameSearchAsync`, `NameSearchScreen.Findable`; a new such lookup applies it or is listed with its
+reason in `RecordVisibilityCoverageTests`), and a caller working in no agency finds no name; the possible-matches check and
+a name's own page are not lookups of that kind. A protection order and a warrant name their people to all their readers alike, past D15, and a court
 order's candidate search matches the whole index. The warrant and order checks on a name look past D15 (the owner's decision
 6c, `HiddenNameMatches`): the active warrants and orders in force on a hidden name that the duplicate check on create would
 have held the name on are one restricted item on its warrant section, marker and order section, naming neither. Since 1.3 PR 5's first part a role's grant carries a scope (own, assigned,
