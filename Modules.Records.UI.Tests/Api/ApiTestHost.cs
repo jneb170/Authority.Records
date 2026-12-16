@@ -843,6 +843,17 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
     /// </summary>
     public async Task RebuildReadModelsAsync(Guid agencyId)
     {
+        // One at a time: the rebuild is held per jurisdiction across every host in the process, and each caller uses
+        // the default jurisdiction, so two classes running side by side would refuse each other.
+        await RebuildGate.WaitAsync();
+        try { await RebuildCoreAsync(agencyId); }
+        finally { RebuildGate.Release(); }
+    }
+
+    private static readonly SemaphoreSlim RebuildGate = new(1, 1);
+
+    private async Task RebuildCoreAsync(Guid agencyId)
+    {
         await using var connection = new SqliteConnection(AppConnection);
         await connection.OpenAsync();
         var tenant = new FixedTenant(JurisdictionId, agencyId);
