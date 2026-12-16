@@ -190,11 +190,15 @@ public sealed class AttachmentVisibilityTests : MasterIndexHarness, IAsyncLifeti
     [Fact]
     public async Task Every_owner_type_of_a_records_parts_has_an_arm()
     {
-        // Narratives, involvements, photos and attachments all ask the one owner check.
-        string[] partOwners = [
-            NarrativeOwnerTypes.Incident, NarrativeOwnerTypes.Arrest, NarrativeOwnerTypes.Citation,
-            InvolvementOwnerTypes.Incident, InvolvementOwnerTypes.Arrest, InvolvementOwnerTypes.Citation,
-            MugshotOwnerTypes.Name, MugshotOwnerTypes.Arrest];
+        // Narratives, involvements, photos and attachments all ask the one owner check: every owner type any of them
+        // declares, so a new one fails here until it is an attachment owner below, with its arm.
+        var partOwners = new[] { typeof(NarrativeOwnerTypes), typeof(InvolvementOwnerTypes), typeof(MugshotOwnerTypes), typeof(AttachmentOwnerTypes) }
+            .SelectMany(t => t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .Distinct()
+            .ToList();
+        Assert.Equal(8, partOwners.Count);
         Assert.All(partOwners, t => Assert.Contains(t, AttachmentOwnerTypes.All));
 
         var owners = new Dictionary<string, Guid>
@@ -276,10 +280,13 @@ public sealed class AttachmentVisibilityTests : MasterIndexHarness, IAsyncLifeti
     /// <summary>Every request about the record's files answers "not found", as for an id that does not exist.</summary>
     private async Task AssertNotFoundAsync(string ownerType, Guid ownerId, AttachmentDto file)
     {
-        await Assert.ThrowsAsync<InvalidOperationException>(() => ListAsync(ownerType, ownerId));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetAttachmentQuery(file.Id)));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Send(new UpdateAttachmentDetailsCommand(file.Id, Photo, "New title", null, null, file.Version)));
+        // In the words used for an id that does not exist, so the answer does not say the file or its record is there.
+        Assert.Equal($"{ownerType} record not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => ListAsync(ownerType, ownerId))).Message);
+        Assert.Equal("Attachment not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetAttachmentQuery(file.Id)))).Message);
+        Assert.Equal("Attachment not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new UpdateAttachmentDetailsCommand(file.Id, Photo, "New title", null, null, file.Version)))).Message);
     }
 
     private async Task MarkDeletedAsync(Guid incidentId, bool deleted)

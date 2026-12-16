@@ -373,4 +373,65 @@ public sealed class AuditRecordStampTests : MasterIndexHarness
         Assert.Equal(4, shown.Count);
         Assert.All(shown, r => Assert.False(r.RecordRestricted, r.ActionType));
     }
+
+    [Fact]
+    public async Task An_attachments_rows_without_a_stamp_are_decided_by_its_record_and_another_agencys_case_file_is_closed()
+    {
+        // Roadmap 1.8, D34: a row written before stamping names only the file, so the viewer finds the record from the file: a
+        // report's, a case's through the case's incident; another agency's case cannot be decided in the reader's agency.
+        As(UserA, RoleNames.Officer);
+        var incidentId = await CreateIncidentAsync();
+        ActWith(null);
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        await using var uploads = new TestUploads();
+        var onReport = await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Incident, incidentId,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Informant Jones at the door"));
+        var onCase = await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Case, caseId,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Informant Jones, second visit"));
+        ActAs(UserB, AgencyB);
+        ActWith(null);
+        var otherCaseId = await Send(new OpenCaseCommand(await CreateIncidentAsync()));
+        var otherAgencys = await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Case, otherCaseId,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Informant Smith"));
+        Guid[] ours = [onReport.Id, onCase.Id];
+        Guid[] all = [.. ours, otherAgencys.Id];
+        await using (var db = CreateDb())
+            Assert.Equal(3, await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => all.Contains(r.AggregateId))
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.RestrictedRecordId, (Guid?)null)));
+
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Informant."));
+
+        // The agency's viewer finds the report from each of its files' rows: withheld from the administrator, shown to a reader
+        // who may see the report. Another agency's rows are not in it.
+        As(Guid.NewGuid(), RoleNames.Admin);
+        var asAdmin = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(r => all.Contains(r.AggregateId)).ToList();
+        Assert.Equal(ours.Order(), asAdmin.Select(r => r.AggregateId).Order());
+        Assert.All(asAdmin, r =>
+        {
+            Assert.True(r.RecordRestricted, r.ActionType);
+            Assert.DoesNotContain("Informant", r.Payload);
+        });
+        As(Guid.NewGuid(), RoleNames.Command);
+        var asCommand = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(r => all.Contains(r.AggregateId)).ToList();
+        Assert.Equal(ours.Order(), asCommand.Select(r => r.AggregateId).Order());
+        Assert.All(asCommand, r => Assert.False(r.RecordRestricted, r.ActionType));
+
+        // The super-user's viewer, which has no agency, cannot decide a case's file by the case: the other agency's, on a
+        // report under no restriction, is closed all the same, and so is this agency's.
+        Guid[] caseFiles = [onCase.Id, otherAgencys.Id];
+        ActInRole(RoleNames.Super);
+        ActAs(UserB, Guid.Empty);
+        var asSuper = (await Send(new GetSuperAuditLogsQuery(new AuditLogSearchRequest(
+                FromUtc: DateTime.UtcNow.AddDays(-15), ToUtc: DateTime.UtcNow.AddDays(15), PageSize: 200)))).Items
+            .Where(r => all.Contains(r.AggregateId)).ToList();
+        Assert.Equal(all.Order(), asSuper.Select(r => r.AggregateId).Order());
+        Assert.All(asSuper.Where(r => caseFiles.Contains(r.AggregateId)), r =>
+        {
+            Assert.True(r.RecordRestricted, r.ActionType);
+            Assert.DoesNotContain("Informant", r.Payload);
+        });
+    }
 }

@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Domain.Abstractions;
 
 namespace Modules.Records.Application.Attachments.Commands.UpdateAttachmentDetails;
@@ -25,13 +26,20 @@ public sealed class UpdateAttachmentDetailsValidator : AbstractValidator<UpdateA
             var db = lease.Context;
             var agencyId = tenant.GetAgencyId();
             var settings = await AttachmentSettings.ReadAsync(db, agencyId, cancellationToken);
-            // The file's own type, kept as it is, is not asked again. Read through the agency filter, so another agency's id
-            // keeps nothing; the handler answers it "not found".
-            var current = await db.Attachments.AsNoTracking()
-                .Where(a => a.Id == command.AttachmentId).Select(a => a.TypeCode).FirstOrDefaultAsync(cancellationToken);
+            // The file's own type, kept as it is, is not asked again, but only for a file the user may see: through the agency
+            // filter and the owner check, so the answer about a type says nothing about a file on a record the user may not
+            // see (it is checked as a new type, as for an id that does not exist), and the handler answers it "not found".
             var code = string.IsNullOrWhiteSpace(command.TypeCode) ? null : command.TypeCode.Trim();
-            if (code is not null && code == current)
-                return;
+            if (code is not null)
+            {
+                var file = await db.Attachments.AsNoTracking()
+                    .Where(a => a.Id == command.AttachmentId)
+                    .Select(a => new { a.TypeCode, a.OwnerType, a.OwnerId })
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (file is not null && code == file.TypeCode
+                    && await AgencyRecordAccess.CanAccessOwnerAsync(db, file.OwnerType, file.OwnerId, cancellationToken))
+                    return;
+            }
 
             await AttachmentDetailRules.CheckTypeAsync(
                 db, agencyId, settings, command.TypeCode, nameof(UpdateAttachmentDetailsCommand.TypeCode), context, cancellationToken);

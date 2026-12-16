@@ -64,7 +64,7 @@ Under `Modules.Records.Application/`:
 | `Abstractions/RecordTargets.cs` | 19-149 | `ITargetsRecords` (19), `RecordTarget` (87), `CreatesRecordAttribute` (141), `ScopeCheckedInHandlerAttribute` (149) | How a command names its records. |
 | `Abstractions/QueryFilterNames.cs`, `Abstractions/SystemAccess.cs` | Named filters; system mode for background work. |
 | `Common/Behaviors/AuthorizationBehavior.cs` | 14-43 | `Handle` (24) | Enforces `RequiresPermissionAttribute`. |
-| `Common/Scopes/RecordScopeCheck.cs` | 29-100 | `EnsureCoversAsync` (35), `CoversAsync` (69) | For `RecordScopeBehavior`: unseen is "not found", beyond scope is refused. |
+| `Common/Scopes/RecordScopeCheck.cs` | 29-102 | `EnsureCoversAsync` (37), `CoversAsync` (71) | For `RecordScopeBehavior`: unseen is "not found", beyond scope is refused. |
 | `Common/AgencyRecordAccess.cs`, `Attachments/AttachmentReads.cs`, `Attachments/AttachmentOwnerRules.cs` | The owner check every part of a record asks (a narrative, person, photo or attachment; an owner type with no arm is refused), and an attachment's reads and writers through it (roadmap 1.8, D10, D6 with A9). |
 | `Roles/UserRoleAssignmentRule.cs` | 34-211 | `Refusal` (112), `RefusesAccountTakeover` (155) | Who may give a role, and take one away (Q2's comparison). |
 | `Roles/SeparationRules.cs`, `Roles/SeparationOfDuties.cs`, `Roles/RestrictedAccessGivenAudit.cs` | The separation-of-duties catalogue and its checks (1.3 PR 7c, D27): no role or user save adds to a conflict an agency enforces; a grant of restricted access the caller lacks is recorded first (the access row `RestrictedAccessGiven`, a warning) under Warn and refused under Enforce. Detail: `roles-assignments.md`. |

@@ -196,6 +196,86 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
         Assert.Equal("ARR-A2", (await AddAsync(arrestId, "Property sheet", ownerType: AttachmentOwnerTypes.Arrest)).Reference);
     }
 
+    [Theory]
+    [InlineData(AttachmentOwnerTypes.Arrest, RecordStatus.Closed, "arrest.attachment.closed")]
+    [InlineData(AttachmentOwnerTypes.Arrest, RecordStatus.Archived, "arrest.attachment.archived")]
+    [InlineData(AttachmentOwnerTypes.Arrest, RecordStatus.Voided, "arrest.attachment.voided")]
+    [InlineData(AttachmentOwnerTypes.Arrest, null, "arrest.attachment.deleted")]
+    [InlineData(AttachmentOwnerTypes.Citation, RecordStatus.Closed, "citation.attachment.closed")]
+    [InlineData(AttachmentOwnerTypes.Citation, RecordStatus.Archived, "citation.attachment.archived")]
+    [InlineData(AttachmentOwnerTypes.Citation, RecordStatus.Voided, "citation.attachment.voided")]
+    [InlineData(AttachmentOwnerTypes.Citation, null, "citation.attachment.deleted")]
+    public async Task A_finished_or_deleted_arrest_or_citation_takes_no_change_to_its_files(string ownerType, RecordStatus? status, string code)
+    {
+        var ownerId = await CreateDraftAsync(ownerType);
+        // Free on a draft no one holds.
+        var added = await AddAsync(ownerId, "Booking photo", ownerType: ownerType);
+        Assert.Equal($"{AttachmentOwnerTypes.PrefixOf(ownerType)}-A1", added.Reference);
+
+        await using (var db = CreateDb())
+        {
+            // Straight to the table: how a report reaches each state is its own flow's, tested there.
+            if (ownerType == AttachmentOwnerTypes.Arrest)
+                await db.Arrests.Where(a => a.Id == ownerId).ExecuteUpdateAsync(s => s
+                    .SetProperty(a => a.Status, a => status ?? a.Status).SetProperty(a => a.IsDeleted, status == null));
+            else
+                await db.Citations.Where(c => c.Id == ownerId).ExecuteUpdateAsync(s => s
+                    .SetProperty(c => c.Status, c => status ?? c.Status).SetProperty(c => c.IsDeleted, status == null));
+        }
+
+        // The admin here may see a deleted report, so the refusal is the record's state, not "not found".
+        Assert.Equal(code, (await Assert.ThrowsAsync<DomainException>(() => AddAsync(ownerId, "Later photo", ownerType: ownerType))).Code);
+        Assert.Equal(code, (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new UpdateAttachmentDetailsCommand(added.Id, Photo, "New title", null, null, added.Version)))).Code);
+        Assert.Equal(code, (await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveAttachmentCommand(added.Id, "Added in error.")))).Code);
+        Assert.Single(_store.Files);
+    }
+
+    [Fact]
+    public async Task A_cases_files_change_for_its_investigator_or_a_supervisor_and_once_closed_for_a_supervisor_only()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        await using (var db = CreateDb())
+        {
+            (await db.Cases.SingleAsync(c => c.Id == caseId)).Assign(UserB, unitId: null, reason: null, UserA, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
+        var reader = new HashSet<string> { Permissions.RecordsRead, Permissions.RecordsWrite, Permissions.IncidentRead, Permissions.CaseRead };
+        var worker = new HashSet<string>(reader) { Permissions.CaseWork };
+        var supervisor = new HashSet<string>(reader) { Permissions.CaseSupervise };
+        Task<AttachmentDto> AddToCase(string title) => AddAsync(caseId, title, ownerType: AttachmentOwnerTypes.Case);
+
+        // Working cases is not enough: only the case's own investigator works it.
+        ActWith(worker);
+        Assert.Contains("investigator or a supervisor", (await Assert.ThrowsAsync<UnauthorizedAccessException>(() => AddToCase("Lead sheet"))).Message);
+
+        // Its investigator, holding case.work at a scope that reaches the case they are assigned to.
+        ActAs(UserB, AgencyA);
+        ActWith(worker, new Dictionary<string, PermissionScope> { [Permissions.CaseWork] = PermissionScope.Assigned });
+        var byInvestigator = await AddToCase("Lead sheet");
+        Assert.Equal("CASE-A1", byInvestigator.Reference);
+        // The same investigator whose case.work reaches only the records they wrote does not reach this case.
+        ActWith(worker, new Dictionary<string, PermissionScope> { [Permissions.CaseWork] = PermissionScope.Own });
+        Assert.Contains("investigator or a supervisor", (await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new UpdateAttachmentDetailsCommand(byInvestigator.Id, Photo, "Lead sheet, page 2", null, null, byInvestigator.Version)))).Message);
+
+        // A supervisor of a case their case.supervise does not reach (they wrote nothing on it) is no supervisor of it.
+        ActAs(Guid.NewGuid(), AgencyA);
+        ActWith(supervisor, new Dictionary<string, PermissionScope> { [Permissions.CaseSupervise] = PermissionScope.Own });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => AddToCase("Supervisor's note"));
+
+        // Closed: its investigator no longer, a supervisor still.
+        await using (var db = CreateDb())
+            await db.Cases.Where(c => c.Id == caseId).ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, CaseStatus.Closed));
+        ActAs(UserB, AgencyA);
+        ActWith(worker);
+        Assert.Contains("closed", (await Assert.ThrowsAsync<UnauthorizedAccessException>(() => AddToCase("Late lead"))).Message);
+        ActAs(UserA, AgencyA);
+        ActWith(supervisor);
+        Assert.Equal("CASE-A2", (await AddToCase("Supervisor's note")).Reference);
+    }
+
     [Fact]
     public async Task Without_the_owner_types_write_permission_no_file_changes()
     {
@@ -326,6 +406,28 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
         Assert.Empty(_store.Files);
     }
 
+    [Fact]
+    public async Task A_race_won_by_the_records_last_free_place_is_counted_again_and_leaves_no_file()
+    {
+        await SetAsync(ConfigurationKeys.AttachmentMaxPerRecord, ConfigurationKeys.MinAttachmentMaxPerRecord.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var incidentId = await CreateIncidentAsync();
+        for (var i = 1; i < ConfigurationKeys.MinAttachmentMaxPerRecord; i++)
+            await AddAsync(incidentId, $"Photo {i}");
+        var stored = _store.Files.Keys.ToHashSet();
+        // The other upload takes the record's last place, and the sequence this one read, before this one saves.
+        _store.BeforePut = async _ =>
+        {
+            _store.BeforePut = null;
+            await InsertFileAsync(incidentId, sequence: ConfigurationKeys.MinAttachmentMaxPerRecord);
+        };
+
+        Assert.Equal("attachment.limit", (await Assert.ThrowsAsync<DomainException>(() => AddAsync(incidentId, "Back door"))).Code);
+
+        Assert.Equal(stored, _store.Files.Keys.ToHashSet());
+        await using var db = CreateDb();
+        Assert.Equal(ConfigurationKeys.MinAttachmentMaxPerRecord, await db.Attachments.CountAsync(a => a.OwnerId == incidentId));
+    }
+
     // ---- Audit (D21, D22) ----
 
     [Fact]
@@ -407,6 +509,24 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
 
     private Task<IReadOnlyList<AttachmentDto>> ListAsync(Guid ownerId, bool includeRemoved = false, string ownerType = AttachmentOwnerTypes.Incident) =>
         Send(new GetAttachmentsByOwnerQuery(ownerType, ownerId, includeRemoved));
+
+    /// <summary>A draft arrest (of a new name) or citation of agency A, which no one holds.</summary>
+    private async Task<Guid> CreateDraftAsync(string ownerType)
+    {
+        var nameId = ownerType == AttachmentOwnerTypes.Arrest ? await CreateNameAsync("DOE", "JOHN") : Guid.Empty;
+        await using var db = CreateDb();
+        if (ownerType == AttachmentOwnerTypes.Arrest)
+        {
+            var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, nameId, DateTime.UtcNow.AddHours(-3), NextIncidentNumber("AR-"));
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+            return arrest.Id;
+        }
+        var citation = new Citation(JurisdictionId, AgencyA, "Speeding", new DateTime(2026, 5, 1), NextIncidentNumber("CT-"));
+        db.Citations.Add(citation);
+        await db.SaveChangesAsync();
+        return citation.Id;
+    }
 
     /// <summary>Another upload's row, saved straight to the table, as a concurrent request would.</summary>
     private async Task InsertFileAsync(Guid incidentId, int sequence, Guid? id = null)

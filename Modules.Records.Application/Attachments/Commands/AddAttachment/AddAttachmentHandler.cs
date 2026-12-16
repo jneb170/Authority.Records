@@ -37,11 +37,7 @@ public sealed class AddAttachmentHandler(
         await AttachmentOwnerRules.EnsureMayChangeAsync(db, currentUser, modificationContext, request.OwnerType, request.OwnerId, cancellationToken);
 
         var settings = await AttachmentSettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken);
-        // The agency's own files on the record (D11), removed ones left out.
-        var onRecord = await db.Attachments.CountAsync(a => a.OwnerType == request.OwnerType && a.OwnerId == request.OwnerId, cancellationToken);
-        if (onRecord >= settings.MaxPerRecord)
-            throw new DomainException("attachment.limit",
-                $"This record holds {settings.MaxPerRecord} attachments, the most this agency allows. Remove one before adding another.");
+        await EnsureRoomOnRecordAsync(request, settings, cancellationToken);
 
         var upload = request.Upload;
         await AttachmentDemoSpace.EnsureRoomAsync(db, currentUser, tenant, demo.Value, upload.Length, cancellationToken);
@@ -64,14 +60,23 @@ public sealed class AddAttachmentHandler(
 
         var details = new AttachmentDetails(request.TypeCode, request.Title, request.Description, AttachmentDetailRules.AsUtc(request.TakenAtUtc));
         var file = new AttachmentFile(Attachment.CleanFileName(upload.DeclaredFileName), check.ContentType!, upload.Length, upload.Sha256);
-        var attachment = await StoreAndSaveAsync(request, details, file, scanStatus, upload, cancellationToken);
+        var attachment = await StoreAndSaveAsync(request, settings, details, file, scanStatus, upload, cancellationToken);
 
         return (await AttachmentReads.ToDtosAsync([attachment], users, cancellationToken))[0];
     }
 
+    /// <summary>The agency's own files on the record (D11), removed ones left out, under <c>AttachmentMaxPerRecord</c>.</summary>
+    private async Task EnsureRoomOnRecordAsync(AddAttachmentCommand request, AttachmentSettings settings, CancellationToken cancellationToken)
+    {
+        var onRecord = await db.Attachments.CountAsync(a => a.OwnerType == request.OwnerType && a.OwnerId == request.OwnerId, cancellationToken);
+        if (onRecord >= settings.MaxPerRecord)
+            throw new DomainException("attachment.limit",
+                $"This record holds {settings.MaxPerRecord} attachments, the most this agency allows. Remove one before adding another.");
+    }
+
     private async Task<Attachment> StoreAndSaveAsync(
-        AddAttachmentCommand request, AttachmentDetails details, AttachmentFile file, string scanStatus, AttachmentUpload upload,
-        CancellationToken cancellationToken)
+        AddAttachmentCommand request, AttachmentSettings settings, AttachmentDetails details, AttachmentFile file, string scanStatus,
+        AttachmentUpload upload, CancellationToken cancellationToken)
     {
         string? storedKey = null;
         for (var attempt = 1; ; attempt++)
@@ -112,8 +117,18 @@ public sealed class AddAttachmentHandler(
                 }
                 if (race && attempt == 1)
                 {
-                    // Nothing of the failed save stands: start the next with a clean context.
+                    // Nothing of the failed save stands: start the next with a clean context. The upload that won may have
+                    // filled the record, so the count is asked again before the second try.
                     db.DetachAllTracked();
+                    try
+                    {
+                        await EnsureRoomOnRecordAsync(request, settings, cancellationToken);
+                    }
+                    catch (Exception)
+                    {
+                        await DeleteStoredAsync(storedKey);
+                        throw;
+                    }
                     continue;
                 }
                 await DeleteStoredAsync(storedKey);

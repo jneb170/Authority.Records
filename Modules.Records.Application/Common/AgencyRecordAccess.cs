@@ -67,7 +67,8 @@ internal static class AgencyRecordAccess
             // (the named Visibility filter on cases); a case on a deleted incident only for those who may see one (D30).
             RecordAccess.CaseRecordType => CaseOwnerAsync(db, ownerId, cancellationToken),
             // An owner type with no arm here is refused (D10): answering "visible" is how a new owner type would leak. Every
-            // owner type of narratives, mugshots, involvements and attachments has its arm (AttachmentOwnerCheckTests).
+            // owner type of narratives, mugshots, involvements and attachments has its arm
+            // (AttachmentVisibilityTests.Every_owner_type_of_a_records_parts_has_an_arm).
             _ => Task.FromResult(false)
         };
     }
