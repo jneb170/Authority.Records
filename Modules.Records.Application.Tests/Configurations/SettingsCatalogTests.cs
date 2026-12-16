@@ -1,3 +1,4 @@
+using Modules.Records.Application.Attachments;
 using Modules.Records.Domain.Evidence;
 using Modules.Records.Application.Release;
 using Modules.Records.Application.Reports;
@@ -304,6 +305,14 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.SearchResultsPerGroup, null }, { ConfigurationKeys.SearchResultsPerGroup, " 025 " },
         { ConfigurationKeys.SearchResultsPerGroup, "4" }, { ConfigurationKeys.SearchResultsPerGroup, "51" },
         { ConfigurationKeys.SearchSoundsLike, null }, { ConfigurationKeys.SearchSoundsLike, " off " }, { ConfigurationKeys.SearchSoundsLike, "Maybe" },
+        { ConfigurationKeys.AttachmentFileKinds, null }, { ConfigurationKeys.AttachmentFileKinds, " pdf " },
+        { ConfigurationKeys.AttachmentFileKinds, "None" }, { ConfigurationKeys.AttachmentFileKinds, "Image,Video" },
+        { ConfigurationKeys.AttachmentMaxFileMegabytes, null }, { ConfigurationKeys.AttachmentMaxFileMegabytes, " 010 " },
+        { ConfigurationKeys.AttachmentMaxFileMegabytes, "0" }, { ConfigurationKeys.AttachmentMaxFileMegabytes, "101" },
+        { ConfigurationKeys.AttachmentMaxPerRecord, null }, { ConfigurationKeys.AttachmentMaxPerRecord, "50" },
+        { ConfigurationKeys.AttachmentMaxPerRecord, "9" }, { ConfigurationKeys.AttachmentMaxPerRecord, "many" },
+        { ConfigurationKeys.AttachmentTypeRequired, null }, { ConfigurationKeys.AttachmentTypeRequired, " off " },
+        { ConfigurationKeys.AttachmentTypeRequired, "Maybe" },
         { ConfigurationKeys.PublicLocationPrecision, null }, { ConfigurationKeys.PublicLocationPrecision, " Area " }, { ConfigurationKeys.PublicLocationPrecision, "Street" },
         { ConfigurationKeys.PublicSensitiveOffensesExtra, null }, { ConfigurationKeys.PublicSensitiveOffensesExtra, "13b, 09a" },
         { ConfigurationKeys.PublicSensitiveOffensesExtra, "none" }, { ConfigurationKeys.PublicSensitiveOffensesExtra, "11A" },
@@ -522,6 +531,11 @@ public sealed class SettingsCatalogTests
             // The search reads both through AgencySettings, as SearchAllHandler does.
             case ConfigurationKeys.SearchResultsPerGroup: return (await AgencySettings.ReadAsync(db, agencyId, ct)).EffectiveInt(key).ToString();
             case ConfigurationKeys.SearchSoundsLike: return (await AgencySettings.ReadAsync(db, agencyId, ct)).Effective(key);
+            case ConfigurationKeys.AttachmentFileKinds: return string.Join(",", (await AttachmentSettings.ReadAsync(db, agencyId, ct)).FileKinds);
+            case ConfigurationKeys.AttachmentMaxFileMegabytes: return (await AttachmentSettings.ReadAsync(db, agencyId, ct)).MaxFileMegabytes.ToString();
+            case ConfigurationKeys.AttachmentMaxPerRecord: return (await AttachmentSettings.ReadAsync(db, agencyId, ct)).MaxPerRecord.ToString();
+            case ConfigurationKeys.AttachmentTypeRequired:
+                return (await AttachmentSettings.ReadAsync(db, agencyId, ct)).TypeRequired ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
             case ConfigurationKeys.PublicLocationPrecision: return (await ReportSettings.ReadAsync(db, agencyId, ct)).PublicLocationPrecision;
             case ConfigurationKeys.PublicSensitiveOffensesExtra:
                 return List((await ReportSettings.ReadAsync(db, agencyId, ct)).PublicSensitiveOffensesExtra, ReportSettingValues.None);

@@ -51,6 +51,20 @@ public sealed class TypedTextAuditTests
         Assert.Contains("Reference", AuditLogEntryFactory.TypedTextProperties(typeof(NibrsReportAcceptedDomainEvent)));
     }
 
+    [Fact]
+    public void An_attachments_title_description_and_removal_reason_are_typed_text()
+    {
+        // Roadmap 1.8, D22: what the uploader typed is shown with the record, as a narrative's title is, so a pasted SSN or
+        // phone number is masked in the change row. The file's original name is in no event at all.
+        foreach (var type in new[] { typeof(AttachmentAddedDomainEvent), typeof(AttachmentDetailsChangedDomainEvent) })
+        {
+            var typed = AuditLogEntryFactory.TypedTextProperties(type);
+            Assert.Contains("AttachmentTitle", typed);
+            Assert.Contains("AttachmentDescription", typed);
+        }
+        Assert.Contains("RemovedReason", AuditLogEntryFactory.TypedTextProperties(typeof(AttachmentRemovedDomainEvent)));
+    }
+
     [Theory]
     [MemberData(nameof(EventsWithTypedText))]
     public void Typed_text_in_a_change_rows_payload_is_masked(Type eventType)
@@ -114,6 +128,33 @@ public sealed class TypedTextAuditTests
         var message = Message(new LockOverriddenDomainEvent<Incident>(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DateTime.UtcNow, Typed, DateTime.UtcNow));
 
         Assert.EndsWith("Reason: Duplicate of a report for [SSN], called back on [PHONE]", message);
+    }
+
+    [Fact]
+    public void An_attachments_rows_name_it_by_its_reference_and_mask_the_removal_reason()
+    {
+        // Roadmap 1.8, D21 and D22: typed as attachment rows, named INC-A3 on the record, never by the file's name; the title
+        // and description stay out of the message (they are in the payload, masked).
+        var attachmentId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var added = AuditLogEntryFactory.CreateFromDomainEvent(new AttachmentAddedDomainEvent(attachmentId, AttachmentOwnerTypes.Incident,
+            ownerId, 3, "Photograph", Typed, Typed, null, RecordFileKinds.Image, 1234, new string('a', 64), userId), Guid.NewGuid(), userId);
+        var changed = AuditLogEntryFactory.CreateFromDomainEvent(new AttachmentDetailsChangedDomainEvent(attachmentId,
+            AttachmentOwnerTypes.Case, ownerId, 2, null, Typed, null, null, userId), Guid.NewGuid(), userId);
+        var removed = AuditLogEntryFactory.CreateFromDomainEvent(new AttachmentRemovedDomainEvent(attachmentId, AttachmentOwnerTypes.Arrest,
+            ownerId, 1, Typed, userId), Guid.NewGuid(), userId);
+        var restored = AuditLogEntryFactory.CreateFromDomainEvent(new AttachmentRestoredDomainEvent(attachmentId, AttachmentOwnerTypes.Citation,
+            ownerId, 4, userId), Guid.NewGuid(), userId);
+
+        Assert.All(new[] { added, changed, removed, restored }, row => Assert.Equal("Attachment", row.RecordType));
+        Assert.Equal(["Added", "DetailsChanged", "Removed", "Restored"], new[] { added, changed, removed, restored }.Select(r => r.ActionType));
+        Assert.Equal("Attachment INC-A3 added (Image).", added.Message);
+        Assert.Equal("Details of attachment CASE-A2 changed.", changed.Message);
+        Assert.Equal("Attachment ARR-A1 removed as added in error. Reason: Duplicate of a report for [SSN], called back on [PHONE]",
+            removed.Message);
+        Assert.Equal("Attachment CIT-A4 restored.", restored.Message);
+        Assert.Equal("Warning", removed.Severity);
     }
 
     [Fact]

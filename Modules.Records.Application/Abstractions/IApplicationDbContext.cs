@@ -42,6 +42,9 @@ public interface IApplicationDbContext
     DbSet<Warrant> Warrants { get; }
     DbSet<Mugshot> Mugshots { get; }
     DbSet<MugshotLink> MugshotLinks { get; }
+
+    /// <summary>Files on records (roadmap 1.8).</summary>
+    DbSet<Attachment> Attachments { get; }
     DbSet<Narrative> Narratives { get; }
     DbSet<NarrativeLink> NarrativeLinks { get; }
     DbSet<IncidentArrestLink> IncidentArrestLinks { get; }

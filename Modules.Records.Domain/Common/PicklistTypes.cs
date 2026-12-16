@@ -117,6 +117,9 @@ public static class PicklistTypes
     public const string EvidenceExternalParty   = "EvidenceExternalParty";   // A laboratory, court or other party an item is handed to
     public const string EvidenceCheckoutPurpose = "EvidenceCheckoutPurpose";
 
+    // Attachments (roadmap 1.8, D5): what a file on a record is, required by default (AttachmentTypeRequired).
+    public const string AttachmentType = "AttachmentType";
+
     // Master Organization Index (phase 6)
     public const string OrganizationType = "OrganizationType"; // Gang, club, school, government body, other agency
 
@@ -188,6 +191,7 @@ public static class PicklistTypes
         EvidencePackaging,
         EvidenceExternalParty,
         EvidenceCheckoutPurpose,
+        AttachmentType,
         OrganizationType
     ];
 }

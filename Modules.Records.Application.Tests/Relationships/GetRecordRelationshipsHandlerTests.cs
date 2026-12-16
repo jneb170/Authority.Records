@@ -546,6 +546,7 @@ public sealed class GetRecordRelationshipsHandlerTests
         public DbSet<Location> Locations => throw new NotImplementedException();
         public DbSet<Mugshot> Mugshots => throw new NotImplementedException();
         public DbSet<MugshotLink> MugshotLinks => throw new NotImplementedException();
+        public DbSet<Attachment> Attachments => throw new NotImplementedException();
     public DbSet<Narrative> Narratives => throw new NotImplementedException();
     public DbSet<NarrativeLink> NarrativeLinks => throw new NotImplementedException();
     public DbSet<NarrativeReadModel> NarrativeReadModels => throw new NotImplementedException();

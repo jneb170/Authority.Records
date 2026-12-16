@@ -236,6 +236,9 @@ public static class SettingAreas
     /// <summary>Evidence custody (roadmap 1.11, D27): tag numbers, intake witnesses and retention classes.</summary>
     public const string Evidence = "Property and evidence";
     public const string Vehicles = "Vehicles";
+
+    /// <summary>Files on records (roadmap 1.8): the kinds accepted, the limits and whether a type is required.</summary>
+    public const string Attachments = "Attachments";
     public const string ProtectionOrders = "Protection orders";
     public const string Warrants = "Warrants";
     public const string Cases = "Cases";
@@ -269,5 +272,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Reports, Maps, Notices, Search, SignInAndSessions, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Reports, Maps, Notices, Search, SignInAndSessions, Audit, System];
 }

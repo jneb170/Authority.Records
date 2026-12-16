@@ -189,6 +189,8 @@ public static class CourtOrderStoreCatalog
         // ---- Shared ----
         new("Narratives", CourtOrderStoreClass.Shared, null, "Title", "Content"),
         new("Mugshots", CourtOrderStoreClass.Shared),
+        // Files on records (1.8, D27): an attachment lives while its owner lives; the file under its StorageKey goes with the row.
+        new("Attachments", CourtOrderStoreClass.Shared, null, "Title", "Description", "OriginalFileName", "RemovedReason"),
 
         // ---- Read models ----
         new("ArrestReadModels", CourtOrderStoreClass.Copy, Arrests),

@@ -109,7 +109,7 @@ See "Shared files" and "Order between items" in `Documents/build-packets/README.
 - **`Dockerfile`**: 1.6I PR 4 (the new project, the RDS certificate bundle) against 1.8 PR 2 (the attachments path).
 - **`Modules.Records.UI/Endpoints/HealthEndpoints.cs`**: 1.6I PR 3 and 8a, 1.6 PR 6 (the scanner check), and 1.20 PR 4 (a readiness check for its restore check).
 - **1.20 PR 4** also keeps a journal file on a new compose volume and deletes files at both mugshot locations: on AWS the journal needs a home that outlives a task, and the delete is the S3 store's (1.6I, "Risks" and D23).
-- **A hosted service added by another item** after 1.6I PR 3 reports to the worker status, and after PR 8a waits for leadership; the packets of 1.8 PR 3 (the orphan sweeper), 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5 and 1.20 PR 4 name such services, and 1.9 PR 7 added `CitationVehicleIndexerService`.
+- **A hosted service added by another item** after 1.6I PR 3 reports to the worker status, and after PR 8a waits for leadership; the packets of 1.8 PR 3b (the orphan sweeper, in 1.8 PR 3's packet), 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5 and 1.20 PR 4 name such services, and 1.9 PR 7 added `CitationVehicleIndexerService`.
 
 What the packets add (`Documents/build-packets/1.6I-*.md`):
 

@@ -48,6 +48,8 @@ public static class DeletedRecordCatalog
         new("Arrest", Kind.Record, Permissions.ArrestDelete, Agency, null, "A draft arrest (D31); restored by arrest.delete."),
         new("Citation", Kind.Record, Permissions.CitationDelete, Agency, null, "A draft citation (D31); restored by citation.delete."),
         new("Narrative", Kind.Record, Permissions.RecordsDelete, Agency, null, "Its owner must also be readable (D5)."),
+        new("Attachment", Kind.Record, Permissions.RecordsDelete, Agency, null,
+            "A file on a record removed with a reason (1.8, D8 and D27); its owner must also be readable, as a narrative's."),
         new("Name", Kind.Record, Permissions.NameDelete, Jurisdiction, null, "The shared index (D29)."),
         new("Location", Kind.Record, Permissions.LocationDelete, Jurisdiction, null, "The shared index (D29)."),
         new("PropertyItem", Kind.Record, Permissions.PropertyDelete, Jurisdiction, null, "The shared index (D29); an item that cannot be told apart stays its agency's."),

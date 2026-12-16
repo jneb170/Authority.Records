@@ -20,7 +20,8 @@ namespace Shared.Infrastructure.Persistence;
 /// <item>A save that changes what an approved report says needs the acting user's open amendment on it (1.1 PR 3c,
 /// <c>incident.amendment.required</c>); its first change is noted on the amendment ("changed after approval") and,
 /// where the agency requires re-approval after an amendment, sends the report back for approval. An approved report's
-/// own narratives are fixed even in an amendment (<c>incident.narrative.approved</c>); supplements add to it. An
+/// own narratives are fixed even in an amendment (<c>incident.narrative.approved</c>); supplements add to it, and a file
+/// may be attached, changed, removed or restored inside one (roadmap 1.8, A3). An
 /// exceptional clearance (a case closure clears the report) is a disposition recorded and audited as such, not an
 /// amendment.</item>
 /// <item>A supplement (1.1 PR 6) is a report of its own: its text is refused a change while it waits for review
@@ -49,7 +50,7 @@ internal static class IncidentReviewFreeze
         typeof(IncidentChargeLink), typeof(IncidentArrestLink), typeof(IncidentCitationLink), typeof(Arrest),
         typeof(InvolvementLink), typeof(NarrativeLink), typeof(Narrative),
         typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber), typeof(ReportVehicleNumber), typeof(IncidentTexasSexOffense),
-        typeof(IncidentTexasPrecursor),
+        typeof(IncidentTexasPrecursor), typeof(Attachment),
     ];
 
     private static readonly HashSet<Type> ReviewTransitionEvents =
@@ -222,6 +223,13 @@ internal static class IncidentReviewFreeze
                 case ReportVehicleNumber vehicleNumber when vehicleNumber.OwnerType == InvolvementOwnerTypes.Incident:
                     content.Add(vehicleNumber.OwnerId);
                     amended.Add(vehicleNumber.OwnerId);
+                    break;
+
+                // A file on the report (roadmap 1.8, A3): part of what it says, as a narrative is (D2), but unlike the report's own
+                // narratives one may be added, changed, removed or restored on an approved report inside the user's amendment.
+                case Attachment attachment when attachment.OwnerType == AttachmentOwnerTypes.Incident:
+                    content.Add(attachment.OwnerId);
+                    amended.Add(attachment.OwnerId);
                     break;
 
                 // A supplement taken off its report: as a change to its text (1.1 PR 6).
