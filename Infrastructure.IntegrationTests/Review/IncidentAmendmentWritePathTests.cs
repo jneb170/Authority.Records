@@ -296,4 +296,35 @@ public sealed partial class IncidentReviewFlowTests
         Assert.False((await db.IncidentArrestLinks.AsNoTracking().SingleAsync(l => l.ArrestId == arrestId)).ReportAsArrestee);
         Assert.Equal("Text", (await db.Narratives.IgnoreQueryFilters().AsNoTracking().SingleAsync(n => n.Id == narrativeId)).Content);
     }
+
+    [Fact]
+    public async Task A_file_on_an_approved_report_needs_the_users_amendment_and_is_noted_on_it()
+    {
+        // Roadmap 1.8, A3: unlike the report's own narratives, a file may be added inside an amendment, which notes it.
+        var (incidentId, _) = await ApprovedRobberyWithArrestAsync();
+        ActAsOfficer();
+        await using (var without = CreateDb())
+        {
+            without.Attachments.Add(FileOn(AttachmentOwnerTypes.Incident, incidentId, Officer));
+            AmendmentRequired(await Assert.ThrowsAsync<DomainException>(() => without.SaveChangesAsync()));
+        }
+
+        await Send(new StartIncidentAmendmentCommand(incidentId, "Add the scene photo the DA asked for."));
+        var beforeTheFile = DateTime.UtcNow;
+        await using (var within = CreateDb())
+        {
+            within.Attachments.Add(FileOn(AttachmentOwnerTypes.Incident, incidentId, Officer));
+            await within.SaveChangesAsync();
+        }
+
+        await using var db = CreateDb();
+        var stored = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId);
+        Assert.Equal(ReviewStatuses.Approved, stored.ReviewStatus);
+        Assert.NotNull(Assert.Single(stored.Amendments).FirstChangedAtUtc);
+        Assert.True(stored.ChangedAfterApproval);
+        // The uploader is recorded as a contributor by this save, so may not approve the report again.
+        var contributor = await db.IncidentContributors.IgnoreQueryFilters().SingleAsync(c => c.IncidentId == incidentId && c.UserId == Officer);
+        Assert.True(contributor.LastChangedAtUtc >= beforeTheFile);
+        Assert.Equal(1, await db.Attachments.IgnoreQueryFilters().CountAsync(a => a.OwnerId == incidentId));
+    }
 }

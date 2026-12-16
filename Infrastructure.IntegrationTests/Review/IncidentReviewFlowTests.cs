@@ -415,6 +415,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
     [InlineData("citation link")]
     [InlineData("person on the report")]
     [InlineData("location on the report")]
+    [InlineData("attachment")]
     public async Task The_save_time_freeze_refuses_each_kind_of_child_write(string child)
     {
         var (incident, _) = await SubmittedAsync();
@@ -437,11 +438,20 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
                 db.NameInvolvements.Add(new NameInvolvement(JurisdictionId, AgencyA, InvolvementOwnerTypes.Incident, incident.Id,
                     Guid.NewGuid(), Guid.NewGuid(), null, 1, Officer));
                 break;
+            case "attachment":
+                db.Attachments.Add(FileOn(AttachmentOwnerTypes.Incident, incident.Id, Officer));
+                break;
         }
 
         var ex = await Assert.ThrowsAsync<DomainException>(() => db.SaveChangesAsync());
         Assert.Equal("incident.review.pending", ex.Code);
     }
+
+    /// <summary>A file on <paramref name="ownerId"/>, written straight to the context as a handler would add one.</summary>
+    private Attachment FileOn(string ownerType, Guid ownerId, Guid userId) =>
+        new AttachmentFactory().Create(JurisdictionId, AgencyA, ownerType, ownerId, 1,
+            new AttachmentDetails("ScenePhotograph", "Front door", null, null),
+            new AttachmentFile("door.jpg", "image/jpeg", 2_048, new string('a', 64)), AttachmentScanStatuses.NotScanned, userId);
 
     [Fact]
     public async Task A_report_narrative_cannot_be_opened_for_editing_while_the_report_waits()

@@ -79,6 +79,8 @@ public sealed class PicklistDefaultsTests
     [InlineData(PicklistTypes.VehicleStatus, "Impounded")]
     [InlineData(PicklistTypes.VehiclePersonRole, "Lienholder")]
     [InlineData(PicklistTypes.OrganizationType, "Gang")]
+    [InlineData(PicklistTypes.AttachmentType, "ScenePhotograph")]
+    [InlineData(PicklistTypes.AttachmentType, "SignedStatement")]
     public void LocalLists_HaveTheirDefaults(string type, string value) =>
         Assert.Contains(PicklistDefaults.For(type), d => d.Value == value);
 
@@ -103,4 +105,11 @@ public sealed class PicklistDefaultsTests
         Assert.DoesNotContain(PicklistDefaults.For(PicklistTypes.Race), d => d.Value == "H" || d.Label.Contains("Hispanic"));
         Assert.Contains(PicklistDefaults.For(PicklistTypes.Ethnicity), d => d.Value == "H");
     }
+
+    [Fact]
+    public void AttachmentType_HasTheTwelveTypesOfTheSpecification() =>
+        Assert.Equal(
+            ["Photograph", "ScenePhotograph", "InjuryPhotograph", "ScannedDocument", "SignedStatement", "ConsentForm", "Receipt",
+             "DiagramOrSketch", "CourtDocument", "Correspondence", "AudioRecording", "Other"],
+            PicklistDefaults.For(PicklistTypes.AttachmentType).Select(d => d.Value));
 }

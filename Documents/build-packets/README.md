@@ -116,7 +116,7 @@ No unbuilt dependency at `b3c335b`:
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
   (4a) and PR 7a, 1.11 PR 4, PR 6, PR 7a, PR 8 and PR 9 (PR 3c is built, #691).
-- **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.8 PR 3 (PR 2 is built: #749; PR 8a: #750), 1.12 PR 2, 1.13 PR 2,
+- **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.8 PR 4a (PR 2 is built: #749; PR 8a: #750; PR 3: #PRNUMBER), 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2. 1.23 PR 4, PR 5 (PRs 2 and 3 are built).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
 - **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
@@ -183,7 +183,7 @@ No unbuilt dependency at `b3c335b`:
   step (1.12 PR 5, 1.13 PR 2 and 3a, 1.17 PR 2, 1.5 PR 5, 1.20 PR 4 and PR 9, 1.3R PR 8b) adds it there once PR 2 has merged.
   **1.20 PR 4 and 1.6I PR 4**: the court-order journal is a file on a volume, which the AWS platform does not
   have; whichever lands second gives it an S3 home (the 1.6I specification's "Risks"). After 1.6I PR 3 a new
-  hosted service reports to the worker status, and after PR 8 (8a) it waits for leadership (1.8 PR 3's sweeper among them).
+  hosted service reports to the worker status, and after PR 8 (8a) it waits for leadership (1.8 PR 3b's sweeper among them).
 - **1.6I PR 7 waits for the owner**: the AWS account, the foundation stack, the GitHub environments and the DNS
   delegation (the specification's "Owner steps"), and then for the owner's approval of each run.
 - **1.6 after 1.6I, except its first four PRs.** 1.6 PR 7 needs 1.6I PR 5; PR 8 needs 1.6I PR 6 and PR 8 and 1.6
@@ -441,7 +441,7 @@ the production phase; its parts are in the packets below, each of which says in 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.8-pr2](1.8-pr2.md) | the file store and the file checks (first half built, #749; left: 2b, the other kinds) | M | Opus `xhigh` | 2b | nothing unmerged |
-| [1.8-pr3](1.8-pr3.md) | the attachment record, settings and catalogs (3b: the sweeper) | M | Opus `xhigh` | 3b | 1.8 PR 2 |
+| [1.8-pr3](1.8-pr3.md) | the attachment record, settings and catalogs (first half built, #PRNUMBER; left: 3b, the sweeper) | M | Opus `xhigh` | 3b | 1.8 PR 2 |
 | [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit (report owners; index owners in 4c) | M | Opus `xhigh` | optional | 1.8 PR 3 |
 | [1.8-pr4b](1.8-pr4b.md) | content, download and the pseudonym rule (clearing in 4c) | M | Opus `xhigh` |  | 1.8 PR 4a |
 | [1.8-pr5](1.8-pr5.md) | the HTTP API | M | Opus `xhigh` |  | 1.8 PR 4b, and 8a (the `deploy.sh` half of PR 8) |

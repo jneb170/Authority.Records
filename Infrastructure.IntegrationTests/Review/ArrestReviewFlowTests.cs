@@ -340,6 +340,7 @@ public sealed partial class IncidentReviewFlowTests
     [InlineData("location on the arrest")]
     [InlineData("photo")]
     [InlineData("incident link")]
+    [InlineData("attachment")]
     public async Task The_save_time_freeze_refuses_each_kind_of_write_kept_beside_a_pending_arrest(string child)
     {
         await SetAsync(ConfigurationKeys.ReportApprovalRequired, ArrestsReviewed);
@@ -367,6 +368,9 @@ public sealed partial class IncidentReviewFlowTests
                 break;
             case "incident link":
                 db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, Guid.NewGuid(), arrest.Id, Officer));
+                break;
+            case "attachment":
+                db.Attachments.Add(FileOn(AttachmentOwnerTypes.Arrest, arrest.Id, Officer));
                 break;
         }
 

@@ -49,7 +49,7 @@ internal static class IncidentReviewFreeze
         typeof(IncidentChargeLink), typeof(IncidentArrestLink), typeof(IncidentCitationLink), typeof(Arrest),
         typeof(InvolvementLink), typeof(NarrativeLink), typeof(Narrative),
         typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber), typeof(ReportVehicleNumber), typeof(IncidentTexasSexOffense),
-        typeof(IncidentTexasPrecursor),
+        typeof(IncidentTexasPrecursor), typeof(Attachment),
     ];
 
     private static readonly HashSet<Type> ReviewTransitionEvents =
@@ -222,6 +222,13 @@ internal static class IncidentReviewFreeze
                 case ReportVehicleNumber vehicleNumber when vehicleNumber.OwnerType == InvolvementOwnerTypes.Incident:
                     content.Add(vehicleNumber.OwnerId);
                     amended.Add(vehicleNumber.OwnerId);
+                    break;
+
+                // A file on the report (roadmap 1.8, A3): part of what it says, as a narrative is (D2), but unlike the report's own
+                // narratives one may be added, changed, removed or restored on an approved report inside the user's amendment.
+                case Attachment attachment when attachment.OwnerType == AttachmentOwnerTypes.Incident:
+                    content.Add(attachment.OwnerId);
+                    amended.Add(attachment.OwnerId);
                     break;
 
                 // A supplement taken off its report: as a change to its text (1.1 PR 6).

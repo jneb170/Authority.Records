@@ -139,7 +139,7 @@ internal static partial class AuditLogEntryFactory
     /// name (1.28, D25) is <c>ReportName</c> or <c>GroupName</c>, a narrative template's (2.4) <c>TemplateName</c>, and the name
     /// and description an agency gives a role (1.3R, R4) <c>RoleDisplayName</c> and <c>RoleDescription</c>.
     /// </summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|RoleDescription)$",
+    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|RoleDescription|AttachmentTitle|AttachmentDescription)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex TypedTextName();
 

@@ -117,6 +117,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Warrant> Warrants => Set<Warrant>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
+    public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<Narrative> Narratives => Set<Narrative>();
     public DbSet<NarrativeLink> NarrativeLinks => Set<NarrativeLink>();
     public DbSet<IncidentArrestLink> IncidentArrestLinks => Set<IncidentArrestLink>();

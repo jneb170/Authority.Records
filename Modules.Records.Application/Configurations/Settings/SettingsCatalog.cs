@@ -1,5 +1,6 @@
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Admin;
 using Modules.Records.Application.Configurations.Queries.GetMaintenanceNotice;
 using Modules.Records.Application.Common.Locks;
@@ -775,6 +776,66 @@ public static class SettingsCatalog
             DefaultFor = _ => VehicleIndexFromCitationsModes.Default,
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.VehicleIndexFromCitations, VehicleIndexFromCitationsModes.All),
+        },
+
+        // ---- Attachments (roadmap 1.8, Documents/specs/1.8-attachments.md, "Settings"): no legal floor, no state default ----
+        new()
+        {
+            Key = ConfigurationKeys.AttachmentFileKinds,
+            Area = SettingAreas.Attachments,
+            Title = "Kinds of file that can be attached",
+            Description = "Which kinds of file users may attach to a record. Every file is checked by its contents, never its name: an image " +
+                          "must be one, and a PDF must hold no script, launch action or embedded file and must not be encrypted. Taking a " +
+                          "kind away refuses new files of that kind only; files already attached stay.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = RecordFileKinds.All.Select(k => new SettingChoice(k, AttachmentSettingValues.FileKindLabel(k))).ToList(),
+            DefaultFor = _ => AttachmentSettingValues.DefaultFileKindsValue,
+            ToCanonical = v => AttachmentSettingValues.TryParseFileKinds(v, out var kinds, out _) ? string.Join(",", kinds) : v,
+            Check = v => AttachmentSettingValues.TryParseFileKinds(v, out _, out var error) ? null : $"{ConfigurationKeys.AttachmentFileKinds}: {error}",
+            ResolveWith = (stored, _state) => string.Join(",", AttachmentSettingValues.FileKindsFromSetting(stored)),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.AttachmentMaxFileMegabytes,
+            Area = SettingAreas.Attachments,
+            Title = "Largest file accepted (MB)",
+            Description = "The largest file, in megabytes, that can be attached to a record. Lowering it refuses larger new files only; files " +
+                          "already attached stay.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinAttachmentMaxFileMegabytes,
+            Maximum = ConfigurationKeys.MaxAttachmentMaxFileMegabytes,
+            DefaultFor = _ => ConfigurationKeys.DefaultAttachmentMaxFileMegabytes.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinAttachmentMaxFileMegabytes, ConfigurationKeys.MaxAttachmentMaxFileMegabytes,
+                $"AttachmentMaxFileMegabytes must be a whole number of megabytes between {ConfigurationKeys.MinAttachmentMaxFileMegabytes} and {ConfigurationKeys.MaxAttachmentMaxFileMegabytes}."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.AttachmentMaxPerRecord,
+            Area = SettingAreas.Attachments,
+            Title = "Most attachments on one record",
+            Description = "How many attachments one record may hold. Removed attachments are not counted. Lowering it refuses new files on a " +
+                          "record already past it; nothing attached is taken away.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = ConfigurationKeys.MinAttachmentMaxPerRecord,
+            Maximum = ConfigurationKeys.MaxAttachmentMaxPerRecord,
+            DefaultFor = _ => ConfigurationKeys.DefaultAttachmentMaxPerRecord.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(ConfigurationKeys.MinAttachmentMaxPerRecord, ConfigurationKeys.MaxAttachmentMaxPerRecord,
+                $"AttachmentMaxPerRecord must be a whole number between {ConfigurationKeys.MinAttachmentMaxPerRecord} and {ConfigurationKeys.MaxAttachmentMaxPerRecord}."),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.AttachmentTypeRequired,
+            Area = SettingAreas.Attachments,
+            Title = "Attachment type required",
+            Description = "On: every attachment needs a type from the AttachmentType list (photograph, scanned document, signed statement and " +
+                          "so on), so a print or a filing can say what each file is. Off: the type may be left blank.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: a type is required"), (AttachmentSettingValues.Off, "Off: the type is optional")),
+            DefaultFor = _ => ConfigurationKeys.DefaultAttachmentTypeRequired,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.AttachmentTypeRequired, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
         },
 
         // ---- Cases ----

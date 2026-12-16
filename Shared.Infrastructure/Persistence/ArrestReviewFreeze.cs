@@ -39,7 +39,7 @@ internal static class ArrestReviewFreeze
     [
         typeof(ArrestChargeLink), typeof(ArrestNameSnapshot), typeof(IncidentArrestLink), typeof(InvolvementLink),
         typeof(NarrativeLink), typeof(Narrative), typeof(MugshotLink),
-        typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber), typeof(ReportVehicleNumber),
+        typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber), typeof(ReportVehicleNumber), typeof(Attachment),
     ];
 
     private static readonly HashSet<Type> ReviewTransitionEvents =
@@ -148,6 +148,11 @@ internal static class ArrestReviewFreeze
 
                 case MugshotLink mugshot when mugshot.OwnerType == MugshotOwnerTypes.Arrest:
                     content.Add(mugshot.OwnerId);
+                    break;
+
+                // A file on the arrest report (roadmap 1.8, A3): part of what it says, as a photo is.
+                case Attachment attachment when attachment.OwnerType == AttachmentOwnerTypes.Arrest:
+                    content.Add(attachment.OwnerId);
                     break;
             }
         }

@@ -51,6 +51,20 @@ public sealed class TypedTextAuditTests
         Assert.Contains("Reference", AuditLogEntryFactory.TypedTextProperties(typeof(NibrsReportAcceptedDomainEvent)));
     }
 
+    [Fact]
+    public void An_attachments_title_description_and_removal_reason_are_typed_text()
+    {
+        // Roadmap 1.8, D22: what the uploader typed is shown with the record, as a narrative's title is, so a pasted SSN or
+        // phone number is masked in the change row. The file's original name is in no event at all.
+        foreach (var type in new[] { typeof(AttachmentAddedDomainEvent), typeof(AttachmentDetailsChangedDomainEvent) })
+        {
+            var typed = AuditLogEntryFactory.TypedTextProperties(type);
+            Assert.Contains("AttachmentTitle", typed);
+            Assert.Contains("AttachmentDescription", typed);
+        }
+        Assert.Contains("RemovedReason", AuditLogEntryFactory.TypedTextProperties(typeof(AttachmentRemovedDomainEvent)));
+    }
+
     [Theory]
     [MemberData(nameof(EventsWithTypedText))]
     public void Typed_text_in_a_change_rows_payload_is_masked(Type eventType)

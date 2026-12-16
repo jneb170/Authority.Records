@@ -61,6 +61,6 @@ public static partial class PicklistDefaults
                 ("ProsecutorReview",        "Prosecutor review"),
                 ("Photography",             "Photography"),
             ],
-            _ => []
+            _ => AttachmentDefaults(picklistType)
         };
 }

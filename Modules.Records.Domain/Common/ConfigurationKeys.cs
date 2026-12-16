@@ -380,6 +380,40 @@ public static class ConfigurationKeys
     /// </summary>
     public const string EvidenceCategoryClasses = "EvidenceCategoryClasses";
 
+    // ---- Attachments (roadmap 1.8, Documents/specs/1.8-attachments.md, "Settings") ----
+
+    /// <summary>
+    /// Which kinds of file may be attached to a record (roadmap 1.8, D9): a comma-separated list of <see cref="RecordFileKinds"/>
+    /// codes, at least one. Default <c>Image,Pdf</c>, the two kinds of the first half (A1). Narrowing it refuses new uploads
+    /// only; a stored file is never touched.
+    /// </summary>
+    public const string AttachmentFileKinds = "AttachmentFileKinds";
+
+    /// <summary>The largest file accepted, in megabytes (roadmap 1.8): 1 to 100, default 25. Lowering it refuses new uploads only.</summary>
+    public const string AttachmentMaxFileMegabytes = "AttachmentMaxFileMegabytes";
+
+    public const int DefaultAttachmentMaxFileMegabytes = 25;
+    public const int MinAttachmentMaxFileMegabytes = 1;
+    public const int MaxAttachmentMaxFileMegabytes = 100;
+
+    /// <summary>
+    /// How many attachments one record may hold, counted per agency and without removed ones (roadmap 1.8, D6 and D11):
+    /// 10 to 1000, default 200.
+    /// </summary>
+    public const string AttachmentMaxPerRecord = "AttachmentMaxPerRecord";
+
+    public const int DefaultAttachmentMaxPerRecord = 200;
+    public const int MinAttachmentMaxPerRecord = 10;
+    public const int MaxAttachmentMaxPerRecord = 1000;
+
+    /// <summary>
+    /// Whether an attachment needs a type from the agency's <c>AttachmentType</c> picklist (roadmap 1.8, D5): <c>On</c>
+    /// (default) or <c>Off</c>.
+    /// </summary>
+    public const string AttachmentTypeRequired = "AttachmentTypeRequired";
+
+    public const string DefaultAttachmentTypeRequired = "On";
+
     /// <summary>
     /// What every vehicle record must carry (roadmap 1.9, D9): a comma-separated list of
     /// <see cref="VehicleRequiredFields"/> codes, or "None" (default).

@@ -99,6 +99,7 @@ public static class PicklistAdminMetadata
         PicklistTypes.EvidencePackaging => "How an item of evidence is packaged when it is submitted: bags, envelopes, boxes, tamper-evident bags.",
         PicklistTypes.EvidenceExternalParty => "Outside parties evidence is handed to: crime laboratories, courts, prosecutors, other agencies.",
         PicklistTypes.EvidenceCheckoutPurpose => "Why an item of evidence is checked out of storage: laboratory analysis, court, an interview.",
+        PicklistTypes.AttachmentType => "What a file attached to a record is: a photograph, a scanned document, a signed statement. Required on every attachment unless the AttachmentTypeRequired setting is off.",
         _ => "Additional configurable dropdown values used across records."
     };
 
@@ -135,6 +136,7 @@ public static class PicklistAdminMetadata
             or PicklistTypes.ProtectionOrderType or PicklistTypes.ProtectionOrderCondition
             or PicklistTypes.ProtectionOrderRelationship or PicklistTypes.ProtectionOrderServiceMethod
             or PicklistTypes.WarrantType or PicklistTypes.WarrantCaution or PicklistTypes.WarrantBondType or PicklistTypes.WarrantAttemptResult
+            or PicklistTypes.AttachmentType
             => "records",
         _ => "other"
     };

@@ -60,7 +60,9 @@ public sealed class DeletedRecordCatalogTests
 
     // No list or read shows a deleted order (1.18), vehicle (1.9) or warrant (1.16): each is restored by id, by its delete permission, so
     // RecordAccess has no rule for it yet. A list of deleted ones would need one, and an entry in the theory.
-    private static readonly string[] RestoredByIdOnly = ["ProtectionOrder", "Vehicle", "Warrant"];
+    // Nothing reads an attachment yet (roadmap 1.8 PR 3 adds only the table): PR 4a's list shows removed ones to a holder of
+    // records.delete who can read the owner, as a deleted narrative's, and moves "Attachment" into CheckedRecordTypes and the theory.
+    private static readonly string[] RestoredByIdOnly = ["Attachment", "ProtectionOrder", "Vehicle", "Warrant"];
 
     [Fact]
     public void Every_record_type_in_the_catalog_is_checked_against_RecordAccess_or_said_to_be_restored_by_id_only()
