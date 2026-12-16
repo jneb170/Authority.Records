@@ -97,6 +97,76 @@ public sealed class AttachmentSequenceRaceTests : IDisposable
         Assert.Equal(rows[1].StorageKey, Assert.Single(store.Files).Key);
     }
 
+    [PostgresFact]
+    public async Task A_failure_reading_the_next_sequence_after_a_lost_race_deletes_the_stored_file()
+    {
+        var incidentId = await IncidentAsync("26-RACE03");
+        var rival = new RivalBeforeSave(() => RivalAsync(incidentId));
+        // The database fails the second try's read of the next sequence, after the first try stored the file.
+        var failing = new FailNextSequenceRead(() => rival.Ran);
+        await using var first = new AppDbContext(
+            new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).AddInterceptors(rival, failing).Options,
+            new TestTenantProvider(Database.TenantId, Database.AgencyId), new TestDomainEventDispatcher());
+        var store = new MemoryRecordFileStore();
+        await using var uploads = new TestUploads();
+        var handler = new AddAttachmentHandler(first, new UserTenant(Database.TenantId, Database.AgencyId, User), new Writer(),
+            new UserModificationContext(User), store, new NoAttachmentScanner(), new TestUserNames(new Dictionary<Guid, string>()),
+            Options.Create(new DemoRateLimitOptions()));
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(async () => await handler.Handle(new AddAttachmentCommand(
+            AttachmentOwnerTypes.Incident, incidentId, await uploads.BufferAsync(TestUploads.Jpeg()), null, "Front door"), CancellationToken.None));
+
+        Assert.Equal(FailNextSequenceRead.Message, refused.Message);
+        Assert.True(failing.Failed);
+        Assert.Empty(store.Files);
+    }
+
+    private async Task<Guid> IncidentAsync(string number)
+    {
+        await using var setup = Database.CreateAppContext();
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = Database.TenantId,
+            AgencyId = Database.AgencyId,
+            Details = new IncidentDetails { IncidentNum = number, LocalNum = "", Description = "Test", CFSNum = "" },
+        });
+        setup.Add(incident);
+        await setup.SaveChangesAsync();
+        return incident.Id;
+    }
+
+    /// <summary>The rival upload's row, sequence 1, saved by a second context on its own connection.</summary>
+    private async Task<Guid> RivalAsync(Guid incidentId)
+    {
+        await using var other = Database.CreateAppContext();
+        var file = new AttachmentFactory().Create(Database.TenantId, Database.AgencyId, AttachmentOwnerTypes.Incident, incidentId, 1,
+            new AttachmentDetails(null, "Rival", null, null),
+            new AttachmentFile("rival.jpg", "image/jpeg", 2_048, new string('b', 64)), AttachmentScanStatuses.NotScanned, User);
+        other.Attachments.Add(file);
+        await other.SaveChangesAsync();
+        return file.Id;
+    }
+
+    /// <summary>Fails the first read of a record's highest sequence once <c>armed</c> says so.</summary>
+    private sealed class FailNextSequenceRead(Func<bool> armed) : DbCommandInterceptor
+    {
+        public const string Message = "The database went away.";
+
+        public bool Failed { get; private set; }
+
+        public override ValueTask<InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+            System.Data.Common.DbCommand command, CommandEventData eventData, InterceptionResult<System.Data.Common.DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!Failed && armed() && command.CommandText.Contains("max(", StringComparison.OrdinalIgnoreCase))
+            {
+                Failed = true;
+                throw new InvalidOperationException(Message);
+            }
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
     private sealed class RivalBeforeSave(Func<Task> rival) : SaveChangesInterceptor
     {
         public bool Ran { get; private set; }

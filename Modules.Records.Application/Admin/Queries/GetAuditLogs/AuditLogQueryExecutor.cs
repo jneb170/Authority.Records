@@ -478,10 +478,11 @@ internal static class AuditLogQueryExecutor
     /// <summary>
     /// The records each row names, where they can be worked out (roadmap 1.3, PR 4c), for the rules that withhold a row's text
     /// (<see cref="RestrictedRowsAsync"/>, and <see cref="AuditLogPseudonyms"/> since roadmap 1.27 PR 3). A row can name its
-    /// record in several places: as its subject, through a part of it (a release copy of it and a victim's pseudonym on it
-    /// included), or by id in its payload (a person linked to it, a print or a release copy of it, a case task's incident), so
+    /// record in several places: as its subject, through a part of it (a release copy of it, a victim's pseudonym on it and a
+    /// file attached to it included, roadmap 1.8 D34), or by id in its payload (a person linked to it, a print or a release copy of it, a case task's incident), so
     /// every id in the payload is a candidate too. A row naming a record of an agency that is not the reader's by number only,
-    /// or a case of one, cannot be worked out: it is <see cref="AuditRowRecords.Undecided"/>. Nothing is read when neither
+    /// or a case of one (a file on one written with no incident stamped), cannot be worked out: it is
+    /// <see cref="AuditRowRecords.Undecided"/>. Nothing is read when neither
     /// rule can withhold anything from this reader.
     /// </summary>
     private static async Task<AuditRowRecords> NamedRecordsAsync(
@@ -688,16 +689,16 @@ internal static class AuditLogQueryExecutor
     /// <summary>
     /// The rows on the page about a restricted record the reader may not see (roadmap 1.3, PR 4c): an incident, arrest or
     /// citation carrying a restriction they do not qualify for, on which they hold no grant and whose access list does
-    /// not cover them, or a part of one (a case, a filing, a narrative, a person on it, a photo, a release copy of it, a
-    /// victim's pseudonym on it). Such a row keeps its time, user, record type, action and record number, so audit readers
+    /// not cover them, or a part of one (a case, a filing, a narrative, a person on it, a photo, a file attached to it, a
+    /// release copy of it, a victim's pseudonym on it). Such a row keeps its time, user, record type, action and record number, so audit readers
     /// always see who did what to which record; its message, payload and link are withheld. Decided past the reader's own
     /// read permissions (D36), and closed when the record cannot be worked out (a row naming a record of an agency that is
     /// not the reader's by number only, written before rows were stamped with their record). Every record the row names
     /// counts: the one stamped on it when it was written (<see cref="AuditLogReadModel.RestrictedRecordId"/>), and those it
     /// names now. A row about a name of the index that is only a juvenile subject the reader may not see (D15), or naming
     /// one in its payload, is withheld the same way.
-    /// A row about a case, or a filing of one, sees the case's incident where a unit or division grant covers the reader at
-    /// the unit the case is assigned to, as the case itself is seen (owner, 6 December 2026, 15:41 UTC).
+    /// A row about a case, or a filing of one or a file on one, sees the case's incident where a unit or division grant
+    /// covers the reader at the unit the case is assigned to, as the case itself is seen (owner, 6 December 2026, 15:41 UTC).
     /// </summary>
     private static async Task<HashSet<Guid>> RestrictedRowsAsync(
         IApplicationDbContext db, AuditRowRecords named, RecordAccess access, CancellationToken cancellationToken)

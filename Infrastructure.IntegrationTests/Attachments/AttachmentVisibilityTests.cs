@@ -19,6 +19,7 @@ using Modules.Records.Application.Locations.Commands.SoftDeleteLocation;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Application.Vehicles.Commands;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -41,6 +42,12 @@ public sealed class AttachmentVisibilityTests : MasterIndexHarness, IAsyncLifeti
     private const string Photo = "ScenePhotograph";
     private static readonly IReadOnlySet<string> Officer = RolePermissions.For(RoleNames.Officer);
     private static readonly Guid OtherOfficer = Guid.NewGuid();
+
+    /// <summary>A supervisor who may mark a record Sensitive or Internal and set its access list.</summary>
+    private static readonly IReadOnlySet<string> Restricter = new HashSet<string>(RolePermissions.For(RoleNames.Supervisor))
+    {
+        Permissions.RecordRestrict, Permissions.RestrictedSensitive, Permissions.RestrictedInternal,
+    };
 
     private readonly MemoryRecordFileStore _store = new();
     private readonly TestUploads _uploads = new();
@@ -73,6 +80,38 @@ public sealed class AttachmentVisibilityTests : MasterIndexHarness, IAsyncLifeti
 
         ActAs(UserA, AgencyA);
         Assert.Single(await ListAsync(AttachmentOwnerTypes.Arrest, arrestId));
+    }
+
+    [Theory]
+    [InlineData(RestrictionCategories.Sensitive)]
+    [InlineData(RestrictionCategories.Internal)]
+    public async Task A_restricted_reports_files_and_its_cases_are_not_found_until_the_user_is_on_its_access_list(string category)
+    {
+        ActWith(Officer);
+        var incidentId = await CreateIncidentAsync();
+        var file = await AddAsync(AttachmentOwnerTypes.Incident, incidentId, "Front door");
+        ActWith(null);
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        var caseFile = await AddAsync(AttachmentOwnerTypes.Case, caseId, "Canvass notes");
+        // A supervisor marks the report (an administrator holds no restricted.* permission and may not).
+        ActWith(Restricter);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, category, "Informant."));
+
+        // Another officer, without the category: neither the report's files nor its case's (D10).
+        ActAs(OtherOfficer, AgencyA);
+        ActWith(Officer);
+        await AssertNotFoundAsync(AttachmentOwnerTypes.Incident, incidentId, file);
+        await AssertNotFoundAsync(AttachmentOwnerTypes.Case, caseId, caseFile);
+
+        // On the report's access list, they see both.
+        ActAs(UserA, AgencyA);
+        ActWith(Restricter);
+        UserAgencies[OtherOfficer] = AgencyA;
+        await Send(new SetRecordAccessListCommand(RestrictableRecordTypes.Incident, incidentId, [OtherOfficer], []));
+        ActAs(OtherOfficer, AgencyA);
+        ActWith(Officer);
+        Assert.Equal(file.Id, Assert.Single(await ListAsync(AttachmentOwnerTypes.Incident, incidentId)).Id);
+        Assert.Equal(caseFile.Id, Assert.Single(await ListAsync(AttachmentOwnerTypes.Case, caseId)).Id);
     }
 
     [Fact]
@@ -287,6 +326,12 @@ public sealed class AttachmentVisibilityTests : MasterIndexHarness, IAsyncLifeti
             (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetAttachmentQuery(file.Id)))).Message);
         Assert.Equal("Attachment not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new UpdateAttachmentDetailsCommand(file.Id, Photo, "New title", null, null, file.Version)))).Message);
+        // An upload to the record too, from a user who holds the owner type's write permission, and nothing is stored.
+        var stored = _store.Files.Keys.ToHashSet();
+        var upload = await _uploads.BufferAsync(TestUploads.Jpeg());
+        Assert.Equal($"{ownerType} record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new AddAttachmentCommand(ownerType, ownerId, upload, Photo, "Another")))).Message);
+        Assert.Equal(stored, _store.Files.Keys.ToHashSet());
     }
 
     private async Task MarkDeletedAsync(Guid incidentId, bool deleted)

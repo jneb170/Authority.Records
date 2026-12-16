@@ -181,7 +181,9 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
             arrestId = arrest.Id;
         }
         // Free on a draft no one holds.
-        Assert.Equal("ARR-A1", (await AddAsync(arrestId, "Booking photo", ownerType: AttachmentOwnerTypes.Arrest)).Reference);
+        var removed = await AddAsync(arrestId, "Booking photo", ownerType: AttachmentOwnerTypes.Arrest);
+        Assert.Equal("ARR-A1", removed.Reference);
+        await Send(new RemoveAttachmentCommand(removed.Id, "Wrong arrest."));
 
         await using (var db = CreateDb())
         {
@@ -191,9 +193,13 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
         }
         Assert.Equal("record.lock.required", (await Assert.ThrowsAsync<DomainException>(() =>
             AddAsync(arrestId, "Property sheet", ownerType: AttachmentOwnerTypes.Arrest))).Code);
+        Assert.Equal("record.lock.required", (await Assert.ThrowsAsync<DomainException>(() =>
+            Send(new RestoreAttachmentCommand(removed.Id)))).Code);
 
         await Send(new AcquireArrestLockCommand(arrestId));
         Assert.Equal("ARR-A2", (await AddAsync(arrestId, "Property sheet", ownerType: AttachmentOwnerTypes.Arrest)).Reference);
+        await Send(new RestoreAttachmentCommand(removed.Id));
+        Assert.False((await Send(new GetAttachmentQuery(removed.Id))).IsRemoved);
     }
 
     [Theory]
@@ -211,6 +217,8 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
         // Free on a draft no one holds.
         var added = await AddAsync(ownerId, "Booking photo", ownerType: ownerType);
         Assert.Equal($"{AttachmentOwnerTypes.PrefixOf(ownerType)}-A1", added.Reference);
+        var removed = await AddAsync(ownerId, "Wrong photo", ownerType: ownerType);
+        await Send(new RemoveAttachmentCommand(removed.Id, "Added in error."));
 
         await using (var db = CreateDb())
         {
@@ -228,7 +236,8 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
         Assert.Equal(code, (await Assert.ThrowsAsync<DomainException>(() =>
             Send(new UpdateAttachmentDetailsCommand(added.Id, Photo, "New title", null, null, added.Version)))).Code);
         Assert.Equal(code, (await Assert.ThrowsAsync<DomainException>(() => Send(new RemoveAttachmentCommand(added.Id, "Added in error.")))).Code);
-        Assert.Single(_store.Files);
+        Assert.Equal(code, (await Assert.ThrowsAsync<DomainException>(() => Send(new RestoreAttachmentCommand(removed.Id)))).Code);
+        Assert.Equal(2, _store.Files.Count);
     }
 
     [Fact]
@@ -241,7 +250,12 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
             (await db.Cases.SingleAsync(c => c.Id == caseId)).Assign(UserB, unitId: null, reason: null, UserA, DateTime.UtcNow);
             await db.SaveChangesAsync();
         }
-        var reader = new HashSet<string> { Permissions.RecordsRead, Permissions.RecordsWrite, Permissions.IncidentRead, Permissions.CaseRead };
+        var removed = await AddAsync(caseId, "Wrong case", ownerType: AttachmentOwnerTypes.Case);
+        await Send(new RemoveAttachmentCommand(removed.Id, "Added in error."));
+        var reader = new HashSet<string>
+        {
+            Permissions.RecordsRead, Permissions.RecordsWrite, Permissions.RecordsDelete, Permissions.IncidentRead, Permissions.CaseRead,
+        };
         var worker = new HashSet<string>(reader) { Permissions.CaseWork };
         var supervisor = new HashSet<string>(reader) { Permissions.CaseSupervise };
         Task<AttachmentDto> AddToCase(string title) => AddAsync(caseId, title, ownerType: AttachmentOwnerTypes.Case);
@@ -249,12 +263,14 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
         // Working cases is not enough: only the case's own investigator works it.
         ActWith(worker);
         Assert.Contains("investigator or a supervisor", (await Assert.ThrowsAsync<UnauthorizedAccessException>(() => AddToCase("Lead sheet"))).Message);
+        Assert.Contains("investigator or a supervisor", (await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            Send(new RestoreAttachmentCommand(removed.Id)))).Message);
 
         // Its investigator, holding case.work at a scope that reaches the case they are assigned to.
         ActAs(UserB, AgencyA);
         ActWith(worker, new Dictionary<string, PermissionScope> { [Permissions.CaseWork] = PermissionScope.Assigned });
         var byInvestigator = await AddToCase("Lead sheet");
-        Assert.Equal("CASE-A1", byInvestigator.Reference);
+        Assert.Equal("CASE-A2", byInvestigator.Reference);
         // The same investigator whose case.work reaches only the records they wrote does not reach this case.
         ActWith(worker, new Dictionary<string, PermissionScope> { [Permissions.CaseWork] = PermissionScope.Own });
         Assert.Contains("investigator or a supervisor", (await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
@@ -271,9 +287,12 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
         ActAs(UserB, AgencyA);
         ActWith(worker);
         Assert.Contains("closed", (await Assert.ThrowsAsync<UnauthorizedAccessException>(() => AddToCase("Late lead"))).Message);
+        Assert.Contains("closed", (await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RestoreAttachmentCommand(removed.Id)))).Message);
         ActAs(UserA, AgencyA);
         ActWith(supervisor);
-        Assert.Equal("CASE-A2", (await AddToCase("Supervisor's note")).Reference);
+        Assert.Equal("CASE-A3", (await AddToCase("Supervisor's note")).Reference);
+        await Send(new RestoreAttachmentCommand(removed.Id));
+        Assert.False((await Send(new GetAttachmentQuery(removed.Id))).IsRemoved);
     }
 
     [Fact]
@@ -281,12 +300,15 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
     {
         var incidentId = await CreateIncidentAsync();
         var added = await AddAsync(incidentId, "Front door");
+        var removed = await AddAsync(incidentId, "Wrong photo");
+        await Send(new RemoveAttachmentCommand(removed.Id, "Added in error."));
 
         ActWith(new HashSet<string> { Permissions.RecordsRead, Permissions.RecordsWrite, Permissions.RecordsDelete, Permissions.IncidentRead });
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => AddAsync(incidentId, "Back door"));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             Send(new UpdateAttachmentDetailsCommand(added.Id, Photo, "New title", null, null, added.Version)));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RemoveAttachmentCommand(added.Id, "Added in error.")));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RestoreAttachmentCommand(removed.Id)));
         // Reading needs no more than the record's read permission.
         Assert.Single(await ListAsync(incidentId));
     }

@@ -5,6 +5,9 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
+using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Attachments.Queries.GetAttachment;
+using Modules.Records.Application.Attachments.Queries.GetAttachmentsByOwner;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Cases.Queries.GetCases;
@@ -47,6 +50,9 @@ public sealed class ReadScopeTests : OrganizationHarness
         services.AddScoped<IArrestRepository, Shared.Infrastructure.Arrests.EfArrestRepository>();
         services.AddScoped<ICitationRepository, Shared.Infrastructure.Citations.EfCitationRepository>();
         services.AddScoped<Modules.Records.Domain.Services.IncidentCloseDomainService>();
+        // A report's files (roadmap 1.8), held in memory.
+        services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
+        services.AddSingleton<IAttachmentScanner, Shared.Infrastructure.Attachments.NoAttachmentScanner>();
     }
 
     /// <summary>
@@ -246,6 +252,29 @@ public sealed class ReadScopeTests : OrganizationHarness
         Assert.DoesNotContain(await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, nameId)), i => i.OwnerId == layout.ByA3);
         ActAs(OfficerA3, AgencyA, RoleNames.Officer);
         Assert.Contains(await Send(new GetInvolvementsByIndexEntryQuery(MasterIndexTypes.Name, nameId)), i => i.OwnerId == layout.ByA3);
+    }
+
+    /// <summary>Roadmap 1.8, D10: a report's files follow the report's read scope, by the record and by the file's own id.</summary>
+    [Fact]
+    public async Task A_reports_files_are_not_found_outside_the_users_unit_read_scope()
+    {
+        var layout = await LayoutAsync();
+        await using var uploads = new TestUploads();
+        AsAdminA();
+        var file = await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Incident, layout.ByA3,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Front door"));
+        await UnitsOnAsync();
+        await OfficerReadsAtAsync(PermissionScope.Unit, Permissions.IncidentRead);
+
+        // Officer A works North; the report is Vice's.
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.Equal("Incident record not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Incident, layout.ByA3)))).Message);
+        Assert.Equal("Attachment not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new GetAttachmentQuery(file.Id)))).Message);
+        ActAs(OfficerA3, AgencyA, RoleNames.Officer);
+        Assert.Equal(file.Id, Assert.Single(await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Incident, layout.ByA3))).Id);
+        AsAdminA();
     }
 
     [Fact]

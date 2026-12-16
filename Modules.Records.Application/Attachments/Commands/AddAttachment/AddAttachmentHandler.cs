@@ -81,14 +81,17 @@ public sealed class AddAttachmentHandler(
         string? storedKey = null;
         for (var attempt = 1; ; attempt++)
         {
-            var sequence = await NextSequenceAsync(request.OwnerType, request.OwnerId, cancellationToken);
-            var attachment = new AttachmentFactory().Create(
-                tenant.GetJurisdictionId(), tenant.GetAgencyId(), request.OwnerType, request.OwnerId, sequence,
-                details, file, scanStatus, tenant.GetUserId());
-            db.Attachments.Add(attachment);
-
+            Attachment? attachment = null;
+            // One try for the whole attempt: on the second, the first's file is already stored, so anything that fails, the
+            // sequence's read included, must delete it.
             try
             {
+                var sequence = await NextSequenceAsync(request.OwnerType, request.OwnerId, cancellationToken);
+                attachment = new AttachmentFactory().Create(
+                    tenant.GetJurisdictionId(), tenant.GetAgencyId(), request.OwnerType, request.OwnerId, sequence,
+                    details, file, scanStatus, tenant.GetUserId());
+                db.Attachments.Add(attachment);
+
                 // The file before the row (D15): a row never names a file that is not there. The buffered upload is renamed
                 // into place (A6); on a second try the stored file moves to the new attachment's key.
                 if (storedKey is null)
@@ -104,7 +107,7 @@ public sealed class AddAttachmentHandler(
             {
                 // A unique-key failure on the sequence is another upload to the record that took the same number first.
                 var race = false;
-                if (ex is DbUpdateException and not DbUpdateConcurrencyException)
+                if (attachment is not null && ex is DbUpdateException and not DbUpdateConcurrencyException)
                 {
                     try
                     {
