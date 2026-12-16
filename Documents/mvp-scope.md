@@ -62,9 +62,9 @@ Specs, packets and recorded rulings stay exactly as they are; these items simply
 | 1.8 attachments (second half) | 7 | PRs 2b, 3b, 4c, 6b, 7a, 7b, 8b: other file kinds, the orphan sweeper, files on names, locations, property and vehicles, clearing, prints, the filing packet, the release notice, seeded demo files; the first half (upload, view, link on reports and cases) is in the MVP |
 | Classic retirement, admin pages | B2 (needs 1.3R), B7, B12 to B16, C2, C3 | admin and Super pages keep working on the classic UI until the production phase |
 | 1G | gated | outside parties |
-| **Total** | **about 100**, plus the classic admin ports | |
+| **Total** | **about 100** (about 103 since 1.8's second half became 7), plus the classic admin ports | |
 
-Fable spec attacks on 1.14, 1.17 and 1.8 stay on hold; 1.14's runs when it comes within two Opus slots, if 1.14 is in.
+Fable spec attacks on 1.14, 1.17 and 1.8 stay on hold; 1.14's runs when it comes within two Opus slots, if 1.14 is in. (Since run: 1.14's on 15 December, #738; 1.8's on 16 December, `Documents/build-packets/1.8-attack-notes.md`.)
 
 ## Progress figures
 
