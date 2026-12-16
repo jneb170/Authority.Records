@@ -24,13 +24,19 @@ internal sealed partial class ScreenPseudonyms
     /// a relink or an unmerge), each followed through merges to its surviving record, as <see cref="PrintPseudonyms"/> takes
     /// them. Null when the screens show true names. Read to decide: the pseudonyms, their involvements and the names' merge
     /// links only, whatever the caller can read, as ids (one statement, and one more for each link of a merge chain); no
-    /// incident, copy or arrest is loaded.
+    /// incident, copy or arrest is loaded. The name searches take it through <see cref="ForNameSearchAsync"/>; 1.8's
+    /// attachments take the same set (its specification's D12).
     /// </summary>
+    /// <param name="settings">The agency's settings when the caller has read them already.</param>
     /// <exception cref="InvalidOperationException">With no active agency: the protections cannot be read.</exception>
-    public static async Task<ProtectedNames?> ProtectedNamesAsync(IApplicationDbContext db, CancellationToken cancellationToken) =>
-        await PseudonymScreens.IsOnAsync(db, db.Access.AgencyId, cancellationToken)
+    public static async Task<ProtectedNames?> ProtectedNamesAsync(
+        IApplicationDbContext db, CancellationToken cancellationToken, AgencySettings? settings = null)
+    {
+        settings ??= await AgencySettings.ReadAsync(db, db.Access.AgencyId, cancellationToken);
+        return settings.Effective(ConfigurationKeys.PseudonymOnScreens) == PseudonymScreens.On
             ? await VictimNamesAsync(db, InForce(db), cancellationToken)
             : null;
+    }
 
     /// <summary>
     /// What a name search shows this caller (roadmap 1.14, D12, D13, A1): every lookup of the name index by what the caller
@@ -48,12 +54,9 @@ internal sealed partial class ScreenPseudonyms
         var access = db.Access;
         if (access.AgencyId == Guid.Empty)
             return NameSearchScreen.NoName;
-        settings ??= await AgencySettings.ReadAsync(db, access.AgencyId, cancellationToken);
-        if (settings.Effective(ConfigurationKeys.PseudonymOnScreens) != PseudonymScreens.On)
+        if (await ProtectedNamesAsync(db, cancellationToken, settings) is not { } protectedNames)
             return NameSearchScreen.Nothing;
 
-        var inForce = InForce(db);
-        var protectedNames = await VictimNamesAsync(db, inForce, cancellationToken);
         if (!user.HasPermission(Permissions.RecordsPseudonym) || access.ScopeFor(Permissions.RecordsPseudonym) is not { } scope)
             return new NameSearchScreen(db, user, protectedNames, null);
         // Agency scope covers every incident without reading it, as the decision incident by incident does.
@@ -67,7 +70,7 @@ internal sealed partial class ScreenPseudonyms
             .Where(i => !i.IsDeleted || deleted)
             .WhereInScope(access, scope, i => i.Id, i => i.OwningUnitId)
             .Select(i => i.Id);
-        var uncovered = await VictimNamesAsync(db, inForce.Where(p => !covered.Contains(p.OwnerId)), cancellationToken);
+        var uncovered = await VictimNamesAsync(db, InForce(db).Where(p => !covered.Contains(p.OwnerId)), cancellationToken);
         return new NameSearchScreen(db, user, uncovered, protectedNames);
     }
 
