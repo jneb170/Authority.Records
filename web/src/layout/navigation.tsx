@@ -31,6 +31,7 @@ import {
   Newspaper,
   Package,
   ScrollText,
+  Search,
   Settings,
   ShieldAlert,
   ShieldCheck,
@@ -70,6 +71,8 @@ export const navigation: NavSection[] = [
     title: 'Operations',
     entries: [
       { label: 'Home', icon: icon(Home), anyOf: [Permissions.recordsRead], to: '/' },
+      // Roadmap 1.14: one box over the indices and reports, under records.read (D17); each group needs its own read.
+      { label: 'Search', icon: icon(Search), anyOf: [Permissions.recordsRead], to: '/search' },
       { label: 'Incidents', icon: icon(FileText), anyOf: [Permissions.incidentRead], to: '/incidents' },
       // A case shows its incident: the case screens need incident.read too (cases/routes.tsx), as the classic menu's link did.
       {

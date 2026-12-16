@@ -77,9 +77,10 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
   process.exit(2);
 }
 
-// { route, modify?: true, admin?: true, who?: 'anon', clicks?: [selector...], waitFor?: selector, as?: 'label', unthemed?: true,
-//   lockScreen?: true }.
-// clicks open a dialog or inline form before the check, and waitFor holds the check until that selector shows;
+// { route, modify?: true, admin?: true, who?: 'anon', fills?: [[selector, text]...], clicks?: [selector...],
+//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true }.
+// fills type text into fields first (a search's term, which no address may carry); clicks open a dialog or inline form
+// before the check, and waitFor holds the check until that selector shows;
 // who: 'anon' checks the page signed out; unthemed marks a signed-in page outside the layout (the account pages do
 // not load js/theme.js), checked once, as the sign-in page is. lockScreen shows the React shell's lock screen over the
 // page (roadmap 1.5 PR 3b): the crawled host runs in Production, with no test clock to lock a session, so the page is told
@@ -185,6 +186,11 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/users', admin: true, clicks: ['[role="rowheader"] button'], waitFor: '[role="dialog"]', as: 'edit user dialog' },
     // My shortcuts (roadmap 5.3): the signed-in user's own keyboard shortcuts.
     { route: '/app/settings/shortcuts' },
+    // Search all records (roadmap 1.14): the empty screen, and the results of a seeded search (the stalking victim, shown
+    // to the visitor with the pseudonym beside the name, and the reports and places that match). The term is typed, as
+    // it never travels in an address.
+    { route: '/app/search' },
+    { route: '/app/search', fills: [['input[type="search"]', 'Venn']], clicks: ['form[role="search"] button[type="submit"]'], waitFor: 'section h2', as: 'search results' },
     // The property index (roadmap 1.10): the list, an item, an item in Modify, the new-item form, and the Property
     // section of a seeded incident with its link form open (DemoProperty.cs puts the laptop on 26-004583).
     { route: '/app/property' },
@@ -664,6 +670,7 @@ async function runAxe(page) {
             await t.page.goto(BASE + p.route, { waitUntil: 'load' });
           } else await gotoReady(t.page, p.route, waitForIdle);
           if (p.modify) await enterModify(t);
+          for (const [sel, text] of p.fills || []) await t.page.locator(sel).first().fill(text, { timeout: 10000 });
           for (const sel of p.clicks || []) {
             await t.page.locator(sel).first().click({ timeout: 10000 });
             if (sel.includes('Modify')) await answerAmendment(t.page);

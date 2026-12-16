@@ -33,16 +33,28 @@ export const sameBurst = (last: { byPause: boolean; at: number }, now: number) =
  * location's path) `location` is the page's.
  */
 export function useTypedSearch<T extends TypedSearch>(list: string): Partial<T> | undefined {
+  return useOwnEntry((entry) => entry.state.typedSearch?.[list]) as Partial<T> | undefined;
+}
+
+/**
+ * The raw search parameters of the history entry `useTypedSearch` reads. A route's own `useSearch` is its match's, which
+ * catches up with a navigation on the same path a moment after the entry's state does: a page that acts on the two
+ * together (the search screen sends a search from its term and its kind) reads both from the one entry.
+ */
+export function useEntrySearch(): Record<string, unknown> {
+  return useOwnEntry((entry) => entry.search) as Record<string, unknown>;
+}
+
+function useOwnEntry<T>(pick: (entry: ParsedLocation) => T): T {
   const matchPath = useMatch({ strict: false, shouldThrow: false, select: (m) => m.pathname });
   return useRouterState({
-    select: (s: { location: ParsedLocation; resolvedLocation?: ParsedLocation | undefined }) => {
-      const ours =
+    select: (s: { location: ParsedLocation; resolvedLocation?: ParsedLocation | undefined }): unknown =>
+      pick(
         matchPath === undefined || matchPath === s.location.pathname || !s.resolvedLocation
           ? s.location
-          : s.resolvedLocation;
-      return ours.state.typedSearch?.[list];
-    },
-  }) as Partial<T> | undefined;
+          : s.resolvedLocation,
+      ),
+  }) as T;
 }
 
 type State = ParsedLocation['state'];

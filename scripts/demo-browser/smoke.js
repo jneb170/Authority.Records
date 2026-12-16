@@ -14,6 +14,8 @@ const routes = process.argv.slice(2).length ? process.argv.slice(2) : [
   '/incidents/10000', '/arrests/10000', '/citations/10000', '/names', '/names/10000', '/names/10000/relationships',
   '/locations/20000', '/admin/configurations', '/admin/picklists',
   '/admin/read-model-rebuild', '/account/set-password', '/does-not-exist',
+  // Search all records (roadmap 1.14): the React screen, empty (a term is typed, never in an address).
+  '/app/search',
 ];
 
 // A route that should answer 404: its own 404, and the console line the browser writes for it, are what it is for.
