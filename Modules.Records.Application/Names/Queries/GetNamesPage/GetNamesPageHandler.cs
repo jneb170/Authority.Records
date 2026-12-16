@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
@@ -24,11 +25,14 @@ public sealed class GetNamesPageHandler : IRequestHandler<GetNamesPageQuery, Pag
     public async Task<PagedResult<NameDto>> Handle(GetNamesPageQuery request, CancellationToken cancellationToken)
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var match = request.Criteria.NeedsMatcher()
+            ? await NameMatchContext.ReadAsync(_dbContext, jurisdictionId, TimeProvider.System, cancellationToken)
+            : null;
         var query = _dbContext.NameReadModels
             .AsNoTracking()
             .WhereVisibleTo(_dbContext.Access)
             .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null)
-            .ApplySearch(request.Criteria);
+            .ApplySearch(request.Criteria, match);
 
         var (rows, totalCount, page) = await Sort(query, request.SortField, request.SortDescending)
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);

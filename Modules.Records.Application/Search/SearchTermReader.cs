@@ -94,9 +94,7 @@ public static class SearchTermReader
         int? modelYear = null;
         foreach (var word in words)
         {
-            if (dateOfBirth is null
-                && DateOnly.TryParseExact(word, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
-                && date <= today)
+            if (dateOfBirth is null && DateOfBirthOf(word, today) is { } date)
                 dateOfBirth = date;
             if (modelYear is null && word.Length == 4 && word.All(char.IsAsciiDigit)
                 && int.Parse(word, CultureInfo.InvariantCulture) is var year && year >= 1900 && year <= today.Year + 1)
@@ -105,6 +103,12 @@ public static class SearchTermReader
 
         return new SearchTerm(token, words, recordNumber, plate, vin, vinIsSuffix, serial, dateOfBirth, modelYear, looksLikeNumber);
     }
+
+    /// <summary>A word as a date of birth (M/d/yyyy or yyyy-MM-dd, not after today), or null.</summary>
+    internal static DateOnly? DateOfBirthOf(string word, DateOnly today) =>
+        DateOnly.TryParseExact(word, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) && date <= today
+            ? date
+            : null;
 
     /// <summary>
     /// Why the term cannot be searched, or null when it can (D3, A5): empty; over <see cref="MaxLength"/> characters or

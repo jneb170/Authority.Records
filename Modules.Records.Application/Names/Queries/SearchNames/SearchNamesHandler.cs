@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Names.Matching;
 
 namespace Modules.Records.Application.Names.Queries.SearchNames;
 
@@ -30,11 +31,15 @@ public sealed class SearchNamesHandler : IRequestHandler<SearchNamesQuery, IRead
             request.HairColorId, request.EyeColorId,
             request.DriversLicenseNumber, request.DriversLicenseStateId);
 
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var match = criteria.NeedsMatcher()
+            ? await NameMatchContext.ReadAsync(_dbContext, jurisdictionId, TimeProvider.System, cancellationToken)
+            : null;
         var results = await _dbContext.NameReadModels
             .AsNoTracking()
             .WhereVisibleTo(_dbContext.Access)
-            .Where(n => n.JurisdictionId == _tenantProvider.GetJurisdictionId() && n.MergedIntoNameId == null)
-            .ApplySearch(criteria)
+            .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null)
+            .ApplySearch(criteria, match)
             .OrderBy(n => n.LastOrBusinessName)
             .ThenBy(n => n.FirstName)
             .ToListAsync(cancellationToken);

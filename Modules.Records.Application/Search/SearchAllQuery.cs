@@ -115,7 +115,8 @@ public sealed record SearchResultGroupDto(
 /// <param name="Details">The row's other lines, in order (a report's other numbers, a location's place name and city).</param>
 /// <param name="Date">A report's date (occurred, arrested, issued, a case's incident occurred), on the agency's calendar.</param>
 /// <param name="Status">A report's status; a citation's Issued or Pending.</param>
-/// <param name="MatchedOn">What the term matched, in words ("Incident number", "Record number", "Address").</param>
+/// <param name="MatchedOn">What the term matched, in words ("Incident number", "Record number", "Address", "Sounds like").</param>
+/// <param name="SoundsLike">A person found only by how the name sounds (D5), listed after the exact matches.</param>
 public sealed record SearchResultItemDto(
     string Kind,
     Guid RecordId,
@@ -124,7 +125,8 @@ public sealed record SearchResultItemDto(
     IReadOnlyList<string> Details,
     DateOnly? Date,
     string? Status,
-    string MatchedOn) : IAuditSubject
+    string MatchedOn,
+    bool SoundsLike = false) : IAuditSubject
 {
     // A case's number is its incident's, so a case is named by its id alone, as everywhere else in the audit trail.
     public AuditSubject GetAuditSubject() => Kind == SearchKinds.Case

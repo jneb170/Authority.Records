@@ -127,9 +127,9 @@ export function NameSearch({
         id={id}
         label={label}
         error={fieldError}
-        // The name index search matches one part of the name (NameContains: the last, first or middle name), so
-        // "Doe, John" finds nothing; the hint and the empty text say what it takes, never to add the person.
-        description={blocked ? identifierNotSearched : 'Part of the last, first or middle name, such as "Doe".'}
+        // The name index search matches a name as the search box does (NameContains, roadmap 1.14 A8): the start of
+        // each word, or "Doe, John"; the hint and the empty text say what it takes, never to add the person.
+        description={blocked ? identifierNotSearched : 'A name or the start of one, such as "Doe" or "Doe, J".'}
         inputValue={text}
         onInputChange={(value) => {
           setText(value);
@@ -153,7 +153,7 @@ export function NameSearch({
         }}
         // Still loading while the typed text waits out the pause, so "none" is never said before the search ran.
         isLoading={isFetching || term !== (safeNameTerm(text)?.trim() ?? '')}
-        emptyText="No names match. Search one part of the name, such as the last name."
+        emptyText={'No names match. Search a name or the start of one, such as "Doe" or "Doe, J".'}
         // A held-back term was never searched: the list stays closed rather than say nothing matched.
         minLength={blocked ? Number.POSITIVE_INFINITY : 2}
       />

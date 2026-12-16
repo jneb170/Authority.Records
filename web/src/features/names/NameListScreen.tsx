@@ -524,7 +524,7 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
       <div className={styles.searchMain}>
         <TextField
           label="Part of a name"
-          description="One last, first, middle or business name, or part of it: Garza, or Ana. Not both at once."
+          description='A name or the start of one: "Garza", "Garza, Ana", "Ana Garza" or "Garza 1985".'
           type="search"
           value={q}
           onChange={setQ}

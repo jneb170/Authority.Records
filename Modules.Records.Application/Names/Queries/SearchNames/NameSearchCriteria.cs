@@ -1,12 +1,15 @@
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ReadModels;
 
 namespace Modules.Records.Application.Names.Queries.SearchNames;
 
 /// <summary>
 /// The MNI search filters shared by <see cref="SearchNamesQuery"/> and the paged Names list.
-/// Every filter is optional. The name filter is a case-insensitive contains on the last or
-/// business name, first name and middle name.
+/// Every filter is optional. The name filter is the search box's name matcher (roadmap 1.14, D4, D5, A8): every word
+/// the start of a word of the name or of one of its keys (an alias, a compound surname's part, an accent-free form),
+/// words before a comma the surname, a date or a year of birth beside the name, digits alone the record number, and
+/// with the agency's sounds-like setting on, a person whose name sounds like it.
 /// </summary>
 public sealed record NameSearchCriteria(
     [property: AuditKeep] string? NameType             = null,
@@ -26,21 +29,25 @@ public sealed record NameSearchCriteria(
 
 internal static class NameSearchFilter
 {
-    public static IQueryable<NameReadModel> ApplySearch(this IQueryable<NameReadModel> query, NameSearchCriteria? criteria)
+    /// <summary>Whether the criteria hold a name to match, so the caller reads the matcher's context first.</summary>
+    public static bool NeedsMatcher(this NameSearchCriteria? criteria) => !string.IsNullOrWhiteSpace(criteria?.NameContains);
+
+    /// <param name="match">The matcher's context; required when <see cref="NeedsMatcher"/> is true.</param>
+    public static IQueryable<NameReadModel> ApplySearch(
+        this IQueryable<NameReadModel> query, NameSearchCriteria? criteria, NameMatchContext? match)
     {
         if (criteria is null)
             return query;
 
-        if (!string.IsNullOrWhiteSpace(criteria.NameType))
-            query = query.Where(n => n.NameType == criteria.NameType);
+        var nameType = string.IsNullOrWhiteSpace(criteria.NameType) ? null : criteria.NameType;
+        if (nameType is not null)
+            query = query.Where(n => n.NameType == nameType);
 
-        if (!string.IsNullOrWhiteSpace(criteria.NameContains))
+        if (criteria.NeedsMatcher())
         {
-            var term = criteria.NameContains.Trim().ToLower();
-            query = query.Where(n =>
-                n.LastOrBusinessName.ToLower().Contains(term) ||
-                (n.FirstName != null && n.FirstName.ToLower().Contains(term)) ||
-                (n.MiddleName != null && n.MiddleName.ToLower().Contains(term)));
+            ArgumentNullException.ThrowIfNull(match);
+            var term = NameSearchTerm.Read(criteria.NameContains, match.Today);
+            query = term.IsEmpty ? query.Where(_ => false) : query.Matching(match, term, nameType);
         }
 
         if (criteria.SexId.HasValue)

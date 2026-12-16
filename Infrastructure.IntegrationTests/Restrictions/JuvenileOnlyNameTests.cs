@@ -36,6 +36,7 @@ using Modules.Records.Application.Names.Queries.GetNameProfile;
 using Modules.Records.Application.Names.Queries.GetNamesByJurisdiction;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.Search;
 using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.ProtectionOrders;
@@ -159,6 +160,9 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
     }
 
     /// <summary>Every read of the name index, each answering whether it showed the juvenile's name to the reader.</summary>
+    private async Task<bool> InSearchBoxAsync(string term, Guid nameId) =>
+        (await Send(new SearchAllQuery(term, SearchKinds.Person))).Groups.SelectMany(g => g.Items).Any(i => i.RecordId == nameId);
+
     private async Task<IReadOnlyDictionary<string, bool>> NameSurfacesAsync(People people)
     {
         var page = await Send(new GetNamesPageQuery(PageSize: 100));
@@ -171,6 +175,9 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
             // The count and the pager agree with what the list shows: five names in all, one of them hidden.
             ["list count"] = page.TotalCount == 5,
             ["search"] = (await Send(new SearchNamesQuery(NameContains: people.JuvenileFirst))).Any(n => n.Id == people.Juvenile),
+            // The search box's person group (roadmap 1.14, D4), by the name and by its record number.
+            ["search box"] = await InSearchBoxAsync(people.JuvenileFirst, people.Juvenile),
+            ["search box by number"] = await InSearchBoxAsync(people.JuvenileNumber.ToString(), people.Juvenile),
             ["type-ahead (the jurisdiction's names)"] = (await Send(new GetNamesByJurisdictionQuery())).Any(n => n.Id == people.Juvenile),
             // Search before create, as a new name of the same person runs it.
             ["matches"] = (await Send(new FindNameMatchesQuery("Person", "YOUNG", people.JuvenileFirst, YearsAgo(14))))
@@ -244,7 +251,8 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         async Task<bool> SeesAsync()
             => await Send(new GetNameByIdQuery(people.Juvenile)) is not null
                & (await Send(new GetNamesPageQuery(PageSize: 100))).Items.Any(n => n.Id == people.Juvenile)
-               & (await Send(new SearchNamesQuery(NameContains: people.JuvenileFirst))).Any(n => n.Id == people.Juvenile);
+               & (await Send(new SearchNamesQuery(NameContains: people.JuvenileFirst))).Any(n => n.Id == people.Juvenile)
+               & await InSearchBoxAsync(people.JuvenileFirst, people.Juvenile);
 
         ActAs(Contributor, AgencyA);
         ActWith(reads);

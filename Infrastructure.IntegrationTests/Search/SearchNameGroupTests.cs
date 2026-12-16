@@ -1,0 +1,210 @@
+using Infrastructure.IntegrationTests.MasterIndices;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.Search;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Infrastructure.IntegrationTests.Search;
+
+/// <summary>
+/// Roadmap 1.14 PR 3b, first part: the person and organization groups of the search box through the real pipeline on
+/// SQLite, and the Names search and list, which match a name the same way (A8): each reading found and not found (a
+/// last name, first and last, an alias, a compound surname's part, an accent typed without it, a middle name, a date or
+/// a year of birth, another date of birth, a comma's surname), sounds-like on and off, the ranking, and what is never
+/// found (a merged name, an unidentified name by its placeholder, another jurisdiction's name, a person by a report
+/// number). The juvenile-only rule is in <c>JuvenileOnlyNameTests</c>; PostgreSQL's plans in <c>PostgresSearchAllTests</c>.
+/// </summary>
+public sealed class SearchNameGroupTests : MasterIndexHarness
+{
+    private static readonly DateTime Born = new(1980, 4, 2);
+
+    private async Task<(Guid Id, long RecordNumber)> PersonAsync(
+        string last, string? first, string? middle = null, DateTime? dob = null, bool unidentified = false,
+        string nameType = NameTypes.Person)
+    {
+        var created = await CreateNamePastDuplicateCheckAsync(new CreateNameCommand(
+            nameType, last, first, middle, null, null, dob, null, null, null, null, null, null,
+            null, null, null, null, null, false, null, IsUnidentified: unidentified));
+        await using var db = CreateDb();
+        return (await db.Names.Where(n => n.RecordNumber == created.RecordNumber).Select(n => n.Id).SingleAsync(), created.RecordNumber);
+    }
+
+    private Task<(Guid Id, long RecordNumber)> BusinessAsync(string name) => PersonAsync(name, null, nameType: NameTypes.Business);
+
+    private Task<SearchAllResult> SearchAsync(string term, string? kind = null) => Send(new SearchAllQuery(term, kind, 1, 25));
+
+    private static List<Guid> PersonsOf(SearchAllResult result) => IdsOf(result, SearchKinds.Person);
+
+    private static IReadOnlyList<SearchResultItemDto> PersonRows(SearchAllResult result) =>
+        result.Groups.Single(g => g.Kind == SearchKinds.Person).Items;
+
+    private static List<Guid> IdsOf(SearchAllResult result, string kind) =>
+        result.Groups.SingleOrDefault(g => g.Kind == kind)?.Items.Select(i => i.RecordId).ToList() ?? [];
+
+    private async Task<List<Guid>> NamesListAsync(string contains, string? nameType = null) =>
+        (await Send(new GetNamesPageQuery(new NameSearchCriteria(NameType: nameType, NameContains: contains), PageSize: 100)))
+        .Items.Select(n => n.Id).ToList();
+
+    [Fact]
+    public async Task A_person_is_found_by_each_part_of_the_name_an_alias_and_an_accent_typed_without_it()
+    {
+        var jose = await PersonAsync("Garcia-Lopez", "José", "Ramon", Born);
+        var mary = await PersonAsync("Smith", "Mary Ann", "Louise");
+        var aliased = await PersonAsync("Quillon", "Peter");
+        await Send(new SaveNameAliasCommand(aliased.Id, null, null, "Vantreese", "Pete", null));
+
+        Assert.Equal([jose.Id], PersonsOf(await SearchAsync("garcia")));
+        Assert.Equal([jose.Id], PersonsOf(await SearchAsync("Lopez")));
+        Assert.Equal([jose.Id], PersonsOf(await SearchAsync("Jose Garcia Lopez")));
+        Assert.Equal([jose.Id], PersonsOf(await SearchAsync("jose garcia-lopez")));
+        Assert.Equal([jose.Id], PersonsOf(await SearchAsync("Ramon Garcia")));
+        Assert.Equal([mary.Id], PersonsOf(await SearchAsync("Mary Ann Smith")));
+        Assert.Equal([mary.Id], PersonsOf(await SearchAsync("ann smith")));
+        Assert.Equal([mary.Id], PersonsOf(await SearchAsync("Louise Smith")));
+        Assert.Equal([aliased.Id], PersonsOf(await SearchAsync("Vantreese")));
+        Assert.Equal([aliased.Id], PersonsOf(await SearchAsync("pete vantreese")));
+
+        // Every word must match the same name, and a word from inside a name is no start.
+        Assert.Empty(PersonsOf(await SearchAsync("Mary Garcia")));
+        Assert.Empty(PersonsOf(await SearchAsync("arcia")));
+
+        var row = Assert.Single(PersonRows(await SearchAsync("garcia")));
+        Assert.Equal(("Garcia-Lopez, José Ramon", "Name", false), (row.Title, row.MatchedOn, row.SoundsLike));
+        Assert.Equal(["Born 4/2/1980"], row.Details);
+    }
+
+    [Fact]
+    public async Task A_date_or_year_of_birth_narrows_the_name_and_another_date_of_birth_counts()
+    {
+        var older = await PersonAsync("Brannigan", "Ruth", dob: Born);
+        var younger = await PersonAsync("Brannigan", "Rhea", dob: new DateTime(1995, 6, 30));
+        await Send(new SaveNameAdditionalDateOfBirthCommand(younger.Id, null, new DateTime(1991, 1, 15)));
+
+        Assert.Equal([older.Id], PersonsOf(await SearchAsync("Brannigan 4/2/1980")));
+        Assert.Equal([younger.Id], PersonsOf(await SearchAsync("brannigan 1991-01-15")));
+        Assert.Equal([younger.Id], PersonsOf(await SearchAsync("Brannigan 1995")));
+        Assert.Equal([older.Id], PersonsOf(await SearchAsync("4/2/1980")));
+        var row = Assert.Single(PersonRows(await SearchAsync("4/2/1980")));
+        Assert.Equal("Date of birth", row.MatchedOn);
+        // A year alone is no name.
+        Assert.Empty(PersonsOf(await SearchAsync("1980")));
+    }
+
+    [Fact]
+    public async Task Words_before_a_comma_are_the_surname()
+    {
+        var kevinDoyle = await PersonAsync("Doyle", "Kevin");
+        var doyleKevin = await PersonAsync("Kevin", "Doyle");
+
+        Assert.Equal([kevinDoyle.Id], PersonsOf(await SearchAsync("Doyle, Kevin")));
+        Assert.Equal([doyleKevin.Id], PersonsOf(await SearchAsync("kevin,doyle")));
+        Assert.Equal(2, PersonsOf(await SearchAsync("Doyle Kevin")).Count);
+    }
+
+    [Fact]
+    public async Task A_name_that_sounds_like_the_word_follows_the_exact_matches_unless_the_agency_turns_it_off()
+    {
+        var smith = await PersonAsync("Smith", "Alden");
+        var smyth = await PersonAsync("Smyth", "Alden");
+        await BusinessAsync("Smyth Plumbing");
+
+        var result = await SearchAsync("Smith Alden");
+        Assert.Equal([smith.Id, smyth.Id], PersonsOf(result));
+        var rows = Assert.Single(result.Groups, g => g.Kind == SearchKinds.Person).Items;
+        Assert.Equal([("Name", false), ("Sounds like", true)], rows.Select(r => (r.MatchedOn, r.SoundsLike)));
+        // An organization is never matched by how it sounds.
+        Assert.Empty(IdsOf(await SearchAsync("Smith Plumbing"), SearchKinds.Organization));
+        Assert.Contains(smyth.Id, await NamesListAsync("Smith"));
+
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.SearchSoundsLike, SearchSettings.Off));
+        Assert.Equal([smith.Id], PersonsOf(await SearchAsync("Smith Alden")));
+        Assert.Equal([smith.Id], await NamesListAsync("Smith"));
+    }
+
+    [Fact]
+    public async Task A_name_every_word_of_which_is_a_key_ranks_before_one_the_words_only_begin()
+    {
+        var aaron = await PersonAsync("Aaron", "Leeann");
+        var zimmer = await PersonAsync("Zimmer", "Lee");
+
+        Assert.Equal([zimmer.Id, aaron.Id], PersonsOf(await SearchAsync("Lee")));
+    }
+
+    [Fact]
+    public async Task A_business_is_in_the_organization_group_found_by_a_word_of_its_name()
+    {
+        var shop = await BusinessAsync("Joe's Auto Shop");
+        var three = await BusinessAsync("3M Company");
+
+        var result = await SearchAsync("auto shop");
+        Assert.Equal([shop.Id], IdsOf(result, SearchKinds.Organization));
+        Assert.Empty(PersonsOf(result));
+        Assert.Equal("Joe's Auto Shop", Assert.Single(Assert.Single(result.Groups, g => g.Kind == SearchKinds.Organization).Items).Title);
+        Assert.Equal([three.Id], IdsOf(await SearchAsync("3m company"), SearchKinds.Organization));
+    }
+
+    [Fact]
+    public async Task A_report_or_street_number_lists_no_person_and_digits_alone_are_a_record_number()
+    {
+        var person = await PersonAsync("Halvorsen", "Ingrid");
+        await PersonAsync("Abc", "Plate");
+
+        Assert.Empty(PersonsOf(await SearchAsync("2026-000123")));
+        Assert.Empty(PersonsOf(await SearchAsync("1400")));
+        // A plate holds letters, but a word with a digit is matched as typed, never by the key its letters make.
+        Assert.Empty(PersonsOf(await SearchAsync("ABC1234")));
+        var byNumber = Assert.Single(PersonRows(await SearchAsync(person.RecordNumber.ToString(), SearchKinds.Person)));
+        Assert.Equal((person.Id, "Record number"), (byNumber.RecordId, byNumber.MatchedOn));
+    }
+
+    [Fact]
+    public async Task A_merged_name_an_unidentified_name_by_its_placeholder_and_another_jurisdictions_name_are_not_found()
+    {
+        var survivor = await PersonAsync("Ostrowski", "Bartholomew", dob: Born);
+        var retired = await PersonAsync("Ostrowski", "Bart", dob: Born);
+        await Send(new MergeNamesCommand(survivor.Id, retired.Id, [], "Same person"));
+        var unknown = await PersonAsync("Doe", "Unknownfellow", dob: new DateTime(1970, 1, 1), unidentified: true);
+
+        Assert.Equal([survivor.Id], PersonsOf(await SearchAsync("Ostrowski")));
+        Assert.Empty(PersonsOf(await SearchAsync("Unknownfellow")));
+        Assert.Equal([unknown.Id], PersonsOf(await SearchAsync("1/1/1970")));
+        Assert.Equal([unknown.Id], PersonsOf(await SearchAsync(unknown.RecordNumber.ToString(), SearchKinds.Person)));
+
+        var other = Guid.NewGuid();
+        await using (var db = CreateDb())
+        {
+            db.Names.Add(new Name(other, Acting.AgencyId, NameTypes.Person, "Thistlewood", "Odile", null, null, null, Born,
+                null, null, null, null, null, null, null, null, null, null, null, false, null));
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Empty(PersonsOf(await SearchAsync("Thistlewood")));
+        Assert.Empty(PersonsOf(await SearchAsync("odile thistlewood 4/2/1980")));
+        Assert.Empty(await NamesListAsync("Thistlewood"));
+    }
+
+    [Fact]
+    public async Task The_names_search_and_list_match_a_name_as_the_box_does()
+    {
+        var joanne = await PersonAsync("Pellegrino", "Joanne");
+        var aliased = await PersonAsync("Quillon", "Peter");
+        await Send(new SaveNameAliasCommand(aliased.Id, null, null, "Vantreese", "Pete", null));
+        await BusinessAsync("Pellegrino Bakery");
+
+        // A fragment from inside a name no longer matches (D4); an alias and a comma's surname now do.
+        Assert.Empty(await NamesListAsync("anne"));
+        Assert.Equal([aliased.Id], await NamesListAsync("vantreese"));
+        Assert.Equal([joanne.Id], await NamesListAsync("Pellegrino, Jo"));
+        Assert.Equal([joanne.Id], await NamesListAsync("pellegrino", NameTypes.Person));
+        Assert.Equal(2, (await NamesListAsync("pellegrino")).Count);
+        Assert.Equal([joanne.Id], (await Send(new SearchNamesQuery(NameType: NameTypes.Person, NameContains: "Joanne Pellegrino"))).Select(n => n.Id));
+        Assert.Equal([joanne.Id], await NamesListAsync(joanne.RecordNumber.ToString()));
+    }
+}

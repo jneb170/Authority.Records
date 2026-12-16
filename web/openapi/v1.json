@@ -51861,7 +51861,7 @@
     },
     "/api/v1/names": {
       "get": {
-        "description": "Every filter is optional; nameContains matches the last or business, first and middle names. pageSize defaults to 50; over 200 is a 400. Names merged into another record are left out.",
+        "description": "Every filter is optional; nameContains matches a name as the search box does (each word the start of a word of the name or an alias, \"Doe, J\" for a surname and initial, a date or year of birth beside it, digits alone the record number). pageSize defaults to 50; over 200 is a 400. Names merged into another record are left out.",
         "parameters": [
           {
             "in": "query",

@@ -7,7 +7,7 @@ namespace Modules.Records.Application.Names.Queries.SearchNames;
 
 /// <summary>
 /// Flexible MNI search. All filter parameters are optional — provide any combination.
-/// Name search uses case-insensitive contains on LastOrBusinessName, FirstName, and MiddleName.
+/// The name is matched as the search box matches it (<see cref="NameSearchCriteria"/>, roadmap 1.14, A8).
 /// </summary>
 [RequiresPermission(Permissions.NameRead)]
 [Audited(AuditKind.Search)]

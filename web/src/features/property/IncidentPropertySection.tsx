@@ -806,7 +806,7 @@ function OwnerPicker({
         description={
           held
             ? 'Search by name. A number is never searched here.'
-            : 'Part of the last, first or middle name, or the business name.'
+            : 'A name or the start of one, such as "Doe" or "Doe, J", or a business name.'
         }
         error={error}
         inputValue={text}

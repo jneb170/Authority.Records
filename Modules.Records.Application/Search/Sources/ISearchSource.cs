@@ -1,6 +1,8 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 
+using Modules.Records.Domain.Common;
+
 namespace Modules.Records.Application.Search.Sources;
 
 /// <summary>
@@ -33,13 +35,16 @@ internal sealed record SearchContext(
     RecordAccess Access,
     Guid JurisdictionId,
     SearchTerm Term,
-    AgencySettings Settings);
+    AgencySettings Settings,
+    DateOnly Today);
 
 /// <summary>The sources, in the order D2 shows their groups for a term that is not a number.</summary>
 internal static class SearchSources
 {
     public static readonly IReadOnlyList<ISearchSource> InOrder =
     [
+        new NameSearchSource(SearchKinds.Person, NameTypes.Person),
+        new NameSearchSource(SearchKinds.Organization, NameTypes.Business),
         new LocationSearchSource(),
         new VehicleSearchSource(),
         new PropertySearchSource(),
