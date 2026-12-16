@@ -197,6 +197,8 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
             throw new DomainException("attachment.reason", $"Say why the attachment is being removed, in at least {RemovedReasonMinLength} characters.");
         if (text.Length > RemovedReasonMaxLength)
             throw new DomainException("attachment.reason", $"The reason cannot be longer than {RemovedReasonMaxLength} characters.");
+        if (HasControlCharacter(text, allowLineBreaks: true))
+            throw new DomainException("attachment.reason", "The reason cannot hold control characters.");
 
         base.SoftDelete(userId);
         RemovedAtUtc = DateTime.UtcNow;
@@ -241,14 +243,15 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
         if (slash >= 0)
             name = name[(slash + 1)..];
 
+        // By code point, not by UTF-16 unit, so a format character outside the basic plane (a tag character) goes too; a
+        // lone half of a surrogate pair, which PostgreSQL cannot store, reads as U+FFFD.
         var kept = new System.Text.StringBuilder(name.Length);
-        foreach (var c in name)
+        foreach (var rune in name.EnumerateRunes())
         {
-            var category = char.GetUnicodeCategory(c);
-            if (category is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format
+            if (System.Text.Rune.GetUnicodeCategory(rune) is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format
                 or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator)
                 continue;
-            kept.Append(c);
+            kept.Append(rune.ToString());
         }
 
         var cleaned = kept.ToString().Trim();
@@ -274,13 +277,22 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
             throw new DomainException("attachment.title", "Give the attachment a title.");
         if (title.Length > TitleMaxLength)
             throw new DomainException("attachment.title", $"The title cannot be longer than {TitleMaxLength} characters.");
+        if (HasControlCharacter(title, allowLineBreaks: false))
+            throw new DomainException("attachment.title", "The title cannot hold control characters or line breaks.");
 
         var description = string.IsNullOrWhiteSpace(details.Description) ? null : details.Description.Trim();
         if (description?.Length > DescriptionMaxLength)
             throw new DomainException("attachment.description", $"The description cannot be longer than {DescriptionMaxLength} characters.");
+        if (description is not null && HasControlCharacter(description, allowLineBreaks: true))
+            throw new DomainException("attachment.description", "The description cannot hold control characters.");
 
         return (typeCode, title, description);
     }
+
+    // A control character other than a tab or a line break (a NUL, which PostgreSQL cannot store, or a terminal escape)
+    // is refused in what the uploader types; a title is one line.
+    private static bool HasControlCharacter(string text, bool allowLineBreaks) =>
+        text.Any(c => char.IsControl(c) && !(c == '\t' || (allowLineBreaks && c is '\r' or '\n')));
 }
 
 /// <summary>What the uploader says about a file (D4, D7): its type, title, description and when it was taken.</summary>

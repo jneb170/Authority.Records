@@ -295,6 +295,34 @@ public sealed partial class IncidentReviewFlowTests
     }
 
     [Fact]
+    public async Task A_file_on_an_approved_arrest_needs_the_users_amendment_and_is_noted_on_it()
+    {
+        // Roadmap 1.8, A3: as on an approved incident report, a file is part of what the arrest report says.
+        var arrest = await ApprovedArrestAsync();
+        ActAsOfficer();
+        await using (var without = CreateDb())
+        {
+            without.Attachments.Add(FileOn(AttachmentOwnerTypes.Arrest, arrest.Id, Officer));
+            Assert.Equal("arrest.amendment.required", (await Assert.ThrowsAsync<DomainException>(() => without.SaveChangesAsync())).Code);
+        }
+
+        await Send(new StartArrestAmendmentCommand(arrest.Id, "Add the photo of the injury at booking."));
+        var beforeTheFile = DateTime.UtcNow;
+        await using (var within = CreateDb())
+        {
+            within.Attachments.Add(FileOn(AttachmentOwnerTypes.Arrest, arrest.Id, Officer));
+            await within.SaveChangesAsync();
+        }
+
+        var review = await Send(new GetArrestReviewQuery(arrest.Id));
+        Assert.Equal(ReviewStatuses.Approved, review.ReviewStatus);
+        Assert.True(review.ChangedAfterApproval);
+        Assert.NotNull(Assert.Single(review.Amendments).FirstChangedAtUtc);
+        await using var db = CreateDb();
+        Assert.True(await db.ArrestContributors.AnyAsync(c => c.ArrestId == arrest.Id && c.UserId == Officer && c.LastChangedAtUtc >= beforeTheFile));
+    }
+
+    [Fact]
     public async Task Once_the_agency_stops_reviewing_arrests_a_change_in_an_amendment_does_not_send_it_back()
     {
         await SetAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);

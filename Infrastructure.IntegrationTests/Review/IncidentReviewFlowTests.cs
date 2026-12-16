@@ -447,9 +447,29 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         Assert.Equal("incident.review.pending", ex.Code);
     }
 
+    [Theory]
+    [InlineData(AttachmentOwnerTypes.Case)]
+    [InlineData(AttachmentOwnerTypes.Citation)]
+    public async Task A_file_whose_owner_is_not_the_report_is_not_frozen_by_it(string ownerType)
+    {
+        // Roadmap 1.8, A3: a case or citation is under no freeze. The owner id is the waiting report's own, so only the
+        // owner type keeps the incident's freeze from taking the file for the report's.
+        var (incident, _) = await SubmittedAsync();
+        ActAsOfficer();
+
+        await using (var db = CreateDb())
+        {
+            db.Attachments.Add(FileOn(ownerType, incident.Id, Officer));
+            await db.SaveChangesAsync();
+        }
+
+        await using var check = CreateDb();
+        Assert.Equal(1, await check.Attachments.IgnoreQueryFilters().CountAsync(a => a.OwnerId == incident.Id && a.OwnerType == ownerType));
+    }
+
     /// <summary>A file on <paramref name="ownerId"/>, written straight to the context as a handler would add one.</summary>
-    private Attachment FileOn(string ownerType, Guid ownerId, Guid userId) =>
-        new AttachmentFactory().Create(JurisdictionId, AgencyA, ownerType, ownerId, 1,
+    private Attachment FileOn(string ownerType, Guid ownerId, Guid userId, int sequence = 1) =>
+        new AttachmentFactory().Create(JurisdictionId, AgencyA, ownerType, ownerId, sequence,
             new AttachmentDetails("ScenePhotograph", "Front door", null, null),
             new AttachmentFile("door.jpg", "image/jpeg", 2_048, new string('a', 64)), AttachmentScanStatuses.NotScanned, userId);
 

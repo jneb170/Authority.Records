@@ -107,8 +107,14 @@ public sealed class AttachmentTests
     [InlineData("  scene\r\n.jpg\t ", "scene.jpg")]
     [InlineData("photo\u202Egpj.exe", "photogpj.exe")]
     [InlineData("scan\u0000\u001F 1.pdf", "scan 1.pdf")]
+    [InlineData("scene\U000E0001\U000E0041.jpg", "scene.jpg")]
     public void The_file_name_loses_its_path_and_control_characters(string given, string kept) =>
         Assert.Equal(kept, Create(file: File(name: given)).OriginalFileName);
+
+    [Fact]
+    public void A_lone_half_of_a_surrogate_pair_in_the_file_name_reads_as_the_replacement_character() =>
+        // Built here, not in InlineData, which cannot carry an ill-formed string through test discovery.
+        Assert.Equal("scan\uFFFD.pdf", Create(file: File(name: "scan" + (char)0xD800 + ".pdf")).OriginalFileName);
 
     [Theory]
     [InlineData("")]
@@ -133,6 +139,10 @@ public sealed class AttachmentTests
         Assert.Equal("attachment.title", Assert.Throws<DomainException>(() => Create(details: Details(title: new string('t', 121)))).Code);
         Assert.Equal("attachment.description", Assert.Throws<DomainException>(() => Create(details: Details(description: new string('d', 2001)))).Code);
         Assert.Equal("attachment.type", Assert.Throws<DomainException>(() => Create(details: Details(type: new string('c', 101)))).Code);
+        Assert.Equal("attachment.title", Assert.Throws<DomainException>(() => Create(details: Details(title: "Scene\u0000photo"))).Code);
+        Assert.Equal("attachment.title", Assert.Throws<DomainException>(() => Create(details: Details(title: "Scene\nphoto"))).Code);
+        Assert.Equal("attachment.description", Assert.Throws<DomainException>(() => Create(details: Details(description: "Front\u001B[2Jdoor"))).Code);
+        Assert.Equal("Front door.\r\nTaken from the street.", Create(details: Details(description: "Front door.\r\nTaken from the street.")).Description);
 
         var untyped = Create(details: Details(type: "  ", title: new string('t', 120), description: " "));
         Assert.Null(untyped.TypeCode);
@@ -182,6 +192,7 @@ public sealed class AttachmentTests
 
         Assert.Equal("attachment.reason", Assert.Throws<DomainException>(() => attachment.Remove(" Oops ", remover)).Code);
         Assert.Equal("attachment.reason", Assert.Throws<DomainException>(() => attachment.Remove(new string('r', 501), remover)).Code);
+        Assert.Equal("attachment.reason", Assert.Throws<DomainException>(() => attachment.Remove("Wrong\u0000incident", remover)).Code);
         attachment.Remove("  Wrong incident: belongs on 26-000124.  ", remover);
 
         Assert.True(attachment.IsRemoved);

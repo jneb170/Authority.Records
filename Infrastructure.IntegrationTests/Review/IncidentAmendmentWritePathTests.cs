@@ -327,4 +327,34 @@ public sealed partial class IncidentReviewFlowTests
         Assert.True(contributor.LastChangedAtUtc >= beforeTheFile);
         Assert.Equal(1, await db.Attachments.IgnoreQueryFilters().CountAsync(a => a.OwnerId == incidentId));
     }
+
+    [Fact]
+    public async Task Where_re_approval_is_required_a_file_sends_the_report_back_and_the_amended_report_takes_files_as_a_reopened_one()
+    {
+        // Roadmap 1.8, A3: the first file in an amendment sends the report back for approval, as any amended change does;
+        // back in review, the report is changed as a reopened one, so another user's file needs no amendment of theirs.
+        await SetAsync(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.RequiresReapproval);
+        var (incidentId, _) = await ApprovedRobberyWithArrestAsync();
+        ActAsOfficer();
+        await Send(new StartIncidentAmendmentCommand(incidentId, "Add the scene photo the DA asked for."));
+        await using (var first = CreateDb())
+        {
+            first.Attachments.Add(FileOn(AttachmentOwnerTypes.Incident, incidentId, Officer));
+            await first.SaveChangesAsync();
+        }
+        await using (var db = CreateDb())
+            Assert.Equal(ReviewStatuses.Amended, (await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId)).ReviewStatus);
+
+        ActAsSergeant();
+        await using (var second = CreateDb())
+        {
+            second.Attachments.Add(FileOn(AttachmentOwnerTypes.Incident, incidentId, Sergeant, sequence: 2));
+            await second.SaveChangesAsync();
+        }
+
+        await using var check = CreateDb();
+        Assert.Equal(2, await check.Attachments.IgnoreQueryFilters().CountAsync(a => a.OwnerId == incidentId));
+        Assert.Equal(ReviewStatuses.Amended, (await check.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.Id == incidentId)).ReviewStatus);
+        Assert.True(await check.IncidentContributors.IgnoreQueryFilters().AnyAsync(c => c.IncidentId == incidentId && c.UserId == Sergeant));
+    }
 }

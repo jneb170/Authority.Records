@@ -257,6 +257,11 @@ internal static partial class AuditLogEntryFactory
     private static string Confirmed(string[]? confirmed)
         => confirmed is { Length: > 0 } ? $" (confirmed as restricted access or limited to units: {string.Join(", ", confirmed)})" : "";
 
+    // An attachment's reference on its record (roadmap 1.8: INC-A3); never throws, since a row must be written whatever the
+    // event holds.
+    private static string AttachmentReference(string? ownerType, int sequence) =>
+        AttachmentOwnerTypes.PrefixOf(ownerType) is { } prefix ? $"{prefix}-A{sequence}" : $"A{sequence}";
+
     private static string Truncate(string value, int maxLength)
     {
         if (value.Length <= maxLength)
@@ -921,6 +926,23 @@ internal static partial class AuditLogEntryFactory
             case VehicleStatusRemovedDomainEvent removed:
                 return new AuditLogMetadata("Warning", "VehicleStatus", "Removed",
                     Truncate($"Vehicle status entry removed as entered in error. Reason: {Scrubbed(removed.Reason, tokenizer)}", AuditMessageMaxLength));
+
+            // Attachments (roadmap 1.8, D21 and D22): named by their reference on the record (INC-A3), never by the file's
+            // original name, which no event carries; the title and description stay in the payload, masked as typed text.
+            case AttachmentAddedDomainEvent added:
+                return new AuditLogMetadata("Information", "Attachment", "Added",
+                    $"Attachment {AttachmentReference(added.OwnerType, added.Sequence)} added ({added.FileKind}).");
+            case AttachmentDetailsChangedDomainEvent changed:
+                return new AuditLogMetadata("Information", "Attachment", "DetailsChanged",
+                    $"Details of attachment {AttachmentReference(changed.OwnerType, changed.Sequence)} changed.");
+            // The reason is record content, kept readable as a void's is.
+            case AttachmentRemovedDomainEvent removed:
+                return new AuditLogMetadata("Warning", "Attachment", "Removed",
+                    Truncate($"Attachment {AttachmentReference(removed.OwnerType, removed.Sequence)} removed as added in error. " +
+                             $"Reason: {Scrubbed(removed.RemovedReason, tokenizer)}", AuditMessageMaxLength));
+            case AttachmentRestoredDomainEvent restored:
+                return new AuditLogMetadata("Information", "Attachment", "Restored",
+                    $"Attachment {AttachmentReference(restored.OwnerType, restored.Sequence)} restored.");
 
             // A citation's vehicle link (D16): the citation's agency's own trail, ids and the state only, never the plate.
             case CitationVehicleLinkedDomainEvent linked:
