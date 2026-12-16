@@ -1,0 +1,116 @@
+using MediatR;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Search.Sources;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Search;
+
+/// <summary>The fixed bounds of a search (roadmap 1.14, A6): not settings, as the minimum term and the cap are not.</summary>
+public sealed class SearchOptions
+{
+    /// <summary>How long a whole search may take, waiting for a read-model rebuild included, before it fails.</summary>
+    public TimeSpan Budget { get; set; } = TimeSpan.FromSeconds(10);
+}
+
+/// <summary>
+/// Runs a search (roadmap 1.14, "The handler"): reads the term once, then each source the caller reads, in the order its
+/// group is shown (D2), one after another on this handler's own context, each with two statements: the matching ids best
+/// first, capped, and the rows of those shown (D15). The whole search has <see cref="SearchOptions.Budget"/>, and waits
+/// within it for a rebuild of the read models to end (A6); either running out fails it, as a failing group does: never a
+/// partial answer.
+/// </summary>
+public sealed class SearchAllHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IOptions<SearchOptions>? options = null,
+    TimeProvider? time = null) : IRequestHandler<SearchAllQuery, SearchAllResult>
+{
+    /// <summary>The most results one kind lists (<see cref="ListPaging.MaxPageSize"/>): what one request can enumerate.</summary>
+    public const int KindCap = ListPaging.MaxPageSize;
+
+    private readonly TimeSpan _budget = options?.Value.Budget ?? new SearchOptions().Budget;
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
+    public async Task<SearchAllResult> Handle(SearchAllQuery request, CancellationToken cancellationToken)
+    {
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(_budget);
+        var jurisdictionId = tenant.GetJurisdictionId();
+
+        var started = await WaitForRebuildAsync(jurisdictionId, budget.Token, cancellationToken);
+        SearchAllResult result;
+        try
+        {
+            result = await SearchAsync(request, jurisdictionId, budget.Token);
+        }
+        catch (OperationCanceledException) when (budget.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw SearchUnavailableException.TimedOut();
+        }
+
+        // A rebuild that began while the groups were read may have emptied a table under them: "nothing found" could be
+        // false, so the search fails rather than answer.
+        if (RebuildReadModelsHandler.StartedCount(jurisdictionId) != started)
+            throw SearchUnavailableException.Rebuilding();
+        return result;
+    }
+
+    /// <summary>Waits, within the budget, for a rebuild of the jurisdiction to end; the rebuilds started by then.</summary>
+    private static async Task<long> WaitForRebuildAsync(Guid jurisdictionId, CancellationToken budget, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var started = RebuildReadModelsHandler.StartedCount(jurisdictionId);
+            var idle = RebuildReadModelsHandler.WhenIdleAsync(jurisdictionId);
+            if (idle.IsCompleted)
+                return started;
+            try
+            {
+                await idle.WaitAsync(budget);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw SearchUnavailableException.Rebuilding();
+            }
+        }
+    }
+
+    private async Task<SearchAllResult> SearchAsync(SearchAllQuery request, Guid jurisdictionId, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        var settings = await AgencySettings.ReadAsync(db, access.AgencyId, cancellationToken);
+        var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(_time.GetUtcNow().UtcDateTime, zone));
+        var context = new SearchContext(db, access, jurisdictionId, SearchTermReader.Read(request.Term, today), settings);
+
+        // Without a kind each group shows the agency's number and says whether there are more (A9); with one, that group
+        // is counted to the cap and paged.
+        var perGroup = settings.EffectiveInt(ConfigurationKeys.SearchResultsPerGroup);
+        var cap = request.Kind is null ? perGroup : KindCap;
+
+        var groups = new List<SearchResultGroupDto>();
+        var searched = new List<string>();
+        foreach (var source in SearchSources.For(context.Term))
+        {
+            if (!source.IsReadable(access) || (request.Kind is not null && request.Kind != source.Kind))
+                continue;
+            searched.Add(source.Kind);
+
+            var ids = await source.MatchAsync(context, cap + 1, cancellationToken);
+            if (ids.Count == 0)
+                continue;
+            var shown = request.Kind is null
+                ? ids.Take(perGroup).ToList()
+                : ids.Take(cap).Skip((request.PageNumber - 1) * request.PageSize).Take(request.PageSize).ToList();
+            var rows = shown.Count == 0 ? [] : await source.RowsAsync(context, shown, cancellationToken);
+            groups.Add(new SearchResultGroupDto(source.Kind, rows, Math.Min(ids.Count, cap), ids.Count > cap));
+        }
+
+        return new SearchAllResult(groups, searched, request.PageNumber, request.PageSize);
+    }
+}

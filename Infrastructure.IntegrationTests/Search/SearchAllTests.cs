@@ -1,0 +1,404 @@
+using Authority.Records.Testing;
+using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
+using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
+using Modules.Records.Application.Incidents.Commands.VoidIncident;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Application.Search;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
+
+namespace Infrastructure.IntegrationTests.Search;
+
+/// <summary>
+/// Roadmap 1.14 PR 3a, search across indices through the real pipeline on SQLite: the report and location groups found
+/// and not found by each reading of the term, ranked; each group only for a caller who reads its type, in an agency for
+/// the reports; a record the caller may not see absent and uncounted; nothing found by a description; one audit row a
+/// search naming every row; and the bounds of A6 (waiting for a rebuild). The budget and a failing group are in
+/// <see cref="SearchAllBudgetTests"/>; PostgreSQL's plans and case folding in <c>PostgresSearchAllTests</c>.
+/// </summary>
+public sealed class SearchAllTests : MasterIndexHarness
+{
+    private static readonly IReadOnlySet<string> Officer = RolePermissions.For(RoleNames.Officer);
+    private static readonly Guid Colleague = Guid.NewGuid();
+    private static readonly DefaultLifecyclePolicy<Incident> Policy = new(new DefaultClosePolicy<Incident>());
+
+    // ---- Records ----
+
+    /// <summary>An incident of the acting agency (or <paramref name="jurisdictionId"/>), open unless a draft is asked for.</summary>
+    private async Task<(Guid Id, long RecordNumber)> IncidentAsync(
+        string number, string cfs = "", string local = "", string description = "Search test incident", bool open = true,
+        Guid? jurisdictionId = null)
+    {
+        var incident = new IncidentFactory().Create(new CreateIncidentRequest
+        {
+            JurisdictionId = jurisdictionId ?? JurisdictionId,
+            AgencyId = Acting.AgencyId,
+            Details = new IncidentDetails { IncidentNum = number, Description = description, CFSNum = cfs, LocalNum = local },
+        });
+        if (open)
+            incident.Open(new UserModificationContext(Acting.UserId), Policy);
+        await using var db = CreateDb();
+        db.Incidents.Add(incident);
+        await db.SaveChangesAsync();
+        return (incident.Id, incident.RecordNumber);
+    }
+
+    private async Task<(Guid Id, long RecordNumber)> ArrestAsync(string number)
+    {
+        var nameId = await CreateNameAsync("SEARCHABLE", "SAM");
+        var arrest = new Arrest(JurisdictionId, Acting.AgencyId, nameId, new DateTime(2026, 12, 1, 9, 0, 0), number, null);
+        await using var db = CreateDb();
+        db.Arrests.Add(arrest);
+        await db.SaveChangesAsync();
+        return (arrest.Id, arrest.RecordNumber);
+    }
+
+    private async Task<(Guid Id, long RecordNumber)> CitationAsync(string number)
+    {
+        var citation = new Citation(JurisdictionId, Acting.AgencyId, "Speeding", new DateTime(2026, 12, 2), number);
+        await using var db = CreateDb();
+        db.Citations.Add(citation);
+        await db.SaveChangesAsync();
+        return (citation.Id, citation.RecordNumber);
+    }
+
+    private async Task<(Guid Id, long RecordNumber)> LocationAsync(
+        string street, string city, string? number = null, string? zip = null, string? place = null,
+        Guid? preDirection = null, Guid? streetType = null, Guid? jurisdictionId = null)
+    {
+        var location = new Location(jurisdictionId ?? JurisdictionId, street, city, streetNumber: number, preDirectionId: preDirection,
+            streetTypeId: streetType, zip: zip, commonPlaceName: place);
+        await using var db = CreateDb();
+        db.Locations.Add(location);
+        await db.SaveChangesAsync();
+        return (location.Id, location.RecordNumber);
+    }
+
+    private async Task RestrictAsync(Guid recordId, string recordType, RecordRestrictions restriction)
+    {
+        await using var db = CreateDb();
+        db.Set<RestrictedRecord>().Add(new RestrictedRecord(recordId, JurisdictionId, AgencyA, recordType, restriction,
+            new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc)));
+        await db.SaveChangesAsync();
+    }
+
+    // ---- Searching ----
+
+    private Task<SearchAllResult> SearchAsync(string term, string? kind = null, int page = 1, int pageSize = 25) =>
+        Send(new SearchAllQuery(term, kind, page, pageSize));
+
+    private static SearchResultGroupDto? GroupOf(SearchAllResult result, string kind) => result.Groups.SingleOrDefault(g => g.Kind == kind);
+
+    private static List<Guid> IdsOf(SearchAllResult result, string kind) =>
+        GroupOf(result, kind)?.Items.Select(i => i.RecordId).ToList() ?? [];
+
+    private async Task<List<AuditLogReadModel>> SearchRowsAsync()
+    {
+        await using var db = CreateDb();
+        return await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.RequestName == nameof(SearchAllQuery))
+            .OrderBy(a => a.OccurredOnUtc)
+            .ToListAsync();
+    }
+
+    // ---- Found and not found ----
+
+    [Fact]
+    public async Task Each_report_is_found_by_each_of_its_numbers_and_by_its_record_number_and_its_case_by_the_incidents()
+    {
+        var incident = await IncidentAsync("26-SR00001", cfs: "CFS-77001", local: "LOC-55001");
+        var arrest = await ArrestAsync("AR-26-0042");
+        var citation = await CitationAsync("CT-26-0099");
+        var caseId = await Send(new OpenCaseCommand(incident.Id));
+
+        var byNumber = await SearchAsync("26-sr00001");
+        var item = Assert.Single(GroupOf(byNumber, SearchKinds.Incident)!.Items);
+        Assert.Equal((incident.Id, incident.RecordNumber, "26-SR00001", "Incident number"), (item.RecordId, item.RecordNumber, item.Title, item.MatchedOn));
+        Assert.Equal(["CFS CFS-77001", "Local LOC-55001"], item.Details);
+        var caseItem = Assert.Single(GroupOf(byNumber, SearchKinds.Case)!.Items);
+        Assert.Equal((caseId, incident.RecordNumber, "26-SR00001", "Incident number"), (caseItem.RecordId, caseItem.RecordNumber, caseItem.Title, caseItem.MatchedOn));
+
+        Assert.Equal("CFS number", Assert.Single(GroupOf(await SearchAsync("CFS-77001"), SearchKinds.Incident)!.Items).MatchedOn);
+        Assert.Equal("Local number", Assert.Single(GroupOf(await SearchAsync("loc-55001"), SearchKinds.Incident)!.Items).MatchedOn);
+        // A run inside the number, as typed from a partial memory of it.
+        Assert.Equal([incident.Id], IdsOf(await SearchAsync("SR0000"), SearchKinds.Incident));
+
+        var arrestItem = Assert.Single(GroupOf(await SearchAsync("ar-26-0042"), SearchKinds.Arrest)!.Items);
+        Assert.Equal((arrest.Id, "AR-26-0042", "Arrest number"), (arrestItem.RecordId, arrestItem.Title, arrestItem.MatchedOn));
+        var citationItem = Assert.Single(GroupOf(await SearchAsync("CT-26-0099"), SearchKinds.Citation)!.Items);
+        Assert.Equal((citation.Id, "CT-26-0099", "Citation number", "Pending"),
+            (citationItem.RecordId, citationItem.Title, citationItem.MatchedOn, citationItem.Status));
+
+        // The record number alone: each type's own, matched as the record number.
+        foreach (var (kind, (id, recordNumber)) in new[]
+                 {
+                     (SearchKinds.Incident, incident), (SearchKinds.Arrest, arrest), (SearchKinds.Citation, citation),
+                 })
+        {
+            var found = GroupOf(await SearchAsync(recordNumber.ToString()), kind)!.Items.Single(i => i.RecordId == id);
+            Assert.Equal("Record number", found.MatchedOn);
+        }
+
+        var nothing = await SearchAsync("26-ZZ99999");
+        Assert.Empty(nothing.Groups);
+        Assert.Equal(
+            [SearchKinds.Incident, SearchKinds.Arrest, SearchKinds.Citation, SearchKinds.Case, SearchKinds.Location],
+            nothing.SearchedKinds);
+    }
+
+    [Fact]
+    public async Task Reports_rank_the_exact_number_then_a_prefix_then_a_run_inside_then_the_newest()
+    {
+        var inside = await IncidentAsync("AX-1001");
+        var olderPrefix = await IncidentAsync("X-1000");
+        var exact = await IncidentAsync("X-100");
+        var newerPrefix = await IncidentAsync("X-1002");
+
+        Assert.Equal([exact.Id, newerPrefix.Id, olderPrefix.Id, inside.Id], IdsOf(await SearchAsync("x-100"), SearchKinds.Incident));
+    }
+
+    [Fact]
+    public async Task Without_a_kind_a_group_shows_the_agencys_number_and_says_there_are_more_and_with_one_it_is_counted_and_paged()
+    {
+        var ids = new List<Guid>();
+        for (var i = 1; i <= 7; i++)
+            ids.Add((await IncidentAsync($"MORE-{i:D4}")).Id);
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.SearchResultsPerGroup, "5"));
+
+        var all = GroupOf(await SearchAsync("MORE-"), SearchKinds.Incident)!;
+        Assert.Equal(5, all.Items.Count);
+        Assert.Equal((5, true), (all.Count, all.CountIsCapped));
+
+        var kind = await SearchAsync("MORE-", SearchKinds.Incident, page: 2, pageSize: 3);
+        Assert.Equal([SearchKinds.Incident], kind.SearchedKinds);
+        var group = Assert.Single(kind.Groups);
+        Assert.Equal((7, false), (group.Count, group.CountIsCapped));
+        // Newest first, so the second page of three holds the fourth, third and second written.
+        Assert.Equal([ids[3], ids[2], ids[1]], group.Items.Select(i => i.RecordId));
+    }
+
+    [Fact]
+    public async Task A_location_is_found_by_number_and_street_by_city_by_place_by_zip_and_by_record_number()
+    {
+        var mall = await LocationAsync("Elm", "Plano", number: "4512", zip: "75074", place: "Collin Creek Mall");
+        await LocationAsync("Oak", "Allen", number: "4512", zip: "75002");
+
+        Assert.Equal([mall.Id], IdsOf(await SearchAsync("4512 elm"), SearchKinds.Location));
+        Assert.Equal([mall.Id], IdsOf(await SearchAsync("PLANO"), SearchKinds.Location));
+        Assert.Equal([mall.Id], IdsOf(await SearchAsync("75074"), SearchKinds.Location));
+        var byPlace = Assert.Single(GroupOf(await SearchAsync("collin creek"), SearchKinds.Location)!.Items);
+        Assert.Equal(("4512 Elm", "Place name"), (byPlace.Title, byPlace.MatchedOn));
+        Assert.Equal(["Collin Creek Mall", "Plano 75074"], byPlace.Details);
+        Assert.Equal("Record number",
+            GroupOf(await SearchAsync(mall.RecordNumber.ToString()), SearchKinds.Location)!.Items.Single(i => i.RecordId == mall.Id).MatchedOn);
+
+        // Every word must match, each somewhere in the address (A4).
+        Assert.Null(GroupOf(await SearchAsync("4512 Elm Allen"), SearchKinds.Location));
+        Assert.Equal(2, GroupOf(await SearchAsync("4512"), SearchKinds.Location)!.Count);
+    }
+
+    [Fact]
+    public async Task An_address_with_its_direction_and_street_type_abbreviated_or_spelled_out_finds_the_same_location()
+    {
+        var east = await RoleAsync(PicklistTypes.Direction, "E");
+        var street = await RoleAsync(PicklistTypes.StreetType, "St");
+        var location = await LocationAsync("14th", "Austin", number: "909", preDirection: east, streetType: street);
+        await LocationAsync("14th", "Austin", number: "909", preDirection: await RoleAsync(PicklistTypes.Direction, "W"), streetType: street);
+
+        Assert.Equal([location.Id], IdsOf(await SearchAsync("909 E 14th St"), SearchKinds.Location));
+        Assert.Equal([location.Id], IdsOf(await SearchAsync("909 East 14th Street"), SearchKinds.Location));
+        Assert.Equal([location.Id], IdsOf(await SearchAsync("909 e. 14th st."), SearchKinds.Location));
+        Assert.Equal("909 E 14th St", Assert.Single(GroupOf(await SearchAsync("909 East 14th"), SearchKinds.Location)!.Items).Title);
+        Assert.Null(GroupOf(await SearchAsync("909 E 14th Ave"), SearchKinds.Location));
+    }
+
+    [Fact]
+    public async Task A_short_word_matches_only_the_start_of_a_word()
+    {
+        var route = await LocationAsync("FM 544", "Wylie", number: "200");
+        await LocationAsync("Lavon Dr", "Wylie", number: "201");
+
+        // "FM" begins a word of the street; "on" is inside "Lavon" but begins no word, so it matches nothing.
+        Assert.Equal([route.Id], IdsOf(await SearchAsync("FM 544"), SearchKinds.Location));
+        Assert.Null(GroupOf(await SearchAsync("Wylie on"), SearchKinds.Location));
+        Assert.Equal(2, GroupOf(await SearchAsync("Wylie"), SearchKinds.Location)!.Count);
+    }
+
+    // ---- What the caller may see ----
+
+    [Fact]
+    public async Task Restricted_deleted_and_other_agency_reports_are_absent_and_uncounted()
+    {
+        var shown = await IncidentAsync("HID-00001");
+        var sensitive = await IncidentAsync("HID-00002");
+        var internalOne = await IncidentAsync("HID-00003");
+        var deleted = await IncidentAsync("HID-00004", open: false);
+        await Send(new SoftDeleteIncidentCommand(deleted.Id));
+        await RestrictAsync(sensitive.Id, RestrictableRecordTypes.Incident, RecordRestrictions.Sensitive);
+        await RestrictAsync(internalOne.Id, RestrictableRecordTypes.Incident, RecordRestrictions.Internal);
+        var juvenile = await ArrestAsync("HID-A0001");
+        await RestrictAsync(juvenile.Id, RestrictableRecordTypes.Arrest, RecordRestrictions.Juvenile);
+        var acting = Acting;
+        ActAs(acting.UserId, AgencyB);
+        await IncidentAsync("HID-00005");
+
+        // A colleague who qualifies for no restriction, and may list deleted incidents.
+        ActAs(Colleague, AgencyA);
+        ActWith(new HashSet<string>(Officer) { Permissions.IncidentDelete });
+        var result = await SearchAsync("HID-");
+        var incidents = GroupOf(result, SearchKinds.Incident)!;
+        Assert.Equal([shown.Id], incidents.Items.Select(i => i.RecordId));
+        Assert.Equal((1, false), (incidents.Count, incidents.CountIsCapped));
+        Assert.Null(GroupOf(result, SearchKinds.Arrest));
+        Assert.Null(GroupOf(await SearchAsync(sensitive.RecordNumber.ToString()), SearchKinds.Incident));
+
+        // The juvenile arrest's author qualifies for it (roadmap 1.3), as on every other surface.
+        ActAs(acting.UserId, AgencyA);
+        ActWith(Officer);
+        Assert.Equal([juvenile.Id], IdsOf(await SearchAsync("HID-A0001"), SearchKinds.Arrest));
+    }
+
+    [Fact]
+    public async Task A_report_outside_the_callers_read_scope_is_absent()
+    {
+        var mine = await IncidentAsync("SCOPE-0001");
+        ActAs(Colleague, AgencyA);
+        await IncidentAsync("SCOPE-0002");
+
+        ActAs(UserA, AgencyA);
+        ActWith(Officer, new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own });
+        var result = await SearchAsync("SCOPE-");
+        Assert.Equal([mine.Id], IdsOf(result, SearchKinds.Incident));
+        Assert.Equal(1, GroupOf(result, SearchKinds.Incident)!.Count);
+    }
+
+    [Fact]
+    public async Task A_case_whose_incident_was_voided_or_deleted_is_not_found_and_the_voided_incident_is()
+    {
+        var voided = await IncidentAsync("CASEV-0001");
+        await Send(new OpenCaseCommand(voided.Id));
+        await Send(new VoidIncidentCommand(voided.Id, "Duplicate of another report"));
+        var deleted = await IncidentAsync("CASED-0001");
+        await Send(new OpenCaseCommand(deleted.Id));
+        // An opened incident cannot be deleted through the application; this covers one deleted some other way.
+        await using (var db = CreateDb())
+        {
+            (await db.Incidents.SingleAsync(i => i.Id == deleted.Id)).SoftDelete(UserA);
+            await db.SaveChangesAsync();
+        }
+
+        var result = await SearchAsync("CASEV-0001");
+        Assert.Equal([voided.Id], IdsOf(result, SearchKinds.Incident));
+        Assert.Null(GroupOf(result, SearchKinds.Case));
+        Assert.Empty((await SearchAsync("CASED-0001")).Groups);
+    }
+
+    [Fact]
+    public async Task Without_a_types_read_its_group_is_neither_searched_nor_shown()
+    {
+        await CitationAsync("CT-NOREAD-1");
+        await LocationAsync("Noread Ln", "Plano", number: "12");
+
+        ActWith(new HashSet<string>(Officer.Except([Permissions.CitationRead, Permissions.LocationRead])));
+        var result = await SearchAsync("NOREAD");
+        Assert.Empty(result.Groups);
+        Assert.DoesNotContain(SearchKinds.Citation, result.SearchedKinds);
+        Assert.DoesNotContain(SearchKinds.Location, result.SearchedKinds);
+
+        var asked = await SearchAsync("CT-NOREAD-1", SearchKinds.Citation);
+        Assert.Empty(asked.Groups);
+        Assert.Empty(asked.SearchedKinds);
+    }
+
+    [Fact]
+    public async Task Without_records_read_the_search_is_refused_and_audited_as_denied()
+    {
+        ActWith(new HashSet<string>(Officer.Except([Permissions.RecordsRead])));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => SearchAsync("26-H00001"));
+
+        Assert.Equal(AuditOutcomes.Denied, Assert.Single(await SearchRowsAsync()).Outcome);
+    }
+
+    [Fact]
+    public async Task A_user_working_in_no_agency_gets_no_report_group_and_no_other_jurisdictions_location()
+    {
+        await IncidentAsync("ELMNA-0001");
+        var ours = await LocationAsync("Elmna", "Plano", number: "7");
+        await LocationAsync("Elmna", "Plano", number: "7", jurisdictionId: Guid.NewGuid());
+
+        Assert.Equal([ours.Id], IdsOf(await SearchAsync("Elmna"), SearchKinds.Location));
+
+        ActAs(UserA, Guid.Empty);
+        var result = await SearchAsync("ELMNA");
+        Assert.Equal([SearchKinds.Location], result.SearchedKinds);
+        Assert.Equal([ours.Id], IdsOf(result, SearchKinds.Location));
+    }
+
+    [Fact]
+    public async Task A_word_only_in_a_description_finds_nothing()
+    {
+        await IncidentAsync("26-DESC-001", description: "Zebracorn taken from the garage");
+
+        Assert.Empty((await SearchAsync("Zebracorn")).Groups);
+    }
+
+    // ---- Audit ----
+
+    [Fact]
+    public async Task Each_search_writes_its_own_row_naming_every_row_shown_with_an_identifier_run_tokenized()
+    {
+        var incident = await IncidentAsync("AUD-0001");
+        var location = await LocationAsync("Audley", "Plano", number: "300");
+
+        await SearchAsync("AUD");
+        await SearchAsync("AUD");
+
+        var rows = await SearchRowsAsync();
+        Assert.Equal(2, rows.Count);
+        await using (var db = CreateDb())
+        {
+            foreach (var row in rows)
+            {
+                Assert.Equal((nameof(AuditKind.Search), AuditOutcomes.Succeeded), (row.Category, row.Outcome));
+                var subjects = await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(s => s.AuditEntryId == row.Id)
+                    .Select(s => new { s.RecordType, s.RecordId }).ToListAsync();
+                Assert.Equal(
+                    [(AuditSubjects.Incident, incident.Id), (AuditSubjects.Location, location.Id)],
+                    subjects.Select(s => (s.RecordType, s.RecordId!.Value)).OrderBy(s => s.RecordType));
+            }
+        }
+
+        await SearchAsync("123-45-6789");
+        var shaped = (await SearchRowsAsync()).Last();
+        IdentifierLeakAssert.NotInJson(shaped.Payload!, "6789", "123-45");
+    }
+
+    // ---- Waiting for a rebuild (A6) ----
+
+    [Fact]
+    public async Task A_search_waits_for_a_rebuild_of_the_read_models_and_then_answers()
+    {
+        Task<SearchAllResult> search;
+        using (RebuildReadModelsHandler.Begin(JurisdictionId))
+        {
+            search = SearchAsync("WAIT-0001");
+            // Written while the rebuild runs: found only by a search that waited for it to end.
+            await IncidentAsync("WAIT-0001");
+        }
+
+        Assert.Single(IdsOf(await search, SearchKinds.Incident));
+    }
+}

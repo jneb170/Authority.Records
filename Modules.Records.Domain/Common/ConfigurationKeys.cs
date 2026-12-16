@@ -828,6 +828,23 @@ public static class ConfigurationKeys
     public const int MinPublicMinimumCellCount = 5;
     public const int MaxPublicMinimumCellCount = 20;
 
+    /// <summary>
+    /// How many results each group of the search box shows before "More" (roadmap 1.14, D19). 5 to 50; no law sets it.
+    /// </summary>
+    public const string SearchResultsPerGroup = "SearchResultsPerGroup";
+
+    public const int DefaultSearchResultsPerGroup = 10;
+    public const int MinSearchResultsPerGroup = 5;
+    public const int MaxSearchResultsPerGroup = 50;
+
+    /// <summary>
+    /// Whether the search box also lists persons whose last or first name sounds like a word typed, after the exact
+    /// matches (roadmap 1.14, D5): <c>On</c> or <c>Off</c>.
+    /// </summary>
+    public const string SearchSoundsLike = "SearchSoundsLike";
+
+    public const string DefaultSearchSoundsLike = "On";
+
     /// <summary>How precisely public outputs give a location (D42): <c>HundredBlock</c>, or <c>Area</c> where blocks hold one house.</summary>
     public const string PublicLocationPrecision = "PublicLocationPrecision";
 

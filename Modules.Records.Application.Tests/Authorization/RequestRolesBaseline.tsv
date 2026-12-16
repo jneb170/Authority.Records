@@ -605,3 +605,4 @@ Modules.Records.Application.CourtOrderRegister.ReopenCourtOrderScopeCommand	Reco
 Modules.Records.Application.CourtOrderRegister.SetAsideCourtOrderCandidatesCommand	Records,RecordsSupervisor	court-orders
 Modules.Records.Application.CourtOrderRegister.SetCourtOrderDueDateCommand	Records,RecordsSupervisor	court-orders
 Modules.Records.Application.CourtOrderRegister.UpdateCourtOrderCommand	Records,RecordsSupervisor	court-orders
+Modules.Records.Application.Search.SearchAllQuery	Admin,Analyst,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor	records

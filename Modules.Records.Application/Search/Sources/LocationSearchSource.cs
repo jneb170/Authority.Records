@@ -1,0 +1,171 @@
+using System.Linq.Expressions;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Locations;
+using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Search.Sources;
+
+/// <summary>
+/// Locations (roadmap 1.14, D7, A4, A5): every word must match, each in any field of the address. A word of digits is a
+/// street number (its start) and, of five digits, a ZIP code's start; it also matches the start of a word of the street
+/// name or place name, for a numbered route ("FM 544", "Highway 75"). A direction or street type ("E", "East", "St",
+/// "Street"), which a location stores as a picklist id, is resolved to the jurisdiction's items first and matches the
+/// location's id columns, or its text as any other word. Any other word matches the street name, city or place name,
+/// lower-cased: contained, or for one or two characters the start of a word (A5). A term of digits alone is also the
+/// record number. Through the read model's <c>WhereVisibleTo</c> and the jurisdiction. Ranked: the record number, then
+/// by street.
+/// </summary>
+internal sealed class LocationSearchSource : ISearchSource
+{
+    public string Kind => SearchKinds.Location;
+
+    public bool IsReadable(RecordAccess access) => access.CanReadLocations;
+
+    public async Task<IReadOnlyList<Guid>> MatchAsync(SearchContext context, int take, CancellationToken cancellationToken)
+    {
+        var term = context.Term;
+        var (jurisdictionId, number) = (context.JurisdictionId, term.RecordNumber ?? ReportNumberMatch.NoRecordNumber);
+        var query = context.Db.LocationReadModels.AsNoTracking().WhereVisibleTo(context.Access)
+            .Where(l => l.JurisdictionId == jurisdictionId);
+
+        if (term.IsRecordNumberOnly)
+            query = query.Where(l => l.JurisdictionId == jurisdictionId && l.RecordNumber == number);
+        else
+        {
+            var tests = await WordTestsAsync(context, cancellationToken);
+            if (term.RecordNumber is not null)
+            {
+                // Digits alone are one word: the record number, or that word as a street number or ZIP code.
+                tests[0] = SearchPredicates.Any<LocationReadModel>(
+                    [l => l.JurisdictionId == jurisdictionId && l.RecordNumber == number, tests[0]]);
+            }
+
+            foreach (var test in tests)
+                query = query.Where(test);
+        }
+
+        return await query
+            .OrderBy(l => l.RecordNumber == number ? 0 : 1)
+            .ThenBy(l => l.StreetAddress)
+            .ThenBy(l => l.StreetNumber)
+            .ThenByDescending(l => l.RecordNumber)
+            .Select(l => l.Id)
+            .Take(take)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<SearchResultItemDto>> RowsAsync(
+        SearchContext context, IReadOnlyList<Guid> ids, CancellationToken cancellationToken)
+    {
+        var rows = await context.Db.LocationReadModels.AsNoTracking().WhereVisibleTo(context.Access)
+            .Where(l => ids.Contains(l.Id))
+            .ToListAsync(cancellationToken);
+        var dtos = (await LocationAddressFormatter.ToDtosAsync(context.Db, context.JurisdictionId, rows, cancellationToken))
+            .ToDictionary(l => l.Id);
+        var textWords = context.Term.Words.Where(w => !w.All(char.IsAsciiDigit)).Select(SearchText.Lower).ToList();
+
+        return ids.Where(dtos.ContainsKey).Select(id => dtos[id]).Select(l =>
+        {
+            var street = LocationAddressFormatter.StreetLine(l);
+            var place = string.IsNullOrWhiteSpace(l.CommonPlaceName) ? null : l.CommonPlaceName.Trim();
+            var title = !string.IsNullOrWhiteSpace(street) ? street : place ?? $"#{l.RecordNumber}";
+            var cityZip = string.Join(' ', new[] { l.City, l.Zip }.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim()));
+            var details = new[] { place == title ? null : place, cityZip }.Where(d => !string.IsNullOrWhiteSpace(d)).Select(d => d!).ToList();
+            var matchedOn = l.RecordNumber == context.Term.RecordNumber ? "Record number"
+                : place is not null && textWords.Count > 0 && textWords.All(w => SearchText.Lower(place).Contains(w, StringComparison.Ordinal))
+                    ? "Place name"
+                    : "Address";
+            return new SearchResultItemDto(Kind, l.Id, l.RecordNumber, title, details, null, null, matchedOn);
+        }).ToList();
+    }
+
+    /// <summary>One test a word of the term, each true when the word matches the location somewhere (A4).</summary>
+    private static async Task<List<Expression<Func<LocationReadModel, bool>>>> WordTestsAsync(
+        SearchContext context, CancellationToken cancellationToken)
+    {
+        var words = context.Term.Words.Select(AddressWords.Clean).Where(w => w.Any(char.IsLetterOrDigit)).ToList();
+        var items = await AddressItemsAsync(context, words, cancellationToken);
+        var tests = new List<Expression<Func<LocationReadModel, bool>>>();
+        foreach (var word in words)
+        {
+            var branches = new List<Expression<Func<LocationReadModel, bool>>>();
+            if (char.IsAsciiDigit(word[0]))
+            {
+                var streetNumber = SearchText.StartsWith(word.ToUpperInvariant());
+                branches.Add(l => l.StreetNumber != null && EF.Functions.Like(l.StreetNumber, streetNumber, SearchText.Escape));
+                if (word.Length == 5 && word.All(char.IsAsciiDigit))
+                {
+                    var zip = SearchText.StartsWith(word);
+                    branches.Add(l => l.Zip != null && EF.Functions.Like(l.Zip, zip, SearchText.Escape));
+                }
+            }
+
+            var directions = items.Where(i => i.Type == PicklistTypes.Direction && AddressWords.DirectionForms(word).Contains(i.Form)).Select(i => i.Id).Distinct().ToList();
+            if (directions.Count > 0)
+                branches.Add(l => (l.PreDirectionId != null && directions.Contains(l.PreDirectionId.Value))
+                                  || (l.PostDirectionId != null && directions.Contains(l.PostDirectionId.Value)));
+            var streetTypes = items.Where(i => i.Type == PicklistTypes.StreetType && AddressWords.StreetTypeForms(word).Contains(i.Form)).Select(i => i.Id).Distinct().ToList();
+            if (streetTypes.Count > 0)
+                branches.Add(l => l.StreetTypeId != null && streetTypes.Contains(l.StreetTypeId.Value));
+
+            branches.AddRange(TextBranches(word));
+            tests.Add(SearchPredicates.Any(branches));
+        }
+
+        return tests;
+    }
+
+    /// <summary>
+    /// The word in the street name, city or place name, lower-cased: contained when it has three or more characters and
+    /// is not digits alone, else only as the start of a word (A5; digits alone as a numbered route's number).
+    /// </summary>
+    private static IEnumerable<Expression<Func<LocationReadModel, bool>>> TextBranches(string word)
+    {
+        if (word.Length >= 3 && !word.All(char.IsAsciiDigit))
+        {
+            var contains = SearchText.ContainsLowered(word);
+            yield return l => EF.Functions.Like(l.StreetAddress.ToLower(), contains, SearchText.Escape);
+            yield return l => EF.Functions.Like(l.City.ToLower(), contains, SearchText.Escape);
+            yield return l => l.CommonPlaceName != null && EF.Functions.Like(l.CommonPlaceName.ToLower(), contains, SearchText.Escape);
+            yield break;
+        }
+
+        var start = SearchText.StartsWithLowered(word);
+        var afterSpace = SearchPredicates.AfterSpaceLowered(word);
+        yield return l => EF.Functions.Like(l.StreetAddress.ToLower(), start, SearchText.Escape)
+                          || EF.Functions.Like(l.StreetAddress.ToLower(), afterSpace, SearchText.Escape);
+        if (!word.All(char.IsAsciiDigit))
+            yield return l => EF.Functions.Like(l.City.ToLower(), start, SearchText.Escape)
+                              || EF.Functions.Like(l.City.ToLower(), afterSpace, SearchText.Escape);
+        yield return l => l.CommonPlaceName != null
+                          && (EF.Functions.Like(l.CommonPlaceName.ToLower(), start, SearchText.Escape)
+                              || EF.Functions.Like(l.CommonPlaceName.ToLower(), afterSpace, SearchText.Escape));
+    }
+
+    /// <summary>
+    /// The jurisdiction's direction and street-type items whose value or label is a form of a word typed, each with the
+    /// form it holds. Active or not: a location keeps the item it was given.
+    /// </summary>
+    private static async Task<List<(Guid Id, string Type, string Form)>> AddressItemsAsync(
+        SearchContext context, IReadOnlyList<string> words, CancellationToken cancellationToken)
+    {
+        var forms = words.SelectMany(w => AddressWords.DirectionForms(w).Concat(AddressWords.StreetTypeForms(w))).Distinct().ToList();
+        if (forms.Count == 0)
+            return [];
+        var jurisdictionId = context.JurisdictionId;
+        var items = await context.Db.PicklistItems.AsNoTracking()
+            .Where(p => p.JurisdictionId == jurisdictionId
+                        && (p.PicklistType == PicklistTypes.Direction || p.PicklistType == PicklistTypes.StreetType)
+                        && (forms.Contains(p.Value.ToUpper()) || forms.Contains(p.Label.ToUpper())))
+            .Select(p => new { p.Id, p.PicklistType, p.Value, p.Label })
+            .ToListAsync(cancellationToken);
+        return items
+            .SelectMany(i => new[] { i.Value, i.Label }.Select(f => (i.Id, i.PicklistType, Form: f.Trim().ToUpperInvariant())))
+            .Where(i => forms.Contains(i.Form))
+            .Distinct()
+            .ToList();
+    }
+}
