@@ -157,7 +157,7 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
         StorageKey = StorageKeyFor(jurisdictionId, agencyId, DateTime.UtcNow, Id);
 
         AddDomainEvent(new AttachmentAddedDomainEvent(
-            Id, OwnerType, OwnerId, Sequence, TypeCode, Title, Description, FileKind, SizeBytes, Sha256, userId));
+            Id, OwnerType, OwnerId, Sequence, TypeCode, Title, Description, TakenAtUtc, FileKind, SizeBytes, Sha256, userId));
     }
 
     public bool IsRemoved => RemovedAtUtc.HasValue;
@@ -197,8 +197,8 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
             throw new DomainException("attachment.reason", $"Say why the attachment is being removed, in at least {RemovedReasonMinLength} characters.");
         if (text.Length > RemovedReasonMaxLength)
             throw new DomainException("attachment.reason", $"The reason cannot be longer than {RemovedReasonMaxLength} characters.");
-        if (HasControlCharacter(text, allowLineBreaks: true))
-            throw new DomainException("attachment.reason", "The reason cannot hold control characters.");
+        if (HasControlCharacter(text, multiLine: true))
+            throw new DomainException("attachment.reason", "The reason cannot hold control characters or text-direction marks.");
 
         base.SoftDelete(userId);
         RemovedAtUtc = DateTime.UtcNow;
@@ -229,7 +229,8 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
     /// with no extension, so nothing on the host takes the file for a page or a script.
     /// </summary>
     public static string StorageKeyFor(Guid jurisdictionId, Guid agencyId, DateTime addedAtUtc, Guid attachmentId) =>
-        $"att/{jurisdictionId:N}/{agencyId:N}/{addedAtUtc:yyyy}/{addedAtUtc:MM}/{attachmentId:N}";
+        string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"att/{jurisdictionId:N}/{agencyId:N}/{addedAtUtc:yyyy}/{addedAtUtc:MM}/{attachmentId:N}");
 
     /// <summary>
     /// The name the file had, without the folders before it, control and format characters (a right-to-left override,
@@ -277,22 +278,29 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
             throw new DomainException("attachment.title", "Give the attachment a title.");
         if (title.Length > TitleMaxLength)
             throw new DomainException("attachment.title", $"The title cannot be longer than {TitleMaxLength} characters.");
-        if (HasControlCharacter(title, allowLineBreaks: false))
-            throw new DomainException("attachment.title", "The title cannot hold control characters or line breaks.");
+        if (HasControlCharacter(title, multiLine: false))
+            throw new DomainException("attachment.title", "The title cannot hold tabs, line breaks, control characters or text-direction marks.");
 
         var description = string.IsNullOrWhiteSpace(details.Description) ? null : details.Description.Trim();
         if (description?.Length > DescriptionMaxLength)
             throw new DomainException("attachment.description", $"The description cannot be longer than {DescriptionMaxLength} characters.");
-        if (description is not null && HasControlCharacter(description, allowLineBreaks: true))
-            throw new DomainException("attachment.description", "The description cannot hold control characters.");
+        if (description is not null && HasControlCharacter(description, multiLine: true))
+            throw new DomainException("attachment.description", "The description cannot hold control characters or text-direction marks.");
 
         return (typeCode, title, description);
     }
 
-    // A control character other than a tab or a line break (a NUL, which PostgreSQL cannot store, or a terminal escape)
-    // is refused in what the uploader types; a title is one line.
-    private static bool HasControlCharacter(string text, bool allowLineBreaks) =>
-        text.Any(c => char.IsControl(c) && !(c == '\t' || (allowLineBreaks && c is '\r' or '\n')));
+    // What the uploader types is shown with the record and printed, so it holds no control character (a NUL, which
+    // PostgreSQL cannot store, or a terminal escape) and no mark that turns text around to disguise it (U+202E, as
+    // CleanFileName strips from a name). A title is one line; a description or reason may hold tabs and line breaks.
+    private static bool HasControlCharacter(string text, bool multiLine) =>
+        text.Any(c => c switch
+        {
+            '\t' or '\r' or '\n' => !multiLine,
+            '\u2028' or '\u2029' => !multiLine,
+            '\u061C' or '\u200E' or '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069') => true,
+            _ => char.IsControl(c),
+        });
 }
 
 /// <summary>What the uploader says about a file (D4, D7): its type, title, description and when it was taken.</summary>

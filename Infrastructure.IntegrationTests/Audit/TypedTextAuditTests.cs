@@ -139,7 +139,7 @@ public sealed class TypedTextAuditTests
         var ownerId = Guid.NewGuid();
         var userId = Guid.NewGuid();
         var added = AuditLogEntryFactory.CreateFromDomainEvent(new AttachmentAddedDomainEvent(attachmentId, AttachmentOwnerTypes.Incident,
-            ownerId, 3, "Photograph", Typed, Typed, RecordFileKinds.Image, 1234, new string('a', 64), userId), Guid.NewGuid(), userId);
+            ownerId, 3, "Photograph", Typed, Typed, null, RecordFileKinds.Image, 1234, new string('a', 64), userId), Guid.NewGuid(), userId);
         var changed = AuditLogEntryFactory.CreateFromDomainEvent(new AttachmentDetailsChangedDomainEvent(attachmentId,
             AttachmentOwnerTypes.Case, ownerId, 2, null, Typed, null, null, userId), Guid.NewGuid(), userId);
         var removed = AuditLogEntryFactory.CreateFromDomainEvent(new AttachmentRemovedDomainEvent(attachmentId, AttachmentOwnerTypes.Arrest,

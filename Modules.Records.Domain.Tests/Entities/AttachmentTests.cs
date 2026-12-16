@@ -66,8 +66,29 @@ public sealed class AttachmentTests
         Assert.Equal(("ScenePhotograph", "Front door", "The forced lock."), (added.TypeCode, added.AttachmentTitle, added.AttachmentDescription));
         Assert.Equal((RecordFileKinds.Image, 2_048L, Hash), (added.FileKind, added.SizeBytes, added.Sha256));
         Assert.Equal(UserId, added.UserId);
+        Assert.Equal(takenAt, added.TakenAtUtc);
         // D22: the original name is where a protected name is most likely typed; no event carries it.
         Assert.DoesNotContain(typeof(AttachmentAddedDomainEvent).GetProperties(), p => p.Name.Contains("FileName", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_store_key_has_the_gregorian_year_and_month_under_any_culture()
+    {
+        // D14's form is read by the sweeper, the re-scan and any storage rule: never a Buddhist or Hijri year.
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            foreach (var culture in new[] { "th-TH", "ar-SA", "en-US" })
+            {
+                System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(culture);
+                Assert.Equal($"att/{JurisdictionId:N}/{AgencyId:N}/2026/12/{IncidentId:N}",
+                    Attachment.StorageKeyFor(JurisdictionId, AgencyId, new DateTime(2026, 12, 16, 9, 0, 0, DateTimeKind.Utc), IncidentId));
+            }
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = previous;
+        }
     }
 
     [Theory]
@@ -141,8 +162,12 @@ public sealed class AttachmentTests
         Assert.Equal("attachment.type", Assert.Throws<DomainException>(() => Create(details: Details(type: new string('c', 101)))).Code);
         Assert.Equal("attachment.title", Assert.Throws<DomainException>(() => Create(details: Details(title: "Scene\u0000photo"))).Code);
         Assert.Equal("attachment.title", Assert.Throws<DomainException>(() => Create(details: Details(title: "Scene\nphoto"))).Code);
+        Assert.Equal("attachment.title", Assert.Throws<DomainException>(() => Create(details: Details(title: "Scene\tphoto"))).Code);
+        Assert.Equal("attachment.title", Assert.Throws<DomainException>(() => Create(details: Details(title: "Scene\u2028photo"))).Code);
+        Assert.Equal("attachment.title", Assert.Throws<DomainException>(() => Create(details: Details(title: "Statement\u202Efdp.exe"))).Code);
+        Assert.Equal("attachment.description", Assert.Throws<DomainException>(() => Create(details: Details(description: "Signed \u2066by\u2069 him"))).Code);
         Assert.Equal("attachment.description", Assert.Throws<DomainException>(() => Create(details: Details(description: "Front\u001B[2Jdoor"))).Code);
-        Assert.Equal("Front door.\r\nTaken from the street.", Create(details: Details(description: "Front door.\r\nTaken from the street.")).Description);
+        Assert.Equal("Front door.\r\n\tTaken from the street.", Create(details: Details(description: "Front door.\r\n\tTaken from the street.")).Description);
 
         var untyped = Create(details: Details(type: "  ", title: new string('t', 120), description: " "));
         Assert.Null(untyped.TypeCode);
@@ -193,6 +218,7 @@ public sealed class AttachmentTests
         Assert.Equal("attachment.reason", Assert.Throws<DomainException>(() => attachment.Remove(" Oops ", remover)).Code);
         Assert.Equal("attachment.reason", Assert.Throws<DomainException>(() => attachment.Remove(new string('r', 501), remover)).Code);
         Assert.Equal("attachment.reason", Assert.Throws<DomainException>(() => attachment.Remove("Wrong\u0000incident", remover)).Code);
+        Assert.Equal("attachment.reason", Assert.Throws<DomainException>(() => attachment.Remove("Wrong \u202Etnedicni", remover)).Code);
         attachment.Remove("  Wrong incident: belongs on 26-000124.  ", remover);
 
         Assert.True(attachment.IsRemoved);

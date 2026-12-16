@@ -14,6 +14,7 @@ public sealed record AttachmentAddedDomainEvent(
     string? TypeCode,
     string AttachmentTitle,
     string? AttachmentDescription,
+    DateTime? TakenAtUtc,
     string FileKind,
     long SizeBytes,
     string Sha256,
