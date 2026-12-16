@@ -38,6 +38,9 @@ release, 1.21, 1.26 agency settings, 1.27, 1.28; and the parts of 1.5, 1.11, 1.2
 
 **Also in (owner, 14 December):** 1.14 search across indices (6 PRs) and the first half of
 1.8 attachments (about 4 PRs: upload, view and link on a record). With both, about 33 to 36 PRs.
+Since then: 1.14's MVP part is five build PRs (`Documents/rulings/1.14.md`, 15 December), and 1.8's first half is
+seven (PRs 2, 8a, 3, 4a, 4b, 5 and 6, 8a a small deploy-script change; on incidents, arrests, citations and cases,
+for images and PDFs; `Documents/rulings/1.8.md`, 16 December), so about 35 to 38 PRs.
 
 ## Deferred to the production phase
 
@@ -56,12 +59,12 @@ Specs, packets and recorded rulings stay exactly as they are; these items simply
 | 1.13 organisation index | 6 | businesses and organisations as a master index |
 | 1.17 field interviews | 9 | a new module |
 | 1.23 layout (the rest) | 6 | tablets and phones in the field |
-| 1.8 attachments (second half) | 4 | the first half (upload, view, link) is in the MVP |
+| 1.8 attachments (second half) | 7 | PRs 2b, 3b, 4c, 6b, 7a, 7b, 8b: other file kinds, the orphan sweeper, files on names, locations, property and vehicles, clearing, prints, the filing packet, the release notice, seeded demo files; the first half (upload, view, link on reports and cases) is in the MVP |
 | Classic retirement, admin pages | B2 (needs 1.3R), B7, B12 to B16, C2, C3 | admin and Super pages keep working on the classic UI until the production phase |
 | 1G | gated | outside parties |
-| **Total** | **about 100**, plus the classic admin ports | |
+| **Total** | **about 100** (about 103 since 1.8's second half became 7), plus the classic admin ports | |
 
-Fable spec attacks on 1.14, 1.17 and 1.8 stay on hold; 1.14's runs when it comes within two Opus slots, if 1.14 is in.
+Fable spec attacks on 1.14, 1.17 and 1.8 stay on hold; 1.14's runs when it comes within two Opus slots, if 1.14 is in. (Since run: 1.14's on 15 December, #738; 1.8's on 16 December, `Documents/build-packets/1.8-attack-notes.md`.)
 
 ## Progress figures
 

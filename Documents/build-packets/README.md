@@ -268,8 +268,8 @@ builder takes the recommendation and notes it in the PR. These should be answere
   questions 1 to 3. Recommended: each as the notes say.
 - **1.11 PR 4 (4b):** retention counts from when a report was last closed, but incidents, arrests and
   citations keep no close time. Recommended: a nullable `ClosedAtUtc` on the three report tables.
-- **1.8 PR 3:** 1.1's review freeze must cover attachments or exempt them (`ReviewFreezeCoverageTests`
-  fails otherwise). Recommended: cover them.
+- **1.8 PR 3:** 1.1's review freeze covers attachments (the spec's A3; question 3 of
+  [1.8-attack-notes](1.8-attack-notes.md), `Documents/rulings/1.8.md`).
 - **1.14 (after PR 3b):** PR 3b built 1.14's question 1 and corrected the 1.19 wording, as recommended. The
   possible-matches check still shows a protected victim's record, kept so by default (`Documents/rulings/1.14.md`);
   the choice that closes that gap stays open for the owner ([1.14-attack-notes](1.14-attack-notes.md), question 1).
@@ -433,18 +433,25 @@ Attacked before PR 3a (9 December): [1.11-attack-notes](1.11-attack-notes.md), w
 
 ### 1.8 Attachments on any record
 
-Spec `Documents/specs/1.8-attachments.md`. The `deploy.sh` half of PR 8 (8a) should land before PR 5 makes uploads reachable on the public demo.
+Spec `Documents/specs/1.8-attachments.md`. The MVP builds the first half only: PRs 2, 8a, 3, 4a, 4b, 5 and 6, on
+incidents, arrests, citations and cases, for images and PDFs (the spec's A1). The `deploy.sh` half of PR 8 (8a) lands
+before PR 5 makes uploads reachable on the public demo. The second half (PRs 2b, 3b, 4c, 6b, 7a, 7b, 8b) waits for
+the production phase; its parts are in the packets below, each of which says in its amendments block what moved.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.8-pr2](1.8-pr2.md) | the file store and the file checks | M | Opus `xhigh` |  | nothing unmerged |
-| [1.8-pr3](1.8-pr3.md) | the attachment record, settings and catalogs | M | Opus `xhigh` |  | 1.8 PR 2 |
-| [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit | L | Opus `xhigh` | proposed | 1.8 PR 3 |
-| [1.8-pr4b](1.8-pr4b.md) | content, download and the pseudonym rule | L | Opus `xhigh` | optional | 1.8 PR 4a |
+| [1.8-pr2](1.8-pr2.md) | the file store and the file checks (first half: image and PDF; 2b: the other kinds) | M | Opus `xhigh` | 2b | nothing unmerged |
+| [1.8-pr3](1.8-pr3.md) | the attachment record, settings and catalogs (3b: the sweeper) | M | Opus `xhigh` | 3b | 1.8 PR 2 |
+| [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit (report owners; index owners in 4c) | M | Opus `xhigh` | optional | 1.8 PR 3 |
+| [1.8-pr4b](1.8-pr4b.md) | content, download and the pseudonym rule (clearing in 4c) | M | Opus `xhigh` |  | 1.8 PR 4a |
 | [1.8-pr5](1.8-pr5.md) | the HTTP API | M | Opus `xhigh` |  | 1.8 PR 4b, and 8a (the `deploy.sh` half of PR 8) |
-| [1.8-pr6](1.8-pr6.md) | the React attachments section | M | Opus `high` |  | 1.8 PR 5 |
-| [1.8-pr7](1.8-pr7.md) | prints, the filing packet and the release notice | L | Opus `xhigh` | proposed | 1.8 PR 4b (5 and 6 for the route and screen) |
-| [1.8-pr8](1.8-pr8.md) | the demo | M | Opus `xhigh` | proposed | 8a: nothing. 8b: 1.8 PR 4a (after PR 6) |
+| [1.8-pr6](1.8-pr6.md) | the React attachments section (6b: the index screens) | M | Opus `high` | 6b | 1.8 PR 5 |
+| [1.8-pr7](1.8-pr7.md) | prints, the filing packet and the release notice (second half) | L | Opus `xhigh` | 7a, 7b | 1.8 PR 4b (5 and 6 for the route and screen) |
+| [1.8-pr8](1.8-pr8.md) | the demo (8a first half; 8b second half) | M | 8a Opus `xhigh`, 8b Opus `high` | 8a, 8b | 8a: nothing. 8b: 1.8 PR 4a (after PR 6) |
+
+Attacked before PR 2 (16 December), against the MVP split, 1.1's review freeze, 1.11's intake, 1.14 PR 3b and the
+code at `a829246`: [1.8-attack-notes](1.8-attack-notes.md), with what changed in these packets and the spec (its
+"Amendments of 16 December 2026"), the build order and the questions for the owner. It goes when the last 1.8 packet does.
 
 ### 1.12 Location index upgrade
 
