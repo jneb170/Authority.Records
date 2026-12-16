@@ -182,6 +182,33 @@ public sealed class AgencyModulesTests : IDisposable
         Assert.DoesNotContain(SearchKinds.Citation, lost.SearchedKinds);
     }
 
+    [Fact]
+    public async Task Search_leaves_out_the_vehicle_group_when_the_role_loses_the_vehicle_read()
+    {
+        // The vehicle index cannot be switched off (a shared index), so only the role takes the group away (roadmap 1.14, D6).
+        await using (var db = CreateDb())
+        {
+            db.Vehicles.Add(new Vehicle(JurisdictionId, AgencyA, new VehicleDetails { ModelYear = 2015, MakeCode = "FORD", Model = "Modelmod" }));
+            await db.SaveChangesAsync();
+        }
+        async Task<SearchAllResult> SearchAsOfficerAsync()
+        {
+            ActAs(RoleNames.Officer, AgencyA);
+            var result = await Send(new SearchAllQuery("Modelmod"));
+            ActAs(RoleNames.Admin, AgencyA);
+            return result;
+        }
+        Assert.Contains(SearchKinds.Vehicle, (await SearchAsOfficerAsync()).Groups.Select(g => g.Kind));
+
+        await Send(new SetAgencyRolePermissionsCommand(
+            RoleNames.Officer, [.. RolePermissions.For(RoleNames.Officer).Where(p => !p.StartsWith("vehicle.", StringComparison.Ordinal))],
+            ExpectedVersion: 0));
+        var lost = await SearchAsOfficerAsync();
+        Assert.Empty(lost.Groups);
+        Assert.DoesNotContain(SearchKinds.Vehicle, lost.SearchedKinds);
+        Assert.Contains(SearchKinds.Property, lost.SearchedKinds);
+    }
+
     [Theory]
     [InlineData(ModuleCatalog.Administration)]
     [InlineData(ModuleCatalog.Names)]

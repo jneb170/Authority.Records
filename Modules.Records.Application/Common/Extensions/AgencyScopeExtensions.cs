@@ -126,6 +126,20 @@ internal static class AgencyScopeExtensions
     public static IQueryable<LocationReadModel> WhereVisibleTo(this IQueryable<LocationReadModel> query, RecordAccess access)
         => access.CanReadLocations ? query : query.Where(_ => false);
 
+    /// <summary>
+    /// The shared vehicle index, for users who can read vehicles (roadmap 1.14, D6). The read model's own Agency filter
+    /// still keeps a vehicle with no VIN, plate or owner-applied number to the agency that entered it (1.9 D1).
+    /// </summary>
+    public static IQueryable<VehicleReadModel> WhereVisibleTo(this IQueryable<VehicleReadModel> query, RecordAccess access)
+        => access.CanReadVehicles ? query : query.Where(_ => false);
+
+    /// <summary>
+    /// The shared property index, for users who can read property (roadmap 1.14, D6). The read model's own Agency filter
+    /// still keeps an item that cannot be told apart from others like it to the agency that entered it (1.10 D6).
+    /// </summary>
+    public static IQueryable<PropertyItemReadModel> WhereVisibleTo(this IQueryable<PropertyItemReadModel> query, RecordAccess access)
+        => access.CanReadProperty ? query : query.Where(_ => false);
+
     /// <summary>The agency's protection orders (roadmap 1.18), for users who can read them.</summary>
     public static IQueryable<ProtectionOrder> WhereVisibleTo(this IQueryable<ProtectionOrder> query, RecordAccess access)
         => !access.CanReadProtectionOrders || access.AgencyId == Guid.Empty

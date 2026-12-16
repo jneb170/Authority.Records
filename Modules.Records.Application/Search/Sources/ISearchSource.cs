@@ -40,13 +40,20 @@ internal static class SearchSources
     public static readonly IReadOnlyList<ISearchSource> InOrder =
     [
         new LocationSearchSource(),
+        new VehicleSearchSource(),
+        new PropertySearchSource(),
         new IncidentSearchSource(),
         new ArrestSearchSource(),
         new CitationSearchSource(),
         new CaseSearchSource(),
     ];
 
-    /// <summary>The sources in the order their groups are shown for this term: the reports first for a number (D2).</summary>
+    /// <summary>
+    /// The sources in the order their groups are shown for this term: the reports first for a number (D2). A plate, VIN or
+    /// serial looks like a number too (every word holds a digit) and cannot be told from a report number by its shape, so
+    /// it keeps D2's order; the vehicle and property groups follow the reports and locations, and a group that found
+    /// nothing is not shown.
+    /// </summary>
     public static IEnumerable<ISearchSource> For(SearchTerm term) => term.LooksLikeNumber
         ? InOrder.Where(s => SearchKinds.Reports.Contains(s.Kind)).Concat(InOrder.Where(s => !SearchKinds.Reports.Contains(s.Kind)))
         : InOrder;
