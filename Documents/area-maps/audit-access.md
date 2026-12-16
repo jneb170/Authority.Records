@@ -18,7 +18,7 @@ Under `Modules.Records.Application/Abstractions/Audit/`:
 |---|---|---|---|
 | `AuditedAttribute.cs` | 16-31 | `Subject`, `SubjectKey`, `OpensRecord` | On every request, with its `AuditKind` (`AuditKind.cs`). |
 | `AuditRedactAttribute.cs` | 4-93 | `AuditMask` (4), `AuditIdentifier` (27), `AuditRedactAttribute` (78) | `Omit`, `Token` or `FreeText`; `AuditKeepAttribute` keeps a code readable. |
-| `AuditSubject.cs` | 7-181 | `AuditSubjects` (15), `IAuditSubjectSource` (166), `IAuditSubjects` (172), `IAuditSubject` (178) | Record types; the request, response and item interfaces. |
+| `AuditSubject.cs` | 7-193 | `AuditSubjects` (15), `IAuditSubjectSource` (178), `IAuditSubjects` (184), `IAuditSubject` (190) | Record types; the request, response and item interfaces. |
 | `AuditAccessEntry.cs` | 7-132 | `IAuditWriter` (80), `AuditUnavailableException` (117) | The access row and its writer; `AuditScope.cs` is the request's ambient scope (`RecordProtectedShown`; `WithholdTypedCriteria`, which writes the row's typed text as `SearchTerm` tokens, 1.14 D16). |
 | `AuditIdentifierTokens.cs` | 25-186 | `Normalize` (77), `Format` (101) | Token shape; a token holds no digit. |
 
@@ -39,7 +39,7 @@ Under `Shared.Infrastructure/`:
 |---|---|---|---|
 | `Audit/AppDbContextAuditWriter.cs` | 41-50 | `WriteAsync` (50) | The access row, in a context and scope of its own. |
 | `Audit/AuditLogEntryFactory.cs` | 44-265 | `CreateFromDomainEvent` (44), `ScrubTypedTextPayload` (160) | Change rows from domain events; typed reasons scrubbed. |
-| `Audit/AuditRecordStamp.cs` | 26-35 | `ApplyAsync` (35) | Stamps `RestrictedRecordId`; the viewer withholds by it. |
+| `Audit/AuditRecordStamp.cs` | 26-36 | `ApplyAsync` (36) | Stamps `RestrictedRecordId`; the viewer withholds by it. |
 | `Audit/Integrity/AuditRowMacInterceptor.cs` | 19-84 | `Mac` (78) | Digest and MAC on every audit row. |
 | `Audit/Integrity/AuditChainSealer.cs` | 37-104 | `SealBatchAsync` (84) | Hash chains. |
 | `Audit/Integrity/AuditChainVerifier.cs` | 33-89 | `VerifyAsync` (54), `TryVerifyAsync` (72) | Verification. |
@@ -61,14 +61,15 @@ Under `Modules.Records.Application/`:
 | `Abstractions/Permissions.cs` | 15-352 | `AuditRead` (281), `AuditManage` (288), `All` (316), `Retired` (348) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
 | `Abstractions/PermissionScope.cs` | 13-226 | `AllowedFor` (153), `Grant` (181) | Scopes; stored as `permission@scope`. |
 | `Abstractions/RolePermissions.cs` | 14-346 | `RestrictedAccess` (241), `For` (279), `ScopeFor` (287), `LockedFor` (291) | Default role sets. |
-| `Abstractions/RecordTargets.cs` | 19-145 | `ITargetsRecords` (19), `RecordTarget` (84), `CreatesRecordAttribute` (137), `ScopeCheckedInHandlerAttribute` (145) | How a command names its records. |
+| `Abstractions/RecordTargets.cs` | 19-149 | `ITargetsRecords` (19), `RecordTarget` (87), `CreatesRecordAttribute` (141), `ScopeCheckedInHandlerAttribute` (149) | How a command names its records. |
 | `Abstractions/QueryFilterNames.cs`, `Abstractions/SystemAccess.cs` | Named filters; system mode for background work. |
 | `Common/Behaviors/AuthorizationBehavior.cs` | 14-43 | `Handle` (24) | Enforces `RequiresPermissionAttribute`. |
 | `Common/Scopes/RecordScopeCheck.cs` | 29-100 | `EnsureCoversAsync` (35), `CoversAsync` (69) | For `RecordScopeBehavior`: unseen is "not found", beyond scope is refused. |
+| `Common/AgencyRecordAccess.cs`, `Attachments/AttachmentReads.cs`, `Attachments/AttachmentOwnerRules.cs` | The owner check every part of a record asks (a narrative, person, photo or attachment; an owner type with no arm is refused), and an attachment's reads and writers through it (roadmap 1.8, D10, D6 with A9). |
 | `Roles/UserRoleAssignmentRule.cs` | 34-211 | `Refusal` (112), `RefusesAccountTakeover` (155) | Who may give a role, and take one away (Q2's comparison). |
 | `Roles/SeparationRules.cs`, `Roles/SeparationOfDuties.cs`, `Roles/RestrictedAccessGivenAudit.cs` | The separation-of-duties catalogue and its checks (1.3 PR 7c, D27): no role or user save adds to a conflict an agency enforces; a grant of restricted access the caller lacks is recorded first (the access row `RestrictedAccessGiven`, a warning) under Warn and refused under Enforce. Detail: `roles-assignments.md`. |
 | `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
-| `Abstractions/RecordAccess.cs` | 387-494 | `For` (387) | The only map from permissions to flags. Digest. |
+| `Abstractions/RecordAccess.cs` | 393-500 | `For` (393) | The only map from permissions to flags. Digest. |
 | `Common/Extensions/AgencyScopeExtensions.cs` | 690-729 | `ReadToDecide` (690) | And `WhereVisibleTo`. Digest. |
 
 Under `Shared.Infrastructure/`:

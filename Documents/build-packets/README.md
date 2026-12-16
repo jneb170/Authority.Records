@@ -443,7 +443,7 @@ the production phase; its parts are in the packets below, each of which says in 
 |---|---|---|---|---|---|
 | [1.8-pr2](1.8-pr2.md) | the file store and the file checks (first half built, #749; left: 2b, the other kinds) | M | Opus `xhigh` | 2b | nothing unmerged |
 | [1.8-pr3](1.8-pr3.md) | the attachment record, settings and catalogs (first half built, #751; left: 3b, the sweeper) | M | Opus `xhigh` | 3b | 1.8 PR 2 |
-| [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit (report owners; index owners in 4c) | M | Opus `xhigh` | optional | 1.8 PR 3 |
+| [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit (first half built on the report owners; left: 4c, index owners and merges) | M | Opus `xhigh` | 4c | 1.8 PR 3 |
 | [1.8-pr4b](1.8-pr4b.md) | content, download and the pseudonym rule (clearing in 4c) | M | Opus `xhigh` |  | 1.8 PR 4a |
 | [1.8-pr5](1.8-pr5.md) | the HTTP API | M | Opus `xhigh` |  | 1.8 PR 4b, and 8a (the `deploy.sh` half of PR 8) |
 | [1.8-pr6](1.8-pr6.md) | the React attachments section (6b: the index screens) | M | Opus `high` | 6b | 1.8 PR 5 |
