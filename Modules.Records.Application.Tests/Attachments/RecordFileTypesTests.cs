@@ -1,0 +1,442 @@
+using System.Diagnostics;
+using System.Text;
+using Modules.Records.Application.Attachments;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Tests.Attachments;
+
+/// <summary>
+/// What a file a record may hold is, read from its bytes (roadmap 1.8, D9 with A1 and A8): the image signatures, and a
+/// PDF read for scripts, launch actions, embedded files, rich media and encryption, through escapes and object streams.
+/// </summary>
+public sealed class RecordFileTypesTests
+{
+    [Theory]
+    [InlineData(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10, (byte)'J', (byte)'F', (byte)'I', (byte)'F' }, "image/jpeg")]
+    [InlineData(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D }, "image/png")]
+    [InlineData(new byte[] { (byte)'R', (byte)'I', (byte)'F', (byte)'F', 0x24, 0, 0, 0, (byte)'W', (byte)'E', (byte)'B', (byte)'P', (byte)'V', (byte)'P', (byte)'8', (byte)' ' }, "image/webp")]
+    [InlineData(new byte[] { (byte)'G', (byte)'I', (byte)'F', (byte)'8', (byte)'7', (byte)'a', 1, 0, 1, 0 }, "image/gif")]
+    [InlineData(new byte[] { (byte)'G', (byte)'I', (byte)'F', (byte)'8', (byte)'9', (byte)'a', 1, 0, 1, 0 }, "image/gif")]
+    [InlineData(new byte[] { (byte)'I', (byte)'I', 0x2A, 0, 8, 0, 0, 0 }, "image/tiff")]
+    [InlineData(new byte[] { (byte)'M', (byte)'M', 0, 0x2A, 0, 0, 0, 8 }, "image/tiff")]
+    [InlineData(new byte[] { 0, 0, 0, 0x18, (byte)'f', (byte)'t', (byte)'y', (byte)'p', (byte)'h', (byte)'e', (byte)'i', (byte)'c', 0, 0, 0, 0 }, "image/heic")]
+    [InlineData(new byte[] { 0, 0, 0, 0x18, (byte)'f', (byte)'t', (byte)'y', (byte)'p', (byte)'h', (byte)'e', (byte)'i', (byte)'x', 0, 0, 0, 0 }, "image/heic")]
+    [InlineData(new byte[] { 0, 0, 0, 0x18, (byte)'f', (byte)'t', (byte)'y', (byte)'p', (byte)'m', (byte)'i', (byte)'f', (byte)'1', 0, 0, 0, 0 }, "image/heif")]
+    public async Task AnImage_IsKnownByItsSignature(byte[] head, string contentType)
+    {
+        var check = await CheckAsync([.. head, .. new byte[64]]);
+
+        Assert.True(check.IsAccepted);
+        Assert.Equal(RecordFileKinds.Image, check.Kind);
+        Assert.Equal(contentType, check.ContentType);
+        Assert.Equal(RecordFileKinds.Image, RecordFileKinds.KindOf(contentType));
+        Assert.NotNull(RecordFileKinds.DownloadExtension(contentType));
+    }
+
+    [Fact]
+    public async Task AGifThatIsAlsoJavaScript_IsOnlyAnImage()
+    {
+        // A GIF/JavaScript polyglot: accepted as image/gif and nothing else (D17 serves it with nosniff and a sandbox).
+        var check = await CheckAsync(Encoding.Latin1.GetBytes("GIF89a/*\x01\x00\x01\x00\x00\x00\x00*/=alert(document.domain)//;"));
+
+        Assert.True(check.IsAccepted);
+        Assert.Equal("image/gif", check.ContentType);
+    }
+
+    [Theory]
+    [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>")]
+    [InlineData("<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"/>")]
+    [InlineData("<!DOCTYPE html><html><body><script>alert(1)</script></body></html>")]
+    [InlineData("<html><body>Statement</body></html>")]
+    [InlineData("#!/bin/sh\nrm -rf /\n")]
+    [InlineData("Plain text statement of the witness.")]
+    [InlineData("{\\rtf1\\ansi Statement}")]
+    [InlineData("%!PS-Adobe-3.0\n")]
+    [InlineData("MZ\x90\x00\x03\x00\x00\x00")]
+    [InlineData("\x7F" + "ELF\x02\x01\x01")]
+    [InlineData("PK\x03\x04\x14\x00\x00\x00")]
+    [InlineData("\x00\x00\x00\x1C" + "ftypavif\x00\x00\x00\x00")]
+    [InlineData("\x00\x00\x00\x18" + "ftypmp42\x00\x00\x00\x00")]
+    [InlineData("BM\x36\x00\x0C\x00\x00\x00")]
+    [InlineData(" %PDF-1.7\n")]
+    [InlineData("II+\x00")]
+    public async Task AnythingElse_IsRefused_WhateverItIsCalled(string content)
+    {
+        var check = await CheckAsync(Encoding.Latin1.GetBytes(content));
+
+        Assert.False(check.IsAccepted);
+        Assert.Equal(RecordFileRefusal.NotARecordFile, check.Refusal);
+        Assert.Null(check.Kind);
+        Assert.Null(check.ContentType);
+    }
+
+    [Fact]
+    public async Task AnEmptyFile_IsRefused()
+    {
+        var check = await CheckAsync([]);
+
+        Assert.Equal(RecordFileRefusal.Empty, check.Refusal);
+    }
+
+    [Fact]
+    public async Task APlainPdf14_IsAccepted()
+    {
+        var check = await CheckAsync(PdfSamples.PlainPdf14());
+
+        Assert.True(check.IsAccepted, check.Refusal.ToString());
+        Assert.Equal(RecordFileKinds.Pdf, check.Kind);
+        Assert.Equal("application/pdf", check.ContentType);
+        Assert.Equal("pdf", RecordFileKinds.DownloadExtension(check.ContentType));
+    }
+
+    [Fact]
+    public async Task AnOrdinaryPdf17_WithObjectStreamsAnOutlineAndAViewAction_IsAccepted()
+    {
+        var check = await CheckAsync(PdfSamples.OrdinaryPdf17());
+
+        Assert.True(check.IsAccepted, check.Refusal.ToString());
+        Assert.Equal(RecordFileKinds.Pdf, check.Kind);
+    }
+
+    [Fact]
+    public async Task ALargeScan_IsAccepted_WithoutItsImageInflated()
+    {
+        // 12 MB of image data under a FlateDecode filter that is not zlib at all: reading it would fail the file.
+        var stopwatch = Stopwatch.StartNew();
+        var check = await CheckAsync(PdfSamples.OrdinaryPdf17(imageBytes: 12 * 1024 * 1024));
+
+        Assert.True(check.IsAccepted, check.Refusal.ToString());
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromMinutes(1), $"Took {stopwatch.Elapsed}.");
+    }
+
+    [Theory]
+    [InlineData("<< /S /JavaScript /JS (app.alert\\(1\\)) >>")]
+    [InlineData("<< /Type /Action /S /Launch /F (cmd.exe) >>")]
+    [InlineData("<< /Type /EmbeddedFile /Length 0 >>")]
+    [InlineData("<< /Names << /EmbeddedFiles 9 0 R >> >>")]
+    [InlineData("<< /Type /Annot /Subtype /RichMedia >>")]
+    [InlineData("<< /S /Rendition /JS (app.alert\\(1\\)) >>")]
+    [InlineData("<< /JS (app.alert\\(1\\)) >>")]
+    [InlineData("<< /AcroForm << /XFA 9 0 R >> >>")]
+    [InlineData("<< /3DD << /OnInstantiate 9 0 R >> >>")]
+    // Names with their characters escaped are the same names (ISO 32000-1, 7.3.5).
+    [InlineData("<< /S /J#61vaScript /JS (x) >>")]
+    [InlineData("<< /S /#4A#61#76#61#53#63#72#69#70#74 >>")]
+    [InlineData("<< /S /L#61unch >>")]
+    [InlineData("<< /#4AS (x) >>")]
+    [InlineData("<< /X#46A 9 0 R >>")]
+    // A malformed escape: a lax reader drops the stray '#'.
+    [InlineData("<< /S /Java#Script >>")]
+    [InlineData("<</S/JavaScript/JS(x)>>")]
+    public async Task APdfNamingActiveContent_IsRefused(string dictionary)
+    {
+        var pdf = new PdfSamples()
+            .Object(1, "<< /Type /Catalog /Pages 2 0 R /OpenAction 7 0 R >>")
+            .Object(2, "<< /Type /Pages /Kids [] /Count 0 >>")
+            .Object(7, dictionary)
+            .Build();
+
+        var check = await CheckAsync(pdf);
+
+        Assert.Equal(RecordFileRefusal.PdfActiveContent, check.Refusal);
+        Assert.Equal(RecordFileKinds.Pdf, check.Kind);
+        Assert.Null(check.ContentType);
+    }
+
+    [Theory]
+    [InlineData("(Notes: /JavaScript was off)")]
+    [InlineData("BT (/Launch) Tj ET")]
+    public async Task ALongActiveName_IsFoundAnywhere_InAStringOrStreamDataToo(string streamData)
+    {
+        var pdf = new PdfSamples().Object(1, "<< /Type /Catalog >>").Stream(4, "", streamData).Build();
+
+        Assert.Equal(RecordFileRefusal.PdfActiveContent, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Theory]
+    [InlineData("BT (/JS) Tj ET")]
+    [InlineData("q /XFA gs Q /JS 1 Tf")]
+    public async Task AShortName_InStreamData_IsNotRead(string streamData)
+    {
+        // Image data spells /JS by chance: only the syntax's names are read for the short ones.
+        var pdf = new PdfSamples().Object(1, "<< /Type /Catalog >>").Stream(4, "", streamData).Build();
+
+        Assert.True((await CheckAsync(pdf)).IsAccepted);
+    }
+
+    [Fact]
+    public async Task AnObjectHiddenInsideStreamData_IsRead()
+    {
+        // A reader goes to an object by its offset, even inside what looks like another stream's data.
+        var hidden = new PdfSamples().Object(1, "<< /Type /Catalog /AcroForm 9 0 R >>")
+            .Stream(4, "", "BT (Form) Tj ET\n9 0 obj\n<< /XFA 10 0 R >>\nendobj\n")
+            .Build();
+        var notAnObject = new PdfSamples().Object(1, "<< /Type /Catalog >>")
+            .Stream(4, "", "BT (Form) Tj ET\n<< /XFA 10 0 R >>\n")
+            .Build();
+
+        Assert.Equal(RecordFileRefusal.PdfActiveContent, (await CheckAsync(hidden)).Refusal);
+        Assert.True((await CheckAsync(notAnObject)).IsAccepted);
+    }
+
+    [Theory]
+    [InlineData("6 0 obj\n(an unclosed string \n")]
+    [InlineData("6 0 obj\n<00AA \n")]
+    [InlineData("% a comment that runs on ")]
+    public async Task AnObjectHiddenInsideAStringOrAComment_IsRead(string opening)
+    {
+        var pdf = new PdfSamples().Object(1, "<< /Type /Catalog >>")
+            .Text(opening)
+            .Text("9 0 obj << /XFA 10 0 R >> endobj\n")
+            .Build();
+
+        Assert.Equal(RecordFileRefusal.PdfActiveContent, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Fact]
+    public async Task AnObjectStreamHiddenInsideAString_IsInflated()
+    {
+        var (content, first) = PdfSamples.ObjectStreamContent(["<< /JS (app.alert\\(1\\)) >>"]);
+        var data = PdfSamples.Zlib(content);
+        var pdf = new PdfSamples().Object(1, "<< /Type /Catalog >>")
+            .Text("6 0 obj\n(unclosed ")
+            .Stream(9, $"/Type /ObjStm /N 1 /First {first} /Filter /FlateDecode", data)
+            .Build();
+
+        Assert.Equal(RecordFileRefusal.PdfActiveContent, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Fact]
+    public async Task AnOpenActionScript_InACompressedObjectStream_IsRefused()
+    {
+        var pdf = new PdfSamples()
+            .ObjectStream(9,
+            [
+                "<< /Type /Catalog /Pages 21 0 R /OpenAction 22 0 R >>",
+                "<< /Type /Pages /Kids [] /Count 0 >>",
+                "<< /S /JavaScript /JS (app.alert\\(1\\)) >>",
+            ])
+            .BuildWithoutTrailer();
+
+        Assert.Equal(RecordFileRefusal.PdfActiveContent, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Theory]
+    // A reader needs /First (and /N) to read an object stream, whatever its /Type says.
+    [InlineData("")]
+    [InlineData("/Type /Obj#53tm")]
+    [InlineData("/Type /XObject")]
+    public async Task AnObjectStream_IsKnownByItsDictionary_NotOnlyItsType(string type)
+    {
+        var pdf = new PdfSamples().ObjectStream(9, ["<< /JS (x) >>"], type: type).BuildWithoutTrailer();
+
+        Assert.Equal(RecordFileRefusal.PdfActiveContent, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Theory]
+    [InlineData("/Filter [/FlateDecode]")]
+    [InlineData("/Filter /Fl")]
+    [InlineData("/Filter /Fl#61teDecode")]
+    [InlineData("/F /FlateDecode")]
+    public async Task AnObjectStream_UnderEachSpellingOfFlate_IsInflated(string filter)
+    {
+        var refused = new PdfSamples().ObjectStream(9, ["<< /XFA 10 0 R >>"], filter: filter).BuildWithoutTrailer();
+        var accepted = new PdfSamples().ObjectStream(9, ["<< /Type /Pages /Kids [] /Count 0 >>"], filter: filter).BuildWithoutTrailer();
+
+        Assert.Equal(RecordFileRefusal.PdfActiveContent, (await CheckAsync(refused)).Refusal);
+        Assert.True((await CheckAsync(accepted)).IsAccepted);
+    }
+
+    [Fact]
+    public async Task AnUncompressedObjectStream_IsReadForShortNamesToo()
+    {
+        var pdf = new PdfSamples().ObjectStream(9, ["<< /JS (x) >>"], filter: null).BuildWithoutTrailer();
+
+        Assert.Equal(RecordFileRefusal.PdfActiveContent, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Theory]
+    [InlineData("/Filter /ASCIIHexDecode")]
+    [InlineData("/Filter /LZWDecode")]
+    [InlineData("/Filter [/ASCII85Decode /FlateDecode]")]
+    [InlineData("/Filter [/FlateDecode /FlateDecode]")]
+    [InlineData("/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 5 >>")]
+    [InlineData("/Filter /FlateDecode /DP << /Predictor 12 /Columns 5 >>")]
+    [InlineData("/Filter 30 0 R")]
+    [InlineData("/Filter /FlateDecode /Filter /LZWDecode")]
+    public async Task AnObjectStream_WithAFilterThisCheckCannotRead_IsUnreadable(string filter)
+    {
+        // The content is harmless: the refusal is for not being able to read it.
+        var pdf = new PdfSamples().ObjectStream(9, ["<< /Type /Pages /Kids [] /Count 0 >>"], filter: filter).BuildWithoutTrailer();
+
+        var check = await CheckAsync(pdf);
+
+        Assert.Equal(RecordFileRefusal.PdfUnreadable, check.Refusal);
+        Assert.Equal(RecordFileKinds.Pdf, check.Kind);
+    }
+
+    [Fact]
+    public async Task AnObjectStream_ThatIsNotDeflate_IsUnreadable()
+    {
+        var pdf = new PdfSamples()
+            .Stream(9, "/Type /ObjStm /N 1 /First 5 /Filter /FlateDecode", Encoding.Latin1.GetBytes("this is not deflate data at all"))
+            .BuildWithoutTrailer();
+
+        Assert.Equal(RecordFileRefusal.PdfUnreadable, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Fact]
+    public async Task AnEndstreamInsideCompressedData_DoesNotCutTheObjectStreamShort()
+    {
+        // A stored deflate block holding "endstream", then the script compressed: a reader whose /Length covers it all
+        // inflates the script; the check reads on for as long as the compressed data runs.
+        var (content, first) = PdfSamples.ObjectStreamContent(["<< /S /JavaScript /JS (app.alert\\(1\\)) >>"]);
+        byte[] data =
+        [
+            0x78, 0x01,
+            .. PdfSamples.StoredBlock(Encoding.Latin1.GetBytes("\r\nendstream\nendobj\n")),
+            .. PdfSamples.Deflate(content),
+        ];
+        var pdf = new PdfSamples()
+            .Text($"9 0 obj\n<< /Type /ObjStm /N 1 /First {first} /Filter /FlateDecode /Length 30 0 R >>\nstream\r\n")
+            .Bytes(data)
+            .Text("\r\nendstream\nendobj\n")
+            .BuildWithoutTrailer();
+
+        Assert.Equal(RecordFileRefusal.PdfActiveContent, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Fact]
+    public async Task AnObjectStream_InflatingPast10Megabytes_IsUnreadable()
+    {
+        // A file large enough that 100 times it is past 10 MB, so the limit met is the one on each stream.
+        var pdf = new PdfSamples()
+            .ObjectStream(9, ["<< /Type /Pages /Kids [] /Count 0 >>" + new string(' ', 11 * 1024 * 1024)])
+            .Stream(11, "/Type /XObject /Subtype /Image /Width 512 /Height 400 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode",
+                PdfSamples.ImageData(200 * 1024))
+            .BuildWithoutTrailer();
+
+        Assert.True(pdf.Length * 100L > 10 * 1024 * 1024);
+
+        Assert.Equal(RecordFileRefusal.PdfUnreadable, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Fact]
+    public async Task ObjectStreams_InflatingPast100TimesTheFile_AreUnreadable()
+    {
+        // 2 MB of spaces compress to a few kilobytes: far more than 100 times the file.
+        var pdf = new PdfSamples()
+            .ObjectStream(9, ["<< /Type /Pages /Kids [] /Count 0 >>" + new string(' ', 2 * 1024 * 1024)])
+            .BuildWithoutTrailer();
+
+        Assert.True(pdf.Length * 100L < 2 * 1024 * 1024);
+        Assert.Equal(RecordFileRefusal.PdfUnreadable, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Fact]
+    public async Task ObjectStreams_WhoseDataNeverEnds_AreUnreadable_NotReadOverAndOver()
+    {
+        // Each object stream's data is a stored deflate block holding the next object stream, and none is ever the last
+        // block: inflated from its start, each would read the rest of the file.
+        static string Dictionary(int number) =>
+            $"\n{number} 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode >>\nstream\n";
+        const int count = 400;
+        var pdf = new PdfSamples().Text(Dictionary(100));
+        for (var i = 0; i < count; i++)
+            pdf.Bytes(PdfSamples.StoredBlock(i + 1 < count ? Encoding.Latin1.GetBytes(Dictionary(101 + i)) : new byte[16]));
+
+        var stopwatch = Stopwatch.StartNew();
+        var check = await CheckAsync(pdf.BuildWithoutTrailer());
+
+        Assert.Equal(RecordFileRefusal.PdfUnreadable, check.Refusal);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(30), $"Took {stopwatch.Elapsed}.");
+    }
+
+    [Fact]
+    public async Task AnEncryptedPdf_IsRefused_AsEncrypted()
+    {
+        var pdf = new PdfSamples("1.6")
+            .Object(1, "<< /Type /Catalog /Pages 2 0 R >>")
+            .Object(2, "<< /Type /Pages /Kids [] /Count 0 >>")
+            .Object(4, "<< /Filter /Standard /V 2 /R 3 /Length 128 /P -1044 /O <0011223344> /U <5566778899> >>")
+            .Build("<< /Size 5 /Root 1 0 R /Encrypt 4 0 R /ID [<00aa> <00aa>] >>");
+
+        var check = await CheckAsync(pdf);
+
+        Assert.Equal(RecordFileRefusal.PdfEncrypted, check.Refusal);
+        Assert.Equal(
+            "This PDF is password-protected or encrypted, so it can't be checked. Remove the protection and upload it again.",
+            RecordFileTypes.RefusalMessage(check.Refusal));
+    }
+
+    [Theory]
+    [InlineData("/Encrypt 4 0 R")]
+    [InlineData("/Encr#79pt 4 0 R")]
+    public async Task AnEncryptedPdf_WhoseTrailerIsACrossReferenceStream_IsRefused(string encrypt)
+    {
+        var pdf = new PdfSamples("1.7")
+            .Object(4, "<< /Filter /Standard /V 4 /R 4 /Length 128 /P -1044 >>")
+            .Stream(12, $"/Type /XRef /Size 13 /W [1 4 2] /Root 1 0 R {encrypt} /Filter /FlateDecode", PdfSamples.Zlib(new byte[21]))
+            .BuildWithoutTrailer();
+
+        Assert.Equal(RecordFileRefusal.PdfEncrypted, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Fact]
+    public async Task AnEncryptedPdf_WithActiveContent_IsRefusedAsEncrypted()
+    {
+        // Encryption is said first: it is the one a person can remove.
+        var pdf = new PdfSamples()
+            .Object(7, "<< /S /JavaScript /JS (x) >>")
+            .Object(4, "<< /Filter /Standard /V 2 /R 3 >>")
+            .Build("<< /Size 8 /Root 1 0 R /Encrypt 4 0 R >>");
+
+        Assert.Equal(RecordFileRefusal.PdfEncrypted, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Fact]
+    public void EveryRefusal_HasAMessage()
+    {
+        foreach (var refusal in Enum.GetValues<RecordFileRefusal>().Where(r => r != RecordFileRefusal.None))
+            Assert.False(string.IsNullOrWhiteSpace(RecordFileTypes.RefusalMessage(refusal)));
+    }
+
+    [Fact]
+    public async Task TheCheck_ReadsFromTheStart_WhereverTheStreamIs()
+    {
+        using var stream = new MemoryStream(PdfSamples.PlainPdf14());
+        stream.Position = stream.Length;
+
+        Assert.True((await RecordFileTypes.CheckAsync(stream, CancellationToken.None)).IsAccepted);
+    }
+
+    [Fact]
+    public async Task AStreamThatCannotSeek_IsNotTaken()
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            RecordFileTypes.CheckAsync(new ForwardOnlyStream(PdfSamples.PlainPdf14()), CancellationToken.None));
+    }
+
+    [Fact]
+    public void EveryContentType_BelongsToAKindWithADownloadExtension()
+    {
+        foreach (var contentType in RecordFileKinds.ContentTypes)
+        {
+            Assert.Contains(RecordFileKinds.KindOf(contentType), RecordFileKinds.All);
+            Assert.Matches("^[a-z]{3,4}$", RecordFileKinds.DownloadExtension(contentType)!);
+        }
+
+        Assert.Null(RecordFileKinds.KindOf("image/svg+xml"));
+        Assert.Null(RecordFileKinds.DownloadExtension("text/html"));
+        Assert.True(RecordFileKinds.IsSupported(RecordFileKinds.Pdf));
+        Assert.False(RecordFileKinds.IsSupported("OfficeDocument"));
+    }
+
+    private static Task<RecordFileCheck> CheckAsync(byte[] content) =>
+        RecordFileTypes.CheckAsync(new MemoryStream(content, writable: false), CancellationToken.None);
+
+    private sealed class ForwardOnlyStream(byte[] content) : MemoryStream(content)
+    {
+        public override bool CanSeek => false;
+    }
+}

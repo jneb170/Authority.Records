@@ -31,7 +31,7 @@ The pipeline and the Lightsail stack:
 | `deploy/aws/docker-compose.yml` | 52-91 | `POSTGRES_INITDB_ARGS` (67) | PostgreSQL 16 with the ICU `en-US` locale, on a network only the app shares. |
 | `deploy/aws/docker-compose.yml` | 93-113 | `SITE_ADDRESS` (103), `ACME_EMAIL` (104) | Caddy: TLS and the proxy (`deploy/aws/Caddyfile` sets HSTS). |
 
-The image: `Dockerfile` lines 10-49 (the React build, restore by project file, publish, two checks that the scripts are there), 52-72 (the runtime stage, `/data/keys` and `/data/uploads`, the `ENV` block: `DefaultDatabaseProvider`, `DataProtection__KeysPath`, `Mugshots__StoragePath`), 77-82 (`App__Revision` from `SOURCE_REVISION`, the non-root user). A new project must be added to both `COPY` lists (lines 25-34).
+The image: `Dockerfile` lines 10-49 (the React build, restore by project file, publish, two checks that the scripts are there), 52-72 (the runtime stage, `/data/keys` and `/data/uploads`, the `ENV` block: `DefaultDatabaseProvider`, `DataProtection__KeysPath`, `Mugshots__StoragePath`, `Attachments__StoragePath`), 77-82 (`App__Revision` from `SOURCE_REVISION`, the non-root user). A new project must be added to both `COPY` lists (lines 25-34).
 
 Start-up, health and settings:
 
@@ -47,8 +47,8 @@ Start-up, health and settings:
 | `Shared.Infrastructure/Persistence/PostgresDatabaseStartup.cs` | 235-348 | `CreateOrMigrateAsync` (235), `RequireTheModelsTablesAsync` (291) | Creates the database through EF (**no locale given**), migrates, then checks every table and column of the model. |
 | `Shared.Infrastructure/Persistence/DatabaseProviderOptions.cs` | 23-63 | `DatabaseProviderResolver` (23), `ProviderConfigKey` (25), `PostgresAppConnectionStringName` (31), `PostgresAuthConnectionStringName` (34), `Resolve` (44), `GetConnectionString` (63) | The provider and the two connection-string settings. |
 | `Modules.Records.UI/Setup/SuperUserBootstrapper.cs` | 26-33 | `EmailConfigKey` (26), `PasswordConfigKey` (27), `RunAsync` (33) | The first Super user from two settings, one a secret: its password is temporary (roadmap 1.5, D14), renewed at a start while unchanged and expired. |
-| `Shared.Infrastructure/DependencyInjection.cs` | 47-77 | `AddDataProtection` (51), `AuditChainSealerService` (61), `AuditVerificationService` (62), `AuditRetentionService` (65), `AuditAlertService` (72), `RestrictedRefusalService` (77) | Data Protection for the audit key ring; five more hosted services. |
-| `Shared.Infrastructure/DependencyInjection.cs` | 150-155 | `OutboxProcessor` (152), `RecordTimeZoneLogging` (155) | The outbox processor as a hosted service. |
+| `Shared.Infrastructure/DependencyInjection.cs` | 48-78 | `AddDataProtection` (52), `AuditChainSealerService` (62), `AuditVerificationService` (63), `AuditRetentionService` (66), `AuditAlertService` (73), `RestrictedRefusalService` (78) | Data Protection for the audit key ring; five more hosted services. |
+| `Shared.Infrastructure/DependencyInjection.cs` | 151-156 | `OutboxProcessor` (153), `RecordTimeZoneLogging` (156) | The outbox processor as a hosted service. |
 | `Shared.Infrastructure/Audit/Integrity/AuditKeyRing.cs` | 74-104 | `AuditKeyRingBase` (74), `ProtectorPurpose` (82), `ConfiguredSetting` (89), `Protector` (98) | Audit keys live in the accounts database, wrapped by Data Protection, unless the host configures one. |
 | `Shared.Infrastructure/Audit/Integrity/AuditKeyRing.cs` | 398-431 | `AuditKeyRing` (398), `IntegrityKeySetting` (406) | `Audit:IntegrityKey`; `Audit:IdentifierKey` is in `AuditIdentifierTokenizer.cs`. |
 
@@ -58,9 +58,12 @@ Files:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Modules.Records.Application/Abstractions/IMugshotStorageService.cs` | 3-21 | `SaveAsync`, `OpenReadAsync`, `DeleteAsync` | The only file abstraction today; takes a `byte[]`. 1.8 PR 2 adds the stream-based one 1.6I implements on S3. |
+| `Modules.Records.Application/Abstractions/IMugshotStorageService.cs` | 3-21 | `SaveAsync`, `OpenReadAsync`, `DeleteAsync` | Mugshots' store; takes a `byte[]`. Mugshots move behind `IRecordFileStore` with 1.6I. |
 | `Shared.Infrastructure/Mugshots/LocalMugshotStorageService.cs` | 18-117 | `SaveAsync` (36), `OpenReadAsync` (61), `DeleteAsync` (71), `ResolveUnderRoot` (102) | Disk, under `Mugshots:StoragePath`, keys that leave the root refused. |
-| `Shared.Infrastructure/DependencyInjection.cs` | 285-289 | `MugshotStorageOptions` (287), `LocalMugshotStorageService` (288) | Where a store is registered. |
+| `Modules.Records.Application/Abstractions/IRecordFileStore.cs` | 15-40 | `PutAsync`, `OpenReadAsync`, `DeleteAsync`, `MoveAsync`, `ListOlderThanAsync` | The stream-based store (1.8 PR 2, D14): keys, never paths, no extensions; the one 1.6I implements on S3. |
+| `Shared.Infrastructure/Attachments/LocalRecordFileStore.cs` | 13-170 | `PutAsync` (20), `TryTakeBufferedUpload` (121), `Resolve` (158), `RecordFileKeys` | Disk, under `Attachments:StoragePath` (`/data/uploads/attachments`): a temporary name renamed into place, a buffered upload renamed from the buffer, keys of a fixed character set that cannot leave the root, files `0600`. |
+| `Shared.Infrastructure/Attachments/RecordFileStoreOptions.cs`, `LocalAttachmentUploadBuffer.cs`, `AttachmentIncomingCleanup.cs`, `NoAttachmentScanner.cs` | all | `RecordFileStorePaths` (`Root`, `Incoming`), `HasKnownScanner` | The `Attachments` host section, the upload buffer beside the store, its start-up clean-up (files over a day old), and the scanner hook's default (D18; an unknown `Attachments:Scanner` stops start-up). |
+| `Shared.Infrastructure/DependencyInjection.cs` | 289-310 | `MugshotStorageOptions` (289), `LocalMugshotStorageService` (290), `RecordFileStoreOptions` (295), `AttachmentUploadOptions` (300), `LocalRecordFileStore` (307) | Where a store is registered. |
 | `Modules.Records.UI/Endpoints/MugshotEndpoints.cs` | 18-68 | `MapMugshotEndpoints` (18) | Images are served only through this authorized endpoint. |
 
 State that assumes one process (1.6I PR 8):
@@ -90,6 +93,7 @@ State that assumes one process (1.6I PR 8):
 - `Modules.Records.UI.Tests/Health/HealthEndpointTests.cs`, `Modules.Records.UI.Tests/Health/ReadinessEndpointTests.cs`.
 - `Infrastructure.IntegrationTests/Postgres/PostgresDatabaseStartupTests.cs`, `Infrastructure.IntegrationTests/Postgres/PostgresProviderWiringTests.cs`, `Infrastructure.IntegrationTests/Persistence/MigrationSetModelTests.cs`.
 - `Infrastructure.IntegrationTests/Mugshots/LocalMugshotStorageServiceTests.cs`, `Modules.Records.UI.Tests/Mugshots/MugshotEndpointTests.cs`, `Modules.Records.UI.Tests/Api/MugshotApiTests.cs`.
+- `Infrastructure.IntegrationTests/Attachments/LocalRecordFileStoreTests.cs` (the store, the buffer's rename and start-up clean-up, the scanner default, the host options), `Modules.Records.Application.Tests/Attachments/AttachmentUploadTests.cs` and `RecordFileTypesTests.cs` (1.8 PR 2).
 - `Infrastructure.IntegrationTests/Audit/Integrity/AuditIntegrityTests.cs` (the key ring and lost Data Protection keys).
 - `deploy/aws/test-deploy.sh` with `deploy/aws/test/` (the deploy script against a throwaway compose project); `scripts/ci/test_master_skip.py`, `scripts/ci/test_draft_state.py` (the classifier's helpers).
 - The real PostgreSQL tests run only with `AUTHORITY_TEST_POSTGRES` (`scripts/test-postgres.sh`); 1.6I gates its S3 tests the same way.
