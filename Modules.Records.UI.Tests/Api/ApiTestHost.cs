@@ -839,36 +839,31 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
 
     /// <summary>
     /// Runs the read-model rebuild the maintenance coordinator runs for a jurisdiction, directly, as it does (it is
-    /// system maintenance, not a user's request). The jurisdiction is shared by every test host in the process, and a
-    /// rebuild refuses to start while another of the same jurisdiction runs, so one already running (another class's)
-    /// is waited out first, as the coordinator's next pass would be, with a long guard against hanging.
+    /// system maintenance, not a user's request).
     /// </summary>
     public async Task RebuildReadModelsAsync(Guid agencyId)
     {
-        while (true)
-        {
-            await Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsHandler
-                .WhenIdleAsync(JurisdictionId).WaitAsync(TimeSpan.FromMinutes(2));
-            await using var connection = new SqliteConnection(AppConnection);
-            await connection.OpenAsync();
-            var tenant = new FixedTenant(JurisdictionId, agencyId);
-            await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
-                new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
-                    .UseSqlite(connection).Options,
-                tenant,
-                new NoDispatch());
-            try
-            {
-                await new Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsHandler(db, tenant)
-                    .Handle(new Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsCommand(), CancellationToken.None);
-                return;
-            }
-            catch (Modules.Records.Domain.Common.Exceptions.DomainException e)
-                when (e.Code == Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsHandler.AlreadyRunningCode)
-            {
-                // Another class's rebuild began between the wait and this one: wait for it too.
-            }
-        }
+        // One at a time: the rebuild is held per jurisdiction across every host in the process, and each caller uses
+        // the default jurisdiction, so two classes running side by side would refuse each other.
+        await RebuildGate.WaitAsync();
+        try { await RebuildCoreAsync(agencyId); }
+        finally { RebuildGate.Release(); }
+    }
+
+    private static readonly SemaphoreSlim RebuildGate = new(1, 1);
+
+    private async Task RebuildCoreAsync(Guid agencyId)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        var tenant = new FixedTenant(JurisdictionId, agencyId);
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            tenant,
+            new NoDispatch());
+        await new Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsHandler(db, tenant)
+            .Handle(new Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsCommand(), CancellationToken.None);
     }
 
     /// <summary>

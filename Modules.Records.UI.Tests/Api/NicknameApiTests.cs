@@ -94,8 +94,8 @@ public sealed class NicknameApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     [Fact]
     public async Task AnAdministrator_RebuildsTheReadModels()
     {
-        // A jurisdiction of its own: a rebuild refuses to start while another of the same jurisdiction runs, and other
-        // classes rebuild the hosts' shared one (ApiTestHost.RebuildReadModelsAsync).
+        // A jurisdiction of its own: a rebuild is held per jurisdiction across every test host in the process, and other classes
+        // rebuild the default one, which answered this one 409 read-models.rebuild.running when they ran beside it.
         var account = await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid(), jurisdictionId: Guid.NewGuid());
         using var admin = await host.SignedInAsync(account);
 
