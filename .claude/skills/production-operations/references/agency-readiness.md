@@ -33,7 +33,7 @@ are known, ranked and designed for.
 | Single instance, PostgreSQL in a container beside the app (today) | Demo; a very small agency with modest uptime needs | Simplest to run and back up. No redundancy: the instance is a single point of failure |
 | Single instance, PostgreSQL on a managed service or a host of its own | Small to mid agency | The same image, with the two connection strings pointing at that server; managed backups and point-in-time recovery |
 | Agency-hosted on city infrastructure | Agencies that will not put CJI in a vendor cloud | The container image and compose file run anywhere Docker does; city IT owns network, backup and patching |
-| Multi-instance behind a load balancer | Large agency (hundreds of sworn) | Not supported by the current topology. Needs PostgreSQL outside the app's host, shared file storage for mugshots, a shared Data Protection key store, sticky sessions for Blazor Server circuits (the deployment guide lists these) |
+| Multi-instance behind a load balancer | Large agency (hundreds of sworn) | Not supported by the current topology. Needs PostgreSQL outside the app's host, shared file storage for mugshots and attachments, a shared Data Protection key store, sticky sessions for Blazor Server circuits (the deployment guide lists these) |
 
 One agency per deployment is the simplest answer to isolation and to "where is our data".
 The app is multi-tenant by jurisdiction and agency, which suits a county consortium
@@ -97,7 +97,7 @@ Additional operations-side audit gaps:
 | Today | Agency needs |
 |---|---|
 | TLS terminated by Caddy with Let's Encrypt certificates | Encryption in transit with validated cryptography; confirm what the proxy's TLS library and configuration provide. The app to proxy hop is plain HTTP on the Docker network on one host, which is acceptable only while both stay on that host |
-| The PostgreSQL data, mugshots and backups are not encrypted by the application. Disk-level encryption is whatever the hosting provider applies | Encryption at rest for data and backups outside a physically secure location, with attention to who controls the keys |
+| The PostgreSQL data, mugshots, attachments and backups are not encrypted by the application. Disk-level encryption is whatever the hosting provider applies | Encryption at rest for data and backups outside a physically secure location, with attention to who controls the keys |
 | Data Protection keys stored unencrypted on a volume (the guide says so) | Keys protected at rest (a certificate or a key vault), since they sign authentication cookies |
 | Sensitive identifiers stored in clear in the database; SSNs were scrubbed from event payloads once | Field-level protection for SSN and similar, and masking in the UI by permission |
 | Demo data is fictional and seeded (the test-data generator page is gone, classic retirement A3) | Keep it that way: no real data in non-production environments |

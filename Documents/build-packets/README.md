@@ -116,7 +116,7 @@ No unbuilt dependency at `b3c335b`:
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
   (4a) and PR 7a, 1.11 PR 4, PR 6, PR 7a, PR 8 and PR 9 (PR 3c is built, #691).
-- **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.8 PR 2 and PR 8a, 1.12 PR 2, 1.13 PR 2,
+- **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.8 PR 8a (PR 2 is built: #749), 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2. 1.23 PR 4, PR 5 (PRs 2 and 3 are built).
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
 - **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
@@ -236,7 +236,7 @@ Counts are packets whose "Files" list names the file.
 | `AppDbContext.cs` | 14 | the PRs that add an aggregate or a save rule: 1.11 PR 3a, 5a, 6, 8; 1.12 PR 2, 5, 6, 7; 1.14 PR 2; 1.15 PR 5; 1.17 PR 2, 3; 1.8 PR 3; 1.9 PR 7 |
 | Demo seed (`Modules.Records.UI/Demo/`) | 16 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.17 PR 4b; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 5a, 8a; 1.5 PR 6a, 7a; 1.8 PR 8 |
 | `deploy/aws/` | 5 | 1.5 PR 4, 6a, 7a; 1.8 PR 8; 1.20 PR 4 (4c, the journal volume) |
-| `Dockerfile` | 4 | 1.8 PR 2 (the attachments path); 1.6I PR 4 (a new project in both `COPY` lists) and PR 6 (6b, the RDS certificate bundle); 1.6 PR 11 (base images by digest). No 1.6I or 1.6 PR edits `deploy/aws/` |
+| `Dockerfile` | 3 | 1.6I PR 4 (a new project in both `COPY` lists) and PR 6 (6b, the RDS certificate bundle); 1.6 PR 11 (base images by digest). No 1.6I or 1.6 PR edits `deploy/aws/` |
 | `Modules.Records.UI/Endpoints/HealthEndpoints.cs`, the hosted services' loops | 4 | 1.6I PR 3 (the worker status), PR 8 (8a, leadership); 1.6 PR 6 (a scanner check, and a daily re-scan service); 1.20 PR 4 (4c, a readiness check); any item's PR that changes a worker's loop or adds a hosted service (1.8 PR 3, 1.9 PR 7, 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5) |
 | `.github/workflows/deploy.yml` (the path classifier) | 1 | 1.6I PR 5. 1.6 PR 2 and PR 12 add a step beside the area-map check in the same file, not in the classifier |
 | `.github/workflows/infra.yml`, `infra/bootstrap/foundation.yml` (neither exists yet) | 6 | 1.6I PR 5 creates both, PR 7 changes them as the first build finds faults; 1.6 PR 7, 9 and 11 (the workflow's checks), PR 7 (the template). `.github/workflows/aws-release.yml`: 1.6 PR 7 (a stub), 9, 10 |
@@ -440,7 +440,7 @@ the production phase; its parts are in the packets below, each of which says in 
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.8-pr2](1.8-pr2.md) | the file store and the file checks (first half: image and PDF; 2b: the other kinds) | M | Opus `xhigh` | 2b | nothing unmerged |
+| [1.8-pr2](1.8-pr2.md) | the file store and the file checks (first half built, #749; left: 2b, the other kinds) | M | Opus `xhigh` | 2b | nothing unmerged |
 | [1.8-pr3](1.8-pr3.md) | the attachment record, settings and catalogs (3b: the sweeper) | M | Opus `xhigh` | 3b | 1.8 PR 2 |
 | [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit (report owners; index owners in 4c) | M | Opus `xhigh` | optional | 1.8 PR 3 |
 | [1.8-pr4b](1.8-pr4b.md) | content, download and the pseudonym rule (clearing in 4c) | M | Opus `xhigh` |  | 1.8 PR 4a |

@@ -58,18 +58,22 @@ COPY --from=build /app/publish .
 #
 # Persistent state lives on Docker volumes mounted at these paths:
 #   /data/keys            ASP.NET Core Data Protection keys (auth cookies, antiforgery)
-#   /data/uploads         Mugshot uploads (LocalMugshotStorageService). Outside the web
-#                         root: images are only served by the authorized /mugshots endpoint.
+#   /data/uploads         Uploaded files, outside the web root, served only by the authorized
+#                         routes: mugshots (LocalMugshotStorageService, the /mugshots endpoint),
+#                         attachments (LocalRecordFileStore, roadmap 1.8), and incoming/, the
+#                         upload buffer on the same volume, so a stored upload is renamed, not copied.
 # Creating them here, owned by the non-root user, means new named volumes inherit
-# that ownership on first mount.
-RUN mkdir -p /data/keys /data/uploads/mugshots \
+# that ownership on first mount; on a volume that already exists the app creates them.
+RUN mkdir -p /data/keys /data/uploads/mugshots /data/uploads/attachments /data/uploads/incoming \
+ && chmod 700 /data/uploads/attachments /data/uploads/incoming \
  && chown -R "$APP_UID" /data
 
 ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_HTTP_PORTS=8080 \
     DefaultDatabaseProvider=Postgres \
     DataProtection__KeysPath=/data/keys \
-    Mugshots__StoragePath=/data/uploads/mugshots
+    Mugshots__StoragePath=/data/uploads/mugshots \
+    Attachments__StoragePath=/data/uploads/attachments
 
 # The commit the image was built from, reported by GET /health so the deploy can confirm
 # the new version is the one answering. Last, so a new commit does not invalidate the

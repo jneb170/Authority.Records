@@ -28,7 +28,7 @@ against this deployment when written. Rehearse them on a local instance first.
 | Databases | PostgreSQL: `db` container, `postgres:16-bookworm`, volume `pg-data`, databases `authority_app` (records) and `authority_auth` (accounts) | Provider fixed in the image: `DefaultDatabaseProvider=Postgres` (since the 1.6D cutover). On a network only the app shares, no published port. The app's role `authority` and its password are in `postgres.env` (mode 600, created by `deploy.sh`, applied at every deploy, reset and rollback); the superuser has no network password and is reached only with `docker compose exec db psql -U postgres`, so by whoever has a shell as `ubuntu` |
 | SQLite files | `app.db` and `auth.db` (and the `predeploy` and `prereset` copies) on volume `app-db`, mounted nowhere since 1.6D PR 8 | The demo as it was before the 1.6D cutover; nothing reads them. `auth.db` holds every account, password hash and authenticator key of that day, so the owner deletes the volume (see "Back up") |
 | Keys | ASP.NET Data Protection keys on volume `app-keys` | Losing them signs everyone out and invalidates reset tokens; they are stored unencrypted |
-| Uploads | Mugshots on volume `app-uploads`, outside the web root, served through `/mugshots/{id}` | |
+| Uploads | Mugshots and attachments (roadmap 1.8) on volume `app-uploads`, outside the web root: mugshots served through `/mugshots/{id}`, attachments under `attachments/` (no extensions) through the attachment routes; `incoming/` is the upload buffer, emptied of day-old files at start-up | |
 | Settings | `.env` (written by each deploy: `APP_IMAGE`, `SITE_ADDRESS`, `ACME_EMAIL`) and `app.env` (hand-maintained, never overwritten, mode 600) | Any ASP.NET setting, `__` for nesting |
 | Pipeline | `.github/workflows/deploy.yml`: Build & Test, Publish Image, Deploy to Lightsail | The last two run only from the nightly run (`nightly.yml`) or a manual run, never on a push or a pull request |
 
@@ -287,8 +287,8 @@ copy, and time the startup.
 ## Back up
 
 What must be captured together: the two PostgreSQL databases (`authority_app`, the records, and `authority_auth`,
-the accounts), the Data Protection keys, the mugshot files, `app.env` and `postgres.env`. A database without its
-mugshots or a restore without the keys is a partial restore.
+the accounts), the Data Protection keys, the uploaded files (mugshots and attachments, the `app-uploads` volume), `app.env`
+and `postgres.env`. A database without its uploaded files or a restore without the keys is a partial restore.
 
 **The custody key (roadmap 1.11, D21).** Each evidence custody event's change row carries a keyed digest made with the
 custody key, which lives in `auth.AuditKeys` protected by the Data Protection keys, like the other audit keys, and has no
@@ -553,7 +553,7 @@ from the Admin page (`RebuildReadModelsCommand`, Admin only).
 | Quarterly (January, April, July, October) | [Refresh the banned password list](#refresh-the-banned-password-list) |
 | Certificate renewal | Automatic through Caddy; nothing to do unless logs show failures |
 
-Disk fills from database growth, mugshots, the audit trail and outbox tables, and old images
+Disk fills from database growth, mugshots and attachments, the audit trail and outbox tables, and old images
 (the deploy runs `docker image prune -f`). A full disk corrupts nothing by itself but
 stops writes and can fail a migration halfway.
 

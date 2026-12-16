@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Policies;
@@ -23,6 +24,7 @@ using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Jurisdiction;
 using Shared.Infrastructure.Locks;
+using Shared.Infrastructure.Attachments;
 using Shared.Infrastructure.Mugshots;
 using Shared.Infrastructure.Outbox;
 using Shared.Infrastructure.Arrests;
@@ -286,6 +288,26 @@ public static class DependencyInjection
         services.AddScoped<IDemoAccountDirectory, DemoAccountDirectory>();
         services.Configure<MugshotStorageOptions>(configuration.GetSection(MugshotStorageOptions.SectionName));
         services.AddScoped<IMugshotStorageService, LocalMugshotStorageService>();
+
+        // Attachments' files (roadmap 1.8, D14, D18, D20 with A6): the disk store, the upload buffer beside it on the
+        // same volume, its start-up clean-up, and the scanner hook (none until 1.6I). The host refuses to start with an
+        // upload limit out of range or a scanner it does not know.
+        services.AddOptions<RecordFileStoreOptions>()
+            .Bind(configuration.GetSection(RecordFileStoreOptions.SectionName))
+            .Validate(RecordFileStoreOptions.HasKnownScanner,
+                $"{RecordFileStoreOptions.SectionName}:Scanner names no scanner this build has; leave it empty (or None) to run without one.")
+            .ValidateOnStart();
+        services.AddOptions<AttachmentUploadOptions>()
+            .Bind(configuration.GetSection(AttachmentUploadOptions.SectionName))
+            .Validate(AttachmentUploadOptions.IsValid,
+                $"{AttachmentUploadOptions.SectionName}:MaxUploadMegabytes must be 1 to "
+                + $"{AttachmentUploadOptions.MaxUploadMegabytesCeiling}.")
+            .ValidateOnStart();
+        services.AddSingleton<RecordFileStorePaths>();
+        services.AddSingleton<IRecordFileStore, LocalRecordFileStore>();
+        services.AddSingleton<IAttachmentUploadBuffer, LocalAttachmentUploadBuffer>();
+        services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
+        services.AddHostedService<AttachmentIncomingCleanup>();
 
         // -------------------------------------------------------
         // Arrest Repository
