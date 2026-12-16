@@ -38,7 +38,7 @@ Under `Shared.Infrastructure/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Audit/AppDbContextAuditWriter.cs` | 41-50 | `WriteAsync` (50) | The access row, in a context and scope of its own. |
-| `Audit/AuditLogEntryFactory.cs` | 44-260 | `CreateFromDomainEvent` (44), `ScrubTypedTextPayload` (160) | Change rows from domain events; typed reasons scrubbed. |
+| `Audit/AuditLogEntryFactory.cs` | 44-265 | `CreateFromDomainEvent` (44), `ScrubTypedTextPayload` (160) | Change rows from domain events; typed reasons scrubbed. |
 | `Audit/AuditRecordStamp.cs` | 26-35 | `ApplyAsync` (35) | Stamps `RestrictedRecordId`; the viewer withholds by it. |
 | `Audit/Integrity/AuditRowMacInterceptor.cs` | 19-84 | `Mac` (78) | Digest and MAC on every audit row. |
 | `Audit/Integrity/AuditChainSealer.cs` | 37-104 | `SealBatchAsync` (84) | Hash chains. |
