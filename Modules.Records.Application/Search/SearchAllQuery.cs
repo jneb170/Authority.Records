@@ -120,7 +120,8 @@ public sealed record SearchResultGroupDto(
 /// <param name="SoundsLike">A person found only by how the name sounds (D5), listed after the exact matches.</param>
 /// <param name="Pseudonym">
 /// For a holder of <c>records.pseudonym</c>, the pseudonym in force of a victim whose true name the row shows (D13), shown
-/// beside it as on the incident's screens; null otherwise, and where the pseudonym is on an incident the reader cannot open.
+/// beside it as on the incident's screens (one of them, the same each time, for a victim with pseudonyms on several
+/// incidents, as the screens show one); null otherwise, and where the screens give the reader none to show.
 /// </param>
 public sealed record SearchResultItemDto(
     string Kind,

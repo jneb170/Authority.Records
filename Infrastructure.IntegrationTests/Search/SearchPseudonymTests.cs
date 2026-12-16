@@ -197,6 +197,7 @@ public sealed class SearchPseudonymTests : MasterIndexHarness
         var plain = Assert.Single(PersonsOf(await SearchAsync("Dale Suspectson")));
         Assert.Equal(other, plain);
         Assert.Null(Assert.Single((await SearchAsync("Dale Suspectson")).Groups.Single(g => g.Kind == SearchKinds.Person).Items).Pseudonym);
+        Assert.NotEmpty(Rows(nameof(SearchAllQuery)));
         Assert.All(Rows(nameof(SearchAllQuery)), r =>
         {
             Assert.Contains("Dale Suspectson", r.Payload);
@@ -207,7 +208,7 @@ public sealed class SearchPseudonymTests : MasterIndexHarness
         _audit.Clear();
         Assert.Equal([report.VictimNameId], await NamesListAsync("Alma Pseudovictim"));
         Assert.Equal([report.VictimNameId], await NamesSearchAsync("Pseudovictim"));
-        foreach (var listed in Rows(nameof(GetNamesPageQuery)).Concat(Rows(nameof(SearchNamesQuery))))
+        foreach (var listed in new[] { Assert.Single(Rows(nameof(GetNamesPageQuery))), Assert.Single(Rows(nameof(SearchNamesQuery))) })
         {
             Assert.True(NamesPseudonym(listed, report.PseudonymId), listed.RequestName);
             KeptOnlyAsToken(listed, nameof(NameSearchCriteria.NameContains));

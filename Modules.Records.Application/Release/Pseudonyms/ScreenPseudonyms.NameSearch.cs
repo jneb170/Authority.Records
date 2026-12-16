@@ -122,7 +122,8 @@ internal sealed partial class ScreenPseudonyms
         foreach (var id in nameIds)
         {
             var protecting = screens.IncidentsProtecting(id);
-            if (protecting.Count > 0 && screens.For(protecting.Cast<Guid?>()).Person(id) is { } person)
+            // In a fixed order, so a victim with pseudonyms on several incidents is shown with the same one each time.
+            if (protecting.Count > 0 && screens.For(protecting.Order().Cast<Guid?>()).Person(id) is { } person)
                 shown[id] = person;
         }
         return shown;
@@ -210,7 +211,9 @@ internal sealed class NameSearchScreen
 
         var shown = await ScreenPseudonyms.PeopleAsync(_db, _user, protectedIds, cancellationToken);
         if (shown.Values.Any(s => s.Hide))
-            throw new InvalidOperationException("The search found a protected victim the screens hide from this user.");
+            // Only a change between the two reads of one request (a pseudonym recorded, a grant narrowed) can reach this; the
+            // message names nothing, so a refused search tells the caller no more than an empty one.
+            throw new InvalidOperationException("The search could not be completed. Try it again.");
         if (shown.Count > 0)
             AuditScope.Current?.WithholdTypedCriteria();
         return shown;
