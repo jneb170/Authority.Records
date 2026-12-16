@@ -1,0 +1,110 @@
+using System.Runtime.CompilerServices;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Attachments;
+
+namespace Infrastructure.IntegrationTests.TestInfrastructure;
+
+/// <summary>
+/// A record file store in memory (roadmap 1.8), for the request tests: what was stored under which key, and a hook run
+/// before each put so a test can make another upload win the record's next sequence first.
+/// </summary>
+public sealed class MemoryRecordFileStore : IRecordFileStore
+{
+    private readonly Dictionary<string, byte[]> _files = new(StringComparer.Ordinal);
+    private readonly Lock _gate = new();
+
+    /// <summary>Run before a put stores its file (with its key); a test's way to race the upload.</summary>
+    public Func<string, Task>? BeforePut { get; set; }
+
+    /// <summary>Run before a move (with the key it moves to); a test's way to race the upload's second try.</summary>
+    public Func<string, Task>? BeforeMove { get; set; }
+
+    public IReadOnlyDictionary<string, byte[]> Files
+    {
+        get
+        {
+            lock (_gate)
+                return new Dictionary<string, byte[]>(_files, StringComparer.Ordinal);
+        }
+    }
+
+    public async Task PutAsync(string key, Stream content, CancellationToken cancellationToken)
+    {
+        if (BeforePut is { } hook)
+            await hook(key);
+        using var copy = new MemoryStream();
+        await content.CopyToAsync(copy, cancellationToken);
+        lock (_gate)
+            _files[key] = copy.ToArray();
+    }
+
+    public Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+            return Task.FromResult<Stream?>(_files.TryGetValue(key, out var bytes) ? new MemoryStream(bytes, writable: false) : null);
+    }
+
+    public Task DeleteAsync(string key, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+            _files.Remove(key);
+        return Task.CompletedTask;
+    }
+
+    public async Task<bool> MoveAsync(string key, string toKey, CancellationToken cancellationToken)
+    {
+        if (BeforeMove is { } hook)
+            await hook(toKey);
+        lock (_gate)
+        {
+            if (!_files.Remove(key, out var bytes))
+                return false;
+            _files[toKey] = bytes;
+            return true;
+        }
+    }
+
+    public async IAsyncEnumerable<string> ListOlderThanAsync(
+        string prefix, TimeSpan age, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await Task.CompletedTask;
+        yield break;
+    }
+}
+
+/// <summary>Uploads for the request tests: small files of each kind, buffered as the endpoint buffers them.</summary>
+public sealed class TestUploads : IAsyncDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "attachment-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly List<AttachmentUpload> _uploads = [];
+
+    /// <summary>A JPEG's signature and enough bytes after it: what the type check takes for an image.</summary>
+    public static byte[] Jpeg(int length = 4_096)
+    {
+        var bytes = new byte[length];
+        byte[] head = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0x00];
+        head.CopyTo(bytes, 0);
+        for (var i = head.Length; i < length; i++)
+            bytes[i] = (byte)(i * 7 % 251);
+        return bytes;
+    }
+
+    /// <summary>The smallest PDF the type check takes.</summary>
+    public static byte[] Pdf() => "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"u8.ToArray();
+
+    public async Task<AttachmentUpload> BufferAsync(byte[] content, string fileName = "photo.jpg")
+    {
+        var upload = await AttachmentUpload.TryBufferAsync(new MemoryStream(content), fileName, content.Length + 1L, _directory, CancellationToken.None)
+                     ?? throw new InvalidOperationException("The test upload was refused by the buffer.");
+        _uploads.Add(upload);
+        return upload;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var upload in _uploads)
+            await upload.DisposeAsync();
+        if (Directory.Exists(_directory))
+            Directory.Delete(_directory, recursive: true);
+    }
+}

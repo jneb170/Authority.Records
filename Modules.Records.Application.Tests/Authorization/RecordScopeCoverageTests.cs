@@ -68,7 +68,7 @@ public sealed class RecordScopeCoverageTests
     private static readonly HashSet<string> RecordIdNames = new(StringComparer.Ordinal)
     {
         "IncidentId", "ArrestId", "CitationId", "CaseId", "NarrativeId", "InvolvementId", "TaskId", "FilingId", "ActivityId",
-        "OwnerId", "RecordId", "SourceId", "UnitId", "PrimaryIncidentId",
+        "OwnerId", "RecordId", "SourceId", "UnitId", "PrimaryIncidentId", "AttachmentId",
     };
 
     /// <summary>The kinds of target an id property may be named as.</summary>
@@ -84,6 +84,7 @@ public sealed class RecordScopeCoverageTests
         "FilingId" => [RecordTargetKind.CaseFiling],
         "ActivityId" => [RecordTargetKind.CaseActivity],
         "UnitId" => [RecordTargetKind.Unit],
+        "AttachmentId" => [RecordTargetKind.Attachment],
         "OwnerId" or "RecordId" => [RecordTargetKind.Owner],
         "SourceId" => [RecordTargetKind.Incident, RecordTargetKind.Arrest, RecordTargetKind.Citation],
         _ => [],

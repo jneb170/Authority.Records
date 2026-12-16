@@ -63,6 +63,9 @@ public enum RecordTargetKind
 
     /// <summary>A unit of the agency: covered by unit and division scope when it is in the user's subtree, and by agency scope.</summary>
     Unit,
+
+    /// <summary>An attachment (roadmap 1.8, D33): the record it is on, removed or not.</summary>
+    Attachment,
 }
 
 /// <summary>One record a request acts on (<see cref="ITargetsRecords"/>).</summary>
@@ -95,6 +98,7 @@ public readonly record struct RecordTarget(
     public static RecordTarget CaseFiling(Guid id) => new(RecordTargetKind.CaseFiling, id);
     public static RecordTarget Pseudonym(Guid id) => new(RecordTargetKind.Pseudonym, id);
     public static RecordTarget Unit(Guid id) => new(RecordTargetKind.Unit, id);
+    public static RecordTarget Attachment(Guid id) => new(RecordTargetKind.Attachment, id);
 
     /// <summary>A record by its owner type (<c>Incident</c>, <c>Arrest</c>, <c>Citation</c>, <c>Name</c>, ...) and id.</summary>
     public static RecordTarget Owner(string? type, Guid id) => new(RecordTargetKind.Owner, id, type);

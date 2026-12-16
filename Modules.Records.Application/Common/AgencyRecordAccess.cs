@@ -1,18 +1,20 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Cases;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Common;
 
 /// <summary>
-/// Access checks for records that hang off an owner by (OwnerType, OwnerId) — narratives and
-/// mugshots — so they inherit their owner's agency isolation (issue #118) and its deletion (roadmap 1.3, D30).
+/// Access checks for records that hang off an owner by (OwnerType, OwnerId) — narratives, mugshots, involvements and
+/// attachments — so they inherit their owner's agency isolation (issue #118) and its deletion (roadmap 1.3, D30).
 /// <para>
 /// Incidents, arrests and citations belong to one agency; the agency query filter on
 /// <see cref="IApplicationDbContext"/> hides another agency's, so an owner that can't be found
 /// here is not accessible. Names are the shared master index and are accessible to every agency
-/// in the jurisdiction. In every case the user must hold the owner's read permission
+/// in the jurisdiction. A case is its agency's, seen through its incident (roadmap 1.8, D10). An owner type this does not
+/// know is not accessible. In every case the user must hold the owner's read permission
 /// (<see cref="RecordAccess.CanReadOwner"/>, roadmap 1.3), and a deleted owner is found only by a user who may see
 /// that type's deleted records (<see cref="RecordAccess.CanSeeDeletedOwner"/>, D30). A narrative linked to no record
 /// is visible only to the person who wrote it; a photo linked to no record, only to its agency.
@@ -56,10 +58,24 @@ internal static class AgencyRecordAccess
             "Property" when !seeDeleted => NotDeletedAsync(db.PropertyItems
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .AnyAsync(x => x.Id == ownerId && x.IsDeleted, cancellationToken)),
+            // A holder of location.delete or property.delete keeps the answer they had when these fell through to "yes" (roadmap
+            // 1.8, D10): the shared index, deleted or not.
+            "Location" or "Property" => Task.FromResult(true),
             // A vehicle through its filters (roadmap 1.9): not a deleted one, nor another agency's unidentified one (D1).
             "Vehicle" => db.Vehicles.AnyAsync(x => x.Id == ownerId, cancellationToken),
-            _ => Task.FromResult(true)
+            // A case (roadmap 1.8, D10) through its filters: the agency's, its incident's restrictions and the case read scope
+            // (the named Visibility filter on cases); a case on a deleted incident only for those who may see one (D30).
+            RecordAccess.CaseRecordType => CaseOwnerAsync(db, ownerId, cancellationToken),
+            // An owner type with no arm here is refused (D10): answering "visible" is how a new owner type would leak. Every
+            // owner type of narratives, mugshots, involvements and attachments has its arm (AttachmentOwnerCheckTests).
+            _ => Task.FromResult(false)
         };
+    }
+
+    private static async Task<bool> CaseOwnerAsync(IApplicationDbContext db, Guid caseId, CancellationToken cancellationToken)
+    {
+        var incidentId = await db.Cases.Where(c => c.Id == caseId).Select(c => (Guid?)c.IncidentId).FirstOrDefaultAsync(cancellationToken);
+        return incidentId is { } id && !await CaseVisibility.IsHiddenAsDeletedAsync(db, id, cancellationToken);
     }
 
     private static async Task<bool> NotDeletedAsync(Task<bool> isDeleted) => !await isDeleted;

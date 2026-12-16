@@ -460,6 +460,7 @@ internal static class AuditLogQueryExecutor
     [
         AuditSubjects.Case, AuditSubjects.CaseFiling, AuditSubjects.CaseTask, AuditSubjects.CaseActivity, AuditSubjects.Narrative,
         AuditSubjects.Involvement, AuditSubjects.Mugshot, AuditSubjects.ReleaseCopy, AuditSubjects.VictimPseudonym,
+        AuditSubjects.Attachment,
     ];
 
     /// <summary>
@@ -565,6 +566,7 @@ internal static class AuditLogQueryExecutor
         var mugshotIds = PartIds(AuditSubjects.Mugshot);
         var copyIds = PartIds(AuditSubjects.ReleaseCopy);
         var pseudonymIds = PartIds(AuditSubjects.VictimPseudonym);
+        var attachmentIds = PartIds(AuditSubjects.Attachment);
         var owners = new List<(Guid Part, Guid Record)>();
         // A case, or a filing of one, is covered by the unit the case is assigned to as well as by its incident's (owner, 6
         // December 2026, 15:41 UTC): the part's case incident and assigned unit, for a case of the reader's agency only.
@@ -636,6 +638,30 @@ internal static class AuditLogQueryExecutor
             owners.AddRange((await db.VictimPseudonyms.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
                 .Where(p => pseudonymIds.Contains(p.Id) && RestrictableTypes.Contains(p.OwnerType))
                 .Select(p => new { p.Id, p.OwnerId }).ToListAsync(cancellationToken)).Select(p => (p.Id, p.OwnerId)));
+        // A file on a record is about that record (roadmap 1.8, D34), as a narrative or a photo is. A case's file is about the
+        // case: its incident decides it, and the unit the case is assigned to as well, as for a row about the case itself; a
+        // case of another agency is decided by the incident stamped on the row when it was written, or else closed.
+        var caseFileIds = new HashSet<Guid>();
+        if (attachmentIds.Count > 0)
+        {
+            var files = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                .Where(a => attachmentIds.Contains(a.Id))
+                .Select(a => new { a.Id, a.OwnerType, a.OwnerId }).ToListAsync(cancellationToken);
+            owners.AddRange(files.Where(f => RestrictableTypes.Contains(f.OwnerType)).Select(f => (f.Id, f.OwnerId)));
+            var onCases = files.Where(f => f.OwnerType == AttachmentOwnerTypes.Case).ToList();
+            caseFileIds.UnionWith(onCases.Select(f => f.Id));
+            var fileCases = onCases.Select(f => f.OwnerId).Distinct().ToList();
+            var cases = fileCases.Count == 0 || !ownAgency ? [] : await db.Cases.ReadToDecide(access).Where(c => fileCases.Contains(c.Id))
+                .Select(c => new { c.Id, c.IncidentId, c.AssignedUnitId }).ToListAsync(cancellationToken);
+            foreach (var f in onCases)
+            {
+                if (cases.FirstOrDefault(c => c.Id == f.OwnerId) is not { } c)
+                    continue;
+                owners.Add((f.Id, c.IncidentId));
+                if (c.AssignedUnitId is { } unit)
+                    caseOfPart[f.Id] = (c.IncidentId, unit);
+            }
+        }
         var ownerOf = owners.ToLookup(o => o.Part, o => o.Record);
         var caseOfRow = new Dictionary<Guid, (Guid IncidentId, Guid AssignedUnitId)>();
         foreach (var row in parts)
@@ -643,9 +669,15 @@ internal static class AuditLogQueryExecutor
             var found = ownerOf[row.AggregateId].ToList();
             foreach (var record in found)
                 Candidate(row.Id, record);
-            if (CaseRowTypes.Contains(row.RecordType) && caseOfPart.TryGetValue(row.AggregateId, out var ofCase))
+            // A case's file is decided as the case is (its row typed Attachment; only a case's files are in caseOfPart by their id).
+            if ((CaseRowTypes.Contains(row.RecordType) || row.RecordType == AuditSubjects.Attachment)
+                && caseOfPart.TryGetValue(row.AggregateId, out var ofCase))
                 caseOfRow[row.Id] = ofCase;
             if (found.Count == 0 && row.RecordType is AuditSubjects.Case or AuditSubjects.CaseTask or AuditSubjects.CaseActivity
+                && row.AgencyId is not null && row.AgencyId != access.AgencyId)
+                undecided.Add(row.Id);
+            // Another agency's case's file, its row written with no incident stamped on it: closed, as a row about the case is.
+            if (found.Count == 0 && caseFileIds.Contains(row.AggregateId) && row.RestrictedRecordId is null
                 && row.AgencyId is not null && row.AgencyId != access.AgencyId)
                 undecided.Add(row.Id);
         }

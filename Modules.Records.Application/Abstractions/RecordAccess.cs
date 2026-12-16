@@ -363,6 +363,12 @@ public sealed class RecordAccess
     /// <summary>Deleted narratives (D30): <see cref="Permissions.RecordsDelete"/>; the owner must still be readable (D5).</summary>
     public bool CanSeeDeletedNarratives => (_deleted & DeletedRecordTypes.Narratives) != 0;
 
+    /// <summary>
+    /// Removed attachments (roadmap 1.8, D8 and D27): <see cref="Permissions.RecordsDelete"/>, as a deleted narrative; the owner
+    /// must still be readable, so a removed file is shown only beside a record its viewer may open ("Show removed").
+    /// </summary>
+    public bool CanSeeDeletedAttachments => (_deleted & DeletedRecordTypes.Attachments) != 0;
+
     /// <summary>Deleted names, jurisdiction-wide like the index (D29, D30): <see cref="Permissions.NameDelete"/> with the read.</summary>
     public bool CanSeeDeletedNames => (_deleted & DeletedRecordTypes.Names) != 0;
 
@@ -399,7 +405,7 @@ public sealed class RecordAccess
         if (incidents && hasPermission(Permissions.IncidentDelete)) deleted |= DeletedRecordTypes.Incidents;
         if (arrests && hasPermission(Permissions.ArrestDelete)) deleted |= DeletedRecordTypes.Arrests;
         if (citations && hasPermission(Permissions.CitationDelete)) deleted |= DeletedRecordTypes.Citations;
-        if (hasPermission(Permissions.RecordsDelete)) deleted |= DeletedRecordTypes.Narratives;
+        if (hasPermission(Permissions.RecordsDelete)) deleted |= DeletedRecordTypes.Narratives | DeletedRecordTypes.Attachments;
         if (names && hasPermission(Permissions.NameDelete)) deleted |= DeletedRecordTypes.Names;
         if (locations && hasPermission(Permissions.LocationDelete)) deleted |= DeletedRecordTypes.Locations;
         if (hasPermission(Permissions.PropertyRead) && hasPermission(Permissions.PropertyDelete)) deleted |= DeletedRecordTypes.PropertyItems;
@@ -506,14 +512,16 @@ public sealed class RecordAccess
 
     /// <summary>
     /// True when the user can read records of <paramref name="ownerType"/>, one of the owner types narratives,
-    /// mugshots and involvements hang off (<c>Incident</c>, <c>Arrest</c>, <c>Citation</c>, <c>Name</c>). False for
-    /// an owner type it does not know.
+    /// mugshots, involvements and attachments hang off (<c>Incident</c>, <c>Arrest</c>, <c>Citation</c>, <c>Case</c>,
+    /// <c>Name</c>, ...). False for an owner type it does not know.
     /// </summary>
     public bool CanReadOwner(string? ownerType) => ownerType switch
     {
         "Incident" => CanReadIncidents,
         "Arrest" => CanReadArrests,
         "Citation" => CanReadCitations,
+        // A case is the follow-up of an incident: case.read with incident.read (roadmap 1.8, D10).
+        CaseRecordType => CanReadCases,
         "Name" => CanReadNames,
         "Location" => CanReadLocations,
         "Property" => CanReadProperty,
@@ -523,11 +531,13 @@ public sealed class RecordAccess
 
     /// <summary>
     /// True when the user may see a deleted record of <paramref name="ownerType"/> (D30): one of the owner types
-    /// narratives, mugshots, involvements and charge links hang off. False for a type it does not know.
+    /// narratives, mugshots, involvements, attachments and charge links hang off. False for a type it does not know.
     /// </summary>
     public bool CanSeeDeletedOwner(string? ownerType) => ownerType switch
     {
         "Incident" => CanSeeDeletedIncidents,
+        // A case is never deleted on its own: it follows its incident (roadmap 1.8, D10; CaseVisibility).
+        CaseRecordType => CanSeeDeletedIncidents,
         "Arrest" => CanSeeDeletedArrests,
         "Citation" => CanSeeDeletedCitations,
         "Name" => CanSeeDeletedNames,
@@ -560,7 +570,8 @@ public sealed class RecordAccess
         Names = 16,
         Locations = 32,
         PropertyItems = 64,
-        All = Incidents | Arrests | Citations | Narratives | Names | Locations | PropertyItems,
+        Attachments = 128,
+        All = Incidents | Arrests | Citations | Narratives | Names | Locations | PropertyItems | Attachments,
     }
 }
 

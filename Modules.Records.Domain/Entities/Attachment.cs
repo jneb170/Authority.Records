@@ -290,11 +290,14 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
         return (typeCode, title, description);
     }
 
-    // What the uploader types is shown with the record and printed, so it holds no control character (a NUL, which
-    // PostgreSQL cannot store, or a terminal escape), no lone half of a surrogate pair (which it cannot store either) and
-    // no mark that turns text around to disguise it (U+202E, as CleanFileName strips from a name). A title is one line; a
-    // description or reason may hold tabs and line breaks.
-    private static bool HasControlCharacter(string text, bool multiLine)
+    /// <summary>
+    /// True when typed text holds what an attachment's title (<paramref name="multiLine"/> false), description or removal
+    /// reason may not: what the uploader types is shown with the record and printed, so it holds no control character (a
+    /// NUL, which PostgreSQL cannot store, or a terminal escape), no lone half of a surrogate pair (which it cannot store
+    /// either) and no mark that turns text around to disguise it (U+202E, as <see cref="CleanFileName"/> strips from a
+    /// name). A title is one line; a description or reason may hold tabs and line breaks. The validators ask the same.
+    /// </summary>
+    public static bool HasControlCharacter(string text, bool multiLine)
     {
         for (var i = 0; i < text.Length; i++)
         {

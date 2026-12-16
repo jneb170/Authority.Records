@@ -14,7 +14,7 @@ namespace Shared.Infrastructure.Audit;
 /// incident, arrest or citation named by id is stamped when the row is built; this finds the rest. A row naming its
 /// record by number only is resolved in the row's agency; a row whose payload names an owner or an incident, arrest or
 /// citation takes that; a row about a part of a record (a case, its task, activity entry or filing, a narrative, a person
-/// or item on a report, a photo, a victim's pseudonym, a release copy) takes the part's record as it is now, so a refused
+/// or item on a report, a photo, an attachment, a victim's pseudonym, a release copy) takes the part's record as it is now, so a refused
 /// command naming only the part is withheld as a refused view of the record is (roadmap 1.4, #500). A row about no
 /// record (a setting, a unit, a name in the index) stays unstamped.
 /// </summary>
@@ -30,6 +30,7 @@ internal static class AuditRecordStamp
     [
         AuditSubjects.Case, AuditSubjects.CaseFiling, AuditSubjects.CaseTask, AuditSubjects.CaseActivity, AuditSubjects.Narrative,
         AuditSubjects.Involvement, AuditSubjects.Mugshot, AuditSubjects.VictimPseudonym, AuditSubjects.ReleaseCopy,
+        AuditSubjects.Attachment,
     ];
 
     public static async Task ApplyAsync(DbContext db, CancellationToken cancellationToken)
@@ -211,10 +212,44 @@ internal static class AuditRecordStamp
                 .Select(l => new { l.Id, l.MugshotId, l.OwnerId }).ToListAsync(cancellationToken))
                 .SelectMany(l => new[] { (l.Id, l.OwnerId), (l.MugshotId, l.OwnerId) }));
 
+        if (Ids(AuditSubjects.Attachment) is { Count: > 0 } attachments)
+            owners.AddRange(await AttachmentOwnersAsync(db, attachments, restrictable, cancellationToken));
+
         var ownerOf = owners.Where(o => o.Record != Guid.Empty).GroupBy(o => o.Part).ToDictionary(g => g.Key, g => g.First().Record);
         foreach (var row in rows)
             if (ownerOf.TryGetValue(row.AggregateId, out var record))
                 row.StampRestrictedRecord(record);
+    }
+
+    /// <summary>
+    /// The record each attachment is on (roadmap 1.8, D34), as this save adds it or as stored, removed or not: its incident,
+    /// arrest or citation, or for a case's file the case's incident, so a row about a case's attachment (its title and
+    /// description among the change rows) is withheld as a row about the case is. A file on the index stays unstamped.
+    /// </summary>
+    private static async Task<IEnumerable<(Guid Part, Guid Record)>> AttachmentOwnersAsync(
+        DbContext db, List<Guid> ids, string[] restrictable, CancellationToken cancellationToken)
+    {
+        var files = db.ChangeTracker.Entries<Attachment>()
+            .Where(e => e.State == EntityState.Added && ids.Contains(e.Entity.Id))
+            .Select(e => (e.Entity.Id, e.Entity.OwnerType, e.Entity.OwnerId))
+            .ToList();
+        var stored = ids.Except(files.Select(f => f.Id)).ToList();
+        if (stored.Count > 0)
+            files.AddRange((await db.Set<Attachment>().IgnoreQueryFilters().AsNoTracking()
+                    .Where(a => stored.Contains(a.Id))
+                    .Select(a => new { a.Id, a.OwnerType, a.OwnerId }).ToListAsync(cancellationToken))
+                .Select(a => (a.Id, a.OwnerType, a.OwnerId)));
+
+        var owners = files.Where(f => restrictable.Contains(f.OwnerType)).Select(f => (f.Id, f.OwnerId)).ToList();
+        var onCases = files.Where(f => f.OwnerType == AttachmentOwnerTypes.Case).ToList();
+        if (onCases.Count > 0)
+        {
+            var caseIds = onCases.Select(f => f.OwnerId).Distinct().ToList();
+            var incidentOf = await db.Set<Case>().IgnoreQueryFilters().AsNoTracking().Where(c => caseIds.Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id, c => c.IncidentId, cancellationToken);
+            owners.AddRange(onCases.Where(f => incidentOf.ContainsKey(f.OwnerId)).Select(f => (f.Id, incidentOf[f.OwnerId])));
+        }
+        return owners;
     }
 
     private static async Task<IEnumerable<(Guid Part, Guid Record)>> InvolvementOwnersAsync<T>(

@@ -56,13 +56,11 @@ public sealed class DeletedRecordCatalogTests
     }
 
     /// <summary>The record types the theory below checks against RecordAccess, and those restored by id only.</summary>
-    private static readonly string[] CheckedRecordTypes = ["Incident", "Arrest", "Citation", "Narrative", "Name", "Location", "PropertyItem"];
+    private static readonly string[] CheckedRecordTypes = ["Incident", "Arrest", "Citation", "Narrative", "Attachment", "Name", "Location", "PropertyItem"];
 
     // No list or read shows a deleted order (1.18), vehicle (1.9) or warrant (1.16): each is restored by id, by its delete permission, so
     // RecordAccess has no rule for it yet. A list of deleted ones would need one, and an entry in the theory.
-    // Nothing reads an attachment yet (roadmap 1.8 PR 3 adds only the table): PR 4a's list shows removed ones to a holder of
-    // records.delete who can read the owner, as a deleted narrative's, and moves "Attachment" into CheckedRecordTypes and the theory.
-    private static readonly string[] RestoredByIdOnly = ["Attachment", "ProtectionOrder", "Vehicle", "Warrant"];
+    private static readonly string[] RestoredByIdOnly = ["ProtectionOrder", "Vehicle", "Warrant"];
 
     [Fact]
     public void Every_record_type_in_the_catalog_is_checked_against_RecordAccess_or_said_to_be_restored_by_id_only()
@@ -77,6 +75,7 @@ public sealed class DeletedRecordCatalogTests
     [InlineData("Arrest", Permissions.ArrestRead)]
     [InlineData("Citation", Permissions.CitationRead)]
     [InlineData("Narrative", Permissions.RecordsRead)]
+    [InlineData("Attachment", Permissions.RecordsRead)]
     [InlineData("Name", Permissions.NameRead)]
     [InlineData("Location", Permissions.LocationRead)]
     [InlineData("PropertyItem", Permissions.PropertyRead)]
@@ -92,8 +91,9 @@ public sealed class DeletedRecordCatalogTests
 
         Assert.True(SeesDeleted(withDelete, type));
         Assert.False(SeesDeleted(readOnly, type));
-        // Deleting is not reading: the delete permission alone shows no deleted record of a type the user cannot read.
-        if (type != "Narrative")
+        // Deleting is not reading: the delete permission alone shows no deleted record of a type the user cannot read. A
+        // narrative or an attachment is read through its record, whose owner check is asked as well (roadmap 1.8, D8).
+        if (type is not ("Narrative" or "Attachment"))
             Assert.False(SeesDeleted(deleteOnly, type));
     }
 
@@ -123,6 +123,7 @@ public sealed class DeletedRecordCatalogTests
         "Arrest" => access.CanSeeDeletedArrests,
         "Citation" => access.CanSeeDeletedCitations,
         "Narrative" => access.CanSeeDeletedNarratives,
+        "Attachment" => access.CanSeeDeletedAttachments,
         "Name" => access.CanSeeDeletedNames,
         "Location" => access.CanSeeDeletedLocations,
         "PropertyItem" => access.CanSeeDeletedPropertyItems,

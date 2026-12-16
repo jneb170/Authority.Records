@@ -46,6 +46,16 @@ public sealed class AttachmentUpload : IDisposable, IAsyncDisposable
         return _content;
     }
 
+    private RecordFileCheck? _check;
+
+    /// <summary>
+    /// What the file's bytes are (<see cref="RecordFileTypes.CheckAsync"/>, D9), read once: the validator asks first and the
+    /// handler takes the kind and content type it stores from the same answer, so a large PDF is read in full once. The
+    /// buffered file never changes, so the answer holds for the life of the upload.
+    /// </summary>
+    internal async Task<RecordFileCheck> CheckAsync(CancellationToken cancellationToken) =>
+        _check ??= await RecordFileTypes.CheckAsync(OpenContent(), cancellationToken);
+
     /// <summary>
     /// Copies <paramref name="source"/>, from its current position, to a new file in <paramref name="directory"/>, hashing it
     /// on the way, and answers the upload, or null when the source holds more than <paramref name="maxBytes"/>. At most

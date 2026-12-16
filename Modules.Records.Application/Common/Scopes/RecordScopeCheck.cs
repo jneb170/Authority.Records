@@ -162,6 +162,15 @@ internal static class RecordScopeCheck
             }
             case RecordTargetKind.Unit:
                 return [new ScopedRecord(ScopedKind.Unit, id)];
+            case RecordTargetKind.Attachment:
+            {
+                // The record the file is on (roadmap 1.8, D33): a removed one too, since restoring it names it. Another agency's
+                // attachment is not found (the agency filter), as its handler would answer.
+                var owner = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
+                                .Where(a => a.Id == id).Select(a => new { a.OwnerType, a.OwnerId }).FirstOrDefaultAsync(cancellationToken)
+                            ?? throw new InvalidOperationException("Attachment not found.");
+                return await OwnerAsync(db, owner.OwnerType, owner.OwnerId, cancellationToken);
+            }
             default:
                 throw new ArgumentOutOfRangeException(nameof(target), target.Kind, "Not a record target.");
         }
