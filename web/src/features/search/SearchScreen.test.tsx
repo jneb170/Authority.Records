@@ -226,6 +226,46 @@ describe('the search screen', () => {
     await user.click(screen.getByRole('button', { name: 'All kinds' }));
     expect(await screen.findByRole('button', { name: 'More persons' })).toBeInTheDocument();
     expect(router.state.location.search).toEqual({});
+    // Every kind's first rows were still in memory: shown from there, not searched (and audited) again.
+    expect(sent).toHaveLength(3);
+  });
+
+  it('sends "All kinds" when its results are no longer in memory', async () => {
+    answer = (body) => ({
+      data: result([{ kind: 'Person', items: [item('Person', body.kind ? 2 : 1)], count: 10, countIsCapped: true }]),
+    });
+    mount([{ pathname: '/search?kind=Person', state: { typedSearch: { search: { term: 'smith', run: 1 } } } }]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'All kinds' }));
+    expect(await screen.findByText('Person 1')).toBeInTheDocument();
+    expect(sent).toEqual([{ term: 'smith', kind: 'Person', page: 1, pageSize: 50 }, { term: 'smith' }]);
+  });
+
+  it('sends the same search again when Search is pressed again, in the same history entry', async () => {
+    let n = 0;
+    answer = () => ({ data: result([{ kind: 'Incident', items: [item('Incident', ++n)] }]) });
+    const { router } = mount();
+    const user = await searchFor('26-004583');
+    expect(await screen.findByText('Incident 1')).toBeInTheDocument();
+    const entries = router.history.length;
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByText('Incident 2')).toBeInTheDocument();
+    expect(sent).toEqual([{ term: '26-004583' }, { term: '26-004583' }]);
+    expect(router.history.length).toBe(entries);
+  });
+
+  it('does not send a search twice while one is on its way', async () => {
+    let release: () => void = () => undefined;
+    answer = () =>
+      new Promise((resolve) => {
+        release = () => resolve({ data: result([{ kind: 'Incident', items: [item('Incident', 9)] }]) });
+      });
+    mount();
+    const user = await searchFor('26-004583');
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    act(() => release());
+    expect(await screen.findByText('Incident 9')).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
   });
 
   it('shows the term’s own validation message on the field', async () => {

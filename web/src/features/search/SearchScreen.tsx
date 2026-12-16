@@ -25,6 +25,7 @@ import {
   kindList,
   runSearch,
   searchItemHref,
+  searchKeys,
   searchQuery,
   type SearchGroup,
   type SearchItem,
@@ -62,8 +63,17 @@ export function SearchScreen({ params }: { params: SearchScreenParams }) {
     });
   }, [run, term, kind, page, size, queryClient, navigate]);
 
-  /** Ask for a search: the term into the entry's state with its request to run, the kind and page into the URL. */
-  const ask = (next: { term: string; url: SearchUrl }) => {
+  /**
+   * Ask for a search: the term into the entry's state with its request to run, the kind and page into the URL. With
+   * `unlessKept`, a search whose results the cache still holds is shown from it, not sent again (each search is an
+   * audit row naming every record it returned, D16).
+   */
+  const ask = (next: { term: string; url: SearchUrl }, unlessKept = false) => {
+    const kept =
+      unlessKept &&
+      queryClient.getQueryData(
+        searchKeys.run({ term: next.term, kind: next.url.kind, page: next.url.page ?? 1, size: next.url.size ?? 50 }),
+      ) !== undefined;
     const same =
       next.term === params.term &&
       next.url.kind === params.kind &&
@@ -71,7 +81,7 @@ export function SearchScreen({ params }: { params: SearchScreenParams }) {
       (next.url.size ?? 50) === params.size;
     void navigate({
       search: next.url,
-      state: typedSearchState(typedSearchList, { term: next.term, run: 1 }),
+      state: typedSearchState(typedSearchList, kept ? { term: next.term } : { term: next.term, run: 1 }),
       // The same search again replaces its own entry, so Back does not step through repeats.
       replace: same,
     });
@@ -79,7 +89,8 @@ export function SearchScreen({ params }: { params: SearchScreenParams }) {
 
   const sizeInUrl = params.size === 50 ? undefined : params.size;
   const showKind = (k: SearchKind) => ask({ term: params.term, url: { kind: k } });
-  const showAll = () => ask({ term: params.term, url: {} });
+  // Back to every kind: usually still in memory from the search that led here.
+  const showAll = () => ask({ term: params.term, url: {} }, true);
   const showPage = (p: number) => ask({ term: params.term, url: { kind: params.kind, page: p, size: sizeInUrl } });
   const showSize = (s: number) =>
     ask({ term: params.term, url: { kind: params.kind, size: s === 50 ? undefined : s } });
