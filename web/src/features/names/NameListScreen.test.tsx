@@ -180,6 +180,14 @@ describe('NameListScreen', () => {
     expect(screen.getByRole('textbox', { name: 'Age from' })).toHaveAccessibleDescription(/0 to 120/);
   });
 
+  it('refuses a name of more than six words, as the server does', async () => {
+    show({});
+    await userEvent.type(screen.getByRole('searchbox', { name: /Part of a name/ }), 'Ana, Maria de la Garza y Lopez');
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('searchbox', { name: /Part of a name/ })).toHaveAccessibleDescription(/at most 6 words/);
+  });
+
   it('asks the on-screen keyboard for digits on the age, weight and height fields', async () => {
     show({});
     await userEvent.click(screen.getByRole('button', { name: 'Refine' }));

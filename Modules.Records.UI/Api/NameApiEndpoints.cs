@@ -42,7 +42,8 @@ public static class NameApiEndpoints
 
         names.MapGet("/", ListAsync)
             .WithSummary("One page of the jurisdiction's names, filtered and sorted as on the Names list")
-            .WithDescription($"Every filter is optional; nameContains matches the last or business, first and middle names. "
+            .WithDescription($"Every filter is optional; nameContains matches a name as the search box does (each word the start of a word of the name "
+                + "or an alias, \"Doe, J\" for a surname and initial, a date or year of birth beside it, digits alone the record number). "
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Names merged into another record are left out.");
         names.MapPost("/search", (NameSearchRequest? filters, ISender sender, CancellationToken ct) => SearchAsync(filters ?? new(), sender, ct))
             .WithSummary("The Names list, with its filters in the body: what to send when a filter holds a name, a date of birth or a licence")
@@ -246,7 +247,12 @@ public static class NameApiEndpoints
 /// client uses when a filter holds a name, a date of birth or a licence a person typed.
 /// </summary>
 /// <param name="NameType"><c>Person</c> or <c>Business</c>.</param>
-/// <param name="NameContains">Contained in the last or business, first or middle name, ignoring case.</param>
+/// <param name="NameContains">
+/// A name as the search box matches one, ignoring case and accents: every word the start of a word of the last or
+/// business, first or middle name or of an alias; words before a comma the surname (<c>Doe, J</c>); a date or a year
+/// of birth beside the name; digits alone the record number; and with the agency's sounds-like setting on, a person
+/// whose name sounds like it.
+/// </param>
 /// <param name="DateOfBirthFrom">Born on or after this date (<c>1990-01-01</c>).</param>
 /// <param name="DateOfBirthTo">Born on or before this date.</param>
 /// <param name="Sort">One of <see cref="NameListSortFields"/>: num (the default), type, lastname, firstname, dob, age.</param>

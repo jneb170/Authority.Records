@@ -94,6 +94,20 @@ public sealed class ListExportFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_date_typed_in_the_name_is_logged_as_a_date_of_birth_search_never_the_date()
+    {
+        await CreateNameAsync("Datetyped", "Eve", new DateTime(1985, 1, 7));
+        var export = await Send(new ExportNameListCommand(new GetNamesPageQuery(new NameSearchCriteria(NameContains: "Datetyped 1/7/1985"))));
+
+        await using var db = CreateDb();
+        var output = await db.RecordOutputs.IgnoreQueryFilters().SingleAsync();
+        Assert.Contains("name contains \"Datetyped [date of birth]\"", output.FilterDescription);
+        Assert.Contains("date of birth search", output.FilterDescription);
+        Assert.DoesNotContain("1/7/1985", output.FilterDescription);
+        Assert.Equal(1, export.RowCount);
+    }
+
+    [Fact]
     public async Task An_export_over_the_agencys_cap_is_refused_and_the_refusal_logged()
     {
         await using (var db = CreateDb())

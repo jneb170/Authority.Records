@@ -429,7 +429,14 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
                 .Single(g => g.Kind == SearchKinds.Property).Items,
             p => p.RecordId == item.GetProperty("id").GetGuid());
 
-        string[] readings = ["ABC1234", "1HGCM82633A004352", "01/02/1990 Smith", "2015 Ford F150", "N Main St", "26_%\\x", "Vu T"];
+        // A demo person by surname and by "Last, First", whatever the case typed (the matcher's keys and the read model's text).
+        var person = PageItems(await GetOkAsync(client, "/api/v1/names?nameType=Person"))
+            .First(n => !string.IsNullOrWhiteSpace(Text(n, "firstName")));
+        foreach (var term in new[] { MixCase(Text(person, "lastOrBusinessName")!), $"{Text(person, "lastOrBusinessName")}, {MixCase(Text(person, "firstName")!)}" })
+            Assert.Contains((await SendAsync(DemoEmail, new SearchAllQuery(term))).Groups.Single(g => g.Kind == SearchKinds.Person).Items,
+                n => n.RecordId == person.GetProperty("id").GetGuid());
+
+        string[] readings = ["ABC1234", "1HGCM82633A004352", "01/02/1990 Smith", "2015 Ford F150", "N Main St", "26_%\\x", "Vu T", "Doyle, K 1980", "Smyth"];
         foreach (var term in readings)
             await SendAsync(DemoEmail, new SearchAllQuery(term));
         foreach (var kind in SearchKinds.All)

@@ -28,13 +28,13 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
 {
     private static readonly string[] SearchedTables =
         ["IncidentReadModels", "ArrestReadModels", "CitationReadModels", "CaseReadModels", "LocationReadModels",
-            "VehicleReadModels", "VehiclePlates", "PropertyItemReadModels"];
+            "VehicleReadModels", "VehiclePlates", "PropertyItemReadModels", "NameReadModels", "NameMatchKeyReadModels"];
 
     /// <summary>The reads of a records clerk, agency-wide, who qualifies for no restriction.</summary>
     private static readonly IReadOnlySet<string> Reads = new HashSet<string>
     {
         Permissions.RecordsRead, Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead,
-        Permissions.CaseRead, Permissions.LocationRead, Permissions.VehicleRead, Permissions.PropertyRead,
+        Permissions.CaseRead, Permissions.LocationRead, Permissions.VehicleRead, Permissions.PropertyRead, Permissions.NameRead,
     };
 
     private string Value(string sql) => fixture.Database.Query(sql).Single()!;
@@ -84,6 +84,25 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
             (Of("PropertyItemReadModels", "RecordNumber", "property", g), SearchKinds.Property, SearchVolumeFixture.IdOf("property", g)),
             ($"{Of("PropertyItemReadModels", "Make", "property", 4580)} {Of("PropertyItemReadModels", "Model", "property", 4580)}",
                 SearchKinds.Property, SearchVolumeFixture.IdOf("property", 4580)),
+            // Names (PR 3b): row 4583's invented surname, with its first name, its date of birth, a comma; the record number;
+            // row 4580's business; and, the plan only, a common surname with an initial (A2's "Smith J") and the surname
+            // misspelt (sounds-like is on by default; the fixture's Soundex is a stand-in, so it finds nothing). Every Johnson in
+            // the fixture is a Patricia (Smith and Lee fall on its businesses).
+            (Of("NameReadModels", "LastOrBusinessName", "name", g), SearchKinds.Person, SearchVolumeFixture.IdOf("name", g)),
+            ($"{Of("NameReadModels", "FirstName", "name", g)} {Of("NameReadModels", "LastOrBusinessName", "name", g)}",
+                SearchKinds.Person, SearchVolumeFixture.IdOf("name", g)),
+            ($"{Of("NameReadModels", "LastOrBusinessName", "name", g)}, {Of("NameReadModels", "FirstName", "name", g)[..1]}",
+                SearchKinds.Person, SearchVolumeFixture.IdOf("name", g)),
+            ($"{Of("NameReadModels", "LastOrBusinessName", "name", g)} {DateOnly.FromDateTime(DateTime.Parse(Of("NameReadModels", "DateOfBirth", "name", g), System.Globalization.CultureInfo.InvariantCulture)):M/d/yyyy}",
+                SearchKinds.Person, SearchVolumeFixture.IdOf("name", g)),
+            ($"{Of("NameReadModels", "LastOrBusinessName", "name", g)} {DateTime.Parse(Of("NameReadModels", "DateOfBirth", "name", g), System.Globalization.CultureInfo.InvariantCulture).Year}",
+                SearchKinds.Person, SearchVolumeFixture.IdOf("name", g)),
+            (Of("NameReadModels", "RecordNumber", "name", g), SearchKinds.Person, SearchVolumeFixture.IdOf("name", g)),
+            (Of("NameReadModels", "LastOrBusinessName", "name", 4580), SearchKinds.Organization, SearchVolumeFixture.IdOf("name", 4580)),
+            // A year beside a business name is a word of the name (the plan only).
+            (Of("NameReadModels", "LastOrBusinessName", "name", 4580) + " 1999", SearchKinds.Organization, null),
+            ("Johnson P", SearchKinds.Person, null),
+            (Of("NameReadModels", "LastOrBusinessName", "name", g)[..^1] + "x", SearchKinds.Person, null),
         ];
 
         foreach (var (term, kind, expected) in terms)
@@ -167,6 +186,20 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
     }
 
     [PostgresFact]
+    public async Task A_common_surname_alone_with_an_initial_or_with_its_first_name_stays_within_the_budget()
+    {
+        // About 830 persons each (the fixture gives every Johnson the first name Patricia).
+        foreach (var term in new[] { "Johnson", "Johnson P", "Patricia Johnson", "Johnson, Patricia" })
+        {
+            await SearchAsync(term);
+            var (result, elapsed, _) = await SearchAsync(term);
+            output.WriteLine($"{term}: {elapsed.TotalMilliseconds:F0} ms");
+            Assert.True(elapsed < TimeSpan.FromSeconds(2), $"\"{term}\" took {elapsed.TotalSeconds:F2} s.");
+            Assert.True(result.Groups.Single(r => r.Kind == SearchKinds.Person).CountIsCapped, $"\"{term}\" found fewer than expected.");
+        }
+    }
+
+    [PostgresFact]
     public async Task Case_is_ignored_on_each_number_and_address_field()
     {
         const int g = 4583;
@@ -181,6 +214,10 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
             (Of("VehicleReadModels", "Model", "vehicle", 4580), SearchKinds.Vehicle, SearchVolumeFixture.IdOf("vehicle", 4580)),
             (Of("PropertyItemReadModels", "Make", "property", 4580), SearchKinds.Property, SearchVolumeFixture.IdOf("property", 4580)),
             (Of("PropertyItemReadModels", "Model", "property", 4580), SearchKinds.Property, SearchVolumeFixture.IdOf("property", 4580)),
+            (Of("NameReadModels", "LastOrBusinessName", "name", g), SearchKinds.Person, SearchVolumeFixture.IdOf("name", g)),
+            (Of("NameReadModels", "FirstName", "name", g) + " " + Of("NameReadModels", "LastOrBusinessName", "name", g),
+                SearchKinds.Person, SearchVolumeFixture.IdOf("name", g)),
+            (Of("NameReadModels", "LastOrBusinessName", "name", 4580), SearchKinds.Organization, SearchVolumeFixture.IdOf("name", 4580)),
         ];
 
         foreach (var (value, kind, expected) in fields)

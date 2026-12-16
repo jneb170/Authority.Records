@@ -228,8 +228,8 @@ public sealed class SearchAllTests : MasterIndexHarness
         var nothing = await SearchAsync("26-ZZ99999");
         Assert.Empty(nothing.Groups);
         Assert.Equal(
-            [SearchKinds.Incident, SearchKinds.Arrest, SearchKinds.Citation, SearchKinds.Case, SearchKinds.Location, SearchKinds.Vehicle,
-                SearchKinds.Property],
+            [SearchKinds.Incident, SearchKinds.Arrest, SearchKinds.Citation, SearchKinds.Case, SearchKinds.Person, SearchKinds.Organization,
+                SearchKinds.Location, SearchKinds.Vehicle, SearchKinds.Property],
             nothing.SearchedKinds);
     }
 
@@ -705,7 +705,7 @@ public sealed class SearchAllTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_user_working_in_no_agency_gets_no_report_group_no_agency_only_vehicle_or_item_and_no_other_jurisdictions_location()
+    public async Task A_user_working_in_no_agency_gets_no_report_or_name_group_no_agency_only_vehicle_or_item_and_no_other_jurisdictions_location()
     {
         await IncidentAsync("ELMNA-0001");
         var ours = await LocationAsync("Elmna", "Plano", number: "7");
@@ -793,6 +793,8 @@ public sealed class SearchAllTests : MasterIndexHarness
         var location = await LocationAsync("Audley", "Plano", number: "300");
         var vehicle = await VehicleAsync(2021, "TOYT", "Audax");
         var item = await PropertyAsync("26", "Audiotech", "A1");
+        var person = await CreateNameAsync("Audsley", "Mara");
+        var business = await CreateNameAsync("Audio Works", null, nameType: NameTypes.Business);
 
         await SearchAsync("AUD");
         await SearchAsync("AUD");
@@ -807,9 +809,14 @@ public sealed class SearchAllTests : MasterIndexHarness
                 var subjects = await db.Set<AuditEntrySubjectReadModel>().AsNoTracking().Where(s => s.AuditEntryId == row.Id)
                     .Select(s => new { s.RecordType, s.RecordId }).ToListAsync();
                 Assert.Equal(
-                    [(AuditSubjects.Incident, incident.Id), (AuditSubjects.Location, location.Id),
-                        (AuditSubjects.PropertyItem, item.Id), (AuditSubjects.Vehicle, vehicle.Id)],
-                    subjects.Select(s => (s.RecordType, s.RecordId!.Value)).OrderBy(s => s.RecordType, StringComparer.Ordinal));
+                    new[]
+                    {
+                        (AuditSubjects.Incident, incident.Id), (AuditSubjects.Location, location.Id),
+                        (AuditSubjects.Name, person), (AuditSubjects.Name, business),
+                        (AuditSubjects.PropertyItem, item.Id), (AuditSubjects.Vehicle, vehicle.Id),
+                    }.OrderBy(s => s.Item1, StringComparer.Ordinal).ThenBy(s => s.Item2),
+                    subjects.Select(s => (s.RecordType, s.RecordId!.Value))
+                        .OrderBy(s => s.RecordType, StringComparer.Ordinal).ThenBy(s => s.Value));
             }
         }
 

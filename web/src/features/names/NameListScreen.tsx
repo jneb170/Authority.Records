@@ -47,6 +47,8 @@ import {
   formatDate,
   looksLikeIdentifier,
   todayIn,
+  tooManyNameWords,
+  tooManyNameWordsText,
 } from './nameDisplay';
 import { usePicklistOptions } from './picklists';
 import { useWarrantMarkers, WarrantMarker } from '../warrants/WarrantMarker';
@@ -467,6 +469,7 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
     // Business names may hold digits (7-Eleven, Route 66 Diner); an identifier's run of them may not be a name.
     if (looksLikeIdentifier(q))
       found.q = 'That looks like an SSN or a license number. To find someone by one, use the classic view.';
+    else if (tooManyNameWords(q)) found.q = tooManyNameWordsText;
     const ageError = 'A whole number from 0 to 120.';
     if (ageMin.trim() && minAge === undefined) found.ageMin = ageError;
     if (ageMax.trim() && maxAge === undefined) found.ageMax = ageError;
@@ -524,7 +527,7 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
       <div className={styles.searchMain}>
         <TextField
           label="Part of a name"
-          description="One last, first, middle or business name, or part of it: Garza, or Ana. Not both at once."
+          description='A name or the start of one: "Garza", "Garza, Ana", "Ana Garza" or "Garza 1985".'
           type="search"
           value={q}
           onChange={setQ}

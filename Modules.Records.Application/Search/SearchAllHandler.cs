@@ -87,7 +87,7 @@ public sealed class SearchAllHandler(
         var settings = await AgencySettings.ReadAsync(db, access.AgencyId, cancellationToken);
         var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(_time.GetUtcNow().UtcDateTime, zone));
-        var context = new SearchContext(db, access, jurisdictionId, SearchTermReader.Read(request.Term, today), settings);
+        var context = new SearchContext(db, access, jurisdictionId, SearchTermReader.Read(request.Term, today), settings, today);
 
         // Without a kind each group shows the agency's number and says whether there are more (A9); with one, that group
         // is counted to the cap and paged.

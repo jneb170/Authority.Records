@@ -351,6 +351,10 @@ public sealed class RecordVisibilityCoverageTests
         ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 2,
         ["Names/Merging/Commands/UnmergeName/UnmergeNameHandler.cs"] = 1,
         ["Names/Merging/Queries/GetNameMergePreview/GetNameMergePreviewHandler.cs"] = 1,
+        // The name matcher's word sets (roadmap 1.14, A2) are candidate ids only, never a row: each caller's own query
+        // (the search box's name groups, the Names search and list) filters them through WhereVisibleTo before ranking,
+        // counting or reading a row.
+        ["Names/Matching/NameSearchMatcher.cs"] = 1,
         // An order names its parties, and a warrant its subject, to every reader of orders or warrants who reads names, a
         // party whose name record is hidden from them as any other (ReadAsNamedOnOrder, Family Code 86.001), so they do not
         // tell whose record is hidden; the name record itself stays not found.
