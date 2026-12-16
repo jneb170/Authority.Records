@@ -69,11 +69,12 @@ export function SearchScreen({ params }: { params: SearchScreenParams }) {
    * audit row naming every record it returned, D16).
    */
   const ask = (next: { term: string; url: SearchUrl }, unlessKept = false) => {
+    // Kept only as answered: a search sent again that failed keeps its earlier rows but shows the failure.
     const kept =
       unlessKept &&
-      queryClient.getQueryData(
+      queryClient.getQueryState(
         searchKeys.run({ term: next.term, kind: next.url.kind, page: next.url.page ?? 1, size: next.url.size ?? 50 }),
-      ) !== undefined;
+      )?.status === 'success';
     const same =
       next.term === params.term &&
       next.url.kind === params.kind &&
@@ -108,7 +109,7 @@ export function SearchScreen({ params }: { params: SearchScreenParams }) {
         onSearch={(t) => ask({ term: t, url: {} })}
       />
       <p role="status" className="sr-only">
-        {pending && hasTerm ? 'Searching…' : result ? announce(result, params.kind) : ''}
+        {pending && hasTerm ? 'Searching…' : result && !error ? announce(result, params.kind) : ''}
       </p>
       {!hasTerm ? (
         <p className={styles.hint}>

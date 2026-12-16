@@ -241,6 +241,29 @@ describe('the search screen', () => {
     expect(sent).toEqual([{ term: 'smith', kind: 'Person', page: 1, pageSize: 50 }, { term: 'smith' }]);
   });
 
+  it('sends "All kinds" again when its last sending failed, and never announces a failed search as found', async () => {
+    let fail = false;
+    answer = (body) =>
+      fail && !body.kind
+        ? { status: 503, error: { code: 'search-timeout', title: 'Search', detail: 'The search took too long.' } }
+        : { data: result([{ kind: 'Person', items: [item('Person', 1)], count: 10, countIsCapped: true }]) };
+    const { router } = mount();
+    const user = await searchFor('smith');
+    await user.click(await screen.findByRole('button', { name: 'More persons' }));
+    await screen.findByRole('button', { name: 'All kinds' });
+    act(() => router.history.back());
+    await screen.findByRole('button', { name: 'More persons' });
+    fail = true;
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The search did not complete');
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent(/^$/);
+    act(() => router.history.forward());
+    fail = false;
+    await user.click(await screen.findByRole('button', { name: 'All kinds' }));
+    expect(await screen.findByRole('button', { name: 'More persons' })).toBeInTheDocument();
+    expect(sent).toHaveLength(4);
+  });
+
   it('sends the same search again when Search is pressed again, in the same history entry', async () => {
     let n = 0;
     answer = () => ({ data: result([{ kind: 'Incident', items: [item('Incident', ++n)] }]) });
