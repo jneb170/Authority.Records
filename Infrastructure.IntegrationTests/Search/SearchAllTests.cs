@@ -157,10 +157,10 @@ public sealed class SearchAllTests : MasterIndexHarness
         return (item.Id, item.RecordNumber);
     }
 
-    private async Task PicklistItemAsync(string type, string value, string label, bool active = true)
+    private async Task PicklistItemAsync(string type, string value, string label, bool active = true, Guid? agencyId = null)
     {
         await using var db = CreateDb();
-        var item = new PicklistItem(JurisdictionId, Acting.AgencyId, type, value, label, 1);
+        var item = new PicklistItem(JurisdictionId, agencyId ?? Acting.AgencyId, type, value, label, 1);
         if (!active)
             item.Deactivate();
         db.PicklistItems.Add(item);
@@ -472,6 +472,21 @@ public sealed class SearchAllTests : MasterIndexHarness
 
         Assert.Equal([own.Id], IdsOf(await SearchAsync("quillfeather gust"), SearchKinds.Vehicle));
         Assert.Equal("2024 Quillfeather Motor Works Gust", Assert.Single(GroupOf(await SearchAsync("QFMW"), SearchKinds.Vehicle)!.Items).Title);
+    }
+
+    [Fact]
+    public async Task Another_agencys_own_make_is_found_by_its_code_and_never_by_that_agencys_label()
+    {
+        await PicklistItemAsync(PicklistTypes.VehicleMake, "ZQXW", "Zebrafinch Coachworks", agencyId: AgencyB);
+        var shared = await VehicleAsync(2021, "ZQXW", "Glide", plate: "ZQX1001", agencyId: AgencyB);
+
+        // Its label is that agency's: another reads only its own make items, so the word names no make here.
+        Assert.Null(GroupOf(await SearchAsync("Zebrafinch"), SearchKinds.Vehicle));
+        Assert.Equal([shared.Id], IdsOf(await SearchAsync("ZQXW"), SearchKinds.Vehicle));
+        Assert.Equal([shared.Id], IdsOf(await SearchAsync("zqxw glide"), SearchKinds.Vehicle));
+
+        ActAs(UserB, AgencyB);
+        Assert.Equal([shared.Id], IdsOf(await SearchAsync("Zebrafinch"), SearchKinds.Vehicle));
     }
 
     [Fact]

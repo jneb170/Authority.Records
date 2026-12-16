@@ -211,8 +211,9 @@ internal sealed class VehicleSearchSource : ISearchSource
 }
 
 /// <summary>
-/// The make codes the words of the term name (roadmap 1.14, D6): a code equal to a word, or a make whose name begins with
-/// a word or with a run of words beside each other, hyphens read as spaces ("Land Rover", "Mercedes-Benz" for MERCEDES
+/// The make codes the words of the term name (roadmap 1.14, D6): the word itself as a code (whether or not a table here
+/// holds it: another agency's own code on a vehicle all agencies share), or a make whose name begins with a word or with
+/// a run of words beside each other, hyphens read as spaces ("Land Rover", "Mercedes-Benz" for MERCEDES
 /// BENZ), in the agency's make picklist (active or not: a vehicle keeps the code it was given) and in the NCIC table its
 /// labels fall back to (<c>VehicleRules.LabelsAsync</c>). Each word of a run is matched by the run's makes, so a make of
 /// more than one word typed whole does not leave a word to match nothing (A4).
@@ -262,30 +263,39 @@ internal static class VehicleMakeWords
                 .ToList();
         }
 
-        var codes = words.Select(_ => new List<string>()).ToArray();
+        var normal = Normalize(items);
+        var codes = words.Select(_ => new HashSet<string>(StringComparer.Ordinal)).ToArray();
         foreach (var run in Runs(words))
         {
-            var named = Resolve(run.Text, items);
+            // A word is also taken as a code whatever the tables hold: another agency's own code on a shared vehicle.
+            if (run.Start == run.End)
+                codes[run.Start].Add(run.Text.Trim().ToUpperInvariant());
+            var named = ResolveNormal(run.Text, normal);
             for (var i = run.Start; i <= run.End; i++)
-                codes[i].AddRange(named.Where(c => !codes[i].Contains(c)));
+                codes[i].UnionWith(named);
         }
 
-        return codes;
+        return codes.Select(c => c.Order(StringComparer.Ordinal).ToList()).ToArray();
     }
 
     /// <summary>
     /// The codes <paramref name="text"/> names among the agency's items and the NCIC table, in capitals: a code equal to
     /// it, or a make whose name begins with it, hyphens read as spaces.
     /// </summary>
-    public static List<string> Resolve(string text, IEnumerable<(string Value, string Label)> agencyItems)
+    public static List<string> Resolve(string text, IEnumerable<(string Value, string Label)> agencyItems) =>
+        ResolveNormal(text, Normalize(agencyItems));
+
+    private static List<(string Value, string Label)> Normalize(IEnumerable<(string Value, string Label)> items) =>
+        items.Select(c => (Value: c.Value.Trim().ToUpperInvariant(), Label: Normal(c.Label))).ToList();
+
+    private static List<string> ResolveNormal(string text, List<(string Value, string Label)> agencyItems)
     {
         var typed = Normal(text);
         if (typed.Length == 0)
             return [];
-        return agencyItems.Select(c => (Value: c.Value.Trim().ToUpperInvariant(), Label: Normal(c.Label)))
-            .Concat(Ncic.Value.Codes)
-            .Where(c => string.Equals(c.Value, text.Trim(), StringComparison.OrdinalIgnoreCase)
-                        || c.Label.StartsWith(typed, StringComparison.OrdinalIgnoreCase))
+        var code = text.Trim().ToUpperInvariant();
+        return agencyItems.Concat(Ncic.Value.Codes)
+            .Where(c => c.Value == code || c.Label.StartsWith(typed, StringComparison.OrdinalIgnoreCase))
             .Select(c => c.Value)
             .Distinct(StringComparer.Ordinal)
             .ToList();
