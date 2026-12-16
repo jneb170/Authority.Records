@@ -263,10 +263,22 @@ public sealed class SearchAllTests : MasterIndexHarness
         // Stored without the ids, its direction and type in the street name: found by the text, as typed.
         var typedIn = await LocationAsync("S Main St", "Schertz", number: "300");
 
+        // A direction or street type in the text is matched as a whole word: "S" is not the start of San Antonio or
+        // Sunset here, while a name that holds the word is found whatever ids its location carries.
+        var road = await RoleAsync(PicklistTypes.StreetType, "Rd");
+        var stPaul = await LocationAsync("St Paul", "Dallas", number: "400", streetType: road);
+        var richland = await LocationAsync("Main", "North Richland Hills", number: "10", preDirection: south);
+        var highway = await LocationAsync("Highway 75 Service", "Allen", number: "500", streetType: road);
+        var dotted = await LocationAsync("St. Paul", "Dallas", number: "401");
+
         Assert.Equal([southMain.Id], IdsOf(await SearchAsync("100 S Main St"), SearchKinds.Location));
         Assert.Equal([southMain.Id], IdsOf(await SearchAsync("100 South Main"), SearchKinds.Location));
         Assert.Equal([southSunset.Id], IdsOf(await SearchAsync("200 S Sunset"), SearchKinds.Location));
         Assert.Equal([typedIn.Id], IdsOf(await SearchAsync("300 S Main St"), SearchKinds.Location));
+        Assert.Equal([stPaul.Id], IdsOf(await SearchAsync("400 St Paul"), SearchKinds.Location));
+        Assert.Equal([dotted.Id], IdsOf(await SearchAsync("401 St Paul"), SearchKinds.Location));
+        Assert.Equal([richland.Id], IdsOf(await SearchAsync("10 Main North Richland"), SearchKinds.Location));
+        Assert.Equal([highway.Id], IdsOf(await SearchAsync("Highway 75"), SearchKinds.Location));
     }
 
     [Fact]
@@ -277,6 +289,10 @@ public sealed class SearchAllTests : MasterIndexHarness
         var elm = await LocationAsync("Elm", "Plano", number: "3");
 
         Assert.Equal([elm.Id, elmwood.Id, belmont.Id], IdsOf(await SearchAsync("Elm"), SearchKinds.Location));
+        // A street number with a letter is no street name: the street after it still ranks.
+        var lettered = await LocationAsync("Belmont", "Plano", number: "3b");
+        var elm3b = await LocationAsync("Elm", "Plano", number: "3b");
+        Assert.Equal([elm3b.Id, lettered.Id], IdsOf(await SearchAsync("3b elm"), SearchKinds.Location));
     }
 
     [Fact]

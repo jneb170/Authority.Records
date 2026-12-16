@@ -8,8 +8,8 @@ namespace Modules.Records.Application.Search.Sources;
 /// queries it runs, the matching ids best first and then the rows of the ids shown (D15; the location group also reads
 /// the direction and street-type items a word names first, and the labels of its rows). Every visibility rule of
 /// the kind is in <see cref="MatchAsync"/>'s query, before ranking and counting, so a record the caller may not see is
-/// neither listed nor counted. The handler's loop over <see cref="SearchSources.InOrder"/> is the only place that decides
-/// which run.
+/// neither listed nor counted. The handler's loop over <see cref="SearchSources.For"/> (the groups in order, the
+/// reports first for a number) is the only place that decides which run.
 /// </summary>
 internal interface ISearchSource
 {

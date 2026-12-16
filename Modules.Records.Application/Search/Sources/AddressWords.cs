@@ -37,6 +37,7 @@ internal static class AddressWords
     private static IReadOnlyList<string> FormsOf(string[][] groups, string word)
     {
         var upper = Clean(word).ToUpperInvariant();
-        return groups.FirstOrDefault(g => g.Contains(upper, StringComparer.Ordinal)) ?? [];
+        var group = groups.FirstOrDefault(g => g.Contains(upper, StringComparer.Ordinal));
+        return group is null ? [] : Array.AsReadOnly(group);
     }
 }
