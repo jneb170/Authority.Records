@@ -157,6 +157,40 @@ public sealed class ApiProblemsTests
         Assert.Equal("unknown", RecordsApi.ClientAddressKey(null));
     }
 
+    /// <summary>Roadmap 1.14, A6: a search that could not finish is a 503 with its own code and message, never a 500.</summary>
+    [Fact]
+    public void A_search_that_timed_out_or_met_a_rebuild_is_503_with_its_code()
+    {
+        var timedOut = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(Modules.Records.Application.Search.SearchUnavailableException.TimedOut()));
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, timedOut.StatusCode);
+        Assert.Equal("search-timeout", timedOut.ProblemDetails.Extensions["code"]);
+        Assert.Equal("The search took too long. Add a word or search one kind.", timedOut.ProblemDetails.Detail);
+
+        var rebuilding = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(Modules.Records.Application.Search.SearchUnavailableException.Rebuilding()));
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, rebuilding.StatusCode);
+        Assert.Equal("search-rebuilding", rebuilding.ProblemDetails.Extensions["code"]);
+        Assert.Equal("The lists are being rebuilt. Try again shortly.", rebuilding.ProblemDetails.Detail);
+    }
+
+    /// <summary>Roadmap 1.14, A6: a rate limit's refusal is worded by the policy that refused it.</summary>
+    [Theory]
+    [InlineData(AuthApiEndpoints.SignInRateLimitPolicy, "rate-limited", "Too many sign-in attempts")]
+    [InlineData(SearchApiEndpoints.ConcurrencyPolicy, "search-busy", "Too many searches at once")]
+    [InlineData("some-later-policy", "rate-limited", "Too many requests")]
+    [InlineData(null, "rate-limited", "Too many requests")]
+    public void A_rate_limit_refusal_is_worded_by_its_policy(string? policy, string code, string title)
+    {
+        var http = new DefaultHttpContext();
+        var metadata = policy is null ? new EndpointMetadataCollection() : new EndpointMetadataCollection(new Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute(policy));
+        http.SetEndpoint(new Endpoint(_ => Task.CompletedTask, metadata, "test"));
+
+        var problem = Assert.IsType<ProblemHttpResult>(RecordsApi.RateLimitRefusal(http));
+
+        Assert.Equal(StatusCodes.Status429TooManyRequests, problem.StatusCode);
+        Assert.Equal(code, problem.ProblemDetails.Extensions["code"]);
+        Assert.Equal(title, problem.ProblemDetails.Title);
+    }
+
     private static int? StatusOf(Exception exception) =>
         Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(exception)).StatusCode;
 

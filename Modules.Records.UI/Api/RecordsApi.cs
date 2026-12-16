@@ -1,7 +1,9 @@
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
@@ -47,8 +49,7 @@ public static class RecordsApi
             {
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
                     context.HttpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                await ApiProblems.Problem(StatusCodes.Status429TooManyRequests, ApiProblems.RateLimitedCode, "Too many sign-in attempts",
-                    "Wait a minute before trying to sign in again.").ExecuteAsync(context.HttpContext);
+                await RateLimitRefusal(context.HttpContext).ExecuteAsync(context.HttpContext);
             };
             // One partition per client address. Behind Caddy that is the visitor's address: the container trusts
             // the proxy's X-Forwarded-For (ASPNETCORE_FORWARDEDHEADERS_ENABLED in deploy/aws/docker-compose.yml).
@@ -64,6 +65,17 @@ public static class RecordsApi
                         QueueLimit = 0,
                     });
             });
+            // Roadmap 1.14, A6: one user runs at most two searches at once, whatever sessions or tabs they come from, and a
+            // third is refused at once (no queue) until one ends. The route requires a signed-in user, whom the
+            // authorization middleware has already established.
+            options.AddPolicy(SearchApiEndpoints.ConcurrencyPolicy, http =>
+                RateLimitPartition.GetConcurrencyLimiter(
+                    http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty,
+                    _ => new ConcurrencyLimiterOptions
+                    {
+                        PermitLimit = SearchApiEndpoints.SearchesAtOncePerUser,
+                        QueueLimit = 0,
+                    }));
         });
 
         // Enumerations that first reach the API as strings (the API skill, "Enums"), in bodies, reads and the document.
@@ -134,6 +146,19 @@ public static class RecordsApi
 
         return services;
     }
+
+    /// <summary>
+    /// The answer to a request a rate limit refused, by the policy that refused it (roadmap 1.14, A6): sign-in keeps its
+    /// own words, a search is <c>search-busy</c>, and any other limit says only that there were too many requests.
+    /// </summary>
+    internal static IResult RateLimitRefusal(HttpContext http) =>
+        http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName switch
+        {
+            AuthApiEndpoints.SignInRateLimitPolicy => ApiProblems.Problem(StatusCodes.Status429TooManyRequests, ApiProblems.RateLimitedCode,
+                "Too many sign-in attempts", "Wait a minute before trying to sign in again."),
+            SearchApiEndpoints.ConcurrencyPolicy => ApiProblems.SearchBusy(),
+            _ => ApiProblems.ForStatus(StatusCodes.Status429TooManyRequests),
+        };
 
     /// <summary>One key per client: an IPv4 address and its IPv4-mapped IPv6 form are the same client.</summary>
     internal static string ClientAddressKey(System.Net.IPAddress? address) =>
@@ -263,6 +288,7 @@ public static class RecordsApi
         api.MapReleaseApi();
         api.MapCourtOrderApi();
         api.MapAuditApi();
+        api.MapSearchApi();
 
         var document = endpoints.MapOpenApi(ApiRoutes.OpenApiDocumentPattern);
         if (!endpoints.ServiceProvider.GetRequiredService<IOptions<ApiOptions>>().Value.OpenApiAnonymous)

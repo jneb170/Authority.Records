@@ -59,6 +59,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - user roles (1.3 PR 7b: `/users/{id}/roles`, over the role writer, with the last-administrator rule; Super's `/agencies/{agencyId}/roles/{role}/reset`)
 - separation of duties (1.3 PR 7c: `/separation-rules`, `/separation-rules/{id}`, `/separation-rules/{id}/users`, `/permission-conflicts`, `/permission-conflicts/{id}`; 403 `separation-of-duties` with `rule`)
 - the court order register (1.20 and 3.3 PR 3: `/court-orders`, `/court-orders/kinds`, an order's `/matters`, `/candidates`, `/scope`, `/set-aside`, `/confirm`, `/hold`, `/receipt`, `/due-date`, `/close`)
+- the search across indices (1.14 PR 4: `POST /search`, two at once for a user, 429 `search-busy`, 503 `search-timeout` and `search-rebuilding`)
 - charge, picklist and nickname administration and the read-model rebuild (1.25 PR 14: `/admin/charges` with `dps-offense-codes` and `dps-nibrs-mapping`, `/admin/picklists/{type}/items`, `/setting`, `/ncic-import`, `/admin/picklist-items/{id}`, `/admin/nicknames`, `/admin/read-models/rebuild`, 409 `read-models.rebuild.running` while one runs for the jurisdiction; 422 `dps-file-refused`)
 
 ## Adding an endpoint: the checklist
@@ -282,9 +283,10 @@ in the remarks on `ApiProblems`:
 | 422 | `dps-file-refused` | A DPS import's file that is not the workbook it reads, or holds rows it cannot read, or is far larger than any DPS file once unpacked (`DpsOffenseCodeFileException`, 1.25 PR 14), with the reader's message |
 | 422 | `role-retired` | A change to a retired role (roadmap 1.3R, R5): reinstate it first |
 | 422 | the domain's code, or `refused` | Any other `DomainException`; an `InvalidOperationException` a handler wrote for the user. A citation not ready to issue is `citation.issue.incomplete` with the `problems` that block it; a VIN that fails its checks without a reason is `vehicle.vin-warning` with the `warnings` (codes, never the VIN) |
-| 429 | `demo-limit`, `rate-limited`, `audit-lookup-limit` | The demo quota; the sign-in limit; an identifier lookup in the audit log past the agency's hourly limit for each user, or switched off (1.4 PR 6b2), with `limit` and `retryAfterSeconds` |
+| 429 | `demo-limit`, `rate-limited`, `audit-lookup-limit`, `search-busy` | The demo quota; the sign-in limit; an identifier lookup in the audit log past the agency's hourly limit for each user, or switched off (1.4 PR 6b2), with `limit` and `retryAfterSeconds`; a third search at once by one user (1.14, A6: `RecordsApi.RateLimitRefusal` words a limiter's refusal by its policy) |
 | 500 | `server-error` | Anything else, logged with the trace id |
 | 503 | `audit-unavailable` | A read (view, search, list, print, export, audit read) refused because its access audit row could not be written (roadmap 1.4), or a switch of the session's agency that could not be recorded (nothing changed); the client may retry |
+| 503 | `search-timeout`, `search-rebuilding` | A search across indices that ran past its 10-second budget, or met a rebuild of the read models (1.14, A6, `SearchUnavailableException`): never a partial answer |
 
 Rules for new errors:
 

@@ -17,6 +17,7 @@ using Modules.Records.Application.Reports.Facts;
 using Modules.Records.Application.Reports.Public;
 using Modules.Records.Application.Reports.Running;
 using Modules.Records.Application.Roles;
+using Modules.Records.Application.Search;
 using Modules.Records.Application.Users;
 using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Common.Exceptions;
@@ -84,7 +85,7 @@ namespace Modules.Records.UI.Api;
 /// recorded, with the <c>refusals</c> (each the <c>item</c>'s tag or the id sent, a <c>code</c> and a <c>message</c>). A VIN that fails the standard checks, saved without a reason, is <c>vehicle.vin-warning</c>, with
 /// the <c>warnings</c> (codes, never the VIN; roadmap 1.9, D2).</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
-/// (<c>rate-limited</c>). An identifier lookup in the audit log past the agency's hourly limit for each user, or with the
+/// (<c>rate-limited</c>). A search sent while the user already has two running (<c>search-busy</c>, roadmap 1.14, A6). An identifier lookup in the audit log past the agency's hourly limit for each user, or with the
 /// lookup switched off (<c>audit-lookup-limit</c>, roadmap 1.4 PR 6b2), with <c>limit</c> and <c>retryAfterSeconds</c>
 /// (null when the lookup is off).</description></item>
 /// <item><term>500</term><description>Anything else (<c>server-error</c>), logged with the trace id.</description></item>
@@ -92,6 +93,9 @@ namespace Modules.Records.UI.Api;
 /// could not be written, so it was refused (<c>audit-unavailable</c>, roadmap 1.4). The client may retry.</description></item>
 /// <item><term>503</term><description>A report, tile or map read before the agency's report facts have been built for the
 /// first time (roadmap 1.21, D34: <c>report-facts-building</c>, "Figures are being prepared"), never zeros. Retry later.</description></item>
+/// <item><term>503</term><description>A search that could not finish (roadmap 1.14, A6), never answered in part: past its
+/// 10-second budget (<c>search-timeout</c>: add a word or search one kind), or while the read models were rebuilt
+/// (<c>search-rebuilding</c>: retry shortly).</description></item>
 /// </list>
 /// </remarks>
 public static class ApiProblems
@@ -170,6 +174,15 @@ public static class ApiProblems
     /// <summary>Retiring a role someone holds or a setting names (roadmap 1.3R, R5): 422 with <c>holders</c> and <c>holderCount</c>, or <c>settings</c>.</summary>
     public const string RoleInUseCode = Modules.Records.Application.Roles.RoleInUseException.Code;
 
+    /// <summary>A search that ran past its 10-second budget (roadmap 1.14, A6): 503, never a partial answer. Add a word or search one kind.</summary>
+    public const string SearchTimeoutCode = SearchUnavailableException.TimeoutCode;
+
+    /// <summary>A search that met a rebuild of the read models (roadmap 1.14, A6): 503, never "nothing found". Retry shortly.</summary>
+    public const string SearchRebuildingCode = SearchUnavailableException.RebuildingCode;
+
+    /// <summary>A search sent while the user already has two running (roadmap 1.14, A6): 429, nothing searched. Send it once one ends.</summary>
+    public const string SearchBusyCode = "search-busy";
+
     /// <summary>A problem response with a code and the trace id.</summary>
     public static IResult Problem(int status, string code, string title, string? detail = null,
         IDictionary<string, object?>? extensions = null)
@@ -193,6 +206,10 @@ public static class ApiProblems
     public static IResult NotFound(string what = "record", string scope = "agency") =>
         Problem(StatusCodes.Status404NotFound, NotFoundCode, "Not found",
             $"No {what} with that id exists in your {scope}.");
+
+    /// <summary>A search refused because the user already has two running (roadmap 1.14, A6); see <see cref="SearchBusyCode"/>.</summary>
+    public static IResult SearchBusy() => Problem(StatusCodes.Status429TooManyRequests, SearchBusyCode, "Too many searches at once",
+        "You already have two searches running. Wait for one to finish, then search again.");
 
     /// <summary>The answer to any request of a locked session but those it may make (D5).</summary>
     public static IResult SessionLocked() => Problem(StatusCodes.Status401Unauthorized, SessionLockedCode, "Session locked",
@@ -366,6 +383,10 @@ public static class ApiProblems
         // reader's message says what to upload instead, as the Charges page shows it.
         Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes.DpsOffenseCodeFileException file =>
             Problem(StatusCodes.Status422UnprocessableEntity, DpsFileRefusedCode, "File refused", file.Message),
+
+        // A search that could not finish (roadmap 1.14, A6): too slow, or the read models were being rebuilt. Never in part.
+        SearchUnavailableException search => Problem(StatusCodes.Status503ServiceUnavailable, search.Code,
+            search.Code == SearchRebuildingCode ? "Lists being rebuilt" : "Search took too long", search.Message),
 
         // Reports (roadmap 1.21, D34): not built yet is not the client's fault and passes; too large is narrowed by the client.
         ReportFactsBuildingException building => Problem(StatusCodes.Status503ServiceUnavailable, building.Code,
