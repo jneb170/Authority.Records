@@ -38,12 +38,17 @@ public sealed class SearchNamesHandler : IRequestHandler<SearchNamesQuery, IRead
         var match = criteria.NeedsMatcher()
             ? await NameMatchContext.ReadAsync(_dbContext, jurisdictionId, _time, cancellationToken)
             : null;
-        var results = await _dbContext.NameReadModels
+        var query = _dbContext.NameReadModels
             .AsNoTracking()
             .WhereVisibleTo(_dbContext.Access)
             .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null)
-            .ApplySearch(criteria, match)
-            .OrderBy(n => n.LastOrBusinessName)
+            .ApplySearch(criteria, match);
+        // With a name typed, the sounds-like matches after the others (D5).
+        var soundsLikeOnly = criteria.SoundsLikeOnly(match);
+        var ordered = soundsLikeOnly is null
+            ? query.OrderBy(n => n.LastOrBusinessName)
+            : query.OrderBy(soundsLikeOnly).ThenBy(n => n.LastOrBusinessName);
+        var results = await ordered
             .ThenBy(n => n.FirstName)
             .ToListAsync(cancellationToken);
 

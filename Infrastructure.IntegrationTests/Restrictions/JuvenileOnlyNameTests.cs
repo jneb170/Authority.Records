@@ -159,10 +159,11 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         }
     }
 
-    /// <summary>Every read of the name index, each answering whether it showed the juvenile's name to the reader.</summary>
+    /// <summary>Whether the search box's person group showed the name for the term.</summary>
     private async Task<bool> InSearchBoxAsync(string term, Guid nameId) =>
         (await Send(new SearchAllQuery(term, SearchKinds.Person))).Groups.SelectMany(g => g.Items).Any(i => i.RecordId == nameId);
 
+    /// <summary>Every read of the name index, each answering whether it showed the juvenile's name to the reader.</summary>
     private async Task<IReadOnlyDictionary<string, bool>> NameSurfacesAsync(People people)
     {
         var page = await Send(new GetNamesPageQuery(PageSize: 100));

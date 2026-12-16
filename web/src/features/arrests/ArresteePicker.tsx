@@ -12,6 +12,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { SearchComboBox } from '../../components/SearchComboBox';
 import { nameSearchQuery, type NameResult } from './api';
 import { identifierNotSearched, looksLikeIdentifier, safeNameTerm } from './searchTerm';
+import { tooManyNameWords, tooManyNameWordsText } from '../names/nameDisplay';
 import { useAnnouncement } from './useAnnouncement';
 import { useDebounced } from '../../components/useDebounced';
 import { formatWallDate } from './wallClock';
@@ -117,10 +118,13 @@ export function NameSearch({
 }) {
   const [text, setText] = useState('');
   const blocked = looksLikeIdentifier(text);
-  const term = useDebounced(safeNameTerm(text)?.trim() ?? '');
+  // More words than the server reads is refused there: kept back here, and the hint says why.
+  const tooMany = !blocked && tooManyNameWords(text);
+  const wanted = tooMany ? '' : (safeNameTerm(text)?.trim() ?? '');
+  const term = useDebounced(wanted);
   const { data, isFetching, error } = useQuery(nameSearchQuery(term));
   // No results once the box is cleared (after a choice): the last search's results would reopen the list.
-  const items: NameResult[] = text.trim() && !blocked ? (data?.items ?? []) : [];
+  const items: NameResult[] = text.trim() && !blocked && !tooMany ? (data?.items ?? []) : [];
   return (
     <>
       <SearchComboBox<NameResult>
@@ -129,7 +133,13 @@ export function NameSearch({
         error={fieldError}
         // The name index search matches a name as the search box does (NameContains, roadmap 1.14 A8): the start of
         // each word, or "Doe, John"; the hint and the empty text say what it takes, never to add the person.
-        description={blocked ? identifierNotSearched : 'A name or the start of one, such as "Doe" or "Doe, J".'}
+        description={
+          blocked
+            ? identifierNotSearched
+            : tooMany
+              ? tooManyNameWordsText
+              : 'A name or the start of one, such as "Doe" or "Doe, J".'
+        }
         inputValue={text}
         onInputChange={(value) => {
           setText(value);
@@ -152,10 +162,10 @@ export function NameSearch({
           setText('');
         }}
         // Still loading while the typed text waits out the pause, so "none" is never said before the search ran.
-        isLoading={isFetching || term !== (safeNameTerm(text)?.trim() ?? '')}
+        isLoading={isFetching || term !== wanted}
         emptyText={'No names match. Search a name or the start of one, such as "Doe" or "Doe, J".'}
         // A held-back term was never searched: the list stays closed rather than say nothing matched.
-        minLength={blocked ? Number.POSITIVE_INFINITY : 2}
+        minLength={blocked || tooMany ? Number.POSITIVE_INFINITY : 2}
       />
       {error && <ProblemMessage error={error} action="Could not search names" />}
     </>

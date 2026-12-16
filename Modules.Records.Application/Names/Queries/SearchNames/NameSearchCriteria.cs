@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ReadModels;
@@ -31,6 +32,20 @@ internal static class NameSearchFilter
 {
     /// <summary>Whether the criteria hold a name to match, so the caller reads the matcher's context first.</summary>
     public static bool NeedsMatcher(this NameSearchCriteria? criteria) => !string.IsNullOrWhiteSpace(criteria?.NameContains);
+
+    /// <summary>
+    /// Whether a matched name is a sounds-like match only (D5), so the Names search and list put it after the names that
+    /// match as typed, each part in the chosen order; null when the criteria hold no name term or none can be.
+    /// </summary>
+    public static Expression<Func<NameReadModel, bool>>? SoundsLikeOnly(this NameSearchCriteria? criteria, NameMatchContext? match)
+    {
+        if (match is null || criteria is null || !criteria.NeedsMatcher())
+            return null;
+        var term = NameSearchTerm.Read(criteria.NameContains, match.Today);
+        return term.IsEmpty
+            ? null
+            : NameSearchMatcher.IsSoundsLikeOnly(match, term, string.IsNullOrWhiteSpace(criteria.NameType) ? null : criteria.NameType);
+    }
 
     /// <param name="match">The matcher's context; required when <see cref="NeedsMatcher"/> is true.</param>
     public static IQueryable<NameReadModel> ApplySearch(

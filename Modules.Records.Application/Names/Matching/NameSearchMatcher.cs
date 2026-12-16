@@ -17,11 +17,11 @@ namespace Modules.Records.Application.Names.Matching;
 /// <param name="Lower">As typed, lower-cased, for the start of a word of the name's own text.</param>
 /// <param name="Soundex">Its Soundex, or null for a word under three letters, which is only ever a start (A5).</param>
 /// <param name="SurnameOnly">Typed before a comma ("Doyle, Kevin"): the last or business name only (A8).</param>
-/// <param name="HasDigit">
-/// Holds a digit ("3M", or a plate typed in the box): the keys hold letters only, so such a word is matched as the start
-/// of a word of the name's own text alone, never by a key its letters would make.
+/// <param name="TextOnly">
+/// Holds a digit ("3M", or a plate typed in the box), or letters the keys do not keep (Cyrillic, Han: the keys hold A to Z
+/// only): such a word is matched as the start of a word of the name's own text alone, never by a key its letters would make.
 /// </param>
-internal sealed record NameSearchWord(string Key, string Lower, string? Soundex, bool SurnameOnly, bool HasDigit);
+internal sealed record NameSearchWord(string Key, string Lower, string? Soundex, bool SurnameOnly, bool TextOnly);
 
 /// <summary>
 /// A name term read once (roadmap 1.14, D4, A8), for the search box and the Names search and list alike: the words
@@ -36,11 +36,12 @@ internal sealed record NameSearchTerm(
     /// <summary>
     /// The most words a name term may hold, as the search box's (<see cref="SearchTermReader.MaxWords"/>): each word is
     /// a union of index reads, so the Names search and list refuse more (their validators) rather than build a statement
-    /// of hundreds of them, and <see cref="Read"/> reads no more than these.
+    /// of hundreds of them, and <see cref="Read"/> reads a term of more (the box counts words between spaces only, so
+    /// "Garza,Ana" is one word there) as no name rather than drop words and find more than was typed.
     /// </summary>
     public const int MaxWords = SearchTermReader.MaxWords;
 
-    /// <summary>The words of <paramref name="text"/> as <see cref="Read"/> counts them: split on spaces, tabs and commas.</summary>
+    /// <summary>The words of <paramref name="text"/> as <see cref="Read"/> counts them: split on white space and commas.</summary>
     public static int WordCount(string? text) => Split(text ?? string.Empty).Length;
 
     /// <summary>Whether the term holds anything a name could match.</summary>
@@ -57,8 +58,9 @@ internal sealed record NameSearchTerm(
         var comma = trimmed.IndexOf(',');
         var tokens = (comma < 0 ? [] : Split(trimmed[..comma]).Select(t => (Text: t, Surname: true)))
             .Concat(Split(comma < 0 ? trimmed : trimmed[(comma + 1)..]).Select(t => (Text: t, Surname: false)))
-            .Take(MaxWords)
             .ToList();
+        if (tokens.Count > MaxWords)
+            return new([], null, null, null);
 
         var words = new List<NameSearchWord>();
         DateOnly? dateOfBirth = null;
@@ -79,20 +81,37 @@ internal sealed record NameSearchTerm(
             }
 
             // A word with no letter (a report or street number) is no name word: it would be the start of every key.
-            var key = MatchNormalizer.Name(token);
-            if (key.Length == 0)
+            if (!token.Any(char.IsLetter))
                 continue;
-            var hasDigit = token.Any(char.IsAsciiDigit);
+            var key = MatchNormalizer.Name(token);
+            var textOnly = key.Length == 0 || token.Any(char.IsAsciiDigit);
             words.Add(new NameSearchWord(key, SearchText.Lower(token),
-                !hasDigit && key.Length >= SoundexMinimumLetters ? Soundex.Encode(key) : null, surname, hasDigit));
+                !textOnly && key.Length >= SoundexMinimumLetters ? Soundex.Encode(key) : null, surname, textOnly));
         }
 
         // A year of birth only beside a name word: alone it is no name.
         return new NameSearchTerm(words, dateOfBirth, words.Count > 0 ? year : null, null);
     }
 
-    private static string[] Split(string text) =>
-        text.Split([' ', '\t', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    /// <summary>Split on any white space (a pasted non-breaking space or line break too) and on commas.</summary>
+    private static string[] Split(string text)
+    {
+        var words = new List<string>();
+        var start = -1;
+        for (var i = 0; i <= text.Length; i++)
+        {
+            var separator = i == text.Length || char.IsWhiteSpace(text[i]) || text[i] == ',';
+            if (!separator && start < 0)
+                start = i;
+            else if (separator && start >= 0)
+            {
+                words.Add(text[start..i]);
+                start = -1;
+            }
+        }
+
+        return [.. words];
+    }
 }
 
 /// <summary>What a name search reads beside its term: the database, the jurisdiction, the agency's sounds-like setting
@@ -209,7 +228,7 @@ internal static class NameSearchMatcher
     private static IQueryable<Guid> WordSet(NameMatchContext context, NameSearchWord word, string? nameType, bool soundsLike)
     {
         var sets = new List<IQueryable<Guid>>();
-        if (!word.HasDigit)
+        if (!word.TextOnly)
         {
             var keys = Keys(context, nameType);
             var prefix = word.Key + "%";
@@ -253,7 +272,7 @@ internal static class NameSearchMatcher
     private static IQueryable<Guid> EqualSet(NameMatchContext context, NameSearchWord word, string? nameType)
     {
         var keys = Keys(context, nameType);
-        if (word.HasDigit)
+        if (word.TextOnly)
             return keys.Where(_ => false).Select(k => k.NameId);
         var key = word.Key;
         var last = keys.Where(k => k.LastNameKey == key).Select(k => k.NameId);

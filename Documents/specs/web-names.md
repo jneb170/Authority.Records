@@ -75,12 +75,15 @@ follows its merge; until then the screen links to the classic page for it.
 
 Search-first (issue #211): the page opens on the search form, with the results below.
 
-- **One search box first**, "Part of a name (last, first or middle)" (`nameContains`, at
-  most 100 characters, `GetNamesPageQueryValidator`; its 400 key `Criteria.NameContains`
-  goes on the field). The server looks for the whole term inside each name field
-  (`NameSearchCriteria`), so "Smith, John" finds nothing: the field's description says to
-  type one name, and the screen does not split terms the server does not split (gap 13).
-  Aliases are not searched, as on the Blazor list (gap 13).
+- **One search box first**, "Part of a name" (`nameContains`, at most 100 characters and six
+  words, `GetNamesPageQueryValidator`; its 400 key `Criteria.NameContains` goes on the field,
+  and the screen refuses more than six words itself). Since roadmap 1.14 PR 3b (its A8,
+  usability item 2) the server matches it as the search box does (`NameSearchMatcher`):
+  every word the start of a word of the last, first or middle name or of an alias, "Smith,
+  John" for a surname and first name, a date or year of birth beside the name, digits alone
+  the record number, and with the agency's sounds-like setting on, a person whose name sounds
+  like it, listed after the others. A fragment from inside a word ("ann" in Joanne) no longer
+  matches (this closes gap 13).
 - **No identifier in the name box.** An SSN shape, or a run of five or more digits (a
   licence, FBI or local number), typed into the wrong box would go into the address: the
   screen refuses it as an error on the field and points to the classic view. Business
@@ -299,9 +302,9 @@ classic page for each until the endpoint is on `master`.
 12. **Choosing a primary or secondary address**: a location picker over `GET /locations`
     is possible today but belongs with the Locations track's React screens; until then the
     two ids are kept as loaded and changed in the classic view.
-13. **A search by full name or alias**: the server matches the whole term inside each
-    name field and does not search aliases (`NameSearchCriteria`); splitting "John Smith"
-    into words and searching aliases belong in the query (with 3.2's indexed search).
+13. **A search by full name or alias**: done by roadmap 1.14 PR 3b's first part (A8): the
+    Names list and search use the search box's name matcher, which splits "John Smith" into
+    words and searches aliases.
 14. **"Date of birth not after today"**: done by #262 (`NameDetailsRules`); the screen
     keeps the same check before sending.
 

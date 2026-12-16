@@ -47,6 +47,8 @@ import {
   formatDate,
   looksLikeIdentifier,
   todayIn,
+  tooManyNameWords,
+  tooManyNameWordsText,
 } from './nameDisplay';
 import { usePicklistOptions } from './picklists';
 import { useWarrantMarkers, WarrantMarker } from '../warrants/WarrantMarker';
@@ -467,8 +469,7 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
     // Business names may hold digits (7-Eleven, Route 66 Diner); an identifier's run of them may not be a name.
     if (looksLikeIdentifier(q))
       found.q = 'That looks like an SSN or a license number. To find someone by one, use the classic view.';
-    // The server's limit (NameSearchTerm.MaxWords): words split on spaces and commas, as it reads them.
-    else if (q.split(/[\s,]+/).filter(Boolean).length > 6) found.q = 'Enter at most 6 words.';
+    else if (tooManyNameWords(q)) found.q = tooManyNameWordsText;
     const ageError = 'A whole number from 0 to 120.';
     if (ageMin.trim() && minAge === undefined) found.ageMin = ageError;
     if (ageMax.trim() && maxAge === undefined) found.ageMax = ageError;

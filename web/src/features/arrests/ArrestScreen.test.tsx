@@ -1140,6 +1140,18 @@ describe('the arrest record', () => {
     expect(screen.queryByText(/No names match/)).toBeNull();
   });
 
+  it('keeps back a name of more words than the server reads, and says so', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const box = screen.getByRole('combobox', { name: 'Change the arrestee' });
+    await userEvent.type(box, 'Juan Carlos de la Cruz Garcia Lopez');
+    expect(screen.getByText(/at most 6 words/)).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.queryByText(/No names match/)).toBeNull();
+  });
+
   it('drops staging a newer read made a no-op when the user releases', async () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));

@@ -87,7 +87,7 @@ public sealed class NameSearchTermTests
     public void A_word_with_a_digit_keeps_its_text_and_has_no_soundex()
     {
         var word = Assert.Single(Read("3M").Words);
-        Assert.True(word.HasDigit);
+        Assert.True(word.TextOnly);
         Assert.Null(word.Soundex);
         Assert.Equal("3m", word.Lower);
     }
@@ -103,10 +103,29 @@ public sealed class NameSearchTermTests
     public void Punctuation_alone_is_no_word() => Assert.True(Read("- , .").IsEmpty);
 
     [Fact]
-    public void No_more_than_six_words_are_read()
+    public void A_term_of_more_than_six_words_is_no_name_rather_than_its_first_six()
     {
         Assert.Equal(7, NameSearchTerm.WordCount("Ana, Maria de la Garza y Lopez"));
-        Assert.Equal(["ANA", "MARIA", "DE", "LA", "GARZA", "Y"], Read("Ana, Maria de la Garza y Lopez").Words.Select(w => w.Key));
+        Assert.True(Read("Ana, Maria de la Garza y Lopez").IsEmpty);
+        // Six words between spaces for the box's validator, seven between its commas too.
+        Assert.True(Read("de la Garza,Maria de los Angeles").IsEmpty);
+        Assert.Equal(6, Read("Ana, Maria de la Garza Lopez").Words.Count);
+    }
+
+    [Theory]
+    [InlineData("Garza\u00a0Ana")] // a pasted non-breaking space
+    [InlineData("Garza\nAna")]
+    [InlineData("Garza\tAna")]
+    [InlineData("  Garza   Ana ")]
+    public void Any_white_space_separates_words(string term) =>
+        Assert.Equal(["GARZA", "ANA"], Read(term).Words.Select(w => w.Key));
+
+    [Fact]
+    public void A_word_in_a_script_the_keys_do_not_keep_is_matched_by_its_text_only()
+    {
+        var word = Assert.Single(Read("Иванов").Words);
+        Assert.Equal(("", "иванов", true), (word.Key, word.Lower, word.TextOnly));
+        Assert.Null(word.Soundex);
     }
 
     [Theory]

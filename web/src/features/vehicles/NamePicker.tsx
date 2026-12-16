@@ -10,6 +10,7 @@ import type { components } from '../../api/schema.gen';
 import { Button } from '../../components/Button';
 import { SearchComboBox } from '../../components/SearchComboBox';
 import { useDebounced } from '../../components/useDebounced';
+import { tooManyNameWords, tooManyNameWordsText } from '../names/nameDisplay';
 import { personName } from './display';
 import { normalizeNumber } from './vin';
 import styles from './vehicles.module.css';
@@ -73,7 +74,9 @@ export function NamePicker({
 }) {
   const [text, setText] = useState('');
   const held = looksLikeNumber(text);
-  const term = useDebounced(held ? '' : text.trim());
+  // More words than the server reads is refused there: kept back here, and the hint says why.
+  const tooMany = !held && tooManyNameWords(text);
+  const term = useDebounced(held || tooMany ? '' : text.trim());
   const search = useQuery({
     // People and businesses: not the arrest search's key, which asks for people only.
     queryKey: ['names', 'search', term, 'any'],
@@ -87,7 +90,8 @@ export function NamePicker({
     enabled: term.length >= 2,
     staleTime: 30_000,
   });
-  const items: NameResult[] = text.trim() && !held && term === text.trim() ? (search.data?.items ?? []) : [];
+  const items: NameResult[] =
+    text.trim() && !held && !tooMany && term === text.trim() ? (search.data?.items ?? []) : [];
   return (
     <div className={styles.stack}>
       {value && (
@@ -109,7 +113,9 @@ export function NamePicker({
         description={
           held
             ? 'Search by name. A number is never searched here.'
-            : 'A name or the start of one, such as "Doe" or "Doe, J", or a business name.'
+            : tooMany
+              ? tooManyNameWordsText
+              : 'A name or the start of one, such as "Doe" or "Doe, J", or a business name.'
         }
         error={error}
         inputValue={text}
@@ -129,7 +135,7 @@ export function NamePicker({
         }}
         isLoading={search.isFetching || term !== text.trim()}
         emptyText="No names match."
-        minLength={held ? Number.POSITIVE_INFINITY : 2}
+        minLength={held || tooMany ? Number.POSITIVE_INFINITY : 2}
       />
     </div>
   );

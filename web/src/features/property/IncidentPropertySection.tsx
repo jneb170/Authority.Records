@@ -48,6 +48,7 @@ import { itemTitle, serialText } from './display';
 import { ItemPicker, type ChosenItem } from './ItemPicker';
 import { incidentPropertyRules, type IncidentPropertyRules } from './incidentRules';
 import { looksLikeNumber } from './propertyForm';
+import { tooManyNameWords, tooManyNameWordsText } from '../names/nameDisplay';
 import {
   calendarDate,
   dateIssues,
@@ -762,7 +763,9 @@ function OwnerPicker({
 }) {
   const [text, setText] = useState('');
   const held = looksLikeNumber(text) || /\d{3}[- ]?\d{2}[- ]?\d{4}/.test(text);
-  const term = useDebounced(held ? '' : text.trim());
+  // More words than the server reads is refused there: kept back here, and the hint says why.
+  const tooMany = !held && tooManyNameWords(text);
+  const term = useDebounced(held || tooMany ? '' : text.trim());
   const search = useQuery({
     // People and businesses: not the arrest search's key, which asks for people only.
     queryKey: ['names', 'search', term, 'any'],
@@ -786,7 +789,8 @@ function OwnerPicker({
         </p>
       </div>
     );
-  const items: NameResult[] = text.trim() && !held && term === text.trim() ? (search.data?.items ?? []) : [];
+  const items: NameResult[] =
+    text.trim() && !held && !tooMany && term === text.trim() ? (search.data?.items ?? []) : [];
   return (
     <div className={styles.stack}>
       {value && (
@@ -806,7 +810,9 @@ function OwnerPicker({
         description={
           held
             ? 'Search by name. A number is never searched here.'
-            : 'A name or the start of one, such as "Doe" or "Doe, J", or a business name.'
+            : tooMany
+              ? tooManyNameWordsText
+              : 'A name or the start of one, such as "Doe" or "Doe, J", or a business name.'
         }
         error={error}
         inputValue={text}
@@ -826,7 +832,7 @@ function OwnerPicker({
         }}
         isLoading={search.isFetching || term !== text.trim()}
         emptyText="No names match."
-        minLength={held ? Number.POSITIVE_INFINITY : 2}
+        minLength={held || tooMany ? Number.POSITIVE_INFINITY : 2}
       />
     </div>
   );

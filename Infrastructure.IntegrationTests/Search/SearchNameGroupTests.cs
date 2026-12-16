@@ -7,6 +7,7 @@ using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
+using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Search;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -121,7 +122,11 @@ public sealed class SearchNameGroupTests : MasterIndexHarness
         Assert.Equal([("Name", false), ("Sounds like", true)], rows.Select(r => (r.MatchedOn, r.SoundsLike)));
         // An organization is never matched by how it sounds.
         Assert.Empty(IdsOf(await SearchAsync("Smith Plumbing"), SearchKinds.Organization));
-        Assert.Contains(smyth.Id, await NamesListAsync("Smith"));
+        // The Names list and search list a sounds-like match after the others too, each part in its own order: the
+        // list newest first, the search by last name.
+        Assert.Equal([smith.Id, smyth.Id], await NamesListAsync("Smith"));
+        Assert.Equal([smyth.Id, smith.Id],
+            (await Send(new SearchNamesQuery(NameTypes.Person, "Smyth"))).Select(n => n.Id).ToList());
 
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.SearchSoundsLike, SearchSettings.Off));
         Assert.Equal([smith.Id], PersonsOf(await SearchAsync("Smith Alden")));
@@ -177,17 +182,32 @@ public sealed class SearchNameGroupTests : MasterIndexHarness
         Assert.Equal([unknown.Id], PersonsOf(await SearchAsync("1/1/1970")));
         Assert.Equal([unknown.Id], PersonsOf(await SearchAsync(unknown.RecordNumber.ToString(), SearchKinds.Person)));
 
+        // Another jurisdiction's name with its read-model and key rows, which this jurisdiction's projections never
+        // write (they cannot see the name), so the jurisdiction tests are what leave it out.
         var other = Guid.NewGuid();
+        var stranger = new Name(other, Acting.AgencyId, NameTypes.Person, "Thistlewood", "Odile", null, null, null, Born,
+            null, null, null, null, null, null, null, null, null, null, null, false, null);
         await using (var db = CreateDb())
         {
-            db.Names.Add(new Name(other, Acting.AgencyId, NameTypes.Person, "Thistlewood", "Odile", null, null, null, Born,
-                null, null, null, null, null, null, null, null, null, null, null, false, null));
+            db.Names.Add(stranger);
+            await db.SaveChangesAsync();
+            db.NameReadModels.Add(NameReadModel.From(stranger, null));
+            db.NameMatchKeyReadModels.AddRange(NameMatchKeyReadModel.KeysFor(stranger, []));
             await db.SaveChangesAsync();
         }
+        await using (var db = CreateDb())
+        {
+            Assert.True(await db.NameReadModels.IgnoreQueryFilters().AnyAsync(n => n.Id == stranger.Id && n.JurisdictionId == other));
+            Assert.True(await db.NameMatchKeyReadModels.IgnoreQueryFilters().AnyAsync(k => k.NameId == stranger.Id));
+        }
 
-        Assert.Empty(PersonsOf(await SearchAsync("Thistlewood")));
-        Assert.Empty(PersonsOf(await SearchAsync("odile thistlewood 4/2/1980")));
-        Assert.Empty(await NamesListAsync("Thistlewood"));
+        foreach (var term in new[] { "Thistlewood", "odile thistlewood 4/2/1980", "Thistlewood, O", "Thistlewod", "Thistlewood 1980" })
+        {
+            Assert.Empty(PersonsOf(await SearchAsync(term)));
+            Assert.Empty(await NamesListAsync(term));
+        }
+        Assert.Empty(PersonsOf(await SearchAsync(stranger.RecordNumber.ToString(), SearchKinds.Person)));
+        Assert.Empty(PersonsOf(await SearchAsync("4/2/1980")).Where(id => id == stranger.Id));
     }
 
     [Fact]

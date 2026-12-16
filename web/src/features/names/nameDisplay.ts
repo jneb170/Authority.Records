@@ -111,3 +111,14 @@ export function formatDate(date: string | undefined): string | undefined {
 export function looksLikeIdentifier(value: string) {
   return /\d{3}[- ]?\d{2}[- ]?\d{4}/.test(value) || /\d{5,}/.test(value);
 }
+
+/** The most words a name search reads (the server's `NameSearchTerm.MaxWords`); more is refused, not cut short. */
+export const maxNameWords = 6;
+
+/** What a name search box says when its term holds more than {@link maxNameWords} words. */
+export const tooManyNameWordsText = `Enter at most ${maxNameWords} words.`;
+
+/** Whether a name term holds more words than the server reads: split on white space and commas, as it splits them. */
+export function tooManyNameWords(term: string | null | undefined): boolean {
+  return (term ?? '').split(/[\s,]+/).filter(Boolean).length > maxNameWords;
+}
