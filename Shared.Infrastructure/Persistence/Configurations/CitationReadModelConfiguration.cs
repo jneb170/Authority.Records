@@ -26,5 +26,7 @@ public sealed class CitationReadModelConfiguration : IEntityTypeConfiguration<Ci
         builder.HasIndex(x => x.JurisdictionId);
         builder.HasIndex(x => x.IsIssued);
         builder.HasIndex(x => x.UpdatedAtUtc);
+        // Roadmap 1.14 (A3): the search sends every term of digits to each index as a record number.
+        builder.HasIndex(x => new { x.JurisdictionId, x.RecordNumber });
     }
 }

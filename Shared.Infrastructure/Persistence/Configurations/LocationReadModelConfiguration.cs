@@ -38,5 +38,12 @@ internal sealed class LocationReadModelConfiguration : IEntityTypeConfiguration<
         builder.HasIndex(x => new { x.JurisdictionId, x.CommonPlaceName });
         builder.HasIndex(x => new { x.JurisdictionId, x.Zip });
         builder.HasIndex(x => new { x.JurisdictionId, x.StateId });
+
+        // Roadmap 1.14 (A3): the search sends every term of digits to each index as a record number, and matches a
+        // five-digit word and a street number as prefixes. A plain B-tree serves LIKE 'x%' only under the C
+        // collation (production's is ICU en-US); text_pattern_ops serves it under any.
+        builder.HasIndex(x => new { x.JurisdictionId, x.RecordNumber });
+        builder.HasIndex(x => x.Zip).HasOperators("text_pattern_ops");
+        builder.HasIndex(x => x.StreetNumber).HasOperators("text_pattern_ops");
     }
 }

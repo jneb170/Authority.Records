@@ -38,5 +38,9 @@ internal sealed class PropertyItemReadModelConfiguration : IEntityTypeConfigurat
         builder.HasIndex(x => new { x.JurisdictionId, x.SerialLookAlikeKey });
         builder.HasIndex(x => new { x.JurisdictionId, x.OwnerAppliedNumber });
         builder.HasIndex(x => new { x.JurisdictionId, x.PropertyDescriptionCode, x.MakeKey });
+
+        // Roadmap 1.14 (D11): a serial fragment is a contains on the stored serial and owner-applied number.
+        builder.HasIndex(x => x.SerialNumber).HasMethod("gin").HasOperators("gin_trgm_ops");
+        builder.HasIndex(x => x.OwnerAppliedNumber).HasMethod("gin").HasOperators("gin_trgm_ops");
     }
 }

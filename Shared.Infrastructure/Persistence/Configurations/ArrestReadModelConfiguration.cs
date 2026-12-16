@@ -26,5 +26,7 @@ public sealed class ArrestReadModelConfiguration : IEntityTypeConfiguration<Arre
         builder.HasIndex(x => x.Status);
         builder.HasIndex(x => x.NameId);
         builder.HasIndex(x => x.PrimaryIncidentId);
+        // Roadmap 1.14 (A3): the search sends every term of digits to each index as a record number.
+        builder.HasIndex(x => new { x.JurisdictionId, x.RecordNumber });
     }
 }

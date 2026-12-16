@@ -38,5 +38,9 @@ internal sealed class VehicleReadModelConfiguration : IEntityTypeConfiguration<V
         builder.HasIndex(x => new { x.JurisdictionId, x.VinLookAlikeKey });
         builder.HasIndex(x => new { x.JurisdictionId, x.OwnerAppliedNumber });
         builder.HasIndex(x => new { x.JurisdictionId, x.MakeCode, x.ModelYear });
+
+        // Roadmap 1.14 (D11): a VIN suffix and an owner-applied number fragment are contains on the stored forms.
+        builder.HasIndex(x => x.Vin).HasMethod("gin").HasOperators("gin_trgm_ops");
+        builder.HasIndex(x => x.OwnerAppliedNumber).HasMethod("gin").HasOperators("gin_trgm_ops");
     }
 }

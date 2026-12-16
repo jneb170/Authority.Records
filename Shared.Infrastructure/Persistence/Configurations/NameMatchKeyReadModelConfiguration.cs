@@ -33,5 +33,13 @@ internal sealed class NameMatchKeyReadModelConfiguration : IEntityTypeConfigurat
         builder.HasIndex(x => new { x.JurisdictionId, x.DriversLicenseKey });
         builder.HasIndex(x => new { x.JurisdictionId, x.FbiNumberKey });
         builder.HasIndex(x => new { x.JurisdictionId, x.StateIdKey });
+
+        // Roadmap 1.14 (D11, A3): a name word is the start of a key, and the B-tree above serves a prefix only under the
+        // C collation (production's is ICU en-US); a trigram index serves LIKE 'KEY%' and '%KEY%' alike. A date typed
+        // alone, and a first name's Soundex without a last name's, each need an index of their own.
+        builder.HasIndex(x => x.LastNameKey).HasMethod("gin").HasOperators("gin_trgm_ops");
+        builder.HasIndex(x => x.FirstNameKey).HasMethod("gin").HasOperators("gin_trgm_ops");
+        builder.HasIndex(x => new { x.JurisdictionId, x.DateOfBirth });
+        builder.HasIndex(x => new { x.JurisdictionId, x.NameType, x.FirstNameSoundex });
     }
 }

@@ -31,6 +31,8 @@ public sealed class IncidentReadModelConfiguration : IEntityTypeConfiguration<In
 
         builder.HasIndex(x => x.JurisdictionId);
         builder.HasIndex(x => x.Status);
+        // Roadmap 1.14 (A3): the search sends every term of digits to each index as a record number.
+        builder.HasIndex(x => new { x.JurisdictionId, x.RecordNumber });
 
         // Roadmap 1.1: the list's review filter reads this.
         builder.Property(x => x.ReviewStatus)

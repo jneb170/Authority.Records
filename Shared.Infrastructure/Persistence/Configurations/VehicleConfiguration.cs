@@ -65,6 +65,9 @@ internal sealed class VehiclePlateConfiguration : IEntityTypeConfiguration<Vehic
 
         builder.HasIndex(x => new { x.JurisdictionId, x.Number });
         builder.HasIndex(x => new { x.JurisdictionId, x.LookAlikeKey });
+
+        // Roadmap 1.14 (D11): a plate fragment typed into the search box is a contains on the stored form.
+        builder.HasIndex(x => x.Number).HasMethod("gin").HasOperators("gin_trgm_ops");
     }
 }
 
