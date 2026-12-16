@@ -94,7 +94,9 @@ public sealed class NicknameApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     [Fact]
     public async Task AnAdministrator_RebuildsTheReadModels()
     {
-        var account = await host.CreateUserAsync(RoleNames.Admin);
+        // A jurisdiction of its own: a rebuild refuses to start while another of the same jurisdiction runs, and other
+        // classes rebuild the hosts' shared one (ApiTestHost.RebuildReadModelsAsync).
+        var account = await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid(), jurisdictionId: Guid.NewGuid());
         using var admin = await host.SignedInAsync(account);
 
         var result = await JsonAsync(await admin.PostAsync("/api/v1/admin/read-models/rebuild"));
