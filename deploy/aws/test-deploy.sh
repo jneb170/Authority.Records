@@ -447,7 +447,8 @@ pass "a second undo refuses"
 say "9a. A volume with no attachments directory: the reset leaves an empty one, the undo removes reseeded files"
 volume_sh 'rm -rf /data/uploads/attachments'
 workflow_reset || fail "reset"
-check "$(volume_sh 'ls -A /data/uploads/attachments | wc -l')" 0 "an empty attachments directory"
+check "$(volume_sh '[ -d /data/uploads/attachments ] && stat -c %a /data/uploads/attachments')" 700 "an attachments directory is made"
+check "$(volume_sh 'ls -A /data/uploads/attachments | wc -l')" 0 "and it is empty"
 volume_sh 'mkdir -p /data/uploads/attachments/att/b; echo png > /data/uploads/attachments/att/b/seeded
   chown -R 1654 /data/uploads/attachments'
 workflow_undo_reset || fail "undo-reset"
@@ -456,10 +457,12 @@ check "$(volume_sh 'ls -A /data/uploads/attachments | wc -l')" 0 "the reseeded a
 say "10. A reset whose app does not come back is undone by itself"
 deploy p4fresh || fail "deploy p4fresh"
 psql_su "INSERT INTO note VALUES ('kept through a failed reset')" authority_app >/dev/null
+volume_sh 'echo kept > /data/uploads/attachments/three; chown 1654 /data/uploads/attachments/three'
 app_notes="$(notes authority_app)"
 if workflow_reset; then fail "the failed reset reported success"; fi
 check "$(revision)" p4fresh "the app answers again"
 check "$(notes authority_app)" "$app_notes" "the records from before the reset are back"
+check "$(volume_sh 'cat /data/uploads/attachments/three')" kept "the attachments from before the reset are back"
 check "$(reset_leftovers)" "authority_app authority_auth" "nothing left over"
 [ ! -e "$host/reset-undo-failed" ] || fail "the undo succeeded"
 pass "the undo succeeded"
