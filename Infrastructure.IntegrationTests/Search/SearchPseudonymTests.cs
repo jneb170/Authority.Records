@@ -21,6 +21,7 @@ using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Search;
 using Modules.Records.Domain.Common;
+using Shared.Infrastructure.Persistence;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
 namespace Infrastructure.IntegrationTests.Search;
@@ -328,6 +329,22 @@ public sealed class SearchPseudonymTests : MasterIndexHarness
         // One who may see deleted incidents is still covered.
         ActWith(Holder, ownOnly);
         Assert.True(await FoundAnywhereAsync(drafted.VictimNameId, "Draftvictim"));
+    }
+
+    [Fact]
+    public async Task A_row_the_screens_would_hide_fails_the_search_with_a_message_that_names_nothing()
+    {
+        // The two reads of one request disagreeing, as when a grant is narrowed between them: a holder's screen, which lets
+        // every protected name through, shows its rows to a user the screens hide the victim from. The search fails rather
+        // than show the row, and the refusal names nothing.
+        var report = await ReportAsync();
+        ActWith(NonHolder);
+        using var scope = Provider.CreateScope();
+        var hiding = new NameSearchScreen(scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+            scope.ServiceProvider.GetRequiredService<ICurrentUserContext>(), leftOut: null,
+            shownToHolder: new ProtectedNames(new HashSet<Guid> { report.VictimNameId }));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => hiding.ShownAsync([report.VictimNameId], CancellationToken.None));
+        Assert.Equal("The search could not be completed. Try it again.", refused.Message);
     }
 
     [Fact]
