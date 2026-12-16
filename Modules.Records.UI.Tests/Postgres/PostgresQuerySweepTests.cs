@@ -395,7 +395,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     }
 
     /// <summary>
-    /// Roadmap 1.14: the search across indices, through MediatR (its endpoint comes with PR 4), for a term of each
+    /// Roadmap 1.14: the search across indices, through its route (<c>POST /api/v1/search</c>, PR 4), for a term of each
     /// reading, every kind and a term holding the characters LIKE treats as special.
     /// </summary>
     [PostgresFact]
@@ -409,39 +409,44 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         var address = $"{Text(location, "streetNumber")} {MixCase(Text(location, "streetAddress")!)}";
 
         foreach (var term in new[] { MixCase(incident.GetProperty("details").GetProperty("incidentNum").GetString()!), recordNumber.ToString(CultureInfo.InvariantCulture) })
-        {
-            var found = await SendAsync(DemoEmail, new SearchAllQuery(term));
-            Assert.Contains(found.Groups.Single(g => g.Kind == SearchKinds.Incident).Items, i => i.RecordNumber == recordNumber);
-        }
-        Assert.Contains((await SendAsync(DemoEmail, new SearchAllQuery(address))).Groups.Single(g => g.Kind == SearchKinds.Location).Items,
-            l => l.RecordId == location.GetProperty("id").GetGuid());
+            Assert.Contains(SearchItems(await SearchAsync(client, term), SearchKinds.Incident), i => i.GetProperty("recordNumber").GetInt64() == recordNumber);
+        Assert.Contains(SearchItems(await SearchAsync(client, address), SearchKinds.Location),
+            l => l.GetProperty("recordId").GetGuid() == location.GetProperty("id").GetGuid());
 
         // A vehicle by its plate, VIN and VIN's end, and an item by its serial, as the demo's lists show them (PR 3a, second part).
         var vehicle = PageItems(await GetOkAsync(client, $"/api/v1/vehicles?pageSize={ListPaging.MaxPageSize}"))
             .First(v => !string.IsNullOrEmpty(Text(v, "vin")) && !string.IsNullOrEmpty(Text(v, "currentPlateNumber")));
         var vin = Text(vehicle, "vin")!;
         foreach (var term in new[] { MixCase(Text(vehicle, "currentPlateNumber")!), MixCase(vin), vin[^6..] })
-            Assert.Contains((await SendAsync(DemoEmail, new SearchAllQuery(term))).Groups.Single(g => g.Kind == SearchKinds.Vehicle).Items,
-                v => v.RecordId == vehicle.GetProperty("id").GetGuid());
+            Assert.Contains(SearchItems(await SearchAsync(client, term), SearchKinds.Vehicle),
+                v => v.GetProperty("recordId").GetGuid() == vehicle.GetProperty("id").GetGuid());
         var item = PageItems(await GetOkAsync(client, $"/api/v1/property?pageSize={ListPaging.MaxPageSize}"))
             .First(p => (Text(p, "serialNumber")?.Count(char.IsLetterOrDigit) ?? 0) >= PropertyNumbers.MinimumMatchLength);
-        Assert.Contains((await SendAsync(DemoEmail, new SearchAllQuery(MixCase(Text(item, "serialNumber")!)))).Groups
-                .Single(g => g.Kind == SearchKinds.Property).Items,
-            p => p.RecordId == item.GetProperty("id").GetGuid());
+        Assert.Contains(SearchItems(await SearchAsync(client, MixCase(Text(item, "serialNumber")!)), SearchKinds.Property),
+            p => p.GetProperty("recordId").GetGuid() == item.GetProperty("id").GetGuid());
 
         // A demo person by surname and by "Last, First", whatever the case typed (the matcher's keys and the read model's text).
         var person = PageItems(await GetOkAsync(client, "/api/v1/names?nameType=Person"))
             .First(n => !string.IsNullOrWhiteSpace(Text(n, "firstName")));
         foreach (var term in new[] { MixCase(Text(person, "lastOrBusinessName")!), $"{Text(person, "lastOrBusinessName")}, {MixCase(Text(person, "firstName")!)}" })
-            Assert.Contains((await SendAsync(DemoEmail, new SearchAllQuery(term))).Groups.Single(g => g.Kind == SearchKinds.Person).Items,
-                n => n.RecordId == person.GetProperty("id").GetGuid());
+            Assert.Contains(SearchItems(await SearchAsync(client, term), SearchKinds.Person),
+                n => n.GetProperty("recordId").GetGuid() == person.GetProperty("id").GetGuid());
 
         string[] readings = ["ABC1234", "1HGCM82633A004352", "01/02/1990 Smith", "2015 Ford F150", "N Main St", "26_%\\x", "Vu T", "Doyle, K 1980", "Smyth"];
         foreach (var term in readings)
-            await SendAsync(DemoEmail, new SearchAllQuery(term));
+            await SearchAsync(client, term);
         foreach (var kind in SearchKinds.All)
-            await SendAsync(DemoEmail, new SearchAllQuery("Main", kind, PageNumber: 2, PageSize: 5));
+            await SearchAsync(client, "Main", kind, page: 2, pageSize: 5);
     }
+
+    private static async Task<JsonElement> SearchAsync(ApiClient client, string term, string? kind = null, int? page = null, int? pageSize = null) =>
+        await ReadOkAsync(await client.PostAsync("/api/v1/search", new { term, kind, page, pageSize }), $"POST /api/v1/search ({kind ?? "every kind"})");
+
+    /// <summary>The rows of a search's group of <paramref name="kind"/>, none when it found nothing of that kind.</summary>
+    private static IEnumerable<JsonElement> SearchItems(JsonElement result, string kind) =>
+        result.GetProperty("groups").EnumerateArray()
+            .Where(g => g.GetProperty("kind").GetString() == kind)
+            .SelectMany(g => g.GetProperty("items").EnumerateArray());
 
     [PostgresFact]
     public async Task TheChargeSearch_RunsWithEachFilter_AndEachEffectiveDate()

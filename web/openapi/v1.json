@@ -31602,6 +31602,37 @@
         ],
         "type": "object"
       },
+      "SearchAllResult": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResultGroupDto"
+            },
+            "type": "array"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "searchedKinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups",
+          "searchedKinds",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "SearchAuditEntriesBody": {
         "properties": {
           "actionType": {
@@ -31738,6 +31769,128 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "SearchRequest": {
+        "properties": {
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "term": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "term"
+        ],
+        "type": "object"
+      },
+      "SearchResultGroupDto": {
+        "properties": {
+          "count": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "countIsCapped": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SearchResultItemDto"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "items",
+          "count",
+          "countIsCapped"
+        ],
+        "type": "object"
+      },
+      "SearchResultItemDto": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "details": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "matchedOn": {
+            "type": "string"
+          },
+          "pseudonym": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "soundsLike": {
+            "default": false,
+            "type": "boolean"
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "recordId",
+          "recordNumber",
+          "title",
+          "details",
+          "date",
+          "status",
+          "matchedOn"
+        ],
         "type": "object"
       },
       "SecondFactorRequest": {
@@ -59399,6 +59552,77 @@
         ]
       }
     },
+    "/api/v1/search": {
+      "post": {
+        "description": "Needs records.read. A POST so that the term never travels in a URL. The term is read once: a record or report number, a plate, VIN or serial, a date of birth, a name (\"Last, First\", a year of birth, sounds-like), an address, or a vehicle's year, make and model. At most 100 characters and 6 words, and at least 3 letters or digits unless it is a number (400 validation, keyed Term). A kind you cannot read is not searched: its group is absent and it is not in searchedKinds, which lists what \"nothing found\" covers. A record you may not open is neither shown nor counted. Where the agency shows pseudonyms on screens (its PseudonymOnScreens setting), a victim with a pseudonym in force is left out unless your records.pseudonym covers the incident, when the row shows the true name with the pseudonym beside it. Without kind (one of Person, Organization, Location, Vehicle, Property, Incident, Arrest, Citation, Case) each group gives the agency's first rows (its SearchResultsPerGroup setting), count and countIsCapped (more than count matched); with kind, that group alone is paged: page (1-based; past the last is empty) and pageSize (default 50, at most 200), counted up to 200. A search is complete or it fails, never in part: 503 search-timeout after 10 seconds (add a word or search one kind), 503 search-rebuilding while the lists are rebuilt, 503 audit-unavailable when its audit row cannot be written. 429 search-busy while 2 of your searches are running, from any session: nothing is searched or recorded, so send it again once one ends.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchAllResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Search persons, businesses, locations, vehicles, property, incidents, arrests, citations and cases at once",
+        "tags": [
+          "Search"
+        ]
+      }
+    },
     "/api/v1/separation-rules": {
       "get": {
         "description": "The catalogue's rules in order, then the agency's own pairs. kind is fixed (always applies), on-off (a setting holds it: settingKey), mode (Off, Warn or Enforce) or agency-pair (id is the pair's, which DELETE /permission-conflicts/{id} removes). sideA and sideB are the permissions a rule keeps apart; rolesInConflict are the agency's roles that hold both, and usersInConflict how many of its active users do (GET /separation-rules/{id}/users lists them). Both are empty and 0 while a rule is Off. Warn lists a conflict; Enforce refuses a role or user save that adds to one (403, separation-of-duties). Under user-admin-restricted, Enforce also refuses giving restricted access the administrator does not hold: a role, a reactivation, or a reset of the user's password, authenticator app or email.",
@@ -62719,6 +62943,9 @@
     },
     {
       "name": "Audit"
+    },
+    {
+      "name": "Search"
     }
   ]
 }

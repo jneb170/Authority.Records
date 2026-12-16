@@ -1081,6 +1081,24 @@ public sealed record PropertySerialSearchRequest(string? Fragment, int? Page = n
 }
 
 /// <summary>
+/// The search across the indices and reports (roadmap 1.14, <c>POST /api/v1/search</c>). Sent in a POST body because the
+/// term is what a person typed and never travels in a URL (#342). The query's audit tokens are worked out from the term,
+/// so they are not fields a client sends.
+/// </summary>
+/// <param name="Term">What was typed: at least 3 letters or digits unless a number, at most 100 characters and 6 words.</param>
+/// <param name="Kind">One of <see cref="Modules.Records.Application.Search.SearchKinds.All"/> to page that group alone; none for every group the caller reads.</param>
+/// <param name="Page">1-based, with <see cref="Kind"/>. A page past the last is empty.</param>
+/// <param name="PageSize">Rows per page with <see cref="Kind"/>, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+public sealed record SearchRequest(string? Term, string? Kind = null, int? Page = null, int? PageSize = null)
+{
+    public Modules.Records.Application.Search.SearchAllQuery ToQuery() =>
+        new(Term ?? string.Empty, Kind, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
+
+    // The term stays out of logs.
+    public override string ToString() => $"{nameof(SearchRequest)} {{ Kind = {Kind}, Page = {Page}, PageSize = {PageSize} }}";
+}
+
+/// <summary>
 /// A property item put on a report in a role (the agency's <c>PropertyInvolvementRole</c> picklist: stolen, recovered,
 /// seized ...), with what the report says about it. <see cref="InvolvedOn"/> is the date of the loss, seizure or find,
 /// a calendar date (<c>2026-11-20</c>); for a recovery it is the date recovered, and required. The report is the route's.

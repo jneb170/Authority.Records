@@ -184,7 +184,10 @@ public sealed class SignInRateLimitTests(RateLimitedApiTestHost host) : IClassFi
 
         var limited = await client.PostAsync("/api/v1/auth/sign-in", new { email = "nobody@api-tests.example", password = "Wrong-Pass-1!" });
 
-        Assert.Equal("rate-limited", Problem.Code(await Problem.ReadAsync(limited, HttpStatusCode.TooManyRequests)));
+        var problem = await Problem.ReadAsync(limited, HttpStatusCode.TooManyRequests);
+        Assert.Equal("rate-limited", Problem.Code(problem));
+        // Each limit answers in its own words (roadmap 1.14, A6): sign-in's are about signing in, a search's about searching.
+        Assert.Equal("Too many sign-in attempts", problem.GetProperty("title").GetString());
         Assert.True(limited.Headers.RetryAfter is not null);
     }
 }
