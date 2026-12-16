@@ -104,13 +104,18 @@ public sealed class SearchAllHandler(
             var ids = await source.MatchAsync(context, cap + 1, cancellationToken);
             if (ids.Count == 0)
                 continue;
-            var shown = request.Kind is null
-                ? ids.Take(perGroup).ToList()
-                : ids.Take(cap).Skip((request.PageNumber - 1) * request.PageSize).Take(request.PageSize).ToList();
+            var shown = request.Kind is null ? ids.Take(perGroup).ToList() : PageOf(ids.Take(cap).ToList(), request);
             var rows = shown.Count == 0 ? [] : await source.RowsAsync(context, shown, cancellationToken);
             groups.Add(new SearchResultGroupDto(source.Kind, rows, Math.Min(ids.Count, cap), ids.Count > cap));
         }
 
         return new SearchAllResult(groups, searched, request.PageNumber, request.PageSize);
+    }
+
+    /// <summary>The page asked for of a kind's ids, empty past the last (the page number has no upper bound).</summary>
+    private static List<Guid> PageOf(List<Guid> ids, SearchAllQuery request)
+    {
+        var skip = (long)(request.PageNumber - 1) * request.PageSize;
+        return skip >= ids.Count ? [] : ids.Skip((int)skip).Take(request.PageSize).ToList();
     }
 }

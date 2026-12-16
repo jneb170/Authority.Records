@@ -47,8 +47,11 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
         // place name (the fixture's choices).
         const int g = 4583;
         var street = $"{Of("LocationReadModels", "StreetNumber", "location", g)} {Of("LocationReadModels", "StreetAddress", "location", g)}";
-        (string Term, string Kind, Guid Expected)[] terms =
+        // A street number with a letter, which none of the fixture's has: the plan only (its digits serve the index).
+        (string Term, string Kind, Guid? Expected)[] terms =
         [
+            (Of("LocationReadModels", "StreetNumber", "location", g) + "B " + Of("LocationReadModels", "StreetAddress", "location", g),
+                SearchKinds.Location, null),
             (Of("IncidentReadModels", "IncidentNum", "incident", g), SearchKinds.Incident, SearchVolumeFixture.IdOf("incident", g)),
             (Of("IncidentReadModels", "CFSNum", "incident", g).ToLowerInvariant(), SearchKinds.Incident, SearchVolumeFixture.IdOf("incident", g)),
             (Of("IncidentReadModels", "LocalNum", "incident", g), SearchKinds.Incident, SearchVolumeFixture.IdOf("incident", g)),
@@ -69,7 +72,7 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
             var (result, elapsed, commands) = await SearchAsync(term);
             output.WriteLine($"{term}: {elapsed.TotalMilliseconds:F0} ms, {commands.Count} statements");
 
-            Assert.True(result.Groups.SingleOrDefault(r => r.Kind == kind)?.Items.Any(i => i.RecordId == expected) == true,
+            Assert.True(expected is null || result.Groups.SingleOrDefault(r => r.Kind == kind)?.Items.Any(i => i.RecordId == expected) == true,
                 $"\"{term}\" did not find the {kind} it was taken from.");
             Assert.True(elapsed < TimeSpan.FromSeconds(2), $"\"{term}\" took {elapsed.TotalSeconds:F2} s.");
             var searching = commands.Where(c => SearchedTables.Any(t => c.Text.Contains($"\"{t}\"", StringComparison.Ordinal))).ToList();
@@ -182,7 +185,8 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
 
 /// <summary>
 /// Roadmap 1.14 PR 3a on PostgreSQL, on a small database of its own: a number holding <c>%</c>, <c>_</c> or <c>\</c> is
-/// found by typing those characters, which match only themselves (D10), whatever their case around them.
+/// found by typing those characters, which match only themselves (D10), whatever their case around them; a street
+/// number, stored as typed, is found whatever the case of its letter.
 /// </summary>
 public sealed class PostgresSearchTermTests : IDisposable
 {
@@ -226,16 +230,27 @@ public sealed class PostgresSearchTermTests : IDisposable
         return incident.Id;
     }
 
-    private async Task<IReadOnlyList<Guid>> FoundAsync(string term)
+    private async Task<Guid> LocationAsync(string streetNumber, string street)
+    {
+        await using var app = Database.CreateAppContext();
+        var location = new Location(Database.TenantId, street, "Plano", streetNumber: streetNumber);
+        app.Locations.Add(location);
+        await app.SaveChangesAsync();
+        app.LocationReadModels.Add(LocationReadModel.From(location));
+        await app.SaveChangesAsync();
+        return location.Id;
+    }
+
+    private async Task<IReadOnlyList<Guid>> FoundAsync(string term, string kind = SearchKinds.Incident)
     {
         await using var db = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).Options,
             new TestTenantProvider(Database.TenantId, Database.AgencyId),
             new TestDomainEventDispatcher(),
             recordAccess: new FixedAccess(RecordAccess.For(Database.AgencyId, Guid.NewGuid(),
-                p => p is Permissions.RecordsRead or Permissions.IncidentRead)));
+                p => p is Permissions.RecordsRead or Permissions.IncidentRead or Permissions.LocationRead)));
         var result = await new SearchAllHandler(db, new TestTenantProvider(Database.TenantId, Database.AgencyId))
-            .Handle(new SearchAllQuery(term, SearchKinds.Incident), CancellationToken.None);
+            .Handle(new SearchAllQuery(term, kind), CancellationToken.None);
         return result.Groups.SelectMany(g => g.Items).Select(i => i.RecordId).ToList();
     }
 
@@ -253,6 +268,19 @@ public sealed class PostgresSearchTermTests : IDisposable
         Assert.Equal([underscore], await FoundAsync("Lit_002"));
         Assert.Equal([backslash], await FoundAsync(@"LIT\003"));
         Assert.Equal(6, (await FoundAsync("26-lit")).Count);
+    }
+
+    [PostgresFact]
+    public async Task A_street_number_with_a_letter_is_found_whatever_the_case_typed()
+    {
+        var lower = await LocationAsync("100b", "Elm");
+        var upper = await LocationAsync("12A", "Elm");
+        await LocationAsync("100", "Elm");
+
+        foreach (var typed in new[] { "100b", "100B", "100B elm" })
+            Assert.Equal([lower], await FoundAsync(typed, SearchKinds.Location));
+        Assert.Equal([upper], await FoundAsync("12a Elm", SearchKinds.Location));
+        Assert.Equal(2, (await FoundAsync("100 Elm", SearchKinds.Location)).Count);
     }
 
     private sealed class FixedAccess(RecordAccess access) : IRecordAccessContext

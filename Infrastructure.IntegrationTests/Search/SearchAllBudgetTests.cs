@@ -106,6 +106,25 @@ public sealed class SearchAllBudgetTests : MasterIndexHarness
         Assert.Equal(AuditOutcomes.Failed, await LastOutcomeAsync());
     }
 
+    [Fact]
+    public async Task A_search_the_caller_cancels_ends_as_cancelled_not_as_a_typed_failure()
+    {
+        await LocationAsync("Cancel Ct");
+        using var caller = new CancellationTokenSource();
+        // The caller goes away while the location group is read.
+        _hook.Before("\"LocationReadModels\"", async (_, token) =>
+        {
+            await caller.CancelAsync();
+            await Task.Delay(Timeout.Infinite, token);
+        });
+
+        using var scope = Provider.CreateScope();
+        var sender = scope.ServiceProvider.GetRequiredService<MediatR.ISender>();
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => sender.Send(new SearchAllQuery("Cancel"), caller.Token));
+
+        Assert.IsAssignableFrom<OperationCanceledException>(failure);
+    }
+
     /// <summary>Runs an action before each statement whose text holds a table's name, once set.</summary>
     private sealed class CommandHook : DbCommandInterceptor
     {

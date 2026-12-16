@@ -190,6 +190,31 @@ public sealed class SearchAllTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task With_a_kind_a_group_counts_to_the_cap_and_a_page_past_it_or_past_any_number_is_empty()
+    {
+        await using (var db = CreateDb())
+        {
+            for (var i = 1; i <= SearchAllHandler.KindCap + 1; i++)
+            {
+                db.Incidents.Add(new IncidentFactory().Create(new CreateIncidentRequest
+                {
+                    JurisdictionId = JurisdictionId,
+                    AgencyId = AgencyA,
+                    Details = new IncidentDetails { IncidentNum = $"CAP-{i:D4}", Description = "Cap", CFSNum = "", LocalNum = "" },
+                }));
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var first = Assert.Single((await SearchAsync("CAP-", SearchKinds.Incident, page: 1, pageSize: 200)).Groups);
+        Assert.Equal((200, true, 200), (first.Count, first.CountIsCapped, first.Items.Count));
+        var past = Assert.Single((await SearchAsync("CAP-", SearchKinds.Incident, page: 2, pageSize: 200)).Groups);
+        Assert.Equal((200, true), (past.Count, past.CountIsCapped));
+        Assert.Empty(past.Items);
+        Assert.Empty(Assert.Single((await SearchAsync("CAP-", SearchKinds.Incident, page: int.MaxValue, pageSize: 200)).Groups).Items);
+    }
+
+    [Fact]
     public async Task A_location_is_found_by_number_and_street_by_city_by_place_by_zip_and_by_record_number()
     {
         var mall = await LocationAsync("Elm", "Plano", number: "4512", zip: "75074", place: "Collin Creek Mall");
@@ -268,6 +293,55 @@ public sealed class SearchAllTests : MasterIndexHarness
         ActAs(acting.UserId, AgencyA);
         ActWith(Officer);
         Assert.Equal([juvenile.Id], IdsOf(await SearchAsync("HID-A0001"), SearchKinds.Arrest));
+    }
+
+    [Fact]
+    public async Task Another_agencys_arrest_citation_and_case_and_a_restricted_citation_or_case_are_absent_and_uncounted()
+    {
+        var arrest = await ArrestAsync("OTH-A0001");
+        var citation = await CitationAsync("OTH-C0001");
+        var incident = await IncidentAsync("OTH-I0001");
+        var caseId = await Send(new OpenCaseCommand(incident.Id));
+        var restrictedCitation = await CitationAsync("OTH-C0002");
+        await RestrictAsync(restrictedCitation.Id, RestrictableRecordTypes.Citation, RecordRestrictions.Juvenile);
+        // A case follows its incident's restriction.
+        var sensitive = await IncidentAsync("OTH-I0002");
+        await Send(new OpenCaseCommand(sensitive.Id));
+        await RestrictAsync(sensitive.Id, RestrictableRecordTypes.Incident, RecordRestrictions.Sensitive);
+        var acting = Acting;
+        ActAs(acting.UserId, AgencyB);
+        await ArrestAsync("OTH-A0002");
+        await CitationAsync("OTH-C0003");
+        var theirs = await IncidentAsync("OTH-I0003");
+        await Send(new OpenCaseCommand(theirs.Id));
+
+        ActAs(Colleague, AgencyA);
+        ActWith(Officer);
+        var result = await SearchAsync("OTH-");
+        Assert.Equal([arrest.Id], IdsOf(result, SearchKinds.Arrest));
+        Assert.Equal([citation.Id], IdsOf(result, SearchKinds.Citation));
+        Assert.Equal([incident.Id], IdsOf(result, SearchKinds.Incident));
+        Assert.Equal([caseId], IdsOf(result, SearchKinds.Case));
+        Assert.All(result.Groups, g => Assert.Equal((1, false), (g.Count, g.CountIsCapped)));
+    }
+
+    [Fact]
+    public async Task An_arrest_or_citation_outside_the_callers_read_scope_is_absent()
+    {
+        var myArrest = await ArrestAsync("OWN-A0001");
+        var myCitation = await CitationAsync("OWN-C0001");
+        ActAs(Colleague, AgencyA);
+        await ArrestAsync("OWN-A0002");
+        await CitationAsync("OWN-C0002");
+
+        ActAs(UserA, AgencyA);
+        ActWith(Officer, new Dictionary<string, PermissionScope>
+        {
+            [Permissions.ArrestRead] = PermissionScope.Own, [Permissions.CitationRead] = PermissionScope.Own,
+        });
+        var result = await SearchAsync("OWN-");
+        Assert.Equal([myArrest.Id], IdsOf(result, SearchKinds.Arrest));
+        Assert.Equal([myCitation.Id], IdsOf(result, SearchKinds.Citation));
     }
 
     [Fact]

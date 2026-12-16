@@ -9,11 +9,12 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Application.Search.Sources;
 
 /// <summary>
-/// Locations (roadmap 1.14, D7, A4, A5): every word must match, each in any field of the address. A word of digits is a
-/// street number (its start) and, of five digits, a ZIP code's start; it also matches the start of a word of the street
-/// name or place name, for a numbered route ("FM 544", "Highway 75"). A direction or street type ("E", "East", "St",
-/// "Street"), which a location stores as a picklist id, is resolved to the jurisdiction's items first and matches the
-/// location's id columns, or its text as any other word. Any other word matches the street name, city or place name,
+/// Locations (roadmap 1.14, D7, A4, A5): every word must match, each in any field of the address. A word beginning with
+/// a digit is a street number's start, ignoring case ("100B" finds "100b"), and five digits a ZIP code's start; it also
+/// matches the start of a word of the street name or place name, for a numbered route ("FM 544", "Highway 75"). A
+/// direction or street type ("E", "East", "St", "Street"), which a location stores as a picklist id, is resolved to the
+/// jurisdiction's items first and matches the location's id columns, or its text as any other word (as typed: "East"
+/// does not find a street name stored as "E 14th St" without the ids). Any other word matches the street name, city or place name,
 /// lower-cased: contained, or for one or two characters the start of a word (A5). A term of digits alone is also the
 /// record number. Through the read model's <c>WhereVisibleTo</c> and the jurisdiction. Ranked: the record number, then
 /// by street.
@@ -94,8 +95,18 @@ internal sealed class LocationSearchSource : ISearchSource
             var branches = new List<Expression<Func<LocationReadModel, bool>>>();
             if (char.IsAsciiDigit(word[0]))
             {
-                var streetNumber = SearchText.StartsWith(word.ToUpperInvariant());
-                branches.Add(l => l.StreetNumber != null && EF.Functions.Like(l.StreetNumber, streetNumber, SearchText.Escape));
+                // The street number is stored as typed ("100b"). Its leading digits, which have no case, are the prefix
+                // the column's text_pattern_ops index serves; the rest of the word is compared lower-cased on both sides.
+                var digits = new string(word.TakeWhile(char.IsAsciiDigit).ToArray());
+                var numberStart = SearchText.StartsWith(digits);
+                if (digits.Length == word.Length)
+                    branches.Add(l => l.StreetNumber != null && EF.Functions.Like(l.StreetNumber, numberStart, SearchText.Escape));
+                else
+                {
+                    var wordStart = SearchText.StartsWithLowered(word);
+                    branches.Add(l => l.StreetNumber != null && EF.Functions.Like(l.StreetNumber, numberStart, SearchText.Escape)
+                                      && EF.Functions.Like(l.StreetNumber.ToLower(), wordStart, SearchText.Escape));
+                }
                 if (word.Length == 5 && word.All(char.IsAsciiDigit))
                 {
                     var zip = SearchText.StartsWith(word);
