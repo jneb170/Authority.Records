@@ -9,7 +9,8 @@ namespace Modules.Records.Application.Attachments;
 /// <item><see cref="RecordFileKinds.Image"/>: JPEG (<c>FF D8 FF</c>), PNG (its eight-byte signature), WebP
 /// (<c>RIFF....WEBP</c>), GIF (<c>GIF87a</c>, <c>GIF89a</c>), TIFF (<c>II*\0</c>, <c>MM\0*</c>) and HEIC (an ISO box
 /// <c>ftyp</c> whose brand is <c>heic</c>, <c>heix</c> or <c>mif1</c>), by their signatures alone: the server never
-/// decodes an image (D17);</item>
+/// decodes an image (D17). An image with <c>%PDF-</c> in its first 1,024 bytes is refused: a PDF reader would open it
+/// as a PDF;</item>
 /// <item><see cref="RecordFileKinds.Pdf"/>: <c>%PDF-</c> at the start, and read in full for active content and encryption
 /// (A8, <see cref="PdfActiveContentCheck"/>).</item>
 /// </list>
@@ -19,6 +20,13 @@ namespace Modules.Records.Application.Attachments;
 public static class RecordFileTypes
 {
     private const int SignatureBytes = 16;
+
+    /// <summary>
+    /// How far into a file a PDF reader looks for <c>%PDF-</c>: Acrobat, pdf.js and others open a file as a PDF when the
+    /// header is anywhere in its first 1,024 bytes. An image holding it there is a polyglot that a browser or a download
+    /// could open as a PDF the PDF check never read, so it is refused (security review of PR 2).
+    /// </summary>
+    private const int PdfHeaderWindow = 1024;
 
     /// <summary>
     /// Reads the file from its start (the stream must be seekable; it is left at an unspecified position) and answers its
@@ -31,14 +39,18 @@ public static class RecordFileTypes
             throw new ArgumentException("The file must be a readable, seekable stream.", nameof(content));
 
         content.Position = 0;
-        var head = new byte[SignatureBytes];
-        var headLength = await content.ReadAtLeastAsync(head, SignatureBytes, throwOnEndOfStream: false, cancellationToken);
+        var head = new byte[PdfHeaderWindow];
+        var headLength = await content.ReadAtLeastAsync(head, PdfHeaderWindow, throwOnEndOfStream: false, cancellationToken);
         if (headLength == 0)
             return RecordFileCheck.Refused(RecordFileRefusal.Empty);
 
-        var signature = head.AsSpan(0, headLength);
+        var signature = head.AsSpan(0, Math.Min(headLength, SignatureBytes));
         if (ImageContentType(signature) is { } imageType)
-            return RecordFileCheck.Accepted(RecordFileKinds.Image, imageType);
+        {
+            return head.AsSpan(0, headLength).IndexOf("%PDF-"u8) >= 0
+                ? RecordFileCheck.Refused(RecordFileRefusal.NotARecordFile)
+                : RecordFileCheck.Accepted(RecordFileKinds.Image, imageType);
+        }
 
         if (signature.StartsWith("%PDF-"u8))
         {

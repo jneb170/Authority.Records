@@ -18,10 +18,12 @@ namespace Modules.Records.Application.Attachments;
 /// scan holds <c>/JS</c> about once in ten files). It notes each object stream (a stream whose dictionary names
 /// <c>/ObjStm</c> or <c>/First</c>, which a reader needs to read one, whatever its <c>/Type</c>) and its filter. Wherever
 /// it skips, the keyword <c>obj</c> ends the skip, because a reader finds an object by its offset and reads it there even
-/// inside what looks like another's data.</item>
-/// <item><b>Object streams</b>, the one place a dictionary can be compressed. Each must be uncompressed or have the single
-/// filter <c>/FlateDecode</c> with no parameters (anything else is unreadable); it is inflated from its start for as
-/// long as the compressed data runs, whatever its <c>/Length</c> says (so a <c>endstream</c> inside the data cannot cut
+/// inside what looks like another's data. Inside a dictionary that would forget what the dictionary said (an object
+/// stream's names among it), so there such a keyword makes the file unreadable.</item>
+/// <item><b>Object streams</b>, the one place a dictionary can be compressed. Each must have the single filter
+/// <c>/FlateDecode</c> with no parameters; anything else is unreadable, an uncompressed one too (producers compress them,
+/// and where one ends is only its <c>/Length</c>, which a check reading for <c>endstream</c> or <c>obj</c> can be fooled
+/// about by a string holding either). It is inflated from its start for as long as the compressed data runs, whatever its <c>/Length</c> says (so a <c>endstream</c> inside the data cannot cut
 /// it short), up to 10 MB each and, together, 100 MB or 100 times the file; its content is checked against every name.
 /// Image and page content streams are never inflated, so a large scan passes.</item>
 /// </list>
@@ -102,7 +104,7 @@ internal static class PdfActiveContentCheck
         byte[] buffer,
         CancellationToken cancellationToken)
     {
-        if (objectStream.Filter == ObjectStreamFilter.Unreadable)
+        if (objectStream.Filter != ObjectStreamFilter.Flate)
         {
             found.Unreadable = true;
             return;
@@ -112,32 +114,6 @@ internal static class PdfActiveContentCheck
         long inflated = 0;
         try
         {
-            if (objectStream.Filter == ObjectStreamFilter.None)
-            {
-                // Plain bytes up to "endstream": the first reading saw only its long names.
-                var source = new LimitedReadStream(content, objectStream.BodyStart, limits);
-                var window = new Window();
-                int read;
-                while ((read = await source.ReadAsync(buffer.AsMemory(0, ReadBufferBytes), cancellationToken)) > 0)
-                {
-                    for (var i = 0; i < read; i++)
-                    {
-                        var b = buffer[i];
-                        if (window.EndsEndstream(b))
-                            return;
-                        names.Feed(b);
-                        window.Push(b);
-                        if (++inflated > MaxInflatedPerStream || !limits.TakeOutput(1))
-                        {
-                            found.Unreadable = true;
-                            return;
-                        }
-                    }
-                }
-
-                return;
-            }
-
             // FlateDecode: a zlib stream (a two-byte header, then deflate). A file whose header is not zlib's is read as
             // bare deflate, as a lenient reader might; a preset dictionary cannot be read.
             content.Position = objectStream.BodyStart;
@@ -193,7 +169,6 @@ internal static class PdfActiveContentCheck
 
     private enum ObjectStreamFilter
     {
-        None,
         Flate,
         Unreadable,
     }
@@ -364,9 +339,22 @@ internal static class PdfActiveContentCheck
         /// <summary>Longer than any name looked for.</summary>
         public const int MaxLength = 16;
 
+        /// <summary>The known names by length, so a name is compared only with those as long as it.</summary>
+        private static readonly (byte[] Name, NameKind Kind)[][] ByLength = BuildByLength();
+
+        private static (byte[] Name, NameKind Kind)[][] BuildByLength()
+        {
+            var byLength = new (byte[] Name, NameKind Kind)[MaxLength + 1][];
+            for (var length = 0; length <= MaxLength; length++)
+                byLength[length] = Known.Where(k => k.Name.Length == length).ToArray();
+            return byLength;
+        }
+
         public static NameKind Classify(ReadOnlySpan<byte> name)
         {
-            foreach (var (known, kind) in Known)
+            if (name.Length > MaxLength)
+                return NameKind.None;
+            foreach (var (known, kind) in ByLength[name.Length])
             {
                 if (name.SequenceEqual(known))
                     return kind;
@@ -395,12 +383,14 @@ internal static class PdfActiveContentCheck
         private int _droppedLength;
         private State _state;
         private byte _firstDigit;
+        private bool _malformed;
 
         public void Start()
         {
             _keptLength = 0;
             _droppedLength = 0;
             _state = State.Name;
+            _malformed = false;
         }
 
         /// <summary>Takes the next byte; answers false when the byte ends the name (the caller then reads it itself).</summary>
@@ -411,7 +401,7 @@ internal static class PdfActiveContentCheck
                 case State.Hash:
                     if (Chars.IsSpecial(b))
                     {
-                        Keep((byte)'#');
+                        KeepStrayHash();
                         return false;
                     }
 
@@ -422,7 +412,7 @@ internal static class PdfActiveContentCheck
                         return true;
                     }
 
-                    Keep((byte)'#');
+                    KeepStrayHash();
                     Both(b);
                     _state = State.Name;
                     return true;
@@ -435,7 +425,7 @@ internal static class PdfActiveContentCheck
                         return true;
                     }
 
-                    Keep((byte)'#');
+                    KeepStrayHash();
                     Both(_firstDigit);
                     if (Chars.IsSpecial(b))
                         return false;
@@ -462,16 +452,16 @@ internal static class PdfActiveContentCheck
         {
             // A name cut short at the end of the input ends as it stands, as a reader's does.
             if (_state == State.Hash)
-                Keep((byte)'#');
+                KeepStrayHash();
             else if (_state == State.HashDigit)
             {
-                Keep((byte)'#');
+                KeepStrayHash();
                 Both(_firstDigit);
             }
 
             _state = State.Name;
             var kind = _keptLength <= Names.MaxLength ? Names.Classify(_kept.AsSpan(0, _keptLength)) : NameKind.None;
-            if (_droppedLength <= Names.MaxLength)
+            if (_malformed && _droppedLength <= Names.MaxLength)
                 kind |= Names.Classify(_dropped.AsSpan(0, _droppedLength));
             return kind;
         }
@@ -480,6 +470,13 @@ internal static class PdfActiveContentCheck
         {
             Keep(b);
             Drop(b);
+        }
+
+        /// <summary>A malformed escape's '#': kept in pdf.js's spelling only, so the two spellings now differ.</summary>
+        private void KeepStrayHash()
+        {
+            _malformed = true;
+            Keep((byte)'#');
         }
 
         private void Keep(byte b)
@@ -563,7 +560,7 @@ internal static class PdfActiveContentCheck
 
         public void Push(byte b) => _last8 = (_last8 << 8) | b;
 
-        /// <summary>Whether <paramref name="next"/> completes <c>endstream</c>.</summary>
+        /// <summary>Whether <paramref name="next"/> completes <c>endstream</c> (anywhere: a reader looks for it so).</summary>
         public readonly bool EndsEndstream(byte next) => next == (byte)'m' && _last8 == Endstrea;
 
         /// <summary>
@@ -626,6 +623,10 @@ internal static class PdfActiveContentCheck
         private int _stringDepth;
         private bool _stringEscape;
         private bool _afterDictionaryClose;
+
+        // How many dictionaries are open. An object begins and ends only outside one: a reader reads a dictionary's
+        // strings, comments and keywords as part of it, so none of them may end the object the lexer is noting.
+        private int _depth;
         private long _position;
         private Window _window;
 
@@ -730,6 +731,7 @@ internal static class PdfActiveContentCheck
                     case State.LessThan:
                         if (b == (byte)'<')
                         {
+                            _depth++;
                             // A dictionary as a filter's value is not a filter this check reads.
                             if (_filterValue != FilterValue.Idle)
                                 _filterUnreadable = true;
@@ -746,6 +748,8 @@ internal static class PdfActiveContentCheck
                         _state = State.Normal;
                         if (b == (byte)'>')
                         {
+                            if (_depth > 0)
+                                _depth--;
                             _afterDictionaryClose = true;
                             return;
                         }
@@ -841,6 +845,11 @@ internal static class PdfActiveContentCheck
         {
             if (!_window.EndsObjKeyword(b))
                 return false;
+            // Inside a dictionary, or between a dictionary and its "stream", the keyword is part of what a reader is
+            // reading (a string's text, a comment): starting again there would forget what the dictionary said, the
+            // names of an object stream among them. No real file has one there, so the file cannot be checked.
+            if (_depth > 0 || _afterDictionaryClose)
+                Found.Unreadable = true;
             NewObject();
             _afterDictionaryClose = false;
             _state = State.Normal;
@@ -913,20 +922,28 @@ internal static class PdfActiveContentCheck
 
             if (keyword.SequenceEqual("obj"u8) || keyword.SequenceEqual("endobj"u8)
                 || keyword.SequenceEqual("endstream"u8) || keyword.SequenceEqual("trailer"u8))
+            {
+                // Inside a dictionary a reader takes the keyword as a value: ending the object here would forget it.
+                if (_depth > 0)
+                    Found.Unreadable = true;
                 NewObject();
+            }
             else if (keyword.SequenceEqual("stream"u8) && afterDictionaryClose)
             {
+                // A stream's data follows the dictionary that begins its object, never one inside another.
+                if (_depth > 0)
+                    Found.Unreadable = true;
                 _pendingObjectStream = _objectStreamKey ? ObjectStreamFilterOfDictionary() : null;
+                _depth = 0;
                 _state = State.StreamLineEnd;
             }
         }
 
         private ObjectStreamFilter ObjectStreamFilterOfDictionary()
         {
-            if (_filterUnreadable || _decodeParms || _filterKeys > 1 || _filterNames > 1)
+            // Exactly one filter, FlateDecode, with no parameters: anything else, no filter among it, is not read.
+            if (_filterUnreadable || _decodeParms || _filterKeys != 1 || _filterNames != 1)
                 return ObjectStreamFilter.Unreadable;
-            if (_filterKeys == 0 || _filterNames == 0)
-                return ObjectStreamFilter.None;
             return _filterAllFlate ? ObjectStreamFilter.Flate : ObjectStreamFilter.Unreadable;
         }
 
@@ -941,6 +958,7 @@ internal static class PdfActiveContentCheck
 
         private void NewObject()
         {
+            _depth = 0;
             _objectStreamKey = false;
             _filterKeys = 0;
             _filterNames = 0;

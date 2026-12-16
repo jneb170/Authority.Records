@@ -33,6 +33,33 @@ public sealed class RecordFileTypesTests
         Assert.NotNull(RecordFileKinds.DownloadExtension(contentType));
     }
 
+    [Theory]
+    // A PDF reader opens a file as a PDF when "%PDF-" is anywhere in its first 1,024 bytes: an image holding it there is a
+    // PDF the PDF check never read (security review of PR 2).
+    [InlineData(5)]
+    [InlineData(500)]
+    [InlineData(1019)]
+    public async Task AnImageHoldingAPdfHeader_InItsFirstKilobyte_IsRefused(int offset)
+    {
+        byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xE0, .. new byte[offset - 4], .. "%PDF-1.7\n"u8, .. new byte[2048]];
+
+        var check = await CheckAsync(jpeg);
+
+        Assert.Equal(RecordFileRefusal.NotARecordFile, check.Refusal);
+        Assert.Null(check.Kind);
+    }
+
+    [Fact]
+    public async Task AnImageHoldingAPdfHeader_PastItsFirstKilobyte_IsAnImage()
+    {
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, .. new byte[1016], .. "%PDF-1.7\n"u8];
+
+        var check = await CheckAsync(png);
+
+        Assert.True(check.IsAccepted);
+        Assert.Equal("image/png", check.ContentType);
+    }
+
     [Fact]
     public async Task AGifThatIsAlsoJavaScript_IsOnlyAnImage()
     {
@@ -247,12 +274,67 @@ public sealed class RecordFileTypesTests
         Assert.True((await CheckAsync(accepted)).IsAccepted);
     }
 
-    [Fact]
-    public async Task AnUncompressedObjectStream_IsReadForShortNamesToo()
+    [Theory]
+    // Where an uncompressed one ends is only its /Length: a string holding "endstream" or "obj" could hide what follows
+    // from a check that reads for either (security review of PR 2), so none is read.
+    [InlineData("<< /Type /Pages /Kids [] /Count 0 >>")]
+    [InlineData("<< /Type /Foo /Pad (endstream%) /XFA 7 0 R >>")]
+    [InlineData("<< /Type /Foo /Pad ( obj %) /XFA 7 0 R >>")]
+    public async Task AnUncompressedObjectStream_IsUnreadable(string content)
     {
-        var pdf = new PdfSamples().ObjectStream(9, ["<< /JS (x) >>"], filter: null).BuildWithoutTrailer();
+        var pdf = new PdfSamples().ObjectStream(9, [content], filter: null).BuildWithoutTrailer();
 
-        Assert.Equal(RecordFileRefusal.PdfActiveContent, (await CheckAsync(pdf)).Refusal);
+        Assert.Equal(RecordFileRefusal.PdfUnreadable, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Theory]
+    // A reader reads a dictionary's strings, comments and keywords as part of it. Were the lexer to start a new object
+    // at an "obj" there, it would forget that the dictionary named an object stream, which would go unread (security
+    // review of PR 2): so the file cannot be checked.
+    [InlineData("/Pad ( obj )")]
+    [InlineData("/Pad (3 0 obj)")]
+    [InlineData("/Pad < obj >")]
+    [InlineData("% 3 0 obj\n")]
+    [InlineData("/Pad endobj")]
+    [InlineData("/Pad obj")]
+    [InlineData("/Pad endstream")]
+    [InlineData("/Pad << /Inner (x obj) >>")]
+    public async Task AnObjectKeyword_InsideAnObjectStreamsDictionary_IsUnreadable(string pad)
+    {
+        var (content, first) = PdfSamples.ObjectStreamContent(["<< /S /JavaScript /JS (app.alert\\(1\\)) >>"]);
+        var pdf = new PdfSamples()
+            .Stream(9, $"/Type /ObjStm /N 1 /First {first} {pad} /Filter /FlateDecode", PdfSamples.Zlib(content))
+            .BuildWithoutTrailer();
+
+        var check = await CheckAsync(pdf);
+
+        Assert.False(check.IsAccepted);
+        Assert.Equal(RecordFileRefusal.PdfUnreadable, check.Refusal);
+    }
+
+    [Fact]
+    public async Task AnObjectKeyword_BetweenAnObjectStreamsDictionaryAndItsData_IsUnreadable()
+    {
+        var (content, first) = PdfSamples.ObjectStreamContent(["<< /XFA 10 0 R >>"]);
+        byte[] data = PdfSamples.Zlib(content);
+        var pdf = new PdfSamples()
+            .Text($"9 0 obj\n<< /Type /ObjStm /N 1 /First {first} /Filter /FlateDecode /Length {data.Length} >> % 3 0 obj\nstream\n")
+            .Bytes(data)
+            .Text("\nendstream\nendobj\n")
+            .BuildWithoutTrailer();
+
+        Assert.Equal(RecordFileRefusal.PdfUnreadable, (await CheckAsync(pdf)).Refusal);
+    }
+
+    [Theory]
+    // "obj" inside a word, or in a string outside any dictionary, ends nothing a dictionary said.
+    [InlineData("<< /Type /Catalog /Pages 2 0 R >>", "<< /Title (Objects and objections) /Author (Robj) >>")]
+    [InlineData("<< /Type /Catalog >>", "[(a list obj) 3]")]
+    public async Task ObjInAWord_OrOutsideADictionary_IsAccepted(string catalog, string info)
+    {
+        var pdf = new PdfSamples().Object(1, catalog).Object(2, info).Build();
+
+        Assert.True((await CheckAsync(pdf)).IsAccepted);
     }
 
     [Theory]
