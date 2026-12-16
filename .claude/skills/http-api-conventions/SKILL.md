@@ -125,7 +125,9 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
 - **Never a redirect.** Under `/api` the cookie answers 401 or 403 instead of sending the
   sign-in page (`ConfigureCookieForApi`), and `ApiErrorMiddleware` gives the body.
 - **Rate limits.** Sign-in steps use the `api-sign-in` policy, one fixed window per
-  client address (`ApiOptions.SignIn`, environment `Api__SignIn__*`).
+  client address (`ApiOptions.SignIn`, environment `Api__SignIn__*`). The search across indices uses
+  `api-search`, two at once per user id and no queue (1.14, A6). A refusal is worded by its policy
+  (`RecordsApi.RateLimitRefusal`): a new policy adds its own case there, or gets the generic 429.
 - **CSRF.** Because a browser sends the cookie on any request, every unsafe method
   (POST, PUT, PATCH, DELETE) needs the antiforgery request token from
   `GET /api/v1/auth/antiforgery` in the `RequestVerificationToken` header

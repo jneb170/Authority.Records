@@ -38,6 +38,7 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     /// <summary>An account in an agency of its own (or <paramref name="agency"/>), in <see cref="Jurisdiction"/>.</summary>
     private Task<TestAccount> UserAsync(string role, Guid? agency = null) =>
         host.CreateUserAsync(role, agency ?? Guid.NewGuid(), jurisdictionId: Jurisdiction);
+
     [Fact]
     public async Task A_search_answers_what_the_query_answers_the_same_user_with_its_groups_and_paging()
     {
@@ -90,6 +91,34 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
             Assert.Equal("validation", Problem.Code(refused));
             Assert.True(refused.GetProperty("errors").TryGetProperty(field, out _), refused.GetRawText());
         }
+    }
+
+    /// <summary>
+    /// Hidden means absent over the route too: another agency's report and another jurisdiction's name are neither shown
+    /// nor named, while the names the jurisdiction's agencies share are.
+    /// </summary>
+    [Fact]
+    public async Task Another_agencys_report_and_another_jurisdictions_name_are_absent()
+    {
+        using var owner = await host.SignedInAsync(await UserAsync(RoleNames.Officer));
+        using var neighbour = await host.SignedInAsync(await UserAsync(RoleNames.Officer));
+        using var outsider = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid(), jurisdictionId: Guid.NewGuid()));
+
+        var incidentId = await CreateCompleteIncidentAsync(owner);
+        var recordNumber = (await JsonAsync(await owner.GetAsync($"/api/v1/incidents/{incidentId}"))).GetProperty("recordNumber").GetInt64();
+        var number = recordNumber.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var surname = UniqueWord();
+        var nameId = await CreatePersonAsync(owner, surname);
+
+        Assert.Contains(incidentId, Ids(await SearchAsync(owner, new { term = number }), SearchKinds.Incident));
+        var byNeighbour = await SearchAsync(neighbour, new { term = number });
+        Assert.DoesNotContain(incidentId.ToString(), byNeighbour.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(SearchKinds.Incident, byNeighbour.GetProperty("searchedKinds").EnumerateArray().Select(k => k.GetString()));
+
+        Assert.Contains(nameId, Ids(await SearchAsync(neighbour, new { term = surname }), SearchKinds.Person));
+        var byOutsider = await SearchAsync(outsider, new { term = surname });
+        Assert.DoesNotContain(nameId.ToString(), byOutsider.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(SearchKinds.Person, byOutsider.GetProperty("searchedKinds").EnumerateArray().Select(k => k.GetString()));
     }
 
     [Fact]
@@ -229,6 +258,7 @@ public sealed class SearchApiLimitsTests(SearchApiLimitsTests.Host host) : IClas
     private static readonly Guid Jurisdiction = Guid.NewGuid();
 
     private Task<TestAccount> UserAsync(string role) => host.CreateUserAsync(role, Guid.NewGuid(), jurisdictionId: Jurisdiction);
+
     [Fact]
     public async Task A_third_search_at_once_from_any_session_of_the_user_is_busy_until_one_ends_and_another_user_is_not_held_back()
     {
