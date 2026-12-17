@@ -8,15 +8,15 @@
 // Steps: GET /health reports Healthy (and the expected revision, when given), "Explore the
 // live demo" signs a visitor in and its landing page, the React home, renders, the React incident
 // list (/app/incidents) shows seeded records, the first of them opens in the React app with its
-// number as the heading, and the same incident opens on its classic page (/incidents/{ID}). Any
+// number as the heading, and the classic name search (/names) opens. Any
 // page error or HTTP 5xx along the way fails it, and so does a React page that shows its error
 // screen ("Page not found", "... is switched off", "Something went wrong!") or the Blazor error
 // banner. Each run creates one demo visitor account, which expires like any other.
 //
 // The classic step is the one deploy-time proof that a Blazor circuit starts, kept while classic
 // pages still carry work (ruling of 9 December 2026, Documents/rulings/process.md): the PR that
-// removes the page it opens repoints it at a classic page that remains, and C2 of
-// Documents/classic-retirement-plan.md deletes it. The check runs from master against whatever
+// removes the page it opens repoints it at a classic page that remains (B4 moved it from the
+// incident page to the name search), and C2 of Documents/classic-retirement-plan.md deletes it. The check runs from master against whatever
 // version is deployed, so every step uses only addresses both the deployed and the next image serve.
 const { start, BASE, SHOTS } = require('./lib');
 
@@ -135,9 +135,9 @@ async function checkVisitorFlow() {
       await settleReact(t.page);
     });
 
-    await step(`classic incident /incidents/${row.recordNumber}`, async () => {
-      await t.go(`/incidents/${row.recordNumber}`);
-      await t.page.getByRole('heading', { name: 'Incident Report' }).waitFor({ timeout: 20000 });
+    await step('classic name search /names', async () => {
+      await t.go('/names');
+      await t.page.getByRole('heading', { level: 1, name: 'Names' }).waitFor({ timeout: 20000 });
     });
 
     const other = t.events.filter((e) => !fatal().includes(e));

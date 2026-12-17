@@ -90,17 +90,13 @@ const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
   // The home page and the incident, arrest and citation lists and create forms are React screens (classic retirement
   // A1), and so are the location list and create form, the case list and the name create form (A2), and the case page
-  // (B17), and the Relationships pages (B3), and the location page (A4): their /app/ rows are below, and their classic
-  // addresses (the site's root too) only redirect there.
-  { route: '/incidents/10000' },
-  { route: '/incidents/10000', modify: true },
-  // The seeded shoplifting, with stolen and recovered property: the NIBRS section's property panel (roadmap 1.10N PR 6).
-  { route: '/incidents/10006' }, { route: '/incidents/10006', modify: true },
-  // The charge search dialog, on a record page in Modify since the create forms went (RecordChargesSection): the seeded
-  // draft 10007, whose Modify asks for no amendment and which no other row edits.
-  { route: '/incidents/10007', modify: true, clicks: ['button:has-text("Add Charge")'], waitFor: '.modal-dialog', as: 'charge search dialog' },
-  { route: '/incidents/10000', clicks: ['button:has-text("Print report")'], waitFor: '.modal-dialog', as: 'print report dialog' },
+  // (B17), and the Relationships pages (B3), and the location page (A4), and the incident page (B4): their /app/ rows are
+  // below, and their classic addresses (the site's root too) only redirect there.
   { route: '/arrests/10000' }, { route: '/arrests/10000', modify: true },
+  // The charge search dialog and the print report dialog, on the classic arrest page since the incident page went (B4):
+  // the arrest's charges in Modify (RecordChargesSection), and its Print report.
+  { route: '/arrests/10000', modify: true, clicks: ['button:has-text("Add Charge")'], waitFor: '.modal-dialog', as: 'charge search dialog' },
+  { route: '/arrests/10000', clicks: ['button:has-text("Print report")'], waitFor: '.modal-dialog', as: 'print report dialog' },
   // The name search dialog, on the arrest in Modify ("Change Name" once an arrestee is assigned, "Assign Name" before).
   { route: '/arrests/10000', modify: true, clicks: ['button:has-text("Change Name"), button:has-text("Assign Name")'], waitFor: '.modal-dialog', as: 'name search dialog' },
   { route: '/citations/10000' }, { route: '/citations/10000', modify: true },
@@ -138,6 +134,8 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents/new' },
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
+    // The seeded burglary by its number, as the classic incident page's address lands (B4).
+    { route: '/app/incidents/by-number/10000', as: 'incident by number' },
     { route: '/app/names/by-number/10000/relationships', as: 'name relationships' },
     { route: '/app/incidents?deleted=true', as: 'deleted' },
     // Lock take-over between two visitors (crawlTakeOver): the dialog, editing after it, the former holder's notice.
