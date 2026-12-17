@@ -65,7 +65,7 @@ test('the NIBRS segments are added from the charges, given a victim and an offen
   await page.goto(`/app/incidents/${id}?edit=1`);
   const nibrs = page.getByRole('region', { name: 'NIBRS', exact: true });
   await expect(nibrs.getByText(/The linked charges are reported as 120 Robbery/)).toBeVisible();
-  await expect(nibrs.getByText('No Group A offense')).toBeVisible();
+  await expect(nibrs.getByText('No Group A offense', { exact: true })).toBeVisible();
 
   await nibrs.getByRole('button', { name: /Add from charges/ }).click();
   await expect(nibrs.getByText('Added 120 Robbery.')).toBeVisible();
