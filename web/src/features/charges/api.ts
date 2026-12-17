@@ -4,8 +4,9 @@
 // agency-defined row; and the two Texas DPS imports. Every change needs admin.charges and the reads charge.read, as the
 // pickers' do; the server refuses each itself (the imports also outside Texas).
 //
-// The keys sit under the pickers' ['charges'] (api/lookups.ts), so a change here invalidates that root and every picker
-// reads the catalog afresh: a switched-off charge leaves them, a new one joins.
+// The keys sit under the pickers' ['charges'] (api/lookups.ts); a change invalidates the catalog and the pickers' reads, so
+// every picker reads the catalog afresh (a switched-off charge leaves them, a new one joins), but not the states, which
+// no change here touches.
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api, postFormWithProgress, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
@@ -25,10 +26,16 @@ export interface CatalogSearch {
 }
 
 export const chargeKeys = {
-  /** Everything about charges, the pickers' searches included. */
-  root: ['charges'] as const,
   states: ['charges', 'admin', 'states'] as const,
+  /** Every catalog search, the screen's. */
+  catalogs: ['charges', 'admin', 'catalog'] as const,
   catalog: (search: CatalogSearch) => ['charges', 'admin', 'catalog', search] as const,
+  /** The pickers' reads (api/lookups.ts, the report builder's labels): what a change can make out of date. */
+  pickers: [
+    ['charges', 'search'],
+    ['charges', 'in-effect'],
+    ['charges', 'labels'],
+  ] as const,
 };
 
 /** The agency's state, whether it has the DPS list, and every state's levels. Fixed but for the agency's state. */

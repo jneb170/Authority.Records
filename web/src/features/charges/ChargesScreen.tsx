@@ -105,7 +105,10 @@ function Catalog({ states }: { states: ChargeStates }) {
   });
 
   // Every charge read, the pickers' included, so a switched-off row leaves them and a new one joins.
-  const refresh = () => queryClient.invalidateQueries({ queryKey: chargeKeys.root });
+  const refresh = () =>
+    Promise.all(
+      [chargeKeys.catalogs, ...chargeKeys.pickers].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+    );
 
   const run = async (key: string, action: string, change: () => Promise<unknown>, done: string) => {
     if (pending !== undefined) return;

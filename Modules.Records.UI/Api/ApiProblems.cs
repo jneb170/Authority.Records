@@ -447,7 +447,7 @@ public static class ApiProblems
         DomainException domain => Problem(StatusCodes.Status422UnprocessableEntity, domain.Code, "Refused", domain.Message),
 
         // A DPS file that is not the workbook it should be, or holds rows that cannot be read (roadmap 1.25 PR 14): the
-        // reader's message says what to upload instead, as the Charges page shows it.
+        // reader's message says what to upload instead, as the Charges screen shows it.
         Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes.DpsOffenseCodeFileException file =>
             Problem(StatusCodes.Status422UnprocessableEntity, DpsFileRefusedCode, "File refused", file.Message),
 

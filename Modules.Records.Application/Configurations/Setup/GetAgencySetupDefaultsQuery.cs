@@ -76,7 +76,7 @@ public sealed class GetAgencySetupDefaultsHandler(ITenantProvider tenantProvider
                 "Courts (the Court picklist), needed before a citation can be issued.",
                 "The licence-state choices (State) and name suffixes (Suffix) picklists.",
                 "The official code tables (NCIC and NIBRS), loaded from the Picklists page.",
-                "For an agency in Texas, the DPS offense code list, loaded from the Charges page.",
+                "For an agency in Texas, the DPS offense code list, loaded from the Charges screen.",
                 "The agency's ORI and report heading, on the settings page.",
                 "Its units, shifts and assignments, if it organises access by unit (the OrganizationScope setting; agency-wide by default).",
             ]);
