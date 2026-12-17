@@ -52,6 +52,21 @@ public sealed class PicklistAdminApiTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
+    public async Task AnItemThatCannotBeSwitchedOff_SaysSo()
+    {
+        // Classic retirement B5: the screen offers no Switch off for a NIBRS type of loss, so the list says which items those are.
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+
+        var roles = (await JsonAsync(await admin.GetAsync($"{Lists}/{PicklistTypes.PropertyInvolvementRole}/items"))).EnumerateArray().ToList();
+
+        Assert.NotEmpty(roles);
+        Assert.All(roles, r => Assert.Equal(PropertyInvolvementRoles.OfficialLossTypes.Contains(r.GetProperty("value").GetString()!),
+            r.GetProperty("cannotBeSwitchedOff").GetBoolean()));
+        Assert.Contains(roles, r => r.GetProperty("cannotBeSwitchedOff").GetBoolean());
+        Assert.Contains(roles, r => !r.GetProperty("cannotBeSwitchedOff").GetBoolean());
+    }
+
+    [Fact]
     public async Task AnItem_IsAdded_Relabelled_SwitchedOffAndOn_AndAudited()
     {
         var agency = Guid.NewGuid();

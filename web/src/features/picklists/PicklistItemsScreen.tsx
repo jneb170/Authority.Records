@@ -1,6 +1,6 @@
 // One picklist's items (classic retirement B5, in place of the classic Picklist Items page): every item, the switched-off
 // ones too, with Add item, Change (its label and place; a code never changes, as the records that hold it keep it),
-// Switch off and on (items are never deleted), whether the record pages require a value, and for a list with an NCIC
+// Switch off and on (items are never deleted; one the server keeps always on is not offered Switch off), whether the record pages require a value, and for a list with an NCIC
 // code table, Load NCIC codes (admin.code-tables). A long list (vehicle makes) gets a filter and shows at most
 // maxItemRows rows. For holders of admin.picklists; the route answers "Page not found" to anyone else, and the server
 // refuses each request itself. The type in the address is matched ignoring case (findList); one that names no picklist
@@ -193,7 +193,7 @@ function PicklistItems({ list }: { list: PicklistList }) {
             description="When on, a record page that uses this list asks for a value before it saves."
             isSelected={setting.data.isRequired}
             onChange={(on) => void setRequired(on)}
-            isDisabled={!canManage || busy}
+            isDisabled={!canManage || (busy && pending !== 'required')}
           />
         )
       )}
@@ -259,7 +259,7 @@ function PicklistItems({ list }: { list: PicklistList }) {
           <ItemTable
             items={shown.slice(0, maxItemRows)}
             canManage={canManage}
-            busy={busy}
+            pending={pending}
             onChange={(item) => setEditing({ kind: 'change', item })}
             onToggle={(item) => void toggleActive(item)}
           />
@@ -287,13 +287,14 @@ function PicklistItems({ list }: { list: PicklistList }) {
 function ItemTable({
   items,
   canManage,
-  busy,
+  pending,
   onChange,
   onToggle,
 }: {
   items: PicklistItem[];
   canManage: boolean;
-  busy: boolean;
+  /** The change being sent: every other control waits, and the pressed one stays enabled so it keeps the focus. */
+  pending: string | undefined;
   onChange: (item: PicklistItem) => void;
   onToggle: (item: PicklistItem) => void;
 }) {
@@ -317,6 +318,7 @@ function ItemTable({
         <span className={styles.badges}>
           <span className={i.isActive ? styles.badgeOn : styles.badgeOff}>{i.isActive ? 'On' : 'Off'}</span>
           {i.isSystemDefault && <span className={styles.badgeMuted}>System default</span>}
+          {i.cannotBeSwitchedOff && <span className={styles.badgeMuted}>Always on</span>}
         </span>
       ),
     },
@@ -327,14 +329,22 @@ function ItemTable({
       header: 'Actions',
       cell: (i) => (
         <span className={styles.rowActions}>
-          <Button onPress={() => onChange(i)} isDisabled={busy}>
+          <Button onPress={() => onChange(i)} isDisabled={pending !== undefined}>
             <Pencil aria-hidden="true" />
             Change <span className="sr-only">{i.label}</span>
           </Button>
-          <Button onPress={() => onToggle(i)} isDisabled={busy}>
-            {i.isActive ? <PowerOff aria-hidden="true" /> : <Power aria-hidden="true" />}
-            {i.isActive ? 'Switch off' : 'Switch on'} <span className="sr-only">{i.label}</span>
-          </Button>
+          {/* An item the server never lets an agency switch off (a NIBRS type of loss, an NCIC condition or caution) is
+              not offered the switch; one that is somehow off can still be switched on. */}
+          {!(i.isActive && i.cannotBeSwitchedOff) && (
+            <Button
+              onPress={() => onToggle(i)}
+              isPending={pending === i.id}
+              isDisabled={pending !== undefined && pending !== i.id}
+            >
+              {i.isActive ? <PowerOff aria-hidden="true" /> : <Power aria-hidden="true" />}
+              {i.isActive ? 'Switch off' : 'Switch on'} <span className="sr-only">{i.label}</span>
+            </Button>
+          )}
         </span>
       ),
     });

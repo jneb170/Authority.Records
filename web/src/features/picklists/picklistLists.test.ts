@@ -25,6 +25,7 @@ const item = (value: string, sortOrder: number, over: Partial<PicklistItem> = {}
   sortOrder,
   isActive: true,
   isSystemDefault: false,
+  cannotBeSwitchedOff: false,
   ...over,
 });
 

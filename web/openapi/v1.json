@@ -22854,6 +22854,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "cannotBeSwitchedOff": {
+            "default": false,
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "type": "string"

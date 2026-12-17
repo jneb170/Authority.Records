@@ -88,7 +88,7 @@ public sealed class GetPicklistItemsHandler : IRequestHandler<GetPicklistItemsQu
             .Select(p => new PicklistItemDto(
                 p.Id, p.JurisdictionId, p.AgencyId,
                 p.PicklistType, p.Value, p.Label,
-                p.SortOrder, p.IsActive, p.IsSystemDefault))
+                p.SortOrder, p.IsActive, p.IsSystemDefault, p.CannotBeSwitchedOff))
             .ToList();
     }
 }

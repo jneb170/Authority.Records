@@ -1,5 +1,8 @@
 namespace Modules.Records.Application.DTOs;
 
+/// <param name="CannotBeSwitchedOff">An item the agency may relabel but never switch off (<c>PicklistItem.CannotBeSwitchedOff</c>:
+/// the NIBRS types of loss, the NCIC protection order conditions and warrant cautions); a switch-off is refused with
+/// <c>picklist.locked</c>.</param>
 public sealed record PicklistItemDto(
     Guid   Id,
     Guid   JurisdictionId,
@@ -9,4 +12,5 @@ public sealed record PicklistItemDto(
     string Label,
     int    SortOrder,
     bool   IsActive,
-    bool   IsSystemDefault);
+    bool   IsSystemDefault,
+    bool   CannotBeSwitchedOff = false);

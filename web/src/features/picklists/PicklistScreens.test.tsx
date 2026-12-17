@@ -109,6 +109,7 @@ const item = (value: string, sortOrder: number, over: Partial<PicklistItem> = {}
   sortOrder,
   isActive: true,
   isSystemDefault: false,
+  cannotBeSwitchedOff: false,
   ...over,
 });
 
@@ -289,6 +290,57 @@ describe('a picklist', () => {
     await u.click(screen.getByRole('button', { name: 'Switch on MAR eyes' }));
     await waitFor(() => expect(mock.active).toHaveBeenCalledWith('id-MAR', true));
     expect(await screen.findByRole('alert')).toHaveTextContent('Picklist item not found.');
+  });
+
+  it('reads the list again after a change, and keeps the focus on the control pressed', async () => {
+    const u = userEvent.setup();
+    show(<PicklistItemsScreen type="EyeColor" />);
+    const off = await screen.findByRole('button', { name: 'Switch off BRO eyes' });
+    expect(mock.items).toHaveBeenCalledTimes(1);
+    await u.click(off);
+    await waitFor(() => expect(mock.items).toHaveBeenCalledTimes(2));
+    expect(mock.setting).toHaveBeenCalledTimes(2);
+    await screen.findByText(/“BRO eyes” is switched off/);
+    expect(screen.getByRole('button', { name: 'Switch off BRO eyes' })).toHaveFocus();
+  });
+
+  it('offers no Switch off for an item the server keeps always on, and says so in words', async () => {
+    mock.items.mockResolvedValue([
+      item('STO', 1, { label: 'Stolen', cannotBeSwitchedOff: true }),
+      item('FND', 2, { label: 'Found' }),
+    ]);
+    show(<PicklistItemsScreen type="EyeColor" />);
+    const rows = within(await screen.findByRole('grid', { name: 'Items' }))
+      .getAllByRole('row')
+      .slice(1);
+    expect(rows[0]).toHaveTextContent('Always on');
+    expect(within(rows[0] as HTMLElement).queryByRole('button', { name: /Switch off/ })).toBeNull();
+    expect(within(rows[0] as HTMLElement).getByRole('button', { name: 'Change Stolen' })).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByRole('button', { name: 'Switch off Found' })).toBeInTheDocument();
+  });
+
+  it('opens Add item with the New hotkey', async () => {
+    const u = userEvent.setup();
+    show(<PicklistItemsScreen type="EyeColor" />);
+    await screen.findByRole('grid', { name: 'Items' });
+    await u.keyboard('{Alt>}n{/Alt}');
+    expect(await screen.findByRole('dialog', { name: 'Add an item to Eye Color' })).toBeInTheDocument();
+  });
+
+  it('shows a refused NCIC load as it comes, with nothing reported as loaded', async () => {
+    const u = userEvent.setup();
+    mock.ncic.mockRejectedValue(
+      new ApiProblem(403, {
+        status: 403,
+        code: 'forbidden',
+        title: 'Forbidden',
+        detail: 'Your role cannot load code tables.',
+      }),
+    );
+    show(<PicklistItemsScreen type="EyeColor" />);
+    await u.click(await screen.findByRole('button', { name: 'Load NCIC codes' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your role cannot load code tables.');
+    expect(screen.queryByText(/codes added/)).toBeNull();
   });
 
   it('makes a value required, and optional again', async () => {
