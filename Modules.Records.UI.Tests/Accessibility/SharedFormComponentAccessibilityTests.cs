@@ -267,12 +267,6 @@ public sealed class SharedFormComponentAccessibilityTests
 
         public Task<Dictionary<Guid, string>> GetItemsByIdsAsync(IReadOnlyList<Guid> ids) => throw new NotSupportedException();
         public Task<PicklistSettingDto?> GetSettingAsync(string picklistType) => throw new NotSupportedException();
-        public Task SetSettingAsync(string picklistType, bool isRequired) => throw new NotSupportedException();
-        public Task<IReadOnlyList<string>> GetPicklistTypesAsync() => throw new NotSupportedException();
         public Task<Guid> CreateItemAsync(string picklistType, string value, string label, int sortOrder) => throw new NotSupportedException();
-        public Task UpdateItemAsync(Guid itemId, string label, int sortOrder) => throw new NotSupportedException();
-        public Task DeactivateItemAsync(Guid itemId) => throw new NotSupportedException();
-        public Task ActivateItemAsync(Guid itemId) => throw new NotSupportedException();
-        public Task<Modules.Records.Application.Picklists.Commands.ImportNcicCodeTable.NcicCodeTableImportResult> ImportNcicCodeTableAsync(string picklistType) => throw new NotSupportedException();
     }
 }

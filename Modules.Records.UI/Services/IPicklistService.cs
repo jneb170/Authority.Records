@@ -1,8 +1,11 @@
 using Modules.Records.Application.DTOs;
-using Modules.Records.Application.Picklists.Commands.ImportNcicCodeTable;
 
 namespace Modules.Records.UI.Services;
 
+/// <summary>
+/// The picklists as the classic record pages and the demo seeder read and add to them. Their administration is the React
+/// Picklists screen's, over <c>/api/v1/admin/picklists</c> (classic retirement B5).
+/// </summary>
 public interface IPicklistService
 {
     /// <summary>Returns active picklist items for the given type (seeds defaults on first use).</summary>
@@ -12,15 +15,6 @@ public interface IPicklistService
     Task<Dictionary<Guid, string>> GetItemsByIdsAsync(IReadOnlyList<Guid> ids);
 
     Task<PicklistSettingDto?> GetSettingAsync(string picklistType);
-    Task SetSettingAsync(string picklistType, bool isRequired);
-
-    Task<IReadOnlyList<string>> GetPicklistTypesAsync();
 
     Task<Guid> CreateItemAsync(string picklistType, string value, string label, int sortOrder);
-    Task UpdateItemAsync(Guid itemId, string label, int sortOrder);
-    Task DeactivateItemAsync(Guid itemId);
-    Task ActivateItemAsync(Guid itemId);
-
-    /// <summary>Adds the NCIC codes the picklist does not hold yet (administrators only).</summary>
-    Task<NcicCodeTableImportResult> ImportNcicCodeTableAsync(string picklistType);
 }

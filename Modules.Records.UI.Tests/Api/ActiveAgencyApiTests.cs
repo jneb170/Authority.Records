@@ -541,20 +541,21 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         stillOpen.StateAgency(orchard);
         var (citation, mugshot) = await CitationAndMugshotAsync(client, "Before the agency closed");
         var (orchardCitation, orchardMugshot) = await CitationAndMugshotAsync(stillOpen, "Orchard stays open");
-        // The name and location create forms are React screens since classic retirement A2: their addresses are redirects
-        // that keep the pages' policies, so they are refused alike below.
-        string[] corePages = ["/admin/picklists", "/names/create", "/locations/create"];
+        // The name and location create forms are React screens since classic retirement A2, and the Picklists pages since
+        // B5: their addresses are redirects that keep the pages' policies, so they are refused alike below.
+        string[] corePages = ["/names/duplicates", "/admin/picklists", "/names/create", "/locations/create"];
 
         // Working in its agency, each is served, as before; a removed page's address is followed to its React screen
         // (classic retirement A1 and A2), its policy kept.
         async Task ServedAsync(ApiClient who, long number, string image)
         {
-            foreach (var page in new[] { "/admin/picklists", $"/citations/{number}", $"/citations/{number}/texas-pdf" })
+            foreach (var page in new[] { "/names/duplicates", $"/citations/{number}", $"/citations/{number}/texas-pdf" })
                 Assert.Equal(HttpStatusCode.OK, (await who.GetAsync(page)).StatusCode);
             foreach (var (address, target) in new[]
                      {
                          ("/incidents", "/app/incidents"), ("/citations", "/app/citations"),
                          ("/names/create", "/app/names/new"), ("/locations/create", "/app/locations/new"),
+                         ("/admin/picklists", "/app/admin/picklists"),
                      })
             {
                 var redirect = await who.GetAsync(address);

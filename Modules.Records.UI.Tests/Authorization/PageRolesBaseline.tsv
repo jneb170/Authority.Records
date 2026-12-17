@@ -7,8 +7,6 @@
 /admin/logs	Admin,Auditor,Command
 /admin/name-index-settings	Admin
 /admin/nicknames	Admin
-/admin/picklists	Admin,Supervisor
-/admin/picklists/{PicklistType}	Admin,Supervisor
 /admin/read-model-rebuild	Admin
 /admin/roles	Admin
 /arrests/{RecordNumber:long}	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
