@@ -103,3 +103,14 @@ public sealed record AttachmentDto(
         Version: 0,
         Withheld: true);
 }
+
+/// <summary>
+/// The files on a record, in sequence order (roadmap 1.8, "Reads"), and whether a file the caller adds there now would be
+/// withheld from them at once, which the upload dialog says before the file is sent (A1, D12).
+/// </summary>
+/// <param name="Items">The files, a withheld one listed as withheld (<see cref="AttachmentDto.Withheld"/>), never left out.</param>
+/// <param name="NewFilesWithheld">True when a victim pseudonym is in force on the record's report (for an arrest, any of its
+/// reports; for a case, its incident) and the caller's <c>records.pseudonym</c> does not cover it: a file they add is withheld
+/// from them as soon as it is added, so one added in error is removed by a holder of <c>records.pseudonym</c> and
+/// <c>records.delete</c>. Never true on a citation.</param>
+public sealed record AttachmentListDto(IReadOnlyList<AttachmentDto> Items, bool NewFilesWithheld);

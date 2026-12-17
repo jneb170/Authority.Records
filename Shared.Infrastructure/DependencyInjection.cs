@@ -301,7 +301,8 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(AttachmentUploadOptions.SectionName))
             .Validate(AttachmentUploadOptions.IsValid,
                 $"{AttachmentUploadOptions.SectionName}:MaxUploadMegabytes must be 1 to "
-                + $"{AttachmentUploadOptions.MaxUploadMegabytesCeiling}.")
+                + $"{AttachmentUploadOptions.MaxUploadMegabytesCeiling}, and MaxConcurrentUploads 1 to "
+                + $"{AttachmentUploadOptions.MaxConcurrentUploadsCeiling}.")
             .ValidateOnStart();
         services.AddSingleton<RecordFileStorePaths>();
         services.AddSingleton<IRecordFileStore, LocalRecordFileStore>();

@@ -31,7 +31,7 @@ public sealed class RestoreAttachmentHandler(
             var onRecord = await db.Attachments.CountAsync(
                 a => a.OwnerType == attachment.OwnerType && a.OwnerId == attachment.OwnerId, cancellationToken);
             if (onRecord >= settings.MaxPerRecord)
-                throw new DomainException("attachment.limit",
+                throw new DomainException(AttachmentRefusalCodes.LimitReached,
                     $"This record holds {settings.MaxPerRecord} attachments, the most this agency allows. Remove one before restoring another.");
         }
 

@@ -20,15 +20,15 @@ public sealed record AttachmentSettings(IReadOnlyList<string> FileKinds, int Max
 
     public bool Allows(string? fileKind) => fileKind is not null && FileKinds.Contains(fileKind);
 
-    public static async Task<AttachmentSettings> ReadAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
-    {
-        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        return new AttachmentSettings(
-            AttachmentSettingValues.FileKindsFromSetting(settings.Effective(ConfigurationKeys.AttachmentFileKinds)),
-            settings.EffectiveInt(ConfigurationKeys.AttachmentMaxFileMegabytes),
-            settings.EffectiveInt(ConfigurationKeys.AttachmentMaxPerRecord),
-            AttachmentSettingValues.ParseOnOff(settings.Effective(ConfigurationKeys.AttachmentTypeRequired)) != AttachmentSettingValues.Off);
-    }
+    public static async Task<AttachmentSettings> ReadAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
+        From(await AgencySettings.ReadAsync(db, agencyId, cancellationToken));
+
+    /// <summary>The attachment settings from the agency's settings already read.</summary>
+    public static AttachmentSettings From(AgencySettings settings) => new(
+        AttachmentSettingValues.FileKindsFromSetting(settings.Effective(ConfigurationKeys.AttachmentFileKinds)),
+        settings.EffectiveInt(ConfigurationKeys.AttachmentMaxFileMegabytes),
+        settings.EffectiveInt(ConfigurationKeys.AttachmentMaxPerRecord),
+        AttachmentSettingValues.ParseOnOff(settings.Effective(ConfigurationKeys.AttachmentTypeRequired)) != AttachmentSettingValues.Off);
 }
 
 /// <summary>Parsing the stored forms of the attachment settings, shared by the catalog and the reader.</summary>

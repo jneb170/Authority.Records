@@ -639,7 +639,7 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit, Permissions.AuditRead);
 
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
-        Assert.Equal(coveredFile.Id, Assert.Single(await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Case, covered))).Id);
+        Assert.Equal(coveredFile.Id, Assert.Single((await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Case, covered))).Items).Id);
         Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA3));
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
         var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordType: AuditSubjects.Attachment, PageSize: 200)))).Items;

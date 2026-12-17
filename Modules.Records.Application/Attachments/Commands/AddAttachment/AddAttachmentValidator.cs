@@ -74,9 +74,15 @@ public sealed class AddAttachmentValidator : AbstractValidator<AddAttachmentComm
             var check = await upload.CheckAsync(cancellationToken);
             // A kind the agency does not take is said first, whatever else is wrong with the file (a PDF refused for its
             // content, where PDFs are not taken at all).
+            // Both are the kind refusal a client acts on (415 over HTTP): a kind the agency leaves out, and bytes that are no
+            // kind of record file. A PDF refused for what it holds stays an ordinary validation failure: its kind is taken.
             if (check.Kind is { } kind && !settings.Allows(kind))
                 context.AddFailure(new ValidationFailure(nameof(AddAttachmentCommand.Upload),
-                    $"This agency does not take {AttachmentSettingValues.FileKindLabel(kind)} as attachments."));
+                    $"This agency does not take {AttachmentSettingValues.FileKindLabel(kind)} as attachments.")
+                { ErrorCode = AttachmentRefusalCodes.KindNotAllowed });
+            else if (check.Refusal == RecordFileRefusal.NotARecordFile)
+                context.AddFailure(new ValidationFailure(nameof(AddAttachmentCommand.Upload), RecordFileTypes.RefusalMessage(check.Refusal))
+                { ErrorCode = AttachmentRefusalCodes.KindNotAllowed });
             else if (!check.IsAccepted)
                 context.AddFailure(new ValidationFailure(nameof(AddAttachmentCommand.Upload), RecordFileTypes.RefusalMessage(check.Refusal)));
         });

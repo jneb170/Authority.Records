@@ -87,7 +87,7 @@ public sealed class AttachmentPseudonymTests : MasterIndexHarness, IAsyncLifetim
     }
 
     private async Task<AttachmentDto> ListedAsync(string ownerType, Guid ownerId) =>
-        Assert.Single(await Send(new GetAttachmentsByOwnerQuery(ownerType, ownerId)));
+        Assert.Single((await Send(new GetAttachmentsByOwnerQuery(ownerType, ownerId))).Items);
 
     private static void AssertWithheld(AttachmentDto file, AttachmentDto stored)
     {

@@ -113,6 +113,14 @@ internal sealed class AttachmentWithholding
     /// <summary>The file is withheld from the caller: listed by its sequence, type and date only, and refused otherwise.</summary>
     public bool Withholds(Attachment attachment) => _undecided || ProtectionOf(attachment) is { CallerSees: false };
 
+    /// <summary>
+    /// A file the caller adds to this record now would be withheld from them at once (A1): a pseudonym is in force on its
+    /// incidents and the caller's <c>records.pseudonym</c> does not cover them, or the rule cannot decide. What the upload
+    /// dialog warns of before the file is sent; nothing about the pseudonym itself goes out.
+    /// </summary>
+    public bool WithholdsNewFile(string ownerType, Guid ownerId) =>
+        _undecided || (_protected.TryGetValue((ownerType, ownerId), out var protection) && !protection.CallerSees);
+
     /// <summary>Refuses a request about a file withheld from the caller (D12: 404 to the client, a <c>Denied</c> row).</summary>
     public void EnsureNotWithheld(Attachment attachment)
     {

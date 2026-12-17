@@ -276,6 +276,17 @@ public sealed class LocalRecordFileStoreTests : IDisposable
         Assert.Equal(100L * 1024 * 1024, new AttachmentUploadOptions().MaxUploadBytes);
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(64, true)]
+    [InlineData(0, false)]
+    [InlineData(65, false)]
+    public void TheHostsUploadsAtOnce_AreOneTo64(int uploads, bool valid)
+    {
+        Assert.Equal(valid, AttachmentUploadOptions.IsValid(new AttachmentUploadOptions { MaxConcurrentUploads = uploads }));
+        Assert.Equal(8, new AttachmentUploadOptions().MaxConcurrentUploads);
+    }
+
     public void Dispose() => Directory.Delete(_contentRoot, recursive: true);
 
     private void SetWritten(string key, DateTimeOffset when) =>

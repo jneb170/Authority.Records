@@ -375,6 +375,6 @@ public sealed class AttachmentVisibilityTests : MasterIndexHarness, IAsyncLifeti
         return await Send(new AddAttachmentCommand(ownerType, ownerId, upload, Photo, title));
     }
 
-    private Task<IReadOnlyList<AttachmentDto>> ListAsync(string ownerType, Guid ownerId, bool includeRemoved = false) =>
-        Send(new GetAttachmentsByOwnerQuery(ownerType, ownerId, includeRemoved));
+    private async Task<IReadOnlyList<AttachmentDto>> ListAsync(string ownerType, Guid ownerId, bool includeRemoved = false) =>
+        (await Send(new GetAttachmentsByOwnerQuery(ownerType, ownerId, includeRemoved))).Items;
 }

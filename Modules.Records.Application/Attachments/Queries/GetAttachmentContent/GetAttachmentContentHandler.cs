@@ -17,7 +17,7 @@ public sealed class GetAttachmentContentHandler(
         AttachmentServing.EnsureServable(attachment, inline: true, logger);
         var content = await AttachmentServing.OpenVerifiedAsync(store, alarm, attachment, nameof(GetAttachmentContentQuery), cancellationToken);
         withholding.RecordShown(attachment);
-        return new AttachmentContent(attachment.Id, attachment.OwnerType, attachment.OwnerId, content,
+        return new AttachmentContent(attachment.Id, attachment.OwnerType, attachment.OwnerId, attachment.Reference, content,
             AttachmentServing.ContentTypeFor(attachment, download: false), attachment.SizeBytes, attachment.Sha256,
             FileName: null, OutputNumber: null);
     }
