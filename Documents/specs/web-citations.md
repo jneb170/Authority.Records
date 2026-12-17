@@ -458,7 +458,9 @@ citations have no primary incident), charges (citation-eligible, searched as in 
   opens in a new tab, as the classic header does. Not to `/texas-pdf` itself: every load of the PDF is a logged
   print, and the print page loads it once, when it is interactive. The PDF route refuses outside Texas, so the
   screen only links. It is shown for `citation.read` and only where the state has the form (see [API gaps](#api-gaps)).
-  The screen prints nothing itself and never assembles a citation's legal text.
+  The screen prints nothing itself and never assembles a citation's legal text. Since classic retirement B6a the
+  links go to `/texas-pdf` itself and the print page is no longer linked: see
+  [As built: classic retirement B6a](#as-built-classic-retirement-b6a).
 - **Export**: the shared `ExportCsvButton` (`records.export` and `citation.read`) sends the list's filters and sort
   to `POST /citations/export`.
 
@@ -618,13 +620,14 @@ gave the React citation what only that page offered.
 
 - **Print** links `/citations/{recordNumber}/texas-pdf?size=letter|4` itself, in a new tab, said so to a screen
   reader. The PDF opens inline in the browser's viewer, which prints and saves it; the route logs each load as a print,
-  so one press is one logged print (the classic print page loaded it once to show it and again to print it).
+  so one press is one logged print (the classic print page loaded it once to show it, and its Print button loaded it again).
 - **Remove the defendant** (in Modify, for `citation.write`, with or without `name.read`) stages the removal as the
   other defendant changes are staged: the card shows the name record struck through, "Keep the defendant" undoes it,
   and Save sends `defendantNameId: null`. Choosing or copying a name drops the staged removal; one over edited snapshot
   fields asks first, as a copy does. The snapshot stays, as the classic "Clear Name" kept it, but the save now unlinks
-  it from the name record (`CitationNameSnapshot.UnlinkSource`), so the NIBRS arrestee is no longer read from that
-  person.
+  it from the name record (`CitationNameSnapshot.UnlinkSource`), so the report's persons list and the API's
+  `atTimeOfName.sourceNameId` no longer link the removed person (the NIBRS arrestee suggestions already read nobody
+  for a citation without a defendant).
 - **NIBRS** (`#sec-nibrs`, for a citation not deleted): `ArresteeNibrsSection`
   (`web/src/features/nibrs/arrestee/`, written for the arrest's B11 too) shows the arrestee fields (DE 43 shown as
   "Summoned/Cited"), and "Edit NIBRS fields" in Modify for `citation.write` edits them under the citation's lock with

@@ -381,8 +381,9 @@ export function useCitationEditing(
         lastSaveOk.current = true;
         // The edit is over once it is saved, as on the incident: nothing on the server needs the lock kept, and a
         // lock left held made the next Modify look like a resumed one ("Resume editing") with its warning again. The
-        // save before an Issue keeps it: Issue is sent under it next.
-        if (!keepLock) await lock.stopEditing().catch(() => undefined);
+        // save before an Issue keeps it: Issue is sent under it next. So does a save with the NIBRS fields still open:
+        // they are saved by their own button, under this lock, and ending the edit would drop what was typed there.
+        if (!keepLock && !otherDraft) await lock.stopEditing().catch(() => undefined);
       } catch (e) {
         if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) {
           setConflict(true);
@@ -506,7 +507,8 @@ export function useCitationEditing(
     setChargeRefusal(undefined);
   };
   const release = async () => {
-    if (dirty) return setConfirmRelease(true);
+    // The NIBRS fields open with typed values count too: releasing drops them.
+    if (dirty || otherDraft) return setConfirmRelease(true);
     // Nothing that would still change the citation, but a staged link someone else has since made may remain: it
     // goes too, so read mode and the next Modify do not show it.
     clearStaged();
@@ -569,7 +571,9 @@ export function useCitationEditing(
   const chooseDefendant = (name: { id: string; label: string }): 'staged' | 'same' | 'asking' => {
     lock.noteActivity();
     if (name.id === citation.defendantNameId) {
+      // The defendant as recorded: any staged change goes, a staged removal included.
       setStagedDefendant(undefined);
+      setRemoveStaged(false);
       return 'same';
     }
     if (snapshotDirty) {

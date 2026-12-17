@@ -362,7 +362,8 @@ public sealed class CitationNameSnapshot : AggregateRoot, IMultiTenant
     /// <summary>
     /// The defendant was removed from the citation (classic "Clear Name", the React "Remove the defendant"): the details
     /// recorded stay, as the person was when cited, but no longer name the record they were copied from, so nothing (the
-    /// NIBRS arrestee suggestions) reads that name through them. Whether anything changed.
+    /// report's persons list, the API's source name) still links the removed person through them. Whether anything
+    /// changed.
     /// </summary>
     public bool UnlinkSource()
     {

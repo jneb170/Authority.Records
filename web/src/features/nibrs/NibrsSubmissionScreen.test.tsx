@@ -532,13 +532,30 @@ describe('a NIBRS submission’s page', () => {
     expect(askedItems[0]?.filter).toBe('Held');
   });
 
-  it('opens an arrest’s or citation’s item on the classic page, which still holds its NIBRS section', async () => {
+  it('opens an arrest’s item on the classic page, which still holds its NIBRS section', async () => {
     submission = make('Prepared');
     items = [item({ sourceKind: 'Arrest', sourceRecordNumber: 20031, reportType: 'GroupBArrest' })];
     mount();
     expect(await screen.findByRole('link', { name: /Arrest #20031/ })).toHaveAttribute(
       'href',
       '/arrests/20031#nibrs-section',
+    );
+  });
+
+  it('opens a citation’s item in the React citation’s NIBRS section (classic B6a)', async () => {
+    submission = make('Prepared');
+    items = [
+      item({
+        sourceKind: 'Citation',
+        sourceId: '33333333-3333-4333-8333-333333333333',
+        sourceRecordNumber: 30005,
+        reportType: 'GroupBArrest',
+      }),
+    ];
+    mount();
+    expect(await screen.findByRole('link', { name: /Citation #30005, opens its NIBRS section/ })).toHaveAttribute(
+      'href',
+      '/app/citations/33333333-3333-4333-8333-333333333333#sec-nibrs',
     );
   });
 

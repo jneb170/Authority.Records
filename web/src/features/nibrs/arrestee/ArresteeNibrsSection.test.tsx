@@ -33,6 +33,7 @@ const writer = ['citation.read', 'citation.write', 'incident.read'];
 
 let report: ArresteeReport;
 let reads = 0;
+const deleted: string[] = [];
 const save = vi.fn<(details: unknown) => Promise<unknown>>();
 const setLink = vi.fn<(incident: string, on: boolean) => Promise<unknown>>();
 
@@ -99,7 +100,10 @@ function show({ editing = false, permissions = writer }: { editing?: boolean; pe
     save,
     setLink,
     recordAcceptance: () => Promise.resolve(),
-    recordDeletion: () => Promise.resolve(),
+    recordDeletion: (on: string) => {
+      deleted.push(on);
+      return Promise.resolve();
+    },
     mayWrite: permissions.includes('citation.write'),
     enabled: () => true,
   };
@@ -127,6 +131,7 @@ function show({ editing = false, permissions = writer }: { editing?: boolean; pe
 beforeEach(() => {
   report = arresteeOnIncident();
   reads = 0;
+  deleted.length = 0;
   save.mockReset().mockResolvedValue(undefined);
   setLink.mockReset().mockResolvedValue(undefined);
 });
@@ -284,6 +289,35 @@ describe("a citation's NIBRS section", () => {
         screen.getByRole('checkbox', { name: 'Reported as the arrestee of incident 26-000123' }),
       ).not.toBeChecked(),
     );
+  });
+
+  it("records the state's deletion through the citation's route and reads the report again", async () => {
+    report = {
+      ...report,
+      reportKind: 'GroupB',
+      incidents: [],
+      reportStatus: {
+        sourceKind: 'Citation',
+        sourceId: citationId,
+        isReported: true,
+        status: 'DeletionNeeded',
+        notReportedReason: 'The citation was voided.',
+        currentFingerprint: null,
+        acceptedOn: '2026-11-25',
+        acceptedReference: null,
+        deletedOn: null,
+        changeSummary: null,
+        lastSubmission: null,
+      } as unknown as NonNullable<ArresteeReport['reportStatus']>,
+    };
+    show({ permissions: [...writer, 'nibrs.report'] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Record deletion' }));
+    const readsBefore = reads;
+    const buttons = screen.getAllByRole('button', { name: 'Record deletion' });
+    await userEvent.click(buttons[buttons.length - 1] as HTMLElement);
+    await waitFor(() => expect(deleted).toHaveLength(1));
+    await waitFor(() => expect(reads).toBeGreaterThan(readsBefore));
+    expect(await screen.findByText("The state's deletion is recorded.")).toBeInTheDocument();
   });
 
   it("says a Group B report's status about the citation, and why a reader cannot record the state's acceptance", async () => {

@@ -165,15 +165,17 @@ vi.mock('../arrests/api', async (original) => ({
     queryKey: ['names', 'search', term],
     queryFn: () =>
       Promise.resolve({
-        items: [
-          {
-            id: 'name2',
-            recordNumber: 20002,
-            lastOrBusinessName: 'Diaz',
-            firstName: 'Marco',
-            socialSecurityNumber: '***-**-9999',
-          },
-        ],
+        items: term.startsWith('Reyes')
+          ? [{ id: 'name1', recordNumber: 20001, lastOrBusinessName: 'Reyes', firstName: 'Ana' }]
+          : [
+              {
+                id: 'name2',
+                recordNumber: 20002,
+                lastOrBusinessName: 'Diaz',
+                firstName: 'Marco',
+                socialSecurityNumber: '***-**-9999',
+              },
+            ],
       }),
   }),
   picklistSettingQuery: (type: string) => ({
@@ -465,6 +467,28 @@ describe('the defendant and the snapshot', () => {
     expect(screen.queryByText('The defendant changed while you were editing')).toBeNull();
   });
 
+  it('asks before Release drops NIBRS fields typed but not saved', async () => {
+    mount();
+    await modify();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit NIBRS fields' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Age (DE 47)' }), '30');
+    await userEvent.click(screen.getByRole('button', { name: /^Release/ }));
+    expect(await screen.findByRole('alertdialog', { name: 'Release without saving?' })).toBeInTheDocument();
+  });
+
+  it('keeps the edit open after Save while NIBRS fields typed there are not saved yet', async () => {
+    mount();
+    await modify();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit NIBRS fields' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Age (DE 47)' }), '30');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' more');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(screen.getByText(/You are editing/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Age (DE 47)' })).toHaveValue('30');
+  });
+
   it('drops a staged defendant when the changes are discarded on Release', async () => {
     mount();
     await modify();
@@ -698,6 +722,20 @@ describe('the defendant and the snapshot', () => {
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ defendantNameId: null, atTimeOfName: null });
+  });
+
+  it('drops a staged removal when the defendant as recorded is chosen again', async () => {
+    mount();
+    await modify();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the defendant' }));
+    await userEvent.type(screen.getByRole('combobox', { name: 'Change the defendant' }), 'Reyes');
+    await screen.findByRole('option', { name: /Reyes, Ana/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Keep the defendant' })).toBeNull());
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' kept');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ defendantNameId: 'name1' });
   });
 
   it('removes a defendant who was changed meanwhile only after showing the change', async () => {

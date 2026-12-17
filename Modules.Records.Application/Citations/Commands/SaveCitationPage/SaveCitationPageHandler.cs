@@ -190,7 +190,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
         else if (name is null && nameChanged && snapshot is not null)
         {
             // The defendant removed with no details sent: the details recorded stay, but no longer name the record they
-            // came from (the NIBRS arrestee suggestions read the name through them).
+            // came from (the report's persons list and the API's sourceNameId would still link that person).
             besideChanged |= snapshot.UnlinkSource();
         }
 

@@ -3,7 +3,8 @@
 // recording by hand what the state answered. The status is recomputed by the server on each read. The acceptance is
 // recorded against the report as shown (the status's `currentFingerprint`, which the server gives only to a reader who
 // may open every record the report draws on): a report changed since is refused, and the panel reads it again. Neither
-// answer takes the incident's lock, so they are offered whether or not the report is being edited.
+// answer takes the record's lock (the incident's, or the citation's since classic B6a), so they are offered whether or
+// not the record is being edited.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CheckSquare, Trash2 } from 'lucide-react';
 import type { AgencySettings } from '../../../api/agency';
