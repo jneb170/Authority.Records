@@ -34,7 +34,11 @@ test('an administrator adds a charge, changes it, switches it off and deletes it
   await page.getByRole('option', { name: 'Class C misdemeanor' }).click();
   await add.getByRole('textbox', { name: /^Statute/ }).fill('CO');
   await add.getByRole('textbox', { name: /^Citation/ }).fill('12-4');
-  await add.getByRole('checkbox', { name: /Citation eligible/ }).check();
+  // A React Aria checkbox: Space on the box, as from the keyboard.
+  const eligible = add.getByRole('checkbox', { name: /Citation eligible/ });
+  await eligible.focus();
+  await page.keyboard.press('Space');
+  await expect(eligible).toBeChecked();
   await add.getByRole('button', { name: 'Add' }).click();
   await expect(page.getByText(`“${name}” is added to the catalog.`)).toBeVisible();
 
