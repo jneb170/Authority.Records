@@ -1,13 +1,11 @@
 using MediatR;
 using Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration;
 using Modules.Records.Application.Configurations.Commands.GenerateArrestNum;
-using Modules.Records.Application.Configurations.Commands.GenerateCitationNum;
 using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
 using Modules.Records.Application.Configurations.Queries.GetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Queries.GetAgencyConfigurations;
-using Modules.Records.Application.Configurations.Queries.GetClientSettings;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.DTOs;
 
@@ -24,9 +22,6 @@ public sealed class AgencyConfigurationService : IAgencyConfigurationService
 
     public Task<AgencyConfigurationDto?> GetAsync(string key) =>
         _sender.Send(new GetAgencyConfigurationQuery(key));
-
-    public Task<ClientSettingsDto> GetClientSettingsAsync() =>
-        _sender.Send(new GetClientSettingsQuery());
 
     public async Task SetAsync(string key, string value) =>
         await _sender.Send(new SetAgencyConfigurationCommand(key, value));
@@ -51,7 +46,4 @@ public sealed class AgencyConfigurationService : IAgencyConfigurationService
 
     public Task<string> GenerateArrestNumAsync() =>
         _sender.Send(new GenerateArrestNumCommand());
-
-    public Task<string> GenerateCitationNumAsync() =>
-        _sender.Send(new GenerateCitationNumCommand());
 }

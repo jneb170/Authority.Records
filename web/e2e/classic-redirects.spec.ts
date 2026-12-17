@@ -1,6 +1,6 @@
 // The classic addresses of the removed home page and incident, arrest and citation lists and create forms (classic
 // retirement A1, Modules.Records.UI/Endpoints/ClassicRedirects.cs), of the location list and create form, the case
-// list and the name create form (A2), of the case page (B17), of the location page (A4) and of the incident page (B4), land on their
+// list and the name create form (A2), of the case page (B17), of the location page (A4), of the incident page (B4) and of the citation and print pages (B6), land on their
 // React screens, signed in or after signing in. The classic record pages that stay reach the React forms by every kind of navigation: a clicked link, the
 // New hotkey, the unsaved-changes prompt's Save & New, and the return after a delete (the plan's attack notes, finding
 // 3). A sign-in lands on the site's root, which sends a Super user to the Super pages and every other role into the
@@ -281,6 +281,26 @@ test("the classic incident page's address lands on the React incident, editing w
   await why.getByRole('button', { name: 'Cancel' }).click();
   await expect(why).toHaveCount(0);
   await expect(page.getByText('You are editing')).toHaveCount(0);
+  noErrors();
+});
+
+test("the classic citation and print pages' addresses land on the React citation, read only", async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const citation = /\/app\/citations\/[0-9a-f-]{36}$/;
+
+  // The page's own address, under an incident or not, opens the seeded citation by its number, at its own address;
+  // ?autoModify=true is not carried (the React citation has no such switch), so it opens to read.
+  for (const address of [
+    '/citations/10000?autoModify=true&returnUrl=https://example.org',
+    '/incidents/10000/citations/10000',
+    '/citations/10000/texas-print?size=4',
+  ]) {
+    await page.goto(address);
+    await expect(page).toHaveURL(citation);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Citation/);
+    await expect(page.getByText('You are editing')).toHaveCount(0);
+  }
   noErrors();
 });
 

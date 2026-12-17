@@ -90,10 +90,8 @@ test('a record by its number: the sections, the issue checklist and the way back
     'href',
     '/citations/10000/texas-pdf?size=letter',
   );
-  await expect(page.getByRole('link', { name: 'Open in the classic view' })).toHaveAttribute(
-    'href',
-    '/citations/10000',
-  );
+  // The classic page went in B6b: no way back to it.
+  await expect(page.getByRole('link', { name: 'Open in the classic view' })).toHaveCount(0);
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Citations' }).click();
   await expect(page).toHaveURL(/\/app\/citations$/);
   noErrors();

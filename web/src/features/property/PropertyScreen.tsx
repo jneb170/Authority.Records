@@ -37,7 +37,7 @@ import {
   type PropertyItem,
   type PropertyMatchCandidate,
 } from './api';
-import { citationHref, itemTitle, reportLabel, withheldReportsText } from './display';
+import { itemTitle, reportLabel, withheldReportsText } from './display';
 import './notice';
 import { PropertyFields } from './PropertyFields';
 import { MatchCard } from './PropertyMatches';
@@ -571,7 +571,6 @@ function Reports({ id }: { id: string }) {
           {reports.map((r) => {
             const label = reportLabel(r);
             const date = calendarDate(r.involvedOn);
-            const classic = r.ownerType === 'Citation' ? citationHref(r) : undefined;
             return (
               <li key={r.id} className={styles.entryRow}>
                 {r.ownerType === 'Incident' ? (
@@ -582,8 +581,10 @@ function Reports({ id }: { id: string }) {
                   <Link to="/arrests/$arrestId" params={{ arrestId: r.ownerId }}>
                     {label}
                   </Link>
-                ) : classic ? (
-                  <a href={classic}>{label}</a>
+                ) : r.ownerType === 'Citation' ? (
+                  <Link to="/citations/$citationId" params={{ citationId: r.ownerId }}>
+                    {label}
+                  </Link>
                 ) : (
                   <span>{label}</span>
                 )}

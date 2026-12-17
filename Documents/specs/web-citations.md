@@ -649,6 +649,15 @@ gave the React citation what only that page offered.
   links its location.
 - The classic page and the "Open in the classic view" link stay until B6b removes them.
 
+## As built: classic retirement B6b
+
+The classic citation page (`/citations/{n}`, `/incidents/{i}/citations/{n}`) and its print page
+(`/citations/{n}/texas-print`) are gone; each address redirects to `/app/citations/by-number/{n}` under `citation.read`
+(`ClassicRedirects`), which replaces itself with the citation's own address. The page's `?autoModify=true` and the
+print page's `?size=` are not passed on: the React citation has no Modify switch, and its Print offers both sizes of
+`/citations/{n}/texas-pdf`, which stays. The React citation's "Open in the classic view" link went; the property item's
+reports, a name's links and the audit log open the React citation.
+
 ## Not in this item
 
 - **Void, amend after issue, court disposition, e-citation devices, stop data, juvenile confidentiality on

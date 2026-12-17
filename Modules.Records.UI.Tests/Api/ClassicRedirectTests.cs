@@ -22,7 +22,8 @@ namespace Modules.Records.UI.Tests.Api;
 /// refused the same way and recorded once, by the route template and never the query; and nothing a caller types can
 /// make the redirect leave the site. The site's root, where a sign-in lands, sends a Super user to the Super pages and
 /// everyone else to the React home. The case page's address (B17) lands on the React case by its incident's number, and the
-/// incident page's (B4) on the React incident, editing when the page's <c>?autoModify=true</c> asked for Modify.
+/// incident page's (B4) on the React incident, editing when the page's <c>?autoModify=true</c> asked for Modify. The
+/// citation page's and its print page's (B6) land on the React citation, by its number; the Texas PDF stays served.
 /// </summary>
 public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -57,6 +58,9 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/admin/picklists", "/app/admin/picklists" },
         { "/admin/picklists/Race", "/app/admin/picklists/Race" },
         { "/admin/charges", "/app/admin/charges" },
+        { "/citations/10009", "/app/citations/by-number/10009" },
+        { "/incidents/10005/citations/10009", "/app/citations/by-number/10009" },
+        { "/citations/10009/texas-print", "/app/citations/by-number/10009" },
     };
 
     [Theory]
@@ -162,6 +166,11 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/10005?autoModify=1", "/app/incidents/by-number/10005")]
     [InlineData("/incidents/10005?autoModify=%2F%2Fexample.org", "/app/incidents/by-number/10005")]
     [InlineData("/incidents/10005?edit=1&tab=nibrs", "/app/incidents/by-number/10005")]
+    // The citation pages (B6): the React citation has no Modify switch, so ?autoModify is not passed on, nor the print
+    // page's ?size=.
+    [InlineData("/citations/10009?autoModify=true&returnUrl=//example.org", "/app/citations/by-number/10009")]
+    [InlineData("/incidents/10005/citations/10009?autoModify=true", "/app/citations/by-number/10009")]
+    [InlineData("/citations/10009/texas-print?size=letter&returnUrl=https://example.org", "/app/citations/by-number/10009")]
     public async Task Only_a_listed_query_parameter_is_passed_on_and_only_as_a_word(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -192,6 +201,12 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/abc")]
     [InlineData("/incidents/99999999999999999999")]
     [InlineData("/incidents/10005%2F..%2Fx")]
+    [InlineData("/citations/abc")]
+    [InlineData("/citations/99999999999999999999")]
+    [InlineData("/citations/10009%2F..%2Fx")]
+    [InlineData("/incidents/10005/citations/abc")]
+    [InlineData("/incidents/abc/citations/10009")]
+    [InlineData("/citations/abc/texas-print")]
     public async Task A_record_number_that_is_not_one_is_not_found_never_redirected(string address)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -209,6 +224,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/10005/arrests/+010007/relationships", "/app/arrests/by-number/10007/relationships")]
     [InlineData("/locations/020000", "/app/locations/by-number/20000")]
     [InlineData("/incidents/+010005?autoModify=true", "/app/incidents/by-number/10005?edit=1")]
+    [InlineData("/incidents/10005/citations/010009", "/app/citations/by-number/10009")]
+    [InlineData("/citations/+010009/texas-print", "/app/citations/by-number/10009")]
     public async Task A_record_number_is_written_as_the_number_it_is(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -251,6 +268,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/citations/create")]
     [InlineData("/incidents/10005/arrests/create")]
     [InlineData("/incidents/10005")]
+    [InlineData("/citations/10009")]
+    [InlineData("/citations/10009/texas-print")]
     public async Task Nothing_but_GET_and_HEAD_is_mapped(string address)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -275,6 +294,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/10005?autoModify=true")]
     [InlineData("/admin/picklists/Race")]
     [InlineData("/admin/charges")]
+    [InlineData("/incidents/10005/citations/10009?autoModify=true")]
+    [InlineData("/citations/10009/texas-print?size=4")]
     public async Task A_signed_out_visitor_is_sent_to_sign_in_and_returns_through_the_classic_address_unrecorded(string address)
     {
         var before = await host.AuditRowsContainingAsync("endpoint GET /");
@@ -464,12 +485,18 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         "incident", AuditSubjects.Incident, "IncidentRecordNumber", Permissions.IncidentRead)]
     [InlineData("/incidents/123456789", "/incidents/{IncidentRecordNumber:long}",
         "incident", AuditSubjects.Incident, "IncidentRecordNumber", Permissions.IncidentRead)]
+    [InlineData("/citations/123456789", "/citations/{CitationRecordNumber:long}",
+        "citation", AuditSubjects.Citation, "CitationRecordNumber", Permissions.CitationRead)]
+    [InlineData("/incidents/10005/citations/123456789", "/incidents/{IncidentRecordNumber:long}/citations/{CitationRecordNumber:long}",
+        "citation", AuditSubjects.Citation, "CitationRecordNumber", Permissions.CitationRead)]
+    [InlineData("/citations/123456789/texas-print", "/citations/{CitationRecordNumber:long}/texas-print",
+        "citation", AuditSubjects.Citation, "CitationRecordNumber", Permissions.CitationRead)]
     public async Task A_refused_record_address_names_its_record_as_the_page_did(
         string address, string template, string noun, string recordType, string routeValue, string needs)
     {
-        // The classic Relationships pages, and the incident page, named the record their number found
+        // The classic Relationships pages, and the incident and citation pages, named the record their number found
         // (PageRefusalAuditRecorder, by the page's folder), and a nested page the incident after it. The rows name each
-        // number by its type (B3, B4), so a refusal still names the record first (the message and the row's record are the
+        // number by its type (B3, B4, B6), so a refusal still names the record first (the message and the row's record are the
         // first subject's), never the incident it was reached through. A dispatcher reads neither incidents, arrests nor
         // citations, in an agency of its own.
         var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, await NewAgencyAsync());
@@ -504,6 +531,9 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/arrests/10007/relationships", "/arrests/{ArrestRecordNumber:long}/relationships")]
     [InlineData("/citations/10009/relationships", "/citations/{CitationRecordNumber:long}/relationships")]
     [InlineData("/incidents/10005", "/incidents/{IncidentRecordNumber:long}")]
+    [InlineData("/citations/10009", "/citations/{CitationRecordNumber:long}")]
+    [InlineData("/incidents/10005/citations/10009", "/incidents/{IncidentRecordNumber:long}/citations/{CitationRecordNumber:long}")]
+    [InlineData("/citations/10009/texas-print", "/citations/{CitationRecordNumber:long}/texas-print")]
     public async Task A_record_type_the_role_cannot_read_is_not_found_and_recorded_so(string address, string template)
     {
         // A dispatcher reads the indexes, not incidents, arrests or citations (today's default roles, in an agency of its

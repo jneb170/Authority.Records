@@ -22,11 +22,6 @@ export function reportLabel(r: { ownerType: string; ownerNumber?: string | null;
   return number ? `${r.ownerType} ${number}` : r.ownerType;
 }
 
-/** A citation's classic page (citations have no screen in this app yet); the other report types open in the app. */
-export function citationHref(r: { ownerRecordNumber?: number | null }) {
-  return r.ownerRecordNumber != null ? `/citations/${r.ownerRecordNumber}` : undefined;
-}
-
 const reportTypePlurals: Record<string, string> = { Incident: 'incidents', Arrest: 'arrests', Citation: 'citations' };
 /** Each report type's module (`ModuleCatalog` key), which the agency may switch off. */
 const reportTypeModules: Record<string, string> = { Incident: 'incidents', Arrest: 'arrests', Citation: 'citations' };

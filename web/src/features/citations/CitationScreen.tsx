@@ -12,7 +12,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
-import { ExternalLink, Network, Printer } from 'lucide-react';
+import { Network, Printer } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { api, unwrap } from '../../api/client';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -220,7 +220,6 @@ function CitationRecord({
   const when = (utc: string) => formatInstant(utcInstant(utc), zone, clock);
   const label = (id: string | null | undefined) => (id ? (labels?.[id] ?? 'Not available') : undefined);
   const holderName = who(citation.lockedByUserId);
-  const classic = `/citations/${citation.recordNumber}`;
   // Stamped by the server on a copy from the name record and on a save of typed details alike: "recorded", not "copied".
   const lastRecorded = snapshot?.lastCopiedAtUtc
     ? [when(snapshot.lastCopiedAtUtc), who(snapshot.lastCopiedByUserId) && `by ${who(snapshot.lastCopiedByUserId)}`]
@@ -277,8 +276,8 @@ function CitationRecord({
         actions={
           <>
             {/* The state's printed citation, only where the agency's state has one (StateProfile): the server's PDF in a
-                new tab, where the browser's viewer prints it or saves it (classic retirement B6; the classic print page
-                only framed it). Each press is one load, and every load is a logged print; the PDF's route gates on the
+                new tab, where the browser's viewer prints it or saves it (classic retirement B6; the classic print page,
+                which only framed it, went in B6b and its address leads here). Each press is one load, and every load is a logged print; the PDF's route gates on the
                 state again and refuses outside it. Nothing is assembled here. */}
             {settings.hasStateCitationForm &&
               printSizes.map(({ size, label }) => (
@@ -305,10 +304,6 @@ function CitationRecord({
                 Related records
               </Link>
             )}
-            <a className={styles.secondaryLink} href={classic}>
-              <ExternalLink aria-hidden="true" />
-              Open in the classic view
-            </a>
           </>
         }
       />

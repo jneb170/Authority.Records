@@ -171,7 +171,6 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
 
         public Task<IReadOnlyList<AgencyConfigurationDto>> GetAllAsync() => throw new NotSupportedException();
         public Task<AgencyConfigurationDto?> GetAsync(string key) => throw new NotSupportedException();
-        public Task<Modules.Records.Application.Configurations.Queries.GetClientSettings.ClientSettingsDto> GetClientSettingsAsync() => throw new NotSupportedException();
         public Task DeleteAsync(string key) => throw new NotSupportedException();
         public Task ResetAsync(string key) => throw new NotSupportedException();
         public Task<AgencyConfigurationDocument> ExportAsync() => throw new NotSupportedException();
@@ -179,7 +178,6 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
             Task.FromResult(Preview ?? throw new NotSupportedException());
         public Task<ConfigurationImportResult> ImportAsync(AgencyConfigurationDocument document, string baseFingerprint, bool changeStateAndTimeZone) => throw new NotSupportedException();
         public Task<string> GenerateArrestNumAsync() => throw new NotSupportedException();
-        public Task<string> GenerateCitationNumAsync() => throw new NotSupportedException();
     }
 
     /// <summary>The print logo panel asks for the logo: the agency has none.</summary>

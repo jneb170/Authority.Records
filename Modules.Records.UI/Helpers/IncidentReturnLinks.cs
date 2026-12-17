@@ -1,7 +1,7 @@
 namespace Modules.Records.UI.Helpers;
 
 /// <summary>
-/// Where an arrest or citation page opened under an incident (<c>/incidents/{n}/arrests/{m}</c>) sends the user back to
+/// Where the classic arrest page opened under an incident (<c>/incidents/{n}/arrests/{m}</c>) sends the user back to
 /// after a delete. Only a reader of incidents goes back to the incident: to anyone else it reads as not found (roadmap
 /// 1.3), so they go to the list instead. The incident is the React screen, found by its number (classic retirement B4).
 /// </summary>

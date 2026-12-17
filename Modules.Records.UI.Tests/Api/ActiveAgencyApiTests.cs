@@ -546,16 +546,17 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         string[] corePages = ["/names/duplicates", "/admin/picklists", "/names/create", "/locations/create"];
 
         // Working in its agency, each is served, as before; a removed page's address is followed to its React screen
-        // (classic retirement A1 and A2), its policy kept.
+        // (classic retirement A1, A2 and B6), its policy kept.
         async Task ServedAsync(ApiClient who, long number, string image)
         {
-            foreach (var page in new[] { "/names/duplicates", $"/citations/{number}", $"/citations/{number}/texas-pdf" })
+            foreach (var page in new[] { "/names/duplicates", $"/citations/{number}/texas-pdf" })
                 Assert.Equal(HttpStatusCode.OK, (await who.GetAsync(page)).StatusCode);
             foreach (var (address, target) in new[]
                      {
                          ("/incidents", "/app/incidents"), ("/citations", "/app/citations"),
                          ("/names/create", "/app/names/new"), ("/locations/create", "/app/locations/new"),
                          ("/admin/picklists", "/app/admin/picklists"),
+                         ($"/citations/{number}", $"/app/citations/by-number/{number}"),
                      })
             {
                 var redirect = await who.GetAsync(address);

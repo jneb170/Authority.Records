@@ -39,6 +39,9 @@ public sealed class ClassicNavigationTests
     [InlineData("/locations/20000?autoModify=true", true)]
     [InlineData("/incidents/10000/case", true)]
     [InlineData("/app/cases/by-incident/10000", true)]
+    [InlineData("/citations/10000", true)]
+    [InlineData("/incidents/10000/citations/10000?autoModify=true", true)]
+    [InlineData("/citations/10000/texas-print?size=4", true)]
     public void An_address_the_Blazor_router_has_no_page_for_is_loaded_from_the_server(string uri, bool fromServer)
     {
         Assert.Equal(fromServer, ClassicNavigation.LoadsFromServer(new RecordingNavigation(), uri));
