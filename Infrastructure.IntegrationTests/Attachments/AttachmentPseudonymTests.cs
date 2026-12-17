@@ -23,6 +23,7 @@ using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Attachments;
+using Shared.Infrastructure.Persistence;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
 namespace Infrastructure.IntegrationTests.Attachments;
@@ -218,6 +219,35 @@ public sealed class AttachmentPseudonymTests : MasterIndexHarness, IAsyncLifetim
         // Across the agency, both.
         ActWith(Holder);
         AssertShown(await ListedAsync(AttachmentOwnerTypes.Arrest, arrestId), onArrest);
+    }
+
+    [Fact]
+    public async Task The_rule_withholds_a_file_when_it_cannot_read_what_decides()
+    {
+        // A case's file, with no pseudonym anywhere: shown, decided in the case's agency.
+        var report = await ReportAsync();
+        var caseId = await Send(new OpenCaseCommand(report.IncidentId));
+        var added = await AddAsync(AttachmentOwnerTypes.Case, caseId, "Canvass notes");
+        Attachment file;
+        await using (var db = CreateDb())
+            file = await db.Attachments.AsNoTracking().SingleAsync(a => a.Id == added.Id);
+        Assert.False(await WithholdsAsync(file));
+
+        // Decided in another agency, whose reads cannot see the case: withheld, not shown (a read to decide fails closed).
+        ActAs(UserB, AgencyB);
+        Assert.True(await WithholdsAsync(file));
+        // With no active agency nothing can be read: withheld.
+        ActAs(UserA, Guid.Empty);
+        Assert.True(await WithholdsAsync(file));
+    }
+
+    private async Task<bool> WithholdsAsync(Attachment file)
+    {
+        using var scope = Provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var user = scope.ServiceProvider.GetRequiredService<ICurrentUserContext>();
+        var withholding = await AttachmentWithholding.ForOwnersAsync(db, user, [(file.OwnerType, file.OwnerId)], CancellationToken.None);
+        return withholding.Withholds(file);
     }
 
     [Fact]
