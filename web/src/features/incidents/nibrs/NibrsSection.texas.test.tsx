@@ -703,6 +703,14 @@ describe('the report status', () => {
     ...over,
   });
   const reporter = [...writer, 'nibrs.report'];
+  /**
+   * Opens the answer's form and waits for its date field to take the focus, which it does a frame later: typing before
+   * that would land in whichever field had the focus when it moved.
+   */
+  const openAnswer = async (block: HTMLElement, name: RegExp) => {
+    await userEvent.click(within(block).getByRole('button', { name }));
+    await waitFor(() => expect(document.querySelector('#nibrs-report-status-form input')).toHaveFocus());
+  };
 
   it('says what each status means and what to do', async () => {
     view = emptyNibrs({
@@ -735,7 +743,7 @@ describe('the report status', () => {
     const block = await screen.findByRole('region', { name: 'Report status' });
     expect(within(block).getByText('Not recorded as accepted by the state yet.')).toBeInTheDocument();
     expect(within(block).queryByRole('button', { name: /Record deletion/ })).not.toBeInTheDocument();
-    await userEvent.click(within(block).getByRole('button', { name: /Record acceptance/ }));
+    await openAnswer(block, /Record acceptance/);
     const form = screen.getByRole('region', { name: "Record the state's acceptance" });
     await userEvent.clear(within(form).getByLabelText(/Accepted on/));
     await userEvent.type(within(form).getByLabelText(/Accepted on/), '2026-12-01');
@@ -772,7 +780,7 @@ describe('the report status', () => {
     view = emptyNibrs({ reportStatus: status({ status: 'Accepted', acceptedOn: '2026-11-20' }) });
     show({ permissions: reporter });
     const block = await screen.findByRole('region', { name: 'Report status' });
-    await userEvent.click(within(block).getByRole('button', { name: /Record deletion/ }));
+    await openAnswer(block, /Record deletion/);
     calls.recordNibrsDeletion.mockRejectedValueOnce(forbidden());
     await userEvent.click(
       within(screen.getByRole('region', { name: "Record the state's deletion" })).getByRole('button', {
@@ -789,7 +797,7 @@ describe('the report status', () => {
     calls.recordNibrsDeletion.mockRejectedValueOnce(
       new ApiProblem(409, { title: 'Changed', status: 409, code: 'concurrency', detail: 'Changed.' }),
     );
-    await userEvent.click(within(block).getByRole('button', { name: /Record deletion/ }));
+    await openAnswer(block, /Record deletion/);
     await userEvent.click(
       within(screen.getByRole('region', { name: "Record the state's deletion" })).getByRole('button', {
         name: 'Record deletion',
@@ -806,7 +814,7 @@ describe('the report status', () => {
     view = emptyNibrs({ reportStatus: status() });
     show({ permissions: reporter });
     const block = await screen.findByRole('region', { name: 'Report status' });
-    await userEvent.click(within(block).getByRole('button', { name: /Record acceptance/ }));
+    await openAnswer(block, /Record acceptance/);
     view = emptyNibrs({ reportStatus: status({ currentFingerprint: 'fp-2' }) });
     calls.recordNibrsAcceptance.mockRejectedValueOnce(
       new ApiProblem(409, { title: 'Changed', status: 409, code: 'concurrency', detail: 'Changed.' }),
@@ -822,7 +830,7 @@ describe('the report status', () => {
       await within(block).findByText(/The report changed since you opened it, so it has been read again/),
     ).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: "Record the state's acceptance" })).not.toBeInTheDocument();
-    await userEvent.click(within(block).getByRole('button', { name: /Record acceptance/ }));
+    await openAnswer(block, /Record acceptance/);
     await record();
     await waitFor(() =>
       expect(calls.recordNibrsAcceptance).toHaveBeenLastCalledWith(
@@ -841,7 +849,7 @@ describe('the report status', () => {
     view = emptyNibrs({ reportStatus: status() });
     const { client } = show({ permissions: reporter });
     const block = await screen.findByRole('region', { name: 'Report status' });
-    await userEvent.click(within(block).getByRole('button', { name: /Record acceptance/ }));
+    await openAnswer(block, /Record acceptance/);
     await userEvent.type(
       within(screen.getByRole('region', { name: "Record the state's acceptance" })).getByRole('textbox', {
         name: /confirmation number/,
@@ -857,7 +865,7 @@ describe('the report status', () => {
     expect(calls.recordNibrsAcceptance).not.toHaveBeenCalled();
 
     // A read that leaves the report as it was keeps the form and what was typed.
-    await userEvent.click(within(block).getByRole('button', { name: /Record acceptance/ }));
+    await openAnswer(block, /Record acceptance/);
     await userEvent.type(
       within(screen.getByRole('region', { name: "Record the state's acceptance" })).getByRole('textbox', {
         name: /confirmation number/,
@@ -880,7 +888,7 @@ describe('the report status', () => {
     view = emptyNibrs({ reportStatus: status() });
     const { onDraft } = show({ permissions: reporter });
     const block = await screen.findByRole('region', { name: 'Report status' });
-    await userEvent.click(within(block).getByRole('button', { name: /Record acceptance/ }));
+    await openAnswer(block, /Record acceptance/);
     const form = screen.getByRole('region', { name: "Record the state's acceptance" });
     expect(onDraft).not.toHaveBeenCalledWith(true);
     await userEvent.type(within(form).getByRole('textbox', { name: /confirmation number/ }), 'D');
