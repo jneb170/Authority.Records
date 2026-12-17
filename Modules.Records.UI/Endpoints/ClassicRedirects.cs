@@ -125,7 +125,8 @@ public static class ClassicRedirects
         // the React screen's. Its ?autoModify=true is not passed on: only the classic create form sent it, and that went in A2.
         new("/locations/{LocationRecordNumber:long}", "/app/locations/by-number/{LocationRecordNumber}", []),
         // The incident page (B4), with its incident.read policy. Its ?autoModify=true opened it in Modify, as the React
-        // screen's ?edit=1 opens it editing (it takes the lock on arrival, if the reader may write; else it opens to read).
+        // screen's ?edit=1 opens it editing: as Modify, on arrival, if the reader may write (an approved report asks why
+        // first, as the page did); else it opens to read.
         new("/incidents/{IncidentRecordNumber:long}", "/app/incidents/by-number/{IncidentRecordNumber}", [Permissions.IncidentRead],
             Switches: new Dictionary<string, string> { ["autoModify"] = "edit" }),
     ];

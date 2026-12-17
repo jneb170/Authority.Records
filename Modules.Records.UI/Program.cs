@@ -146,7 +146,6 @@ builder.Services.AddScoped<
     RevalidatingIdentityAuthenticationStateProvider>();
 
 builder.Services.AddScoped<IIncidentService, IncidentService>();
-builder.Services.AddScoped<IIncidentReviewService, IncidentReviewService>();
 builder.Services.AddScoped<FragmentLanding>();
 builder.Services.AddScoped<IArrestService, ArrestService>();
 builder.Services.AddScoped<ICitationService, CitationService>();

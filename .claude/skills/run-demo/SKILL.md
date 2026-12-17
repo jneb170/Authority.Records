@@ -148,7 +148,7 @@ requests, suspend, close and reopen (in one step, as the approver; the investiga
 can't be driven in the browser because the demo investigators can't sign in, so it is covered by tests). A visitor's "My tasks" tab starts empty: assign a task to "You" to fill it. Demo visitor accounts and the shared demo account are left out of the
 assignee list and caseload except as "You".
 
-**NIBRS:** the incident page's "NIBRS reporting" section shows the offense, victim and offender
+**NIBRS:** the React incident's "NIBRS" section shows the offense, victim and offender
 segments and the NIBRS check. Seeded (`Demo/DemoNibrs.cs`, idempotent, skipped once an incident has an
 offense): burglary `10000`, park narcotics `10009` and shoplift `10006` pass the check (the narcotics with one warning,
 1318: the seized pipe valued at $1, the value NIBRS takes when none is known; its arrest's DE 45 is 35A, the more serious
@@ -183,9 +183,10 @@ uploaded (`nibrs.submission.unsent-file-downloaded`), and a sent one holds its r
 Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
 arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20019` (the last six are the citation defendants' homes and the municipal court).
-Routes: `/incidents/{n}`, `/arrests/{n}`, `/citations/{n}`, `/names/{n}` (their `/relationships`
+Routes: `/arrests/{n}`, `/citations/{n}`, `/names/{n}` (their `/relationships`
 redirect to the React screen `/app/{area}/by-number/{n}/relationships`, classic retirement B3); `/locations/{n}` redirects
-to the React location (`/app/locations/by-number/{n}`, A4); `/citations/{n}/texas-pdf`, `/citations/{n}/texas-print`, `/names/{n}/print`. The incident,
+to the React location (`/app/locations/by-number/{n}`, A4), and `/incidents/{n}` to the React incident
+(`/app/incidents/by-number/{n}`, B4); `/citations/{n}/texas-pdf`, `/citations/{n}/texas-print`, `/names/{n}/print`. The incident,
 arrest and citation lists and create forms are React screens (`/app/incidents`, `/app/incidents/new` and the same for
 arrests and citations), and so are the location list and create form, the case list and the name create form
 (`/app/locations`, `/app/locations/new`, `/app/cases`, `/app/names/new`); `/incidents`, `/incidents/create`, `/locations`,

@@ -49,7 +49,7 @@ namespace Modules.Records.UI.Api;
 /// caseload and task lists, a case by its own id or by its incident's record number, opening one, and every step the
 /// case page takes: assignment, status, suspension and closure (in one step or through a supervisor's approval),
 /// screening, solvability, the activity log, tasks, and filings with the prosecutor, including the filing packet. Each
-/// endpoint sends the MediatR request the case page sends (see <c>CaseService</c>), so permissions, the
+/// endpoint sends the MediatR request the classic case page sent (it and <c>CaseService</c> are gone), so permissions, the
 /// investigator-or-supervisor rules, the agency's approval and screening settings, the demo quota and the rate limits
 /// are the server's. The tenant query filters decide what exists: another agency's case, task, activity entry or
 /// filing is a 404.

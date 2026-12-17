@@ -139,7 +139,9 @@ Failures:
 One page, sections in report order, with a **report rail** beside it on desktop (a `nav` of in-page links, above
 the sections on phone width): Details, Offenses, People, Arrests and citations, Narratives, NIBRS, Record. Each
 link shows the section's count or state in text ("2 charges", "Missing: location"), never colour alone.
-`?edit=1` acquires the lock on mount when the record can be edited, then drops the parameter.
+`?edit=1` acquires the lock on mount when the record can be edited, then drops the parameter. It goes through
+Modify, so a report the server says needs a reason (an approved one) asks why first, as the classic page's
+`?autoModify=true` did (classic retirement B4).
 
 | Section | Content | PR |
 |---|---|---|

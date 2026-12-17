@@ -24,7 +24,7 @@ namespace Modules.Records.UI.Api;
 /// field rules the segment editors follow (<c>GET /nibrs/code-lists</c>); and, from roadmap 1.10N PR 3, an offense's
 /// property answer, the incident's drug choice and the re-check of the agency's accepted reports, and from its PR 5 the
 /// Texas drug seizure data (Segment 8). Each endpoint
-/// sends the MediatR request the pages send (<c>IncidentNibrsService</c> for the incident), so permissions,
+/// sends the MediatR request the classic pages sent (the incident's went in classic retirement B4), so permissions,
 /// validation, the lock and lifecycle rules, the Texas gate and what each reader is shown are the server's. Another
 /// agency's record is a 404.
 /// </summary>

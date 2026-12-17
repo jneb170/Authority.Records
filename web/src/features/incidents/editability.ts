@@ -1,13 +1,14 @@
 // Who may change what on an incident, decided in one place so every control (Modify, the lifecycle bar, offenses,
 // narratives, people, NIBRS) follows the same answer (Documents/specs/web-incidents.md, "Room for report approval").
-// It mirrors what IncidentDetails.razor offers; the server still decides and refuses what it must. Report approval
-// (1.1) extends it with the review state once IncidentDto carries one: a structure, not a boolean, so an approved
-// report can say "edit only through an amendment, with a reason".
+// It mirrors what the classic IncidentDetails.razor offered (removed in classic retirement B4); the server still
+// decides and refuses what it must. Report approval (1.1) extends it with the review state once IncidentDto carries
+// one: a structure, not a boolean, so an approved report can say "edit only through an amendment, with a reason".
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import type { Incident } from './api';
 
-/** Statuses whose report can be modified (IncidentDetails.razor: Draft and Open, not deleted or voided). */
+/** Statuses whose report can be modified (as the classic IncidentDetails.razor had it: Draft and Open, not deleted or
+ * voided). */
 const modifiable = new Set(['Draft', 'Open']);
 
 export interface IncidentEditability {

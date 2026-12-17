@@ -273,6 +273,14 @@ test("the classic incident page's address lands on the React incident, editing w
   await expect(page).toHaveURL(new RegExp(`/app/incidents/${incident.id}$`));
   const lock = (await (await page.request.get(`/api/v1/incidents/${incident.id}`)).json()) as { isLocked: boolean };
   expect(lock.isLocked, 'the incident is held by the visitor').toBe(true);
+
+  // On the seeded approved burglary it asks why first, as the page's Modify did, and takes nothing until told.
+  await page.goto('/incidents/10000?autoModify=true');
+  const why = page.getByRole('dialog');
+  await expect(why.getByRole('button', { name: 'Change the report' })).toBeVisible();
+  await why.getByRole('button', { name: 'Cancel' }).click();
+  await expect(why).toHaveCount(0);
+  await expect(page.getByText('You are editing')).toHaveCount(0);
   noErrors();
 });
 
