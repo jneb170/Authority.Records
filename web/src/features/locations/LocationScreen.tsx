@@ -132,7 +132,7 @@ function LocationEditor({
   // version. Until then Modify is not offered: it would start from stale values.
   const [outdated, setOutdated] = useState(false);
 
-  // Renew the lock on input, as the Blazor page does on activity.
+  // Renew the lock on input, as the classic page did on activity.
   useEffect(() => {
     const subscription = watch(() => lock.noteActivity());
     return () => subscription.unsubscribe();

@@ -181,7 +181,7 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
 - A 400 `validation` puts each error on its field (`StreetAddress`, `City`, `StreetNumber`,
   `Zip`, `AptSuite`, `Coordinates`, `CommonPlaceName`, `Comments`, `Address`); anything
   else is a `ProblemMessage`, the edits kept on screen (a 409 names the holder when the 409
-  does; a 404, the location deleted in the classic view meanwhile, says so).
+  does; a 404, the location deleted by another user meanwhile, says so).
 
 ### New: `/app/locations/new`
 

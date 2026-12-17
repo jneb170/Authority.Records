@@ -88,7 +88,7 @@ What the remaining packets add (`Documents/build-packets/1.12-*.md`, one per PR)
 - **PR 7**: agency-owned hazard notes, a verify command, the review queue, three settings.
 - **PR 8**: the React form by kind, numbers with a source, the server's matches, areas, notes, the review screen.
 - **PR 9**: the React geofile screens; area filters on the React reports and analytics screens.
-- **PR 10**: the coordinate text and `UpdateLocationDetailsCommand` leave the model, the contract and the classic edit page; the columns stay.
+- **PR 10**: the coordinate text and `UpdateLocationDetailsCommand` leave the model and the contract (the classic edit page went in classic retirement A4); the columns stay.
 - **PR 11**: one migration drops the two `Coordinates` columns.
 
 ## Review pack
