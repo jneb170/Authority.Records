@@ -137,11 +137,12 @@ export const navigation: NavSection[] = [
   {
     title: 'Administration',
     entries: [
+      // The Picklists screens (classic retirement B5).
       {
         label: 'Picklist items',
         icon: icon(ListChecks),
         anyOf: [Permissions.adminPicklists],
-        href: '/admin/picklists',
+        to: '/admin/picklists',
       },
       // A new module: React screens only (roadmap 2.4). Managed with admin.picklists, as the agency's picklists are.
       {

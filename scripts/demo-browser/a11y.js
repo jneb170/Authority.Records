@@ -103,7 +103,7 @@ const DEFAULT_PAGES = [
   { route: '/names' }, { route: '/names/10000' }, { route: '/names/10000', modify: true },
   { route: '/names/10000', modify: true, clicks: ['button:text-is("Add")'], as: 'add alias' },
   { route: '/names/duplicates' },
-  { route: '/admin/picklists' }, { route: '/admin/charges' },
+  { route: '/admin/charges' },
   { route: '/account/set-password', admin: true, unthemed: true },
   { route: '/admin/configurations', admin: true },
   { route: '/admin/agencies', admin: true }, { route: '/admin/hotkeys', admin: true },
@@ -163,6 +163,10 @@ const DEFAULT_PAGES = [
     { route: '/app/names/new' },
     // The lock screen over a form (roadmap 1.5 PR 3b), asking for the password and the code as at the default lock.
     { route: '/app/incidents/new', lockScreen: true, waitFor: '[role="dialog"]:has-text("Session locked") input[type="password"]', as: 'lock screen' },
+    // The Picklists screens (classic retirement B5): the list, a list with an NCIC table, and the add dialog.
+    { route: '/app/admin/picklists' },
+    { route: '/app/admin/picklists/EyeColor' },
+    { route: '/app/admin/picklists/EyeColor', clicks: ['button:has-text("Add item")'], waitFor: '[role="dialog"]', as: 'picklist item dialog' },
     // Narrative templates (roadmap 2.4): the list and the new-template dialog.
     { route: '/app/narrative-templates' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },
