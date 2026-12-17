@@ -76,11 +76,8 @@ export function RelationshipsScreen({ area, recordNumber }: { area: Relationship
               </span>
             </h2>
             <ul className={styles.list}>
-              {group.items.map((item) => (
-                <li
-                  key={`${item.recordType}-${item.recordNumber}-${item.relationshipLabel ?? ''}`}
-                  className={styles.item}
-                >
+              {group.items.map((item, at) => (
+                <li key={`${at}-${item.recordType}-${item.recordNumber}`} className={styles.item}>
                   <Related item={item} />
                 </li>
               ))}
