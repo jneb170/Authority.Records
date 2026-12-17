@@ -270,6 +270,28 @@ vi.mock('./api', async (original) => ({
   },
 }));
 
+vi.mock('./citationNibrs', () => ({
+  // The NIBRS section's own behaviour is ArresteeNibrsSection.test.tsx's: here it only has to be quiet.
+  citationNibrsOwner: (cid: string) => ({
+    kind: 'Citation',
+    recordId: cid,
+    report: {
+      queryKey: ['citations', 'detail', cid, 'nibrs'],
+      queryFn: async () => (await import('../nibrs/arrestee/testLists')).emptyReport(cid),
+    },
+    codeLists: {
+      queryKey: ['citation-nibrs-code-lists'],
+      queryFn: async () => (await import('../nibrs/arrestee/testLists')).arresteeLists,
+    },
+    save: () => Promise.resolve(),
+    setLink: () => Promise.resolve(),
+    recordAcceptance: () => Promise.resolve(),
+    recordDeletion: () => Promise.resolve(),
+    mayWrite: true,
+    enabled: () => true,
+  }),
+}));
+
 const { CitationScreen } = await import('./CitationScreen');
 const { courtDraftWarning } = await import('./citationForm');
 
@@ -637,6 +659,62 @@ describe('the defendant and the snapshot', () => {
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({ defendantNameId: 'name1', atTimeOfName: null, refreshAtTimeOfName: true });
+  });
+
+  it('removes the defendant on save: no name record, no snapshot sent, the details recorded kept', async () => {
+    const { container } = mount();
+    await modify();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the defendant' }));
+    // The button that undoes it takes the focus, and the details stay on screen, read only, until the save.
+    expect(await screen.findByRole('button', { name: 'Keep the defendant' })).toHaveFocus();
+    expect(screen.getByText('The defendant will be removed on save. The details recorded stay.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'First name' })).toHaveAttribute('readonly');
+    expect((await axe(container)).violations).toEqual([]);
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ defendantNameId: null, atTimeOfName: null, refreshAtTimeOfName: false });
+  });
+
+  it('keeps the defendant when a staged removal is undone, and the save sends the one recorded', async () => {
+    mount();
+    await modify();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the defendant' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep the defendant' }));
+    expect(screen.getByRole('textbox', { name: 'First name' })).not.toHaveAttribute('readonly');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' more');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ defendantNameId: 'name1' });
+  });
+
+  it('asks before discarding snapshot edits for a removal, and sends none of them', async () => {
+    mount();
+    await modify();
+    await userEvent.type(screen.getByRole('textbox', { name: 'First name' }), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the defendant' }));
+    const dialog = await screen.findByRole('alertdialog', { name: /Discard your changes to the defendant/ });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Discard them' }));
+    expect(await screen.findByRole('textbox', { name: 'First name' })).toHaveValue('Ana');
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ defendantNameId: null, atTimeOfName: null });
+  });
+
+  it('removes a defendant who was changed meanwhile only after showing the change', async () => {
+    mount();
+    await modify();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the defendant' }));
+    record = { ...record, defendantNameId: 'name9', version: 'v8' } as Citation;
+    await save();
+    expect(await screen.findByText('The defendant changed while you were editing')).toBeInTheDocument();
+    expect(saved).toHaveLength(0);
+  });
+
+  it('offers the removal to a role that cannot read names, as the classic page did', async () => {
+    user = { userId: 'me', permissions: ['citation.read', 'citation.write', 'picklist.read'] };
+    mount();
+    await modify();
+    expect(screen.getByRole('button', { name: 'Remove the defendant' })).toBeInTheDocument();
   });
 
   it('keeps the snapshot typed for one defendant off another read while editing, and sends nothing', async () => {

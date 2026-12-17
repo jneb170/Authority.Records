@@ -104,6 +104,27 @@ vi.mock('./api', async (original) => ({
   }),
 }));
 
+/** The citation's NIBRS report as GET /citations/{id}/nibrs answers it, and the national lists. */
+let nibrsReport: unknown;
+vi.mock('./citationNibrs', async (original) => ({
+  ...(await original<typeof import('./citationNibrs')>()),
+  citationNibrsOwner: (cid: string) => ({
+    kind: 'Citation',
+    recordId: cid,
+    report: { queryKey: ['citations', 'detail', cid, 'nibrs'], queryFn: () => Promise.resolve(nibrsReport) },
+    codeLists: {
+      queryKey: ['citation-nibrs-code-lists'],
+      queryFn: async () => (await import('../nibrs/arrestee/testLists')).arresteeLists,
+    },
+    save: () => Promise.resolve(),
+    setLink: () => Promise.resolve(),
+    recordAcceptance: () => Promise.resolve(),
+    recordDeletion: () => Promise.resolve(),
+    mayWrite: user.permissions.includes('citation.write'),
+    enabled: () => true,
+  }),
+}));
+
 const { CitationScreen } = await import('./CitationScreen');
 
 function mount() {
@@ -162,6 +183,56 @@ describe('the citation record', () => {
     readError = undefined;
     corrections = [];
     settings.hasStateCitationForm = false;
+    nibrsReport = {
+      kind: 'Citation',
+      recordId: id,
+      details: { arrestOffenseCode: null, armedWith: [], age: null, sex: 'F', race: 'W', ethnicity: null },
+      suggestions: {
+        typeOfArrest: 'S',
+        arrestOffenseCode: '90Z',
+        arrestOffenseCandidates: ['90Z'],
+        age: null,
+        sex: null,
+        race: null,
+        ethnicity: null,
+      },
+      reportKind: 'GroupB',
+      onceReportedKind: null,
+      notReportedReason: null,
+      transactionNumber: 'TX-0001',
+      arrestDate: '2026-11-20',
+      isPrimary: true,
+      records: [{ kind: 'Citation', id, number: 'TX-0001', isReportable: true, isPrimary: true, recordNumber: 40001 }],
+      incidents: [],
+      findings: [
+        {
+          errorNumber: '601',
+          severity: 'Error',
+          segment: 'GroupBArrest',
+          itemId: id,
+          itemLabel: 'Citation TX-0001',
+          message: 'Enter the age (DE 47).',
+          sourceLabel: 'FBI error 601',
+        },
+      ],
+      errorCount: 1,
+      warningCount: 0,
+      reportStatus: null,
+    };
+  });
+
+  it("shows the citation's NIBRS report as the server answers it, with nothing to change while it is not edited", async () => {
+    const { container } = mount();
+    const section = await screen.findByRole('region', { name: 'NIBRS' });
+    expect(await within(section).findByText('Reported as a Group B Arrest Report of its own.')).toBeInTheDocument();
+    expect(within(section).getByText('1 to fix')).toBeInTheDocument();
+    expect(within(section).getByText('S = Summoned/Cited (not taken into custody)')).toBeInTheDocument();
+    expect(within(section).getByText('— (suggested from the charges: 90Z All Other Offenses)')).toBeInTheDocument();
+    expect(within(section).getByText('female · White')).toBeInTheDocument();
+    expect(within(section).getByText(/Enter the age \(DE 47\)\./)).toBeInTheDocument();
+    expect(within(section).getByText('FBI error 601')).toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: 'Edit NIBRS fields' })).toBeNull();
+    expect((await axe(container)).violations).toEqual([]);
   });
 
   it('links to the state’s printed citation in both sizes, in a new tab, only where the state has one', async () => {
@@ -173,14 +244,14 @@ describe('the citation record', () => {
     const { container } = mount();
     const letter = await screen.findByRole('link', { name: /^Print citation \(letter\)\s*\(opens in a new tab\)$/ });
     const thermal = screen.getByRole('link', { name: /^Print citation \(4-inch\)\s*\(opens in a new tab\)$/ });
-    expect(letter).toHaveAttribute('href', '/citations/40001/texas-print?size=letter');
-    expect(thermal).toHaveAttribute('href', '/citations/40001/texas-print?size=4');
+    // The server's PDF itself (classic retirement B6): one load per press, each a logged print, never the print page.
+    expect(letter).toHaveAttribute('href', '/citations/40001/texas-pdf?size=letter');
+    expect(thermal).toHaveAttribute('href', '/citations/40001/texas-pdf?size=4');
     for (const link of [letter, thermal]) {
       expect(link).toHaveAttribute('target', '_blank');
       expect(link.getAttribute('rel')).toContain('noopener');
     }
-    // Never the PDF itself: each load of it is a logged print.
-    expect(container.querySelector('a[href*="texas-pdf"]')).toBeNull();
+    expect(container.querySelector('a[href*="texas-print"]')).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
   });
 

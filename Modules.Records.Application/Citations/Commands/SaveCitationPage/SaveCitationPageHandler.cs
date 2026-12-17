@@ -187,6 +187,12 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
             }
             besideChanged |= before is null || Unstamped(CitationNameSnapshotBuilder.ToDto(snapshot!)) != before;
         }
+        else if (name is null && nameChanged && snapshot is not null)
+        {
+            // The defendant removed with no details sent: the details recorded stay, but no longer name the record they
+            // came from (the NIBRS arrestee suggestions read the name through them).
+            besideChanged |= snapshot.UnlinkSource();
+        }
 
         besideChanged |= await CitationSupplementalDataWriter.ApplyOfficerProfileAsync(
             _dbContext,

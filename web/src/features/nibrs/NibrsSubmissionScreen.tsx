@@ -854,8 +854,19 @@ function ItemCard({
               {name}
               <span className="sr-only">, opens its NIBRS section</span>
             </Link>
+          ) : item.sourceKind === 'Citation' && item.sourceId ? (
+            // The React citation shows its report and the state's answers in its NIBRS section (classic B6).
+            <Link
+              to="/citations/$citationId"
+              params={{ citationId: item.sourceId }}
+              hash="sec-nibrs"
+              className={styles.recordLink}
+            >
+              {name}
+              <span className="sr-only">, opens its NIBRS section</span>
+            </Link>
           ) : href ? (
-            // No React arrest or citation page shows its report: those open the classic page's NIBRS section.
+            // The React arrest shows no report yet (classic B11): an arrest opens the classic page's NIBRS section.
             <a href={href} className={styles.recordLink}>
               {name}
               <span className="sr-only">, classic view, opens its NIBRS section</span>

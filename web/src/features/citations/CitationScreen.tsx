@@ -4,7 +4,8 @@
 // officer, the acknowledgement and the state's form fields are edited here under the lock, an issued one only through
 // "Correct issued citation…" (CitationEditing.tsx, CitationParts.tsx), and so are its charges and incidents, staged and
 // sent with the same save (CitationCharges.tsx, CitationIncidents.tsx); its narratives change while it is edited, each
-// saved at once (citationNarratives.ts), and Print links to the state's printed form where there is one. A record type
+// saved at once (citationNarratives.ts), and Print opens the state's printed form where there is one. Its NIBRS report is
+// shown and corrected in its own section (ArresteeNibrsSection, classic retirement B6). A record type
 // the user cannot read is not rendered at all, never as an empty section or "None": the snapshot, vehicle, violation and
 // officer are the citation's own record. What only some states' law has (the docket and page of a state's printed form,
 // a demand for an earlier hearing) shows only where the server's StateProfile answers say the agency's state has it.
@@ -21,6 +22,8 @@ import { LockBadge } from '../../components/LockBadge';
 import { NarrativesSection } from '../../components/NarrativesSection';
 import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { citationAttachmentOwner } from './citationAttachments';
+import { citationNibrsOwner } from './citationNibrs';
+import { ArresteeNibrsSection } from '../nibrs/arrestee/ArresteeNibrsSection';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -223,7 +226,9 @@ function CitationRecord({
         .filter(Boolean)
         .join(' ')
     : undefined;
-  const edit = useCitationEditing(citation, settings, holderName, when, lastRecorded);
+  // Something typed in the NIBRS section and not saved: the page asks before leaving, as for the citation's own fields.
+  const [nibrsDraft, setNibrsDraft] = useState(false);
+  const edit = useCitationEditing(citation, settings, holderName, when, lastRecorded, nibrsDraft);
   // Just created (CitationCreateScreen): said once on this history entry.
   const created = useRouterState({ select: (s) => s.location.state.citationCreated });
   const [createdShown, setCreatedShown] = useState(true);
@@ -270,15 +275,16 @@ function CitationRecord({
         }
         actions={
           <>
-            {/* The state's printed citation, only where the agency's state has one (StateProfile): links to the classic
-                print page, in a new tab as the classic header opens it, never to the PDF itself, whose every load is a
-                logged print. The print page loads it once and gates on the state again. Nothing is assembled here. */}
+            {/* The state's printed citation, only where the agency's state has one (StateProfile): the server's PDF in a
+                new tab, where the browser's viewer prints it or saves it (classic retirement B6; the classic print page
+                only framed it). Each press is one load, and every load is a logged print; the PDF's route gates on the
+                state again and refuses outside it. Nothing is assembled here. */}
             {settings.hasStateCitationForm &&
               printSizes.map(({ size, label }) => (
                 <a
                   key={size}
                   className={styles.secondaryLink}
-                  href={`${classic}/texas-print?size=${size}`}
+                  href={`/citations/${citation.recordNumber}/texas-pdf?size=${size}`}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -562,6 +568,23 @@ function CitationRecord({
           )}
           {canReadCharges && edit.parts.charges}
           {canReadIncidents && edit.parts.incidents}
+          {/* NIBRS (roadmap 1.2; classic retirement B6): the arrestee fields and the incidents' switches change while
+              the citation is edited, each sent at once; the state's answers take no lock. A deleted citation has none. */}
+          {notDeleted() && (
+            <section className={styles.card} aria-labelledby="sec-nibrs">
+              <h2 id="sec-nibrs" className={styles.cardTitle} tabIndex={-1}>
+                NIBRS
+              </h2>
+              <ArresteeNibrsSection
+                owner={citationNibrsOwner(citation.id, user, notDeleted)}
+                user={user}
+                settings={settings}
+                editing={edit.editing}
+                onActivity={edit.lock.noteActivity}
+                onDraft={setNibrsDraft}
+              />
+            </section>
+          )}
           {canReadRecords && (
             <Card id="citation-narratives" title="Narratives">
               <NarrativesSection
@@ -621,11 +644,6 @@ function CitationRecord({
               </>
             )}
           </dl>
-          {may(Permissions.citationWrite) && (
-            <p className={styles.asideNote}>
-              The defendant is removed in <a href={classic}>the classic view</a> for now.
-            </p>
-          )}
         </aside>
       </div>
       {edit.dialogs}

@@ -139,6 +139,12 @@ public static class NibrsApiEndpoints
 
         MapArrestee(api.MapGroup("/arrests/{id:guid}/nibrs").WithTags("NIBRS"), NibrsReportSourceKind.Arrest);
         MapArrestee(api.MapGroup("/citations/{id:guid}/nibrs").WithTags("NIBRS"), NibrsReportSourceKind.Citation);
+        api.MapGet("/citations/nibrs/code-lists", CitationCodeListsAsync).WithTags("NIBRS")
+            .WithSummary("The NIBRS code lists of a citation's arrestee fields (DE 43 to 52)")
+            .WithDescription("Needs citation.read. The FBI's values of each arrestee element with their meanings, how many values "
+                + "each takes and which stand alone, and the offenses DE 45 may take (Group A and Group B, none federal-only, not 09C): "
+                + "the tables PUT /citations/{id}/nibrs and the NIBRS check apply, so a screen holds no NIBRS rule of its own. The "
+                + "same for every agency.");
 
         api.MapGet("/nibrs/code-lists", CodeListsAsync).WithTags("NIBRS")
             .WithSummary("The NIBRS code lists and the rules an incident's offense, victim and offender editors follow")
@@ -472,6 +478,9 @@ public static class NibrsApiEndpoints
 
     private static Task<NibrsCodeListsDto> CodeListsAsync(ISender sender, CancellationToken ct) =>
         sender.Send(new GetNibrsCodeListsQuery(), ct);
+
+    private static Task<NibrsArresteeCodeListsDto> CitationCodeListsAsync(ISender sender, CancellationToken ct) =>
+        sender.Send(new GetCitationNibrsCodeListsQuery(), ct);
 
     private static Task<PagedResult<NibrsWorkQueueItemDto>> QueueAsync([AsParameters] NibrsQueueParameters parameters, ISender sender, CancellationToken ct) =>
         sender.Send(new GetNibrsWorkQueueQuery(parameters.Status, parameters.Page ?? 1, parameters.PageSize ?? ListPaging.DefaultPageSize), ct);

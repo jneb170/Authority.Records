@@ -31,8 +31,14 @@ const date = (value: string | null | undefined) => formatCalendarDate(value) ?? 
 const reference = (status: NibrsReportStatus) =>
   status.acceptedReference ? ` (confirmation ${status.acceptedReference})` : '';
 
+/** The record whose report the panel shows: an incident's Group A report, or an arrest's or citation's Group B one. */
+export type ReportRecord = 'incident' | 'arrest' | 'citation';
+
 /** The status as a badge and a sentence that says what it means and what to do. */
-export function reportStatusLine(status: NibrsReportStatus): { badge?: string; tone?: string; text: string } {
+export function reportStatusLine(
+  status: NibrsReportStatus,
+  record: ReportRecord = 'incident',
+): { badge?: string; tone?: string; text: string } {
   switch (status.status) {
     case 'Accepted':
       return {
@@ -53,7 +59,7 @@ export function reportStatusLine(status: NibrsReportStatus): { badge?: string; t
         badge: 'Deletion needed',
         tone: styles.tagDanger,
         text:
-          `The state holds a report of this incident that is no longer made` +
+          `The state holds a report of this ${record} that is no longer made` +
           `${status.notReportedReason ? ` (${status.notReportedReason.replace(/\.+$/, '')})` : ''}. ` +
           'Ask the state to delete it, then record the deletion.',
       };
@@ -61,7 +67,7 @@ export function reportStatusLine(status: NibrsReportStatus): { badge?: string; t
       return {
         badge: 'Deleted',
         text:
-          `The state deleted its report of this incident on ${date(status.deletedOn)}.` +
+          `The state deleted its report of this ${record} on ${date(status.deletedOn)}.` +
           (status.isReported ? " It is reported again now: submit it, then record the state's acceptance." : ''),
       };
     default:
@@ -79,6 +85,8 @@ type Form =
 
 export interface ReportStatusPanelProps {
   status: NibrsReportStatus;
+  /** Whose report it is, for the wording; an incident's when left out. */
+  record?: ReportRecord;
   /** nibrs.report: the state's answers are recorded here. */
   canRecord: boolean;
   /** The agency's date today, yyyy-mm-dd: the default, and the latest the state's answer can be dated. */
@@ -97,6 +105,7 @@ export interface ReportStatusPanelProps {
 
 export function ReportStatusPanel(props: ReportStatusPanelProps) {
   const { status, canRecord, today, onDraft } = props;
+  const record = props.record ?? 'incident';
   const [form, setForm] = useState<Form>();
   const [problem, setProblem] = useState<unknown>();
   const [changed, setChanged] = useState(false);
@@ -129,7 +138,7 @@ export function ReportStatusPanel(props: ReportStatusPanelProps) {
     setChanged(true);
   }
 
-  const line = reportStatusLine(status);
+  const line = reportStatusLine(status, record);
   const open = (next: Form) => {
     setProblem(undefined);
     setChanged(false);
@@ -220,8 +229,9 @@ export function ReportStatusPanel(props: ReportStatusPanelProps) {
           )}
           {status.isReported && status.currentFingerprint == null && status.status !== 'Accepted' && (
             <p className={styles.muted}>
-              Recording the state's acceptance needs your NIBRS reporting access to reach this incident, and you to be
-              able to open every arrest and citation it draws on and to read its property.
+              {record === 'incident'
+                ? "Recording the state's acceptance needs your NIBRS reporting access to reach this incident, and you to be able to open every arrest and citation it draws on and to read its property."
+                : `Recording the state's acceptance needs your NIBRS reporting access to reach this ${record}, and you to be able to open every record of its apprehension.`}
             </p>
           )}
         </>
@@ -257,7 +267,7 @@ export function ReportStatusPanel(props: ReportStatusPanelProps) {
           <p className={styles.muted}>
             {form.kind === 'acceptance'
               ? 'This records that the state accepted the report as it is shown now.'
-              : 'This records that the state deleted its report of this incident.'}
+              : `This records that the state deleted its report of this ${record}.`}
           </p>
           <div className={styles.actions}>
             <Button

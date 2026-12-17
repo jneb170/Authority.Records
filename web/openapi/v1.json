@@ -19113,6 +19113,25 @@
         },
         "type": "object"
       },
+      "NibrsArrestOffenseDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "group"
+        ],
+        "type": "object"
+      },
       "NibrsArrestRecordDto": {
         "properties": {
           "id": {
@@ -19271,6 +19290,63 @@
           "Citation",
           null
         ]
+      },
+      "NibrsArresteeCodeListsDto": {
+        "properties": {
+          "ageCodes": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "armedWith": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "arrestOffenses": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsArrestOffenseDto"
+            },
+            "type": "array"
+          },
+          "automaticWeapons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ethnicity": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "juvenileDisposition": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "multipleArresteeSegments": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "race": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "residentStatus": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "sex": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "typeOfArrest": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          }
+        },
+        "required": [
+          "typeOfArrest",
+          "multipleArresteeSegments",
+          "arrestOffenses",
+          "armedWith",
+          "automaticWeapons",
+          "ageCodes",
+          "sex",
+          "race",
+          "ethnicity",
+          "residentStatus",
+          "juvenileDisposition"
+        ],
+        "type": "object"
       },
       "NibrsArresteeDetails": {
         "properties": {
@@ -45238,6 +45314,27 @@
         "summary": "Export the citations list, as filtered and sorted, to CSV",
         "tags": [
           "Prints and exports"
+        ]
+      }
+    },
+    "/api/v1/citations/nibrs/code-lists": {
+      "get": {
+        "description": "Needs citation.read. The FBI's values of each arrestee element with their meanings, how many values each takes and which stand alone, and the offenses DE 45 may take (Group A and Group B, none federal-only, not 09C): the tables PUT /citations/{id}/nibrs and the NIBRS check apply, so a screen holds no NIBRS rule of its own. The same for every agency.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NibrsArresteeCodeListsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The NIBRS code lists of a citation's arrestee fields (DE 43 to 52)",
+        "tags": [
+          "NIBRS"
         ]
       }
     },

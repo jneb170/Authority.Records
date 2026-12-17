@@ -2,7 +2,14 @@
 // and only a whole name links, the longest first.
 import { describe, expect, it } from 'vitest';
 import type { NibrsArrestee, NibrsArrestRecord } from './api';
-import { arresteeFindings, arresteeLine, arrestRecordHref, checkFindings, messageParts } from './arrestees';
+import {
+  arresteeFindings,
+  arresteeLine,
+  arrestRecordHref,
+  arrestRecordIsClassic,
+  checkFindings,
+  messageParts,
+} from './arrestees';
 import { emptyNibrs } from './testLists';
 
 const record = (number: string, kind: 'Arrest' | 'Citation' = 'Arrest', recordNumber = 20003): NibrsArrestRecord => ({
@@ -40,9 +47,11 @@ const openable: NibrsArrestee = {
 };
 
 describe('an arrestee row', () => {
-  it('links its record to that record’s NIBRS section, on its classic page until the React one has it', () => {
+  it('links its record to that record’s NIBRS section: a citation’s React one, an arrest’s classic page until B11', () => {
     expect(arrestRecordHref(record('AR-1'))).toBe('/arrests/20003#nibrs-section');
-    expect(arrestRecordHref(record('CT-1', 'Citation', 30005))).toBe('/citations/30005#nibrs-section');
+    expect(arrestRecordIsClassic(record('AR-1'))).toBe(true);
+    expect(arrestRecordHref(record('CT-1', 'Citation', 30005))).toBe('/app/citations/id-CT-1#sec-nibrs');
+    expect(arrestRecordIsClassic(record('CT-1', 'Citation', 30005))).toBe(false);
   });
 
   it('says DE 41 to 44 in a line', () => {

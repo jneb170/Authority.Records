@@ -11,14 +11,16 @@ export const arrestRecordLabel = (record: Pick<NibrsArrestRecord, 'kind' | 'numb
   `${record.kind === 'Citation' ? 'Citation' : 'Arrest'} ${record.number}`;
 
 /**
- * Where a record's arrestee fields are corrected: its NIBRS section, on the record's classic page until the React arrest
- * and citation screens have one (classic retirement B11 and B6).
+ * Where a record's arrestee fields are corrected: its NIBRS section, on the React citation (classic retirement B6) or the
+ * arrest's classic page until the React arrest has one (B11).
  */
-export const arrestRecordHref = (record: Pick<NibrsArrestRecord, 'kind' | 'recordNumber'>) =>
-  classicHref({
-    sourceKind: record.kind === 'Citation' ? 'Citation' : 'Arrest',
-    sourceRecordNumber: record.recordNumber,
-  });
+export const arrestRecordHref = (record: Pick<NibrsArrestRecord, 'kind' | 'id' | 'recordNumber'>) =>
+  record.kind === 'Citation'
+    ? `/app/citations/${record.id}#sec-nibrs`
+    : classicHref({ sourceKind: 'Arrest', sourceRecordNumber: record.recordNumber });
+
+/** Whether a record's NIBRS section is on its classic page: an arrest's, until B11. */
+export const arrestRecordIsClassic = (record: Pick<NibrsArrestRecord, 'kind'>) => record.kind !== 'Citation';
 
 /** A row's own findings: the Arrestee ones about its record, for a row the reader may open. */
 export const arresteeFindings = (arrestee: NibrsArrestee, findings: readonly NibrsFinding[]) =>

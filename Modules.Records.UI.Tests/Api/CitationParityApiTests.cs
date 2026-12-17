@@ -167,6 +167,39 @@ public sealed class CitationParityApiTests(ApiTestHost host) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task RemovingTheDefendant_KeepsTheDetailsRecorded_ButNoLongerNamesTheirRecord()
+    {
+        // As the classic page's Clear Name and the React "Remove the defendant" (classic retirement B6): a role that
+        // cannot read names may remove one, as it reads nothing.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor,
+            RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.NameRead).ToArray());
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var namesBlind = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
+        var lastName = $"Removed{Guid.NewGuid():N}";
+        var nameId = await CreatePersonAsync(officer, lastName);
+        var created = await JsonAsync(await officer.PostAsync("/api/v1/citations",
+            new { description = "Speeding", issueDate = "2026-11-20T14:30:00", defendantNameId = nameId }), HttpStatusCode.Created);
+        var id = created.GetProperty("id").GetGuid();
+        Assert.Equal(nameId, created.GetProperty("atTimeOfName").GetProperty("sourceNameId").GetGuid());
+
+        var removed = await JsonAsync(await namesBlind.SaveAsync($"/api/v1/citations/{id}",
+            new { description = "Speeding", issueDate = "2026-11-20T14:30:00" }));
+        Assert.Equal(JsonValueKind.Null, removed.GetProperty("defendantNameId").ValueKind);
+        var snapshot = removed.GetProperty("atTimeOfName");
+        Assert.Equal(lastName, snapshot.GetProperty("lastOrBusinessName").GetString());
+        Assert.Equal("Pat", snapshot.GetProperty("firstName").GetString());
+        Assert.Equal(JsonValueKind.Null, snapshot.GetProperty("sourceNameId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, snapshot.GetProperty("sourceNameRecordNumber").ValueKind);
+        Assert.NotEqual(created.GetProperty("version").GetGuid(), removed.GetProperty("version").GetGuid());
+
+        // Saved again with no defendant, nothing changes.
+        var again = await JsonAsync(await namesBlind.SaveAsync($"/api/v1/citations/{id}",
+            new { description = "Speeding", issueDate = "2026-11-20T14:30:00" }));
+        Assert.Equal(removed.GetProperty("version").GetGuid(), again.GetProperty("version").GetGuid());
+    }
+
+    [Fact]
     public async Task ADateOnlyCitation_StaysDateOnly_WhenItsDateIsCorrected_AndATimeEnteredMakesItKnown()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid()));
