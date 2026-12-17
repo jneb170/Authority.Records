@@ -53,6 +53,8 @@ namespace Modules.Records.Application
             // A refused attempt's row is decided after the answer (#505). The host runs the drain (Shared.Infrastructure);
             // hosts without one, such as tests, call DrainAsync themselves.
             services.TryAddSingleton<Common.Audit.RestrictedRefusalProcessor>();
+            // Roadmap 1.8, D16: a stored file that fails its check is refused with a critical log and an Integrity row.
+            services.TryAddScoped<Attachments.AttachmentIntegrityAlarm>();
             services.TryAddScoped<Abstractions.Audit.IAuditOrigin>(_ => Abstractions.Audit.SystemAuditOrigin.Instance);
             services.TryAddSingleton<Abstractions.Audit.IAuditIdentifierTokenizer, Abstractions.Audit.NoAuditIdentifierTokenizer>();
             // The audit trail's integrity status, verification and alert acknowledgement (roadmap 1.4 PR 5e): the host's.

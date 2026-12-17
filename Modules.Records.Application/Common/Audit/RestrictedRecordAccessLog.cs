@@ -97,12 +97,13 @@ public sealed class RestrictedRecordAccessLog(
 
     /// <summary>
     /// The record types an open can be of: the restrictable records; the case and its prosecutor filings, which follow its
-    /// incident; and a release copy (roadmap 1.19), which is drawn from its record.
+    /// incident; a release copy (roadmap 1.19), which is drawn from its record; and a file kept on a record (roadmap 1.8,
+    /// D24), whose content leaving the screen opens that record.
     /// </summary>
     internal static readonly IReadOnlySet<string> Candidates = new HashSet<string>(StringComparer.Ordinal)
     {
         AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation, AuditSubjects.Case, AuditSubjects.CaseFiling,
-        AuditSubjects.ReleaseCopy,
+        AuditSubjects.ReleaseCopy, AuditSubjects.Attachment,
     };
 
     public async Task RecordOpenedAsync(RestrictedAccessAttempt attempt, IReadOnlyList<AuditSubject> opened, CancellationToken cancellationToken)
@@ -252,6 +253,20 @@ public sealed class RestrictedRecordAccessLog(
         // The access must be the request's actor's.
         if (access.AgencyId != agencyId || access.UserId != attempt.UserId)
             return null;
+
+        // A file kept on a record (roadmap 1.8, D24) opens the record it is on, which the row names: each attachment is read as
+        // its owner, in the user's agency, a removed one included (it keeps its record's restriction). An index record's file
+        // (PR 4c) names a record that carries no restriction, so it adds nothing below.
+        var attachmentIds = subjects.Where(s => s.RecordType == AuditSubjects.Attachment && s.RecordId is not null)
+            .Select(s => s.RecordId!.Value).Distinct().ToList();
+        if (attachmentIds.Count > 0)
+        {
+            var owners = await db.Attachments.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(a => a.AgencyId == agencyId && attachmentIds.Contains(a.Id))
+                .Select(a => new { a.OwnerType, a.OwnerId })
+                .ToListAsync(cancellationToken);
+            subjects = [.. subjects, .. owners.Select(o => AuditSubject.ById(AuditSubjects.FromOwnerType(o.OwnerType), o.OwnerId))];
+        }
 
         // Each subject resolved to the restrictable record its restriction is held on (a case's is its incident's), with, for a
         // case or one of its filings, the unit the case is assigned to, which covers it as its incident's unit does (owner, 6

@@ -50,6 +50,8 @@ public static partial class RequestExceptionClassifier
             Codes = batch.Refusals.Select(r => r.Code).Distinct(StringComparer.Ordinal).Take(20).ToArray(),
         },
         DomainException domain => new { Error = exception.GetType().Name, domain.Code },
+        // A file not served (roadmap 1.8): why, as a fixed code, so a pending scan is told apart from a kind only downloaded.
+        Attachments.AttachmentUnavailableException unavailable => new { Error = exception.GetType().Name, unavailable.Reason },
         _ => new { Error = exception.GetType().Name },
     };
 

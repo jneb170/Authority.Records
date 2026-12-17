@@ -5,12 +5,14 @@ using Modules.Records.Application.Attachments;
 namespace Infrastructure.IntegrationTests.TestInfrastructure;
 
 /// <summary>
-/// A record file store in memory (roadmap 1.8), for the request tests: what was stored under which key, and a hook run
-/// before each put so a test can make another upload win the record's next sequence first.
+/// A record file store in memory (roadmap 1.8), for the request tests: what was stored under which key, a hook run before
+/// each put so a test can make another upload win the record's next sequence first, and every stream handed out, so a test
+/// can say a file was never opened, or was closed.
 /// </summary>
 public sealed class MemoryRecordFileStore : IRecordFileStore
 {
     private readonly Dictionary<string, byte[]> _files = new(StringComparer.Ordinal);
+    private readonly List<Stream> _opened = [];
     private readonly Lock _gate = new();
 
     /// <summary>Run before a put stores its file (with its key); a test's way to race the upload.</summary>
@@ -28,6 +30,25 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
         }
     }
 
+    /// <summary>When set and it returns an exception for a key, opening that file throws it (a file there but unreadable).</summary>
+    public Func<string, Exception?>? FailOpen { get; set; }
+
+    /// <summary>Hand out streams that cannot seek, as an object store's download stream cannot.</summary>
+    public bool ForwardOnly { get; set; }
+
+    /// <summary>Hand out streams that open but fail on their first read, as a disk returning a read error does.</summary>
+    public bool FailReads { get; set; }
+
+    /// <summary>Every stream <see cref="OpenReadAsync"/> handed out, in order (a disposed one can no longer be read).</summary>
+    public IReadOnlyList<Stream> Opened
+    {
+        get
+        {
+            lock (_gate)
+                return [.. _opened];
+        }
+    }
+
     public async Task PutAsync(string key, Stream content, CancellationToken cancellationToken)
     {
         if (BeforePut is { } hook)
@@ -40,8 +61,18 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
 
     public Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken)
     {
+        if (FailOpen?.Invoke(key) is { } exception)
+            throw exception;
         lock (_gate)
-            return Task.FromResult<Stream?>(_files.TryGetValue(key, out var bytes) ? new MemoryStream(bytes, writable: false) : null);
+        {
+            if (!_files.TryGetValue(key, out var bytes))
+                return Task.FromResult<Stream?>(null);
+            Stream stream = FailReads ? new FailingReadStream(bytes)
+                : ForwardOnly ? new ForwardOnlyStream(bytes)
+                : new MemoryStream(bytes, writable: false);
+            _opened.Add(stream);
+            return Task.FromResult<Stream?>(stream);
+        }
     }
 
     public Task DeleteAsync(string key, CancellationToken cancellationToken)
@@ -69,6 +100,44 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
     {
         await Task.CompletedTask;
         yield break;
+    }
+}
+
+/// <summary>A seekable stream whose every read fails with an I/O error, closed once disposed.</summary>
+public sealed class FailingReadStream(byte[] bytes) : MemoryStream(bytes, writable: false)
+{
+    public override int Read(byte[] buffer, int offset, int count) => throw new IOException("The device is not ready.");
+
+    public override int Read(Span<byte> buffer) => throw new IOException("The device is not ready.");
+
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        Task.FromException<int>(new IOException("The device is not ready."));
+
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+        ValueTask.FromException<int>(new IOException("The device is not ready."));
+}
+
+/// <summary>A stream that reads forward only and cannot seek, closed once disposed.</summary>
+public sealed class ForwardOnlyStream(byte[] bytes) : Stream
+{
+    private readonly MemoryStream _inner = new(bytes, writable: false);
+
+    public override bool CanRead => _inner.CanRead;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+    public override void Flush() { }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _inner.Dispose();
+        base.Dispose(disposing);
     }
 }
 

@@ -6,7 +6,9 @@ using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Attachments.Commands.DownloadAttachment;
 using Modules.Records.Application.Attachments.Queries.GetAttachment;
+using Modules.Records.Application.Attachments.Queries.GetAttachmentContent;
 using Modules.Records.Application.Attachments.Queries.GetAttachmentsByOwner;
 using Modules.Records.Application.Cases.Commands.AssignCase;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
@@ -272,6 +274,10 @@ public sealed class ReadScopeTests : OrganizationHarness
             Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Incident, layout.ByA3)))).Message);
         Assert.Equal("Attachment not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new GetAttachmentQuery(file.Id)))).Message);
+        Assert.Equal("Attachment not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new GetAttachmentContentQuery(file.Id)))).Message);
+        Assert.Equal("Attachment not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Send(new DownloadAttachmentCommand(file.Id)))).Message);
         ActAs(OfficerA3, AgencyA, RoleNames.Officer);
         Assert.Equal(file.Id, Assert.Single(await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Incident, layout.ByA3))).Id);
         AsAdminA();

@@ -1382,6 +1382,17 @@ internal static partial class AuditLogEntryFactory
                     AuditMessageMaxLength));
         }
 
+        // Roadmap 1.8, D23: a file kept on a record, downloaded as stored, by its reference and kind (never its title or
+        // original name) and the record it is on.
+        if (e.OutputType == RecordOutputs.Attachment)
+        {
+            var file = string.IsNullOrEmpty(e.FilterDescription) ? "" : $" {Scrubbed(e.FilterDescription, tokenizer)}";
+            var record = $"{(e.SubjectRecordType ?? "record").ToLowerInvariant()}{(e.SubjectRecordNumber is { } n ? $" (record {n})" : "")}";
+            return new AuditLogMetadata("Information", e.SubjectRecordType ?? "Record", "Exported",
+                Truncate($"{label}{file} of {record} {(prepared ? "prepared for download" : "downloaded")} ({format}). Output {number}.",
+                    AuditMessageMaxLength));
+        }
+
         var filter = string.IsNullOrEmpty(e.FilterDescription) ? "" : "; " + Scrubbed(e.FilterDescription, tokenizer);
         if (e.Outcome == RecordOutputs.Refused)
         {

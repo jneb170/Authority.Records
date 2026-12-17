@@ -7,14 +7,16 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Attachments;
 
 /// <summary>
-/// How every attachment request finds its files (roadmap 1.8, D8 and D10): one place for the owner check and one for what an
-/// item shows, so the pseudonym rule (PR 4b) wraps both.
+/// How every attachment request finds its files (roadmap 1.8, D8, D10 and D12): one place for the owner check and the
+/// pseudonym rule, and one for what an item shows.
 /// <list type="bullet">
 /// <item>An attachment is seen by whoever may access its record (<see cref="AgencyRecordAccess.CanAccessOwnerAsync"/>: the
 /// owner's read permission, its agency, restrictions, read scope and deletion), and only by its own agency (the agency
 /// filter, D11).</item>
 /// <item>A removed one only by a holder of <c>records.delete</c> (<see cref="RecordAccess.CanSeeDeletedAttachments"/>) who may
 /// access its record, as a deleted narrative.</item>
+/// <item>A file that may name or show a protected victim (<see cref="AttachmentWithholding"/>) is listed by its sequence, type
+/// and date only to a user who may not see it, and every request naming it by id is refused (<see cref="AttachmentWithheldException"/>).</item>
 /// </list>
 /// Anything else is "not found", exactly as an id that does not exist.
 /// </summary>
@@ -29,10 +31,12 @@ internal static class AttachmentReads
             : db.Attachments;
 
     /// <summary>
-    /// The attachment a request names by id, removed or not as the user may see it, once its record passes the owner check;
-    /// "not found" otherwise. Tracked when the request changes it.
+    /// The attachment a request names by id, removed or not as the user may see it, once its record passes the owner check
+    /// ("not found" otherwise), and not withheld from the user (refused otherwise, D12), with the pseudonym rule it was decided
+    /// under. Tracked when the request changes it.
     /// </summary>
-    public static async Task<Attachment> LoadAsync(IApplicationDbContext db, Guid attachmentId, bool tracked, CancellationToken cancellationToken)
+    public static async Task<(Attachment Attachment, AttachmentWithholding Withholding)> LoadAsync(
+        IApplicationDbContext db, ICurrentUserContext user, Guid attachmentId, bool tracked, CancellationToken cancellationToken)
     {
         var query = Visible(db, includeRemoved: true);
         if (!tracked)
@@ -40,21 +44,33 @@ internal static class AttachmentReads
         var attachment = await query.FirstOrDefaultAsync(a => a.Id == attachmentId, cancellationToken);
         if (attachment is null || !await AgencyRecordAccess.CanAccessOwnerAsync(db, attachment.OwnerType, attachment.OwnerId, cancellationToken))
             throw new InvalidOperationException(NotFound);
-        return attachment;
+        var withholding = await AttachmentWithholding.ForOwnersAsync(db, user, [(attachment.OwnerType, attachment.OwnerId)], cancellationToken);
+        withholding.EnsureNotWithheld(attachment);
+        return (attachment, withholding);
     }
 
-    /// <summary>What a list or a details view shows of each attachment, with who added and removed it by name.</summary>
+    /// <summary>
+    /// What a list or a details view shows of each attachment, with who added and removed it by name: a withheld one by its
+    /// sequence, type and date only (D12). A holder shown a file that would be withheld has it named on the request's row.
+    /// </summary>
     public static async Task<IReadOnlyList<AttachmentDto>> ToDtosAsync(
-        IReadOnlyList<Attachment> attachments, IUserLookupService users, CancellationToken cancellationToken)
+        IReadOnlyList<Attachment> attachments, AttachmentWithholding withholding, IUserLookupService users, CancellationToken cancellationToken)
     {
         if (attachments.Count == 0)
             return [];
-        var userIds = attachments.Select(a => a.CreatedBy)
-            .Concat(attachments.Where(a => a.RemovedByUserId is not null).Select(a => a.RemovedByUserId!.Value))
+        var shown = attachments.Where(a => !withholding.Withholds(a)).ToList();
+        var userIds = shown.Select(a => a.CreatedBy)
+            .Concat(shown.Where(a => a.RemovedByUserId is not null).Select(a => a.RemovedByUserId!.Value))
             .Where(id => id != Guid.Empty)
             .Distinct()
             .ToList();
-        var names = await users.GetDisplayNamesAsync(userIds, cancellationToken);
-        return attachments.Select(a => AttachmentDto.From(a, names)).ToList();
+        var names = userIds.Count == 0 ? new Dictionary<Guid, string>() : await users.GetDisplayNamesAsync(userIds, cancellationToken);
+        return attachments.Select(a =>
+        {
+            if (withholding.Withholds(a))
+                return AttachmentDto.WithheldFrom(a);
+            withholding.RecordShown(a);
+            return AttachmentDto.From(a, names);
+        }).ToList();
     }
 }

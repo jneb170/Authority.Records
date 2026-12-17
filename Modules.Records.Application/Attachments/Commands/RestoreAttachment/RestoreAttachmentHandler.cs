@@ -7,7 +7,8 @@ using Modules.Records.Domain.Common.Exceptions;
 namespace Modules.Records.Application.Attachments.Commands.RestoreAttachment;
 
 /// <summary>
-/// The attachment through the owner check first (D10; a removed one is seen only by a holder of <c>records.delete</c>), then
+/// The attachment through the owner check first (D10; a removed one is seen only by a holder of <c>records.delete</c>) and the
+/// pseudonym rule (D12: one withheld from the user is refused), then
 /// the owner's rules (D8), then the agency's count: a restore that would put the record over <c>AttachmentMaxPerRecord</c> is
 /// refused as an upload would be. The aggregate refuses one that is not removed.
 /// </summary>
@@ -19,7 +20,7 @@ public sealed class RestoreAttachmentHandler(
 {
     public async Task Handle(RestoreAttachmentCommand request, CancellationToken cancellationToken)
     {
-        var attachment = await AttachmentReads.LoadAsync(db, request.AttachmentId, tracked: true, cancellationToken);
+        var (attachment, _) = await AttachmentReads.LoadAsync(db, currentUser, request.AttachmentId, tracked: true, cancellationToken);
         AttachmentOwnerRules.EnsureMayWrite(currentUser, attachment.OwnerType);
         await AttachmentOwnerRules.EnsureMayChangeAsync(
             db, currentUser, modificationContext, attachment.OwnerType, attachment.OwnerId, cancellationToken);

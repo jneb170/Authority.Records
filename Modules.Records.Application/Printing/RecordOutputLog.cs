@@ -103,6 +103,21 @@ public sealed class RecordOutputLog(
         return output;
     }
 
+    /// <summary>
+    /// Adds a file kept on a record that is being handed out as it was stored (roadmap 1.8, D23): an export of the record the
+    /// file is on; the caller saves, and hands the file over only once its audit row confirms it. Inside a request it is
+    /// <c>Prepared</c> until then.
+    /// </summary>
+    public RecordOutput AddDownload(Reservation r, string subjectRecordType, Guid subjectId, long? subjectRecordNumber, string description)
+    {
+        var scope = AuditScope.Current;
+        var output = RecordOutput.Download(r.JurisdictionId, r.AgencyId, r.Year, r.Number, subjectRecordType, subjectId,
+            subjectRecordNumber, description, r.UserId, r.AtUtc, prepared: scope is not null);
+        db.RecordOutputs.Add(output);
+        scope?.ConfirmOutput(output.Id);
+        return output;
+    }
+
     /// <summary>Adds an export that was refused; the caller saves, then refuses.</summary>
     public RecordOutput AddRefusedExport(Reservation r, string outputType, string format, string filterDescription, int matchedCount)
     {

@@ -189,11 +189,17 @@ public sealed class AuditRequestRule
             : null;
     });
 
-    /// <summary>The size of a file a print or export returned: a byte array, or a <c>Content</c> or <c>Bytes</c> property.</summary>
+    /// <summary>
+    /// The size of a file a print or export returned: a byte array, or a <c>Content</c> or <c>Bytes</c> property; or a stored
+    /// file handed out as a stream (roadmap 1.8), its recorded size.
+    /// </summary>
     public static long? ResponseBytes(object? response)
     {
         if (response is byte[] bytes)
             return bytes.Length;
+
+        if (response is Attachments.AttachmentContent file)
+            return file.Length;
 
         if (response is null)
             return null;
