@@ -190,7 +190,7 @@ source report); and the picklist types later phases need, with NCIC or NIBRS cod
 
 - `Modules.Records.Domain/Common/PicklistTypes.cs` lists every new type, grouped by phase;
   defaults are in `Common/PicklistDefaults.MasterIndices.cs`. Admin grouping and
-  descriptions are in `Modules.Records.UI/Helpers/PicklistAdminMetadata.cs`, which gains the
+  descriptions are in `Modules.Records.Application/Picklists/PicklistAdminMetadata.cs`, which gains the
   groups Report Involvements, Master Vehicle Index, Master Property Index and Master
   Organization Index.
 - Coded from the standards (`Value` is the code): `Ethnicity` (NCIC ETN, the same as NIBRS:
@@ -222,7 +222,7 @@ source report); and the picklist types later phases need, with NCIC or NIBRS cod
   `Common/PicklistDefaultsTests.cs` (column lengths, unique values, code counts and spot checks).
 - Application: `Involvements/InvolvementCommandValidatorTests.cs`,
   `Names/FindNameMatchesQueryValidatorTests.cs`; the role-coverage tests pick up the new
-  requests automatically. UI: `Admin/PicklistAdminMetadataTests.cs`.
+  requests automatically. Application: `Picklists/PicklistAdminMetadataTests.cs`.
 - Integration (SQLite, real pipeline): `Infrastructure.IntegrationTests/MasterIndices`, covering
   involvement flows, sequence numbers, unlink history, agency isolation, voided incidents,
   replay idempotency, rebuild for every agency, no personal data in outbox or audit payloads,
