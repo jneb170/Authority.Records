@@ -853,7 +853,24 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         // One at a time: the rebuild is held per jurisdiction across every host in the process, and each caller uses
         // the default jurisdiction, so two classes running side by side would refuse each other.
         await RebuildGate.WaitAsync();
-        try { await RebuildCoreAsync(agencyId); }
+        try
+        {
+            // The gate does not hold the app's own automatic rebuild (ApplicationMaintenanceCoordinator), which a request
+            // to any host in the process can start for the same jurisdiction: wait for it to finish, then run this one.
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    await RebuildCoreAsync(agencyId);
+                    return;
+                }
+                catch (Modules.Records.Domain.Common.Exceptions.DomainException running) when (running.Code == Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsHandler.AlreadyRunningCode && attempt < 5)
+                {
+                    await Modules.Records.Application.Admin.Commands.RebuildReadModels.RebuildReadModelsHandler
+                        .WhenIdleAsync(JurisdictionId).WaitAsync(TimeSpan.FromMinutes(2));
+                }
+            }
+        }
         finally { RebuildGate.Release(); }
     }
 
