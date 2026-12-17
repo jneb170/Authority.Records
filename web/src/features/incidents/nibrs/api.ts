@@ -1,9 +1,12 @@
 // The incident's NIBRS report over /api/v1 (Modules.Records.UI/Api/NibrsApiEndpoints.cs, roadmap 1.2): the view with its
-// segments, administrative answers and the check's findings (GET /incidents/{id}/nibrs), the offense, victim and
-// offender writes, cargo theft, the exceptional clearance, and the property's two edits (roadmap 1.10N: an offense's
-// answer None or Unknown, and the drug types reported first); and the code lists and field rules the editors follow
-// (GET /nibrs/code-lists, 1.2 PR 6c), so the screen holds no NIBRS code or rule of its own. The segment writes follow
-// the incident's lock (free on a draft nobody holds, the caller's lock afterwards); the clearance takes none.
+// segments, administrative answers, arrestees, Texas segments, report status and the check's findings (GET
+// /incidents/{id}/nibrs), the offense, victim and offender writes, cargo theft, the exceptional clearance, the property's
+// two edits (roadmap 1.10N: an offense's answer None or Unknown, and the drug types reported first), the Texas DPS
+// addendum's writes (the family violence override, the Segment 9 sexual assault lines and the Segment 8 drug seizure),
+// and recording what the state answered (its acceptance or deletion of the report); and the code lists and field rules
+// the editors follow (GET /nibrs/code-lists, 1.2 PR 6c), so the screen holds no NIBRS code or rule of its own. The
+// segment writes, the Texas ones included, follow the incident's lock (free on a draft nobody holds, the caller's lock
+// afterwards); the clearance and the state's answers take none.
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../../api/client';
 import type { components } from '../../../api/schema.gen';
@@ -28,6 +31,16 @@ export type NibrsPropertyDescription = components['schemas']['IncidentNibrsPrope
 export type NibrsDrugEntry = components['schemas']['IncidentNibrsDrugEntryDto'];
 export type NibrsDrugPriority = components['schemas']['IncidentNibrsDrugPriorityDto'];
 export type NibrsPropertyCodeLists = components['schemas']['NibrsPropertyCodeListsDto'];
+export type NibrsArrestee = components['schemas']['IncidentArresteeDto'];
+export type NibrsArrestRecord = components['schemas']['NibrsArrestRecordDto'];
+export type NibrsTexas = components['schemas']['IncidentNibrsTexasDto'];
+export type NibrsTexasCodeLists = components['schemas']['NibrsTexasCodeListsDto'];
+export type FamilyViolenceIndicator = components['schemas']['TexasFamilyViolenceIndicator'];
+export type TexasSexOffenseLineItem = components['schemas']['IncidentTexasSexOffenseDto'];
+export type TexasSexOffenseLine = components['schemas']['TexasSexOffenseLine'];
+export type TexasSexOffenseDetails = components['schemas']['TexasSexOffenseDetails'];
+export type TexasDrugSeizure = components['schemas']['TexasDrugSeizure'];
+export type NibrsReportStatus = components['schemas']['NibrsReportStatusDto'];
 
 export const nibrsKey = (incidentId: string) => [...incidentKeys.detail(incidentId), 'nibrs'] as const;
 
@@ -171,3 +184,45 @@ export const setClearance = (incidentId: string, body: ClearanceRequest) =>
 
 export const removeClearance = (incidentId: string, reason: string) =>
   unwrap(() => api.POST('/api/v1/incidents/{id}/nibrs/clearance/removal', { ...path(incidentId), body: { reason } }));
+
+/** The Texas family violence indicator (DPS T2): true or false sets it by hand, null reports the value the relationships give. */
+export const setTexasFamilyViolence = (incidentId: string, override: boolean | null) =>
+  unwrap(() =>
+    api.PUT('/api/v1/incidents/{id}/nibrs/texas/family-violence', { ...path(incidentId), body: { override } }),
+  );
+
+/** Replaces the Texas drug seizure (DPS Segment 8); a seizure with nothing entered clears it. */
+export const setTexasDrugSeizure = (incidentId: string, seizure: TexasDrugSeizure) =>
+  unwrap(() => api.PUT('/api/v1/incidents/{id}/nibrs/texas/drug-seizure', { ...path(incidentId), body: seizure }));
+
+export const addTexasSexOffense = (incidentId: string, line: TexasSexOffenseLine) =>
+  unwrap(() => api.POST('/api/v1/incidents/{id}/nibrs/texas/sexual-assault', { ...path(incidentId), body: line }));
+
+export const updateTexasSexOffense = (incidentId: string, lineId: string, line: TexasSexOffenseLine) =>
+  unwrap(() =>
+    api.PUT('/api/v1/incidents/{id}/nibrs/texas/sexual-assault/{lineId}', {
+      params: { path: { id: incidentId, lineId } },
+      body: line,
+    }),
+  );
+
+export const removeTexasSexOffense = (incidentId: string, lineId: string) =>
+  unwrap(() =>
+    api.DELETE('/api/v1/incidents/{id}/nibrs/texas/sexual-assault/{lineId}', {
+      params: { path: { id: incidentId, lineId } },
+    }),
+  );
+
+/**
+ * That the state accepted the report as it was shown: `expectedFingerprint` is the status's `currentFingerprint`, so a
+ * report changed since is refused (409 `concurrency`) and nothing is recorded. `acceptedOn` is the agency's date,
+ * yyyy-mm-dd; `reference` the state's confirmation number, optional.
+ */
+export const recordNibrsAcceptance = (
+  incidentId: string,
+  body: { expectedFingerprint: string; acceptedOn: string; reference: string | null },
+) => unwrap(() => api.POST('/api/v1/incidents/{id}/nibrs/acceptance', { ...path(incidentId), body }));
+
+/** That the state deleted its report of the incident; `deletedOn` is the agency's date, yyyy-mm-dd. */
+export const recordNibrsDeletion = (incidentId: string, deletedOn: string) =>
+  unwrap(() => api.POST('/api/v1/incidents/{id}/nibrs/deletion', { ...path(incidentId), body: { deletedOn } }));

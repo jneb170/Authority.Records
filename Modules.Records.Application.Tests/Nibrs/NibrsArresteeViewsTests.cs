@@ -44,6 +44,21 @@ public sealed class NibrsArresteeViewsTests
         Assert.True(dto.CanOpen);
         Assert.Equal("16", dto.Details!.Age);
         Assert.Equal("AR-1", dto.TransactionNumber);
+        // The codes' meanings, for the screen to show without a list of its own.
+        Assert.Equal("Not Applicable", dto.MultipleArresteeMeaning);
+        Assert.Equal("On-View Arrest (without a warrant or previous incident report)", dto.TypeOfArrestMeaning);
+        Assert.Equal("13A Aggravated Assault", dto.ArrestOffenseLabel);
+    }
+
+    [Fact]
+    public void AGroupBArrestOffense_IsNamedToo_AndAnUnknownCodeIsShownAsItIs()
+    {
+        var record = Record(NibrsArrestSourceKind.Arrest, Guid.NewGuid(), "AR-1");
+        string? Label(string code) => Assert.Single(NibrsArresteeViews.ForIncident(
+            Arrestees(record with { Details = record.Details with { ArrestOffenseCode = code } }), new Reader(Permissions.ArrestRead))).ArrestOffenseLabel;
+
+        Assert.Equal("90D Driving Under the Influence", Label("90D"));
+        Assert.Equal("ZZZ", Label("ZZZ"));
     }
 
     [Fact]
@@ -58,6 +73,10 @@ public sealed class NibrsArresteeViewsTests
         Assert.Null(dto.TransactionNumber);
         Assert.Null(dto.RecordId);
         Assert.Contains("a record you cannot open", dto.Label);
+        // DE 44 is the incident's and stays; the type of arrest and the offense are the record's and go with it.
+        Assert.Equal("Not Applicable", dto.MultipleArresteeMeaning);
+        Assert.Null(dto.TypeOfArrestMeaning);
+        Assert.Null(dto.ArrestOffenseLabel);
     }
 
     [Fact]

@@ -302,6 +302,53 @@ export const lists: NibrsCodeLists = {
   },
 };
 
+/** The Texas part of the lists (an agency in Texas): Segment 9's codes and limits, Segment 8's drug seizure codes. */
+export const texasLists: NonNullable<NibrsCodeLists['texas']> = {
+  sexOffense: list(
+    'T',
+    'Texas Sex Offense',
+    [
+      ['01', 'Sexual Assault of an Adult'],
+      ['03', 'Indecency with a Child by Exposure'],
+      ['06', 'Indecent Assault'],
+      ['08', 'Indecent Exposure'],
+    ],
+    10,
+  ),
+  extendedCodes: ['03', '06', '08'],
+  maxExtendedWeapons: 3,
+  maxExtendedInjuries: 5,
+  maxExtendedSuspectedOfUsing: 3,
+  maxExtendedBias: 5,
+  marijuanaFieldType: list('T4', 'Type Marijuana Fields and Gardens', [
+    ['1', 'Gardens'],
+    ['2', 'Wild Fields'],
+    ['3', 'Cultivated Fields'],
+    ['4', 'Greenhouses'],
+  ]),
+  labDrugType: list('T7', 'Type of Drug Manufactured', [
+    ['1', 'Methamphetamine'],
+    ['2', 'Amphetamines'],
+    ['3', 'P2P – Phenylacetone'],
+    ['4', 'PCP – Phencyclidine'],
+    ['5', '“Crack” cocaine'],
+    ['6', 'Other (Controlled Substances)'],
+  ]),
+  precursorMeasurement: list('T9', 'Type Measurement for Precursor Chemical', [
+    ['GM', 'Gram'],
+    ['KG', 'Kilogram'],
+    ['LT', 'Liter'],
+  ]),
+  maxSeizureCount: 9,
+  maxPrecursors: 6,
+  maxPrecursorQuantity: 9_999_999,
+  maxVictimSequence: 999,
+  maxOffenderSequence: 99,
+};
+
+/** The lists as a Texas agency gets them. */
+export const texasAgencyLists: NibrsCodeLists = { ...lists, texas: texasLists };
+
 /** The drug order of an incident with no seized drugs: the agency's, nothing chosen. */
 export const noDrugPriority = {
   incidentChoice: [],

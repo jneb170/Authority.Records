@@ -12434,6 +12434,12 @@
               "string"
             ]
           },
+          "arrestOffenseLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "canOpen": {
             "type": "boolean"
           },
@@ -12466,6 +12472,12 @@
           "multipleArresteeIndicator": {
             "type": "string"
           },
+          "multipleArresteeMeaning": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "recordId": {
             "format": "uuid",
             "type": [
@@ -12496,6 +12508,12 @@
             ]
           },
           "typeOfArrest": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "typeOfArrestMeaning": {
             "type": [
               "null",
               "string"
@@ -21086,6 +21104,10 @@
             "format": "int32",
             "type": "integer"
           },
+          "maxOffenderSequence": {
+            "format": "int32",
+            "type": "integer"
+          },
           "maxPrecursorQuantity": {
             "format": "int32",
             "type": "integer"
@@ -21095,6 +21117,10 @@
             "type": "integer"
           },
           "maxSeizureCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxVictimSequence": {
             "format": "int32",
             "type": "integer"
           },
@@ -21117,7 +21143,9 @@
           "precursorMeasurement",
           "maxSeizureCount",
           "maxPrecursors",
-          "maxPrecursorQuantity"
+          "maxPrecursorQuantity",
+          "maxVictimSequence",
+          "maxOffenderSequence"
         ],
         "type": "object"
       },

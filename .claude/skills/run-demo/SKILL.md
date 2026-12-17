@@ -162,8 +162,9 @@ start. The draft
 vehicle theft `10007` has none, so "Add from charges" offers 240. Report states (`Demo/DemoNibrsReports.cs`,
 idempotent, skipped once an incident has one): the state accepted the park narcotics `10009` as it stands, the
 burglary `10000` and the assault `10005` before a correction (changed since acceptance), and the trespass `10002`
-as a burglary it no longer reports (deletion needed), so the work queue at `/app/nibrs/queue` holds three. Recording
-an acceptance or deletion on a classic page takes one out until the nightly reset, unless a visitor's prepared or sent
+as a burglary it no longer reports (deletion needed), so the work queue at `/app/nibrs/queue` holds three; an
+incident's row opens the React incident's NIBRS section (Report status). Recording an acceptance or deletion there
+takes one out until the nightly reset, unless a visitor's prepared or sent
 NIBRS submission carries that report: it then waits at the state (D16) and both are refused
 (`nibrs.report.pending-at-state`) until the submission is discarded or withdrawn, or the nightly reset.
 

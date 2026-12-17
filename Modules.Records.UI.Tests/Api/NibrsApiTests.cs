@@ -291,6 +291,8 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(["GM", "KG", "OZ", "LB", "ML", "LT", "FO", "GL"], Codes(texas.GetProperty("precursorMeasurement")));
         Assert.Equal((9, 6, 9_999_999), (texas.GetProperty("maxSeizureCount").GetInt32(), texas.GetProperty("maxPrecursors").GetInt32(),
             texas.GetProperty("maxPrecursorQuantity").GetInt32()));
+        // A Segment 9 line's own numbers (T-904, T-905), as its validator bounds them.
+        Assert.Equal((999, 99), (texas.GetProperty("maxVictimSequence").GetInt32(), texas.GetProperty("maxOffenderSequence").GetInt32()));
     }
 
     [Fact]

@@ -242,19 +242,9 @@ describe('reading', () => {
 
     expect(screen.queryByRole('button', { name: /Add offense|Edit|Remove|Add from charges/ })).not.toBeInTheDocument();
     expect(screen.getByText('TX1234500')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /classic view/ })).toHaveAttribute(
-      'href',
-      '/incidents/10005#nibrs-section',
-    );
+    // Classic B4: nothing of the section is left to the classic page.
+    expect(screen.queryByRole('link', { name: /classic view/ })).not.toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
-  });
-
-  it("names the Texas segments among what stays on the classic page only where the view carries Texas's", async () => {
-    view = emptyNibrs({ texas: {} as IncidentNibrs['texas'] });
-    show();
-    expect(
-      await screen.findByRole('link', { name: /Arrestees, the Texas segments and the report's status/ }),
-    ).toBeInTheDocument();
   });
 
   const reportStatus = (lastSubmission: NonNullable<IncidentNibrs['reportStatus']>['lastSubmission']) =>

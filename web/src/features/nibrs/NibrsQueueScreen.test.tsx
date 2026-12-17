@@ -1,5 +1,5 @@
 // The NIBRS work queue with the router and the API replaced: each row's record, status, report, change and times; the
-// links to each record type's classic page; the tabs and the request each sends; the empty queue of each tab; and a
+// links to each record's NIBRS section (the React incident's, an arrest's or a citation's classic page); the tabs and the request each sends; the empty queue of each tab; and a
 // refusal (roles change mid-session) shown as the server words it; the re-check button (roadmap 1.10N), its outcome and
 // the queue read again after it.
 import type { ReactNode } from 'react';
@@ -152,7 +152,7 @@ describe('the NIBRS work queue', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it("makes each row one link to its own type's classic page, at its NIBRS section", async () => {
+  it("makes each row one link to its record's NIBRS section: the React incident's, an arrest's or citation's classic page", async () => {
     rows = [
       item(),
       item({
@@ -172,9 +172,9 @@ describe('the NIBRS work queue', () => {
     ];
     mount();
     const open = (name: string) => screen.findByRole('row', { name });
-    expect(await open('Incident #10007, classic view, opens its NIBRS section')).toHaveAttribute(
+    expect(await open('Incident #10007, opens its NIBRS section')).toHaveAttribute(
       'data-href',
-      '/incidents/10007#nibrs-section',
+      '/app/incidents/11111111-1111-1111-1111-111111111111#sec-nibrs',
     );
     expect(await open('Arrest #20003, classic view, opens its NIBRS section')).toHaveAttribute(
       'data-href',
