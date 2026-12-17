@@ -25,8 +25,8 @@ export type ChargeFieldErrors = Partial<Record<'offenseName' | 'level', string>>
 
 /**
  * The levels a row of `state` may carry, with their labels, in the catalog's order. A state the server does not list (a
- * row stored with no state, or the agency's state unread) offers every level, as the classic page did: the server still
- * refuses a Texas level for another state.
+ * row stored with no state) offers every level, as the classic page did: the server still refuses a Texas level for
+ * another state.
  */
 export function levelsFor(states: ChargeStates, state: string): { id: string; label: string }[] {
   const allowed = states.states.find((s) => s.code === state)?.levels;

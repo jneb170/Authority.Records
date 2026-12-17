@@ -241,7 +241,7 @@ bUnit test covered.
   `check-deploy.js`, and the last one rolls back a deploy. A0 comes first for that reason. The crawl keeps `/app` entries
   only; every classic entry removed needs the React page checked in the same PR.
 - **bUnit tests must move, not vanish.** `Nibrs/*`, `Names/*`, `Admin/AuditLogViewerTests`, `ConfigurationsPrintSectionsTests`,
-  `AdminChargesPageTests` and the form-accessibility tests assert behaviour (clearance rules, audit masking, print sections).
+  `AdminChargesPageTests` (moved to `ChargeAdminApiTests` in B5b) and the form-accessibility tests assert behaviour (clearance rules, audit masking, print sections).
   For each, name the Vitest or Playwright test that covers it, or keep it if it tests server code. A removal PR lists them.
 - **Audit and access coverage.** `RequestAuditCoverageTests` is about requests, which do not go, but `PageRefusal*`,
   `PagePermissionBaselineTests`, `ClassicNamePageAuditTests` and `PageRefusalAuditRecorderTests` test page behaviour; once

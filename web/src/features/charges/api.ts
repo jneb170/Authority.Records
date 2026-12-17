@@ -6,7 +6,7 @@
 //
 // The keys sit under the pickers' ['charges'] (api/lookups.ts), so a change here invalidates that root and every picker
 // reads the catalog afresh: a switched-off charge leaves them, a new one joins.
-import { queryOptions } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { api, postFormWithProgress, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
 
@@ -55,6 +55,8 @@ export const chargeCatalogQuery = (search: CatalogSearch) =>
           },
         }),
       ),
+    // While the next search is asked, the last answer stays on screen rather than a loading line on every word typed.
+    placeholderData: keepPreviousData,
   });
 
 /** The most rows the server answers (SearchChargesHandler.MaxResults). */
