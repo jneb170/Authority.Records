@@ -25,8 +25,9 @@ export function RelationshipsScreen({ area, recordNumber }: { area: Relationship
   const { data, error } = useQuery({ ...relationshipsQuery(area, number), enabled: valid });
   const title = data ? `Records related to ${data.source.title}` : `Related records of ${singular} ${number}`;
   useEffect(() => {
-    document.title = `${title} — Authority Records`;
-  }, [title]);
+    // A number that is not one gets the not-found page, which sets its own title.
+    if (valid) document.title = `${title} — Authority Records`;
+  }, [title, valid]);
 
   if (!valid) return <NotFoundScreen />;
   if (error)

@@ -61,3 +61,11 @@
 .itemTitle {
   font-weight: 600;
 }
+
+/* A record link on a line of its own: the target size (frontend-conventions, Accessibility), as search's results. */
+a.itemTitle {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-height: var(--link-target);
+}

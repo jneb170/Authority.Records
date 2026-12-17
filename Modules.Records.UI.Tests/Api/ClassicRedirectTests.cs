@@ -362,12 +362,17 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         "arrest", AuditSubjects.Arrest, "ArrestRecordNumber", Permissions.ArrestRead)]
     [InlineData("/citations/123456789/relationships", "/citations/{CitationRecordNumber:long}/relationships",
         "citation", AuditSubjects.Citation, "CitationRecordNumber", Permissions.CitationRead)]
+    [InlineData("/incidents/10005/citations/123456789/relationships", "/incidents/{IncidentRecordNumber:long}/citations/{CitationRecordNumber:long}/relationships",
+        "citation", AuditSubjects.Citation, "CitationRecordNumber", Permissions.CitationRead)]
+    [InlineData("/incidents/123456789/relationships", "/incidents/{IncidentRecordNumber:long}/relationships",
+        "incident", AuditSubjects.Incident, "IncidentRecordNumber", Permissions.IncidentRead)]
     public async Task A_refused_relationships_address_names_its_record_as_the_page_did(
         string address, string template, string noun, string recordType, string routeValue, string needs)
     {
         // The classic Relationships pages named the record their number found (PageRefusalAuditRecorder, by the page's
         // folder), and a nested page the incident after it. The rows name each number by its type (B3), so a refusal still
-        // names the record first. A dispatcher reads neither arrests nor citations, in an agency of its own.
+        // names the record first (the message and the row's record are the first subject's), never the incident it was
+        // reached through. A dispatcher reads neither incidents, arrests nor citations, in an agency of its own.
         var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, await NewAgencyAsync());
         using var client = await host.SignedInAsync(dispatcher);
 
