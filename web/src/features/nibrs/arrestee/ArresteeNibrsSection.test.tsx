@@ -21,6 +21,14 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }));
 
+vi.mock('./reportStatusApi', () => ({
+  recordArresteeAcceptance: () => Promise.resolve(),
+  recordArresteeDeletion: (source: { sourceKind: string; sourceId: string }, on: string) => {
+    deleted.push({ kind: source.sourceKind, id: source.sourceId, on });
+    return Promise.resolve();
+  },
+}));
+
 const citationId = 'cccc0000-0000-4000-8000-000000000001';
 const incidentId = 'iiii0000-0000-4000-8000-000000000001';
 const settings = {
@@ -33,7 +41,7 @@ const writer = ['citation.read', 'citation.write', 'incident.read'];
 
 let report: ArresteeReport;
 let reads = 0;
-const deleted: string[] = [];
+const deleted: { kind: string; id: string; on: string }[] = [];
 const save = vi.fn<(details: unknown) => Promise<unknown>>();
 const setLink = vi.fn<(incident: string, on: boolean) => Promise<unknown>>();
 
@@ -99,11 +107,6 @@ function show({ editing = false, permissions = writer }: { editing?: boolean; pe
     codeLists: { queryKey: ['citation-nibrs-code-lists'], queryFn: () => Promise.resolve(arresteeLists) },
     save,
     setLink,
-    recordAcceptance: () => Promise.resolve(),
-    recordDeletion: (on: string) => {
-      deleted.push(on);
-      return Promise.resolve();
-    },
     mayWrite: permissions.includes('citation.write'),
     enabled: () => true,
   };
@@ -185,7 +188,7 @@ describe("a citation's NIBRS section", () => {
     await userEvent.click(screen.getByRole('option', { name: '90Z All Other Offenses (from the charges)' }));
     await userEvent.clear(within(form).getByRole('textbox', { name: 'Age (DE 47)' }));
     expect(onActivity).toHaveBeenCalled();
-    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith(true));
+    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith({ fields: true, any: true }));
     const before = reads;
     await userEvent.click(screen.getByRole('button', { name: 'Save NIBRS fields' }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
@@ -202,7 +205,7 @@ describe("a citation's NIBRS section", () => {
     });
     expect(await screen.findByText('The NIBRS fields are saved.')).toBeInTheDocument();
     await waitFor(() => expect(reads).toBeGreaterThan(before));
-    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith(false));
+    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith({ fields: false, any: false }));
   });
 
   it('offers a second weapon only after a first that does not stand alone, and automatic only for a firearm', async () => {
@@ -316,8 +319,38 @@ describe("a citation's NIBRS section", () => {
     const buttons = screen.getAllByRole('button', { name: 'Record deletion' });
     await userEvent.click(buttons[buttons.length - 1] as HTMLElement);
     await waitFor(() => expect(deleted).toHaveLength(1));
+    expect(deleted[0]).toMatchObject({ kind: 'Citation', id: citationId });
     await waitFor(() => expect(reads).toBeGreaterThan(readsBefore));
     expect(await screen.findByText("The state's deletion is recorded.")).toBeInTheDocument();
+  });
+
+  it("sends the state's answer to the apprehension's record that holds the report, and says which", async () => {
+    report = {
+      ...report,
+      reportKind: 'GroupB',
+      incidents: [],
+      reportStatus: {
+        sourceKind: 'Arrest',
+        sourceId: 'arr-1',
+        isReported: true,
+        status: 'DeletionNeeded',
+        notReportedReason: 'The arrest was voided.',
+        currentFingerprint: null,
+        acceptedOn: '2026-11-25',
+        acceptedReference: null,
+        deletedOn: null,
+        changeSummary: null,
+        lastSubmission: null,
+      } as unknown as NonNullable<ArresteeReport['reportStatus']>,
+    };
+    show({ permissions: [...writer, 'nibrs.report'] });
+    expect(await screen.findByText(/its report is held by arrest #10007/)).toBeInTheDocument();
+    expect(screen.getByText(/The state holds a report of this arrest that is no longer made/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Record deletion' }));
+    const buttons = screen.getAllByRole('button', { name: 'Record deletion' });
+    await userEvent.click(buttons[buttons.length - 1] as HTMLElement);
+    await waitFor(() => expect(deleted).toHaveLength(1));
+    expect(deleted[0]).toMatchObject({ kind: 'Arrest', id: 'arr-1' });
   });
 
   it("says a Group B report's status about the citation, and why a reader cannot record the state's acceptance", async () => {

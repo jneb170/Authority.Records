@@ -633,10 +633,13 @@ gave the React citation what only that page offered.
   "Summoned/Cited"), and "Edit NIBRS fields" in Modify for `citation.write` edits them under the citation's lock with
   the code lists of a new `GET /api/v1/citations/nibrs/code-lists` (`GetCitationNibrsCodeListsQuery`, `citation.read`,
   audited as reference: `/nibrs/code-lists` needs `incident.read`; the tables are the ones the save validates against).
-  An edit open when the server's details change is closed with a warning; ending Modify drops it, and an open edit
-  counts as unsaved for the leave guard. The section lists the apprehension's other records, the linked incidents with
+  An edit open when the server's details change is closed with a warning; ending Modify drops it. Fields typed there
+  and not saved count as unsaved: leaving asks, Release asks, and the citation's Save keeps the edit open for them (a
+  typed state's answer, which needs no lock, makes only leaving ask). The section lists the apprehension's other records, the linked incidents with
   "Reported as the arrestee of incident X" (for `incident.read`, sent at once), the findings, the report status with the
-  state's acceptance and deletion (`ReportStatusPanel` with `record="citation"`) and the last submission. The NIBRS
+  state's acceptance and deletion (`ReportStatusPanel`) and the last submission. The status is the apprehension's:
+  when its report is held by another of its records (the primary, or the one the state accepted), the section names
+  that record and sends the state's answers to it (`nibrs/arrestee/reportStatusApi.ts`), as the classic panel did. The NIBRS
   queue, the submission screen and the incident's arrestees open a citation's row there.
 - The classic page and the "Open in the classic view" link stay until B6b removes them.
 

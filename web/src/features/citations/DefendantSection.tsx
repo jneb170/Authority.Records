@@ -325,7 +325,7 @@ export function DefendantSection({
           )}
           {!snapshot && (
             <p className={styles.muted}>
-              {defendant.id
+              {defendant.id && !removeStaged
                 ? 'No details were recorded for the defendant. Saving the citation with none typed here copies them from the name record.'
                 : 'No details were recorded for the defendant.'}
             </p>

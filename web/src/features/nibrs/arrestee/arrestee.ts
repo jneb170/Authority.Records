@@ -16,6 +16,10 @@ export type ArresteeKind = 'Arrest' | 'Citation';
 /** The record's name in a sentence: "arrest" or "citation". */
 export const recordNoun = (kind: ArresteeKind) => (kind === 'Arrest' ? 'arrest' : 'citation');
 
+/** The noun for the record that holds the report the status is about (the apprehension's, not always the one shown). */
+export const statusNoun = (sourceKind: string, fallback: 'arrest' | 'citation') =>
+  sourceKind === 'Arrest' ? 'arrest' : sourceKind === 'Citation' ? 'citation' : fallback;
+
 /** How the record is reported now (the server's `reportKind`), in a sentence, as the classic section words it. */
 export function reportKindText(report: ArresteeReport, kind: ArresteeKind): string {
   switch (report.reportKind) {

@@ -23,7 +23,7 @@ import { NarrativesSection } from '../../components/NarrativesSection';
 import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { citationAttachmentOwner } from './citationAttachments';
 import { citationNibrsOwner } from './citationNibrs';
-import { ArresteeNibrsSection } from '../nibrs/arrestee/ArresteeNibrsSection';
+import { ArresteeNibrsSection, type NibrsDraft } from '../nibrs/arrestee/ArresteeNibrsSection';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -227,7 +227,7 @@ function CitationRecord({
         .join(' ')
     : undefined;
   // Something typed in the NIBRS section and not saved: the page asks before leaving, as for the citation's own fields.
-  const [nibrsDraft, setNibrsDraft] = useState(false);
+  const [nibrsDraft, setNibrsDraft] = useState<NibrsDraft>({ fields: false, any: false });
   const edit = useCitationEditing(citation, settings, holderName, when, lastRecorded, nibrsDraft);
   // Just created (CitationCreateScreen): said once on this history entry.
   const created = useRouterState({ select: (s) => s.location.state.citationCreated });

@@ -93,6 +93,7 @@ import {
   type PartsProps,
 } from './CitationParts';
 import styles from './citations.module.css';
+import type { NibrsDraft } from '../nibrs/arrestee/ArresteeNibrsSection';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 export const citationFormId = 'citation';
@@ -157,8 +158,12 @@ export function useCitationEditing(
   when: (utc: string) => string,
   /** When the snapshot was last recorded, formatted, and by whom (a copy or a save of typed details). */
   lastRecorded?: string,
-  /** Something typed elsewhere on the record (its NIBRS section) and not saved: leaving asks first, as for the fields. */
-  otherDraft = false,
+  /**
+   * Something typed in the record's NIBRS section and not saved: `any` makes leaving ask first, as for the fields;
+   * `fields` (the arrestee fields, which are saved under this lock) also keeps the edit open after Save and makes
+   * Release ask.
+   */
+  otherDraft: NibrsDraft = { fields: false, any: false },
 ): CitationEditing {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -383,7 +388,7 @@ export function useCitationEditing(
         // lock left held made the next Modify look like a resumed one ("Resume editing") with its warning again. The
         // save before an Issue keeps it: Issue is sent under it next. So does a save with the NIBRS fields still open:
         // they are saved by their own button, under this lock, and ending the edit would drop what was typed there.
-        if (!keepLock && !otherDraft) await lock.stopEditing().catch(() => undefined);
+        if (!keepLock && !otherDraft.fields) await lock.stopEditing().catch(() => undefined);
       } catch (e) {
         if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) {
           setConflict(true);
@@ -508,7 +513,7 @@ export function useCitationEditing(
   };
   const release = async () => {
     // The NIBRS fields open with typed values count too: releasing drops them.
-    if (dirty || otherDraft) return setConfirmRelease(true);
+    if (dirty || otherDraft.fields) return setConfirmRelease(true);
     // Nothing that would still change the citation, but a staged link someone else has since made may remain: it
     // goes too, so read mode and the next Modify do not show it.
     clearStaged();
@@ -609,7 +614,7 @@ export function useCitationEditing(
   // After an edit ended unsaved the values stay on screen, read only (the banners say so), not the record's facts.
   const showFields = editing || unsaved;
   const readOnly = !editing;
-  const blocker = useUnsavedGuard(unsaved || otherDraft);
+  const blocker = useUnsavedGuard(unsaved || otherDraft.any);
 
   const typed = form.watch('issueDate');
   // The issue date's date part, as typed while editing (the charge search's effectiveOn and the "not in effect"

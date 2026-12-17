@@ -22,6 +22,7 @@ import { LastSubmissionBlock } from '../../incidents/nibrs/LastSubmissionBlock';
 import { SaveProblem } from '../../incidents/nibrs/NibrsFields';
 import { ReportStatusPanel } from '../../incidents/nibrs/ReportStatusPanel';
 import styles from '../../incidents/nibrs/nibrs.module.css';
+import { recordArresteeAcceptance, recordArresteeDeletion } from './reportStatusApi';
 import { todayIn } from '../../names/nameDisplay';
 import {
   ageHint,
@@ -35,6 +36,7 @@ import {
   offersSecondWeapon,
   personText,
   recordNoun,
+  statusNoun,
   reportKindText,
   toArresteeDetails,
   type ArresteeCodeLists,
@@ -54,6 +56,11 @@ export interface OwnedQuery<T> {
   queryFn?(context: QueryFunctionContext): T | Promise<T>;
 }
 
+export interface NibrsDraft {
+  fields: boolean;
+  any: boolean;
+}
+
 /** The record the report is about, and how the section reads and changes it (citationNibrs.ts for a citation). */
 export interface ArresteeNibrsOwner {
   kind: ArresteeKind;
@@ -62,12 +69,6 @@ export interface ArresteeNibrsOwner {
   codeLists: OwnedQuery<ArresteeCodeLists>;
   save: (details: ArresteeDetails) => Promise<unknown>;
   setLink: (incidentId: string, reportAsArrestee: boolean) => Promise<unknown>;
-  recordAcceptance: (body: {
-    expectedFingerprint: string;
-    acceptedOn: string;
-    reference: string | null;
-  }) => Promise<unknown>;
-  recordDeletion: (deletedOn: string) => Promise<unknown>;
   /** The record's write permission (citation.write): the fields and the switches are offered while it is edited. */
   mayWrite: boolean;
   /** The read's gate, asked when a fetch is decided: off once the record is deleted in this tab. */
@@ -83,7 +84,11 @@ export interface ArresteeNibrsSectionProps {
   /** The lock's noteActivity, so typing here keeps the record's lock. */
   onActivity?: () => void;
   /** Whether something typed here is not saved: the page asks before leaving. */
-  onDraft?: (hasInput: boolean) => void;
+  /**
+   * What is typed and not saved: `fields` the arrestee fields, which go under the record's lock (so its edit stays open
+   * for them), `any` those or the state's answer, which needs no lock (leaving the screen asks for either).
+   */
+  onDraft?: (draft: NibrsDraft) => void;
 }
 
 const formId = 'arrestee-nibrs';
@@ -142,8 +147,8 @@ export function ArresteeNibrsSection({
 
   const typed = open !== undefined && formChanged(open.form, open.opened);
   useEffect(() => {
-    onDraft?.(typed || statusDraft);
-    return () => onDraft?.(false);
+    onDraft?.({ fields: typed, any: typed || statusDraft });
+    return () => onDraft?.({ fields: false, any: false });
   }, [typed, statusDraft, onDraft]);
   useEffect(() => {
     if (done) focusWhenPresent(() => doneRef.current);
@@ -229,6 +234,7 @@ export function ArresteeNibrsSection({
   };
 
   const others = report.records.filter((r) => r.id !== owner.recordId);
+  const status = report.reportStatus;
   const juvenileShown = d.isJuvenile || Boolean(d.juvenileDisposition);
 
   return (
@@ -541,20 +547,26 @@ export function ArresteeNibrsSection({
         </section>
       )}
 
-      {report.reportStatus && (
+      {report.reportStatus && report.reportStatus.sourceId !== owner.recordId && (
+        <p className={styles.muted}>
+          {heldBy(report.records, report.reportStatus.sourceId, report.reportStatus.sourceKind)}
+        </p>
+      )}
+      {status && (
         <ReportStatusPanel
-          status={report.reportStatus}
-          record={noun}
+          status={status}
+          // The status is the apprehension's: its report may be held by another of its records (reportStatusApi.ts).
+          record={statusNoun(status.sourceKind, noun)}
           canRecord={hasPermission(user, Permissions.nibrsReport)}
           today={todayIn(settings.timeZoneId)}
           hotkeys={settings.hotkeys}
           onDraft={setStatusDraft}
           recordAcceptance={async (expectedFingerprint, acceptedOn, reference) => {
-            await owner.recordAcceptance({ expectedFingerprint, acceptedOn, reference });
+            await recordArresteeAcceptance(status, { expectedFingerprint, acceptedOn, reference });
             await reread().catch(() => undefined);
           }}
           recordDeletion={async (deletedOn) => {
-            await owner.recordDeletion(deletedOn);
+            await recordArresteeDeletion(status, deletedOn);
             await reread().catch(() => undefined);
           }}
           reread={reread}
@@ -569,4 +581,12 @@ export function ArresteeNibrsSection({
       )}
     </div>
   );
+}
+
+/** Which record of the apprehension holds the report whose status is shown, when it is not the one on screen. */
+function heldBy(records: ArresteeReport['records'], sourceId: string, sourceKind: string): string {
+  const held = records.find((r) => r.id === sourceId);
+  const noun = statusNoun(sourceKind, 'arrest');
+  const name = held?.recordNumber != null ? `${noun} #${held.recordNumber}` : `another ${noun} of this apprehension`;
+  return `The apprehension is reported once: its report is held by ${name}, and the state's answers below are recorded on it.`;
 }

@@ -724,6 +724,17 @@ describe('the defendant and the snapshot', () => {
     expect(saved[0]).toMatchObject({ defendantNameId: null, atTimeOfName: null });
   });
 
+  it('does not promise a copy from the name record once a removal is staged on a citation with no details', async () => {
+    record = { ...withDefendant, atTimeOfName: null } as unknown as Citation;
+    mount();
+    await modify();
+    expect(screen.getByText(/copies them from the name record/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the defendant' }));
+    await screen.findByRole('button', { name: 'Keep the defendant' });
+    expect(screen.queryByText(/copies them from the name record/)).toBeNull();
+    expect(screen.getByText('No details were recorded for the defendant.')).toBeInTheDocument();
+  });
+
   it('drops a staged removal when the defendant as recorded is chosen again', async () => {
     mount();
     await modify();

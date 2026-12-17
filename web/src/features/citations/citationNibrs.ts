@@ -2,7 +2,7 @@
 // retirement B6): its report under the citation's detail key, so the citation's own save reads it again (the server
 // fills DE 45 and 47 to 50 from the defendant and charges), the lists, and the changes (/citations/{id}/nibrs). Each
 // is the server's to allow: the fields and the switches need citation.write and the citation's edit rules, a switch
-// incident.read too, the state's answers nibrs.report.
+// incident.read too. The state's answers go to the record holding the report (nibrs/arrestee/reportStatusApi.ts).
 import { queryOptions } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { CurrentUser } from '../../auth/session';
@@ -43,10 +43,6 @@ export function citationNibrsOwner(citationId: string, user: CurrentUser, enable
           body: { reportAsArrestee },
         }),
       ),
-    recordAcceptance: (body) =>
-      unwrap(() => api.POST('/api/v1/citations/{id}/nibrs/acceptance', { ...path(citationId), body })),
-    recordDeletion: (deletedOn) =>
-      unwrap(() => api.POST('/api/v1/citations/{id}/nibrs/deletion', { ...path(citationId), body: { deletedOn } })),
     mayWrite: hasPermission(user, Permissions.citationWrite),
     enabled,
   };
