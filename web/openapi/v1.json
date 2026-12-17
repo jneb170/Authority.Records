@@ -6145,6 +6145,9 @@
             "format": "int32",
             "type": "integer"
           },
+          "attachmentTypeRequired": {
+            "type": "boolean"
+          },
           "citationCorrectionReasonRequired": {
             "type": "boolean"
           },
@@ -6200,7 +6203,8 @@
           "citationMinimumWaivedOnEarlierHearingDemand",
           "citationCorrectionReasonRequired",
           "attachmentFileKinds",
-          "attachmentMaxFileMegabytes"
+          "attachmentMaxFileMegabytes",
+          "attachmentTypeRequired"
         ],
         "type": "object"
       },

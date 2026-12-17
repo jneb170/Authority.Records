@@ -3,7 +3,9 @@ import { useId, type ReactNode } from 'react';
 import {
   Button as AriaButton,
   Checkbox as AriaCheckbox,
+  DropZone,
   FieldError,
+  FileTrigger,
   Input,
   Label,
   ListBox,
@@ -16,7 +18,7 @@ import {
   TextField as AriaTextField,
   type TextFieldProps as AriaTextFieldProps,
 } from 'react-aria-components';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Paperclip } from 'lucide-react';
 import styles from './fields.module.css';
 
 interface FieldChrome {
@@ -248,6 +250,110 @@ export function CheckboxField({ label, description, error, className, inputRef, 
       )}
       {error && (
         <p id={errorId} role="alert" className={`${styles.error} ${styles.checkboxNote}`}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export interface FileFieldProps {
+  label: string;
+  description?: ReactNode;
+  /** A server or client error for the file: announced, and tied to the button that chooses it. */
+  error?: string;
+  isRequired?: boolean;
+  /** The content types the system's file picker offers (`accept`); a file of another type may still be dropped. */
+  acceptedFileTypes?: readonly string[];
+  /** The file chosen, if any. */
+  file: File | undefined;
+  onChange: (file: File) => void;
+  isDisabled?: boolean;
+  /** The choose button's id, for links to it (an error summary). Generated when absent. */
+  id?: string;
+  /** How the chosen file is described under the button: its name and size, by default its name. */
+  describeFile?: (file: File) => string;
+}
+
+/**
+ * One file, chosen with a button that opens the system's picker (React Aria's FileTrigger, keyboard first) or dropped on
+ * the field (DropZone, which also takes a paste from the keyboard): never drag-only. The label names the group and the
+ * button; the chosen file, the hint and the error are read with the button.
+ */
+export function FileField({
+  label,
+  description,
+  error,
+  isRequired,
+  acceptedFileTypes,
+  file,
+  onChange,
+  isDisabled,
+  id,
+  describeFile = (f) => f.name,
+}: FileFieldProps) {
+  const baseId = useId();
+  const buttonId = id ?? `${baseId}-choose`;
+  const labelId = `${baseId}-label`;
+  const chosenId = `${baseId}-chosen`;
+  const descriptionId = description ? `${baseId}-description` : undefined;
+  const errorId = error ? `${baseId}-error` : undefined;
+  const describedBy = [chosenId, descriptionId, errorId].filter(Boolean).join(' ');
+  return (
+    <div className={styles.field} role="group" aria-labelledby={labelId} data-invalid={error ? true : undefined}>
+      <span id={labelId} className={styles.label}>
+        {label}
+        {isRequired && (
+          <>
+            <span aria-hidden="true" className={styles.required}>
+              *
+            </span>
+            <span className="sr-only">&nbsp;(required)</span>
+          </>
+        )}
+      </span>
+      <DropZone
+        className={styles.dropZone}
+        isDisabled={isDisabled}
+        aria-label={`${label}: drop a file here`}
+        // Any file may be dropped (no getDropOperation): the form's own check says what is wrong with one, which a
+        // refused drop would not.
+        onDrop={async (e) => {
+          const item = e.items.find((i) => i.kind === 'file');
+          if (item?.kind === 'file') onChange(await item.getFile());
+        }}
+      >
+        <FileTrigger
+          acceptedFileTypes={acceptedFileTypes ? [...acceptedFileTypes] : undefined}
+          onSelect={(files) => {
+            const chosen = files?.[0];
+            if (chosen) onChange(chosen);
+          }}
+        >
+          <AriaButton
+            id={buttonId}
+            isDisabled={isDisabled}
+            aria-labelledby={`${labelId} ${buttonId}`}
+            aria-describedby={describedBy}
+            aria-invalid={error ? true : undefined}
+            className={styles.fileButton}
+          >
+            <Paperclip aria-hidden="true" />
+            {file ? 'Choose another file' : 'Choose a file'}
+          </AriaButton>
+        </FileTrigger>
+        <span className={styles.description}>or drop one here</span>
+      </DropZone>
+      <p id={chosenId} className={styles.fileChosen}>
+        {file ? describeFile(file) : 'No file chosen.'}
+      </p>
+      {description && (
+        <p id={descriptionId} className={styles.description}>
+          {description}
+        </p>
+      )}
+      {error && (
+        <p id={errorId} role="alert" className={styles.error}>
           {error}
         </p>
       )}

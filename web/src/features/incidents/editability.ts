@@ -26,6 +26,11 @@ export interface IncidentEditability {
     /** Supplements are written on the case page, never here. */
     supplements: false;
     nibrs: boolean;
+    /**
+     * Its files (roadmap 1.8, A12): while it can be modified, on an approved report through the amendment Modify opens
+     * (A3); unlike its narratives, an approved report takes files in an amendment.
+     */
+    attachments: boolean;
   };
 }
 
@@ -57,6 +62,7 @@ export function incidentEditability(incident: Incident, user: CurrentUser): Inci
       narratives: canModify && !narrativesFixed,
       supplements: false,
       nibrs: canModify,
+      attachments: canModify,
     },
   };
 }

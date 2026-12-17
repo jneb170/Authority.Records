@@ -133,6 +133,8 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents' },
     { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident' },
     { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
+    // Roadmap 1.8 PR 6: the attachments section (empty until PR 8b seeds files) and its upload dialog.
+    { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'attachment upload dialog' },
     { route: '/app/incidents/new' },
     { route: '/app/incidents?deleted=true', as: 'deleted' },
     // Lock take-over between two visitors (crawlTakeOver): the dialog, editing after it, the former holder's notice.

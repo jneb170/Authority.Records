@@ -33,6 +33,14 @@ vi.mock('../../auth/session', () => ({
   useCurrentUser: () => ({ userId: 'me', permissions }),
   hasPermission: (u: { permissions: string[] }, p: string) => u.permissions.includes(p),
 }));
+// The files card is the shared section's, tested on its own (components/AttachmentsSection.test.tsx).
+vi.mock('../../components/AttachmentsSection', () => ({
+  AttachmentsSection: ({ owner }: { owner: { route: string; isEditing: boolean } }) => (
+    <p>
+      Files of the {owner.route}, {owner.isEditing ? 'changeable' : 'read only'}
+    </p>
+  ),
+}));
 vi.mock('../../layout/NotFoundScreen', () => ({ NotFoundScreen: () => <h1>Page not found</h1> }));
 
 let detail: CaseDetail | Error = caseDetail();
@@ -130,10 +138,13 @@ describe('the case page', () => {
       'Tasks',
       'Activity log',
       'Report and supplements',
+      'Case attachments',
       'Arrests on the incident',
       'Prosecutor filing',
       'History',
     ]);
+    // A reader who does not work the case sees its files but is offered no change (A12).
+    expect(screen.getByText('Files of the cases, read only')).toBeInTheDocument();
     const factors = screen.getByRole('list', { name: 'Solvability factors' });
     expect(within(factors).getByText('Suspect named').closest('li')?.textContent).toMatch(/^Yes/);
     expect(within(factors).getByText('A witness to the offense').closest('li')?.textContent).toMatch(/^No/);

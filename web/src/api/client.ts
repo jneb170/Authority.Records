@@ -89,6 +89,8 @@ interface Result<T> {
   data?: T;
   error?: unknown;
   response: Response;
+  /** The request's address, where `response.url` has none (a response built from an XMLHttpRequest). */
+  url?: string;
 }
 
 /**
@@ -108,8 +110,9 @@ export async function unwrap<T>(send: () => Promise<Result<T>>): Promise<T> {
         problem = await problemOf(result);
       }
     }
-    sessionEvents.reportProblem(problem, result.response.url);
-    lockEvents.reportProblem(problem, result.response.url);
+    const url = result.url ?? result.response.url;
+    sessionEvents.reportProblem(problem, url);
+    lockEvents.reportProblem(problem, url);
     throw problem;
   }
   return result.data as T;
@@ -123,4 +126,80 @@ async function problemOf<T>(result: Result<T>): Promise<ApiProblem> {
   return readProblem(result.response.clone()).catch(
     () => new ApiProblem(result.response.status, { status: result.response.status }),
   );
+}
+
+/** How much of a request body has been sent: `total` is 0 until the browser knows it. */
+export type UploadProgress = (sent: number, total: number) => void;
+
+/**
+ * Sends a multipart form with POST and reports how much of it has gone (fetch reports no upload progress, so this is the
+ * one request made with XMLHttpRequest: an attachment's upload, roadmap 1.8 PR 6). Everything else is as `api` and
+ * `unwrap` do it: the page's agency stated, a write about a record edited under its lock confirmed first, the antiforgery
+ * header, one replay after an `antiforgery` refusal while the same user is signed in, and a refusal reported to the
+ * session and the locks before it is thrown as an ApiProblem. `signal` aborts it (an `AbortError`, as fetch); a network
+ * failure is a `TypeError`, as fetch's.
+ */
+export async function postFormWithProgress<T>(
+  path: string,
+  form: FormData,
+  { onProgress, signal }: { onProgress?: UploadProgress; signal?: AbortSignal } = {},
+): Promise<T> {
+  const url = new URL(path, window.location.origin).toString();
+  return unwrap<T>(async () => {
+    await lockEvents.confirmBeforeWrite(url);
+    const { header, token } = await antiforgeryToken();
+    const headers = { ...activeAgencyHeaders(), [header]: token, Accept: 'application/json' };
+    const response = await sendWithXhr(url, form, headers, onProgress, signal);
+    if (!response.ok) return { response, url };
+    const text = await response.text();
+    return { data: (text ? JSON.parse(text) : undefined) as T, response, url };
+  });
+}
+
+function sendWithXhr(
+  url: string,
+  body: FormData,
+  headers: Record<string, string>,
+  onProgress: UploadProgress | undefined,
+  signal: AbortSignal | undefined,
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('The upload was cancelled.', 'AbortError'));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.withCredentials = true;
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+    const abort = () => xhr.abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    const done = () => signal?.removeEventListener('abort', abort);
+    if (onProgress) xhr.upload.addEventListener('progress', (e) => onProgress(e.loaded, e.lengthComputable ? e.total : 0));
+    xhr.addEventListener('load', () => {
+      done();
+      const type = xhr.getResponseHeader('Content-Type');
+      // A status with no body (204) takes no body in a Response.
+      const noBody = xhr.status === 204 || xhr.status === 205 || xhr.status === 304;
+      resolve(
+        new Response(noBody ? null : xhr.responseText, {
+          status: xhr.status,
+          headers: type ? { 'Content-Type': type } : {},
+        }),
+      );
+    });
+    xhr.addEventListener('error', () => {
+      done();
+      reject(new TypeError('The upload could not reach the server.'));
+    });
+    xhr.addEventListener('timeout', () => {
+      done();
+      reject(new TypeError('The upload could not reach the server.'));
+    });
+    xhr.addEventListener('abort', () => {
+      done();
+      reject(new DOMException('The upload was cancelled.', 'AbortError'));
+    });
+    xhr.send(body);
+  });
 }

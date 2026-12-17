@@ -1,0 +1,134 @@
+// Files on a record (roadmap 1.8): the owner's list and upload (/{owners}/{id}/attachments, for incidents, arrests,
+// citations and cases in the first half, A1) and every other step by the attachment's id (/attachments/{id}). The
+// server decides who sees, adds, labels, removes and restores a file, and which are withheld (D10, D12); the shared
+// section (components/AttachmentsSection.tsx) only offers what the owner says it may and shows the server's refusal.
+import { queryOptions } from '@tanstack/react-query';
+import { api, postFormWithProgress, unwrap, type UploadProgress } from './client';
+import { fetchFile, type DownloadedFile } from './download';
+import type { components } from './schema.gen';
+
+export type Attachment = components['schemas']['AttachmentDto'];
+export type AttachmentList = components['schemas']['AttachmentListDto'];
+export type UpdateAttachmentRequest = components['schemas']['UpdateAttachmentRequest'];
+
+/** The record types that take files, as their routes name them (A1: the four reports; names and the rest with PR 4c). */
+export type AttachmentOwnerRoute = 'incidents' | 'arrests' | 'citations' | 'cases';
+
+export const attachmentKeys = {
+  all: ['attachments'] as const,
+  /** Every list of one record's files, with or without the removed ones. */
+  owner: (route: AttachmentOwnerRoute, id: string) => ['attachments', route, id] as const,
+  list: (route: AttachmentOwnerRoute, id: string, includeRemoved: boolean) =>
+    ['attachments', route, id, { includeRemoved }] as const,
+};
+
+/** What an upload sends with the file (AttachmentUploadForm): the text parts, empty ones left out. */
+export interface AttachmentUploadFields {
+  file: File;
+  typeCode: string;
+  title: string;
+  description: string;
+  /** The instant with its offset ("2026-11-20T14:30:00-06:00"); the server refuses one without (PR 5). Empty for none. */
+  takenAt: string;
+}
+
+function listRoute(route: AttachmentOwnerRoute, id: string, includeRemoved: boolean, signal: AbortSignal | undefined) {
+  const params = { path: { id }, query: { includeRemoved } };
+  switch (route) {
+    case 'incidents':
+      return api.GET('/api/v1/incidents/{id}/attachments', { params, signal });
+    case 'arrests':
+      return api.GET('/api/v1/arrests/{id}/attachments', { params, signal });
+    case 'citations':
+      return api.GET('/api/v1/citations/{id}/attachments', { params, signal });
+    case 'cases':
+      return api.GET('/api/v1/cases/{id}/attachments', { params, signal });
+  }
+}
+
+/**
+ * One record's files in sequence order, the removed ones too when asked by a holder of records.delete (the server ignores
+ * it for anyone else), and whether a file this user adds now would be withheld from them (`newFilesWithheld`, D12).
+ */
+export const attachmentsQuery = (route: AttachmentOwnerRoute, id: string, includeRemoved: boolean) =>
+  queryOptions({
+    queryKey: attachmentKeys.list(route, id, includeRemoved),
+    queryFn: ({ signal }) => unwrap(() => listRoute(route, id, includeRemoved, signal)),
+  });
+
+/**
+ * Uploads a file to the record (POST /{owners}/{id}/attachments, multipart), reporting how much has gone. The text parts
+ * go before the file, so the server has them however the body ends; an empty one is left out (none).
+ */
+export function uploadAttachment(
+  route: AttachmentOwnerRoute,
+  id: string,
+  fields: AttachmentUploadFields,
+  options: { onProgress?: UploadProgress; signal?: AbortSignal } = {},
+): Promise<Attachment> {
+  const form = new FormData();
+  if (fields.typeCode) form.append('typeCode', fields.typeCode);
+  form.append('title', fields.title);
+  if (fields.description) form.append('description', fields.description);
+  if (fields.takenAt) form.append('takenAt', fields.takenAt);
+  form.append('file', fields.file, fields.file.name);
+  return postFormWithProgress<Attachment>(
+    `/api/v1/${route}/${encodeURIComponent(id)}/attachments`,
+    form,
+    options,
+  );
+}
+
+/** Saves the file's label (D7): every detail is sent, a description or time left empty is cleared. */
+export const updateAttachment = (id: string, body: UpdateAttachmentRequest) =>
+  unwrap(() => api.PATCH('/api/v1/attachments/{id}', { params: { path: { id } }, body }));
+
+/** Removes the file, with the reason (D8): a soft delete a holder of records.delete can undo. */
+export const removeAttachment = (id: string, reason: string) =>
+  unwrap(() => api.DELETE('/api/v1/attachments/{id}', { params: { path: { id } }, body: { reason } }));
+
+export const restoreAttachment = (id: string) =>
+  unwrap(() => api.POST('/api/v1/attachments/{id}/restore', { params: { path: { id } } }));
+
+/**
+ * An image's bytes for the preview (GET /attachments/{id}/content, D17): read through the client, so the page's agency
+ * is stated and a refusal is the server's problem, and shown from a blob URL the preview revokes when it closes.
+ */
+export const readAttachmentContent = (id: string, signal?: AbortSignal) =>
+  unwrap(() => api.GET('/api/v1/attachments/{id}/content', { params: { path: { id } }, parseAs: 'blob', signal }));
+
+/** The file as a download (POST /attachments/{id}/download), a numbered output named by the server (D17, D23). */
+export const downloadAttachment = (id: string, fallbackName: string): Promise<DownloadedFile> =>
+  fetchFile(
+    () => api.POST('/api/v1/attachments/{id}/download', { params: { path: { id } }, parseAs: 'blob' }),
+    fallbackName,
+  );
+
+/**
+ * The content types each kind takes (RecordFileKinds.ByContentType), for the file picker and the browser's hint only: the
+ * server reads the kind from the bytes. HEIC and HEIF are left out of the picker (A12), so an iPhone hands over a JPEG;
+ * a HEIC file chosen another way is still sent, and the server decides.
+ */
+export const attachmentKindTypes: Record<string, { label: string; types: readonly string[] }> = {
+  Image: { label: 'images', types: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/tiff'] },
+  Pdf: { label: 'PDFs', types: ['application/pdf'] },
+};
+
+/** Content types the browser may also report for a kind's files, never offered in the picker. */
+const otherKindTypes: Record<string, readonly string[]> = { Image: ['image/heic', 'image/heif'] };
+
+/** The types the picker offers for the agency's kinds (`attachmentFileKinds`), in the kinds' order. */
+export function pickerTypes(kinds: readonly string[]): string[] {
+  return kinds.flatMap((k) => attachmentKindTypes[k]?.types ?? []);
+}
+
+/** The kind a content type the browser reported belongs to, or undefined for one no kind has (or none reported). */
+export function kindOfType(type: string): string | undefined {
+  const t = type.toLowerCase();
+  for (const [kind, { types }] of Object.entries(attachmentKindTypes))
+    if (types.includes(t) || (otherKindTypes[kind] ?? []).includes(t)) return kind;
+  return undefined;
+}
+
+/** Content types the content route serves inline (D17): only these are previewed; every other file is downloaded. */
+export const previewableTypes: readonly string[] = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
