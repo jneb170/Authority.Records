@@ -31,7 +31,7 @@ Under `Modules.Records.Application/Common/`:
 | `Audit/AuditRequestRules.cs` | 12-164 | `For` (66), `IsRead`, `RequestSubjects` (122), `ResponseSubjects` (141) | Per request type; subjects from the request's own properties. |
 | `Audit/AuditCriteria.cs` | 30-446 | `Serialize` (71), `Walk` (206), `MaskedByName` (355), `ScrubFreeText` (426) | Criteria JSON, fail closed. |
 | `Audit/AuditReadCoalescer.cs`, `Audit/RequestExceptionClassifier.cs` | The 10-second window; exception to outcome. |
-| `Audit/RestrictedRecordAccessLog.cs` | 87-200 | `RecordOpenedAsync` (108), `RefusalCheck` (144), `DecideRefusalAsync` (175) | Restricted opens; was a "not found" a refusal. |
+| `Audit/RestrictedRecordAccessLog.cs` | 87-201 | `RecordOpenedAsync` (109), `RefusalCheck` (145), `DecideRefusalAsync` (176) | Restricted opens; was a "not found" a refusal. |
 
 Under `Shared.Infrastructure/`:
 
@@ -66,6 +66,7 @@ Under `Modules.Records.Application/`:
 | `Common/Behaviors/AuthorizationBehavior.cs` | 14-43 | `Handle` (24) | Enforces `RequiresPermissionAttribute`. |
 | `Common/Scopes/RecordScopeCheck.cs` | 29-102 | `EnsureCoversAsync` (37), `CoversAsync` (71) | For `RecordScopeBehavior`: unseen is "not found", beyond scope is refused. |
 | `Common/AgencyRecordAccess.cs`, `Attachments/AttachmentReads.cs`, `Attachments/AttachmentOwnerRules.cs` | The owner check every part of a record asks (a narrative, person, photo or attachment; an owner type with no arm is refused), and an attachment's reads and writers through it (roadmap 1.8, D10, D6 with A9). |
+| `Attachments/AttachmentWithholding.cs`, `Attachments/AttachmentServing.cs`, `Attachments/AttachmentIntegrityAlarm.cs` | A file withheld as one that may name a protected victim (roadmap 1.8, D12 a); how a file is served (scan status, inline kinds, the hash checked whole before the first byte, the download's name) and the `Integrity` row when a stored file does not match (D16, D17, A7). |
 | `Roles/UserRoleAssignmentRule.cs` | 34-211 | `Refusal` (112), `RefusesAccountTakeover` (155) | Who may give a role, and take one away (Q2's comparison). |
 | `Roles/SeparationRules.cs`, `Roles/SeparationOfDuties.cs`, `Roles/RestrictedAccessGivenAudit.cs` | The separation-of-duties catalogue and its checks (1.3 PR 7c, D27): no role or user save adds to a conflict an agency enforces; a grant of restricted access the caller lacks is recorded first (the access row `RestrictedAccessGiven`, a warning) under Warn and refused under Enforce. Detail: `roles-assignments.md`. |
 | `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
