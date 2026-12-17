@@ -24,6 +24,8 @@ describe('paletteItems', () => {
       '/incidents/by-number/12345',
       '/arrests/by-number/12345',
       '/citations/by-number/12345',
+      '/names/by-number/12345',
+      '/locations/by-number/12345',
       '/protection-orders/by-number/12345',
       '/warrants/by-number/12345',
       '/search',

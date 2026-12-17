@@ -128,8 +128,8 @@ PDFs are server renderers that the React print buttons call. Also kept: `HealthE
   `arrests/routes.tsx:58-60`; citations, names and locations have none yet), `/admin/*` to `/app/admin/*`. `*/create`
   goes to `*/new`. The nested create forms (`/incidents/{i}/arrests/create`, `/incidents/{i}/citations/create`) carry
   the incident's record number, and the React forms take its id (`?incident=<uuid>`), which a redirect cannot know
-  without reading the incident: they go to `/app/incidents/by-number/{i}`. Names and locations need `by-number` routes
-  first. A row keeps the removed page's permission policy, passes on only the query parameters it lists, and is a
+  without reading the incident: they go to `/app/incidents/by-number/{i}`. Names and locations have `by-number` routes
+  since B3. A row keeps the removed page's permission policy, passes on only the query parameters it lists, and is a
   temporary redirect (see Attack notes, findings 4, 6 and 8).
 - **bUnit and UI tests** (`Modules.Records.UI.Tests`, 20 files use bUnit): `Nibrs/*` (8: incident and arrest NIBRS panels),
   `Admin/*` (viewer, banner, configurations, roles), `Charges/*`, `Names/*` (4), `Authorization/Page*` tests,
@@ -235,8 +235,8 @@ bUnit test covered.
 
 - **Deep links and bookmarks.** Record numbers are printed on paper and in other systems; they must keep resolving. The
   redirect table and its tests ship with A1, holding the rows of the pages A1 removes; every later removal adds its
-  rows and their tests (the nested incident forms and the query strings among them), and names and locations need
-  `by-number` routes first. Keep the table after C2.
+  rows and their tests (the nested incident forms and the query strings among them); names and locations have their
+  `by-number` routes since B3. Keep the table after C2.
 - **`check-deploy.js` and the e2e/axe suites.** A removed page leaves a 404 in `a11y.js`, `smoke.js` or
   `check-deploy.js`, and the last one rolls back a deploy. A0 comes first for that reason. The crawl keeps `/app` entries
   only; every classic entry removed needs the React page checked in the same PR.
