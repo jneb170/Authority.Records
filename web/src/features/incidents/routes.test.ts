@@ -34,6 +34,24 @@ describe('the incident routes', () => {
     expect(notFound(guard(create, user()))).toBe(true);
   });
 
+  it('reads ?edit=1 on an incident by its number as on the incident itself, and nothing else (classic retirement B4)', () => {
+    const search = (path: string) => {
+      const route = incidentRoutes.find((r) => pathOf(r) === path);
+      if (!route) throw new Error(`No ${path} route`);
+      const schema = (route.options as { validateSearch: { parse: (s: unknown) => { edit?: boolean } } })
+        .validateSearch;
+      return (s: Record<string, unknown>) => schema.parse(s);
+    };
+    for (const path of ['/incidents/by-number/$recordNumber', '/incidents/$incidentId']) {
+      const read = search(path);
+      expect(read({ edit: 1 })).toEqual({ edit: true });
+      expect(read({ edit: '1' })).toEqual({ edit: true });
+      expect(read({ edit: true })).toEqual({ edit: true });
+      expect(read({ edit: 'yes' }).edit).toBeUndefined();
+      expect(read({ autoModify: true }).edit).toBeUndefined();
+    }
+  });
+
   it.each(readRoutes.map((r) => [pathOf(r), r] as const))(
     '%s is not found without incident.read, and opens with it',
     (_path, route) => {

@@ -34,7 +34,8 @@ const create = createRoute({
   component: IncidentCreateScreen,
 });
 
-// ?edit=1 (or true) opens the editor editing: it takes the lock on arrival, as the classic page's ?autoModify=true.
+// ?edit=1 (or true) opens the editor editing: it takes the lock on arrival, as the classic page's ?autoModify=true. The
+// by-number route carries it on (the classic address's redirect writes it, classic retirement B4).
 const detailSearch = z.object({
   edit: z
     .union([z.boolean(), z.literal(1), z.literal('1')])
@@ -59,9 +60,11 @@ const byNumber = createRoute({
   getParentRoute: () => signedInRoute,
   path: '/incidents/by-number/$recordNumber',
   beforeLoad: readable,
+  validateSearch: detailSearch,
   component: function IncidentByNumberRoute() {
     const { recordNumber } = byNumber.useParams();
-    return <IncidentByNumberScreen recordNumber={recordNumber} />;
+    const { edit } = byNumber.useSearch();
+    return <IncidentByNumberScreen recordNumber={recordNumber} edit={edit === true} />;
   },
 });
 
