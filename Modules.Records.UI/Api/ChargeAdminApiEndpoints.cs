@@ -5,6 +5,7 @@ using Modules.Records.Application.Charges.Commands.DeactivateCharge;
 using Modules.Records.Application.Charges.Commands.DeleteCharge;
 using Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping;
 using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
+using Modules.Records.Application.Charges.Queries.GetChargeStates;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.DTOs;
 
@@ -12,9 +13,10 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// The agency's charge catalog as an administrator keeps it (roadmap 1.25 PR 14, slice G): the catalog with inactive
-/// rows, rows a later state list closed and rows of another state's law, as the Charges page browses it; adding, editing,
-/// switching on and off and deleting an agency-defined row; and the two Texas DPS imports. Each route sends the request
-/// the Charges page sends, so its permission (<c>admin.charges</c> for every change), validation, the Texas gate
+/// rows, rows a later state list closed and rows of another state's law, as the Charges screen browses it; adding, editing,
+/// switching on and off and deleting an agency-defined row; the agency's state and every state's offense levels; and the
+/// two Texas DPS imports. Each route but <c>/states</c> sends the request the classic Charges page sent (the React Charges
+/// screen since classic retirement B5b), so its permission (<c>admin.charges</c> for every change), validation, the Texas gate
 /// (<c>DpsListAvailability</c>, in the import handlers) and the audit apply unchanged. The lookups under
 /// <c>/charges</c> stay the pickers'.
 /// </summary>
@@ -28,11 +30,18 @@ public static class ChargeAdminApiEndpoints
         var charges = api.MapGroup("/admin/charges").WithTags("Charge catalog");
 
         charges.MapGet("/", SearchAsync)
-            .WithSummary("Search the agency's whole charge catalog, as the Charges page does")
+            .WithSummary("Search the agency's whole charge catalog, as the Charges screen does")
             .WithDescription("By offense name. Every word of q must match the literal, statute citation, DPS offense code, NIBRS code or "
                 + "level. Rows of another state's law are included (an agency that changed state still sees its old rows); inactive rows "
                 + "only with includeInactive=true, and rows a later state list closed only with includeHistorical=true. At most 100. "
                 + "Needs charge.read, as the lookups do.");
+
+        charges.MapGet("/states", (ISender sender, CancellationToken ct) => sender.Send(new GetChargeStatesQuery(), ct))
+            .Produces<ChargeStatesDto>()
+            .WithSummary("The agency's state and every state's offense levels, as the Charges screen needs them")
+            .WithDescription("state, stateName and hasDpsOffenseCodeList are the agency's (the DPS imports, codes and superseded rows "
+                + "are offered only where it is true). levels names every offense level; states gives, for each state code, the levels a "
+                + "charge under its law may carry, so a row is edited with its own state's levels. Needs config.read, as the agency's settings do.");
 
         charges.MapPost("/", CreateAsync)
             .Produces<CreatedIdResponse>(StatusCodes.Status201Created)
@@ -43,7 +52,7 @@ public static class ChargeAdminApiEndpoints
         charges.MapPut("/{id:guid}", UpdateAsync)
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save an agency-defined charge")
-            .WithDescription("Replaces every field, as the Charges page's Save does: a field left out is cleared (the four NIBRS "
+            .WithDescription("Replaces every field, as the Charges screen's Save does: a field left out is cleared (the four NIBRS "
                 + "fields are sent blank, never left out), and offenseLevel, isCitationEligible and isActive are required. A row imported from the state's list cannot be edited (a 422). Needs admin.charges; audited.");
 
         charges.MapPost("/{id:guid}/activate", (Guid id, ISender sender, CancellationToken ct) => NoContentAsync(new ActivateChargeCommand(id), sender, ct))

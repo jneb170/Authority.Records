@@ -1357,7 +1357,7 @@ public sealed record SetUnitDefaultRestrictionRequest(string? Category, string? 
 
 /// <summary>
 /// A charge the agency adds to its catalog (roadmap 1.25 PR 14): an ordinance or a local row; the state's list comes from
-/// its import. The fields are the Charges page's. The level is required: left out it would bind as the first level, a
+/// its import. The fields are the Charges screen's. The level is required: left out it would bind as the first level, a
 /// capital felony. Whether a citation may carry it is required too.
 /// </summary>
 /// <param name="UcrCode">The NIBRS offense code; blank for a charge NIBRS does not collect.</param>
@@ -1380,7 +1380,7 @@ public sealed record CreateChargeRequest(
 }
 
 /// <summary>
-/// An agency-defined charge's every field, as the Charges page's Save sends them (roadmap 1.25 PR 14): a field left out
+/// An agency-defined charge's every field, as the Charges screen's Save sends them (roadmap 1.25 PR 14): a field left out
 /// is cleared, and the level, citation eligibility and active state are required. A row imported from the state's list cannot be edited.
 /// </summary>
 public sealed record UpdateChargeRequest(

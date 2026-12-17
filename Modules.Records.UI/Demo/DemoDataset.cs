@@ -1339,7 +1339,7 @@ internal static class DpsOffenseCodeSeedFile
 /// <c>SeedChargesHandler</c> refuses another state's seed and stamps each row with the seed's state
 /// (<c>Charge.State</c>). An agency seeded while it was Texas (the default when <c>AgencyState</c> is unset)
 /// that later changes its state keeps those rows for the records linked to them, but pickers no longer offer
-/// them and the link handlers refuse them; the Charges page flags them for an administrator to review.
+/// them and the link handlers refuse them; the Charges screen flags them for an administrator to review.
 /// </para>
 /// </summary>
 internal static class ChargeSeedFile

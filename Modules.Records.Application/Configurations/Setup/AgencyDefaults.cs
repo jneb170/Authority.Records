@@ -61,7 +61,7 @@ public sealed record AgencyDefaultsResult(
 /// <c>evidence.manage</c> (<see cref="Evidence.Locations.SeedEvidenceDefaultsCommand"/>), as its locations are its evidence
 /// custodians' to shape;</item>
 /// <item>nothing for roles (an agency with no stored role has the default permissions) and no charges (a Texas agency
-/// loads the DPS list from the Charges page, under its own permission).</item>
+/// loads the DPS list from the Charges screen, under its own permission).</item>
 /// </list>
 /// These tables have no agency query filter, so every read names the agency; only the soft-delete filter is lifted.
 /// </summary>

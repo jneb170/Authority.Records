@@ -359,7 +359,7 @@ say a hidden record exists, as the incident close check does.
 signed-in user can reach any page that does not narrow it. Pages narrow with
 `[Authorize(Policy = Permissions.X)]`; `PermissionPolicyProvider` makes every permission name a policy,
 and a name of several joined by `|` (`PermissionPolicyProvider.AnyOf`) is met by any of them (the
-Charges page and the nav menu's sections). The incident, arrest and citation list and detail pages, and the
+Charges page's redirect, classic B5b, and the nav menu's sections). The incident, arrest and citation list and detail pages, and the
 Relationships screen's routes and their classic addresses' redirects (B3), narrow to their read permission, as the case pages do. A signed-in user a page refuses is told why
 (`Authorization/PageRefusal`): a page of a module the agency switched off, or of one that depends on a
 switched-off module (cases on incidents), answers "{Module} is switched off for this agency", never the role message

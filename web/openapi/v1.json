@@ -5064,6 +5064,61 @@
         ],
         "type": "object"
       },
+      "ChargeStateDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/OffenseLevel"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "levels"
+        ],
+        "type": "object"
+      },
+      "ChargeStatesDto": {
+        "properties": {
+          "hasDpsOffenseCodeList": {
+            "type": "boolean"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/OffenseLevelDto"
+            },
+            "type": "array"
+          },
+          "state": {
+            "type": "string"
+          },
+          "stateName": {
+            "type": "string"
+          },
+          "states": {
+            "items": {
+              "$ref": "#/components/schemas/ChargeStateDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "stateName",
+          "hasDpsOffenseCodeList",
+          "levels",
+          "states"
+        ],
+        "type": "object"
+      },
       "CitationChargeStatuteDto": {
         "properties": {
           "isStateStatute": {
@@ -21412,6 +21467,25 @@
       },
       "OffenseLevel": {
         "type": "integer"
+      },
+      "OffenseLevelDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "$ref": "#/components/schemas/OffenseLevel"
+          }
+        },
+        "required": [
+          "level",
+          "code",
+          "label"
+        ],
+        "type": "object"
       },
       "OrgUnitDto": {
         "properties": {
@@ -39632,7 +39706,7 @@
             "description": "OK"
           }
         },
-        "summary": "Search the agency's whole charge catalog, as the Charges page does",
+        "summary": "Search the agency's whole charge catalog, as the Charges screen does",
         "tags": [
           "Charge catalog"
         ]
@@ -39759,6 +39833,27 @@
         ]
       }
     },
+    "/api/v1/admin/charges/states": {
+      "get": {
+        "description": "state, stateName and hasDpsOffenseCodeList are the agency's (the DPS imports, codes and superseded rows are offered only where it is true). levels names every offense level; states gives, for each state code, the levels a charge under its law may carry, so a row is edited with its own state's levels. Needs config.read, as the agency's settings do.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChargeStatesDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's state and every state's offense levels, as the Charges screen needs them",
+        "tags": [
+          "Charge catalog"
+        ]
+      }
+    },
     "/api/v1/admin/charges/{id}": {
       "delete": {
         "description": "A charge linked to any incident, arrest or citation is refused with a 422: switch it off instead. Needs admin.charges; audited.",
@@ -39784,7 +39879,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field, as the Charges page's Save does: a field left out is cleared (the four NIBRS fields are sent blank, never left out), and offenseLevel, isCitationEligible and isActive are required. A row imported from the state's list cannot be edited (a 422). Needs admin.charges; audited.",
+        "description": "Replaces every field, as the Charges screen's Save does: a field left out is cleared (the four NIBRS fields are sent blank, never left out), and offenseLevel, isCitationEligible and isActive are required. A row imported from the state's list cannot be edited (a 422). Needs admin.charges; audited.",
         "parameters": [
           {
             "in": "path",

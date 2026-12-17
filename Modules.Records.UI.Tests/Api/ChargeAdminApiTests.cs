@@ -86,6 +86,70 @@ public sealed class ChargeAdminApiTests(ApiTestHost host) : IClassFixture<ApiTes
     }
 
     [Fact]
+    public async Task TheStates_NameTheAgencysState_ItsDpsList_AndEachStatesLevels()
+    {
+        // Classic retirement B5b: what the Charges screen needs to edit a row under its own state's law. Read with
+        // config.read, as the agency's settings: a Supervisor, who browses the catalog, reads it.
+        var texas = Guid.NewGuid();
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, texas));
+        var states = await JsonAsync(await supervisor.GetAsync($"{Route}/states"));
+        Assert.Equal(("TX", "Texas", true),
+            (states.GetProperty("state").GetString(), states.GetProperty("stateName").GetString(), states.GetProperty("hasDpsOffenseCodeList").GetBoolean()));
+        var levels = states.GetProperty("levels").EnumerateArray().ToList();
+        Assert.Equal(OffenseLevels.All.Select(l => ((int)l, l.ToDpsCode(), l.Label())),
+            levels.Select(l => (l.GetProperty("level").GetInt32(), l.GetProperty("code").GetString(), l.GetProperty("label").GetString())));
+        int[] LevelsOf(string code) => states.GetProperty("states").EnumerateArray()
+            .Single(s => s.GetProperty("code").GetString() == code).GetProperty("levels").EnumerateArray().Select(l => l.GetInt32()).ToArray();
+        Assert.Equal(OffenseLevels.All.Select(l => (int)l), LevelsOf("TX"));
+        Assert.Equal([(int)OffenseLevel.FelonyUnspecified, (int)OffenseLevel.MisdemeanorUnspecified], LevelsOf("OK"));
+        Assert.Equal(UsStates.All.Count, states.GetProperty("states").GetArrayLength());
+
+        var oklahoma = Guid.NewGuid();
+        await host.SetAgencySettingAsync(oklahoma, ConfigurationKeys.AgencyState, "OK");
+        using var oklahomaAdmin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, oklahoma));
+        var theirs = await JsonAsync(await oklahomaAdmin.GetAsync($"{Route}/states"));
+        Assert.Equal(("OK", "Oklahoma", false),
+            (theirs.GetProperty("state").GetString(), theirs.GetProperty("stateName").GetString(), theirs.GetProperty("hasDpsOffenseCodeList").GetBoolean()));
+
+        // An agency's own role that holds admin.charges without charge.read still reads it, so its screen offers Add charge
+        // and the imports, which need nothing more; a role without config.read is refused, and the refusal is audited.
+        var custom = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(custom, RoleNames.Records, [Permissions.AdminCharges, Permissions.ConfigRead]);
+        await host.SetAgencyRolePermissionsAsync(custom, RoleNames.Dispatcher, [Permissions.ChargeRead]);
+        using var keeper = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, custom));
+        Assert.Equal("TX", (await JsonAsync(await keeper.GetAsync($"{Route}/states"))).GetProperty("state").GetString());
+        await Problem.ReadAsync(await keeper.GetAsync(Route), HttpStatusCode.Forbidden);
+        var withoutConfig = await host.CreateUserAsync(RoleNames.Dispatcher, custom);
+        using var dispatcher = await host.SignedInAsync(withoutConfig);
+        await Problem.ReadAsync(await dispatcher.GetAsync($"{Route}/states"), HttpStatusCode.Forbidden);
+        Assert.Contains(await host.AuditRowsForAsync(withoutConfig.UserId),
+            r => r.RequestName == "GetChargeStatesQuery" && r.Outcome == AuditOutcomes.Denied);
+    }
+
+    [Fact]
+    public async Task TheCatalog_ListsEveryStatesRows_ByName_WhereThePickersOfferOnlyTheAgencysOwn()
+    {
+        // The Charges screen browses the whole catalog in name order (the pickers list rows that cite a statute first, which
+        // would separate rows of the same name), an agency that changed state still seeing its old state's rows to retire.
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        var token = $"Zq{Guid.NewGuid():N}"[..12];
+        await JsonAsync(await admin.PostAsync(Route, Charge($"{token} Zulu")), HttpStatusCode.Created);
+        var noStatute = Charge($"{token} Alpha");
+        noStatute["statuteCode"] = null;
+        noStatute["statuteCitation"] = null;
+        await JsonAsync(await admin.PostAsync(Route, noStatute), HttpStatusCode.Created);
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.AgencyState, "OK");
+        await JsonAsync(await admin.PostAsync(Route, Charge($"{token} Mike", OffenseLevel.MisdemeanorUnspecified)), HttpStatusCode.Created);
+
+        var listed = await ListAsync(admin, $"q={token}");
+        Assert.Equal([$"{token} Alpha", $"{token} Mike", $"{token} Zulu"], listed.Select(r => r.GetProperty("offenseName").GetString()));
+        Assert.Equal(["TX", "OK", "TX"], listed.Select(r => r.GetProperty("state").GetString()));
+        var offered = (await JsonAsync(await admin.GetAsync($"/api/v1/charges?q={token}"))).EnumerateArray();
+        Assert.Equal([$"{token} Mike"], offered.Select(r => r.GetProperty("offenseName").GetString()));
+    }
+
+    [Fact]
     public async Task Refusals_AreTheRequestsOwn()
     {
         var agency = Guid.NewGuid();

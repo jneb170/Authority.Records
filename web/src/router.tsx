@@ -13,6 +13,7 @@ import { agencyRoutes } from './features/agencies/routes';
 import { hotkeyRoutes } from './features/hotkeys/routes';
 import { narrativeTemplateRoutes } from './features/narrative-templates/routes';
 import { picklistRoutes } from './features/picklists/routes';
+import { chargeRoutes } from './features/charges/routes';
 import { arrestRoutes } from './features/arrests/routes';
 import { caseRoutes } from './features/cases/routes';
 import { citationRoutes } from './features/citations/routes';
@@ -61,6 +62,7 @@ const routeTree = rootRoute.addChildren([
     ...hotkeyRoutes,
     ...narrativeTemplateRoutes,
     ...picklistRoutes,
+    ...chargeRoutes,
     ...caseRoutes,
     ...protectionOrderRoutes,
     ...warrantRoutes,

@@ -1,4 +1,5 @@
 /	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Super,Supervisor
+/admin/charges	Admin,Supervisor
 /admin/picklists	Admin,Supervisor
 /admin/picklists/{PicklistType}	Admin,Supervisor
 /admin/users	Admin

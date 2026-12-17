@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Net.Http.Headers;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.UI.Authorization;
 
 namespace Modules.Records.UI.Endpoints;
 
@@ -80,7 +81,7 @@ public static class ClassicRedirects
     /// Every removed route (classic retirement A1: the home page, and the incident, arrest and citation lists and create
     /// forms; A2: the location list and create form, the case list and the name create form; B17: the case page; B1: the
     /// Users page; B3: the five Relationships pages; A4: the location page; B4: the incident page; B5: the two Picklists
-    /// pages).
+    /// pages and the Charges page).
     /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [
@@ -144,6 +145,9 @@ public static class ClassicRedirects
         new("/admin/picklists", "/app/admin/picklists", [Permissions.AdminPicklists]),
         new("/admin/picklists/{PicklistType}", "/app/admin/picklists/{PicklistType}", [Permissions.AdminPicklists],
             Otherwise: "/app/admin/picklists", Words: ["PicklistType"]),
+        // The Charges page (B5b), with its one policy met by either permission: charge.seed (a Supervisor, who browses the
+        // catalog) or admin.charges (who changes it). The page read no query parameter.
+        new("/admin/charges", "/app/admin/charges", [PermissionPolicyProvider.AnyOf(Permissions.ChargeSeed, Permissions.AdminCharges)]),
     ];
 
     /// <summary>Maps each row as a GET and HEAD endpoint. Beside <see cref="WebAppEndpoints.MapWebApp"/>.</summary>
