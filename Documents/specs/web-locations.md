@@ -121,8 +121,8 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   "Location not found" screen with a link back to the list (as `RecordNotFound`).
 - **Breadcrumb** Locations › street line. **Header**: eyebrow "Location · #recordNumber",
   title the street line, meta the apt/suite, city, state and ZIP, the common place name and
-  the lock badge. Actions: "Related records" and "Open in the classic view", plain links to
-  the Blazor pages by record number.
+  the lock badge. Action: "Related records", the React Relationships screen by record number
+  (classic retirement B3); the "Open in the classic view" link went with the classic page in A4.
 - **The form is sectioned**, one `<section>` with an `h2` each:
   1. **Street address**: street #, pre-direction, street name (required), street type,
      post-direction, apt/suite.
