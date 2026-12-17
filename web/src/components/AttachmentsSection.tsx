@@ -129,8 +129,11 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
     ...attachmentsQuery(owner.route, owner.id, includeRemoved),
     enabled: ownerEnabled ? () => mayRead && ownerEnabled() : mayRead,
     // "Show removed files" changes the key: the last list stays on screen (and the box keeps the focus) until the new
-    // one comes, and a failed read leaves the box there to untick.
-    placeholderData: keepPreviousData,
+    // one comes. Only this record's list stays: another record's files are never shown under this one.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === owner.route && previousQuery.queryKey[2] === owner.id
+        ? keepPreviousData(previous)
+        : undefined,
   });
   const types = useAttachmentTypes(user);
   const [adding, setAdding] = useState(false);
@@ -146,20 +149,27 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
   };
 
   if (!mayRead) return <p className={styles.muted}>Your role cannot read attachments.</p>;
-  if (!data)
-    return error ? (
-      <ProblemMessage error={error} action="Could not load the attachments" />
-    ) : (
+  // Nothing read yet. A failed read still draws the section below, so the box that asked for it can be unticked.
+  if (!data && !error)
+    return (
       <p aria-busy="true" className={styles.muted}>
         Loading the attachments…
       </p>
     );
 
-  const items = data.items;
-  const mayAddNow = owner.isEditing && owner.mayAdd;
+  const items = data?.items;
+  // Adding waits for the list, which says whether a new file would be withheld from this user (D12).
+  const mayAddNow = owner.isEditing && owner.mayAdd && data !== undefined;
   return (
     <div className={styles.stack}>
-      {error && <ProblemMessage error={error} action="Could not refresh the attachments; showing the last list read" />}
+      {error && (
+        <ProblemMessage
+          error={error}
+          action={
+            data ? 'Could not refresh the attachments; showing the last list read' : 'Could not load the attachments'
+          }
+        />
+      )}
       {done && (
         <StatusMessage kind="success" dismissible onDismiss={() => setDone(undefined)}>
           {done}
@@ -178,9 +188,11 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
           )}
         </div>
       )}
-      {items.length === 0 ? (
+      {!items ? null : items.length === 0 ? (
         <p className={styles.muted}>
-          {includeRemoved ? `No files on this ${owner.noun}, removed or not.` : `No files attached to this ${owner.noun}.`}
+          {includeRemoved
+            ? `No files on this ${owner.noun}, removed or not.`
+            : `No files attached to this ${owner.noun}.`}
           {!owner.isEditing && owner.mayAdd && owner.offersModify ? ' Press Modify to add one.' : ''}
         </p>
       ) : (
@@ -209,7 +221,7 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
         target={owner}
         settings={settings}
         user={user}
-        newFilesWithheld={data.newFilesWithheld}
+        newFilesWithheld={data?.newFilesWithheld ?? false}
         onActivity={owner.onActivity}
         onCancel={() => setAdding(false)}
         onAdded={(added) => {
@@ -303,8 +315,7 @@ function AttachmentEntry({
       <article aria-labelledby={headingId}>
         <header className={styles.entryHead}>
           <h3 id={headingId} tabIndex={-1} className={styles.entryTitle}>
-            <span className={styles.reference}>{a.reference}</span>{' '}
-            {a.withheld ? 'Withheld' : a.title || 'Untitled'}
+            <span className={styles.reference}>{a.reference}</span> {a.withheld ? 'Withheld' : a.title || 'Untitled'}
           </h3>
           {a.isRemoved && <span className={styles.tag}>Removed</span>}
         </header>
@@ -469,9 +480,7 @@ function RemoveForm({
       await removeAttachment(attachment.id, text);
       await onRemoved();
     } catch (e) {
-      const messages = isProblem(e, ProblemCodes.validation)
-        ? Object.values(e.problem.errors ?? {}).flat()
-        : [];
+      const messages = isProblem(e, ProblemCodes.validation) ? Object.values(e.problem.errors ?? {}).flat() : [];
       if (messages.length) setError(messages.join(' '));
       else setProblem(e);
       setBusy(false);

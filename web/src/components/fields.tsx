@@ -341,6 +341,8 @@ export function FileField({
             isDisabled={isDisabled}
             aria-labelledby={`${labelId} ${buttonId}`}
             aria-describedby={describedBy}
+            // A refused form focuses this button, not the drop zone's visually hidden one that comes first.
+            data-error-focus
             className={styles.fileButton}
           >
             <Paperclip aria-hidden="true" />

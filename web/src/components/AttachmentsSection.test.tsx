@@ -186,7 +186,8 @@ describe('the list', () => {
     await screen.findByRole('heading', { name: /INC-A1/ });
     expect(screen.getByRole('button', { name: /Preview INC-A1/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Download INC-A1/ })).toBeInTheDocument();
-    for (const name of ['Add a file', /Edit details/, /Remove/]) expect(screen.queryByRole('button', { name })).toBeNull();
+    for (const name of ['Add a file', /Edit details/, /Remove/])
+      expect(screen.queryByRole('button', { name })).toBeNull();
     cleanup();
     mock.list.mockResolvedValue(answer([]));
     show({ isEditing: false, offersModify: true });
@@ -206,7 +207,9 @@ describe('the list', () => {
 
   it('offers a preview for an image served inline, and only a download for a PDF', async () => {
     mock.list.mockResolvedValue(
-      answer([file({ id: 'p', reference: 'INC-A3', title: 'Statement', contentType: 'application/pdf', fileKind: 'Pdf' })]),
+      answer([
+        file({ id: 'p', reference: 'INC-A3', title: 'Statement', contentType: 'application/pdf', fileKind: 'Pdf' }),
+      ]),
     );
     show();
     await screen.findByRole('heading', { name: /INC-A3/ });
@@ -218,7 +221,18 @@ describe('the list', () => {
     mock.list.mockImplementation(async (includeRemoved) =>
       answer(
         includeRemoved
-          ? [file(), file({ id: 'r', reference: 'INC-A4', title: 'Wrong one', isRemoved: true, removedReason: 'Wrong report', removedByName: 'Sgt Kim', removedAtUtc: '2026-12-10T16:00:00' })]
+          ? [
+              file(),
+              file({
+                id: 'r',
+                reference: 'INC-A4',
+                title: 'Wrong one',
+                isRemoved: true,
+                removedReason: 'Wrong report',
+                removedByName: 'Sgt Kim',
+                removedAtUtc: '2026-12-10T16:00:00',
+              }),
+            ]
           : [file()],
       ),
     );
@@ -254,6 +268,39 @@ describe('the list', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: /Remove file/ }));
     await waitFor(() => expect(mock.remove).toHaveBeenCalledWith('a1', 'Wrong report'));
     expect(await screen.findByText('File INC-A1 removed.')).toBeInTheDocument();
+    // The file leaves the list: the section's heading takes the focus.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Attachments' })).toHaveFocus());
+  });
+
+  it("keeps the focus on a removed file's heading while removed files are shown", async () => {
+    mock.list.mockResolvedValue(answer([file()]));
+    mock.remove.mockResolvedValue(undefined);
+    show();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Show removed files' }));
+    await waitFor(() => expect(mock.list).toHaveBeenCalledWith(true));
+    await userEvent.click(await screen.findByRole('button', { name: /Remove INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove INC-A1?' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Wrong report');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Remove file/ }));
+    expect(await screen.findByText('File INC-A1 removed.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { name: /INC-A1/ })).toHaveFocus());
+  });
+
+  it('keeps "Show removed files" to untick when the removed files cannot be read', async () => {
+    mock.list.mockImplementation(async (includeRemoved) => {
+      if (includeRemoved) throw new ApiProblem(500, { status: 500, title: 'Server error' });
+      return answer([file()]);
+    });
+    show();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Show removed files' }));
+    expect(await screen.findByText(/Could not load the attachments/)).toBeInTheDocument();
+    const box = screen.getByRole('checkbox', { name: 'Show removed files' });
+    expect(box).toBeChecked();
+    // Nothing is offered to add while no list says whether a new file would be withheld.
+    expect(screen.queryByRole('button', { name: 'Add a file' })).toBeNull();
+    await userEvent.click(box);
+    expect(await screen.findByRole('heading', { name: /INC-A1/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load the attachments/)).toBeNull();
   });
 
   it('says so, without a list, to a role that cannot read records', () => {
@@ -311,6 +358,16 @@ describe('the upload dialog', () => {
     await waitFor(() => expect(within(dialog).getByRole('button', { name: /Type/ })).toHaveFocus());
   });
 
+  it('puts the focus on "Choose a file" when no file was chosen', async () => {
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a file' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a file to this report' });
+    await userEvent.click(within(dialog).getByRole('button', { name: /Add file/ }));
+    expect(mock.upload).not.toHaveBeenCalled();
+    // Not the drop zone's visually hidden button, which comes first in the field.
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /Choose a file/ })).toHaveFocus());
+  });
+
   it("takes a new file's name as the title until one is typed", async () => {
     show();
     const dialog = await openUpload(imageFile('first.jpg'));
@@ -336,6 +393,7 @@ describe('the upload dialog', () => {
     const dialog = await openUpload(imageFile());
     await userEvent.click(within(dialog).getByRole('button', { name: /Add file/ }));
     expect(await within(dialog).findByText('These bytes are not an image or a PDF.')).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /Choose another file/ })).toHaveFocus());
     expect(within(dialog).getByRole('textbox', { name: /Title/ })).toHaveValue('door');
     expect(within(dialog).queryByRole('alert', { name: /Could not add/ })).toBeNull();
   });
@@ -370,7 +428,12 @@ describe('the upload dialog', () => {
 
   it('announces the progress, ignores Escape while sending, and cancels on its own button', async () => {
     mock.upload.mockImplementation(
-      (_r: string, _i: string, _f: unknown, { onProgress, signal }: { onProgress: (s: number, t: number) => void; signal: AbortSignal }) =>
+      (
+        _r: string,
+        _i: string,
+        _f: unknown,
+        { onProgress, signal }: { onProgress: (s: number, t: number) => void; signal: AbortSignal },
+      ) =>
         new Promise((_resolve, reject) => {
           onProgress(60, 100);
           signal.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')));
@@ -396,23 +459,34 @@ describe('the upload dialog', () => {
 });
 
 describe('preview and download', () => {
+  // jsdom has no object URLs: a subclass carries them, and unstubAllGlobals puts the real URL back.
   beforeEach(() => {
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview-1'), revokeObjectURL: vi.fn() }));
+    class BlobUrl extends URL {
+      static override createObjectURL = vi.fn(() => 'blob:preview-1');
+      static override revokeObjectURL = vi.fn();
+    }
+    vi.stubGlobal('URL', BlobUrl);
   });
+  afterEach(() => vi.unstubAllGlobals());
 
   it('shows an image from memory and lets go of it when closed', async () => {
     mock.content.mockResolvedValue(new Blob(['x'], { type: 'image/jpeg' }));
     show();
     await userEvent.click(await screen.findByRole('button', { name: /Preview INC-A1/ }));
     const dialog = await screen.findByRole('dialog', { name: /Preview of INC-A1 Front door/ });
-    expect(await within(dialog).findByRole('img', { name: 'From the street' })).toHaveAttribute('src', 'blob:preview-1');
+    expect(await within(dialog).findByRole('img', { name: 'From the street' })).toHaveAttribute(
+      'src',
+      'blob:preview-1',
+    );
     expect(mock.content).toHaveBeenCalledWith('a1', expect.anything());
     await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview-1'));
   });
 
   it("says why a preview could not be shown, in the server's words", async () => {
-    mock.content.mockRejectedValue(new ApiProblem(404, { status: 404, code: 'not-found', detail: 'No attachment with that id.' }));
+    mock.content.mockRejectedValue(
+      new ApiProblem(404, { status: 404, code: 'not-found', detail: 'No attachment with that id.' }),
+    );
     show();
     await userEvent.click(await screen.findByRole('button', { name: /Preview INC-A1/ }));
     const dialog = await screen.findByRole('dialog', { name: /Preview of INC-A1/ });
@@ -446,7 +520,9 @@ describe('editing the details', () => {
 
   it('keeps what was typed when someone saved the details meanwhile', async () => {
     mock.list.mockResolvedValue(answer([file()]));
-    mock.update.mockRejectedValue(new ApiProblem(409, { status: 409, code: 'concurrency', detail: 'Changed meanwhile.' }));
+    mock.update.mockRejectedValue(
+      new ApiProblem(409, { status: 409, code: 'concurrency', detail: 'Changed meanwhile.' }),
+    );
     show();
     await userEvent.click(await screen.findByRole('button', { name: /Edit details of INC-A1/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit the details of INC-A1' });

@@ -167,13 +167,19 @@ function DetailFields({
 
 /**
  * The first field in error takes the focus once it is drawn as invalid, as an error summary's link would send it: a text
- * field's input (`aria-invalid`), or the button of a select or the file field, whose wrapper carries `data-invalid`.
+ * field's input (`aria-invalid`), or the control of a select or the file field, whose wrapper carries `data-invalid`
+ * (the file field marks its Choose button `data-error-focus`, since its drop zone puts a hidden button first).
  */
 function focusFirstError(formId: string) {
   const form = `#${CSS.escape(formId)}`;
-  focusWhenPresent(() =>
-    document.querySelector<HTMLElement>(`${form} [aria-invalid="true"], ${form} [data-invalid] button`),
-  );
+  focusWhenPresent(() => {
+    const first = document.querySelector<HTMLElement>(`${form} [aria-invalid="true"], ${form} [data-invalid]`);
+    if (!first || first.matches('[aria-invalid="true"]')) return first;
+    return (
+      first.querySelector<HTMLElement>('[aria-invalid="true"], [data-error-focus]') ??
+      first.querySelector<HTMLElement>('button')
+    );
+  });
 }
 
 /** Upload progress in words, at most every quarter, so a screen reader is told without being flooded. */
@@ -305,7 +311,11 @@ function UploadForm({
         return;
       }
       const placed = placeServerErrors(e);
-      if (placed) setErrors((current) => ({ ...current, ...placed.placed }));
+      if (placed) {
+        setErrors((current) => ({ ...current, ...placed.placed }));
+        // The server's refusal of a field (a type retired since the form opened, say) takes the focus there too.
+        focusFirstError(formId);
+      }
       if (!placed || placed.rest) setProblem(e);
     }
   };
@@ -476,7 +486,11 @@ function DetailsForm({
       onSaved(saved);
     } catch (e) {
       const placed = placeServerErrors(e);
-      if (placed) setErrors((current) => ({ ...current, ...placed.placed }));
+      if (placed) {
+        setErrors((current) => ({ ...current, ...placed.placed }));
+        // The server's refusal of a field (a type retired since the form opened, say) takes the focus there too.
+        focusFirstError(formId);
+      }
       if (!placed || placed.rest) setProblem(e);
       setBusy(false);
     }
