@@ -163,6 +163,8 @@ describe('the picklists list', () => {
     expect(await screen.findByText(/No picklists match that search/)).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Clear' }));
     expect(await screen.findByText('3 picklists in 2 groups.')).toBeInTheDocument();
+    // Clear takes itself away: the focus goes back to the box, not to the page.
+    expect(find).toHaveFocus();
   });
 
   it('shows a refused read as it comes', async () => {
@@ -250,6 +252,7 @@ describe('a picklist', () => {
     expect(within(dialog).getByText('Enter the label.')).toBeInTheDocument();
     expect(within(dialog).getByText('Enter the order as a whole number, such as 10.')).toBeInTheDocument();
     expect(mock.add).not.toHaveBeenCalled();
+    await waitFor(() => expect(within(dialog).getByRole('textbox', { name: /^Code/ })).toHaveFocus());
 
     await u.type(within(dialog).getByRole('textbox', { name: /^Code/ }), 'BRO');
     await u.type(within(dialog).getByRole('textbox', { name: /^Label/ }), 'Brown');
@@ -257,6 +260,7 @@ describe('a picklist', () => {
     await u.click(within(dialog).getByRole('button', { name: 'Add' }));
     expect(await within(dialog).findByText('An item with this code is already in the list.')).toBeInTheDocument();
     expect(within(dialog).getByRole('textbox', { name: /^Code/ })).toHaveAttribute('aria-invalid', 'true');
+    await waitFor(() => expect(within(dialog).getByRole('textbox', { name: /^Code/ })).toHaveFocus());
   });
 
   it('changes an item’s label and place, never its code', async () => {
@@ -317,6 +321,18 @@ describe('a picklist', () => {
     expect(within(rows[0] as HTMLElement).queryByRole('button', { name: /Switch off/ })).toBeNull();
     expect(within(rows[0] as HTMLElement).getByRole('button', { name: 'Change Stolen' })).toBeInTheDocument();
     expect(within(rows[1] as HTMLElement).getByRole('button', { name: 'Switch off Found' })).toBeInTheDocument();
+  });
+
+  it('keeps the focus in the row when an always-on item that was off is switched on and loses its switch', async () => {
+    const u = userEvent.setup();
+    mock.items.mockResolvedValue([item('STO', 1, { label: 'Stolen', isActive: false, cannotBeSwitchedOff: true })]);
+    show(<PicklistItemsScreen type="EyeColor" />);
+    const on = await screen.findByRole('button', { name: 'Switch on Stolen' });
+    mock.items.mockResolvedValue([item('STO', 1, { label: 'Stolen', cannotBeSwitchedOff: true })]);
+    await u.click(on);
+    await screen.findByText(/“Stolen” is switched on/);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change Stolen' })).toHaveFocus());
+    expect(screen.queryByRole('button', { name: /Switch (on|off) Stolen/ })).toBeNull();
   });
 
   it('opens Add item with the New hotkey', async () => {

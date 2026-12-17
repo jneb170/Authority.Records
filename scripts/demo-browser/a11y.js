@@ -163,10 +163,14 @@ const DEFAULT_PAGES = [
     { route: '/app/names/new' },
     // The lock screen over a form (roadmap 1.5 PR 3b), asking for the password and the code as at the default lock.
     { route: '/app/incidents/new', lockScreen: true, waitFor: '[role="dialog"]:has-text("Session locked") input[type="password"]', as: 'lock screen' },
-    // The Picklists screens (classic retirement B5): the list, a list with an NCIC table, and the add dialog.
+    // The Picklists screens (classic retirement B5): the list, a list with an NCIC table (as the visitor, and as the demo
+    // admin, who holds admin.code-tables and gets Load NCIC codes), a long list with its filter, and the add and change dialogs.
     { route: '/app/admin/picklists' },
     { route: '/app/admin/picklists/EyeColor' },
+    { route: '/app/admin/picklists/EyeColor', admin: true, as: 'picklist with NCIC load' },
+    { route: '/app/admin/picklists/PremiseType', as: 'long picklist' },
     { route: '/app/admin/picklists/EyeColor', clicks: ['button:has-text("Add item")'], waitFor: '[role="dialog"]', as: 'picklist item dialog' },
+    { route: '/app/admin/picklists/EyeColor', clicks: ['button:has-text("Change")'], waitFor: '[role="dialog"]', as: 'picklist change dialog' },
     // Narrative templates (roadmap 2.4): the list and the new-template dialog.
     { route: '/app/narrative-templates' },
     { route: '/app/narrative-templates', clicks: ['button:has-text("New template")'], waitFor: '[role="dialog"]', as: 'narrative template dialog' },

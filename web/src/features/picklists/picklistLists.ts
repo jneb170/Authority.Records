@@ -34,8 +34,9 @@ export function groupLists(lists: PicklistList[]): ListGroup[] {
 }
 
 /**
- * The list a route's type names. The classic page's address carried the type as typed (`/admin/picklists/race` still
- * opened Race), so it is found ignoring case and the screen uses the server's spelling from then on.
+ * The list a route's type names, found ignoring case (`/admin/picklists/race` opens Race; the classic page showed an
+ * empty list for it), so a typed or old address still finds its list, and the screen uses the server's spelling from
+ * then on.
  */
 export const findList = (lists: PicklistList[], type: string) =>
   lists.find((l) => l.type.toLowerCase() === type.toLowerCase());

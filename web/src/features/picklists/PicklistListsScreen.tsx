@@ -2,7 +2,7 @@
 // name, location and index pages offer, in its group, found by name, type key, description or group. Each opens its list
 // (PicklistItemsScreen). For holders of admin.picklists; the route answers "Page not found" to anyone else. The types
 // and their names come from the server (GET /api/v1/admin/picklists), never from this screen.
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Button } from '../../components/Button';
@@ -16,6 +16,7 @@ import styles from './picklists.module.css';
 export function PicklistListsScreen() {
   const { data, error } = useQuery(picklistListsQuery);
   const [find, setFind] = useState('');
+  const box = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const term = useDeferredValue(find);
 
   useEffect(() => {
@@ -43,12 +44,23 @@ export function PicklistListsScreen() {
               label="Find a picklist"
               type="search"
               description="By its name, its type key, what it is for or its group, such as name, location or court."
+              inputRef={box}
               value={find}
               onChange={setFind}
               enterKeyHint="search"
               spellCheck={false}
             />
-            {find && <Button onPress={() => setFind('')}>Clear</Button>}
+            {/* Clear takes itself away, so it puts the focus back in the box. */}
+            {find && (
+              <Button
+                onPress={() => {
+                  setFind('');
+                  box.current?.focus();
+                }}
+              >
+                Clear
+              </Button>
+            )}
           </div>
           <p className={styles.count} role="status">
             {term

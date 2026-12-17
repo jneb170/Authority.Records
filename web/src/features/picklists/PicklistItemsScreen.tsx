@@ -5,7 +5,7 @@
 // maxItemRows rows. For holders of admin.picklists; the route answers "Page not found" to anyone else, and the server
 // refuses each request itself. The type in the address is matched ignoring case (findList); one that names no picklist
 // says so.
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Pencil, Plus, Power, PowerOff } from 'lucide-react';
@@ -15,6 +15,7 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { CheckboxField, TextField } from '../../components/fields';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { FormDialog } from '../../components/FormDialog';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -114,24 +115,27 @@ function PicklistItems({ list }: { list: PicklistList }) {
   // Every picklist read, the pickers' included, so a switched-off item leaves them and a new one joins.
   const refresh = () => queryClient.invalidateQueries({ queryKey: picklistKeys.root });
 
+  /** Sends one change; true when the server took it. */
   const run = async (key: string, action: string, change: () => Promise<unknown>, done?: string) => {
-    if (busy) return;
+    if (busy) return false;
     setPending(key);
     setProblem(undefined);
     setNotice(undefined);
     try {
       await change();
       if (done) setNotice(done);
+      return true;
     } catch (error) {
       setProblem({ error, action });
+      return false;
     } finally {
       await refresh();
       setPending(undefined);
     }
   };
 
-  const toggleActive = (item: PicklistItem) =>
-    run(
+  const toggleActive = async (item: PicklistItem) => {
+    const done = await run(
       item.id,
       item.isActive ? `Could not switch off ${item.label}` : `Could not switch on ${item.label}`,
       () => setPicklistItemActive(item.id, !item.isActive),
@@ -139,6 +143,10 @@ function PicklistItems({ list }: { list: PicklistList }) {
         ? `“${item.label}” is switched off: the lists no longer offer it, and the records that hold it keep it.`
         : `“${item.label}” is switched on: the lists offer it again.`,
     );
+    // An item that can never be switched off loses its switch once it is on again: keep the focus in its row.
+    if (done && !item.isActive && item.cannotBeSwitchedOff)
+      focusWhenPresent(() => document.getElementById(changeButtonId(item)));
+  };
 
   const setRequired = (isRequired: boolean) =>
     run(
@@ -329,7 +337,7 @@ function ItemTable({
       header: 'Actions',
       cell: (i) => (
         <span className={styles.rowActions}>
-          <Button onPress={() => onChange(i)} isDisabled={pending !== undefined}>
+          <Button id={changeButtonId(i)} onPress={() => onChange(i)} isDisabled={pending !== undefined}>
             <Pencil aria-hidden="true" />
             Change <span className="sr-only">{i.label}</span>
           </Button>
@@ -351,6 +359,8 @@ function ItemTable({
   }
   return <DataTable label="Items" columns={columns} rows={items} rowKey={(i) => i.id} />;
 }
+
+const changeButtonId = (item: PicklistItem) => `change-${item.id}`;
 
 function NcicResult({ result, onDismiss }: { result: NcicImportResult; onDismiss: () => void }) {
   const added =
@@ -413,6 +423,9 @@ function ItemDialog({
   const [errors, setErrors] = useState<ItemErrors>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
+  const [focusAttempt, setFocusAttempt] = useState(0);
+  const id = useId();
+  const fieldId = (key: keyof ItemFields) => `${id}-${key}`;
   const set = (key: keyof ItemFields) => (value: string) => setFields((f) => ({ ...f, [key]: value }));
   // A 400 `validation` puts each message on its field (the validator's property names); anything else is a message.
   const server =
@@ -429,7 +442,10 @@ function ItemDialog({
     const found = checkItem(fields, !item);
     setErrors(found);
     const sortOrder = parseOrder(fields.sortOrder);
-    if (Object.keys(found).length || sortOrder === undefined) return;
+    if (Object.keys(found).length || sortOrder === undefined) {
+      setFocusAttempt((n) => n + 1);
+      return;
+    }
     const label = fields.label.trim();
     setBusy(true);
     setProblem(undefined);
@@ -443,6 +459,7 @@ function ItemDialog({
       }
     } catch (err) {
       setProblem(err);
+      setFocusAttempt((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -453,6 +470,15 @@ function ItemDialog({
     label: errors.label ?? serverError('Label'),
     sortOrder: errors.sortOrder ?? serverError('SortOrder'),
   };
+
+  // After a refused Add or Save the focus goes to the first field marked invalid, once the errors are rendered.
+  useEffect(() => {
+    if (!focusAttempt) return;
+    const first = (['value', 'label', 'sortOrder'] as const).find((k) => fieldError[k]);
+    if (first) document.getElementById(fieldId(first))?.focus();
+    // Only a new attempt moves the focus, never a render while the user types.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusAttempt]);
   const other = problem !== undefined && (!server || unplaced !== undefined) ? problem : undefined;
 
   return (
@@ -468,6 +494,7 @@ function ItemDialog({
           </p>
         ) : (
           <TextField
+            id={fieldId('value')}
             label="Code"
             description="Stored on the records that use it, and never changed afterwards. For an NCIC list, the NCIC code."
             isRequired
@@ -484,6 +511,7 @@ function ItemDialog({
           />
         )}
         <TextField
+          id={fieldId('label')}
           label="Label"
           description="What the lists show."
           isRequired
@@ -495,6 +523,7 @@ function ItemDialog({
           error={fieldError.label}
         />
         <TextField
+          id={fieldId('sortOrder')}
           label="Order"
           description="Its place in the list: lower numbers come first."
           isRequired

@@ -226,13 +226,15 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/admin/picklists/..%2F..%2Fsuper", "/app/admin/picklists")]
     [InlineData("/admin/picklists/a.b", "/app/admin/picklists")]
     [InlineData("/admin/picklists/Race%3Fx=1", "/app/admin/picklists")]
+    [InlineData("/admin/picklists/%5C%5Cexample.org", "/app/admin/picklists")]
+    [InlineData("/admin/picklists/Caf%C3%A9", "/app/admin/picklists")]
     [InlineData("/admin/picklists/ABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJ", "/app/admin/picklists/ABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJ")]
     [InlineData("/admin/picklists/ABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJK", "/app/admin/picklists")]
     public async Task A_picklist_type_is_written_only_as_a_short_word_and_anything_else_lands_on_the_list(string address, string target)
     {
         // Classic retirement B5: the picklist page's type is the one route value that is text. It is written into the React
         // address only as a word (letters, digits, '-' or '_', at most 40), as a query value passed on must be; anything
-        // else (a space, a slash, a dot, an escaped question mark) sends the caller to the list, never into the address.
+        // else (a space, a slash or backslash, a dot, an escaped question mark, a letter outside ASCII) sends the caller to the list, never into the address.
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
 
         var response = await admin.GetAsync(address);
