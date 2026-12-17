@@ -131,5 +131,14 @@ apply to all of them. The section names are unchanged.
   the permission is checked first and a refusal is audited; the request's validator judges the file, its first
   bytes deciding its type rather than the `Content-Type`. A `byte[]` property is never written into the audit
   row's criteria (`AuditCriteria`).
+  A file that travels with typed fields (an attachment, 1.8 D19) is `multipart/form-data` read as it arrives, never
+  bound (`IFormFile` binding reads the whole body first): `AttachmentUploadReader` streams the `file` part into the
+  upload buffer, hashed on the way and stopped one byte past the host's limit, and takes the text parts in any order.
+  The route's `RequestSizeLimit` is the host's file limit plus the form's overhead, it reads no agency setting (the
+  agency's limits are the validator's, audited), and its only refusals are at the transport with no audit row: the
+  form (400 `invalid-upload`), the host's limit (413) and its rate limiter (429). `.Accepts<AttachmentUploadForm>`
+  describes the form in the OpenAPI document (a class used for nothing else) and makes routing answer 415 for another
+  `Content-Type`; `.DisableAntiforgery()` leaves the check to `ApiAntiforgeryFilter`, which refuses a missing header
+  before the body is read (1.8, A5).
 - **Client settings.** A setting a screen needs (a timeout, a format, a required-field list) is added to
   `GetClientSettingsQuery`, read by `GET /api/v1/agency/settings`, with its code default, not given its own route. The one exception is a value that changes with the clock: the maintenance notice (`GET /agency/maintenance-notice`, roadmap 2.9) has its own route so it can be read fresh on a short cache, not with the 5-minute client settings.

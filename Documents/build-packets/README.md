@@ -213,7 +213,9 @@ The Nightly run is off, so each of these waits for a deploy the owner asks for:
 - **1.12 PR 11** only after PR 10 has been deployed.
 - **#134 step 5** is three releases (5a, 5b, 5c), each after the one before is deployed, and the first
   needs a deploy snapshot holding the finished backfill.
-- **1.8 PR 5** (uploads reachable on the public demo) after 8a's `deploy.sh` change (#750) is on the host.
+- **1.8 PR 5** (uploads reachable on the public demo) after 8a's `deploy.sh` change (#750) is on the host: met by
+  the deploy that carries PR 5, since each deploy copies `deploy.sh` to the host before it runs (`deploy.yml`) and
+  #750 merged first.
 - **1.20 PR 7b** only after PR 7a has been deployed, and **PR 6b** only after 6a (the image before each opens or
   releases what the new flag closes).
 
@@ -445,7 +447,7 @@ the production phase; its parts are in the packets below, each of which says in 
 | [1.8-pr3](1.8-pr3.md) | the attachment record, settings and catalogs (first half built, #751; left: 3b, the sweeper) | M | Opus `xhigh` | 3b | 1.8 PR 2 |
 | [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit (first half built on the report owners; left: 4c, index owners and merges) | M | Opus `xhigh` | 4c | 1.8 PR 3 |
 | [1.8-pr4b](1.8-pr4b.md) | content, download and the pseudonym rule (clearing in 4c) | M | Opus `xhigh` |  | 1.8 PR 4a |
-| [1.8-pr5](1.8-pr5.md) | the HTTP API | M | Opus `xhigh` |  | 1.8 PR 4b, and 8a (the `deploy.sh` half of PR 8) |
+| [1.8-pr5](1.8-pr5.md) | the HTTP API (built) | M | Opus `xhigh` |  | 1.8 PR 4b, and 8a (the `deploy.sh` half of PR 8) |
 | [1.8-pr6](1.8-pr6.md) | the React attachments section (6b: the index screens) | M | Opus `high` | 6b | 1.8 PR 5 |
 | [1.8-pr7](1.8-pr7.md) | prints, the filing packet and the release notice (second half) | L | Opus `xhigh` | 7a, 7b | 1.8 PR 4b (5 and 6 for the route and screen) |
 | [1.8-pr8](1.8-pr8.md) | the demo (8a first half, built: #750; 8b second half) | M | 8a Opus `xhigh`, 8b Opus `high` | 8a, 8b | 8a: nothing. 8b: 1.8 PR 4a (after PR 6) |
