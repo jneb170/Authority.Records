@@ -313,6 +313,9 @@ describe('the Texas segments', () => {
       await userEvent.click(await screen.findByRole('option', { name: 'Y = Yes, family violence' }));
       expect(calls.setTexasFamilyViolence).toHaveBeenCalledWith('inc-1', true);
       expect(await screen.findByText('(set by hand)')).toBeInTheDocument();
+      // The message takes the focus a frame later; a list opened before that would close as it moves.
+      const saved = await screen.findByText('Family violence set by hand: Y = Yes.');
+      await waitFor(() => expect(saved.closest('[tabindex="-1"]')).toHaveFocus());
 
       calls.setTexasFamilyViolence.mockRejectedValueOnce(forbidden());
       await userEvent.click(screen.getByRole('button', { name: /Family violence/ }));
@@ -668,6 +671,8 @@ describe('the Texas segments', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Edit the drug seizure' }));
       const editor = screen.getByRole('region', { name: 'Edit the drug seizure' });
+      // The editor takes the focus once it is drawn; a list opened before that would close as it moves.
+      await waitFor(() => expect(editor).toContainElement(document.activeElement as HTMLElement));
       await userEvent.click(within(editor).getByRole('button', { name: /Type \(T4\)/ }));
       await userEvent.click(await screen.findByRole('option', { name: 'Not set' }));
       await userEvent.clear(within(editor).getByRole('textbox', { name: 'How many seized (T5)' }));
@@ -723,7 +728,10 @@ describe('the report status', () => {
 
   it('records the acceptance against the report shown, without the lock, and reads the report again', async () => {
     view = emptyNibrs({ reportStatus: status() });
-    show({ permissions: reporter });
+    const { client } = show({ permissions: reporter });
+    // The work queue that sent the clerk here, cached: going back must not show the report as still to resubmit.
+    const queue = ['nibrs', 'queue', { page: 1 }];
+    client.setQueryData(queue, { items: [] });
     const block = await screen.findByRole('region', { name: 'Report status' });
     expect(within(block).getByText('Not recorded as accepted by the state yet.')).toBeInTheDocument();
     expect(within(block).queryByRole('button', { name: /Record deletion/ })).not.toBeInTheDocument();
@@ -747,6 +755,7 @@ describe('the report status', () => {
     expect(
       await within(block).findByText('The state accepted this report on Dec 1, 2026 (confirmation DPS-9).'),
     ).toBeInTheDocument();
+    expect(client.getQueryState(queue)?.isInvalidated).toBe(true);
   });
 
   it('does not offer the acceptance without the report’s fingerprint, and says why', async () => {

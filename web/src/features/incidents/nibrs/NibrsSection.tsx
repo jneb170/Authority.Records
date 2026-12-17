@@ -59,6 +59,7 @@ import {
   type NibrsCodeLists,
   type NibrsFinding,
 } from './api';
+import { nibrsKeys } from '../../nibrs/api';
 import { ArresteesPanel } from './ArresteesPanel';
 import { checkFindings } from './arrestees';
 import { DrugSeizurePanel } from './DrugSeizurePanel';
@@ -237,6 +238,14 @@ export function NibrsSection({
         ? [queryClient.invalidateQueries({ queryKey: incidentKeys.detail(id), exact: true })]
         : []),
     ]);
+  /**
+   * After the state's answer is recorded: the view, and the work queue and submission lists that came here (the queue
+   * opens an incident's row at this section), so going back does not show the report as still to resubmit or delete.
+   */
+  const answerRecorded = async () => {
+    void queryClient.invalidateQueries({ queryKey: nibrsKeys.all });
+    await refresh().catch(() => undefined);
+  };
   /** A refusal while editing that concerns the lock is the lock banner's to show. */
   const shown = (e: unknown) => !(editing && e instanceof ApiProblem && e.isLockConflict);
 
@@ -740,11 +749,11 @@ export function NibrsSection({
               reference,
             });
             // Recorded: a failed read afterwards is the view's to show, not a refusal of the answer.
-            await refresh().catch(() => undefined);
+            await answerRecorded();
           }}
           recordDeletion={async (deletedOn) => {
             await recordNibrsDeletion(id, deletedOn);
-            await refresh().catch(() => undefined);
+            await answerRecorded();
           }}
           reread={refresh}
           onRecorded={say}
