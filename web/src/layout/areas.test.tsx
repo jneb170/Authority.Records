@@ -30,8 +30,9 @@ describe('homeRedirect', () => {
     expect(landingEntry(user('records.read', 'incident.read'))?.to).toBe('/');
     expect(homeRedirect(user('incident.read', 'name.read'))).toBe('/incidents');
     expect(homeRedirect(user('admin.config'))).toBeUndefined();
-    // The narrative templates screen (2.4) is a React screen the administrator of picklists can read.
-    expect(homeRedirect(user('admin.picklists'))).toBe('/narrative-templates');
+    // The Picklists screen (classic retirement B5) is the first React screen the administrator of picklists can read,
+    // ahead of the narrative templates (2.4) in the Administration section.
+    expect(homeRedirect(user('admin.picklists'))).toBe('/admin/picklists');
     expect(homeRedirect(undefined)).toBeUndefined();
   });
 });
