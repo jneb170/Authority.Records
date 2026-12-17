@@ -42,37 +42,41 @@ internal static class AttachmentServing
     }
 
     /// <summary>
-    /// Opens the stored file and hashes the whole of it before anything is served (A7). A file that is missing or does not
-    /// match its recorded SHA-256 raises the alarm (<see cref="AttachmentIntegrityAlarm"/>) and is refused with
-    /// <see cref="AttachmentIntegrityException"/>; otherwise the file is handed back from its start, wrapped in the streaming
-    /// check, for the caller to dispose.
+    /// Opens the stored file and hashes the whole of it before anything is served (A7). A file that is missing, cannot be read
+    /// or does not match its recorded SHA-256 raises the alarm (<see cref="AttachmentIntegrityAlarm"/>) and is refused with
+    /// <see cref="AttachmentIntegrityException"/>; otherwise the same stream is handed back from its start, wrapped in the
+    /// streaming check, for the caller to dispose. The stream must seek: the bytes served are the bytes hashed, never a second
+    /// open of the file that nothing checked before it is sent (a store whose streams cannot seek, 1.6I's object store, compares
+    /// its own stored checksum instead, as A7 allows, and is refused here until then).
     /// </summary>
     public static async Task<Stream> OpenVerifiedAsync(
         IRecordFileStore store, AttachmentIntegrityAlarm alarm, Attachment attachment, string requestName, CancellationToken cancellationToken)
     {
-        var content = await store.OpenReadAsync(attachment.StorageKey, cancellationToken);
-        if (content is null)
-            await RefuseAsync(alarm, attachment, actualSha256: null, requestName);
+        Stream? content = null;
         try
         {
-            var actual = await RecordFileHashes.ComputeAsync(content!, cancellationToken);
+            content = await store.OpenReadAsync(attachment.StorageKey, cancellationToken);
+            if (content is null)
+                await RefuseAsync(alarm, attachment, AttachmentFileProblem.Missing, actualSha256: null, requestName, error: null);
+            if (!content!.CanSeek)
+                throw new NotSupportedException(
+                    "The record file store returned a stream that cannot seek, so the file served could not be the file checked (roadmap 1.8, A7).");
+
+            var actual = await RecordFileHashes.ComputeAsync(content, cancellationToken);
             if (!RecordFileHashes.AreEqual(actual, attachment.Sha256))
-                await RefuseAsync(alarm, attachment, actual, requestName);
+                await RefuseAsync(alarm, attachment, AttachmentFileProblem.Mismatch, actual, requestName, error: null);
 
-            // The local store reads the file once to check and again to send (A7); a store that cannot seek opens it again.
-            if (content!.CanSeek)
-            {
-                content.Position = 0;
-            }
-            else
-            {
+            content.Position = 0;
+            return new Sha256Stream(content, attachment.Sha256);
+        }
+        catch (Exception exception) when (exception is not (OperationCanceledException or AttachmentIntegrityException or NotSupportedException))
+        {
+            // There but unreadable (its permissions taken away, a read error): the store's fault, not the caller's, and as
+            // much an integrity failure as a missing file.
+            if (content is not null)
                 await content.DisposeAsync();
-                content = await store.OpenReadAsync(attachment.StorageKey, cancellationToken);
-                if (content is null)
-                    await RefuseAsync(alarm, attachment, actualSha256: null, requestName);
-            }
-
-            return new Sha256Stream(content!, attachment.Sha256);
+            await RefuseAsync(alarm, attachment, AttachmentFileProblem.Unreadable, actualSha256: null, requestName, exception);
+            throw;
         }
         catch
         {
@@ -123,10 +127,13 @@ internal static class AttachmentServing
         };
     }
 
-    private static async Task RefuseAsync(AttachmentIntegrityAlarm alarm, Attachment attachment, string? actualSha256, string requestName)
+    private static async Task RefuseAsync(
+        AttachmentIntegrityAlarm alarm, Attachment attachment, AttachmentFileProblem problem, string? actualSha256, string requestName,
+        Exception? error)
     {
         await alarm.RaiseAsync(new AttachmentIntegrityFault(
-            attachment.Id, attachment.OwnerType, attachment.OwnerId, attachment.Reference, attachment.Sha256, actualSha256, requestName));
+            attachment.Id, attachment.OwnerType, attachment.OwnerId, attachment.Reference, attachment.Sha256, problem, actualSha256,
+            requestName), error);
         throw new AttachmentIntegrityException();
     }
 }

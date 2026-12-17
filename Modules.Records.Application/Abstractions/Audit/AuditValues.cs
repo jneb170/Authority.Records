@@ -90,8 +90,8 @@ public static class IntegrityActions
     public const string MaintenanceUpdate = "MaintenanceUpdate";
 
     /// <summary>
-    /// A file kept on a record (roadmap 1.8, D16 with A7) did not hash to the SHA-256 recorded when it was stored, or was
-    /// missing from the file store, when it was to be served: it was not served, and the request failed.
+    /// A file kept on a record (roadmap 1.8, D16 with A7) did not hash to the SHA-256 recorded when it was stored, was missing
+    /// from the file store or could not be read, when it was to be served: it was not served, and the request failed.
     /// </summary>
     public const string RecordFileMismatch = "RecordFileMismatch";
 }

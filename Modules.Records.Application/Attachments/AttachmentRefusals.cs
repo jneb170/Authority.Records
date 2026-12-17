@@ -32,12 +32,12 @@ public sealed class AttachmentUnavailableException(string reason) : InvalidOpera
 }
 
 /// <summary>
-/// The stored file did not hash to the SHA-256 recorded when it was stored, or was missing (roadmap 1.8, D16 with A7): nothing
-/// of it was served, its <c>Integrity</c> row and a critical log were written (<see cref="AttachmentIntegrityAlarm"/>), and the
-/// request fails (500, <see cref="Code"/>).
+/// The stored file did not hash to the SHA-256 recorded when it was stored, was missing or could not be read (roadmap 1.8, D16
+/// with A7): nothing of it was served, its <c>Integrity</c> row (seen by those who manage the audit log) and a critical log were
+/// written (<see cref="AttachmentIntegrityAlarm"/>), and the request fails (500, <see cref="Code"/>).
 /// </summary>
 public sealed class AttachmentIntegrityException()
-    : Exception("This file failed its integrity check, so it was not served. The administrator has been alerted.")
+    : Exception("This file failed its integrity check, so it was not served. The failure was recorded in the audit log.")
 {
     public const string Code = "attachment-integrity";
 }

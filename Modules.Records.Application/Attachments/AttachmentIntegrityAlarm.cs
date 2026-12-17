@@ -7,8 +7,8 @@ using Modules.Records.Domain.Abstractions;
 namespace Modules.Records.Application.Attachments;
 
 /// <summary>
-/// Raises the alarm for a stored file that did not hash to the SHA-256 recorded when it was stored, or was missing, when it
-/// was to be served (roadmap 1.8, D16 with A7; NIST SI-7 under the CJIS Security Policy): a critical log, and an
+/// Raises the alarm for a stored file that was missing, could not be read, or did not hash to the SHA-256 recorded when it was
+/// stored, when it was to be served (roadmap 1.8, D16 with A7; NIST SI-7 under the CJIS Security Policy): a critical log, and an
 /// <see cref="AuditCategories.Integrity"/> row (<see cref="IntegrityActions.RecordFileMismatch"/>) written through
 /// <see cref="IAuditWriter"/> outside the request's own row, so it is in the trail whatever becomes of the request. Integrity
 /// rows go in the jurisdiction's never-purged chain and are seen by those who manage the audit log only.
@@ -23,14 +23,20 @@ public sealed class AttachmentIntegrityAlarm(IAuditWriter writer, ITenantProvide
     /// <summary>The <c>EventType</c> of the row.</summary>
     public const string Writer = "AttachmentIntegrity";
 
-    public async Task RaiseAsync(AttachmentIntegrityFault fault)
+    /// <param name="error">What the store threw, for a file it could not read: logged, never written to the row.</param>
+    public async Task RaiseAsync(AttachmentIntegrityFault fault, Exception? error = null)
     {
         ArgumentNullException.ThrowIfNull(fault);
-        var missing = fault.ActualSha256 is null;
-        logger.LogCritical(
-            missing
-                ? "The stored file of attachment {AttachmentId} ({Reference}) is missing from the file store; it was not served ({RequestName}). Restore it from backup (roadmap 1.8, D16)."
-                : "The stored file of attachment {AttachmentId} ({Reference}) does not match the SHA-256 recorded when it was stored; it was not served ({RequestName}). It may have been altered (roadmap 1.8, D16).",
+        logger.LogCritical(error,
+            fault.Problem switch
+            {
+                AttachmentFileProblem.Missing =>
+                    "The stored file of attachment {AttachmentId} ({Reference}) is missing from the file store; it was not served ({RequestName}). Restore it from backup (roadmap 1.8, D16).",
+                AttachmentFileProblem.Unreadable =>
+                    "The stored file of attachment {AttachmentId} ({Reference}) could not be read from the file store; it was not served ({RequestName}). Check the store and restore it from backup (roadmap 1.8, D16).",
+                _ =>
+                    "The stored file of attachment {AttachmentId} ({Reference}) does not match the SHA-256 recorded when it was stored; it was not served ({RequestName}). It may have been altered (roadmap 1.8, D16).",
+            },
             fault.AttachmentId, fault.Reference, fault.RequestName);
 
         var scope = AuditScope.Current;
@@ -57,16 +63,20 @@ public sealed class AttachmentIntegrityAlarm(IAuditWriter writer, ITenantProvide
                 AuditSubject.ById(AuditSubjects.Attachment, fault.AttachmentId),
                 AuditSubject.ById(AuditSubjects.FromOwnerType(fault.OwnerType), fault.OwnerId),
             ],
-            Message = missing
-                ? $"Attachment {fault.Reference}: its stored file is missing, so it was not served."
-                : $"Attachment {fault.Reference}: its stored file does not match the SHA-256 recorded when it was stored, so it was not served.",
-            // The hashes only: a file's SHA-256 is printed with the record (D25); never a byte or a name.
+            Message = fault.Problem switch
+            {
+                AttachmentFileProblem.Missing => $"Attachment {fault.Reference}: its stored file is missing, so it was not served.",
+                AttachmentFileProblem.Unreadable => $"Attachment {fault.Reference}: its stored file could not be read, so it was not served.",
+                _ => $"Attachment {fault.Reference}: its stored file does not match the SHA-256 recorded when it was stored, so it was not served.",
+            },
+            // The hashes and what was wrong only: a file's SHA-256 is printed with the record (D25); never a byte, a name, a
+            // path or the store's error.
             Payload = JsonSerializer.Serialize(new
             {
                 reference = fault.Reference,
                 expectedSha256 = fault.ExpectedSha256,
                 actualSha256 = fault.ActualSha256,
-                missing,
+                problem = fault.Problem.ToString(),
             }),
         };
         try
@@ -84,8 +94,22 @@ public sealed class AttachmentIntegrityAlarm(IAuditWriter writer, ITenantProvide
     }
 }
 
-/// <summary>A stored file that failed its check (roadmap 1.8, D16): which attachment, and what was read instead.</summary>
-/// <param name="ActualSha256">The SHA-256 read from the store, or null when the file was missing.</param>
+/// <summary>A stored file that failed its check (roadmap 1.8, D16): which attachment, what was wrong, and what was read instead.</summary>
+/// <param name="ActualSha256">The SHA-256 read from the store, or null when the file was missing or could not be read.</param>
 /// <param name="RequestName">The request that was to serve it, or the endpoint whose streaming check failed.</param>
 public sealed record AttachmentIntegrityFault(
-    Guid AttachmentId, string OwnerType, Guid OwnerId, string Reference, string ExpectedSha256, string? ActualSha256, string RequestName);
+    Guid AttachmentId, string OwnerType, Guid OwnerId, string Reference, string ExpectedSha256, AttachmentFileProblem Problem,
+    string? ActualSha256, string RequestName);
+
+/// <summary>What was wrong with a stored file that was to be served (roadmap 1.8, D16).</summary>
+public enum AttachmentFileProblem
+{
+    /// <summary>The store holds no file under its key.</summary>
+    Missing,
+
+    /// <summary>The file is there but could not be read (its permissions, a read error).</summary>
+    Unreadable,
+
+    /// <summary>The file does not hash to the SHA-256 recorded when it was stored.</summary>
+    Mismatch,
+}

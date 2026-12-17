@@ -30,6 +30,12 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
         }
     }
 
+    /// <summary>When set and it returns an exception for a key, opening that file throws it (a file there but unreadable).</summary>
+    public Func<string, Exception?>? FailOpen { get; set; }
+
+    /// <summary>Hand out streams that cannot seek, as an object store's download stream cannot.</summary>
+    public bool ForwardOnly { get; set; }
+
     /// <summary>Every stream <see cref="OpenReadAsync"/> handed out, in order (a disposed one can no longer be read).</summary>
     public IReadOnlyList<Stream> Opened
     {
@@ -52,11 +58,13 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
 
     public Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken)
     {
+        if (FailOpen?.Invoke(key) is { } exception)
+            throw exception;
         lock (_gate)
         {
             if (!_files.TryGetValue(key, out var bytes))
                 return Task.FromResult<Stream?>(null);
-            var stream = new MemoryStream(bytes, writable: false);
+            Stream stream = ForwardOnly ? new ForwardOnlyStream(bytes) : new MemoryStream(bytes, writable: false);
             _opened.Add(stream);
             return Task.FromResult<Stream?>(stream);
         }
@@ -87,6 +95,30 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
     {
         await Task.CompletedTask;
         yield break;
+    }
+}
+
+/// <summary>A stream that reads forward only and cannot seek, closed once disposed.</summary>
+public sealed class ForwardOnlyStream(byte[] bytes) : Stream
+{
+    private readonly MemoryStream _inner = new(bytes, writable: false);
+
+    public override bool CanRead => _inner.CanRead;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+    public override void Flush() { }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _inner.Dispose();
+        base.Dispose(disposing);
     }
 }
 

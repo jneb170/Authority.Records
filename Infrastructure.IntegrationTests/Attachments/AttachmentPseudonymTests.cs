@@ -188,6 +188,39 @@ public sealed class AttachmentPseudonymTests : MasterIndexHarness, IAsyncLifetim
     }
 
     [Fact]
+    public async Task An_arrests_files_follow_every_incident_it_is_linked_to_and_a_holder_must_cover_each()
+    {
+        // R1, written by UserA, with a pseudonym; R2, written by another user, with none yet. The arrest's primary report
+        // is R2; it is linked to R1 too.
+        var r1 = await ReportAsync();
+        await PseudonymAsync(r1.VictimInvolvement);
+        ActAs(OtherUser, AgencyA);
+        var r2 = await ReportAsync();
+        var suspect = await CreateNameAsync("Suspectson", "Dale", Adult);
+        var arrestId = await ArrestIdAsync(await Send(new CreateArrestCommand(suspect, DateTime.UtcNow.Date.AddDays(-1).AddHours(9),
+            [r2.RecordNumber, r1.RecordNumber], NextIncidentNumber("AR-"), PrimaryIncidentId: r2.IncidentId)));
+        var onArrest = await AddAsync(AttachmentOwnerTypes.Arrest, arrestId, "Booking photo");
+        var onR2 = await AddAsync(AttachmentOwnerTypes.Incident, r2.IncidentId);
+
+        // Through the link alone.
+        ActWith(NonHolder);
+        AssertWithheld(await ListedAsync(AttachmentOwnerTypes.Arrest, arrestId), onArrest);
+        AssertShown(await ListedAsync(AttachmentOwnerTypes.Incident, r2.IncidentId), onR2);
+
+        // With a pseudonym on R2 as well, the other user, holding records.pseudonym on their own reports only, sees R2's
+        // files but not the arrest's: their grant does not reach R1.
+        ActWith(Holder);
+        await PseudonymAsync(r2.VictimInvolvement, "G.H.");
+        ActWith(Holder, new Dictionary<string, PermissionScope> { [Permissions.RecordsPseudonym] = PermissionScope.Own });
+        AssertShown(await ListedAsync(AttachmentOwnerTypes.Incident, r2.IncidentId), onR2);
+        AssertWithheld(await ListedAsync(AttachmentOwnerTypes.Arrest, arrestId), onArrest);
+
+        // Across the agency, both.
+        ActWith(Holder);
+        AssertShown(await ListedAsync(AttachmentOwnerTypes.Arrest, arrestId), onArrest);
+    }
+
+    [Fact]
     public async Task A_withdrawn_pseudonym_stops_withholding_and_a_new_one_withholds_again()
     {
         var report = await ReportAsync();
@@ -293,7 +326,7 @@ public sealed class AttachmentPseudonymTests : MasterIndexHarness, IAsyncLifetim
     }
 
     [Fact]
-    public async Task A_holders_list_view_content_and_download_each_name_the_pseudonym_on_their_row()
+    public async Task A_holders_edit_list_view_content_and_download_each_name_the_pseudonym_on_their_row()
     {
         var report = await ReportAsync();
         var file = await AddAsync(AttachmentOwnerTypes.Incident, report.IncidentId);
@@ -301,6 +334,7 @@ public sealed class AttachmentPseudonymTests : MasterIndexHarness, IAsyncLifetim
         var named = AuditSubject.ById(AuditSubjects.VictimPseudonym, pseudonymId);
         _audit.Clear();
 
+        await Send(new UpdateAttachmentDetailsCommand(file.Id, Photo, "Front door, east side", null, null, file.Version));
         await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Incident, report.IncidentId));
         await Send(new GetAttachmentQuery(file.Id));
         await using (await Send(new GetAttachmentContentQuery(file.Id))) { }
@@ -308,8 +342,8 @@ public sealed class AttachmentPseudonymTests : MasterIndexHarness, IAsyncLifetim
 
         foreach (var request in new[]
                  {
-                     nameof(GetAttachmentsByOwnerQuery), nameof(GetAttachmentQuery), nameof(GetAttachmentContentQuery),
-                     nameof(DownloadAttachmentCommand),
+                     nameof(UpdateAttachmentDetailsCommand), nameof(GetAttachmentsByOwnerQuery), nameof(GetAttachmentQuery),
+                     nameof(GetAttachmentContentQuery), nameof(DownloadAttachmentCommand),
                  })
         {
             var row = Assert.Single(_audit.Entries, e => e.RequestName == request);

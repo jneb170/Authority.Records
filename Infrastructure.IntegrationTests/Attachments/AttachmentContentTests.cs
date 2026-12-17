@@ -186,6 +186,7 @@ public sealed class AttachmentContentTests : MasterIndexHarness, IAsyncLifetime
             change.Message);
         var access = Assert.Single(await RowsAsync(nameof(DownloadAttachmentCommand)));
         Assert.Equal((AuditCategories.Of(AuditKind.Export), AuditOutcomes.Succeeded), (access.Category, access.Outcome));
+        Assert.Equal(file.SizeBytes, access.ResponseBytes);
     }
 
     [Fact]
@@ -226,21 +227,35 @@ public sealed class AttachmentContentTests : MasterIndexHarness, IAsyncLifetime
         Assert.Equal(AttachmentUnavailableException.NotScannedClean, JsonDocument.Parse(row.Payload).RootElement.GetProperty("Reason").GetString());
     }
 
+    private async Task<string> StorageKeyAsync(Guid attachmentId)
+    {
+        await using var db = CreateDb();
+        return await db.Attachments.IgnoreQueryFilters().Where(a => a.Id == attachmentId).Select(a => a.StorageKey).SingleAsync();
+    }
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_stored_file_that_no_longer_matches_its_hash_or_is_missing_is_refused_with_an_integrity_row(bool missing)
+    [InlineData(AttachmentFileProblem.Mismatch)]
+    [InlineData(AttachmentFileProblem.Missing)]
+    [InlineData(AttachmentFileProblem.Unreadable)]
+    public async Task A_stored_file_that_no_longer_matches_its_hash_is_missing_or_unreadable_is_refused_with_an_integrity_row(
+        AttachmentFileProblem problem)
     {
         var incidentId = await CreateIncidentAsync();
         var file = await AddAsync(AttachmentOwnerTypes.Incident, incidentId, TestUploads.Jpeg());
-        string key;
-        await using (var db = CreateDb())
-            key = await db.Attachments.IgnoreQueryFilters().Where(a => a.Id == file.Id).Select(a => a.StorageKey).SingleAsync();
-        var altered = TestUploads.Jpeg(4_000);
-        if (missing)
-            await _store.DeleteAsync(key, CancellationToken.None);
-        else
-            await _store.PutAsync(key, new MemoryStream(altered), CancellationToken.None);
+        var key = await StorageKeyAsync(file.Id);
+        switch (problem)
+        {
+            case AttachmentFileProblem.Mismatch:
+                await _store.PutAsync(key, new MemoryStream(TestUploads.Jpeg(4_000)), CancellationToken.None);
+                break;
+            case AttachmentFileProblem.Missing:
+                await _store.DeleteAsync(key, CancellationToken.None);
+                break;
+            default:
+                // There, but the host took its permissions away: the store's fault, never the caller's refusal.
+                _store.FailOpen = k => k == key ? new UnauthorizedAccessException("Access to the path is denied.") : null;
+                break;
+        }
 
         await Assert.ThrowsAsync<AttachmentIntegrityException>(() => Send(new GetAttachmentContentQuery(file.Id)));
         await Assert.ThrowsAsync<AttachmentIntegrityException>(() => Send(new DownloadAttachmentCommand(file.Id)));
@@ -256,16 +271,46 @@ public sealed class AttachmentContentTests : MasterIndexHarness, IAsyncLifetime
             Assert.Equal(UserA, alarm.UserId);
             var payload = JsonDocument.Parse(alarm.Payload).RootElement;
             Assert.Equal(file.Sha256, payload.GetProperty("expectedSha256").GetString());
-            Assert.Equal(missing, payload.GetProperty("missing").GetBoolean());
-            if (missing)
-                Assert.Equal(JsonValueKind.Null, payload.GetProperty("actualSha256").ValueKind);
-            else
+            Assert.Equal(problem.ToString(), payload.GetProperty("problem").GetString());
+            if (problem == AttachmentFileProblem.Mismatch)
                 Assert.NotEqual(file.Sha256, payload.GetProperty("actualSha256").GetString());
+            else
+                Assert.Equal(JsonValueKind.Null, payload.GetProperty("actualSha256").ValueKind);
             Assert.DoesNotContain("Front door", alarm.Payload + alarm.Message);
+            Assert.DoesNotContain("denied", alarm.Payload + alarm.Message);
         });
         // The requests themselves failed, as a fault, not a refusal.
         Assert.Equal(AuditOutcomes.Failed, Assert.Single(await RowsAsync(nameof(GetAttachmentContentQuery))).Outcome);
         Assert.Equal(AuditOutcomes.Failed, Assert.Single(await RowsAsync(nameof(DownloadAttachmentCommand))).Outcome);
+    }
+
+    [Fact]
+    public async Task A_file_is_refused_with_no_alarm_lost_when_the_integrity_row_cannot_be_written()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var file = await AddAsync(AttachmentOwnerTypes.Incident, incidentId, TestUploads.Jpeg());
+        await _store.DeleteAsync(await StorageKeyAsync(file.Id), CancellationToken.None);
+        _writer.FailRequest = AttachmentIntegrityAlarm.Writer;
+
+        // Refused as before (the alarm never throws; its row's failure is logged as critical), not as an audit outage.
+        await Assert.ThrowsAsync<AttachmentIntegrityException>(() => Send(new GetAttachmentContentQuery(file.Id)));
+
+        Assert.Empty(await RowsAsync(AttachmentIntegrityAlarm.Writer));
+        Assert.Equal(AuditOutcomes.Failed, Assert.Single(await RowsAsync(nameof(GetAttachmentContentQuery))).Outcome);
+    }
+
+    [Fact]
+    public async Task A_store_whose_streams_cannot_seek_is_refused_rather_than_serve_a_second_unchecked_read()
+    {
+        var incidentId = await CreateIncidentAsync();
+        var file = await AddAsync(AttachmentOwnerTypes.Incident, incidentId, TestUploads.Jpeg());
+        _store.ForwardOnly = true;
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => Send(new DownloadAttachmentCommand(file.Id)));
+
+        // Opened once, never read on, and closed; nothing logged as handed out.
+        Assert.False(Assert.Single(_store.Opened).CanRead);
+        Assert.Empty(await OutputsAsync());
     }
 
     [Fact]
@@ -295,19 +340,25 @@ public sealed class AttachmentContentTests : MasterIndexHarness, IAsyncLifetime
     [Fact]
     public async Task A_restricted_reports_file_opens_the_report_and_a_refused_attempt_is_a_refused_attempt_on_it()
     {
-        // UserA writes a report with a 14-year-old suspect: Juvenile.
+        // UserA writes a report with a 14-year-old suspect: Juvenile. Its case follows it.
         ActWith(Officer);
         var incidentId = await CreateIncidentAsync();
         var suspect = await CreateNameAsync("YOUNG", "SAM", YearsAgo(14));
         await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, suspect,
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
         var file = await AddAsync(AttachmentOwnerTypes.Incident, incidentId, TestUploads.Jpeg());
+        ActWith(null);
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        var caseFile = await AddAsync(AttachmentOwnerTypes.Case, caseId, TestUploads.Jpeg());
 
-        // A supervisor, who holds restricted.juvenile, downloads it: the report was opened.
+        // A supervisor, who holds restricted.juvenile, looks at the photo, downloads it and looks at the case's: each request
+        // opened the record the file is on (a view's row is coalesced per record, as a record page's is).
         var holder = Guid.NewGuid();
         ActAs(holder, AgencyA);
         ActWith(Supervisor);
+        await using (await Send(new GetAttachmentContentQuery(file.Id))) { }
         await using (await Send(new DownloadAttachmentCommand(file.Id))) { }
+        await using (await Send(new GetAttachmentContentQuery(caseFile.Id))) { }
 
         // An officer who took no part is refused, as for the report itself.
         ActAs(OtherOfficer, AgencyA);
@@ -315,8 +366,11 @@ public sealed class AttachmentContentTests : MasterIndexHarness, IAsyncLifetime
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetAttachmentContentQuery(file.Id)));
         await DrainRefusalChecksAsync();
 
-        var opened = Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Opened), r => r.UserId == holder);
-        Assert.Equal((incidentId, AuditSubjects.Incident, nameof(DownloadAttachmentCommand)), (opened.AggregateId, opened.RecordType, opened.RequestName));
+        var opened = (await RowsAsync(IRestrictedRecordAccessLog.Opened)).Where(r => r.UserId == holder).ToList();
+        Assert.Equal(3, opened.Count);
+        Assert.Contains(opened, r => (r.AggregateId, r.RecordType, r.RequestName) == (incidentId, AuditSubjects.Incident, nameof(GetAttachmentContentQuery)));
+        Assert.Contains(opened, r => (r.AggregateId, r.RecordType, r.RequestName) == (incidentId, AuditSubjects.Incident, nameof(DownloadAttachmentCommand)));
+        Assert.Contains(opened, r => (r.AggregateId, r.RecordType, r.RequestName) == (caseId, AuditSubjects.Case, nameof(GetAttachmentContentQuery)));
         var refused = Assert.Single(await RowsAsync(IRestrictedRecordAccessLog.Refused));
         Assert.Equal((incidentId, OtherOfficer, nameof(GetAttachmentContentQuery)), (refused.AggregateId, refused.UserId, refused.RequestName));
     }

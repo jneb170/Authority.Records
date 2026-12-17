@@ -209,10 +209,16 @@ public sealed class AttachmentVisibilityTests : MasterIndexHarness, IAsyncLifeti
         await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetAttachmentQuery(removed.Id)));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new UpdateAttachmentDetailsCommand(removed.Id, Photo, "New title", null, null, removed.Version)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetAttachmentContentQuery(removed.Id)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new DownloadAttachmentCommand(removed.Id)));
+        Assert.Empty(_store.Opened);
 
         ActWith(null);
         Assert.Equal(2, (await ListAsync(AttachmentOwnerTypes.Incident, incidentId, includeRemoved: true)).Count);
         Assert.True((await Send(new GetAttachmentQuery(removed.Id))).IsRemoved);
+        // A holder may still see what it was (PR 4b).
+        await using (var content = await Send(new GetAttachmentContentQuery(removed.Id)))
+            Assert.Equal(removed.SizeBytes, content.Length);
     }
 
     [Fact]
