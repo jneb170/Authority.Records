@@ -595,18 +595,18 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         foreach (var page in new[] { "/incidents", "/incidents/create", "/citations", $"/citations/{citation}", $"/citations/{citation}/texas-pdf" })
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(page)).StatusCode);
 
-        // A page no permission guards (a name's or a location's) is not shown either: the layout shows the banner in its
-        // place, so the page sends nothing the server would refuse. The site's root, which asked only for a signed-in user
-        // as the classic home did, still sends the session to the React app, whose shell gives it the banner's message
-        // (NoAgencyBanner, tested in web/src/layout/noAgency.test.tsx and AppShell.test.tsx) over its page for a role with
-        // no screen there (NoScreensScreen).
-        foreach (var page in new[] { "/names/1", "/locations/1" })
-        {
-            var html = await HtmlAsync(client, page);
-            Assert.Contains(NoAgencyBanner, html);
-            Assert.DoesNotContain("class=\"page-header-title\"", html);
-        }
+        // A page no permission guards (a name's) is not shown either: the layout shows the banner in its place, so the page
+        // sends nothing the server would refuse. The site's root and the location page's address (a redirect since classic
+        // retirement A4), which asked only for a signed-in user, still send the session to the React app, whose shell gives
+        // it the banner's message (NoAgencyBanner, tested in web/src/layout/noAgency.test.tsx and AppShell.test.tsx) over
+        // its page for a role with no screen there (NoScreensScreen).
+        var html = await HtmlAsync(client, "/names/1");
+        Assert.Contains(NoAgencyBanner, html);
+        Assert.DoesNotContain("class=\"page-header-title\"", html);
         await SentHomeAsync(client);
+        var location = await client.GetAsync("/locations/1");
+        Assert.Equal(HttpStatusCode.Redirect, location.StatusCode);
+        Assert.Equal("/app/locations/by-number/1", location.Headers.Location?.OriginalString);
 
         // A session in an agency that is still open is unchanged.
         await ServedAsync(stillOpen, orchardCitation, orchardMugshot);

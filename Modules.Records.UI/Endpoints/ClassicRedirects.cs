@@ -67,7 +67,7 @@ public static class ClassicRedirects
     /// <summary>
     /// Every removed route (classic retirement A1: the home page, and the incident, arrest and citation lists and create
     /// forms; A2: the location list and create form, the case list and the name create form; B17: the case page; B1: the
-    /// Users page; B3: the five Relationships pages).
+    /// Users page; B3: the five Relationships pages; A4: the location page).
     /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [
@@ -117,6 +117,9 @@ public static class ClassicRedirects
             "/app/citations/by-number/{CitationRecordNumber}/relationships", [Permissions.CitationRead]),
         new("/names/{NameRecordNumber:long}/relationships", "/app/names/by-number/{NameRecordNumber}/relationships", []),
         new("/locations/{LocationRecordNumber:long}/relationships", "/app/locations/by-number/{LocationRecordNumber}/relationships", []),
+        // The location page (A4), which named no policy: reading a location is the request's (location.read), as it is
+        // the React screen's. Its ?autoModify=true is not passed on: only the classic create form sent it, and that went in A2.
+        new("/locations/{LocationRecordNumber:long}", "/app/locations/by-number/{LocationRecordNumber}", []),
     ];
 
     /// <summary>Maps each row as a GET and HEAD endpoint. Beside <see cref="WebAppEndpoints.MapWebApp"/>.</summary>

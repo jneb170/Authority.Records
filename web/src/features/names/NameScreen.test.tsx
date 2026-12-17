@@ -22,8 +22,18 @@ let historyState: Record<string, unknown> = {};
 const navigate = vi.fn(() => Promise.resolve());
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, params }: { children: ReactNode; params?: { nameId?: string } }) => (
-    <a href={params?.nameId ? `/app/names/${params.nameId}` : '/app/names'}>{children}</a>
+  Link: ({ children, params }: { children: ReactNode; params?: { nameId?: string; locationId?: string } }) => (
+    <a
+      href={
+        params?.nameId
+          ? `/app/names/${params.nameId}`
+          : params?.locationId
+            ? `/app/locations/${params.locationId}`
+            : '/app/names'
+      }
+    >
+      {children}
+    </a>
   ),
   useBlocker: () => ({ status: 'idle' }),
   useNavigate: () => navigate,
@@ -46,6 +56,10 @@ vi.mock('./api', async (original) => ({
   }),
   nameMugshotsQuery: (id: string) => ({ queryKey: ['names', 'mugshots', id], queryFn: () => Promise.resolve([]) }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
+  locationQuery: (id: string) => ({
+    queryKey: ['locations', 'detail', id],
+    queryFn: () => Promise.resolve({ id, recordNumber: 20000, streetAddress: 'Main', city: 'Plano', zip: '75074' }),
+  }),
 }));
 
 const { NameScreen } = await import('./NameScreen');
@@ -93,6 +107,13 @@ describe('NameScreen', () => {
     } finally {
       user.permissions = saved;
     }
+  });
+
+  it("opens a name's address in the React location screen, not the classic page (classic retirement A4)", async () => {
+    const home = '22222222-2222-4222-8222-222222222222';
+    show({ ...base, primaryLocationId: home } as Name);
+    const open = await screen.findByRole('link', { name: 'Open the location' });
+    expect(open).toHaveAttribute('href', `/app/locations/${home}`);
   });
 
   it('shows the SSN exactly as the API returns it', async () => {

@@ -680,7 +680,7 @@ else if (_name is not null)
                     <div class="@LabelClass">Primary Address</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">@if (!_modifyMode && _editPrimaryLocationRecordNumber.HasValue) {
-                            <a href="/locations/@_editPrimaryLocationRecordNumber" class="record-reference-link">@_editPrimaryLocationDisplay</a>
+                            <a href="/app/locations/by-number/@_editPrimaryLocationRecordNumber" class="record-reference-link">@_editPrimaryLocationDisplay</a>
                         } else { @(_editPrimaryLocationDisplay ?? "— None —") }</span>
                         @if (_modifyMode)
                         {
@@ -701,7 +701,7 @@ else if (_name is not null)
                     <div class="@LabelClass">Secondary Address</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">@if (!_modifyMode && _editSecondaryLocationRecordNumber.HasValue) {
-                            <a href="/locations/@_editSecondaryLocationRecordNumber" class="record-reference-link">@_editSecondaryLocationDisplay</a>
+                            <a href="/app/locations/by-number/@_editSecondaryLocationRecordNumber" class="record-reference-link">@_editSecondaryLocationDisplay</a>
                         } else { @(_editSecondaryLocationDisplay ?? "— None —") }</span>
                         @if (_modifyMode)
                         {

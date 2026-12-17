@@ -267,7 +267,7 @@
                                     <td class="fw-semibold">
                                         @if (a.LocationRecordNumber.HasValue)
                                         {
-                                            <a href="/locations/@a.LocationRecordNumber" class="record-reference-link">@(a.AddressText ?? $"Location {a.LocationRecordNumber}")</a>
+                                            <a href="/app/locations/by-number/@a.LocationRecordNumber" class="record-reference-link">@(a.AddressText ?? $"Location {a.LocationRecordNumber}")</a>
                                         }
                                         else
                                         {

@@ -310,7 +310,7 @@ else if (_arrest is not null)
                     <div class="form-label mb-1">Location</div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">@if (!_modifyMode && _editLocationRecordNumber.HasValue) {
-                            <a href="/locations/@_editLocationRecordNumber" class="record-reference-link">@_editLocationDisplay</a>
+                            <a href="/app/locations/by-number/@_editLocationRecordNumber" class="record-reference-link">@_editLocationDisplay</a>
                         } else { @(_editLocationDisplay ?? "— None —") }</span>
                         @if (_modifyMode)
                         {
@@ -623,7 +623,7 @@ else if (_arrest is not null)
                         <div class="d-flex align-items-center gap-2 mb-1">
                             @if (_editAtTimeOfPrimaryLocationRecordNumber.HasValue)
                             {
-                                <a href="/locations/@_editAtTimeOfPrimaryLocationRecordNumber.Value"
+                                <a href="/app/locations/by-number/@_editAtTimeOfPrimaryLocationRecordNumber.Value"
                                    class="btn btn-sm btn-outline-secondary">Location #@_editAtTimeOfPrimaryLocationRecordNumber.Value</a>
                             }
                             else
@@ -645,7 +645,7 @@ else if (_arrest is not null)
                         <div class="d-flex align-items-center gap-2 mb-1">
                             @if (_editAtTimeOfSecondaryLocationRecordNumber.HasValue)
                             {
-                                <a href="/locations/@_editAtTimeOfSecondaryLocationRecordNumber.Value"
+                                <a href="/app/locations/by-number/@_editAtTimeOfSecondaryLocationRecordNumber.Value"
                                    class="btn btn-sm btn-outline-secondary">Location #@_editAtTimeOfSecondaryLocationRecordNumber.Value</a>
                             }
                             else

@@ -35,7 +35,8 @@ public sealed class ClassicNavigationTests
     [InlineData("/cases?queue=tasks", true)]
     [InlineData("/names", false)]
     [InlineData("/names/10000", false)]
-    [InlineData("/locations/20000", false)]
+    [InlineData("/locations/20000", true)]
+    [InlineData("/locations/20000?autoModify=true", true)]
     [InlineData("/incidents/10000/case", true)]
     [InlineData("/app/cases/by-incident/10000", true)]
     public void An_address_the_Blazor_router_has_no_page_for_is_loaded_from_the_server(string uri, bool fromServer)
