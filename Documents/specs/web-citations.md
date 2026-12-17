@@ -69,6 +69,7 @@ listed under [Build on what exists](#build-on-what-exists).
 - **Print.** Where `hasStateCitationForm`, the header links to the classic print page in both sizes ("Print citation
   (letter)", "Print citation (4-inch)", `/citations/{n}/texas-print?size=letter|4`), in a new tab and said so to a
   screen reader; never to `/texas-pdf`. The note beside the record now names only the defendant's removal as classic.
+  Since classic retirement B6a both went: see [As built: classic retirement B6a](#as-built-classic-retirement-b6a).
 - **Export** was built before (`ExportCsvButton` on the list, `outputRequests.test.ts`).
 - **Not here.** The incident screen's citation rows and "Add citation" already open the React screens (#682). The
   location screen's own being-deleted gate stays in `locations/api.ts`: like the citation's, it is not the shared
@@ -211,7 +212,8 @@ From #296. Paths are under `/api/v1`. Reads need `citation.read`; create, save, 
 | Narratives | `GET` and `POST /citations/{id}/narratives`, then `/narratives/{id}` | The shared narrative routes |
 | Print notices | `GET /citations/print-notices` | The state's notices; null outside Texas |
 | Export | `POST /citations/export` | CSV of the filtered list, `records.export` |
-| Print | `/citations/{n}/texas-print?size=…` (classic page, not `/api/v1`), which loads `/citations/{n}/texas-pdf` once | See [Print and export](#print-and-export-pr-8) |
+| Print | `/citations/{n}/texas-pdf?size=…` (a Razor Page, not `/api/v1`), each load logged as a print | See [Print and export](#print-and-export-pr-8) and [B6a](#as-built-classic-retirement-b6a) |
+| NIBRS | `GET` and `PUT /citations/{id}/nibrs`, `PUT /citations/{id}/nibrs/links/{incidentId}`, `POST /citations/{id}/nibrs/acceptance` and `/deletion`, `GET /citations/nibrs/code-lists` | See [B6a](#as-built-classic-retirement-b6a) |
 | Pickers | `GET /names`, `POST /names/matches`, `POST /names`; `GET /locations`; `GET /charges` (`q`, `effectiveOn`); `GET /incidents/search` | Through the shared pickers and `web/src/api/names.ts`. The name and incident searches still send the typed text in a URL; API PR 15 moves search text out of URLs, and the shared pickers follow it (see [API gaps](#api-gaps)) |
 | Picklists | `GET /picklists/{type}`, `/picklists/{type}/setting` (whether Court is required), `GET /picklist-items` | Court, ViolationSourceType, ViolationGroup, SpeedBand, the state and plate-state lists |
 
@@ -311,8 +313,8 @@ The sections, in the paper citation's order:
   and asks first when it would discard edits to the snapshot. The snapshot is sent only when one of its fields is
   edited, and a save is not sent when another user changed the defendant after the snapshot was edited for the one the
   user started with. The section shows when the snapshot was last recorded, and by whom (the server stamps a copy and a
-  save of typed details alike, so it does not say which). Removing the defendant without another is still the classic
-  page's ("Clear Name").
+  save of typed details alike, so it does not say which). Removing the defendant without another was the classic
+  page's ("Clear Name") until classic retirement B6a: see [As built: classic retirement B6a](#as-built-classic-retirement-b6a).
 - **Vehicle:** plate number (20), plate state, plate year, model year, make, style, colour (50 each), commercial
   vehicle, hazardous material.
 - **Violation:** violation source (ViolationSourceType), section (50), violation group (ViolationGroup), primary
@@ -456,7 +458,9 @@ citations have no primary incident), charges (citation-eligible, searched as in 
   opens in a new tab, as the classic header does. Not to `/texas-pdf` itself: every load of the PDF is a logged
   print, and the print page loads it once, when it is interactive. The PDF route refuses outside Texas, so the
   screen only links. It is shown for `citation.read` and only where the state has the form (see [API gaps](#api-gaps)).
-  The screen prints nothing itself and never assembles a citation's legal text.
+  The screen prints nothing itself and never assembles a citation's legal text. Since classic retirement B6a the
+  links go to `/texas-pdf` itself and the print page is no longer linked: see
+  [As built: classic retirement B6a](#as-built-classic-retirement-b6a).
 - **Export**: the shared `ExportCsvButton` (`records.export` and `citation.read`) sends the list's filters and sort
   to `POST /citations/export`.
 
@@ -516,7 +520,7 @@ switched off for this agency" when the agency has switched the module off.
 | Issue requirements | Shown only from `issue-check` and the 422's `problems` | They are the state's and the agency's; the client must not restate or loosen them |
 | Issue with unsaved changes | Saves first, then issues | As the classic page; an issue over unsaved edits would issue what the officer did not mean |
 | Delete | Pending only, offered outside other users' locks | Draft-only delete is the owner's rule and the server's (`citation.delete.not-draft`) |
-| Print | Links to the classic print page (`/texas-print`) | It loads the logged PDF once and gates on the state; no `/api/v1` print route yet |
+| Print | Links the server PDF (`/texas-pdf`) in a new tab (since classic B6a; the classic print page before) | One load, one logged print; the route gates on the state; no `/api/v1` print route yet |
 | State-specific fields | Shown only where the API says the state has them | `StateProfile` decides, never a check for "TX" on the client |
 | Charges and defendant on create | One POST (since #382) | The create contract takes them; one press for the officer, and nothing left half saved |
 | Violation flags | Shown to every agency, as neutral driving facts. Each state's printed form chooses which boxes to print (the owner, 6 December 2026) | The flags describe what happened, not a state's form. A follow-up adds a description slot (`aria-describedby`) to the shared `CheckboxField` |
@@ -608,6 +612,42 @@ on the owner. 14 is the API session's PR 15. 3 stays with the Data track. 6 and 
   a new citation from the keyboard; Issue refused with the checklist, then issued once complete; delete a pending
   citation and Undo; the needs-correction filter; the SSN round trip (masked, kept, replaced).
 - **Axe crawl:** the routes above in `scripts/demo-browser/a11y.js`.
+
+## As built: classic retirement B6a
+
+Classic retirement B6 (`Documents/classic-retirement-plan.md`) removes the classic citation page; its first PR, B6a,
+gave the React citation what only that page offered.
+
+- **Print** links `/citations/{recordNumber}/texas-pdf?size=letter|4` itself, in a new tab, said so to a screen
+  reader. The PDF opens inline in the browser's viewer, which prints and saves it; the route logs each load as a print,
+  so one press is one logged print (the classic print page loaded it once to show it, and its Print button loaded it again).
+- **Remove the defendant** (in Modify, for `citation.write`, with or without `name.read`) stages the removal as the
+  other defendant changes are staged: the card shows the name record struck through, "Keep the defendant" undoes it,
+  and Save sends `defendantNameId: null`. Choosing or copying a name drops the staged removal; one over edited snapshot
+  fields asks first, as a copy does. The snapshot stays, as the classic "Clear Name" kept it, but the save now unlinks
+  it from the name record (`CitationNameSnapshot.UnlinkSource`), so the report's persons list and the API's
+  `atTimeOfName.sourceNameId` no longer link the removed person (the NIBRS arrestee suggestions already read nobody
+  for a citation without a defendant).
+- **NIBRS** (`#sec-nibrs`, for a citation not deleted): `ArresteeNibrsSection`
+  (`web/src/features/nibrs/arrestee/`, written for the arrest's B11 too) shows the arrestee fields (DE 43 shown as
+  "Summoned/Cited"), and "Edit NIBRS fields" in Modify for `citation.write` edits them under the citation's lock with
+  the code lists of a new `GET /api/v1/citations/nibrs/code-lists` (`GetCitationNibrsCodeListsQuery`, `citation.read`,
+  audited as reference: `/nibrs/code-lists` needs `incident.read`; the tables are the ones the save validates against).
+  An edit open when the server's details change is closed with a warning; ending Modify drops it. Fields typed there
+  and not saved count as unsaved: leaving asks, Release asks, and the citation's Save keeps the edit open for them (a
+  typed state's answer, which needs no lock, makes only leaving ask). The section lists the apprehension's other records, the linked incidents with
+  "Reported as the arrestee of incident X" (for `incident.read`, sent at once), the findings, the report status with the
+  state's acceptance and deletion (`ReportStatusPanel`) and the last submission. The status is the apprehension's:
+  when its report is held by another of its records (the primary, or the one the state accepted), the section names
+  that record and sends the state's answers to it (`nibrs/arrestee/reportStatusApi.ts`), as the classic panel did. The NIBRS
+  queue, the submission screen and the incident's arrestees open a citation's row there.
+- **Warrants on the defendant** (roadmap 1.16, D29): the classic page's line under its header (`ActiveWarrantsLine`)
+  is the React arrest's warning (`web/src/features/warrants/ArrestWarrants.tsx` with `subject="defendant"`), at the
+  top of the record, for the defendant as saved and only for a reader of both warrants and names; a citation serves no
+  warrant, so it offers no service.
+- Not carried over: the classic page's location mini map (`LocationMiniMap`), as on the other React records; the place
+  links its location.
+- The classic page and the "Open in the classic view" link stay until B6b removes them.
 
 ## Not in this item
 

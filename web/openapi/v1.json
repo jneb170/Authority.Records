@@ -19113,6 +19113,25 @@
         },
         "type": "object"
       },
+      "NibrsArrestOffenseDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "group"
+        ],
+        "type": "object"
+      },
       "NibrsArrestRecordDto": {
         "properties": {
           "id": {
@@ -19271,6 +19290,63 @@
           "Citation",
           null
         ]
+      },
+      "NibrsArresteeCodeListsDto": {
+        "properties": {
+          "ageCodes": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "armedWith": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "arrestOffenses": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsArrestOffenseDto"
+            },
+            "type": "array"
+          },
+          "automaticWeapons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ethnicity": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "juvenileDisposition": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "multipleArresteeSegments": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "race": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "residentStatus": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "sex": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          },
+          "typeOfArrest": {
+            "$ref": "#/components/schemas/NibrsCodeListDto"
+          }
+        },
+        "required": [
+          "typeOfArrest",
+          "multipleArresteeSegments",
+          "arrestOffenses",
+          "armedWith",
+          "automaticWeapons",
+          "ageCodes",
+          "sex",
+          "race",
+          "ethnicity",
+          "residentStatus",
+          "juvenileDisposition"
+        ],
+        "type": "object"
       },
       "NibrsArresteeDetails": {
         "properties": {
@@ -45241,6 +45317,27 @@
         ]
       }
     },
+    "/api/v1/citations/nibrs/code-lists": {
+      "get": {
+        "description": "Needs citation.read. The FBI's values of each arrestee element with their meanings, how many values each takes and which stand alone, and the offenses DE 45 may take (Group A and Group B, none federal-only, not 09C): the tables PUT /citations/{id}/nibrs and the NIBRS check apply, so a screen holds no NIBRS rule of its own. The same for every agency.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NibrsArresteeCodeListsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The NIBRS code lists of a citation's arrestee fields (DE 43 to 52)",
+        "tags": [
+          "NIBRS"
+        ]
+      }
+    },
     "/api/v1/citations/print-notices": {
       "get": {
         "description": "Both are null outside Texas: another state's citation never carries a Texas notice.",
@@ -45417,7 +45514,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field and block it carries; one left out is cleared, with two exceptions: violationFlags left out are kept, and atTimeOfName left out is copied from the defendant's name record when defendantNameId changes (or the citation has none yet) and otherwise kept; a snapshot is never removed. Where the agency's Court picklist setting requires a court, an issued citation's save needs one; a pending one is saved without it, and issue refuses it. Texas details are ignored outside Texas. Saving an issued citation is a correction: every such save needs correctionReason while the agency's CitationCorrectionReason setting says so (400 on correctionReason otherwise, checked before the lock), and each one that changes something is kept in its history (GET corrections).",
+        "description": "Replaces every field and block it carries; one left out is cleared, with two exceptions: violationFlags left out are kept, and atTimeOfName left out is copied from the defendant's name record when defendantNameId changes (or the citation has none yet) and otherwise kept; a snapshot is never removed, but defendantNameId null on a citation that had a defendant unlinks it from that name record. Where the agency's Court picklist setting requires a court, an issued citation's save needs one; a pending one is saved without it, and issue refuses it. Texas details are ignored outside Texas. Saving an issued citation is a correction: every such save needs correctionReason while the agency's CitationCorrectionReason setting says so (400 on correctionReason otherwise, checked before the lock), and each one that changes something is kept in its history (GET corrections).",
         "parameters": [
           {
             "in": "path",

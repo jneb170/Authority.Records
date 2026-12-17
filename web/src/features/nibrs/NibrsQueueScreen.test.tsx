@@ -152,7 +152,7 @@ describe('the NIBRS work queue', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it("makes each row one link to its record's NIBRS section: the React incident's, an arrest's or citation's classic page", async () => {
+  it("makes each row one link to its record's NIBRS section: the React incident's or citation's, an arrest's classic page", async () => {
     rows = [
       item(),
       item({
@@ -165,6 +165,7 @@ describe('the NIBRS work queue', () => {
       item({
         reportId: 'r-3',
         sourceKind: 'Citation',
+        sourceId: '33333333-3333-4333-8333-333333333333',
         sourceRecordNumber: 30005,
         reportType: 'GroupBArrest',
         acceptedNumber: '30005',
@@ -180,9 +181,9 @@ describe('the NIBRS work queue', () => {
       'data-href',
       '/arrests/20003#nibrs-section',
     );
-    expect(await open('Citation #30005, classic view, opens its NIBRS section')).toHaveAttribute(
+    expect(await open('Citation #30005, opens its NIBRS section')).toHaveAttribute(
       'data-href',
-      '/citations/30005#nibrs-section',
+      '/app/citations/33333333-3333-4333-8333-333333333333#sec-nibrs',
     );
     // One link per row, not a second one inside it: one tab stop.
     expect(screen.queryAllByRole('link')).toHaveLength(0);

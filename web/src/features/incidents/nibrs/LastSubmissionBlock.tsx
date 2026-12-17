@@ -51,7 +51,12 @@ export function LastSubmissionBlock({ last }: { last: LastSubmission }) {
         </ul>
       )}
       <p className={styles.muted}>
-        <Link to="/nibrs/submissions/$submissionId" params={{ submissionId: last.submissionId }}>
+        {/* Alone on its line, so a target of its own (spec 1.23, D9; the crawl's R2 on the citation, classic B6a). */}
+        <Link
+          to="/nibrs/submissions/$submissionId"
+          params={{ submissionId: last.submissionId }}
+          className="standaloneLink"
+        >
           Open the {month} submission
         </Link>
       </p>

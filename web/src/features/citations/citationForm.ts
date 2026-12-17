@@ -520,6 +520,11 @@ export interface DefendantChange {
   stagedId?: string | undefined;
   /** "Copy from the name record": the server copies the linked name's details into the snapshot afresh. */
   refresh?: boolean | undefined;
+  /**
+   * "Remove the defendant": no name record is linked any more. The details recorded stay, as the person was when cited
+   * (the server only stops them naming the record they came from), so no snapshot is sent with it.
+   */
+  remove?: boolean | undefined;
 }
 
 /**
@@ -533,7 +538,8 @@ export function defendantMoved(
   defendant: DefendantChange | undefined,
 ): boolean {
   if (defendant?.stagedId) return false;
-  const touched = snapshotChanged(changed) || Boolean(defendant?.refresh);
+  // A removal is of the defendant the user saw: one changed meanwhile is not removed unseen.
+  const touched = snapshotChanged(changed) || Boolean(defendant?.refresh) || Boolean(defendant?.remove);
   return touched && (latest.defendantNameId ?? null) !== (startedDefendantId ?? null);
 }
 
@@ -567,7 +573,8 @@ const calendar = (value: string | null | undefined) => wallClockParts(value)?.da
  * change, so a change another user made while this user's lock had lapsed is kept, not reverted.
  *
  * - The defendant: as read, unless another is staged, when the server links it and copies its details (no snapshot is
- *   sent, so an SSN mask never goes with a new defendant). "Copy from the name record" sends `refreshAtTimeOfName` and
+ *   sent, so an SSN mask never goes with a new defendant), or its removal, when none goes and no snapshot either (the
+ *   details recorded stay). "Copy from the name record" sends `refreshAtTimeOfName` and
  *   no snapshot. Otherwise the snapshot is sent only when one of its fields is edited, every field then, the untouched
  *   ones as `latest` has them and the SSN as the read's mask (kept: the API turns it back into the stored number for
  *   the same defendant) or as typed; left out (null), the server keeps it (SaveCitationPageHandler).
@@ -596,7 +603,7 @@ export function toUpdateCitationRequest(
   /** The staged link changes, reconciled (reconcileCitationLinks); left out, none. */
   links: CitationLinkChanges = noLinkChanges,
 ): UpdateCitationRequest {
-  const defendantNameId = defendant?.stagedId ?? latest.defendantNameId ?? null;
+  const defendantNameId = defendant?.remove ? null : (defendant?.stagedId ?? latest.defendantNameId ?? null);
   const newDefendant = defendantNameId !== (latest.defendantNameId ?? null);
   // Asked only of a defendant there is (the server refuses a copy without one).
   const refresh = !newDefendant && Boolean(defendant?.refresh) && defendantNameId !== null;

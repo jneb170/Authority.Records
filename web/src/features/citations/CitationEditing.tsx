@@ -74,7 +74,14 @@ import {
   type CitationFormValues,
 } from './citationForm';
 import { useAnnouncement } from '../arrests/useAnnouncement';
-import { DefendantSection, defendantCopyId, defendantSearchId, keepRecordedId } from './DefendantSection';
+import {
+  DefendantSection,
+  defendantCopyId,
+  defendantRemoveId,
+  defendantSearchId,
+  keepDefendantId,
+  keepRecordedId,
+} from './DefendantSection';
 import {
   AcknowledgementFields,
   CourtAppearanceFields,
@@ -86,6 +93,7 @@ import {
   type PartsProps,
 } from './CitationParts';
 import styles from './citations.module.css';
+import type { NibrsDraft } from '../nibrs/arrestee/ArresteeNibrsSection';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
 export const citationFormId = 'citation';
@@ -150,6 +158,12 @@ export function useCitationEditing(
   when: (utc: string) => string,
   /** When the snapshot was last recorded, formatted, and by whom (a copy or a save of typed details). */
   lastRecorded?: string,
+  /**
+   * Something typed in the record's NIBRS section and not saved: `any` makes leaving ask first, as for the fields;
+   * `fields` (the arrestee fields, which are saved under this lock) also keeps the edit open after Save and makes
+   * Release ask.
+   */
+  otherDraft: NibrsDraft = { fields: false, any: false },
 ): CitationEditing {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -183,6 +197,8 @@ export function useCitationEditing(
   // Another defendant chosen, or a fresh copy from the name record asked for: done by the server on save.
   const [stagedDefendant, setStagedDefendant] = useState<{ id: string; label: string }>();
   const [copyStaged, setCopyStaged] = useState(false);
+  // "Remove the defendant" (the classic page's Clear Name): no name linked after the save, the details recorded kept.
+  const [removeStaged, setRemoveStaged] = useState(false);
   // The defendant the user started from: a snapshot edited for one person never lands on another. A save that would
   // put it on another (someone else changed the defendant meanwhile) is not sent.
   const [startedDefendantId, setStartedDefendantId] = useState<string | null | undefined>(citation.defendantNameId);
@@ -234,7 +250,7 @@ export function useCitationEditing(
   // form's submitting state and offer Save again (formRefresh.ts).
   const [saving, setSaving] = useState(false);
   useRefreshFromRead(form, defaults, { paused: saving });
-  const staged = Boolean(stagedDefendant) || copyStaged;
+  const staged = Boolean(stagedDefendant) || copyStaged || removeStaged;
   // Staging a defendant, a copy or a link is a change too: the version the edit began from stays from then on.
   const editBase = useEditBaseVersion(
     citation.version ?? undefined,
@@ -322,7 +338,7 @@ export function useCitationEditing(
         return;
       }
       const changed = (f: keyof CitationFormValues) => Boolean(formState.dirtyFields[f]);
-      const defendant = { stagedId: stagedDefendant?.id, refresh: copyStaged };
+      const defendant = { stagedId: stagedDefendant?.id, refresh: copyStaged, remove: removeStaged };
       if (defendantMoved(latest, startedDefendantId, changed, defendant)) {
         setDefendantChanged(true);
         focusWhenPresent(() => document.getElementById('citation-defendant-changed'));
@@ -363,14 +379,16 @@ export function useCitationEditing(
         setStartedDefendantId(updated ? (updated.defendantNameId ?? null) : body.defendantNameId);
         setStagedDefendant(undefined);
         setCopyStaged(false);
+        setRemoveStaged(false);
         setDefendantChanged(false);
         setLinks(noCitationLinks);
         setSaved(true);
         lastSaveOk.current = true;
         // The edit is over once it is saved, as on the incident: nothing on the server needs the lock kept, and a
         // lock left held made the next Modify look like a resumed one ("Resume editing") with its warning again. The
-        // save before an Issue keeps it: Issue is sent under it next.
-        if (!keepLock) await lock.stopEditing().catch(() => undefined);
+        // save before an Issue keeps it: Issue is sent under it next. So does a save with the NIBRS fields still open:
+        // they are saved by their own button, under this lock, and ending the edit would drop what was typed there.
+        if (!keepLock && !otherDraft.fields) await lock.stopEditing().catch(() => undefined);
       } catch (e) {
         if (e instanceof ApiProblem && e.code === ProblemCodes.concurrency) {
           setConflict(true);
@@ -487,13 +505,15 @@ export function useCitationEditing(
   const clearStaged = () => {
     setStagedDefendant(undefined);
     setCopyStaged(false);
+    setRemoveStaged(false);
     setDefendantChanged(false);
     setLinks(noCitationLinks);
     setIncidentRefusal(undefined);
     setChargeRefusal(undefined);
   };
   const release = async () => {
-    if (dirty) return setConfirmRelease(true);
+    // The NIBRS fields open with typed values count too: releasing drops them.
+    if (dirty || otherDraft.fields) return setConfirmRelease(true);
     // Nothing that would still change the citation, but a staged link someone else has since made may remain: it
     // goes too, so read mode and the next Modify do not show it.
     clearStaged();
@@ -517,6 +537,7 @@ export function useCitationEditing(
   const snapshotDirty = snapshotTyped;
   const [pendingDefendant, setPendingDefendant] = useState<{ id: string; label: string }>();
   const [pendingCopy, setPendingCopy] = useState(false);
+  const [pendingRemove, setPendingRemove] = useState(false);
   // The defendant section's screen-reader status, here so the discard dialog's choice is said through it too.
   const [announcement, say] = useAnnouncement();
   const discardSnapshotEdits = () => {
@@ -527,16 +548,37 @@ export function useCitationEditing(
     lock.noteActivity();
     setStagedDefendant(name);
     setCopyStaged(false);
+    setRemoveStaged(false);
     setDefendantChanged(false);
   };
   const stageCopy = () => {
     setCopyStaged(true);
+    setRemoveStaged(false);
     setDefendantChanged(false);
+  };
+  const stageRemove = () => {
+    setRemoveStaged(true);
+    setStagedDefendant(undefined);
+    setCopyStaged(false);
+    setDefendantChanged(false);
+  };
+  // The details typed for the current defendant are not sent with a removal (the server keeps those recorded), so they
+  // are discarded first, with the user's word when there are any.
+  const removeDefendant = (): 'staged' | 'asking' => {
+    lock.noteActivity();
+    if (snapshotDirty) {
+      setPendingRemove(true);
+      return 'asking';
+    }
+    stageRemove();
+    return 'staged';
   };
   const chooseDefendant = (name: { id: string; label: string }): 'staged' | 'same' | 'asking' => {
     lock.noteActivity();
     if (name.id === citation.defendantNameId) {
+      // The defendant as recorded: any staged change goes, a staged removal included.
       setStagedDefendant(undefined);
+      setRemoveStaged(false);
       return 'same';
     }
     if (snapshotDirty) {
@@ -572,7 +614,7 @@ export function useCitationEditing(
   // After an edit ended unsaved the values stay on screen, read only (the banners say so), not the record's facts.
   const showFields = editing || unsaved;
   const readOnly = !editing;
-  const blocker = useUnsavedGuard(unsaved);
+  const blocker = useUnsavedGuard(unsaved || otherDraft.any);
 
   const typed = form.watch('issueDate');
   // The issue date's date part, as typed while editing (the charge search's effectiveOn and the "not in effect"
@@ -792,6 +834,12 @@ export function useCitationEditing(
       say={say}
       staged={stagedDefendant}
       copyStaged={copyStaged}
+      removeStaged={removeStaged}
+      onRemove={removeDefendant}
+      onUndoRemove={() => {
+        lock.noteActivity();
+        setRemoveStaged(false);
+      }}
       onChoose={chooseDefendant}
       onUndo={() => {
         lock.noteActivity();
@@ -864,35 +912,42 @@ export function useCitationEditing(
   const dialogs = (
     <>
       <ConfirmDialog
-        isOpen={pendingDefendant !== undefined || pendingCopy}
+        isOpen={pendingDefendant !== undefined || pendingCopy || pendingRemove}
         title="Discard your changes to the defendant's details?"
         confirmLabel="Discard them"
         onCancel={() => {
-          // Back to the control that asked: the copy button, or the search.
-          const back = pendingCopy ? defendantCopyId : defendantSearchId;
+          // Back to the control that asked: the copy or remove button, or the search.
+          const back = pendingCopy ? defendantCopyId : pendingRemove ? defendantRemoveId : defendantSearchId;
           setPendingDefendant(undefined);
           setPendingCopy(false);
+          setPendingRemove(false);
           focusWhenPresent(() => document.getElementById(back));
         }}
         onConfirm={() => {
           discardSnapshotEdits();
           if (pendingDefendant) stageDefendant(pendingDefendant);
+          else if (pendingRemove) stageRemove();
           else stageCopy();
           say(
             pendingDefendant
               ? `${pendingDefendant.label} will be the defendant on save.`
-              : 'The details will be copied from the name record on save.',
+              : pendingRemove
+                ? 'The defendant will be removed on save. The details recorded stay.'
+                : 'The details will be copied from the name record on save.',
           );
           // The control that asked goes with the staged change: focus moves to what stays (the search) or undoes it.
-          const next = pendingDefendant ? defendantSearchId : keepRecordedId;
+          const next = pendingDefendant ? defendantSearchId : pendingRemove ? keepDefendantId : keepRecordedId;
           setPendingDefendant(undefined);
           setPendingCopy(false);
+          setPendingRemove(false);
           focusWhenPresent(() => document.getElementById(next));
         }}
       >
         {pendingDefendant
           ? `The details of ${pendingDefendant.label} are copied from their name record when you save, so the changes typed for the current defendant are discarded.`
-          : 'The details are copied again from the name record when you save, so the changes typed here are discarded.'}
+          : pendingRemove
+            ? 'The defendant is removed when you save and the details recorded stay as they are, so the changes typed here are discarded. You can change the details after saving.'
+            : 'The details are copied again from the name record when you save, so the changes typed here are discarded.'}
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={confirmCorrect}
@@ -932,7 +987,9 @@ export function useCitationEditing(
           void lock.stopEditing();
         }}
       >
-        Your changes to this citation have not been saved.
+        {dirty
+          ? 'Your changes to this citation have not been saved.'
+          : 'The NIBRS fields typed on this citation have not been saved.'}
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={confirmNewest}
@@ -953,7 +1010,9 @@ export function useCitationEditing(
         onCancel={() => blocker.reset?.()}
         onConfirm={() => blocker.proceed?.()}
       >
-        Your changes to this citation have not been saved.
+        {dirty
+          ? 'Your changes to this citation have not been saved.'
+          : 'The NIBRS fields typed on this citation have not been saved.'}
       </ConfirmDialog>
     </>
   );

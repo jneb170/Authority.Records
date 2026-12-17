@@ -8,7 +8,7 @@
 import { useState } from 'react';
 import { useWatch, type Control } from 'react-hook-form';
 import { Link } from '@tanstack/react-router';
-import { Copy, Undo2, UserPlus } from 'lucide-react';
+import { Copy, Undo2, UserMinus, UserPlus } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { FormTextField } from '../../components/form';
 import { NameSearch } from '../arrests/ArresteePicker';
@@ -39,6 +39,9 @@ export const defendantSearchId = 'citation-defendant-search';
 /** "Keep the details recorded", which undoes a staged copy: focus goes to it once the copy is staged. */
 export const keepRecordedId = 'citation-defendant-keep';
 export const defendantCopyId = 'citation-defendant-copy';
+export const defendantRemoveId = 'citation-defendant-remove';
+/** "Keep the defendant", which undoes a staged removal: focus goes to it once the removal is staged. */
+export const keepDefendantId = 'citation-defendant-keep-name';
 
 export interface DefendantSectionProps {
   formId: string;
@@ -66,12 +69,17 @@ export interface DefendantSectionProps {
   staged: { id: string; label: string } | undefined;
   /** "Copy from the name record" asked for, waiting for the save. */
   copyStaged: boolean;
+  /** "Remove the defendant" asked for, waiting for the save. */
+  removeStaged: boolean;
   /** Whether the choice is staged, is the defendant already, or waits for the user's word (a dialog). */
   onChoose: (name: { id: string; label: string }) => 'staged' | 'same' | 'asking';
   onUndo: () => void;
   /** Stages a copy from the name record; 'asking' when edits to the snapshot must be discarded first. */
   onCopy: () => 'staged' | 'asking';
   onUndoCopy: () => void;
+  /** Stages the removal; 'asking' when edits to the snapshot must be discarded first. */
+  onRemove: () => 'staged' | 'asking';
+  onUndoRemove: () => void;
   onActivity: () => void;
   /** name.read: the name search, the copy and the link to the name record. */
   canReadNames: boolean;
@@ -93,10 +101,13 @@ export function DefendantSection({
   say,
   staged,
   copyStaged,
+  removeStaged,
   onChoose,
   onUndo,
   onCopy,
   onUndoCopy,
+  onRemove,
+  onUndoRemove,
   onActivity,
   canReadNames,
   canCreateNames,
@@ -104,7 +115,8 @@ export function DefendantSection({
 }: DefendantSectionProps) {
   const [creatingName, setCreatingName] = useState(false);
   const [nameTyped, setNameTyped] = useState('');
-  const isReadOnly = !editing;
+  // A staged removal sends no details (the server keeps those recorded), so they are not edited until it is saved.
+  const isReadOnly = !editing || removeStaged;
   const common = { formId, control, isReadOnly };
   const nameType = useWatch({ control, name: 'sNameType' });
   const isPerson = nameType !== 'Business';
@@ -128,6 +140,23 @@ export function DefendantSection({
   };
 
   const titleId = 'citation-defendant-title';
+  // As the classic page's Clear Name: offered with or without name.read, as the server takes it either way.
+  const removeButton = (
+    <Button
+      id={defendantRemoveId}
+      variant="quiet"
+      onPress={() => {
+        if (onRemove() === 'staged') {
+          say('The defendant will be removed on save. The details recorded stay.');
+          // The button goes with the staged removal: focus moves to the button that undoes it.
+          focusWhenPresent(() => document.getElementById(keepDefendantId));
+        }
+      }}
+    >
+      <UserMinus aria-hidden="true" />
+      Remove the defendant
+    </Button>
+  );
   const currentLink =
     canReadNames && defendant.id ? (
       <Link to="/names/$nameId" params={{ nameId: defendant.id }}>
@@ -180,6 +209,27 @@ export function DefendantSection({
                 </Button>
               )}
             </>
+          ) : removeStaged ? (
+            <>
+              <span>
+                <del>Name record{defendant.recordNumber ? ` #${defendant.recordNumber}` : ''}</del>
+                <span className={styles.tag}>Removed from the citation on save; the details recorded stay</span>
+              </span>
+              {editing && (
+                <Button
+                  id={keepDefendantId}
+                  variant="quiet"
+                  onPress={() => {
+                    onUndoRemove();
+                    say('The defendant stays as recorded.');
+                    focusWhenPresent(() => document.getElementById(titleId));
+                  }}
+                >
+                  <Undo2 aria-hidden="true" />
+                  Keep the defendant
+                </Button>
+              )}
+            </>
           ) : (
             currentLink
           )}
@@ -200,7 +250,7 @@ export function DefendantSection({
                   New name…
                 </Button>
               )}
-              {defendant.id && !staged && !copyStaged && (
+              {defendant.id && !staged && !copyStaged && !removeStaged && (
                 <Button
                   id={defendantCopyId}
                   variant="quiet"
@@ -216,11 +266,15 @@ export function DefendantSection({
                   Copy from the name record
                 </Button>
               )}
+              {defendant.id && !staged && !copyStaged && !removeStaged && removeButton}
             </div>
           </>
         )}
         {editing && !canReadNames && (
-          <p className={styles.muted}>Your role cannot search names, so the defendant cannot be changed here.</p>
+          <>
+            <p className={styles.muted}>Your role cannot search names, so another defendant cannot be chosen here.</p>
+            {defendant.id && !removeStaged && <div className={styles.linkRow}>{removeButton}</div>}
+          </>
         )}
       </div>
       {creatingName && (
@@ -263,9 +317,15 @@ export function DefendantSection({
         </div>
       ) : (
         <>
+          {removeStaged && (
+            <p className={styles.cardIntro} role="status">
+              No name record will be linked once you save. The details below stay on the citation as recorded; change
+              them after saving if they were wrong.
+            </p>
+          )}
           {!snapshot && (
             <p className={styles.muted}>
-              {defendant.id
+              {defendant.id && !removeStaged
                 ? 'No details were recorded for the defendant. Saving the citation with none typed here copies them from the name record.'
                 : 'No details were recorded for the defendant.'}
             </p>

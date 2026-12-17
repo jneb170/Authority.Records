@@ -322,6 +322,52 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.Equal(HttpStatusCode.OK, (await dispatcher.GetAsync("/api/v1/nibrs/code-lists")).StatusCode);
     }
 
+    [Fact]
+    public async Task ACitationsCodeLists_AreTheArresteeTablesTheSaveApplies_AndNeedCitationReadNotIncidentRead()
+    {
+        // A role that reads citations but not incidents (an agency's edited Officer role): the incident's lists refuse
+        // it, the citation's are its own (classic retirement B6, the React citation's NIBRS section).
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentRead).ToArray());
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync("/api/v1/nibrs/code-lists")).StatusCode);
+        var lists = await JsonAsync(await officer.GetAsync("/api/v1/citations/nibrs/code-lists"));
+
+        // DE 45: every current offense an arrest takes, Group A and B, none federal-only, not 09C (error 670).
+        var offenses = lists.GetProperty("arrestOffenses").EnumerateArray().Select(o => o.GetProperty("code").GetString()!).ToArray();
+        Assert.Equal(NibrsOffenses.All.Where(o => !o.FederalOnly && o.Code != "09C").Select(o => o.Code), offenses);
+        Assert.Contains("90Z", offenses);
+        Assert.Equal("Group B", lists.GetProperty("arrestOffenses").EnumerateArray()
+            .Single(o => o.GetProperty("code").GetString() == "90D").GetProperty("group").GetString());
+
+        // The lists the validator checks, with their meanings: DE 46 takes two, 01 alone; an arrestee takes no infant age.
+        var armed = lists.GetProperty("armedWith");
+        Assert.Equal(2, armed.GetProperty("maxValues").GetInt32());
+        Assert.Equal(["01"], Strings(armed, "standAlone"));
+        Assert.Equal(NibrsCodes.ArresteeArmedWith.Codes.Select(c => c.Code), Codes(armed));
+        Assert.Equal(["11", "12", "13", "14", "15"], Strings(lists, "automaticWeapons"));
+        Assert.Equal(NibrsAge.Codes.Codes.Select(c => c.Code).Where(c => !NibrsAge.VictimOnlyCodes.Contains(c)), Codes(lists.GetProperty("ageCodes")));
+        Assert.Equal(NibrsArrestTypes.All.Codes.Select(c => c.Code), Codes(lists.GetProperty("typeOfArrest")));
+        Assert.Equal(NibrsCodes.MultipleArresteeSegments.Codes.Select(c => c.Code), Codes(lists.GetProperty("multipleArresteeSegments")));
+        Assert.Equal(NibrsCodes.ArresteeResidentStatus.Codes.Select(c => c.Code), Codes(lists.GetProperty("residentStatus")));
+        Assert.Equal(NibrsCodes.JuvenileDisposition.Codes.Select(c => c.Code), Codes(lists.GetProperty("juvenileDisposition")));
+        Assert.Equal(NibrsCodes.Sex.Codes.Select(c => c.Code), Codes(lists.GetProperty("sex")));
+        Assert.Equal("Summoned/Cited (not taken into custody)", lists.GetProperty("typeOfArrest").GetProperty("codes").EnumerateArray()
+            .Single(c => c.GetProperty("code").GetString() == "S").GetProperty("meaning").GetString());
+
+        // citation.read, the citation's own read.
+        var noCitations = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noCitations, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.CitationRead).ToArray());
+        using var withoutRead = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, noCitations));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await withoutRead.GetAsync("/api/v1/citations/nibrs/code-lists"), HttpStatusCode.Forbidden)));
+    }
+
+    private static string[] Codes(JsonElement list) =>
+        list.GetProperty("codes").EnumerateArray().Select(c => c.GetProperty("code").GetString()!).ToArray();
+
     private static string[] Strings(JsonElement element, string property) =>
         element.GetProperty(property).EnumerateArray().Select(v => v.GetString()!).ToArray();
 

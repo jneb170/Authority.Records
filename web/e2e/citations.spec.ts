@@ -73,6 +73,7 @@ test('a record by its number: the sections, the issue checklist and the way back
     'Vehicle',
     'Violation',
     'Court appearance',
+    'NIBRS',
   ])
     await expect(page.getByRole('region', { name: section, exact: true })).toBeVisible();
   // The checklist is the server's: a pending citation lists what it needs or says it is ready; an issued one says
@@ -84,6 +85,11 @@ test('a record by its number: the sections, the issue checklist and the way back
   if (!citation.isIssued && check.problems.length === 0) await expect(page.getByText('Ready to issue.')).toBeVisible();
   for (const p of check.problems) await expect(page.getByText(p.message, { exact: true })).toBeVisible();
 
+  // The demo agency is in Texas: Print links the server's PDF itself, in a new tab (classic retirement B6a).
+  await expect(page.getByRole('link', { name: /Print citation \(letter\)/ })).toHaveAttribute(
+    'href',
+    '/citations/10000/texas-pdf?size=letter',
+  );
   await expect(page.getByRole('link', { name: 'Open in the classic view' })).toHaveAttribute(
     'href',
     '/citations/10000',

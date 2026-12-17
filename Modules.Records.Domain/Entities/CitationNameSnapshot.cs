@@ -359,6 +359,21 @@ public sealed class CitationNameSnapshot : AggregateRoot, IMultiTenant
         SecondaryLocationAddress = secondaryLocationAddress;
     }
 
+    /// <summary>
+    /// The defendant was removed from the citation (classic "Clear Name", the React "Remove the defendant"): the details
+    /// recorded stay, as the person was when cited, but no longer name the record they were copied from, so nothing (the
+    /// report's persons list, the API's source name) still links the removed person through them. Whether anything
+    /// changed.
+    /// </summary>
+    public bool UnlinkSource()
+    {
+        if (SourceNameId is null && SourceNameRecordNumber is null)
+            return false;
+        SourceNameId = null;
+        SourceNameRecordNumber = null;
+        return true;
+    }
+
     public void MarkAsCopied(Guid copiedByUserId)
     {
         LastCopiedByUserId = copiedByUserId;

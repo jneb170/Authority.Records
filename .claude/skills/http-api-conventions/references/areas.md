@@ -187,6 +187,9 @@ The general rules in `SKILL.md` apply to all of them.
   `NibrsOffenseFields`, `TexasNibrsCodes`), never copied into the endpoint or the screen; its `texas` part is null outside
   Texas. A new rule a screen needs goes into those tables and this read, not into the client. Each finding's
   `sourceLabel` (`NibrsRules.Describe`) names its source.
+  `GET /citations/nibrs/code-lists` (classic B6a, `citation.read`, a reference read) gives a citation's arrestee
+  editor its tables (`NibrsArresteeCodeLists`), the ones `NibrsArresteeDetailsValidator` applies, for a role that may
+  not read incidents.
 - **Property** (roadmap 1.10N PR 3): the view's `property` needs `property.read` and is `withheld: true` with no segments
   without it, never an empty list; the offenses' answers stay. `PUT .../offenses/{offenseId}/property-loss` and `PUT
   .../drug-priority` follow the segment rules above (lock, review freeze, a child not on the incident a 404); their list
