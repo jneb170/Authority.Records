@@ -4,7 +4,7 @@
 // the state, whose answers a holder of nibrs.report records. The API calls and the router link are replaced.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -666,8 +666,12 @@ describe('the Texas segments', () => {
       );
       await waitFor(() => expect(calls.setTexasDrugSeizure).toHaveBeenCalledWith('inc-1', { precursors: [] }));
       const cleared = await screen.findByText('Drug seizure cleared.');
-      // The message takes the focus once the question has closed.
+      // The message takes the focus once the question has closed: first as it is shown, and again from the question's
+      // own move (focusAfterDialog, up to three frames later). Let that second move land before anything opens a list,
+      // or it closes the list on a slow runner.
       await waitFor(() => expect(cleared.closest('[tabindex="-1"]')).toHaveFocus());
+      await act(() => frames(4));
+      expect(cleared.closest('[tabindex="-1"]')).toHaveFocus();
 
       await userEvent.click(screen.getByRole('button', { name: 'Edit the drug seizure' }));
       const editor = screen.getByRole('region', { name: 'Edit the drug seizure' });
@@ -684,6 +688,14 @@ describe('the Texas segments', () => {
     });
   });
 });
+
+/** Resolves after `n` animation frames: long enough for a focus move a component queued for a few frames to land. */
+function frames(n: number) {
+  return new Promise<void>((resolve) => {
+    const step = (left: number) => (left > 0 ? requestAnimationFrame(() => step(left - 1)) : resolve());
+    step(n);
+  });
+}
 
 describe('the report status', () => {
   const status = (over: Partial<NibrsReportStatus> = {}): NibrsReportStatus => ({
