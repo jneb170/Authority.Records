@@ -39,6 +39,12 @@ public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMid
                 logger.LogError(exception, "API request {Method} {Path} failed.", context.Request.Method, context.Request.Path);
                 problem = ApiProblems.ServerError();
             }
+            else if (ApiProblems.LoggedOnlyCode(exception) is { } hidden)
+            {
+                // Answered as not found, so the client cannot tell it from a missing id; the log keeps why (roadmap 1.8, D12).
+                logger.LogInformation("API request {Method} {Path} was answered as not found ({Code}).",
+                    context.Request.Method, context.Request.Path, hidden);
+            }
 
             context.Response.Clear();
             // A limit that says when to try again says it in the header too, as the sign-in limiter does (RFC 9110).

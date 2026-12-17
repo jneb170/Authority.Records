@@ -76,6 +76,9 @@ public static class RecordsApi
                         PermitLimit = SearchApiEndpoints.SearchesAtOncePerUser,
                         QueueLimit = 0,
                     }));
+            // Roadmap 1.8, A6: one user's attachment uploads, two at once, chained to the host's (Attachments:MaxConcurrentUploads),
+            // since every demo visitor has an account of their own; past either, upload-busy at once.
+            options.AddPolicy<string, AttachmentApiEndpoints.UploadLimiterPolicy>(AttachmentApiEndpoints.UploadConcurrencyPolicy);
         });
 
         // Enumerations that first reach the API as strings (the API skill, "Enums"), in bodies, reads and the document.
@@ -149,7 +152,8 @@ public static class RecordsApi
 
     /// <summary>
     /// The answer to a request a rate limit refused, by the policy that refused it (roadmap 1.14, A6): sign-in keeps its
-    /// own words, a search is <c>search-busy</c>, and any other limit says only that there were too many requests.
+    /// own words, a search is <c>search-busy</c>, an attachment upload <c>upload-busy</c> (roadmap 1.8, A6), and any other
+    /// limit says only that there were too many requests.
     /// </summary>
     internal static IResult RateLimitRefusal(HttpContext http) =>
         http.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName switch
@@ -157,6 +161,7 @@ public static class RecordsApi
             AuthApiEndpoints.SignInRateLimitPolicy => ApiProblems.Problem(StatusCodes.Status429TooManyRequests, ApiProblems.RateLimitedCode,
                 "Too many sign-in attempts", "Wait a minute before trying to sign in again."),
             SearchApiEndpoints.ConcurrencyPolicy => ApiProblems.SearchBusy(),
+            AttachmentApiEndpoints.UploadConcurrencyPolicy => ApiProblems.UploadBusy(),
             _ => ApiProblems.ForStatus(StatusCodes.Status429TooManyRequests),
         };
 
@@ -255,6 +260,7 @@ public static class RecordsApi
         api.MapNameApi();
         api.MapNameProfileApi();
         api.MapMugshotApi();
+        api.MapAttachmentApi();
         api.MapNameIndexApi();
         api.MapLocationApi();
         api.MapPropertyApi();

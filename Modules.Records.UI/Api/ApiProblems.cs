@@ -1,5 +1,7 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Common.Audit;
 using System.Diagnostics;
 using FluentValidation;
@@ -35,7 +37,9 @@ namespace Modules.Records.UI.Api;
 /// <item><term>400</term><description>FluentValidation failure (<c>validation</c>, with <c>errors</c> keyed by the
 /// validator's property names, as the UI receives them), a body that is not valid JSON, an unsafe request of an account
 /// in more than one agency without its <c>X-Active-Agency</c> (<c>bad-request</c>, classic B0, D12), or a missing
-/// antiforgery token (<c>antiforgery</c>).</description></item>
+/// antiforgery token (<c>antiforgery</c>). An attachment upload whose multipart body cannot be read as the form it is
+/// (<c>invalid-upload</c>, roadmap 1.8, A6): no file part, a second one, an unknown or repeated part, a text part over its
+/// limit, a body that ends early; refused before any request runs, so with no audit row.</description></item>
 /// <item><term>401</term><description>Not signed in (<c>unauthenticated</c>). Never a redirect to the sign-in page.</description></item>
 /// <item><term>401</term><description>A session locked for inactivity (<c>session-locked</c>, roadmap 1.5 PR 3a): every route
 /// but the session status, re-authentication, the antiforgery token and sign-out, answered before anything else
@@ -54,7 +58,10 @@ namespace Modules.Records.UI.Api;
 /// <c>report-needs-permission</c>, with <c>permission</c>): an area needs <c>location.read</c>, officer figures
 /// <c>reports.officer</c>, the juvenile split <c>restricted.juvenile</c>.</description></item>
 /// <item><term>404</term><description>No such record, or one in another agency or jurisdiction (<c>not-found</c>):
-/// the tenant query filters hide it, so the API cannot tell the two apart and does not try. The Texas DPS NIBRS
+/// the tenant query filters hide it, so the API cannot tell the two apart and does not try. An attachment withheld from the
+/// caller because it may name a protected victim, or not served because its scan has not said it is clean or (for the
+/// content view) it is a kind only downloaded, is answered the same (roadmap 1.8, D12, D17, D18): the codes
+/// <c>attachment-withheld</c> and <c>attachment-unavailable</c> are logged and kept on the audit row, never sent. The Texas DPS NIBRS
 /// segments for an agency whose state has no addendum (<c>nibrs.texas.unavailable</c>, roadmap 1.2): they do not exist
 /// for it. A NIBRS submission's item the route names that is not in the submission (<c>not-found</c>, roadmap 1.15).</description></item>
 /// <item><term>409</term><description>A record lock held by someone else or not held by the caller (the domain's
@@ -71,13 +78,19 @@ namespace Modules.Records.UI.Api;
 /// <c>X-Active-Agency</c> names another agency than its session's (<c>agency-changed</c>, classic B0, D12: nothing
 /// ran).</description></item>
 /// <item><term>413</term><description>A body over the route's size limit (<c>too-large</c>), such as a configuration
-/// file over 1 MB.</description></item>
+/// file over 1 MB. An attachment over the host's limit (refused by the route, with no audit row), or over the agency's or a
+/// demo account's (refused by the upload's validator, audited, with <c>errors</c> keyed <c>Upload</c>; roadmap 1.8,
+/// A6).</description></item>
+/// <item><term>415</term><description>A body of a type the route does not take (<c>unsupported-media-type</c>, from
+/// routing). An attachment whose bytes are not a kind the agency takes (<c>attachment-kind-not-allowed</c>, roadmap 1.8,
+/// D9), whatever its name or declared type, with <c>errors</c> keyed <c>Upload</c>.</description></item>
 /// <item><term>422</term><description>A report over the fixed limits (roadmap 1.21, D34: <c>report-too-large</c>): more
 /// than 5,000 figures, more than 100,000 rows, or reads past the 30-second timeout.</description></item>
 /// <item><term>422</term><description>A DPS import's file the reader refuses (<c>dps-file-refused</c>, roadmap 1.25 PR 14):
 /// not the workbook it reads, rows it cannot read, or far larger than any DPS file once unpacked.</description></item>
 /// <item><term>422</term><description>Any other domain rule refusal (the domain's code, e.g.
-/// <c>incident.narrative.closed</c>), or a refusal the application layer raised with a message for the user. A link
+/// <c>incident.narrative.closed</c>, or <c>attachment-limit-reached</c> for a record that holds as many attachments as the
+/// agency allows), or a refusal the application layer raised with a message for the user. A link
 /// refused because of its incident (<c>incident.link.voided</c>, <c>incident.link.archived</c>) also carries
 /// <c>incidentId</c> and <c>incidentRecordNumber</c>. A citation that cannot be issued yet is
 /// <c>citation.issue.incomplete</c>, with the <c>problems</c> that block it (each a <c>code</c> and a
@@ -85,9 +98,14 @@ namespace Modules.Records.UI.Api;
 /// recorded, with the <c>refusals</c> (each the <c>item</c>'s tag or the id sent, a <c>code</c> and a <c>message</c>). A VIN that fails the standard checks, saved without a reason, is <c>vehicle.vin-warning</c>, with
 /// the <c>warnings</c> (codes, never the VIN; roadmap 1.9, D2).</description></item>
 /// <item><term>429</term><description>The per-visitor demo quota (<c>demo-limit</c>) or the sign-in rate limit
-/// (<c>rate-limited</c>). A search sent while the user already has two running (<c>search-busy</c>, roadmap 1.14, A6). An identifier lookup in the audit log past the agency's hourly limit for each user, or with the
+/// (<c>rate-limited</c>). A search sent while the user already has two running (<c>search-busy</c>, roadmap 1.14, A6). An
+/// attachment upload sent while the user already has two being read, or the host its limit (<c>upload-busy</c>, roadmap
+/// 1.8, A6). An identifier lookup in the audit log past the agency's hourly limit for each user, or with the
 /// lookup switched off (<c>audit-lookup-limit</c>, roadmap 1.4 PR 6b2), with <c>limit</c> and <c>retryAfterSeconds</c>
 /// (null when the lookup is off).</description></item>
+/// <item><term>500</term><description>An attachment whose stored file was missing, unreadable or did not match its
+/// recorded SHA-256 (<c>attachment-integrity</c>, roadmap 1.8, D16, A7): nothing of it was sent, and the failure is in the
+/// audit log.</description></item>
 /// <item><term>500</term><description>Anything else (<c>server-error</c>), logged with the trace id.</description></item>
 /// <item><term>503</term><description>A read (view, search, list, print, export, audit read) whose access audit row
 /// could not be written, so it was refused (<c>audit-unavailable</c>, roadmap 1.4). The client may retry.</description></item>
@@ -183,6 +201,21 @@ public static class ApiProblems
     /// <summary>A search sent while the user already has <see cref="SearchApiEndpoints.SearchesAtOncePerUser"/> running (roadmap 1.14, A6): 429, nothing searched. Send it once one ends.</summary>
     public const string SearchBusyCode = "search-busy";
 
+    /// <summary>An attachment upload whose multipart body is not the form the route reads (roadmap 1.8, A6); see the remarks.</summary>
+    public const string InvalidUploadCode = "invalid-upload";
+
+    /// <summary>An attachment upload refused because the user already has two being read, or the host its limit (roadmap 1.8, A6).</summary>
+    public const string UploadBusyCode = "upload-busy";
+
+    /// <summary>An attachment whose bytes are not a kind the agency takes (roadmap 1.8, D9): 415.</summary>
+    public const string AttachmentKindNotAllowedCode = AttachmentRefusalCodes.KindNotAllowed;
+
+    /// <summary>A record that already holds as many attachments as the agency allows (roadmap 1.8, D6): 422.</summary>
+    public const string AttachmentLimitReachedCode = AttachmentRefusalCodes.LimitReached;
+
+    /// <summary>An attachment whose stored file failed its integrity check, so none of it was sent (roadmap 1.8, D16, A7): 500.</summary>
+    public const string AttachmentIntegrityCode = AttachmentIntegrityException.Code;
+
     /// <summary>A problem response with a code and the trace id.</summary>
     public static IResult Problem(int status, string code, string title, string? detail = null,
         IDictionary<string, object?>? extensions = null)
@@ -210,6 +243,22 @@ public static class ApiProblems
     /// <summary>A search refused because the user already has <see cref="SearchApiEndpoints.SearchesAtOncePerUser"/> running (roadmap 1.14, A6); see <see cref="SearchBusyCode"/>.</summary>
     public static IResult SearchBusy() => Problem(StatusCodes.Status429TooManyRequests, SearchBusyCode, "Too many searches at once",
         $"You already have {SearchApiEndpoints.SearchesAtOncePerUser} searches running. Wait for one to finish, then search again.");
+
+    /// <summary>An attachment upload refused because the user or the host has as many being read as it may (roadmap 1.8, A6).</summary>
+    public static IResult UploadBusy() => Problem(StatusCodes.Status429TooManyRequests, UploadBusyCode, "Too many uploads at once",
+        "Too many files are being uploaded at once. Wait for one to finish, then send this one again.");
+
+    /// <summary>An attachment upload whose body is not the form the route reads (roadmap 1.8, A6), saying what is wrong.</summary>
+    public static IResult InvalidUpload(string detail) =>
+        Problem(StatusCodes.Status400BadRequest, InvalidUploadCode, "Upload not readable", detail);
+
+    /// <summary>
+    /// An attachment's file refused for its size or its kind (roadmap 1.8, A6), in the validation shape with the message keyed
+    /// <c>Upload</c>, as the upload's validator refuses it, so a client puts it on the file field either way.
+    /// </summary>
+    public static IResult FileRefused(int status, string code, string title, string message) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { ["Upload"] = [message] }, detail: message, statusCode: status,
+            title: title, extensions: new Dictionary<string, object?> { ["code"] = code, ["traceId"] = Activity.Current?.Id });
 
     /// <summary>The answer to any request of a locked session but those it may make (D5).</summary>
     public static IResult SessionLocked() => Problem(StatusCodes.Status401Unauthorized, SessionLockedCode, "Session locked",
@@ -245,13 +294,15 @@ public static class ApiProblems
     /// </summary>
     public static IResult? ForException(Exception exception) => exception switch
     {
-        ValidationException validation => Results.ValidationProblem(
-            validation.Errors
-                .GroupBy(e => e.PropertyName ?? string.Empty)
-                .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).Distinct().ToArray()),
-            detail: "One or more fields are not valid.",
-            title: "Validation failed",
-            extensions: new Dictionary<string, object?> { ["code"] = ValidationCode, ["traceId"] = Activity.Current?.Id }),
+        ValidationException validation => Validation(validation),
+
+        // An attachment the caller may not see, or that is not served: "not found", as an id that does not exist (roadmap
+        // 1.8, D12, D17, D18). The code is logged (LoggedOnlyCode) and on the audit row, never sent. Before the general
+        // cases: one is an UnauthorizedAccessException, the other an InvalidOperationException.
+        AttachmentWithheldException or AttachmentUnavailableException => NotFound("attachment"),
+
+        AttachmentIntegrityException integrity => Problem(StatusCodes.Status500InternalServerError, AttachmentIntegrityCode,
+            "Integrity check failed", integrity.Message),
 
         // Thrown instead of answered when RouteHandlerOptions.ThrowOnBadRequest is on (Development).
         BadHttpRequestException bad => ForStatus(bad.StatusCode),
@@ -423,6 +474,39 @@ public static class ApiProblems
 
         _ => null,
     };
+
+    /// <summary>
+    /// The code of a refusal the client is answered without (an attachment withheld or not served, answered as not found),
+    /// for the log; null for any other exception.
+    /// </summary>
+    public static string? LoggedOnlyCode(Exception exception) => exception switch
+    {
+        AttachmentWithheldException => AttachmentWithheldException.Code,
+        AttachmentUnavailableException => AttachmentUnavailableException.Code,
+        _ => null,
+    };
+
+    /// <summary>
+    /// A validator's refusal: 400 <c>validation</c>, with <c>errors</c> keyed by the validator's property names. An
+    /// attachment upload's file refused for its size or its kind is answered with the status its code names instead (roadmap
+    /// 1.8, A6, D9: 413 <c>too-large</c>, 415 <c>attachment-kind-not-allowed</c>), with every error of the refusal, so a
+    /// client puts each on its field as for any validation failure.
+    /// </summary>
+    private static IResult Validation(ValidationException validation)
+    {
+        var errors = validation.Errors
+            .GroupBy(e => e.PropertyName ?? string.Empty)
+            .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).Distinct().ToArray());
+        var (status, code, title, detail) =
+            validation.Errors.Any(e => e.ErrorCode == AddAttachmentValidator.TooLargeCode)
+                ? (StatusCodes.Status413PayloadTooLarge, TooLargeCode, "Too large", "The file is larger than allowed.")
+            : validation.Errors.Any(e => e.ErrorCode == AttachmentRefusalCodes.KindNotAllowed)
+                ? (StatusCodes.Status415UnsupportedMediaType, AttachmentKindNotAllowedCode, "File kind not allowed",
+                    "The file is not a kind this agency takes as attachments.")
+            : (StatusCodes.Status400BadRequest, ValidationCode, "Validation failed", "One or more fields are not valid.");
+        return Results.ValidationProblem(errors, detail: detail, statusCode: status, title: title,
+            extensions: new Dictionary<string, object?> { ["code"] = code, ["traceId"] = Activity.Current?.Id });
+    }
 
     /// <summary>
     /// The domain's lock refusals: held by another user, or not held by the caller. Not the takeover codes
