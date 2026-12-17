@@ -992,11 +992,6 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     }
 
     /// <summary>
-    /// The date filters through MediatR, as the Blazor pages send them, with each <see cref="DateTimeKind"/>: a date
-    /// input gives Unspecified, a value computed from <see cref="DateTime.UtcNow"/> gives Utc. Npgsql refuses the wrong
-    /// kind for a column, so each filter must reach the query through the column's converter.
-    /// </summary>
-    /// <summary>
     /// Roadmap 1.8 PR 5: a file's routes through the API on PostgreSQL. The upload (its sequence and the agency's count), the
     /// lists of each owner (each reads the pseudonym rule's facts: an incident's own, an arrest's linked incidents, a case's
     /// incident), the details and an edit, the content and a download (a numbered output), a removal and the list of removed
@@ -1062,6 +1057,11 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.Equal(JsonValueKind.Array, (await GetOkAsync(client, $"/api/v1/cases/{caseId}/attachments")).GetProperty("items").ValueKind);
     }
 
+    /// <summary>
+    /// The date filters through MediatR, as the Blazor pages send them, with each <see cref="DateTimeKind"/>: a date
+    /// input gives Unspecified, a value computed from <see cref="DateTime.UtcNow"/> gives Utc. Npgsql refuses the wrong
+    /// kind for a column, so each filter must reach the query through the column's converter.
+    /// </summary>
     [PostgresFact]
     public async Task TheListDateFilters_TakeEveryDateTimeKind()
     {

@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Attachments;
@@ -206,6 +207,29 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
     // ---- Visibility ----
 
     [Fact]
+    public async Task EveryRoute_NeedsASignedInUser()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var incident = await CreateIncidentAsync(officer);
+        var id = (await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incident}/attachments", Form(Jpeg())), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        using var anonymous = host.NewClient();
+
+        foreach (var refused in new[]
+        {
+            await anonymous.GetAsync($"/api/v1/incidents/{incident}/attachments"),
+            await anonymous.PostAsync($"/api/v1/incidents/{incident}/attachments", Form(Jpeg())),
+            await anonymous.GetAsync($"/api/v1/attachments/{id}"),
+            await anonymous.GetAsync($"/api/v1/attachments/{id}/content"),
+            await anonymous.PostAsync($"/api/v1/attachments/{id}/download"),
+            await anonymous.SendAsync(HttpMethod.Patch, $"/api/v1/attachments/{id}", new { typeCode = Photo, title = "Anyone", expectedVersion = 1 }),
+            await anonymous.SendAsync(HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "Signed out" }),
+            await anonymous.PostAsync($"/api/v1/attachments/{id}/restore"),
+        })
+            Assert.Equal("unauthenticated", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.Unauthorized)));
+    }
+
+    [Fact]
     public async Task AnotherAgencysFile_IsNotFound_AtEveryRoute()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
@@ -276,6 +300,9 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             Assert.Equal("not-found", Problem.Code(problem));
             Assert.DoesNotContain("withheld", problem.GetRawText(), StringComparison.OrdinalIgnoreCase);
         }
+
+        // Why is kept in the log, not sent.
+        Assert.Contains(host.Logs.Lines, line => line.Contains($"answered as not found ({AttachmentWithheldException.Code})"));
 
         // A holder of records.pseudonym still sees and serves it, and adds files that stay shown to them.
         var shownList = await JsonAsync(await clerk.GetAsync(list));
@@ -644,7 +671,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         problem.GetProperty("errors").EnumerateObject().Any(e => e.Name.Equals(field, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>A JPEG's signature and enough bytes after it: what the type check takes for an image.</summary>
-    private static byte[] Jpeg(int length = 4_096)
+    internal static byte[] Jpeg(int length = 4_096)
     {
         var bytes = new byte[length];
         byte[] head = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0x00];
@@ -664,7 +691,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         return content;
     }
 
-    private static MultipartFormDataContent Form(byte[] file, string fileName = "photo.jpg", string? typeCode = Photo,
+    internal static MultipartFormDataContent Form(byte[] file, string fileName = "photo.jpg", string? typeCode = Photo,
         string title = "Scene photograph", string? description = null, string? takenAt = null)
     {
         var form = new MultipartFormDataContent { { File(file, fileName), "file", fileName } };
@@ -686,7 +713,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
     }
 
     /// <summary>An upload whose body stops short of its end until <paramref name="release"/> completes.</summary>
-    private static async Task<HttpContent> HeldAsync(Task release)
+    internal static async Task<HttpContent> HeldAsync(Task release)
     {
         var form = new MultipartFormDataContent { { new StringContent("Held"), "title" }, { new StringContent(Photo), "typeCode" } };
         form.Add(File(Jpeg(), "held.jpg"), "file", "held.jpg");
@@ -732,6 +759,9 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
 
         public ChangingStore Store => Services.GetRequiredService<ChangingStore>();
 
+        /// <summary>The host's log, where the code of a refusal answered as not found is kept.</summary>
+        public SearchApiLimitsTests.LineCapture Logs { get; } = new();
+
         public WatchedBuffer Buffer => Services.GetRequiredService<WatchedBuffer>();
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -739,6 +769,9 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             base.ConfigureWebHost(builder);
             builder.UseSetting("Attachments:MaxUploadMegabytes", HostMegabytes.ToString());
             builder.UseSetting("Attachments:MaxConcurrentUploads", HostUploadsAtOnce.ToString());
+            // Production logs from Warning up; the line kept for a refusal answered as not found is Information.
+            builder.UseSetting("Logging:LogLevel:Modules.Records.UI.Api", "Information");
+            builder.ConfigureLogging(logging => logging.AddProvider(Logs));
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IRecordFileStore>();
@@ -807,6 +840,55 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         {
             _watcher?.Release();
             return inner.TryBufferAsync(source, declaredFileName, maxBytes, cancellationToken);
+        }
+    }
+}
+
+/// <summary>
+/// Roadmap 1.8 PR 5, A6: an upload's body has <c>Attachments:UploadTimeoutSeconds</c> to arrive, so clients sending slowly
+/// cannot hold the host's places. A host of its own, whose uploads have two seconds.
+/// </summary>
+public sealed class AttachmentUploadTimeoutTests(AttachmentUploadTimeoutTests.Host host) : IClassFixture<AttachmentUploadTimeoutTests.Host>
+{
+    [Fact]
+    public async Task ABodyStillArriving_WhenItsTimeRunsOut_IsRefused_AndFreesItsPlace()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var route = $"/api/v1/incidents/{await CreateIncidentAsync(officer)}/attachments";
+        var never = new TaskCompletionSource();
+        try
+        {
+            // Both of the user's places, each held by a body that never ends.
+            var held = new[]
+            {
+                officer.PostAsync(route, await AttachmentApiTests.HeldAsync(never.Task)),
+                officer.PostAsync(route, await AttachmentApiTests.HeldAsync(never.Task)),
+            };
+            var both = Task.WhenAll(held);
+            Assert.Same(both, await Task.WhenAny(both, Task.Delay(TimeSpan.FromSeconds(60))));
+            foreach (var response in await both)
+            {
+                var problem = await Problem.ReadAsync(response, HttpStatusCode.RequestTimeout);
+                Assert.Equal(ApiProblems.UploadTimeoutCode, Problem.Code(problem));
+            }
+        }
+        finally
+        {
+            never.TrySetResult();
+        }
+
+        // The places were given back, and nothing was left in the buffer or the trail.
+        Assert.Equal(HttpStatusCode.Created, (await officer.PostAsync(route, AttachmentApiTests.Form(AttachmentApiTests.Jpeg()))).StatusCode);
+        var incoming = Path.Combine(Path.GetDirectoryName(host.AttachmentStoreRoot)!, "incoming");
+        Assert.True(!Directory.Exists(incoming) || Directory.GetFiles(incoming, "*", SearchOption.AllDirectories).Length == 0);
+    }
+
+    public sealed class Host : ApiTestHost
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting("Attachments:UploadTimeoutSeconds", "2");
         }
     }
 }

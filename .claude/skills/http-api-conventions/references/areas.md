@@ -210,5 +210,8 @@ The general rules in `SKILL.md` apply to all of them.
   `Sha256Stream.CopyVerifiedAsync`, which checks the hash before the last chunk is written. A mismatch raises
   `AttachmentIntegrityAlarm` from the endpoint: before the response started, the answer is 500 `attachment-integrity`;
   after, the connection is aborted, so the client never holds a complete wrong file.
-- **A withheld or unavailable file** is 404 `not-found` worded as for a missing one; `ApiErrorMiddleware` logs the real
-  code (`ApiProblems.LoggedOnlyCode`) at Information.
+- **A withheld or unavailable file** is 404 `not-found` worded as for a missing one; the real code is on the audit row,
+  and `ApiErrorMiddleware` logs it (`ApiProblems.LoggedOnlyCode`) at Information.
+- **An upload holds a place while its body arrives** (two per user, `Attachments:MaxConcurrentUploads` for the host), so
+  its body has `Attachments:UploadTimeoutSeconds` to arrive (408 `upload-timeout`), and a client sending slowly gives
+  its place back.

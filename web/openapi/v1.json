@@ -41156,7 +41156,7 @@
         ]
       },
       "post": {
-        "description": "multipart/form-data: one file part named file and, as text, typeCode (an AttachmentType picklist code), title (1 to 120 characters, one line), description (up to 2,000) and takenAt (an instant with its offset, not in the future), in any order. What the file is is decided by its bytes, never its name or declared type. Needs records.write and the arrest's own write rules. 201 with the attachment (shown as withheld when it may name a protected victim and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that is not the form (400 invalid-upload), a file over the server's 100 MB (413 too-large), and a third upload of yours at once or past the server's 8 (429 upload-busy). Then, audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 attachment-kind-not-allowed), the record full (422 attachment-limit-reached), the details (400 validation), the record's lock (409) and lifecycle (422). GET /agency/settings gives attachmentFileKinds and attachmentMaxFileMegabytes.",
+        "description": "multipart/form-data: one file part named file and, as text, typeCode (an AttachmentType picklist code), title (1 to 120 characters, one line), description (up to 2,000) and takenAt (an instant with its offset, not in the future), in any order. What the file is is decided by its bytes, never its name or declared type. Needs records.write and the arrest's own write rules. 201 with the attachment (shown as withheld when it may name a protected victim and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that is not the form (400 invalid-upload), a file over the server's 100 MB (413 too-large), a third upload of yours at once or past the server's 8 (429 upload-busy), and a body still arriving after 900 seconds (408 upload-timeout). Then, audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 attachment-kind-not-allowed), the record full (422 attachment-limit-reached), the details (400 validation), the record's lock (409) and lifecycle (422). GET /agency/settings gives attachmentFileKinds and attachmentMaxFileMegabytes.",
         "parameters": [
           {
             "in": "path",
@@ -41208,6 +41208,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request Timeout"
           },
           "409": {
             "content": {
@@ -44541,7 +44551,7 @@
         ]
       },
       "post": {
-        "description": "multipart/form-data: one file part named file and, as text, typeCode (an AttachmentType picklist code), title (1 to 120 characters, one line), description (up to 2,000) and takenAt (an instant with its offset, not in the future), in any order. What the file is is decided by its bytes, never its name or declared type. Needs records.write and the case's own write rules. 201 with the attachment (shown as withheld when it may name a protected victim and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that is not the form (400 invalid-upload), a file over the server's 100 MB (413 too-large), and a third upload of yours at once or past the server's 8 (429 upload-busy). Then, audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 attachment-kind-not-allowed), the record full (422 attachment-limit-reached), the details (400 validation), the record's lock (409) and lifecycle (422). GET /agency/settings gives attachmentFileKinds and attachmentMaxFileMegabytes.",
+        "description": "multipart/form-data: one file part named file and, as text, typeCode (an AttachmentType picklist code), title (1 to 120 characters, one line), description (up to 2,000) and takenAt (an instant with its offset, not in the future), in any order. What the file is is decided by its bytes, never its name or declared type. Needs records.write and the case's own write rules. 201 with the attachment (shown as withheld when it may name a protected victim and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that is not the form (400 invalid-upload), a file over the server's 100 MB (413 too-large), a third upload of yours at once or past the server's 8 (429 upload-busy), and a body still arriving after 900 seconds (408 upload-timeout). Then, audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 attachment-kind-not-allowed), the record full (422 attachment-limit-reached), the details (400 validation), the record's lock (409) and lifecycle (422). GET /agency/settings gives attachmentFileKinds and attachmentMaxFileMegabytes.",
         "parameters": [
           {
             "in": "path",
@@ -44593,6 +44603,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request Timeout"
           },
           "409": {
             "content": {
@@ -45264,7 +45284,7 @@
         ]
       },
       "post": {
-        "description": "multipart/form-data: one file part named file and, as text, typeCode (an AttachmentType picklist code), title (1 to 120 characters, one line), description (up to 2,000) and takenAt (an instant with its offset, not in the future), in any order. What the file is is decided by its bytes, never its name or declared type. Needs records.write and the citation's own write rules. 201 with the attachment (shown as withheld when it may name a protected victim and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that is not the form (400 invalid-upload), a file over the server's 100 MB (413 too-large), and a third upload of yours at once or past the server's 8 (429 upload-busy). Then, audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 attachment-kind-not-allowed), the record full (422 attachment-limit-reached), the details (400 validation), the record's lock (409) and lifecycle (422). GET /agency/settings gives attachmentFileKinds and attachmentMaxFileMegabytes.",
+        "description": "multipart/form-data: one file part named file and, as text, typeCode (an AttachmentType picklist code), title (1 to 120 characters, one line), description (up to 2,000) and takenAt (an instant with its offset, not in the future), in any order. What the file is is decided by its bytes, never its name or declared type. Needs records.write and the citation's own write rules. 201 with the attachment (shown as withheld when it may name a protected victim and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that is not the form (400 invalid-upload), a file over the server's 100 MB (413 too-large), a third upload of yours at once or past the server's 8 (429 upload-busy), and a body still arriving after 900 seconds (408 upload-timeout). Then, audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 attachment-kind-not-allowed), the record full (422 attachment-limit-reached), the details (400 validation), the record's lock (409) and lifecycle (422). GET /agency/settings gives attachmentFileKinds and attachmentMaxFileMegabytes.",
         "parameters": [
           {
             "in": "path",
@@ -45316,6 +45336,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request Timeout"
           },
           "409": {
             "content": {
@@ -49328,7 +49358,7 @@
         ]
       },
       "post": {
-        "description": "multipart/form-data: one file part named file and, as text, typeCode (an AttachmentType picklist code), title (1 to 120 characters, one line), description (up to 2,000) and takenAt (an instant with its offset, not in the future), in any order. What the file is is decided by its bytes, never its name or declared type. Needs records.write and the incident's own write rules. 201 with the attachment (shown as withheld when it may name a protected victim and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that is not the form (400 invalid-upload), a file over the server's 100 MB (413 too-large), and a third upload of yours at once or past the server's 8 (429 upload-busy). Then, audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 attachment-kind-not-allowed), the record full (422 attachment-limit-reached), the details (400 validation), the record's lock (409) and lifecycle (422). GET /agency/settings gives attachmentFileKinds and attachmentMaxFileMegabytes.",
+        "description": "multipart/form-data: one file part named file and, as text, typeCode (an AttachmentType picklist code), title (1 to 120 characters, one line), description (up to 2,000) and takenAt (an instant with its offset, not in the future), in any order. What the file is is decided by its bytes, never its name or declared type. Needs records.write and the incident's own write rules. 201 with the attachment (shown as withheld when it may name a protected victim and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that is not the form (400 invalid-upload), a file over the server's 100 MB (413 too-large), a third upload of yours at once or past the server's 8 (429 upload-busy), and a body still arriving after 900 seconds (408 upload-timeout). Then, audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 attachment-kind-not-allowed), the record full (422 attachment-limit-reached), the details (400 validation), the record's lock (409) and lifecycle (422). GET /agency/settings gives attachmentFileKinds and attachmentMaxFileMegabytes.",
         "parameters": [
           {
             "in": "path",
@@ -49380,6 +49410,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request Timeout"
           },
           "409": {
             "content": {

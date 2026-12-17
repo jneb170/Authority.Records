@@ -287,6 +287,17 @@ public sealed class LocalRecordFileStoreTests : IDisposable
         Assert.Equal(8, new AttachmentUploadOptions().MaxConcurrentUploads);
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(7200, true)]
+    [InlineData(0, false)]
+    [InlineData(7201, false)]
+    public void TheHostsUploadTimeout_IsOneSecondToTwoHours(int seconds, bool valid)
+    {
+        Assert.Equal(valid, AttachmentUploadOptions.IsValid(new AttachmentUploadOptions { UploadTimeoutSeconds = seconds }));
+        Assert.Equal(TimeSpan.FromMinutes(15), new AttachmentUploadOptions().UploadTimeout);
+    }
+
     public void Dispose() => Directory.Delete(_contentRoot, recursive: true);
 
     private void SetWritten(string key, DateTimeOffset when) =>

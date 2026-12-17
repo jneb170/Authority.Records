@@ -77,9 +77,12 @@ namespace Modules.Records.UI.Api;
 /// import whose agency changed after its preview (<c>configuration-changed</c>), or a request whose
 /// <c>X-Active-Agency</c> names another agency than its session's (<c>agency-changed</c>, classic B0, D12: nothing
 /// ran).</description></item>
+/// <item><term>408</term><description>An attachment upload whose body was still arriving when the host's
+/// <c>Attachments:UploadTimeoutSeconds</c> ran out (<c>upload-timeout</c>, roadmap 1.8, A6), refused with no audit
+/// row.</description></item>
 /// <item><term>413</term><description>A body over the route's size limit (<c>too-large</c>), such as a configuration
 /// file over 1 MB. An attachment over the host's limit (refused by the route, with no audit row), or over the agency's or a
-/// demo account's (refused by the upload's validator, audited, with <c>errors</c> keyed <c>Upload</c>; roadmap 1.8,
+/// demo account's (refused by the upload's validator, audited), each with <c>errors</c> keyed <c>Upload</c> (roadmap 1.8,
 /// A6).</description></item>
 /// <item><term>415</term><description>A body of a type the route does not take (<c>unsupported-media-type</c>, from
 /// routing). An attachment whose bytes are not a kind the agency takes (<c>attachment-kind-not-allowed</c>, roadmap 1.8,
@@ -207,6 +210,9 @@ public static class ApiProblems
     /// <summary>An attachment upload refused because the user already has two being read, or the host its limit (roadmap 1.8, A6).</summary>
     public const string UploadBusyCode = "upload-busy";
 
+    /// <summary>An attachment upload whose body did not arrive within the host's <c>Attachments:UploadTimeoutSeconds</c> (roadmap 1.8, A6): 408.</summary>
+    public const string UploadTimeoutCode = "upload-timeout";
+
     /// <summary>An attachment whose bytes are not a kind the agency takes (roadmap 1.8, D9): 415.</summary>
     public const string AttachmentKindNotAllowedCode = AttachmentRefusalCodes.KindNotAllowed;
 
@@ -248,6 +254,15 @@ public static class ApiProblems
     public static IResult UploadBusy() => Problem(StatusCodes.Status429TooManyRequests, UploadBusyCode, "Too many uploads at once",
         "Too many files are being uploaded at once. Wait for one to finish, then send this one again.");
 
+    /// <summary>An attachment upload whose body was still arriving when the host's time for it ran out (roadmap 1.8, A6).</summary>
+    public static IResult UploadTimedOut(TimeSpan allowed) => Problem(StatusCodes.Status408RequestTimeout, UploadTimeoutCode,
+        "Upload took too long",
+        $"The file did not arrive within {Allowed(allowed)}. Send it again over a faster connection, or send a smaller file.");
+
+    private static string Allowed(TimeSpan allowed) => allowed.TotalSeconds < 120
+        ? $"{(int)allowed.TotalSeconds} seconds"
+        : $"{(int)allowed.TotalMinutes} minutes";
+
     /// <summary>An attachment upload whose body is not the form the route reads (roadmap 1.8, A6), saying what is wrong.</summary>
     public static IResult InvalidUpload(string detail) =>
         Problem(StatusCodes.Status400BadRequest, InvalidUploadCode, "Upload not readable", detail);
@@ -281,7 +296,8 @@ public static class ApiProblems
         StatusCodes.Status405MethodNotAllowed => Problem(status, MethodNotAllowedCode, "Method not allowed",
             "This route does not accept that HTTP method."),
         StatusCodes.Status415UnsupportedMediaType => Problem(status, UnsupportedMediaTypeCode, "Unsupported media type",
-            "Send the body as application/json."),
+            "Send the body in a type this route takes, as the API document lists: application/json for most routes, "
+            + "multipart/form-data for an attachment upload."),
         StatusCodes.Status413PayloadTooLarge => Problem(status, TooLargeCode, "Too large",
             "The request body is larger than this route accepts."),
         _ => Problem(status, status >= 500 ? ServerErrorCode : $"http-{status}",

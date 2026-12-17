@@ -3,6 +3,8 @@ using FluentValidation.Results;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.UI.Api;
@@ -28,6 +30,44 @@ public sealed class ApiProblemsTests
         Assert.Equal(["Too long."], details.Errors["Details.Description"]);
         Assert.Equal(["Bad."], details.Errors["Details.CFSNum"]);
         Assert.Equal("validation", details.Extensions["code"]);
+    }
+
+    [Fact]
+    public void AnAttachmentFileRefusedForItsSizeOrKind_TakesTheStatusItsCodeNames_WithItsErrors()
+    {
+        var tooLarge = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(new ValidationException(
+            [new ValidationFailure("Upload", "Too large.") { ErrorCode = AddAttachmentValidator.TooLargeCode }])));
+        Assert.Equal(StatusCodes.Status413PayloadTooLarge, tooLarge.StatusCode);
+        Assert.Equal(ApiProblems.TooLargeCode, tooLarge.ProblemDetails.Extensions["code"]);
+        Assert.Equal(["Too large."], Assert.IsType<HttpValidationProblemDetails>(tooLarge.ProblemDetails).Errors["Upload"]);
+
+        var kind = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(new ValidationException(
+        [
+            new ValidationFailure("Upload", "Not a kind this agency takes.") { ErrorCode = AttachmentRefusalCodes.KindNotAllowed },
+            new ValidationFailure("Title", "Required."),
+        ])));
+        Assert.Equal(StatusCodes.Status415UnsupportedMediaType, kind.StatusCode);
+        Assert.Equal(ApiProblems.AttachmentKindNotAllowedCode, kind.ProblemDetails.Extensions["code"]);
+        Assert.Equal(2, Assert.IsType<HttpValidationProblemDetails>(kind.ProblemDetails).Errors.Count);
+    }
+
+    [Fact]
+    public void AnAttachmentWithheldOrNotServed_IsNotFound_WithItsCodeLoggedOnly()
+    {
+        foreach (var hidden in new Exception[] { new AttachmentWithheldException(), new AttachmentUnavailableException("pending scan") })
+        {
+            var problem = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(hidden));
+            Assert.Equal(StatusCodes.Status404NotFound, problem.StatusCode);
+            Assert.Equal(ApiProblems.NotFoundCode, problem.ProblemDetails.Extensions["code"]);
+        }
+
+        Assert.Equal(AttachmentWithheldException.Code, ApiProblems.LoggedOnlyCode(new AttachmentWithheldException()));
+        Assert.Equal(AttachmentUnavailableException.Code, ApiProblems.LoggedOnlyCode(new AttachmentUnavailableException("pending scan")));
+        Assert.Null(ApiProblems.LoggedOnlyCode(new InvalidOperationException("Incident record not found.")));
+
+        var integrity = Assert.IsType<ProblemHttpResult>(ApiProblems.ForException(new AttachmentIntegrityException()));
+        Assert.Equal(StatusCodes.Status500InternalServerError, integrity.StatusCode);
+        Assert.Equal(ApiProblems.AttachmentIntegrityCode, integrity.ProblemDetails.Extensions["code"]);
     }
 
     [Theory]

@@ -32,8 +32,9 @@ namespace Modules.Records.UI.Api;
 /// <para>The upload (D19, D20, A6) is <c>multipart/form-data</c> read as it arrives (<see cref="AttachmentUploadReader"/>):
 /// the file streamed to the buffer, never held in memory, then <see cref="AddAttachmentCommand"/>. The route refuses only at
 /// the transport, with no audit row: a body over the host's limit (413), an upload past <c>api-upload</c> (429
-/// <c>upload-busy</c>: two at once per user, <c>Attachments:MaxConcurrentUploads</c> for the host) and a body that is not the
-/// form (400 <c>invalid-upload</c>). It reads no agency setting: the agency's size and kinds, and the demo's 2 MB, are the
+/// <c>upload-busy</c>: two at once per user, <c>Attachments:MaxConcurrentUploads</c> for the host), a body that is not the
+/// form (400 <c>invalid-upload</c>) and one still arriving after <c>Attachments:UploadTimeoutSeconds</c> (408
+/// <c>upload-timeout</c>, so a slow client cannot hold the host's places). It reads no agency setting: the agency's size and kinds, and the demo's 2 MB, are the
 /// validator's, refused with their audit row (413 <c>too-large</c>, 415 <c>attachment-kind-not-allowed</c>).</para>
 /// <para>Content and download (D16, D17, A7) send the file the request checked whole before the first byte, through
 /// <see cref="Sha256Stream.CopyVerifiedAsync"/>, which checks again before the last byte leaves; a failure there raises
@@ -159,6 +160,7 @@ public static class AttachmentApiEndpoints
             .Produces<AttachmentDto>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status408RequestTimeout)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
@@ -176,7 +178,8 @@ public static class AttachmentApiEndpoints
                 + $"and the {what}'s own write rules. 201 with the attachment (shown as withheld when it may name a protected victim "
                 + "and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that "
                 + $"is not the form (400 invalid-upload), a file over the server's {uploads.MaxUploadMegabytes} MB (413 too-large), "
-                + $"and a third upload of yours at once or past the server's {uploads.MaxConcurrentUploads} (429 upload-busy). Then, "
+                + $"a third upload of yours at once or past the server's {uploads.MaxConcurrentUploads} (429 upload-busy), and a body "
+                + $"still arriving after {uploads.UploadTimeoutSeconds} seconds (408 upload-timeout). Then, "
                 + "audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 "
                 + "attachment-kind-not-allowed), the record full (422 attachment-limit-reached), the details (400 validation), the "
                 + "record's lock (409) and lifecycle (422). GET /agency/settings gives attachmentFileKinds and attachmentMaxFileMegabytes.");
@@ -186,7 +189,24 @@ public static class AttachmentApiEndpoints
         string ownerType, Guid id, HttpContext http, ISender sender, IAttachmentUploadBuffer buffer, AttachmentUploadOptions uploads,
         IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
     {
-        var (form, refusal) = await AttachmentUploadReader.ReadAsync(http.Request, buffer, uploads.MaxUploadBytes, uploads.MaxUploadMegabytes, ct);
+        // The body holds one of the host's places while it arrives, so it has a time to arrive in (A6): a client sending
+        // slowly, by chance or to hold the places, is refused when it runs out, and its place freed.
+        AttachmentUploadReader.Form? form;
+        IResult? refusal;
+        using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            deadline.CancelAfter(uploads.UploadTimeout);
+            try
+            {
+                (form, refusal) = await AttachmentUploadReader.ReadAsync(
+                    http.Request, buffer, uploads.MaxUploadBytes, uploads.MaxUploadMegabytes, deadline.Token);
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                return ApiProblems.UploadTimedOut(uploads.UploadTimeout);
+            }
+        }
+
         if (refusal is not null)
             return refusal;
 

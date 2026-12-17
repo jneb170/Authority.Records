@@ -136,7 +136,7 @@ apply to all of them. The section names are unchanged.
   upload buffer, hashed on the way and stopped one byte past the host's limit, and takes the text parts in any order.
   The route's `RequestSizeLimit` is the host's file limit plus the form's overhead, it reads no agency setting (the
   agency's limits are the validator's, audited), and its only refusals are at the transport with no audit row: the
-  form (400 `invalid-upload`), the host's limit (413) and its rate limiter (429). `.Accepts<AttachmentUploadForm>`
+  form (400 `invalid-upload`), the host's limit (413), its rate limiter (429) and the time the body has to arrive (408). `.Accepts<AttachmentUploadForm>`
   describes the form in the OpenAPI document (a class used for nothing else) and makes routing answer 415 for another
   `Content-Type`; `.DisableAntiforgery()` leaves the check to `ApiAntiforgeryFilter`, which refuses a missing header
   before the body is read (1.8, A5).

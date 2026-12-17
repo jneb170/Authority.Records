@@ -125,6 +125,12 @@ internal static partial class AttachmentUploadReader
             return (new Form(upload, Field(fields, "typeCode"), fields.GetValueOrDefault("title") ?? string.Empty,
                 Field(fields, "description"), takenAtUtc), null);
         }
+        catch (BadHttpRequestException tooLarge) when (tooLarge.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            // The server's own limit on the route (RequestSizeLimit), met before the reader's: at the first read when the
+            // body's Content-Length is past it. The same answer as the reader's, so a client reads both alike.
+            return (null, TooLarge(maxFileMegabytes));
+        }
         catch (InvalidDataException)
         {
             // MultipartReader's own refusals: a part's headers over their limits or not headers at all.
@@ -200,8 +206,8 @@ internal static partial class AttachmentUploadReader
     /// <summary>
     /// The request's bytes, with a failure to read them told apart from a failure to write the buffer: a read that fails
     /// (the body ended before its boundary, the connection dropped) is <see cref="UnreadableBodyException"/>, so the copy's
-    /// own disk errors stay the server's. The server's own refusals of the body (Kestrel's size limit, 413, or its data rate)
-    /// and a cancellation pass as they are.
+    /// own disk errors stay the server's. The server's own refusals of the body (Kestrel's size limit, which the reader answers
+    /// as its own 413, or its data rate) and a cancellation pass as they are.
     /// </summary>
     private sealed class RequestReadStream(Stream inner) : Stream
     {
