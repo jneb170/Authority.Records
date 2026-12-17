@@ -12,7 +12,8 @@ using Modules.Records.UI.Services;
 namespace Modules.Records.UI.Tests.Nibrs;
 
 /// <summary>
-/// The NIBRS section of the arrest and citation pages (roadmap 1.2, PR 8). It says how the apprehension is reported,
+/// The NIBRS section of the classic arrest page (roadmap 1.2, PR 8; the classic citation page that showed it too went in
+/// classic retirement B6). It says how the apprehension is reported,
 /// shows DE 43 to 52 with the record's suggestions for blank fields, and, while the record is edited, saves the fields
 /// (a citation never sends DE 43, which is always S) and switches whether each linked incident reports it as its
 /// arrestee. A refusal is shown on the section and the report is read again.
@@ -68,6 +69,26 @@ public sealed class ArrestNibrsSectionTests : IDisposable
         Assert.Contains("Reported as its arrestee", incident.TextContent);
         Assert.Empty(section.FindAll("button"));
         Assert.Empty(section.FindAll("input[role=switch]"));
+    }
+
+    [Fact]
+    public void The_apprehensions_other_records_link_the_classic_arrest_and_the_React_citation()
+    {
+        // The classic citation page went in classic retirement B6: a citation of the same apprehension opens the React
+        // citation by its number, an arrest still its classic page.
+        var report = Report() with
+        {
+            Records =
+            [
+                new NibrsArrestRecordDto(NibrsArrestSourceKind.Arrest, RecordId, "AR-2026-000001", true, true, 10000),
+                new NibrsArrestRecordDto(NibrsArrestSourceKind.Arrest, Guid.NewGuid(), "AR-2026-000002", true, true, 10001),
+                new NibrsArrestRecordDto(NibrsArrestSourceKind.Citation, Guid.NewGuid(), "CT-2026-000009", true, true, 10009),
+            ],
+        };
+
+        var links = Render(report, canModify: false).FindAll("[data-testid=arrest-nibrs-apprehension] a");
+
+        Assert.Equal(["arrests/10001", "app/citations/by-number/10009"], links.Select(a => a.GetAttribute("href")));
     }
 
     [Fact]

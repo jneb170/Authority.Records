@@ -1,5 +1,5 @@
 // The NIBRS work queue with the router and the API replaced: each row's record, status, report, change and times; the
-// links to each record's NIBRS section (the React incident's, an arrest's or a citation's classic page); the tabs and the request each sends; the empty queue of each tab; and a
+// links to each record's NIBRS section (the React incident's and citation's, an arrest's classic page); the tabs and the request each sends; the empty queue of each tab; and a
 // refusal (roles change mid-session) shown as the server words it; the re-check button (roadmap 1.10N), its outcome and
 // the queue read again after it.
 import type { ReactNode } from 'react';

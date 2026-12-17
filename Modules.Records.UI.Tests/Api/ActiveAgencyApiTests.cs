@@ -170,7 +170,7 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
     [Fact]
     public async Task The_pages_and_images_outside_the_api_follow_the_session_too()
     {
-        // The classic citation PDF page and the mugshot endpoint are not under /api: their agency was the account's own
+        // The citation PDF page and the mugshot endpoint are not under /api: their agency was the account's own
         // until the classic header followed the session (D19). Now they answer the session's agency's records only.
         var f = await TwoAgencyAccountAsync();
         using var client = await host.SignedInAsync(f.Account);
