@@ -41,3 +41,19 @@ public sealed class AttachmentIntegrityException()
 {
     public const string Code = "attachment-integrity";
 }
+
+/// <summary>
+/// The codes of an upload's or a restore's refusals that a client acts on (roadmap 1.8, "HTTP API"); the HTTP API answers each
+/// with a status of its own, as <c>AddAttachmentValidator.TooLargeCode</c> (413).
+/// </summary>
+public static class AttachmentRefusalCodes
+{
+    /// <summary>
+    /// The file's bytes are not a kind the agency takes: a kind its <c>AttachmentFileKinds</c> leaves out, or no kind a record
+    /// file can be (D9), whatever its name or declared type. A validation failure with this error code (415 over HTTP).
+    /// </summary>
+    public const string KindNotAllowed = "attachment-kind-not-allowed";
+
+    /// <summary>The record already holds the agency's <c>AttachmentMaxPerRecord</c> files (D6): a domain refusal (422 over HTTP).</summary>
+    public const string LimitReached = "attachment-limit-reached";
+}

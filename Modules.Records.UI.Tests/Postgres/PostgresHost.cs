@@ -100,6 +100,9 @@ public sealed class PostgresHost : WebApplicationFactory<Program>, IAsyncLifetim
 
     private readonly string _suffix = Guid.NewGuid().ToString("N");
 
+    /// <summary>The attachments' files (roadmap 1.8): a temporary directory, not the source tree's App_Data.</summary>
+    private readonly string _attachmentDirectory = Directory.CreateTempSubdirectory("postgres-test-attachments-").FullName;
+
     public string AppDatabase => $"authority_test_host_app_{_suffix}";
 
     public string AuthDatabase => $"authority_test_host_auth_{_suffix}";
@@ -123,6 +126,7 @@ public sealed class PostgresHost : WebApplicationFactory<Program>, IAsyncLifetim
         builder.UseSetting("About:Enabled", "false");
         builder.UseSetting("Api:SignIn:PermitLimit", "10000");
         builder.UseSetting("Database:StartupWaitSeconds", "10");
+        builder.UseSetting("Attachments:StoragePath", Path.Combine(_attachmentDirectory, "store"));
         builder.ConfigureTestServices(services => services.RemoveAll<IHostedService>());
     }
 
@@ -149,6 +153,7 @@ public sealed class PostgresHost : WebApplicationFactory<Program>, IAsyncLifetim
     async Task IAsyncLifetime.DisposeAsync()
     {
         await DisposeAsync();
+        try { Directory.Delete(_attachmentDirectory, recursive: true); } catch (IOException) { }
         NpgsqlConnection.ClearAllPools();
         if (PostgresTestServer.ConnectionString is null)
             return;

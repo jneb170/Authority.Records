@@ -33,7 +33,7 @@ public sealed class DownloadAttachmentHandler(
             await db.SaveChangesAsync(cancellationToken);
 
             withholding.RecordShown(attachment);
-            return new AttachmentContent(attachment.Id, attachment.OwnerType, attachment.OwnerId, content,
+            return new AttachmentContent(attachment.Id, attachment.OwnerType, attachment.OwnerId, attachment.Reference, content,
                 AttachmentServing.ContentTypeFor(attachment, download: true), attachment.SizeBytes, attachment.Sha256,
                 AttachmentServing.DownloadFileName(attachment, recordNumber), reservation.DisplayNumber);
         }

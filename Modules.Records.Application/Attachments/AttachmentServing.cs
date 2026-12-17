@@ -49,7 +49,7 @@ internal static class AttachmentServing
     /// open of the file that nothing checked before it is sent (a store whose streams cannot seek, 1.6I's object store, compares
     /// its own stored checksum instead, as A7 allows, and is refused here until then).
     /// </summary>
-    public static async Task<Stream> OpenVerifiedAsync(
+    public static async Task<Sha256Stream> OpenVerifiedAsync(
         IRecordFileStore store, AttachmentIntegrityAlarm alarm, Attachment attachment, string requestName, CancellationToken cancellationToken)
     {
         Stream? content = null;
@@ -144,13 +144,16 @@ internal static class AttachmentServing
 /// how a read refused after the file was opened (its audit row could not be written, roadmap 1.4) releases it. Its audit row
 /// names the file and the record it is on, so "who downloaded a file of this record" can be answered (D21, D23).
 /// </summary>
+/// <param name="Reference">The file's reference ("INC-A3"), for the alarm the endpoint raises when the streaming check fails.</param>
+/// <param name="Content">The stored file from its start, checked again against <paramref name="Sha256"/> as it is read; send it with
+/// <see cref="Sha256Stream.CopyVerifiedAsync"/>, which checks the bytes before the last of them leave.</param>
 /// <param name="ContentType">The type to send: the sniffed one, or <c>application/octet-stream</c> for a download of a kind a browser does not show.</param>
 /// <param name="Length">The file's size in bytes, as recorded with its hash.</param>
 /// <param name="FileName">For a download, the name it is saved under ("INC-A3-123.pdf"); null for the content view, which is shown inline.</param>
 /// <param name="OutputNumber">For a download, its number on the output log ("P-2026-000047"); null for the content view.</param>
 public sealed record AttachmentContent(
-    Guid AttachmentId, string OwnerType, Guid OwnerId,
-    Stream Content, string ContentType, long Length, string Sha256, string? FileName, string? OutputNumber)
+    Guid AttachmentId, string OwnerType, Guid OwnerId, string Reference,
+    Sha256Stream Content, string ContentType, long Length, string Sha256, string? FileName, string? OutputNumber)
     : IAuditSubjects, IDisposable, IAsyncDisposable
 {
     public IEnumerable<AuditSubject> GetAuditSubjects() =>

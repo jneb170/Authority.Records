@@ -992,6 +992,72 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     }
 
     /// <summary>
+    /// Roadmap 1.8 PR 5: a file's routes through the API on PostgreSQL. The upload (its sequence and the agency's count), the
+    /// lists of each owner (each reads the pseudonym rule's facts: an incident's own, an arrest's linked incidents, a case's
+    /// incident), the details and an edit, the content and a download (a numbered output), a removal and the list of removed
+    /// files, and a restore.
+    /// </summary>
+    [PostgresFact]
+    public async Task AnAttachment_IsUploadedListedServedRemovedAndRestored_ThroughTheApi()
+    {
+        using var client = await SignedInAsync(OfficerEmail);
+        var incident = (await ReadOkAsync(await client.PostAsync("/api/v1/incidents", new { description = "Attachment sweep" }),
+            "incident", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var jpeg = new byte[4096];
+        new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0x00 }.CopyTo(jpeg, 0);
+
+        MultipartFormDataContent Form(string title)
+        {
+            var file = new ByteArrayContent(jpeg);
+            file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg");
+            return new MultipartFormDataContent
+            {
+                { file, "file", "sweep.jpg" },
+                { new StringContent("ScenePhotograph"), "typeCode" },
+                { new StringContent(title), "title" },
+                { new StringContent("2026-12-01T14:30:00-06:00"), "takenAt" },
+            };
+        }
+
+        var list = $"/api/v1/incidents/{incident}/attachments";
+        var first = await ReadOkAsync(await client.PostAsync(list, Form("First")), "upload", HttpStatusCode.Created);
+        var second = await ReadOkAsync(await client.PostAsync(list, Form("Second")), "upload", HttpStatusCode.Created);
+        Assert.Equal(first.GetProperty("sequence").GetInt32() + 1, second.GetProperty("sequence").GetInt32());
+        var id = first.GetProperty("id").GetGuid();
+
+        var listed = await GetOkAsync(client, list);
+        Assert.Equal(["First", "Second"], listed.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("title").GetString()));
+        Assert.False(listed.GetProperty("newFilesWithheld").GetBoolean());
+
+        var version = (await GetOkAsync(client, $"/api/v1/attachments/{id}")).GetProperty("version").GetInt64();
+        await ReadOkAsync(await client.SendAsync(HttpMethod.Patch, $"/api/v1/attachments/{id}",
+            new { typeCode = "ScenePhotograph", title = "First, renamed", takenAt = "2026-12-01T14:30:00-06:00", expectedVersion = version }), "edit");
+
+        var content = await client.GetAsync($"/api/v1/attachments/{id}/content");
+        Assert.Equal(HttpStatusCode.OK, content.StatusCode);
+        Assert.Equal(jpeg, await content.Content.ReadAsByteArrayAsync());
+        var download = await client.PostAsync($"/api/v1/attachments/{id}/download");
+        Assert.Equal(HttpStatusCode.OK, download.StatusCode);
+        Assert.Equal(jpeg, await download.Content.ReadAsByteArrayAsync());
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.SendAsync(HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "Swept away" })).StatusCode);
+        Assert.Single((await GetOkAsync(client, list)).GetProperty("items").EnumerateArray());
+        Assert.Equal(2, (await GetOkAsync(client, $"{list}?includeRemoved=true")).GetProperty("items").GetArrayLength());
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/attachments/{id}/restore")).StatusCode);
+        Assert.Equal(2, (await GetOkAsync(client, list)).GetProperty("items").GetArrayLength());
+
+        // The other owners' lists, each with its own reads for the pseudonym rule.
+        var arrest = (await ReadOkAsync(await client.PostAsync("/api/v1/arrests",
+                new { nameId = await CreateNameAsync(client, "Attachsweep"), arrestedAt = "2026-11-03T10:00:00", primaryIncidentId = incident }),
+            "arrest", HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await ReadOkAsync(await client.PostAsync($"/api/v1/arrests/{arrest}/attachments", Form("Arrest photo")), "arrest upload", HttpStatusCode.Created);
+        Assert.Single((await GetOkAsync(client, $"/api/v1/arrests/{arrest}/attachments")).GetProperty("items").EnumerateArray());
+        var caseId = (await SendAsync(DemoEmail, new GetCasesQuery(CaseQueue.All))).First().Id;
+        Assert.Equal(JsonValueKind.Array, (await GetOkAsync(client, $"/api/v1/cases/{caseId}/attachments")).GetProperty("items").ValueKind);
+    }
+
+    /// <summary>
     /// The date filters through MediatR, as the Blazor pages send them, with each <see cref="DateTimeKind"/>: a date
     /// input gives Unspecified, a value computed from <see cref="DateTime.UtcNow"/> gives Utc. Npgsql refuses the wrong
     /// kind for a column, so each filter must reach the query through the column's converter.

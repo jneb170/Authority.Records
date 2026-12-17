@@ -494,6 +494,44 @@ public sealed record PossibleDuplicateIncidentsRequest(
 /// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
 public sealed record UpdateNarrativeRequest(string? Title, string? Content, Guid? ExpectedVersion = null);
 
+/// <summary>
+/// The form an attachment upload sends (roadmap 1.8, D19), described for the OpenAPI document and the client types: the
+/// route reads the body itself as it arrives (<c>AttachmentUploadReader</c>), never binding this. One <c>file</c> part and the
+/// text parts below, in any order; the rules for each are the upload command's validator's.
+/// </summary>
+public sealed class AttachmentUploadForm
+{
+    /// <summary>The file. What it is, is decided by its bytes, never its name or declared type.</summary>
+    public required IFormFile File { get; init; }
+
+    /// <summary>An active code of the agency's AttachmentType picklist; required unless its AttachmentTypeRequired is Off.</summary>
+    public string? TypeCode { get; init; }
+
+    /// <summary>1 to 120 characters on one line.</summary>
+    public required string Title { get; init; }
+
+    /// <summary>Up to 2,000 characters; it may break lines.</summary>
+    public string? Description { get; init; }
+
+    /// <summary>When the photo was taken or the paper made: an instant with its offset (2026-12-01T14:30:00-06:00), not in the future.</summary>
+    public DateTimeOffset? TakenAt { get; init; }
+}
+
+/// <summary>
+/// A change to an attachment's details (roadmap 1.8, D7): its type, title, description and when it was taken, never the file.
+/// Like a save it replaces all four: the title is required (and the type, unless the agency's <c>AttachmentTypeRequired</c> is
+/// Off), and a description or taken-at left out is cleared. The rules are the command's validator's.
+/// </summary>
+/// <param name="TakenAt">When the photo was taken or the paper made, an instant with its offset; not in the future.</param>
+/// <param name="ExpectedVersion">The <c>version</c> the attachment was read with. A change over a newer version is a 409
+/// <c>concurrency</c>. Required: left out, the change is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
+public sealed record UpdateAttachmentRequest(
+    string? TypeCode, string? Title, string? Description, DateTimeOffset? TakenAt = null, long? ExpectedVersion = null)
+{
+    public Modules.Records.Application.Attachments.Commands.UpdateAttachmentDetails.UpdateAttachmentDetailsCommand ToCommand(Guid id) => new(
+        id, TypeCode, Title ?? string.Empty, Description, TakenAt?.UtcDateTime, ExpectedVersion ?? 0);
+}
+
 /// <summary>Whether a picklist must be filled in on the record pages that use it. A picklist with no setting is not required.</summary>
 public sealed record PicklistSettingResponse(string PicklistType, bool IsRequired);
 

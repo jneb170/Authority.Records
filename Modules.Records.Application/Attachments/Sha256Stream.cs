@@ -95,6 +95,37 @@ public sealed class Sha256Stream : Stream
             throw new RecordFileIntegrityException(_expectedSha256, actual);
     }
 
+    private const int CopyBufferBytes = 81920;
+
+    /// <summary>
+    /// Copies exactly <paramref name="length"/> bytes, the length recorded with the hash, to <paramref name="destination"/>,
+    /// and checks the bytes read against the expected SHA-256 before the last of them is written (roadmap 1.8, D16, PR 5): a
+    /// destination that was told the length (a response with a Content-Length) never receives a complete wrong file. A
+    /// mismatch, or a file that ends before <paramref name="length"/>, throws <see cref="RecordFileIntegrityException"/> with
+    /// the last chunk unwritten. A file that grew after it was checked is served as its first <paramref name="length"/> bytes
+    /// only when those are the file recorded, which the end-of-stream check alone would miss.
+    /// </summary>
+    public async Task CopyVerifiedAsync(Stream destination, long length, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+
+        var buffer = new byte[(int)Math.Min(CopyBufferBytes, Math.Max(length, 1))];
+        var remaining = length;
+        if (remaining == 0)
+            Verify();
+        while (remaining > 0)
+        {
+            var read = await ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining)), cancellationToken);
+            if (read == 0)
+                throw new RecordFileIntegrityException(_expectedSha256, Convert.ToHexStringLower(_hash.GetCurrentHash()));
+            remaining -= read;
+            if (remaining == 0)
+                Verify();
+            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+    }
+
     public override void Flush()
     {
     }

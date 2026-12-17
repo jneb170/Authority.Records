@@ -279,7 +279,7 @@ public sealed class ReadScopeTests : OrganizationHarness
         Assert.Equal("Attachment not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new DownloadAttachmentCommand(file.Id)))).Message);
         ActAs(OfficerA3, AgencyA, RoleNames.Officer);
-        Assert.Equal(file.Id, Assert.Single(await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Incident, layout.ByA3))).Id);
+        Assert.Equal(file.Id, Assert.Single((await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Incident, layout.ByA3))).Items).Id);
         AsAdminA();
     }
 

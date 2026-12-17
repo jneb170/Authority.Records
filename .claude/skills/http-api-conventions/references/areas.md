@@ -195,3 +195,23 @@ The general rules in `SKILL.md` apply to all of them.
   `currentFingerprint`, and takes an acceptance, only from a reader of property.
 - **Enumerations** are strings over HTTP (`NibrsApiEndpoints.AddJsonConverters`), but `NibrsMappingKind`, which reached
   the API earlier as a number.
+
+## Attachments (roadmap 1.8 PR 5)
+
+- **Routes.** Each report owner (`incidents`, `arrests`, `citations`, `cases`; the index records' come with PR 4c) has
+  `GET /{owners}/{id}/attachments?includeRemoved=` and the multipart `POST` there; a file has `GET`, `PATCH` (the four
+  details at `expectedVersion`, required) and `DELETE` (`{ reason }`) at `/attachments/{id}`, with `GET .../content`
+  (images inline), `POST .../download` (a numbered output) and `POST .../restore`. Every route only sends the request of
+  PR 4a or 4b. The specification's "As built: PR 5" has the rest.
+- **The list answers `{ items, newFilesWithheld }`**, not a bare array: `newFilesWithheld` says a file the caller adds there
+  now would be withheld from them at once (D12), for the upload dialog's warning before the file is sent.
+- **Serving.** Content and download set D17's headers (`no-store`, `nosniff`, `FileContentSecurityPolicy`,
+  `Cross-Origin-Resource-Policy: same-origin`) and send exactly the recorded length through
+  `Sha256Stream.CopyVerifiedAsync`, which checks the hash before the last chunk is written. A mismatch raises
+  `AttachmentIntegrityAlarm` from the endpoint: before the response started, the answer is 500 `attachment-integrity`;
+  after, the connection is aborted, so the client never holds a complete wrong file.
+- **A withheld or unavailable file** is 404 `not-found` worded as for a missing one; the real code is on the audit row,
+  and `ApiErrorMiddleware` logs it (`ApiProblems.LoggedOnlyCode`) at Information.
+- **An upload holds a place while its body arrives** (two per user, `Attachments:MaxConcurrentUploads` for the host), so
+  its body has `Attachments:UploadTimeoutSeconds` to arrive (408 `upload-timeout`), and a client sending slowly gives
+  its place back.

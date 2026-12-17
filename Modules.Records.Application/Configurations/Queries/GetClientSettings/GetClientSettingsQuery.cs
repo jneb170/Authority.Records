@@ -1,5 +1,7 @@
 using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Hotkeys;
@@ -42,6 +44,12 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// minimum days between a citation and its court appearance (the state profile).</param>
 /// <param name="CitationCorrectionReasonRequired">Whether a correction to an issued citation needs a reason (the
 /// agency's <c>CitationCorrectionReason</c> setting); the save's validator refuses one without it either way.</param>
+/// <param name="AttachmentFileKinds">The kinds of file the agency takes as attachments (roadmap 1.8, its
+/// <c>AttachmentFileKinds</c> setting: <c>Image</c>, <c>Pdf</c>), for the upload dialog's file picker; the upload's
+/// validator judges the bytes either way.</param>
+/// <param name="AttachmentMaxFileMegabytes">The largest file an upload may be, in megabytes: the smaller of the agency's
+/// <c>AttachmentMaxFileMegabytes</c> and the host's <c>Attachments:MaxUploadMegabytes</c> (A6), so the dialog never offers a
+/// size the route refuses. A demo account's own limit is smaller still, and its refusal says so.</param>
 public sealed record ClientSettingsDto(
     Guid AgencyId,
     string? AgencyName,
@@ -56,7 +64,9 @@ public sealed record ClientSettingsDto(
     ClientHotkeysDto Hotkeys,
     bool HasStateCitationForm,
     bool CitationMinimumWaivedOnEarlierHearingDemand,
-    bool CitationCorrectionReasonRequired);
+    bool CitationCorrectionReasonRequired,
+    IReadOnlyList<string> AttachmentFileKinds,
+    int AttachmentMaxFileMegabytes);
 
 /// <summary>Keyboard shortcuts as the browser names them, such as <c>Alt+N</c> or <c>F2</c>.</summary>
 public sealed record ClientHotkeysDto(string New, string Modify, string Save, string Release)
@@ -69,7 +79,8 @@ public sealed class GetClientSettingsHandler(
     IApplicationDbContext db,
     ITenantProvider tenantProvider,
     IJurisdictionConfigurationRepository jurisdictionConfiguration,
-    IAgencyNameLookup agencyNames)
+    IAgencyNameLookup agencyNames,
+    IOptions<AttachmentUploadOptions> uploads)
     : IRequestHandler<GetClientSettingsQuery, ClientSettingsDto>
 {
     public async Task<ClientSettingsDto> Handle(GetClientSettingsQuery request, CancellationToken cancellationToken)
@@ -78,6 +89,7 @@ public sealed class GetClientSettingsHandler(
         // Each value as the settings catalog resolves it: the agency's when set and valid, as its reader takes it,
         // otherwise the recommended default (roadmap 1.26).
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var attachments = AttachmentSettings.From(settings);
 
         return new ClientSettingsDto(
             AgencyId: agencyId,
@@ -93,7 +105,9 @@ public sealed class GetClientSettingsHandler(
             Hotkeys: await HotkeysAsync(cancellationToken),
             HasStateCitationForm: settings.State.HasTexasCitationForm,
             CitationMinimumWaivedOnEarlierHearingDemand: settings.State.CitationMinimumWaivedOnEarlierHearingDemand,
-            CitationCorrectionReasonRequired: CitationCorrectionReasonModes.IsRequired(settings.Effective(ConfigurationKeys.CitationCorrectionReason)));
+            CitationCorrectionReasonRequired: CitationCorrectionReasonModes.IsRequired(settings.Effective(ConfigurationKeys.CitationCorrectionReason)),
+            AttachmentFileKinds: attachments.FileKinds,
+            AttachmentMaxFileMegabytes: Math.Min(attachments.MaxFileMegabytes, uploads.Value.MaxUploadMegabytes));
     }
 
     // The shortcuts that apply to the caller: the jurisdiction's, each replaced by the caller's own where they set one (roadmap 5.3).

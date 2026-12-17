@@ -99,7 +99,7 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
             Assert.Equal(bytes, Assert.Single(_store.Files, f => f.Key == key).Value);
         }
 
-        var listed = Assert.Single(await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Incident, incidentId)));
+        var listed = Assert.Single((await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Incident, incidentId))).Items);
         Assert.Equal(added, listed);
         Assert.Equal(added, await Send(new GetAttachmentQuery(added.Id)));
     }
@@ -399,11 +399,11 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
         for (var i = 1; i < ConfigurationKeys.MinAttachmentMaxPerRecord; i++)
             await AddAsync(incidentId, $"Photo {i}");
 
-        Assert.Equal("attachment.limit", (await Assert.ThrowsAsync<DomainException>(() => AddAsync(incidentId, "Back door"))).Code);
+        Assert.Equal(AttachmentRefusalCodes.LimitReached, (await Assert.ThrowsAsync<DomainException>(() => AddAsync(incidentId, "Back door"))).Code);
 
         await Send(new RemoveAttachmentCommand(first.Id, "Added in error."));
         await AddAsync(incidentId, "Back door");
-        Assert.Equal("attachment.limit", (await Assert.ThrowsAsync<DomainException>(() => Send(new RestoreAttachmentCommand(first.Id)))).Code);
+        Assert.Equal(AttachmentRefusalCodes.LimitReached, (await Assert.ThrowsAsync<DomainException>(() => Send(new RestoreAttachmentCommand(first.Id)))).Code);
     }
 
     [Fact]
@@ -516,7 +516,7 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
             await InsertFileAsync(incidentId, sequence: ConfigurationKeys.MinAttachmentMaxPerRecord);
         };
 
-        Assert.Equal("attachment.limit", (await Assert.ThrowsAsync<DomainException>(() => AddAsync(incidentId, "Back door"))).Code);
+        Assert.Equal(AttachmentRefusalCodes.LimitReached, (await Assert.ThrowsAsync<DomainException>(() => AddAsync(incidentId, "Back door"))).Code);
 
         Assert.Equal(stored, _store.Files.Keys.ToHashSet());
         await using var db = CreateDb();
@@ -602,8 +602,8 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
         return await Send(new AddAttachmentCommand(ownerType, ownerId, upload, typeCode, title, description, takenAtUtc));
     }
 
-    private Task<IReadOnlyList<AttachmentDto>> ListAsync(Guid ownerId, bool includeRemoved = false, string ownerType = AttachmentOwnerTypes.Incident) =>
-        Send(new GetAttachmentsByOwnerQuery(ownerType, ownerId, includeRemoved));
+    private async Task<IReadOnlyList<AttachmentDto>> ListAsync(Guid ownerId, bool includeRemoved = false, string ownerType = AttachmentOwnerTypes.Incident) =>
+        (await Send(new GetAttachmentsByOwnerQuery(ownerType, ownerId, includeRemoved))).Items;
 
     /// <summary>A draft arrest (of a new name) or citation of agency A, which no one holds.</summary>
     private async Task<Guid> CreateDraftAsync(string ownerType)

@@ -216,6 +216,95 @@ public sealed class AttachmentUploadTests : IDisposable
         Assert.Equal(100, await stream.ReadAsync(new byte[100]));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1000)]
+    [InlineData(81_920)]
+    [InlineData(200_000)]
+    public async Task TheVerifiedCopy_SendsAMatchingFileWhole(int length)
+    {
+        var bytes = Bytes(length);
+        await using var stream = new Sha256Stream(new MemoryStream(bytes), Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        var sent = new MemoryStream();
+
+        await stream.CopyVerifiedAsync(sent, bytes.Length, CancellationToken.None);
+
+        Assert.Equal(bytes, sent.ToArray());
+    }
+
+    [Fact]
+    public async Task TheVerifiedCopy_WritesNothingOfTheLastChunk_OfAFileThatChanged()
+    {
+        // The response was told the length, so with its last chunk held back the client never holds a complete file (D16).
+        var bytes = Bytes(200_000);
+        var expected = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        bytes[^1] ^= 0xFF;
+        await using var stream = new Sha256Stream(new MemoryStream(bytes), expected);
+        var sent = new MemoryStream();
+
+        var failure = await Assert.ThrowsAsync<RecordFileIntegrityException>(() =>
+            stream.CopyVerifiedAsync(sent, bytes.Length, CancellationToken.None));
+
+        Assert.True(sent.Length < bytes.Length);
+        Assert.Equal(bytes.AsSpan(0, (int)sent.Length).ToArray(), sent.ToArray());
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes)), failure.ActualSha256);
+    }
+
+    [Fact]
+    public async Task TheVerifiedCopy_OfASmallFileThatChanged_WritesNothing()
+    {
+        var bytes = Bytes(1000);
+        var expected = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        bytes[0] ^= 0xFF;
+        await using var stream = new Sha256Stream(new MemoryStream(bytes), expected);
+        var sent = new MemoryStream();
+
+        await Assert.ThrowsAsync<RecordFileIntegrityException>(() => stream.CopyVerifiedAsync(sent, bytes.Length, CancellationToken.None));
+
+        Assert.Equal(0, sent.Length);
+    }
+
+    [Fact]
+    public async Task TheVerifiedCopy_OfAFileThatGrew_SendsTheRecordedLength_WhenThoseBytesAreTheFile()
+    {
+        // Bytes appended after the check are not sent, and the recorded file is: the end of the stream alone would refuse it.
+        var bytes = Bytes(100_000);
+        var expected = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        await using var stream = new Sha256Stream(new MemoryStream([.. bytes, .. Bytes(5000)]), expected);
+        var sent = new MemoryStream();
+
+        await stream.CopyVerifiedAsync(sent, bytes.Length, CancellationToken.None);
+
+        Assert.Equal(bytes, sent.ToArray());
+    }
+
+    [Fact]
+    public async Task TheVerifiedCopy_OfAFileThatShrank_Fails()
+    {
+        var bytes = Bytes(100_000);
+        var expected = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        await using var stream = new Sha256Stream(new MemoryStream(bytes[..90_000]), expected);
+        var sent = new MemoryStream();
+
+        await Assert.ThrowsAsync<RecordFileIntegrityException>(() => stream.CopyVerifiedAsync(sent, bytes.Length, CancellationToken.None));
+
+        Assert.True(sent.Length < 90_000);
+    }
+
+    [Fact]
+    public async Task TheVerifiedCopy_OverAStreamThatCannotSeek_HoldsBackTheLastChunk_OfAFileThatChanged()
+    {
+        var bytes = Bytes(200_000);
+        var expected = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        bytes[^1] ^= 0xFF;
+        await using var stream = new Sha256Stream(new NonSeekableStream(bytes), expected);
+        var sent = new MemoryStream();
+
+        await Assert.ThrowsAsync<RecordFileIntegrityException>(() => stream.CopyVerifiedAsync(sent, bytes.Length, CancellationToken.None));
+
+        Assert.True(sent.Length < bytes.Length);
+    }
+
     [Fact]
     public void TheHashStream_TakesOnlyAWellFormedHash()
     {

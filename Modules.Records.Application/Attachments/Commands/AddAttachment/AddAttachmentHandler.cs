@@ -73,7 +73,7 @@ public sealed class AddAttachmentHandler(
     {
         var onRecord = await db.Attachments.CountAsync(a => a.OwnerType == request.OwnerType && a.OwnerId == request.OwnerId, cancellationToken);
         if (onRecord >= settings.MaxPerRecord)
-            throw new DomainException("attachment.limit",
+            throw new DomainException(AttachmentRefusalCodes.LimitReached,
                 $"This record holds {settings.MaxPerRecord} attachments, the most this agency allows. Remove one before adding another.");
     }
 

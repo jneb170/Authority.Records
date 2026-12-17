@@ -7,9 +7,9 @@ using Modules.Records.Application.DTOs;
 namespace Modules.Records.Application.Attachments.Queries.GetAttachmentsByOwner;
 
 public sealed class GetAttachmentsByOwnerHandler(IApplicationDbContext db, ICurrentUserContext currentUser, IUserLookupService users)
-    : IRequestHandler<GetAttachmentsByOwnerQuery, IReadOnlyList<AttachmentDto>>
+    : IRequestHandler<GetAttachmentsByOwnerQuery, AttachmentListDto>
 {
-    public async Task<IReadOnlyList<AttachmentDto>> Handle(GetAttachmentsByOwnerQuery request, CancellationToken cancellationToken)
+    public async Task<AttachmentListDto> Handle(GetAttachmentsByOwnerQuery request, CancellationToken cancellationToken)
     {
         // An owner type no attachment can have is a record no one can see (AgencyRecordAccess answers false), so "not found".
         await AgencyRecordAccess.EnsureCanAccessOwnerAsync(db, request.OwnerType, request.OwnerId, cancellationToken);
@@ -18,10 +18,11 @@ public sealed class GetAttachmentsByOwnerHandler(IApplicationDbContext db, ICurr
             .Where(a => a.OwnerType == request.OwnerType && a.OwnerId == request.OwnerId)
             .OrderBy(a => a.Sequence)
             .ToListAsync(cancellationToken);
-        if (attachments.Count == 0)
-            return [];
-        // A file that may name a protected victim is listed as withheld, never left out: the list says it is there (D12).
+        // Decided for an empty list too: the upload dialog warns before a first file that it would be withheld (A1). A file that
+        // may name a protected victim is listed as withheld, never left out: the list says it is there (D12).
         var withholding = await AttachmentWithholding.ForOwnersAsync(db, currentUser, [(request.OwnerType, request.OwnerId)], cancellationToken);
-        return await AttachmentReads.ToDtosAsync(attachments, withholding, users, cancellationToken);
+        return new AttachmentListDto(
+            await AttachmentReads.ToDtosAsync(attachments, withholding, users, cancellationToken),
+            withholding.WithholdsNewFile(request.OwnerType, request.OwnerId));
     }
 }
