@@ -61,7 +61,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - the court order register (1.20 and 3.3 PR 3: `/court-orders`, `/court-orders/kinds`, an order's `/matters`, `/candidates`, `/scope`, `/set-aside`, `/confirm`, `/hold`, `/receipt`, `/due-date`, `/close`)
 - the search across indices (1.14 PR 4: `POST /search`, two at once for a user, 429 `search-busy`, 503 `search-timeout` and `search-rebuilding`)
 - attachments (1.8 PR 5: `/{incidents|arrests|citations|cases}/{id}/attachments`, the list with `newFilesWithheld` and the multipart upload; `/attachments/{id}` with PATCH, DELETE, `content`, `download` and `restore`; 429 `upload-busy`, 400 `invalid-upload`, 408 `upload-timeout`, 413 `too-large`, 415 `attachment-kind-not-allowed`, 422 `attachment-limit-reached`, 500 `attachment-integrity`)
-- charge, picklist and nickname administration and the read-model rebuild (1.25 PR 14: `/admin/charges` with `dps-offense-codes` and `dps-nibrs-mapping`, `/admin/picklists/{type}/items`, `/setting`, `/ncic-import`, `/admin/picklist-items/{id}`, `/admin/nicknames`, `/admin/read-models/rebuild`, 409 `read-models.rebuild.running` while one runs for the jurisdiction; 422 `dps-file-refused`)
+- charge, picklist and nickname administration and the read-model rebuild (1.25 PR 14: `/admin/charges` with `dps-offense-codes` and `dps-nibrs-mapping`, `/admin/picklists` (the types with their names, groups and NCIC tables, since classic B5), `/admin/picklists/{type}/items`, `/setting`, `/ncic-import`, `/admin/picklist-items/{id}`, `/admin/nicknames`, `/admin/read-models/rebuild`, 409 `read-models.rebuild.running` while one runs for the jurisdiction; 422 `dps-file-refused`)
 
 ## Adding an endpoint: the checklist
 

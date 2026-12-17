@@ -22854,6 +22854,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "cannotBeSwitchedOff": {
+            "default": false,
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -22892,6 +22896,76 @@
           "sortOrder",
           "isActive",
           "isSystemDefault"
+        ],
+        "type": "object"
+      },
+      "PicklistListDto": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "groupDescription": {
+            "type": "string"
+          },
+          "groupKey": {
+            "type": "string"
+          },
+          "groupName": {
+            "type": "string"
+          },
+          "groupTag": {
+            "type": "string"
+          },
+          "ncicTable": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PicklistNcicTableDto"
+              }
+            ]
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "displayName",
+          "description",
+          "groupKey",
+          "groupName",
+          "groupDescription",
+          "groupTag",
+          "ncicTable"
+        ],
+        "type": "object"
+      },
+      "PicklistNcicTableDto": {
+        "properties": {
+          "codeCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "field": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "title",
+          "codeCount",
+          "source"
         ],
         "type": "object"
       },
@@ -40010,9 +40084,33 @@
         ]
       }
     },
+    "/api/v1/admin/picklists": {
+      "get": {
+        "description": "In group order, then by name. ncicTable names the NCIC code table that can be loaded into the list (POST /admin/picklists/{type}/ncic-import), or is null. The same for every agency. Needs picklist.read, as the lookups do.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PicklistListDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every picklist type, with its name, description and group, as the Picklists screen lists them",
+        "tags": [
+          "Picklist administration"
+        ]
+      }
+    },
     "/api/v1/admin/picklists/{type}/items": {
       "get": {
-        "description": "As the Picklists page lists them. A list the agency has never used gets the system defaults first. Needs picklist.read, as the lookups do.",
+        "description": "As the Picklists screen lists them. A list the agency has never used gets the system defaults first. Needs picklist.read, as the lookups do.",
         "parameters": [
           {
             "in": "path",

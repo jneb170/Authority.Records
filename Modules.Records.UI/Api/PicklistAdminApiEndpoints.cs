@@ -4,14 +4,16 @@ using Modules.Records.Application.Picklists.Commands.ActivatePicklistItem;
 using Modules.Records.Application.Picklists.Commands.DeactivatePicklistItem;
 using Modules.Records.Application.Picklists.Commands.ImportNcicCodeTable;
 using Modules.Records.Application.Picklists.Commands.SetPicklistSetting;
+using Modules.Records.Application.Picklists.Queries.GetPicklistLists;
 using Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 
 namespace Modules.Records.UI.Api;
 
 /// <summary>
-/// The agency's picklists as an administrator keeps them (roadmap 1.25 PR 14, slice G): a list with its inactive items,
+/// The agency's picklists as an administrator keeps them (roadmap 1.25 PR 14, slice G; the Picklists screen since classic
+/// retirement B5): the picklist types with their names and groups, a list with its inactive items,
 /// adding an item, its label and place, switching it off and on, whether the record pages require a value, and loading
-/// an NCIC code table. Each route sends the request the Picklists page sends, so its permission (<c>admin.picklists</c>,
+/// an NCIC code table. Each route sends the request the classic Picklists page sent, so its permission (<c>admin.picklists</c>,
 /// <c>admin.code-tables</c> for the NCIC table), validation and audit apply unchanged. An item is the caller's agency's:
 /// another agency's, in the same jurisdiction or not, is a 404. The lookups under <c>/picklists</c> stay the pickers'.
 /// </summary>
@@ -21,11 +23,17 @@ public static class PicklistAdminApiEndpoints
     {
         var lists = api.MapGroup("/admin/picklists").WithTags("Picklist administration");
 
+        lists.MapGet("/", (ISender sender, CancellationToken ct) => sender.Send(new GetPicklistListsQuery(), ct))
+            .Produces<IReadOnlyList<PicklistListDto>>()
+            .WithSummary("Every picklist type, with its name, description and group, as the Picklists screen lists them")
+            .WithDescription("In group order, then by name. ncicTable names the NCIC code table that can be loaded into the list "
+                + "(POST /admin/picklists/{type}/ncic-import), or is null. The same for every agency. Needs picklist.read, as the lookups do.");
+
         lists.MapGet("/{type}/items", (string type, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetPicklistItemsQuery(type, ActiveOnly: false), ct))
             .Produces<IReadOnlyList<PicklistItemDto>>()
             .WithSummary("Every item in one of the agency's picklists, inactive ones included, in display order")
-            .WithDescription("As the Picklists page lists them. A list the agency has never used gets the system defaults first. "
+            .WithDescription("As the Picklists screen lists them. A list the agency has never used gets the system defaults first. "
                 + "Needs picklist.read, as the lookups do.");
 
         lists.MapPost("/{type}/items", async (string type, CreatePicklistItemRequest body, ISender sender, CancellationToken ct) =>

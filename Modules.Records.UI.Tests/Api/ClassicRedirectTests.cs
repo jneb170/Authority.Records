@@ -53,6 +53,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/locations/10013/relationships", "/app/locations/by-number/10013/relationships" },
         { "/locations/20000", "/app/locations/by-number/20000" },
         { "/incidents/10005", "/app/incidents/by-number/10005" },
+        { "/admin/picklists", "/app/admin/picklists" },
+        { "/admin/picklists/Race", "/app/admin/picklists/Race" },
     };
 
     [Theory]
@@ -88,6 +90,15 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         // A record number is named by its record type, so a refusal names the record (PageRefusalAuditRecorder): no row
         // carries a bare RecordNumber.
         Assert.DoesNotContain(ClassicRedirects.Rows, r => r.Route.Contains("{RecordNumber", StringComparison.Ordinal));
+        // Every route value is a record number (the long constraint) or a word the row names, which needs a target for a
+        // value that is not one (B5: the picklist page's type).
+        Assert.All(ClassicRedirects.Rows, r =>
+        {
+            Assert.All(RoutePatternFactory.Parse(r.Route).Parameters, p =>
+                Assert.True(p.ParameterPolicies.Any(c => c.Content == "long") ^ (r.Words?.Contains(p.Name) == true), $"{r.Route}: {p.Name}"));
+            Assert.True(r.Words is null || r.Otherwise?.StartsWith(WebAppEndpoints.BasePath + "/", StringComparison.Ordinal) == true);
+        });
+        Assert.Equal(["/admin/picklists/{PicklistType}"], ClassicRedirects.Rows.Where(r => r.Words is not null).Select(r => r.Route));
 
         // The home asked only for a signed-in user, as every page did (Pages/_Imports.razor); a Super user went on to the
         // jurisdictions page, which asks for exactly the permission the row decides by.
@@ -207,6 +218,32 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Theory]
+    [InlineData("/admin/picklists/EyeColor", "/app/admin/picklists/EyeColor")]
+    [InlineData("/admin/picklists/eyecolor?returnUrl=//example.org", "/app/admin/picklists/eyecolor")]
+    [InlineData("/admin/picklists/NotAPicklist", "/app/admin/picklists/NotAPicklist")]
+    [InlineData("/admin/picklists/Eye%20Color", "/app/admin/picklists")]
+    [InlineData("/admin/picklists/%2F%2Fexample.org", "/app/admin/picklists")]
+    [InlineData("/admin/picklists/..%2F..%2Fsuper", "/app/admin/picklists")]
+    [InlineData("/admin/picklists/a.b", "/app/admin/picklists")]
+    [InlineData("/admin/picklists/Race%3Fx=1", "/app/admin/picklists")]
+    [InlineData("/admin/picklists/%5C%5Cexample.org", "/app/admin/picklists")]
+    [InlineData("/admin/picklists/Caf%C3%A9", "/app/admin/picklists")]
+    [InlineData("/admin/picklists/ABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJ", "/app/admin/picklists/ABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJ")]
+    [InlineData("/admin/picklists/ABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJK", "/app/admin/picklists")]
+    public async Task A_picklist_type_is_written_only_as_a_short_word_and_anything_else_lands_on_the_list(string address, string target)
+    {
+        // Classic retirement B5: the picklist page's type is the one route value that is text. It is written into the React
+        // address only as a word (letters, digits, '-' or '_', at most 40), as a query value passed on must be; anything
+        // else (a space, a slash or backslash, a dot, an escaped question mark, a letter outside ASCII) sends the caller to the list, never into the address.
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+
+        var response = await admin.GetAsync(address);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal(target, response.Headers.Location?.OriginalString);
+    }
+
+    [Theory]
     [InlineData("/")]
     [InlineData("/incidents")]
     [InlineData("/citations/create")]
@@ -234,6 +271,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/locations/20000?autoModify=true")]
     [InlineData("/incidents/10005/citations/10009/relationships")]
     [InlineData("/incidents/10005?autoModify=true")]
+    [InlineData("/admin/picklists/Race")]
     public async Task A_signed_out_visitor_is_sent_to_sign_in_and_returns_through_the_classic_address_unrecorded(string address)
     {
         var before = await host.AuditRowsContainingAsync("endpoint GET /");

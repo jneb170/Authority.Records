@@ -42,10 +42,12 @@ public sealed class PageRefusalAuditTests(ApiTestHost host) : IClassFixture<ApiT
         var officer = await host.CreateUserAsync(RoleNames.Officer);
         using var client = await host.SignedInAsync(officer);
 
+        // The picklist page's address (a classic redirect since classic retirement B5, under the page's admin.picklists) is
+        // the one whose route value is text.
         await client.GetAsync("/admin/picklists/Eye%20Color%20123-45-6789?find=query-marker");
 
         var row = Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
-        Assert.Equal("Admin.PicklistItems", row.RequestName);
+        Assert.Equal("GET /admin/picklists/{PicklistType}", row.RequestName);
         // The route value is kept as typed text, its SSN-shaped run scrubbed; the query is never kept.
         var ssnToken = Assert.Single(await host.Services.GetRequiredService<IAuditIdentifierTokenLookup>()
             .TokensForAsync(AuditIdentifier.SocialSecurityNumber, "123-45-6789", default));

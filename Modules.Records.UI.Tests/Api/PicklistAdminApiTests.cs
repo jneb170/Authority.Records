@@ -22,6 +22,51 @@ public sealed class PicklistAdminApiTests(ApiTestHost host) : IClassFixture<ApiT
             .Cast<JsonElement?>().SingleOrDefault(i => i!.Value.GetProperty("id").GetGuid() == id);
 
     [Fact]
+    public async Task TheTypes_AreListed_WithTheirNamesGroupsAndNcicTables_InGroupOrder()
+    {
+        // Classic retirement B5: the Picklists screen's list, every type once, the NCIC table where one can be loaded.
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, Guid.NewGuid()));
+
+        var lists = (await JsonAsync(await supervisor.GetAsync(Lists))).EnumerateArray().ToList();
+
+        Assert.Equal(PicklistTypes.All.Order(StringComparer.Ordinal), lists.Select(l => l.GetProperty("type").GetString()).Order(StringComparer.Ordinal));
+        var eyeColor = Assert.Single(lists, l => l.GetProperty("type").GetString() == PicklistTypes.EyeColor);
+        Assert.Equal(("Eye Color", "mni", "Master Name Index", "MNI"), (eyeColor.GetProperty("displayName").GetString(),
+            eyeColor.GetProperty("groupKey").GetString(), eyeColor.GetProperty("groupName").GetString(), eyeColor.GetProperty("groupTag").GetString()));
+        var ncic = eyeColor.GetProperty("ncicTable");
+        Assert.Equal("EYE", ncic.GetProperty("field").GetString());
+        Assert.True(ncic.GetProperty("codeCount").GetInt32() > 5, ncic.GetRawText());
+        Assert.Equal(JsonValueKind.Null, Assert.Single(lists, l => l.GetProperty("type").GetString() == PicklistTypes.Court)
+            .GetProperty("ncicTable").ValueKind);
+        // The workflow lists first, then the name index: the groups in their order, each group's lists by name.
+        var groups = lists.Select(l => l.GetProperty("groupKey").GetString()).Distinct().ToList();
+        Assert.Equal(["records", "mni"], groups.Take(2));
+        Assert.All(lists.GroupBy(l => l.GetProperty("groupKey").GetString()), g =>
+        {
+            var names = g.Select(l => l.GetProperty("displayName").GetString()!).ToList();
+            Assert.Equal(names.Order(StringComparer.OrdinalIgnoreCase), names);
+        });
+
+        using var anonymous = host.NewClient();
+        await Problem.ReadAsync(await anonymous.GetAsync(Lists), HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task AnItemThatCannotBeSwitchedOff_SaysSo()
+    {
+        // Classic retirement B5: the screen offers no Switch off for a NIBRS type of loss, so the list says which items those are.
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+
+        var roles = (await JsonAsync(await admin.GetAsync($"{Lists}/{PicklistTypes.PropertyInvolvementRole}/items"))).EnumerateArray().ToList();
+
+        Assert.NotEmpty(roles);
+        Assert.All(roles, r => Assert.Equal(PropertyInvolvementRoles.OfficialLossTypes.Contains(r.GetProperty("value").GetString()!),
+            r.GetProperty("cannotBeSwitchedOff").GetBoolean()));
+        Assert.Contains(roles, r => r.GetProperty("cannotBeSwitchedOff").GetBoolean());
+        Assert.Contains(roles, r => !r.GetProperty("cannotBeSwitchedOff").GetBoolean());
+    }
+
+    [Fact]
     public async Task AnItem_IsAdded_Relabelled_SwitchedOffAndOn_AndAudited()
     {
         var agency = Guid.NewGuid();

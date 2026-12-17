@@ -1,0 +1,178 @@
+/* The Picklists screens (PicklistListsScreen.tsx, PicklistItemsScreen.tsx). Tokens only (web/src/theme/tokens.css). */
+.note {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.count {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  max-width: 40rem;
+  margin: 0 0 var(--space-3);
+}
+
+.filter > :first-child {
+  flex: 1 1 18rem;
+}
+
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-300);
+  color: var(--color-text-muted);
+}
+
+.breadcrumb li + li::before {
+  content: '/';
+  margin-right: var(--space-2);
+}
+
+.group {
+  margin: 0 0 var(--space-6);
+}
+
+.groupName,
+.sectionHeading,
+.panelHeading {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-500);
+  font-weight: 600;
+}
+
+.sectionHeading {
+  margin-top: var(--space-5);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.cardLink {
+  font-size: var(--font-size-400);
+  font-weight: 600;
+}
+
+.cardText {
+  margin: 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.cardMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: auto 0 0;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.cardMeta code,
+.inactive {
+  overflow-wrap: anywhere;
+}
+
+.inactive {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.panel {
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.panel p {
+  margin: 0 0 var(--space-3);
+}
+
+.panelActions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.badgeOn,
+.badgeOff,
+.badgeMuted {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--status-radius);
+  font-size: var(--font-size-200);
+  white-space: nowrap;
+}
+
+.badgeOn {
+  border-color: var(--color-border-strong);
+}
+
+.badgeOff,
+.badgeMuted {
+  color: var(--color-text-muted);
+}
+
+.rowActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.notInTable {
+  margin: var(--space-1) 0 var(--space-2);
+  padding-left: var(--space-5);
+}
+
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.dialogForm .note {
+  margin: 0;
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}

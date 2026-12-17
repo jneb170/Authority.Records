@@ -56,13 +56,7 @@ internal sealed class FakePicklistService : IPicklistService
 
     public Task<IReadOnlyList<PicklistItemDto>> GetItemsAsync(string picklistType, bool activeOnly = true) => throw new NotImplementedException();
     public Task<PicklistSettingDto?> GetSettingAsync(string picklistType) => throw new NotImplementedException();
-    public Task SetSettingAsync(string picklistType, bool isRequired) => throw new NotImplementedException();
-    public Task<IReadOnlyList<string>> GetPicklistTypesAsync() => throw new NotImplementedException();
     public Task<Guid> CreateItemAsync(string picklistType, string value, string label, int sortOrder) => throw new NotImplementedException();
-    public Task UpdateItemAsync(Guid itemId, string label, int sortOrder) => throw new NotImplementedException();
-    public Task DeactivateItemAsync(Guid itemId) => throw new NotImplementedException();
-    public Task ActivateItemAsync(Guid itemId) => throw new NotImplementedException();
-    public Task<Modules.Records.Application.Picklists.Commands.ImportNcicCodeTable.NcicCodeTableImportResult> ImportNcicCodeTableAsync(string picklistType) => throw new NotImplementedException();
 }
 
 internal sealed class FakeAgencyConfigurationService : IAgencyConfigurationService

@@ -1,4 +1,6 @@
 /	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Super,Supervisor
+/admin/picklists	Admin,Supervisor
+/admin/picklists/{PicklistType}	Admin,Supervisor
 /admin/users	Admin
 /arrests	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /arrests/create	Admin,Investigator,Officer,Records,RecordsSupervisor,Supervisor

@@ -78,6 +78,8 @@ export const Permissions = {
   restrictedSensitive: 'restricted.sensitive',
   restrictedInternal: 'restricted.internal',
   adminPicklists: 'admin.picklists',
+  // Loading an official NCIC code table into a picklist (an Admin's by default; a Supervisor keeps the picklists without it).
+  adminCodeTables: 'admin.code-tables',
   adminCharges: 'admin.charges',
   chargeSeed: 'charge.seed',
   adminConfig: 'admin.config',

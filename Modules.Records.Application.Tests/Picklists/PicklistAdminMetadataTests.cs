@@ -1,7 +1,7 @@
 using Modules.Records.Domain.Common;
-using Modules.Records.UI.Helpers;
+using Modules.Records.Application.Picklists;
 
-namespace Modules.Records.UI.Tests.Admin;
+namespace Modules.Records.Application.Tests.Picklists;
 
 /// <summary>Every picklist type shows up in a named group with its own description on the admin page.</summary>
 public sealed class PicklistAdminMetadataTests
