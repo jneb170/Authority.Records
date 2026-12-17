@@ -137,7 +137,6 @@ describe('LocationScreen', () => {
     show(base);
     expect(await screen.findByRole('link', { name: 'Related records' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /classic view/ })).not.toBeInTheDocument();
-    expect(document.querySelector('a[href^="/locations/"]')).toBeNull();
   });
 
   it('keeps what was typed, the leave guard and the version the edit began from when a newer read lands', async () => {

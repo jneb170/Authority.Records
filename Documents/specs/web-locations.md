@@ -19,7 +19,7 @@ Keep this list current. A restarted session picks up from the first unchecked li
 - [x] **PR 2: list, record, edit and new** (#256, merged 2026-11-26). `/app/locations` (search, filters, sort
       and paging in the URL), `/app/locations/$locationId` (every field the Blazor page shows;
       Modify, Save and Release under the record lock; links to the classic page for what the
-      API cannot do yet) and `/app/locations/new` (the possible-match check, "Save and
+      API could not do yet, removed with that page in classic retirement A4) and `/app/locations/new` (the possible-match check, "Save and
       new"); the navigation entry moves to `to`; the router line; Vitest, Playwright and the
       axe crawl entries. The planned PR 3 (new location) was folded into this PR.
 - [x] **PR 3: what #241 and #262 unblocked, and the map** (#274). Users' names for the lock holder
@@ -305,8 +305,8 @@ change `/api/v1`; each goes to the conductor for the API track.
 | Picklist labels by id across the jurisdiction (inactive and sibling agencies' items) | `GetPicklistItemsByIdsQuery` | labels instead of "Not in your agency's list" | On `master` (#241): `GET /picklist-items?ids=`, labels jurisdiction-wide, retired items included. Used in PR 3 |
 | Filter the list by state code rather than by one agency's item id | – (Blazor has the same limit) | the state filter across the jurisdiction | not planned; noted |
 
-Each gap is shown honestly on screen: a link to the classic page where it does the job, a
-neutral label where it does not.
+Each gap is shown honestly on screen: a link to the classic page where it did the job (until
+classic retirement A4 removed that page), a neutral label where it does not.
 
 ## Decisions taken
 
