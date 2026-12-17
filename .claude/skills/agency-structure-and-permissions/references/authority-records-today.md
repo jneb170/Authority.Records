@@ -251,7 +251,7 @@ and `CitationCount` are null for such a reader; the incident list drops its Arre
 (on screen and in the export); the incident page leaves out its Arrests or Citations section, an arrest or citation
 page its Linked Incidents section (and an arrest its Primary Incident field); `GetIncidentsByArrestQuery` and
 `GetIncidentsByCitationQuery` refuse a reader who cannot read incidents (403 on `/api/v1/arrests/{id}/incidents`);
-the name links panel and the relationships page name only the types the user can read when they find none; a
+the name links panel and the React Relationships screen (classic B3) name only the types the user can read when they find none; a
 record print leaves out and names the section (`NotIncluded`) rather than print "none"; and the warrants on a person
 (1.16 PR 6: the React name profile's section, the name list's marker, the arrest screens' warning and the classic
 pages' line) render nothing and ask nothing without both `warrant.read` and `name.read` (only the arrest page's list
@@ -359,8 +359,8 @@ say a hidden record exists, as the incident close check does.
 signed-in user can reach any page that does not narrow it. Pages narrow with
 `[Authorize(Policy = Permissions.X)]`; `PermissionPolicyProvider` makes every permission name a policy,
 and a name of several joined by `|` (`PermissionPolicyProvider.AnyOf`) is met by any of them (the
-Charges page and the nav menu's sections). The incident, arrest and citation list, detail and relationships pages
-narrow to their read permission, as the case pages do. A signed-in user a page refuses is told why
+Charges page and the nav menu's sections). The incident, arrest and citation list and detail pages, and the
+Relationships screen's routes and their classic addresses' redirects (B3), narrow to their read permission, as the case pages do. A signed-in user a page refuses is told why
 (`Authorization/PageRefusal`): a page of a module the agency switched off, or of one that depends on a
 switched-off module (cases on incidents), answers "{Module} is switched off for this agency", never the role message
 and never the page's own heading or filters; a page of a record type the user's role cannot read at all is a plain

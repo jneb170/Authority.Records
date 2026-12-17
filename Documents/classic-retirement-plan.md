@@ -40,15 +40,15 @@ Sizes S/M/L are for the port, not the removal.
 | `IncidentList` (`/incidents`) | Search, list, delete list | Full (`IncidentListScreen`) | IncidentRead; also IncidentWrite, IncidentDelete, ArrestRead | A11Y, SMOKE, NAV, BASE, `check-deploy.js` drove it until A0 (#651), which moved the step to `/app/incidents` | REMOVE |
 | `IncidentCreate` (`/incidents/create`) | New report | Full (`IncidentCreateScreen`, duplicate check) | IncidentWrite | A11Y (with charge dialog), BASE | REMOVE |
 | `IncidentDetails` (`/incidents/{n}`) | Report editor under lock | Partial: NIBRS arrestees, Texas segments (family violence, drug seizure, sexual assault) and stay classic; the report's last submission is on the React incident (1.15 PR 8b, `LastSubmissionBlock.tsx`) (`IncidentScreen.tsx:4`, `NibrsSection.tsx`) | IncidentRead; also IncidentArchive, IncidentDelete, ArrestRead/Write, CitationRead/Write, CaseRead | A11Y x4, SMOKE, BASE, RL x3, `Nibrs/*` bUnit (8 files), `check-deploy.js` | PORT-THEN-REMOVE, L: the three NIBRS panels. 1.15 PR 8 is built; the classic panel's read-only line was dropped. Its Incident Number field is still editable in Modify mode, which the server refuses since #729 (`incident.number.read-only`, shown as a banner) |
-| `IncidentRelationships` (`/incidents/{n}/relationships`) | Record graph | None; React links here (`IncidentScreen.tsx:888`) | IncidentRead | A11Y, RL | PORT-THEN-REMOVE (shared, see below) |
+| `IncidentRelationships` (`/incidents/{n}/relationships`) | Record graph | None; React links here (`IncidentScreen.tsx:888`) | IncidentRead | A11Y, RL | ~~PORT-THEN-REMOVE (shared, see below)~~ Removed in B3 |
 | `ArrestList` (`/arrests`) | List | Full | ArrestRead; also ArrestWrite | A11Y, SMOKE, NAV, BASE | REMOVE |
 | `ArrestCreate` (`/arrests/create`, `/incidents/{i}/arrests/create`) | New arrest, optionally on an incident | Full (`ArrestCreateScreen`); incident-scoped form needs a redirect with its query string | ArrestWrite; also IncidentRead | A11Y, BASE, RL (`ArrestCreateScreen.tsx:424`) | REMOVE |
 | `ArrestDetails` (`/arrests/{n}`, `/incidents/{i}/arrests/{n}`) | Arrest editor under lock | Partial: re-copy the snapshot, mugshot add/remove (`ArrestScreen.tsx:4`), and the arrestee NIBRS section (`ArrestNibrsSection`, `ArrestDetails.razor:773`; no NIBRS code in `web/src/features/arrests/`, confirmed by review) | ArrestRead; also ArrestWrite, ArrestDelete, IncidentRead | A11Y x2, SMOKE, BASE, `ArrestNibrsSectionTests` | PORT-THEN-REMOVE, M (L with the NIBRS section) |
-| `ArrestRelationships` | Graph | None | ArrestRead | RL | PORT-THEN-REMOVE (shared) |
+| `ArrestRelationships` | Graph | None | ArrestRead | RL | ~~PORT-THEN-REMOVE (shared)~~ Removed in B3 |
 | `CitationList` (`/citations`) | List | Full | CitationRead; also CitationWrite | A11Y, SMOKE, NAV, BASE | REMOVE |
 | `CitationCreate` (`/citations/create`, `/incidents/{i}/citations/create`) | New citation, optionally on an incident | Full (`CitationCreateScreen`); the incident's "Add citation" opens it too (`LinkedRecordsSections.tsx`) | CitationWrite; also IncidentRead | A11Y, BASE, RL | REMOVE |
 | `CitationDetails` (`/citations/{n}`, `/incidents/{i}/citations/{n}`) | Citation editor, corrections | Partial: removing the defendant is classic, and Print links to the classic print page (web-citations PR 8) | CitationRead; also CitationWrite, CitationDelete, IncidentRead | A11Y x2, SMOKE, BASE, RL, `e2e/citations.spec.ts:87` asserts the classic link | PORT-THEN-REMOVE, M |
-| `CitationRelationships` | Graph | None | CitationRead | RL | PORT-THEN-REMOVE (shared) |
+| `CitationRelationships` | Graph | None | CitationRead | RL | ~~PORT-THEN-REMOVE (shared)~~ Removed in B3 |
 | `CitationTexasPrint` (`/citations/{n}/texas-print`) | Printable Texas citation form (two sizes) | None; the React record links to it (web-citations PR 8, built) | CitationRead | `CitationDetails` Print button; `Pages/Citations/TexasCitationPdf.cshtml` and `Printing/CitationTexas*` stay | PORT-THEN-REMOVE, M |
 | `CaseList` (`/cases`) | Queues with counts, My tasks | Full (`CaseListScreen`) | CaseRead + IncidentRead; also CaseSupervise | A11Y, NAV, BASE | REMOVE |
 | `CaseDetails` (`/incidents/{n}/case`) | The case: tasks, activity, screening, filings | Partial (checked by the attack): `CaseSteps` and `api.ts` have assign, status, close, screen, task, filing and Log activity, and `CaseScreen` prints the case report; the `CaseScreen` header's "read only" is stale. **Not in React:** closing or asking to close as "Cleared by exceptional means" (reason, date, the four conditions; `caseCodes.ts`, `closeChoices` leaves it out by decision 5 of `Documents/specs/web-cases.md`) and the still-cleared warning on a reopened case (`CaseDetails.razor:203`). `/cases/by-incident/{n}` exists; the "Open in the classic view" link (`CaseScreen.tsx:153`) goes with the page | CaseRead + IncidentRead; also CaseSupervise, IncidentClear, ArrestRead | A11Y x2, BASE, RL, packet PDF `FilingPacketPdf.cshtml` stays | ~~PORT-THEN-REMOVE, S to M (NIBRS clearance: PR B17)~~ Removed in B17 (#681): the close forms offer the exceptional clearance and the reopened case says the incident is still cleared; `/incidents/{n}/case` redirects to `/app/cases/by-incident/{n}` |
@@ -59,21 +59,22 @@ Sizes S/M/L are for the port, not the removal.
 |---|---|---|---|---|---|
 | `NameList` (`/names`) | Search | Partial: search by driver's licence number is classic (`NameListScreen.tsx:341,466`) | No page policy: bare `[Authorize]` from `_Imports.razor`; read is enforced in the requests (confirm where); also NameWrite | A11Y, SMOKE, NAV, BASE, RL | PORT-THEN-REMOVE, S |
 | `NameCreate` (`/names/create`) | New name, search before create | Full (`NameCreateScreen`, licence scan) | NameWrite | A11Y, BASE, `DriversLicenseScanPanelTests` | REMOVE |
-| `NameDetails` (`/names/{n}`) | Master name profile | Partial: profile items, merge history, links, relationships, print, photo add/make-primary/remove (`NameScreen.tsx:3-4`) | No page policy (bare `[Authorize]`); inside: NameWrite, NameDelete, NameMerge | A11Y x3, SMOKE, BASE, `ClassicNamePageAuditTests`, `NameProtectionOrdersTests`, `ActiveWarrantsLineTests` | PORT-THEN-REMOVE, L |
+| `NameDetails` (`/names/{n}`) | Master name profile | Partial: profile items, merge history, links, print, photo add/make-primary/remove (`NameScreen.tsx:3-4`; relationships are the React screen since B3) | No page policy (bare `[Authorize]`); inside: NameWrite, NameDelete, NameMerge | A11Y x3, SMOKE, BASE, `ClassicNamePageAuditTests`, `NameProtectionOrdersTests`, `ActiveWarrantsLineTests` | PORT-THEN-REMOVE, L |
 | `NameDuplicates` (`/names/duplicates`) | Possible-duplicate review | None; API exists (`NameIndexApiEndpoints`: `/names/duplicates`, dismiss, reopen, scan) | NameMerge | A11Y, NAV | PORT-THEN-REMOVE, M |
 | `NameMerge` (`/names/merge`) | Merge two names | None; API exists (`/names/merge-preview`, `/names/merge`, unmerge). React links it (`NameScreen.tsx:845`) | NameMerge | RL | PORT-THEN-REMOVE, M |
 | `NamePrint` (`/names/{n}/print`) | Printable name sheet | None; React links it (`NameScreen.tsx:838`) | NameRead + RecordsPrint | RL, `Printing/*` | PORT-THEN-REMOVE, M |
-| `NameRelationships` | Graph | None | no page policy (**verify**) | RL | PORT-THEN-REMOVE (shared) |
+| `NameRelationships` | Graph | None | no page policy (bare `[Authorize]`, confirmed in B3) | RL | ~~PORT-THEN-REMOVE (shared)~~ Removed in B3 |
 | `LocationList` (`/locations`) | Search | Full | No page policy (bare `[Authorize]`; the list's `AuthorizeView` uses LocationRead); also LocationWrite | A11Y, SMOKE, NAV, BASE | REMOVE |
 | `LocationCreate` (`/locations/create`) | New location | Full (`LocationNewScreen`) | LocationWrite | A11Y, BASE | REMOVE |
-| `LocationDetails` (`/locations/{n}`) | Location editor under lock | Full except the related-records link (`LocationScreen.tsx:347`); the screen also shows an unconditional "Open in the classic view" link (`:352-354`) to delete | no page policy (**verify**); also LocationWrite, LocationDelete | A11Y x2, SMOKE, BASE, RL (`nameCards.tsx:243`, `LocationScreen.tsx:347,352`); packets 1.12-pr2, 3, 10 | REMOVE once the Relationships screen exists |
-| `LocationRelationships` | Graph | None | no page policy (**verify**) | RL | PORT-THEN-REMOVE (shared) |
+| `LocationDetails` (`/locations/{n}`) | Location editor under lock | Full (the related-records link opens the React Relationships screen since B3); the screen also shows an unconditional "Open in the classic view" link (`:352-354`) to delete | no page policy (**verify**); also LocationWrite, LocationDelete | A11Y x2, SMOKE, BASE, RL (`nameCards.tsx:243`, `LocationScreen.tsx:347,352`); packets 1.12-pr2, 3, 10 | REMOVE once the Relationships screen exists |
+| `LocationRelationships` | Graph | None | no page policy (bare `[Authorize]`, confirmed in B3) | RL | ~~PORT-THEN-REMOVE (shared)~~ Removed in B3 |
 
 **Relationships (five pages, 16 to 29 lines each, all wrappers of `RecordRelationshipsPanel`)** are one port: one React
 screen over `GetRecordRelationshipsQuery`, whose DTO still carries the classic address in `navigationUrl` (served by
 1.25 PR 13's `/{type}/by-number/{n}/relationships`, #698, API only). Size M, one PR. **Names and locations have no
 `by-number` React route** (`routes.tsx` lists `/names/$nameId`, `/locations/$locationId` only), so a redirect from
-`/names/{recordNumber}` needs one added: S, in the first names port.
+`/names/{recordNumber}` needs one added: S, in the first names port. **Built in B3:** see the B3 row under "Proposed PR
+sequence"; B3 added `/app/names/by-number/{n}` and `/app/locations/by-number/{n}`, so A4 and B8 have their targets.
 
 ### Administration and super
 
@@ -127,8 +128,8 @@ PDFs are server renderers that the React print buttons call. Also kept: `HealthE
   `arrests/routes.tsx:58-60`; citations, names and locations have none yet), `/admin/*` to `/app/admin/*`. `*/create`
   goes to `*/new`. The nested create forms (`/incidents/{i}/arrests/create`, `/incidents/{i}/citations/create`) carry
   the incident's record number, and the React forms take its id (`?incident=<uuid>`), which a redirect cannot know
-  without reading the incident: they go to `/app/incidents/by-number/{i}`. Names and locations need `by-number` routes
-  first. A row keeps the removed page's permission policy, passes on only the query parameters it lists, and is a
+  without reading the incident: they go to `/app/incidents/by-number/{i}`. Names and locations have `by-number` routes
+  since B3. A row keeps the removed page's permission policy, passes on only the query parameters it lists, and is a
   temporary redirect (see Attack notes, findings 4, 6 and 8).
 - **bUnit and UI tests** (`Modules.Records.UI.Tests`, 20 files use bUnit): `Nibrs/*` (8: incident and arrest NIBRS panels),
   `Admin/*` (viewer, banner, configurations, roles), `Charges/*`, `Names/*` (4), `Authorization/Page*` tests,
@@ -175,7 +176,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 | 1.11-pr9, 1.14-pr5, 1.17-pr8 | NavMenu links, `PrintUseReportNotice.razor`, `smoke.js` | Delete the NavMenu lines; smoke entry only for `/app/...` |
 | 1.12-pr2, 1.12-pr10 | `LocationDetails.razor`, `LocationCreate.razor`, `LocationSearchModal.razor`, `CreateLocationViewModel` | Drop the Modify-link edit and the classic coordinate paths once locations are removed (A2); keep `LocationSearchModal` edits only while other classic pages use it |
 | 1.15-pr8 (built; packet deleted) | `NibrsReportStatusPanel.razor` read-only line | Dropped: React only (`LastSubmissionBlock`) |
-| 1.25-pr13 (built API-only, #698; packet deleted) | `navigationUrl` is the classic address | B3 emits React routes with the Relationships screen |
+| 1.25-pr13 (built API-only, #698; packet deleted) | `navigationUrl` is the classic address | Done in B3: `navigationUrl` is the React `by-number` address |
 | 1.25-pr14 | `Charges.razor` import reference | API only; the Charges port (B5) is its React half |
 | 1.25-cleanup (built; packet deleted) | Waited for every client to send `expectedVersion` | Done: the Blazor pages and React screens send it, and the save validators require it |
 | web-citations-pr8 (built; packet deleted) | Read `CitationDetails.razor`, `CitationTexasPrint.razor` for the classic Print | Built as links to the classic print page; B6 ports it, then the React links call the server PDF and the print page goes |
@@ -206,7 +207,7 @@ bUnit test covered.
 | ~~B0~~ | ~~The active agency through the API and in the React shell (a user of several agencies chooses one; today only the classic header can, Attack notes finding 1). No page removed. Specification `Documents/specs/classic-B0-active-agency.md`; packets `classic-B0a` (server, classic header) and `classic-B0b` (React shell). B0a built: #652 (the server and the client header) and #660 (the classic header on the session's agency)~~ Built: #652 and #660 (B0a), #665 (B0b, the React shell) | every removal | M to L, then M | Opus xhigh (tenant resolution, sessions, audit) |
 | ~~B1~~ | ~~Users screen: accounts, roles, resets, lockouts; removes `Admin/Users`. Packeted as B1a (the requests and `/api/v1/users`; built, #702, its packet deleted) and B1b (the screen and the removal, `classic-B1b.md`), after 1.5 PR 6b-1 (`Documents/rulings/1.5.md`)~~ Built: #702 (B1a, the requests and `/api/v1/users`) and #703 (B1b, the React screen at `/app/admin/users`; the page's address a `ClassicRedirects` row with its `admin.users` policy; two refusals the owner ruled on 13 December: an administrator's own authenticator app, a demo account's e-mail address) | 1.3-pr7, 1.3R-pr8a, 1.5-pr6b, 7b, 8 (5) | L | Opus xhigh (access, passwords) |
 | B2 | Roles screens (packet 1.3R-pr6 as written, no NavMenu edit) | 1.3R-pr6 itself | M | Opus xhigh |
-| B3 | Relationships screen (five record types) over 1.25 PR 13's routes (#698), `navigationUrl` to React routes; removes 5 pages | 1.12-pr2, 1.12-pr10 (2) | M | Opus high |
+| ~~B3~~ | ~~Relationships screen (five record types) over 1.25 PR 13's routes (#698), `navigationUrl` to React routes; removes 5 pages~~ Built: one screen, `web/src/features/relationships/`, at `/app/{incidents,arrests,citations,names,locations}/by-number/{n}/relationships`, each route asking for its type's read permission and `records.read` (the request's), as the record screens' links do; a related record opens through its type's `by-number` route, with new ones for names and locations (`NameByNumberScreen`, `LocationByNumberScreen`); `navigationUrl` is that address (`RecordRelationshipAddresses`). The five pages, `RecordRelationshipsPanel` and `RelationshipService` went; seven `ClassicRedirects` rows keep the pages' policies (none for names and locations), and name each record number by its type (`ArrestRecordNumber` and the like) so a refused redirect's audit row still names the record, as the page's did (`PageRefusalAuditRecorder`). The classic details pages' Relationships tab opens the React screen. Not carried over: the classic page's print notice (`PrintUseReportNotice`), as on the other React record screens | 1.12-pr2, 1.12-pr10 (2) | M | Opus high (built as high-risk: page policies and refusal audit) |
 | B4 | Incident details gaps (NIBRS arrestees, Texas segments, report status); removes `IncidentDetails` | 1.15 PR 8 (built) | L | Opus xhigh |
 | B5 | Picklists and Charges (with 1.25-pr14); removes 3 pages | 1.25-pr14 (1) | M | Opus high |
 | B6 | Citation Texas print and citation details gaps; removes `CitationTexasPrint`, `CitationDetails` | web-citations PR 8 (built) | M | Opus high |
@@ -234,8 +235,8 @@ bUnit test covered.
 
 - **Deep links and bookmarks.** Record numbers are printed on paper and in other systems; they must keep resolving. The
   redirect table and its tests ship with A1, holding the rows of the pages A1 removes; every later removal adds its
-  rows and their tests (the nested incident forms and the query strings among them), and names and locations need
-  `by-number` routes first. Keep the table after C2.
+  rows and their tests (the nested incident forms and the query strings among them); names and locations have their
+  `by-number` routes since B3. Keep the table after C2.
 - **`check-deploy.js` and the e2e/axe suites.** A removed page leaves a 404 in `a11y.js`, `smoke.js` or
   `check-deploy.js`, and the last one rolls back a deploy. A0 comes first for that reason. The crawl keeps `/app` entries
   only; every classic entry removed needs the React page checked in the same PR.

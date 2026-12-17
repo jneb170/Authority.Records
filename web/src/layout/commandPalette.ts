@@ -29,6 +29,8 @@ export const byNumberTypes = [
   { area: '/incidents', singular: 'incident', numberName: 'ID' },
   { area: '/arrests', singular: 'arrest', numberName: 'number' },
   { area: '/citations', singular: 'citation', numberName: 'number' },
+  { area: '/names', singular: 'name', numberName: 'number' },
+  { area: '/locations', singular: 'location', numberName: 'number' },
   { area: '/protection-orders', singular: 'protection order', numberName: 'number' },
   { area: '/warrants', singular: 'warrant', numberName: 'number' },
 ] as const;

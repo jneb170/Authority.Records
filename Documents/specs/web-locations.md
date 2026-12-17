@@ -350,5 +350,5 @@ at desktop and phone width, light and dark.
 ## Not in this item
 
 The location picker on other screens (incident, name), the relationships view in React,
-opening a location by record number, the location index upgrade (1.12), removing the
+opening a location by record number (both built later, in classic retirement B3), the location index upgrade (1.12), removing the
 Blazor pages.

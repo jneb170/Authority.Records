@@ -5,8 +5,8 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// A record's related records over HTTP (1.25 slice F, the relationship graph): the same route on incidents, arrests,
-/// citations, names and locations, each sending the request the record pages' related-records panel sends
-/// (<c>RelationshipService</c>), with the record type fixed by the route.
+/// citations, names and locations, each sending <c>GetRecordRelationshipsQuery</c> with the record type fixed by the route.
+/// The React app's Relationships screen reads it (<c>web/src/features/relationships/</c>, classic retirement B3).
 /// </summary>
 /// <remarks>
 /// <para>The query guards itself with <c>records.read</c> and reads the record, and each group, through the caller's
@@ -16,8 +16,8 @@ namespace Modules.Records.UI.Api;
 /// <para>Victim pseudonyms (roadmap 1.27) are screened where the record pages screen them: an incident's description
 /// (as the source or as an item), and on an incident's graph an arrested victim and the citations' descriptions. An
 /// arrest's, citation's, name's or location's own fields are shown as on its own page.</para>
-/// <para>Each item's <c>navigationUrl</c> is the classic record page's address; a React client routes by
-/// <c>recordType</c> and <c>recordNumber</c> instead.</para>
+/// <para>Each record's <c>navigationUrl</c> is its React <c>by-number</c> address (<c>RecordRelationshipAddresses</c>,
+/// classic retirement B3); the React screen routes by <c>recordType</c> and <c>recordNumber</c>.</para>
 /// </remarks>
 internal static class RelationshipApiEndpoints
 {
@@ -44,5 +44,5 @@ internal static class RelationshipApiEndpoints
                 + "number not there. Each group holds only what you may see, and a group with nothing you may see is left out. A victim "
                 + "with a pseudonym is shown by it in an incident's description and, on an incident's graph, in place of an arrested "
                 + "victim and in its citations' descriptions; other records' fields are as their own pages show them. navigationUrl "
-                + "is the classic page's address; a client routes by recordType and recordNumber.");
+                + "is the record's address in the web app (/app/{area}/by-number/{recordNumber}); a client may route by recordType and recordNumber.");
 }

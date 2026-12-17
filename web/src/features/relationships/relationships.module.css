@@ -1,0 +1,71 @@
+/* The Relationships screen. Tokens only (web/src/theme/tokens.css). */
+.secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-target);
+}
+
+.secondaryLink svg {
+  width: 1.125em;
+  height: 1.125em;
+}
+
+.card {
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+.card + .card {
+  margin-top: var(--space-4);
+}
+
+.cardTitle {
+  margin-bottom: var(--space-3);
+  font-size: var(--font-size-500);
+}
+
+.count {
+  font-size: var(--font-size-300);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.muted {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
+.list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  overflow-wrap: anywhere;
+}
+
+.itemTitle {
+  font-weight: 600;
+}
+
+/* A record link on a line of its own: the target size (frontend-conventions, Accessibility), as search's results. */
+a.itemTitle {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-height: var(--link-target);
+}

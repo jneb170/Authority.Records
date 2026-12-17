@@ -105,6 +105,14 @@ export const nameListQuery = (params: NameListParams, dobFrom: string | undefine
 export const readName = (id: string, signal?: AbortSignal) =>
   unwrap(() => api.GET('/api/v1/names/{id}', { signal, params: { path: { id } } }));
 
+/** A name by its record number (GET /names/by-number/{n}): the by-number route's read, which then opens it by id. */
+export const nameByNumberQuery = (recordNumber: number) =>
+  queryOptions({
+    queryKey: ['names', 'by-number', recordNumber],
+    queryFn: ({ signal }) =>
+      unwrap(() => api.GET('/api/v1/names/by-number/{recordNumber}', { signal, params: { path: { recordNumber } } })),
+  });
+
 export const nameQuery = (id: string) =>
   queryOptions({
     queryKey: nameKeys.detail(id),

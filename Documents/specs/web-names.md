@@ -163,7 +163,8 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   and tattoos, address history, emails, employers, description history, the mugshot
   gallery, proposed updates, merge history, linked records, relationships, print. One card
   "More in the classic view" lists them with a link to `/names/{recordNumber}` (and
-  `/names/{recordNumber}/relationships`, `/names/{recordNumber}/print`), shown only to
+  `/names/{recordNumber}/print`; relationships moved to the React Relationships screen, linked
+  from the header, in classic retirement B3), shown only to
   users the classic page would show each to (merge history and links: `name.merge`).
 - **Merge** ("Merge with another name", `name.merge`, not while another user holds the
   lock, as the Blazor page) is a link to the classic `/names/merge?first={recordNumber}`

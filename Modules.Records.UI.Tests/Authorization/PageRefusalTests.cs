@@ -30,7 +30,6 @@ public sealed class PageRefusalTests
 
     [Theory]
     [InlineData(typeof(Pages.Citations.CitationDetails), ModuleCatalog.Citations)]
-    [InlineData(typeof(Pages.Citations.CitationRelationships), ModuleCatalog.Citations)]
     [InlineData(typeof(Pages.Arrests.ArrestDetails), ModuleCatalog.Arrests)]
     [InlineData(typeof(Pages.Incidents.IncidentDetails), ModuleCatalog.Incidents)]
     public void A_page_of_a_switched_off_module_says_so(Type page, string module)
@@ -200,10 +199,10 @@ public sealed class PageRefusalTests
         // Pinned so the refusal above has something to decide from: without the policy the page rendered its heading
         // and filters, then "You don't have permission to do this." from the request guard (QA, roadmap 1.3).
         Assert.Contains(Permissions.IncidentRead, Redirect("/incidents"));
-        Assert.Contains(Permissions.IncidentRead, PageRefusal.PoliciesOf(typeof(Pages.Incidents.IncidentRelationships)));
-        Assert.Contains(Permissions.ArrestRead, PageRefusal.PoliciesOf(typeof(Pages.Arrests.ArrestRelationships)));
+        Assert.Contains(Permissions.IncidentRead, Redirect("/incidents/{IncidentRecordNumber:long}/relationships"));
+        Assert.Contains(Permissions.ArrestRead, Redirect("/arrests/{ArrestRecordNumber:long}/relationships"));
         Assert.Contains(Permissions.CitationRead, Redirect("/citations"));
         Assert.Contains(Permissions.CitationRead, PageRefusal.PoliciesOf(typeof(Pages.Citations.CitationDetails)));
-        Assert.Contains(Permissions.CitationRead, PageRefusal.PoliciesOf(typeof(Pages.Citations.CitationRelationships)));
+        Assert.Contains(Permissions.CitationRead, Redirect("/citations/{CitationRecordNumber:long}/relationships"));
     }
 }

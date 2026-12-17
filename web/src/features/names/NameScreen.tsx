@@ -1,6 +1,7 @@
 // One name: read, and edited under its lock (Documents/specs/web-names.md, PR 2 and PR 3). The cards show what the
 // Blazor name page shows that /api/v1 returns; Modify turns them into fields in place, as the incident editor does.
-// The profile items, merge history, links, relationships and print are in the classic view, linked from here. The
+// The profile items, merge history, links and print are in the classic view, linked from here; Related records opens
+// the Relationships screen (classic retirement B3). The
 // photos are shown (NameMugshots) but added, made primary and removed in the classic view. The SSN is shown exactly
 // as the API returns it (masked); nothing here can show more.
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -8,7 +9,7 @@ import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
-import { ExternalLink, Trash2 } from 'lucide-react';
+import { ExternalLink, Network, Trash2 } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -433,10 +434,23 @@ function NameProfile({
           </span>
         }
         actions={
-          <a className={styles.secondaryLink} href={classic}>
-            <ExternalLink aria-hidden="true" />
-            Open in the classic view
-          </a>
+          <>
+            {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
+            {hasPermission(user, Permissions.recordsRead) && (
+              <Link
+                className={styles.secondaryLink}
+                to="/names/by-number/$recordNumber/relationships"
+                params={{ recordNumber: String(name.recordNumber) }}
+              >
+                <Network aria-hidden="true" />
+                Related records
+              </Link>
+            )}
+            <a className={styles.secondaryLink} href={classic}>
+              <ExternalLink aria-hidden="true" />
+              Open in the classic view
+            </a>
+          </>
         }
       />
 
@@ -642,7 +656,6 @@ function NameProfile({
             recordNumber={name.recordNumber}
             // As the Blazor page: no merge while someone else holds the record's lock.
             canMerge={hasPermission(user, Permissions.nameMerge) && !merged && !heldByOther}
-            canSeeRelationships={hasPermission(user, Permissions.recordsRead)}
           />
         </aside>
       </div>
@@ -804,13 +817,10 @@ function ClassicLinks({
   classic,
   recordNumber,
   canMerge,
-  canSeeRelationships,
 }: {
   classic: string;
   recordNumber: number;
   canMerge: boolean;
-  /** The relationships query needs records.read (GetRecordRelationshipsQuery). */
-  canSeeRelationships: boolean;
 }) {
   return (
     <section className={styles.card} aria-labelledby="name-classic">
@@ -828,14 +838,6 @@ function ClassicLinks({
             The full record
           </a>
         </li>
-        {canSeeRelationships && (
-          <li>
-            <a href={`${classic}/relationships`}>
-              <ExternalLink aria-hidden="true" />
-              Relationships
-            </a>
-          </li>
-        )}
         <li>
           <a href={`${classic}/print`}>
             <ExternalLink aria-hidden="true" />

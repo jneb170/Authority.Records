@@ -153,7 +153,7 @@ link shows the section's count or state in text ("2 charges", "Missing: location
 | Narratives | See [Narratives](#narratives-pr-4) | 4 |
 | NIBRS | See [NIBRS](#nibrs-pr-6) | 6 |
 | Case | The case's status, a link to the case page (classic), "Open case" for `case.supervise` | with 1.25 slice D |
-| Record | Created, updated, by whom; Relationships (slice F, classic link before); the classic view link | 3 |
+| Record | Created, updated, by whom; Relationships (the React screen since classic retirement B3); the classic view link | 3 |
 
 Until a section's endpoints exist it shows what the record already carries (`arrestCount`, `citationCount`) and a
 link to the classic page, never an empty list that looks like "none".

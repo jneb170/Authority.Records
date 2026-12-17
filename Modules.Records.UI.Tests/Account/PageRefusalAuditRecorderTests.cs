@@ -69,6 +69,9 @@ public sealed class PageRefusalAuditRecorderTests
             [new("IncidentRecordNumber", 500L), new("RecordNumber", 10023L)]);
         await _recorder.RecordAsync("Cases.CaseDetails", ["case.read"], PageRefusalKind.Role, [new("RecordNumber", 500L)]);
         await _recorder.RecordAsync("/Cases/FilingPacketPdf", ["case.work"], PageRefusalKind.Role, [new("RecordNumber", 7L)]);
+        // A classic redirect (an endpoint) names each record number by its type (B3): the record, then the incident.
+        await _recorder.RecordAsync("GET /incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}/relationships",
+            ["arrest.read"], PageRefusalKind.NotFound, [new("IncidentRecordNumber", 500L), new("ArrestRecordNumber", 10031L)]);
 
         Assert.Collection(_rows.Entries,
             citation =>
@@ -79,7 +82,12 @@ public sealed class PageRefusalAuditRecorderTests
             // A case page is found by its incident's number.
             casePage => Assert.Equal([AuditSubject.ByNumber(AuditSubjects.Incident, 500)], casePage.Subjects),
             // A Razor Page's route value names no record type.
-            razor => Assert.Empty(razor.Subjects));
+            razor => Assert.Empty(razor.Subjects),
+            redirect =>
+            {
+                Assert.Equal([AuditSubject.ByNumber(AuditSubjects.Arrest, 10031), AuditSubject.ByNumber(AuditSubjects.Incident, 500)], redirect.Subjects);
+                Assert.Equal("Refused (no permission): endpoint GET /incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}/relationships (arrest 10031).", redirect.Message);
+            });
     }
 
     [Fact]

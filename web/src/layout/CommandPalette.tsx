@@ -1,5 +1,5 @@
 // The command palette (roadmap 2.5): Ctrl+K, or Cmd+K on a Mac, opens a modal with a combobox. Type to filter the screens
-// the navigation offers, or type a record number to open an incident, arrest, citation or protection order by it
+// the navigation offers, or type a record number to open a record of a type with a by-number route (`byNumberTypes`)
 // (the by-number routes; no endpoint of its own), or search all records for what is typed (roadmap 1.14: the search
 // screen, with the term in the history entry's state and its request to run). Arrow keys move through the list, Enter
 // opens, Escape closes.

@@ -23,6 +23,7 @@ import { protectionOrderRoutes } from './features/protection-orders/routes';
 import { reportRoutes } from './features/reports/routes';
 import { analyticsRoutes } from './features/analytics/routes';
 import { propertyRoutes } from './features/property/routes';
+import { relationshipRoutes } from './features/relationships/routes';
 import { vehicleRoutes } from './features/vehicles/routes';
 import { releaseRoutes } from './features/release/routes';
 import { searchRoutes } from './features/search/routes';
@@ -53,6 +54,7 @@ const routeTree = rootRoute.addChildren([
     ...arrestRoutes,
     ...citationRoutes,
     ...propertyRoutes,
+    ...relationshipRoutes,
     ...vehicleRoutes,
     ...agencyRoutes,
     ...hotkeyRoutes,

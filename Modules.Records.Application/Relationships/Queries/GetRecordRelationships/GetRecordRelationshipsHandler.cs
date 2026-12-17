@@ -429,7 +429,7 @@ public sealed class GetRecordRelationshipsHandler(
             incident.RecordNumber,
             BuildIncidentTitle(incident),
             NullIfWhiteSpace(incident.Description),
-            $"/incidents/{incident.RecordNumber}");
+            RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Incident, incident.RecordNumber));
 
     private static RecordRelationshipSourceDto CreateSource(ArrestReadModel arrest, string? suspectName) =>
         new(
@@ -437,7 +437,7 @@ public sealed class GetRecordRelationshipsHandler(
             arrest.RecordNumber,
             BuildArrestTitle(arrest),
             NullIfWhiteSpace(suspectName),
-            $"/arrests/{arrest.RecordNumber}");
+            RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Arrest, arrest.RecordNumber));
 
     private static RecordRelationshipSourceDto CreateSource(CitationReadModel citation) =>
         new(
@@ -445,7 +445,7 @@ public sealed class GetRecordRelationshipsHandler(
             citation.RecordNumber,
             BuildCitationTitle(citation),
             NullIfWhiteSpace(citation.Description),
-            $"/citations/{citation.RecordNumber}");
+            RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Citation, citation.RecordNumber));
 
     private static RecordRelationshipSourceDto CreateSource(NameReadModel name) =>
         new(
@@ -453,7 +453,7 @@ public sealed class GetRecordRelationshipsHandler(
             name.RecordNumber,
             FormatName(name),
             name.NameType,
-            $"/names/{name.RecordNumber}");
+            RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Name, name.RecordNumber));
 
     private static RecordRelationshipSourceDto CreateSource(LocationReadModel location) =>
         new(
@@ -461,7 +461,7 @@ public sealed class GetRecordRelationshipsHandler(
             location.RecordNumber,
             BuildLocationTitle(location),
             BuildLocationSubtitle(location),
-            $"/locations/{location.RecordNumber}");
+            RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Location, location.RecordNumber));
 
     /// <summary>
     /// The incidents as items, each one's description with the details of a victim with a pseudonym on it replaced for a
@@ -484,7 +484,7 @@ public sealed class GetRecordRelationshipsHandler(
             incident.RecordNumber,
             BuildIncidentTitle(incident),
             NullIfWhiteSpace(incident.Description),
-            $"/incidents/{incident.RecordNumber}",
+            RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Incident, incident.RecordNumber),
             relationshipLabel);
 
     private static RecordRelationshipItemDto CreateArrestItem(ArrestReadModel arrest, string? suspectName, string relationshipLabel) =>
@@ -493,7 +493,7 @@ public sealed class GetRecordRelationshipsHandler(
             arrest.RecordNumber,
             BuildArrestTitle(arrest),
             NullIfWhiteSpace(suspectName),
-            $"/arrests/{arrest.RecordNumber}",
+            RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Arrest, arrest.RecordNumber),
             relationshipLabel);
 
     private static RecordRelationshipItemDto CreateCitationItem(CitationReadModel citation, string relationshipLabel) =>
@@ -502,7 +502,7 @@ public sealed class GetRecordRelationshipsHandler(
             citation.RecordNumber,
             BuildCitationTitle(citation),
             NullIfWhiteSpace(citation.Description),
-            $"/citations/{citation.RecordNumber}",
+            RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Citation, citation.RecordNumber),
             relationshipLabel);
 
     private static RecordRelationshipItemDto CreateNameItem(NameReadModel name, string relationshipLabel) =>
@@ -511,7 +511,7 @@ public sealed class GetRecordRelationshipsHandler(
             name.RecordNumber,
             FormatName(name),
             name.NameType,
-            $"/names/{name.RecordNumber}",
+            RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Name, name.RecordNumber),
             relationshipLabel);
 
     private static RecordRelationshipItemDto CreateLocationItem(LocationReadModel location, string relationshipLabel) =>
@@ -520,7 +520,7 @@ public sealed class GetRecordRelationshipsHandler(
             location.RecordNumber,
             BuildLocationTitle(location),
             BuildLocationSubtitle(location),
-            $"/locations/{location.RecordNumber}",
+            RecordRelationshipAddresses.Of(RecordRelationshipRecordTypes.Location, location.RecordNumber),
             relationshipLabel);
 
     private static string BuildIncidentTitle(IncidentReadModel incident) =>

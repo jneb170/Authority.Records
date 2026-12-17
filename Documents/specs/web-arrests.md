@@ -589,7 +589,7 @@ agency-setting approach of the lock take-over branch, or Vitest with a stubbed u
 | Date change on a time-unknown arrest | Requires a time | The server records any changed time as known; a legal record must not gain a midnight nobody entered |
 | Name quick-create | A search-before-create dialog in the form (`/names/matches`, `POST /names`) | The officer types each fact once and stays in one form |
 | "Copy current Name" | Classic link | Not possible over the API for the same name |
-| Mugshots, relationships | Classic links, only for users with the permission the server checks | The endpoints are on `master` (mugshots 1.25 PR 12b, relationships #698); the screens still link to the classic pages |
+| Mugshots, relationships | Classic links, only for users with the permission the server checks | The endpoints are on `master` (mugshots 1.25 PR 12b, relationships #698); the screens still link to the classic mugshot pages; relationships open the React Relationships screen since classic retirement B3 |
 | Lock take-over | The shared `LockBanner` (#265); no classic link once it is on `master` | Arrests are in its `takeOverRoutes` |
 | Shared pickers | `LocationPicker`, the charge picker and `useDebounced` move from `features/incidents/` to `components/` with the incident session's agreement, rather than being imported across features or copied. Until they move, no merged PR imports from `features/incidents` (the conductor, 2026-11-26) | One picker per index across the app |
 | Age at arrest | Shown, labelled computed; no juvenile flag | A juvenile determination is state law, and not this item |
@@ -680,7 +680,7 @@ Not in this item:
 - a juvenile variant;
 - per-charge facts;
 - mugshot management;
-- the relationships view in React;
+- the relationships view in React (built later in classic retirement B3);
 - removing or changing the Blazor pages;
 - the incident screens' arrest section (the incident track's PR 5, which links here).
 

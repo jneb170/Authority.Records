@@ -1,6 +1,7 @@
 // One location of the Master Location Index, read and edited under its lock, as LocationDetails.razor does
 // (Documents/specs/web-locations.md). Delete is here, with Undo on the list it returns to. Lock take-over is the
-// shared lock banner's (LockBanner, over the API's take-over route). The related-records view is not in React yet and links there too, only for users who hold the permission it needs.
+// shared lock banner's (LockBanner, over the API's take-over route). Related records opens the Relationships screen
+// (classic retirement B3), only for users who hold the permission it needs.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -342,10 +343,14 @@ function LocationEditor({
           <>
             {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
             {canReadNames && (
-              <a className={styles.secondaryLink} href={`${classic}/relationships`}>
+              <Link
+                className={styles.secondaryLink}
+                to="/locations/by-number/$recordNumber/relationships"
+                params={{ recordNumber: String(location.recordNumber) }}
+              >
                 <Network aria-hidden="true" />
                 Related records
-              </a>
+              </Link>
             )}
             <a className={styles.secondaryLink} href={classic}>
               <ExternalLink aria-hidden="true" />

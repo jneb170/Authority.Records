@@ -43,8 +43,9 @@ public static class ClassicRedirects
     /// carry the <c>long</c> constraint; <paramref name="Otherwise"/> is the target for a caller without
     /// <paramref name="TargetNeeds"/>.
     /// </summary>
-    /// <param name="Route">The classic page's route template, its parameter names kept, but an incident's record number is
-    /// always <c>IncidentRecordNumber</c>, so a refusal names the incident (<c>PageRefusalAuditRecorder</c>).</param>
+    /// <param name="Route">The classic page's route template, but a record number is named by its record type
+    /// (<c>IncidentRecordNumber</c>, <c>ArrestRecordNumber</c>, <c>CitationRecordNumber</c>, <c>NameRecordNumber</c>,
+    /// <c>LocationRecordNumber</c>), so a refusal names the record as the page's did (<c>PageRefusalAuditRecorder</c>).</param>
     /// <param name="Target">Where it goes now: a screen under <see cref="WebAppEndpoints.BasePath"/>, or for the root, a
     /// Super user's page, which stays on the server.</param>
     /// <param name="Policies">The page's <c>[Authorize]</c> policies, every one required, as on the page; none for a page
@@ -66,7 +67,7 @@ public static class ClassicRedirects
     /// <summary>
     /// Every removed route (classic retirement A1: the home page, and the incident, arrest and citation lists and create
     /// forms; A2: the location list and create form, the case list and the name create form; B17: the case page; B1: the
-    /// Users page).
+    /// Users page; B3: the five Relationships pages).
     /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [
@@ -101,6 +102,21 @@ public static class ClassicRedirects
             [Permissions.CaseRead, Permissions.IncidentRead]),
         // The Users page (B1), with its admin.users policy; it read no query parameter, so none is passed on.
         new("/admin/users", "/app/admin/users", [Permissions.AdminUsers]),
+        // The Relationships pages (B3), each with its page's policy; the name and location pages named none. The React
+        // screen is found by the record's number. The nested arrest and citation addresses carried the incident's number
+        // too, which the screen does not need: their refusals still name both, as the pages' did.
+        new("/incidents/{IncidentRecordNumber:long}/relationships", "/app/incidents/by-number/{IncidentRecordNumber}/relationships",
+            [Permissions.IncidentRead]),
+        new("/arrests/{ArrestRecordNumber:long}/relationships", "/app/arrests/by-number/{ArrestRecordNumber}/relationships",
+            [Permissions.ArrestRead]),
+        new("/incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}/relationships",
+            "/app/arrests/by-number/{ArrestRecordNumber}/relationships", [Permissions.ArrestRead]),
+        new("/citations/{CitationRecordNumber:long}/relationships", "/app/citations/by-number/{CitationRecordNumber}/relationships",
+            [Permissions.CitationRead]),
+        new("/incidents/{IncidentRecordNumber:long}/citations/{CitationRecordNumber:long}/relationships",
+            "/app/citations/by-number/{CitationRecordNumber}/relationships", [Permissions.CitationRead]),
+        new("/names/{NameRecordNumber:long}/relationships", "/app/names/by-number/{NameRecordNumber}/relationships", []),
+        new("/locations/{LocationRecordNumber:long}/relationships", "/app/locations/by-number/{LocationRecordNumber}/relationships", []),
     ];
 
     /// <summary>Maps each row as a GET and HEAD endpoint. Beside <see cref="WebAppEndpoints.MapWebApp"/>.</summary>

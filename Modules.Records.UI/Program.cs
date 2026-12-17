@@ -191,7 +191,6 @@ builder.Services.AddScoped<UserAdministrationCaller>();
 builder.Services.AddAuditedAdminService<IUserManagementService, UserManagementService>();
 // User administration's requests (classic B1a) reach the same service, and so its rules, through this port.
 builder.Services.AddScoped<Modules.Records.Application.Abstractions.IUserAccountAdministration, UserAccountAdministration>();
-builder.Services.AddScoped<IRelationshipService, RelationshipService>();
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddRecordsHealthChecks();

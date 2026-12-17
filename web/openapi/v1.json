@@ -40552,7 +40552,7 @@
     },
     "/api/v1/arrests/by-number/{recordNumber}/relationships": {
       "get": {
-        "description": "A record you may not see, of a type you may not read or one switched off for the agency, is a 404 as a number not there. Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by it in an incident's description and, on an incident's graph, in place of an arrested victim and in its citations' descriptions; other records' fields are as their own pages show them. navigationUrl is the classic page's address; a client routes by recordType and recordNumber.",
+        "description": "A record you may not see, of a type you may not read or one switched off for the agency, is a 404 as a number not there. Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by it in an incident's description and, on an incident's graph, in place of an arrested victim and in its citations' descriptions; other records' fields are as their own pages show them. navigationUrl is the record's address in the web app (/app/{area}/by-number/{recordNumber}); a client may route by recordType and recordNumber.",
         "parameters": [
           {
             "in": "path",
@@ -44952,7 +44952,7 @@
     },
     "/api/v1/citations/by-number/{recordNumber}/relationships": {
       "get": {
-        "description": "A record you may not see, of a type you may not read or one switched off for the agency, is a 404 as a number not there. Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by it in an incident's description and, on an incident's graph, in place of an arrested victim and in its citations' descriptions; other records' fields are as their own pages show them. navigationUrl is the classic page's address; a client routes by recordType and recordNumber.",
+        "description": "A record you may not see, of a type you may not read or one switched off for the agency, is a 404 as a number not there. Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by it in an incident's description and, on an incident's graph, in place of an arrested victim and in its citations' descriptions; other records' fields are as their own pages show them. navigationUrl is the record's address in the web app (/app/{area}/by-number/{recordNumber}); a client may route by recordType and recordNumber.",
         "parameters": [
           {
             "in": "path",
@@ -48598,7 +48598,7 @@
     },
     "/api/v1/incidents/by-number/{recordNumber}/relationships": {
       "get": {
-        "description": "A record you may not see, of a type you may not read or one switched off for the agency, is a 404 as a number not there. Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by it in an incident's description and, on an incident's graph, in place of an arrested victim and in its citations' descriptions; other records' fields are as their own pages show them. navigationUrl is the classic page's address; a client routes by recordType and recordNumber.",
+        "description": "A record you may not see, of a type you may not read or one switched off for the agency, is a 404 as a number not there. Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by it in an incident's description and, on an incident's graph, in place of an arrested victim and in its citations' descriptions; other records' fields are as their own pages show them. navigationUrl is the record's address in the web app (/app/{area}/by-number/{recordNumber}); a client may route by recordType and recordNumber.",
         "parameters": [
           {
             "in": "path",
@@ -52539,7 +52539,7 @@
     },
     "/api/v1/locations/by-number/{recordNumber}/relationships": {
       "get": {
-        "description": "A record you may not see, of a type you may not read or one switched off for the agency, is a 404 as a number not there. Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by it in an incident's description and, on an incident's graph, in place of an arrested victim and in its citations' descriptions; other records' fields are as their own pages show them. navigationUrl is the classic page's address; a client routes by recordType and recordNumber.",
+        "description": "A record you may not see, of a type you may not read or one switched off for the agency, is a 404 as a number not there. Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by it in an incident's description and, on an incident's graph, in place of an arrested victim and in its citations' descriptions; other records' fields are as their own pages show them. navigationUrl is the record's address in the web app (/app/{area}/by-number/{recordNumber}); a client may route by recordType and recordNumber.",
         "parameters": [
           {
             "in": "path",
@@ -53548,7 +53548,7 @@
     },
     "/api/v1/names/by-number/{recordNumber}/relationships": {
       "get": {
-        "description": "A record you may not see, of a type you may not read or one switched off for the agency, is a 404 as a number not there. Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by it in an incident's description and, on an incident's graph, in place of an arrested victim and in its citations' descriptions; other records' fields are as their own pages show them. navigationUrl is the classic page's address; a client routes by recordType and recordNumber.",
+        "description": "A record you may not see, of a type you may not read or one switched off for the agency, is a 404 as a number not there. Each group holds only what you may see, and a group with nothing you may see is left out. A victim with a pseudonym is shown by it in an incident's description and, on an incident's graph, in place of an arrested victim and in its citations' descriptions; other records' fields are as their own pages show them. navigationUrl is the record's address in the web app (/app/{area}/by-number/{recordNumber}); a client may route by recordType and recordNumber.",
         "parameters": [
           {
             "in": "path",

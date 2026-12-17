@@ -216,7 +216,7 @@ Q&A cheat sheet (six likely questions):
 
 - **Classic-only pages**, marked with an external-link icon in the sidebar: Possible duplicate names,
   Picklist items, Charges and Test data. Back returns you.
-- **Links labelled "classic view"** inside records: Relationships, Related records, Add citation, and on a name
+- **Links labelled "classic view"** inside records: Add citation, and on a name
   the aliases, identifiers and photo upload.
 - **Warrants**: the sealed warrant (`60004`) is Kim's; his marker and profile say only "restricted" (step 3.5). It shows "Warrant not found" to a visitor if you type its number into the
   palette. Don't enter a new warrant live (about twenty fields). Validating `60005` (step 8.2) empties the
