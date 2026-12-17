@@ -151,11 +151,12 @@ export const navigation: NavSection[] = [
         anyOf: [Permissions.adminPicklists],
         to: '/narrative-templates',
       },
+      // The Charges screen (classic retirement B5b).
       {
         label: 'Charges',
         icon: icon(BookOpen),
         anyOf: [Permissions.chargeSeed, Permissions.adminCharges],
-        href: '/admin/charges',
+        to: '/admin/charges',
       },
       {
         label: 'Agency Settings',

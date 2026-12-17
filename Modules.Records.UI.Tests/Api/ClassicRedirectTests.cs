@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.UI.Authorization;
 using Modules.Records.UI.Endpoints;
 using Modules.Records.UI.Services.Audit;
 
@@ -55,6 +56,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/incidents/10005", "/app/incidents/by-number/10005" },
         { "/admin/picklists", "/app/admin/picklists" },
         { "/admin/picklists/Race", "/app/admin/picklists/Race" },
+        { "/admin/charges", "/app/admin/charges" },
     };
 
     [Theory]
@@ -272,6 +274,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/10005/citations/10009/relationships")]
     [InlineData("/incidents/10005?autoModify=true")]
     [InlineData("/admin/picklists/Race")]
+    [InlineData("/admin/charges")]
     public async Task A_signed_out_visitor_is_sent_to_sign_in_and_returns_through_the_classic_address_unrecorded(string address)
     {
         var before = await host.AuditRowsContainingAsync("endpoint GET /");
@@ -377,6 +380,38 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(("GET /admin/users", AuditOutcomes.Denied), (row.RequestName, row.Outcome));
         var payload = JsonDocument.Parse(row.Payload).RootElement;
         Assert.Equal([Permissions.AdminUsers], payload.GetProperty("Needs").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal("Role", payload.GetProperty("Refusal").GetString());
+        Assert.DoesNotContain("query-marker", row.Payload + row.Message + row.RequestName);
+    }
+
+    [Fact]
+    public async Task The_charges_address_admits_either_permission_and_refuses_a_role_with_neither_as_the_page_did()
+    {
+        // Classic retirement B5b: the Charges page's one policy was met by charge.seed (a Supervisor browses the catalog) or
+        // admin.charges (an Admin changes it), and its row keeps it. An officer holds neither and is refused with the role
+        // message, recorded once by the route under the policy it failed; the answer names no screen.
+        var agency = await NewAgencyAsync();
+        foreach (var role in new[] { RoleNames.Supervisor, RoleNames.Admin })
+        {
+            using var reader = await host.SignedInAsync(await host.CreateUserAsync(role, agency));
+            var redirect = await reader.GetAsync("/admin/charges?q=query-marker");
+            Assert.Equal(HttpStatusCode.Redirect, redirect.StatusCode);
+            Assert.Equal("/app/admin/charges", redirect.Headers.Location?.OriginalString);
+        }
+
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using var client = await host.SignedInAsync(officer);
+
+        var refused = await client.GetAsync("/admin/charges?q=query-marker");
+
+        Assert.Equal(HttpStatusCode.Redirect, refused.StatusCode);
+        Assert.Equal("/account/access-denied", new Uri(Site, refused.Headers.Location!).AbsolutePath);
+        Assert.DoesNotContain("/app/admin/charges", refused.Headers.Location!.OriginalString);
+        var row = Assert.Single(await host.AuditRowsForAsync(officer.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
+        Assert.Equal(("GET /admin/charges", AuditOutcomes.Denied), (row.RequestName, row.Outcome));
+        var payload = JsonDocument.Parse(row.Payload).RootElement;
+        Assert.Equal([PermissionPolicyProvider.AnyOf(Permissions.ChargeSeed, Permissions.AdminCharges)],
+            payload.GetProperty("Needs").EnumerateArray().Select(e => e.GetString()));
         Assert.Equal("Role", payload.GetProperty("Refusal").GetString());
         Assert.DoesNotContain("query-marker", row.Payload + row.Message + row.RequestName);
     }

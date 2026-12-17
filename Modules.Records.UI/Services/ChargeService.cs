@@ -1,15 +1,7 @@
 using MediatR;
-using Modules.Records.Application.Charges.Commands.ActivateCharge;
-using Modules.Records.Application.Charges.Commands.CreateCharge;
-using Modules.Records.Application.Charges.Commands.DeactivateCharge;
-using Modules.Records.Application.Charges.Commands.DeleteCharge;
-using Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping;
-using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
-using Modules.Records.Application.Charges.Commands.SeedCharges;
 using Modules.Records.Application.Charges.Commands.UnlinkChargeFromArrest;
 using Modules.Records.Application.Charges.Commands.UnlinkChargeFromCitation;
 using Modules.Records.Application.Charges.Commands.UnlinkChargeFromIncident;
-using Modules.Records.Application.Charges.Commands.UpdateCharge;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 using Modules.Records.Application.Charges.Queries.GetChargesByCitation;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
@@ -29,27 +21,6 @@ public sealed class ChargeService : IChargeService
 
     public Task<IReadOnlyList<ChargeDto>> SearchAsync(string? term = null, bool includeInactive = false, bool citationEligibleOnly = false, DateOnly? effectiveOn = null, bool includeHistorical = false, bool includeOtherStates = false, bool statuteFirst = true) =>
         _sender.Send(new SearchChargesQuery(term, includeInactive, citationEligibleOnly, effectiveOn, includeHistorical, includeOtherStates, statuteFirst));
-
-    public Task<Guid> CreateAsync(CreateChargeCommand command) =>
-        _sender.Send(command);
-
-    public Task UpdateAsync(UpdateChargeCommand command) =>
-        _sender.Send(command);
-
-    public Task<DpsOffenseCodeImportResult> ImportDpsOffenseCodesAsync(byte[] content, DateOnly? effectiveFrom = null) =>
-        _sender.Send(new ImportDpsOffenseCodesCommand(content, effectiveFrom));
-
-    public Task<DpsNibrsMappingImportResult> ImportDpsNibrsMappingAsync(byte[] content) =>
-        _sender.Send(new ImportDpsNibrsMappingCommand(content));
-
-    public Task ActivateAsync(Guid chargeId) =>
-        _sender.Send(new ActivateChargeCommand(chargeId));
-
-    public Task DeactivateAsync(Guid chargeId) =>
-        _sender.Send(new DeactivateChargeCommand(chargeId));
-
-    public Task DeleteAsync(Guid chargeId) =>
-        _sender.Send(new DeleteChargeCommand(chargeId));
 
     public Task<IReadOnlyList<RecordChargeDto>> GetByIncidentAsync(Guid incidentId) =>
         _sender.Send(new GetChargesByIncidentQuery(incidentId));

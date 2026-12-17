@@ -132,14 +132,15 @@
                         </span>
                     </a>
                 </AuthorizeView>
+                @* The Charges screen is React too (classic retirement B5b): a plain anchor, never lit. *@
                 <AuthorizeView Policy="@ChargesPolicy" Context="navAdminChargesAuth">
-                    <NavLink class="nav-link" href="admin/charges" @onclick="OnNavClicked" title="Charges">
+                    <a href="/app/admin/charges" class="nav-link" @onclick="OnNavClicked" title="Charges">
                         <i class="bi bi-exclamation-diamond-fill"></i>
                         <span class="nav-link-label">
                             <span class="nav-label-full">Charges</span>
                             <span class="nav-label-short">Charges</span>
                         </span>
-                    </NavLink>
+                    </a>
                 </AuthorizeView>
 
                 @* Each link shows to holders of its page's permission (roadmap 1.3). *@

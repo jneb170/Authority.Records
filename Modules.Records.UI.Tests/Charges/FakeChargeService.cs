@@ -1,8 +1,3 @@
-using Modules.Records.Application.Charges.Commands.CreateCharge;
-using Modules.Records.Application.Charges.Commands.ImportDpsNibrsMapping;
-using Modules.Records.Application.Charges.Commands.ImportDpsOffenseCodes;
-using Modules.Records.Application.Charges.Commands.SeedCharges;
-using Modules.Records.Application.Charges.Commands.UpdateCharge;
 using Modules.Records.Application.DTOs;
 using Modules.Records.UI.Services;
 
@@ -22,13 +17,6 @@ internal sealed class FakeChargeService : IChargeService
         return Task.FromResult(Answer);
     }
 
-    public Task<Guid> CreateAsync(CreateChargeCommand command) => throw new NotSupportedException();
-    public Task UpdateAsync(UpdateChargeCommand command) => throw new NotSupportedException();
-    public Task<DpsOffenseCodeImportResult> ImportDpsOffenseCodesAsync(byte[] content, DateOnly? effectiveFrom = null) => throw new NotSupportedException();
-    public Task<DpsNibrsMappingImportResult> ImportDpsNibrsMappingAsync(byte[] content) => throw new NotSupportedException();
-    public Task ActivateAsync(Guid chargeId) => throw new NotSupportedException();
-    public Task DeactivateAsync(Guid chargeId) => throw new NotSupportedException();
-    public Task DeleteAsync(Guid chargeId) => throw new NotSupportedException();
     public Task<IReadOnlyList<RecordChargeDto>> GetByIncidentAsync(Guid incidentId) => throw new NotSupportedException();
     public Task<IReadOnlyList<RecordChargeDto>> GetByArrestAsync(Guid arrestId) => throw new NotSupportedException();
     public Task<IReadOnlyList<RecordChargeDto>> GetByCitationAsync(Guid citationId) => throw new NotSupportedException();
