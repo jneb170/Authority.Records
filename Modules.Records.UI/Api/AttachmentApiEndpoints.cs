@@ -33,7 +33,7 @@ namespace Modules.Records.UI.Api;
 /// the file streamed to the buffer, never held in memory, then <see cref="AddAttachmentCommand"/>. The route refuses only at
 /// the transport, with no audit row: a body over the host's limit (413), an upload past <c>api-upload</c> (429
 /// <c>upload-busy</c>: two at once per user, <c>Attachments:MaxConcurrentUploads</c> for the host), a body that is not the
-/// form (400 <c>invalid-upload</c>) and one still arriving after <c>Attachments:UploadTimeoutSeconds</c> (408
+/// form (400 <c>invalid-upload</c>), a <c>takenAt</c> without its offset (400 <c>validation</c>) and one still arriving after <c>Attachments:UploadTimeoutSeconds</c> (408
 /// <c>upload-timeout</c>, so a slow client cannot hold the host's places). It reads no agency setting: the agency's size and kinds, and the demo's 2 MB, are the
 /// validator's, refused with their audit row (413 <c>too-large</c>, 415 <c>attachment-kind-not-allowed</c>).</para>
 /// <para>Content and download (D16, D17, A7) send the file the request checked whole before the first byte, through
@@ -162,8 +162,10 @@ public static class AttachmentApiEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status408RequestTimeout)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
-            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            // The file's own refusals carry errors keyed Upload, as a validation failure does; routing's 415 for another
+            // Content-Type has none.
+            .ProducesValidationProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesValidationProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .WithMetadata(new RequestSizeLimitAttribute(uploads.MaxUploadBytes + AttachmentUploadReader.FormOverheadBytes))
@@ -177,7 +179,8 @@ public static class AttachmentApiEndpoints
                 + "future), in any order. What the file is is decided by its bytes, never its name or declared type. Needs records.write "
                 + $"and the {what}'s own write rules. 201 with the attachment (shown as withheld when it may name a protected victim "
                 + "and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that "
-                + $"is not the form (400 invalid-upload), a file over the server's {uploads.MaxUploadMegabytes} MB (413 too-large), "
+                + "is not the form (400 invalid-upload), a takenAt without its offset (400 validation on TakenAtUtc), a file over "
+                + $"the server's {uploads.MaxUploadMegabytes} MB (413 too-large), "
                 + $"a third upload of yours at once or past the server's {uploads.MaxConcurrentUploads} (429 upload-busy), and a body "
                 + $"still arriving after {uploads.UploadTimeoutSeconds} seconds (408 upload-timeout). Then, "
                 + "audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 "

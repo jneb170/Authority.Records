@@ -384,7 +384,8 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
     public async Task AFileWhoseBytesAreNotAKindTheAgencyTakes_IsUnsupported_WhateverItsNameOrType()
     {
         await NarrowAgencyBAsync();
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyB));
+        var account = await host.CreateUserAsync(RoleNames.Officer, ApiTestHost.AgencyB);
+        using var officer = await host.SignedInAsync(account);
         var route = $"/api/v1/incidents/{await CreateIncidentAsync(officer)}/attachments";
 
         // Text named and typed as a JPEG; a PDF where the agency takes images only.
@@ -394,6 +395,10 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             Assert.Equal(ApiProblems.AttachmentKindNotAllowedCode, Problem.Code(problem));
             Assert.True(problem.GetProperty("errors").EnumerateObject().Any());
         }
+
+        // The request's refusals, so each is audited.
+        Assert.Equal(2, (await host.AuditRowsForAsync(account.UserId))
+            .Count(r => r.RequestName == "AddAttachmentCommand" && r.Outcome == AuditOutcomes.Rejected));
     }
 
     // ---- Limits ----
@@ -475,8 +480,10 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
     [Fact]
     public async Task AThirdUploadOfOneUser_OrOnePastTheHosts_IsBusy_WhileTheOthersAreRead()
     {
-        using var first = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
-        using var second = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var firstAccount = await host.CreateUserAsync(RoleNames.Officer);
+        var secondAccount = await host.CreateUserAsync(RoleNames.Officer);
+        using var first = await host.SignedInAsync(firstAccount);
+        using var second = await host.SignedInAsync(secondAccount);
         var firstRoute = $"/api/v1/incidents/{await CreateIncidentAsync(first)}/attachments";
         var secondRoute = $"/api/v1/incidents/{await CreateIncidentAsync(second)}/attachments";
         var release = new TaskCompletionSource();
@@ -507,6 +514,14 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         foreach (var upload in held)
             Assert.Equal(HttpStatusCode.Created, (await upload).StatusCode);
         Assert.Equal(HttpStatusCode.Created, (await first.PostAsync(firstRoute, Form(Jpeg()))).StatusCode);
+
+        // A busy upload never reached its request: the files added are the only rows of it.
+        foreach (var (account, added) in new[] { (firstAccount, 3), (secondAccount, 1) })
+        {
+            var rows = await host.AuditRowsForAsync(account.UserId);
+            Assert.Equal(added, rows.Count(r => r.Category == AuditCategories.Change && r.ActionType == "Added"));
+            Assert.DoesNotContain(rows, r => r.RequestName == "AddAttachmentCommand");
+        }
     }
 
     // ---- Antiforgery ----
@@ -614,8 +629,14 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         await Assert.ThrowsAnyAsync<IOException>(async () => await (await response.Content.ReadAsStreamAsync()).CopyToAsync(received));
         Assert.True(received.Length < jpeg.Length);
 
-        Assert.Contains(await host.AuditRowsForAsync(account.UserId),
-            r => r.ActionType == IntegrityActions.RecordFileMismatch && r.RequestName == "DownloadAttachmentCommand");
+        // The alarm is raised after the request's own row, which says the download was made: the integrity row beside it
+        // names the same session and source, so the two are read together.
+        var rows = await host.AuditRowsForAsync(account.UserId);
+        var alarm = Assert.Single(rows, r => r.ActionType == IntegrityActions.RecordFileMismatch && r.RequestName == "DownloadAttachmentCommand");
+        var download = rows.Last(r => r.RequestName == "DownloadAttachmentCommand");
+        Assert.Equal(AuditSources.Api, alarm.Source);
+        Assert.NotNull(alarm.SessionId);
+        Assert.Equal(download.SessionId, alarm.SessionId);
     }
 
     // ---- The document ----
@@ -853,7 +874,8 @@ public sealed class AttachmentUploadTimeoutTests(AttachmentUploadTimeoutTests.Ho
     [Fact]
     public async Task ABodyStillArriving_WhenItsTimeRunsOut_IsRefused_AndFreesItsPlace()
     {
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var account = await host.CreateUserAsync(RoleNames.Officer);
+        using var officer = await host.SignedInAsync(account);
         var route = $"/api/v1/incidents/{await CreateIncidentAsync(officer)}/attachments";
         var never = new TaskCompletionSource();
         try
@@ -881,6 +903,9 @@ public sealed class AttachmentUploadTimeoutTests(AttachmentUploadTimeoutTests.Ho
         Assert.Equal(HttpStatusCode.Created, (await officer.PostAsync(route, AttachmentApiTests.Form(AttachmentApiTests.Jpeg()))).StatusCode);
         var incoming = Path.Combine(Path.GetDirectoryName(host.AttachmentStoreRoot)!, "incoming");
         Assert.True(!Directory.Exists(incoming) || Directory.GetFiles(incoming, "*", SearchOption.AllDirectories).Length == 0);
+        var rows = await host.AuditRowsForAsync(account.UserId);
+        Assert.Single(rows, r => r.Category == AuditCategories.Change && r.ActionType == "Added");
+        Assert.DoesNotContain(rows, r => r.RequestName == "AddAttachmentCommand");
     }
 
     public sealed class Host : ApiTestHost

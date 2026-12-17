@@ -18,7 +18,8 @@ namespace Modules.Records.Application.Attachments;
 /// check (<see cref="Sha256Stream"/>) fails while the response is sent. Never throws: the file is refused whether or not the
 /// row could be written, and a row that could not be written is logged as critical too.
 /// </remarks>
-public sealed class AttachmentIntegrityAlarm(IAuditWriter writer, ITenantProvider tenant, ILogger<AttachmentIntegrityAlarm> logger)
+public sealed class AttachmentIntegrityAlarm(
+    IAuditWriter writer, ITenantProvider tenant, IAuditOrigin origin, ILogger<AttachmentIntegrityAlarm> logger)
 {
     /// <summary>The <c>EventType</c> of the row.</summary>
     public const string Writer = "AttachmentIntegrity";
@@ -40,7 +41,9 @@ public sealed class AttachmentIntegrityAlarm(IAuditWriter writer, ITenantProvide
             fault.AttachmentId, fault.Reference, fault.RequestName);
 
         var scope = AuditScope.Current;
-        // The request's actor as its row reads it, or, outside the pipeline (PR 5's streaming check), the signed-in user.
+        // The request's actor and origin as its row reads them, or, outside the pipeline (PR 5's streaming check, after the
+        // request's row is written), the signed-in user and the HTTP request's own origin, so the row names the session and
+        // the address the file was going to.
         var (jurisdictionId, agencyId, userId) = scope?.Actor ?? AuditActor.Of(tenant);
         var entry = new AuditAccessEntry
         {
@@ -53,9 +56,9 @@ public sealed class AttachmentIntegrityAlarm(IAuditWriter writer, ITenantProvide
             JurisdictionId = jurisdictionId,
             AgencyId = jurisdictionId is null ? null : agencyId,
             UserId = userId,
-            Source = scope?.Source ?? AuditSources.System,
-            ClientAddress = scope?.ClientAddress,
-            SessionId = scope?.SessionId,
+            Source = scope?.Source ?? origin.Source,
+            ClientAddress = scope is null ? origin.ClientAddress : scope.ClientAddress,
+            SessionId = scope is null ? origin.SessionId : scope.SessionId,
             CorrelationId = scope?.CorrelationId,
             RequestName = fault.RequestName,
             Subjects =

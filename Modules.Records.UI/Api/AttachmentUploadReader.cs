@@ -15,7 +15,8 @@ namespace Modules.Records.UI.Api;
 /// in memory and never bound as an <see cref="IFormFile"/>, which buffers the whole body first), and the text parts
 /// <c>typeCode</c>, <c>title</c>, <c>description</c> and <c>takenAt</c>, in any order. It judges nothing about the file, the
 /// record or the user, which are the command's and audited: it refuses only what is not the form (400
-/// <c>invalid-upload</c>) and a file past the host's limit (413 <c>too-large</c>), before any request runs.
+/// <c>invalid-upload</c>), a <c>takenAt</c> without its offset (400 <c>validation</c> on <c>TakenAtUtc</c>) and a file
+/// past the host's limit (413 <c>too-large</c>), before any request runs, so with no audit row.
 /// </summary>
 internal static partial class AttachmentUploadReader
 {
