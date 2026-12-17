@@ -5,7 +5,7 @@
 // what the owner and the session say it may, and shows any refusal as the server words it. The list, preview and
 // download are always there for a reader; a withheld file is listed as withheld, never left out (D12, 1.27).
 import { useEffect, useState, type FormEvent } from 'react';
-import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { Download, Eye, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { Dialog, Heading, Modal } from 'react-aria-components';
 import type { AgencySettings } from '../api/agency';
@@ -128,6 +128,9 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
   const { data, error } = useQuery({
     ...attachmentsQuery(owner.route, owner.id, includeRemoved),
     enabled: ownerEnabled ? () => mayRead && ownerEnabled() : mayRead,
+    // "Show removed files" changes the key: the last list stays on screen (and the box keeps the focus) until the new
+    // one comes, and a failed read leaves the box there to untick.
+    placeholderData: keepPreviousData,
   });
   const types = useAttachmentTypes(user);
   const [adding, setAdding] = useState(false);
@@ -190,9 +193,11 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
               typeLabel={typeLabel(a.typeCode)}
               when={when}
               onEdit={() => setEditing(a)}
+              showingRemoved={includeRemoved}
               onChanged={async (text, leftList) => {
                 setDone(text);
-                if (leftList) focusAfterDialog(() => document.getElementById(headingId));
+                // The file's own heading keeps the focus while it is still listed; once it leaves, the section's.
+                focusAfterDialog(() => document.getElementById(leftList ? headingId : `attachment-${a.id}`));
                 await refresh();
               }}
             />
@@ -244,12 +249,15 @@ function AttachmentEntry({
   when,
   onEdit,
   onChanged,
+  showingRemoved,
 }: {
   attachment: Attachment;
   owner: AttachmentOwner;
   typeLabel: string;
   when: (utc: string) => string;
   onEdit: () => void;
+  /** Removed files are listed: a file removed now stays in the list. */
+  showingRemoved: boolean;
   /** After a removal or restore: what to say, and whether the file has left the list as shown (the focus moves). */
   onChanged: (text: string, leftList: boolean) => Promise<void>;
 }) {
@@ -294,7 +302,7 @@ function AttachmentEntry({
     <li className={styles.entry}>
       <article aria-labelledby={headingId}>
         <header className={styles.entryHead}>
-          <h3 id={headingId} className={styles.entryTitle}>
+          <h3 id={headingId} tabIndex={-1} className={styles.entryTitle}>
             <span className={styles.reference}>{a.reference}</span>{' '}
             {a.withheld ? 'Withheld' : a.title || 'Untitled'}
           </h3>
@@ -400,7 +408,7 @@ function AttachmentEntry({
         onCancel={() => setRemoving(false)}
         onRemoved={async () => {
           setRemoving(false);
-          await onChanged(`File ${a.reference} removed.`, true);
+          await onChanged(`File ${a.reference} removed.`, !showingRemoved);
         }}
       />
       {previewing && <PreviewDialog attachment={a} name={name} onClose={() => setPreviewing(false)} />}

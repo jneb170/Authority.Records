@@ -192,10 +192,6 @@ function sendWithXhr(
       done();
       reject(new TypeError('The upload could not reach the server.'));
     });
-    xhr.addEventListener('timeout', () => {
-      done();
-      reject(new TypeError('The upload could not reach the server.'));
-    });
     xhr.addEventListener('abort', () => {
       done();
       reject(new DOMException('The upload was cancelled.', 'AbortError'));

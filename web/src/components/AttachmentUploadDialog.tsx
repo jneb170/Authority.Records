@@ -63,7 +63,13 @@ function DetailFields({
   settings,
   user,
   isDisabled,
+  storedTakenAt,
+  focusTitle,
 }: {
+  /** The title takes the focus when the dialog opens (the edit's first field to change). */
+  focusTitle?: boolean;
+  /** On an edit, the time as stored: unchanged, it is sent back as it is and no occurrence is asked. */
+  storedTakenAt?: string;
   idPrefix: string;
   values: AttachmentDetailValues;
   errors: AttachmentErrors;
@@ -78,11 +84,12 @@ function DetailFields({
     { id: '', label: 'Not set' },
     ...(types.data ?? []).map((t) => ({ id: t.value, label: t.label })),
   ];
-  // A stored type the agency has since retired stays an option, so saving the label does not change it.
+  // A stored type the agency has since retired is shown as it is, but the server takes only a current one
+  // (AttachmentDetailRules.CheckTypeAsync): saving the label asks for another, on this field.
   if (values.typeCode && !typeOptions.some((o) => o.id === values.typeCode))
-    typeOptions.push({ id: values.typeCode, label: `${values.typeCode} (not in your agency's list)` });
+    typeOptions.push({ id: values.typeCode, label: `${values.typeCode} (no longer in your agency's list)` });
   const zone = settings.timeZoneId;
-  const asks = needsOccurrence(values.takenAt, zone, settings);
+  const asks = values.takenAt !== storedTakenAt && needsOccurrence(values.takenAt, zone, settings);
   return (
     <>
       <SelectField
@@ -111,6 +118,9 @@ function DetailFields({
         error={errors.title}
         maxLength={attachmentLimits.title}
         isReadOnly={isDisabled}
+        // The dialog pattern: the field the user came to change takes the focus when the dialog opens.
+        // eslint-disable-next-line jsx-a11y/no-autofocus
+        autoFocus={focusTitle}
       />
       <TextField
         id={`${idPrefix}-description`}
@@ -155,9 +165,15 @@ function DetailFields({
   );
 }
 
-/** The first field in error takes the focus once it is drawn as invalid, as an error summary's link would send it. */
+/**
+ * The first field in error takes the focus once it is drawn as invalid, as an error summary's link would send it: a text
+ * field's input (`aria-invalid`), or the button of a select or the file field, whose wrapper carries `data-invalid`.
+ */
 function focusFirstError(formId: string) {
-  focusWhenPresent(() => document.querySelector<HTMLElement>(`#${CSS.escape(formId)} [aria-invalid="true"]`));
+  const form = `#${CSS.escape(formId)}`;
+  focusWhenPresent(() =>
+    document.querySelector<HTMLElement>(`${form} [aria-invalid="true"], ${form} [data-invalid] button`),
+  );
 }
 
 /** Upload progress in words, at most every quarter, so a screen reader is told without being flooded. */
@@ -322,6 +338,7 @@ function UploadForm({
         isDisabled={uploading}
         error={errors.file}
         describeFile={(f) => `${f.name}, ${formatSize(f.size)}`}
+        focusOnOpen
         description={
           kinds.length
             ? `This agency takes ${kindsInWords(kinds)}${maxMegabytes > 0 ? `, up to ${maxMegabytes} MB each` : ''}.`
@@ -415,7 +432,9 @@ function DetailsForm({
   onSaved,
 }: Omit<AttachmentDetailsDialogProps, 'attachment'> & { attachment: Attachment }) {
   const formId = useId();
-  const [values, setValues] = useState(() => detailsOf(attachment, settings.timeZoneId));
+  // The label as opened: the values start from it, and an unchanged time goes back as stored.
+  const [stored] = useState(() => detailsOf(attachment, settings.timeZoneId));
+  const [values, setValues] = useState(stored);
   const [errors, setErrors] = useState<AttachmentErrors>({});
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -431,7 +450,7 @@ function DetailsForm({
     event.preventDefault();
     event.stopPropagation();
     if (busy) return;
-    const found = checkDetails(values, settings);
+    const found = checkDetails(values, settings, Date.now(), stored.takenAt);
     setErrors(found);
     if (Object.keys(found).length) {
       focusFirstError(formId);
@@ -446,7 +465,7 @@ function DetailsForm({
         description: values.description.trim() || null,
         // An unchanged time goes back as stored, to the second (the field holds minutes).
         takenAt:
-          values.takenAt === detailsOf(attachment, settings.timeZoneId).takenAt
+          values.takenAt === stored.takenAt
             ? attachment.takenAtUtc
               ? `${attachment.takenAtUtc.replace(/Z$/, '')}Z`
               : null
@@ -466,6 +485,8 @@ function DetailsForm({
   return (
     <form id={formId} noValidate onSubmit={(e) => void submit(e)} className={styles.dialogForm}>
       <DetailFields
+        storedTakenAt={stored.takenAt}
+        focusTitle
         idPrefix={formId}
         values={values}
         errors={errors}

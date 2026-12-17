@@ -226,14 +226,19 @@ describe('the list', () => {
     show();
     await screen.findByRole('heading', { name: /INC-A1/ });
     expect(screen.queryByRole('heading', { name: /INC-A4/ })).toBeNull();
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Show removed files' }));
+    const box = screen.getByRole('checkbox', { name: 'Show removed files' });
+    await userEvent.click(box);
     const entry = (await screen.findByRole('heading', { name: /INC-A4 Wrong one/ })).closest('li') as HTMLElement;
+    // The last list stays while the new one is read, so the box keeps the focus.
+    expect(screen.getByRole('checkbox', { name: 'Show removed files' })).toHaveFocus();
     expect(within(entry).getByText('Removed', { selector: 'span' })).toBeInTheDocument();
     expect(within(entry).getByText(/by Sgt Kim: Wrong report/)).toBeInTheDocument();
     expect(within(entry).queryByRole('button', { name: /Edit details/ })).toBeNull();
     await userEvent.click(within(entry).getByRole('button', { name: /Restore INC-A4/ }));
     expect(mock.restore).toHaveBeenCalledWith('r');
     expect(await screen.findByText('File INC-A4 restored.')).toBeInTheDocument();
+    // The pressed button is gone: the file's heading takes the focus.
+    await waitFor(() => expect(screen.getByRole('heading', { name: /INC-A4 Wrong one/ })).toHaveFocus());
   });
 
   it('removes a file only with a reason', async () => {
@@ -302,6 +307,8 @@ describe('the upload dialog', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: /Add file/ }));
     expect(await within(dialog).findByText('Choose a type for the attachment.')).toBeInTheDocument();
     expect(mock.upload).not.toHaveBeenCalled();
+    // The first field in error takes the focus: the select's button, which React Aria marks on its wrapper.
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: /Type/ })).toHaveFocus());
   });
 
   it("takes a new file's name as the title until one is typed", async () => {
@@ -388,7 +395,67 @@ describe('the upload dialog', () => {
   });
 });
 
+describe('preview and download', () => {
+  beforeEach(() => {
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:preview-1'), revokeObjectURL: vi.fn() }));
+  });
+
+  it('shows an image from memory and lets go of it when closed', async () => {
+    mock.content.mockResolvedValue(new Blob(['x'], { type: 'image/jpeg' }));
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Preview INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Preview of INC-A1 Front door/ });
+    expect(await within(dialog).findByRole('img', { name: 'From the street' })).toHaveAttribute('src', 'blob:preview-1');
+    expect(mock.content).toHaveBeenCalledWith('a1', expect.anything());
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview-1'));
+  });
+
+  it("says why a preview could not be shown, in the server's words", async () => {
+    mock.content.mockRejectedValue(new ApiProblem(404, { status: 404, code: 'not-found', detail: 'No attachment with that id.' }));
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Preview INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Preview of INC-A1/ });
+    expect(await within(dialog).findByText('No attachment with that id.')).toBeInTheDocument();
+  });
+
+  it('downloads the file under the name the server gives it', async () => {
+    mock.download.mockResolvedValue({ blob: new Blob(['x']), fileName: 'INC-A1-26-000123.jpg' });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Download INC-A1/ }));
+    await waitFor(() => expect(mock.download).toHaveBeenCalledWith('a1', 'INC-A1'));
+    expect(URL.createObjectURL).toHaveBeenCalled();
+  });
+});
+
 describe('editing the details', () => {
+  it('saves an unchanged time in a repeated hour without asking which', async () => {
+    // 06:30 UTC on 1 November 2026 is 01:30 CDT, the first of the two 01:30s in Chicago.
+    mock.list.mockResolvedValue(answer([file({ takenAtUtc: '2026-11-01T06:30:00' })]));
+    mock.update.mockResolvedValue(file());
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Edit details of INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit the details of INC-A1' });
+    expect(within(dialog).getByRole('textbox', { name: /Title/ })).toHaveFocus();
+    expect(within(dialog).queryByText('Which of the two times?')).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: /Save details/ }));
+    await waitFor(() =>
+      expect(mock.update).toHaveBeenCalledWith('a1', expect.objectContaining({ takenAt: '2026-11-01T06:30:00Z' })),
+    );
+  });
+
+  it('keeps what was typed when someone saved the details meanwhile', async () => {
+    mock.list.mockResolvedValue(answer([file()]));
+    mock.update.mockRejectedValue(new ApiProblem(409, { status: 409, code: 'concurrency', detail: 'Changed meanwhile.' }));
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Edit details of INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit the details of INC-A1' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Title/ }), ' (wide)');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Save details/ }));
+    expect(await within(dialog).findByText(/Close this dialog to see the newest details/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: /Title/ })).toHaveValue('Front door (wide)');
+  });
+
   it('sends every detail with the version it was opened at', async () => {
     mock.list.mockResolvedValue(answer([file({ takenAtUtc: '2026-12-09T14:30:15' })]));
     mock.update.mockResolvedValue(file({ title: 'Front door, wide' }));

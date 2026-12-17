@@ -73,7 +73,9 @@ test('a file is added, previewed, downloaded whole, removed with a reason and re
   await removed.getByRole('button', { name: /Restore/ }).click();
   await expect(section.getByText('File INC-A1 restored.')).toBeVisible();
   await section.getByText('Show removed files').click();
-  await expect(section.getByRole('article', { name: /INC-A1 Front door/ })).not.toContainText('Removed');
+  const restored = section.getByRole('article', { name: /INC-A1 Front door/ });
+  await expect(restored).toBeVisible();
+  await expect(restored).not.toContainText('Removed');
 
   // Outside Modify the file is listed and can be opened, but not changed.
   await page.getByRole('button', { name: /^Release/ }).click();

@@ -44,6 +44,7 @@
 
 .entryTitle {
   margin: 0;
+  outline-offset: var(--focus-ring-offset);
   font-size: var(--font-size-400);
   overflow-wrap: anywhere;
 }
@@ -144,10 +145,6 @@
 .progressWords {
   margin: 0;
   font-size: var(--font-size-200);
-}
-
-.progressWords:empty {
-  display: none;
 }
 
 /* The preview: the form dialog's surface, wider for an image. */

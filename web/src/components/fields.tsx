@@ -273,6 +273,8 @@ export interface FileFieldProps {
   id?: string;
   /** How the chosen file is described under the button: its name and size, by default its name. */
   describeFile?: (file: File) => string;
+  /** Only where the dialog pattern puts focus on the field (a dialog that opens to ask for it). */
+  focusOnOpen?: boolean;
 }
 
 /**
@@ -291,6 +293,7 @@ export function FileField({
   isDisabled,
   id,
   describeFile = (f) => f.name,
+  focusOnOpen,
 }: FileFieldProps) {
   const baseId = useId();
   const buttonId = id ?? `${baseId}-choose`;
@@ -332,10 +335,12 @@ export function FileField({
         >
           <AriaButton
             id={buttonId}
+            // The dialog pattern: the first field takes the focus when its dialog opens.
+            // eslint-disable-next-line jsx-a11y/no-autofocus
+            autoFocus={focusOnOpen}
             isDisabled={isDisabled}
             aria-labelledby={`${labelId} ${buttonId}`}
             aria-describedby={describedBy}
-            aria-invalid={error ? true : undefined}
             className={styles.fileButton}
           >
             <Paperclip aria-hidden="true" />

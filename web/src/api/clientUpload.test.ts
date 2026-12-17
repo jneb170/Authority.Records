@@ -38,7 +38,9 @@ function fakeXhr(answers: { status: number; body?: unknown }[], sent: Sent[]) {
     }
     send(body: FormData) {
       sent.push({ url: this.url, headers: this.headers, body });
-      const answer = answers.shift() ?? { status: 500 };
+      // No answer left: the upload hangs until it is aborted.
+      const answer = answers.shift();
+      if (!answer) return;
       queueMicrotask(() => {
         for (const loaded of [50, 100])
           this.upload.dispatchEvent(Object.assign(new Event('progress'), { loaded, total: 100, lengthComputable: true }));
@@ -118,6 +120,15 @@ describe('postFormWithProgress', () => {
     );
     stop();
     expect(heard).toEqual(['/api/v1/arrests/a1/attachments']);
+  });
+
+  it('stops an upload under way when aborted, and says so as fetch does', async () => {
+    vi.stubGlobal('XMLHttpRequest', fakeXhr([], sent));
+    const controller = new AbortController();
+    const upload = postFormWithProgress('/api/v1/incidents/i1/attachments', new FormData(), { signal: controller.signal });
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    controller.abort();
+    await expect(upload).rejects.toMatchObject({ name: 'AbortError' });
   });
 
   it('stops when aborted, as fetch does', async () => {

@@ -85,7 +85,13 @@ type DetailSettings = TimeModes & Pick<AgencySettings, 'timeZoneId' | 'attachmen
  * (`attachmentTypeRequired`), a title, the lengths, no control characters, and a time neither in the future (beyond the
  * server's five minutes of a camera's clock) nor before 1900. Whether the type is in the agency's list is the server's.
  */
-export function checkDetails(v: AttachmentDetailValues, settings: DetailSettings, now: number = Date.now()): AttachmentErrors {
+export function checkDetails(
+  v: AttachmentDetailValues,
+  settings: DetailSettings,
+  now: number = Date.now(),
+  /** The time as stored, on an edit: left unchanged it goes back as stored and is not checked again. */
+  storedTakenAt?: string,
+): AttachmentErrors {
   const zone = settings.timeZoneId;
   const modes = settings;
   const errors: AttachmentErrors = {};
@@ -101,7 +107,7 @@ export function checkDetails(v: AttachmentDetailValues, settings: DetailSettings
     errors.description = `The description cannot be longer than ${attachmentLimits.description.toLocaleString('en-US')} characters.`;
   else if (controlCharactersMultiline.test(description))
     errors.description = 'The description cannot hold control characters or text-direction marks.';
-  if (v.takenAt) {
+  if (v.takenAt && v.takenAt !== storedTakenAt) {
     const r = resolveLocal(v.takenAt, zone);
     if (!r) errors.takenAt = 'Enter a date and time, or leave it empty.';
     else if (r.kind === 'nonexistent' && (modes.nonexistentLocalTime ?? 'Reject') === 'Reject')
