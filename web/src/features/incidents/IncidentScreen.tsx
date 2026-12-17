@@ -54,6 +54,8 @@ import { takeHandover } from './handover';
 import { LifecycleBar } from './LifecycleBar';
 import { lifecycleActions, readinessStep } from './lifecycle';
 import { NarrativesSection } from '../../components/NarrativesSection';
+import { AttachmentsSection } from '../../components/AttachmentsSection';
+import { incidentAttachmentOwner } from './incidentAttachments';
 import { incidentNarrativeOwner } from './incidentNarratives';
 import { IncidentPropertySection } from '../property/IncidentPropertySection';
 import { IncidentVehiclesSection } from '../vehicles/IncidentVehiclesSection';
@@ -845,6 +847,26 @@ function IncidentEditor({
               headingId="sec-narratives"
             />
           </section>
+
+          {/* Files (roadmap 1.8): withheld, not shown empty, without records.read. Changed only in Modify (A12). */}
+          {hasPermission(user, Permissions.recordsRead) && (
+            <section className={styles.card} aria-labelledby="sec-attachments">
+              <h2 id="sec-attachments" tabIndex={-1} className={`${styles.cardTitle} ${styles.anchorTarget}`}>
+                Attachments
+              </h2>
+              <AttachmentsSection
+                owner={incidentAttachmentOwner(incident.id, user, {
+                  isEditing: editing && editability.sections.attachments,
+                  offersModify: canEdit && !editing && !lock.takenOver && editability.sections.attachments,
+                  onActivity: () => lock.noteActivity(),
+                  enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+                })}
+                user={user}
+                settings={settings}
+                headingId="sec-attachments"
+              />
+            </section>
+          )}
 
           {/* Property (roadmap 1.10): withheld, not shown empty, without property.read. It needs no lock on the report. */}
           {hasPermission(user, Permissions.propertyRead) && (

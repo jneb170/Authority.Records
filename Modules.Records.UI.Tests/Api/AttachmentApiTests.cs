@@ -448,10 +448,12 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         var narrow = await JsonAsync(await officer.GetAsync("/api/v1/agency/settings"));
         Assert.Equal(1, narrow.GetProperty("attachmentMaxFileMegabytes").GetInt32());
         Assert.Equal(["Image"], narrow.GetProperty("attachmentFileKinds").EnumerateArray().Select(k => k.GetString()));
+        Assert.False(narrow.GetProperty("attachmentTypeRequired").GetBoolean());
         using var wide = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var widest = await JsonAsync(await wide.GetAsync("/api/v1/agency/settings"));
         Assert.Equal(Host.HostMegabytes, widest.GetProperty("attachmentMaxFileMegabytes").GetInt32());
         Assert.Equal(["Image", "Pdf"], widest.GetProperty("attachmentFileKinds").EnumerateArray().Select(k => k.GetString()));
+        Assert.True(widest.GetProperty("attachmentTypeRequired").GetBoolean());
     }
 
     [Fact]
@@ -687,6 +689,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         await host.SetAgencySettingAsync(ApiTestHost.AgencyB, ConfigurationKeys.AttachmentMaxFileMegabytes, "1");
         await host.SetAgencySettingAsync(ApiTestHost.AgencyB, ConfigurationKeys.AttachmentMaxPerRecord, "10");
         await host.SetAgencySettingAsync(ApiTestHost.AgencyB, ConfigurationKeys.AttachmentFileKinds, "Image");
+        await host.SetAgencySettingAsync(ApiTestHost.AgencyB, ConfigurationKeys.AttachmentTypeRequired, "Off");
     }
 
     private void AssertBufferEmpty()

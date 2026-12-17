@@ -187,3 +187,64 @@
   margin: 0;
   padding-inline-start: calc(1.25rem + var(--space-2));
 }
+
+/* A file field (FileField): the choose button inside a drop zone that is never the only way in. */
+.dropZone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-width) dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.dropZone[data-drop-target] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+}
+
+.dropZone[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.fileButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-size: var(--control-font-size);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fileButton svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.fileButton[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.fileButton[data-disabled] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.field[data-invalid] .fileButton {
+  border-color: var(--color-danger);
+}
+
+.fileChosen {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

@@ -75,6 +75,8 @@ import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { ArrestCharges } from './ArrestCharges';
 import { ArrestLocation } from './ArrestLocation';
 import { NarrativesSection } from '../../components/NarrativesSection';
+import { AttachmentsSection } from '../../components/AttachmentsSection';
+import { arrestAttachmentOwner } from './arrestAttachments';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { arrestNarrativeOwner } from './arrestNarratives';
 import { SnapshotSection } from './SnapshotSection';
@@ -1140,6 +1142,25 @@ function ArrestEditor({
                 settings={settings}
                 addTitleId="arrest-narrative-add-title"
                 headingId="arrest-sec-narratives"
+              />
+            </section>
+          )}
+          {/* Files (roadmap 1.8): withheld, not shown empty, without records.read. Changed only in Modify (A12). */}
+          {can.narratives && (
+            <section className={styles.card} aria-labelledby="arrest-sec-attachments">
+              <h2 id="arrest-sec-attachments" tabIndex={-1} className={styles.cardTitle}>
+                Attachments
+              </h2>
+              <AttachmentsSection
+                owner={arrestAttachmentOwner(arrest.id, user, {
+                  isEditing: editing && editableStatuses.includes(arrest.status),
+                  offersModify: mayModify && !editing,
+                  onActivity: lock.noteActivity,
+                  enabled: unlessDeleted(queryClient, arrest.id),
+                })}
+                user={user}
+                settings={settings}
+                headingId="arrest-sec-attachments"
               />
             </section>
           )}

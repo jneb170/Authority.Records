@@ -50,6 +50,8 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// <param name="AttachmentMaxFileMegabytes">The largest file an upload may be, in megabytes: the smaller of the agency's
 /// <c>AttachmentMaxFileMegabytes</c> and the host's <c>Attachments:MaxUploadMegabytes</c> (A6), so the dialog never offers a
 /// size the route refuses. A demo account's own limit is smaller still, and its refusal says so.</param>
+/// <param name="AttachmentTypeRequired">Whether an attachment needs a type (the agency's <c>AttachmentTypeRequired</c>
+/// setting, on by default), so the upload dialog marks it required; the validator refuses one without it either way.</param>
 public sealed record ClientSettingsDto(
     Guid AgencyId,
     string? AgencyName,
@@ -66,7 +68,8 @@ public sealed record ClientSettingsDto(
     bool CitationMinimumWaivedOnEarlierHearingDemand,
     bool CitationCorrectionReasonRequired,
     IReadOnlyList<string> AttachmentFileKinds,
-    int AttachmentMaxFileMegabytes);
+    int AttachmentMaxFileMegabytes,
+    bool AttachmentTypeRequired);
 
 /// <summary>Keyboard shortcuts as the browser names them, such as <c>Alt+N</c> or <c>F2</c>.</summary>
 public sealed record ClientHotkeysDto(string New, string Modify, string Save, string Release)
@@ -107,7 +110,8 @@ public sealed class GetClientSettingsHandler(
             CitationMinimumWaivedOnEarlierHearingDemand: settings.State.CitationMinimumWaivedOnEarlierHearingDemand,
             CitationCorrectionReasonRequired: CitationCorrectionReasonModes.IsRequired(settings.Effective(ConfigurationKeys.CitationCorrectionReason)),
             AttachmentFileKinds: attachments.FileKinds,
-            AttachmentMaxFileMegabytes: Math.Min(attachments.MaxFileMegabytes, uploads.Value.MaxUploadMegabytes));
+            AttachmentMaxFileMegabytes: Math.Min(attachments.MaxFileMegabytes, uploads.Value.MaxUploadMegabytes),
+            AttachmentTypeRequired: attachments.TypeRequired);
     }
 
     // The shortcuts that apply to the caller: the jurisdiction's, each replaced by the caller's own where they set one (roadmap 5.3).

@@ -19,6 +19,8 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { LockBadge } from '../../components/LockBadge';
 import { NarrativesSection } from '../../components/NarrativesSection';
+import { AttachmentsSection } from '../../components/AttachmentsSection';
+import { citationAttachmentOwner } from './citationAttachments';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -570,6 +572,22 @@ function CitationRecord({
                 settings={settings}
                 addTitleId="citation-narrative-title"
                 headingId="citation-narratives-title"
+              />
+            </Card>
+          )}
+          {/* Files (roadmap 1.8): withheld, not shown empty, without records.read. Changed only while edited (A12). */}
+          {canReadRecords && (
+            <Card id="citation-attachments" title="Attachments">
+              <AttachmentsSection
+                owner={citationAttachmentOwner(citation.id, user, {
+                  isEditing: edit.editing,
+                  offersModify: edit.offersModify,
+                  onActivity: edit.lock.noteActivity,
+                  enabled: notDeleted,
+                })}
+                user={user}
+                settings={settings}
+                headingId="citation-attachments-title"
               />
             </Card>
           )}

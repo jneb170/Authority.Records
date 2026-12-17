@@ -15,6 +15,8 @@ import { hasPermission, useCurrentUser, type CurrentUser } from '../../auth/sess
 import { Button } from '../../components/Button';
 import { PrintReportButton } from '../../components/DownloadButtons';
 import { NarrativesSection } from '../../components/NarrativesSection';
+import { AttachmentsSection } from '../../components/AttachmentsSection';
+import { caseAttachmentOwner } from './caseAttachments';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { NotFoundScreen } from '../../layout/NotFoundScreen';
@@ -208,6 +210,22 @@ function CaseView({
               settings={settings}
               addTitleId="case-supplement-title"
               headingId="narratives-title"
+            />
+          </Section>
+        )}
+        {/* Files on the case itself (roadmap 1.8): later material after the report is closed goes here (D6). Left out
+            without records.read. A case has no Modify: they change when this session may work the case (A12). */}
+        {hasPermission(user, Permissions.recordsRead) && (
+          <Section
+            id="attachments"
+            title="Case attachments"
+            lead="Files on the case: later photos, statements and papers. The report's own files are on the incident."
+          >
+            <AttachmentsSection
+              owner={caseAttachmentOwner(detail, user)}
+              user={user}
+              settings={settings}
+              headingId="attachments-title"
             />
           </Section>
         )}
