@@ -6,6 +6,8 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Attachments.Queries.GetAttachmentsByOwner;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
@@ -78,6 +80,9 @@ public sealed class RestrictedScopeTests : OrganizationHarness
             _roles, sp.GetRequiredService<IAgencyRolePermissions>(), sp.GetRequiredService<IUserOrganization>()));
         // The prints read the agency's logo; none is stored here.
         services.AddSingleton<IMugshotStorageService, NoFiles>();
+        // A case's files (roadmap 1.8), held in memory.
+        services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
+        services.AddSingleton<IAttachmentScanner, Shared.Infrastructure.Attachments.NoAttachmentScanner>();
     }
 
     private sealed class NoFiles : IMugshotStorageService
@@ -612,6 +617,45 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         // The refused changes' rows, typed as the task, are decided by the task's case as its change rows are.
         Assert.False(Assert.Single(refusedTaskRows, r => r.AggregateId == coveredTask).RecordRestricted);
         Assert.True(Assert.Single(refusedTaskRows, r => r.AggregateId == outsideTask).RecordRestricted);
+    }
+
+    /// <summary>
+    /// Roadmap 1.8, D10 and D34: a file on a case is the case's, so a case seen through the unit it is assigned to shows its
+    /// files and the audit rows about them, its incident staying hidden; the other case's file's rows are withheld.
+    /// </summary>
+    [Fact]
+    public async Task A_case_seen_through_the_unit_it_is_assigned_to_shows_its_files_and_their_audit_rows()
+    {
+        var layout = await LayoutAsync();
+        var covered = await OpenCaseAsync(layout.ByA3, layout.North);
+        var outside = await OpenCaseAsync(layout.ByA2, layout.South);
+        await using var uploads = new TestUploads();
+        var coveredFile = await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Case, covered,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "SECRETTITLE lab report"));
+        var outsideFile = await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Case, outside,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "SECRETTITLE lab report"));
+        await SensitiveAsync(layout.ByA3, layout.ByA2);
+        await UnitsOnAsync();
+        await OfficerHoldsAsync(Permissions.RestrictedSensitive, PermissionScope.Unit, Permissions.AuditRead);
+
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.Equal(coveredFile.Id, Assert.Single(await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Case, covered))).Id);
+        Assert.Empty(await IncidentsSeenAsync(OfficerA, layout.ByA3));
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        var rows = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordType: AuditSubjects.Attachment, PageSize: 200)))).Items;
+        AsAdminA();
+
+        // The file's added row names it by its title; the officer's own list is about the case.
+        var aboutCovered = rows.Where(r => r.AggregateId == coveredFile.Id).ToList();
+        Assert.Contains(aboutCovered, r => r.Payload.Contains("SECRETTITLE", StringComparison.Ordinal));
+        Assert.All(aboutCovered, r => Assert.False(r.RecordRestricted, r.ActionType));
+        var aboutOutside = rows.Where(r => r.AggregateId == outsideFile.Id).ToList();
+        Assert.NotEmpty(aboutOutside);
+        Assert.All(aboutOutside, r =>
+        {
+            Assert.True(r.RecordRestricted, r.ActionType);
+            Assert.DoesNotContain("SECRETTITLE", r.Payload);
+        });
     }
 
     [Fact]

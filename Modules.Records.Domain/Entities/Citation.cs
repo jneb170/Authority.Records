@@ -438,6 +438,13 @@ namespace Modules.Records.Domain.Entities
         }
 
         /// <summary>
+        /// The citation's edit rules for its attachments (roadmap 1.8, D6), as an arrest's: free on a draft no one else holds,
+        /// the editor's lock afterwards. Whether a closed, archived, void or deleted citation takes any is the caller's to
+        /// refuse first: none does, whatever the editor may override.
+        /// </summary>
+        public void EnsureCanChangeAttachments(IModificationContext context) => EnsureCanChangeNibrs(context);
+
+        /// <summary>
         /// Changes the NIBRS arrestee fields, under the citation's own edit rules: free on a draft, the
         /// editor's lock afterwards; an issued citation can still be corrected here, since these are
         /// reporting data, not the printed charging document. Refuses only what the FBI could never

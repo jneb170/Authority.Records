@@ -10,6 +10,8 @@ using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Behaviors;
 using Modules.Records.Application.Common.Exceptions;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
+using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Application.DTOs;
@@ -171,6 +173,69 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
             HandleUpload(upload, isDemo: true, options, () => nextCalled = true));
 
         Assert.False(nextCalled);
+    }
+
+    [Fact]
+    public async Task Attachments_CountAgainstTheCreateCap_AndAnUploadIsExemptFromTheSizeCap()
+    {
+        // Roadmap 1.8, A4: a file attached is a record created, and its size is the validator's (A6), not the text cap's.
+        var options = new DemoRateLimitOptions { MaxCreatesPerWindow = 3, WindowMinutes = 60, MaxBytesPerWrite = 16 };
+        await SeedAttachmentsAsync(_demoUserId, count: 2, sizeBytes: 1);
+        var upload = new AddAttachmentCommand(AttachmentOwnerTypes.Incident, Guid.NewGuid(), null!, "ScenePhotograph",
+            "A title much longer than the sixteen bytes the text cap allows");
+
+        var nextCalled = false;
+        await RunBehavior<AddAttachmentCommand, AttachmentDto?>(upload, null, isDemo: true, options, () => nextCalled = true);
+        Assert.True(nextCalled);
+
+        await SeedAttachmentsAsync(_demoUserId, count: 1, sizeBytes: 1); // the bucket is full now
+        nextCalled = false;
+        await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
+            RunBehavior<AddAttachmentCommand, AttachmentDto?>(upload, null, isDemo: true, options, () => nextCalled = true));
+        Assert.False(nextCalled);
+    }
+
+    [Fact]
+    public async Task A_demo_accounts_upload_past_the_demos_file_space_is_refused()
+    {
+        // Roadmap 1.8, A4: removed files and every agency's count, since their files stay on the disk until the reset.
+        var options = new DemoRateLimitOptions { MaxAttachmentTotalMegabytes = 1 };
+        await SeedAttachmentsAsync(_demoUserId, count: 2, sizeBytes: 400 * 1024, removeOne: true, otherAgencies: true);
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var tenant = new FixedTenantProvider(_jurisdictionId, _demoUserId);
+
+        await AttachmentDemoSpace.EnsureRoomAsync(db, new StubCurrentUser(true), tenant, options, 224 * 1024, CancellationToken.None);
+        var refused = await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
+            AttachmentDemoSpace.EnsureRoomAsync(db, new StubCurrentUser(true), tenant, options, 224 * 1024 + 1, CancellationToken.None));
+        Assert.Equal(AttachmentDemoSpace.FullMessage, refused.Message);
+
+        // Not a demo account, or the limit off: no limit.
+        await AttachmentDemoSpace.EnsureRoomAsync(db, new StubCurrentUser(false), tenant, options, 10 * 1024 * 1024, CancellationToken.None);
+        await AttachmentDemoSpace.EnsureRoomAsync(db, new StubCurrentUser(true), tenant, new DemoRateLimitOptions { MaxAttachmentTotalMegabytes = 0 },
+            10 * 1024 * 1024, CancellationToken.None);
+    }
+
+    private async Task SeedAttachmentsAsync(Guid userId, int count, long sizeBytes, bool removeOne = false, bool otherAgencies = false)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var ids = new List<Guid>();
+        for (var i = 0; i < count; i++)
+        {
+            // Each on a record of its own; in agencies of their own when asked, since the space is the demo jurisdiction's.
+            var file = new AttachmentFactory().Create(_jurisdictionId, otherAgencies ? Guid.NewGuid() : _agencyId, AttachmentOwnerTypes.Incident, Guid.NewGuid(), 1,
+                new AttachmentDetails(null, "Seeded", null, null),
+                new AttachmentFile("seeded.jpg", "image/jpeg", sizeBytes, new string('a', 64)), AttachmentScanStatuses.NotScanned, userId);
+            if (removeOne && i == 0)
+                file.Remove("Added in error.", userId);
+            db.Attachments.Add(file);
+            ids.Add(file.Id);
+        }
+        await db.SaveChangesAsync();
+        await db.Attachments.IgnoreQueryFilters()
+            .Where(x => ids.Contains(x.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.CreatedBy, userId).SetProperty(x => x.CreatedAt, DateTime.UtcNow));
     }
 
     [Fact]

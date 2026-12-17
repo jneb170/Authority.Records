@@ -119,6 +119,7 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             + await CountSince(_db.VictimPseudonyms, userId, cutoff, cancellationToken)
             + await CountSince(_db.NibrsSubmissions, userId, cutoff, cancellationToken)
             + await CountSince(_db.EvidenceItems, userId, cutoff, cancellationToken)
+            + await CountSince(_db.Attachments, userId, cutoff, cancellationToken)
             + await ResponsesLoadedSince(userId, cutoff, cancellationToken);
 
         if (created >= limit)
@@ -150,6 +151,7 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         await AddCountsByCreator(_db.VictimPseudonyms, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.NibrsSubmissions, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.EvidenceItems, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.Attachments, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddResponsesByLoader(jurisdictionId, cutoff, perCreator, cancellationToken);
 
         // Under the cap even counting everyone: no need to ask who the creators are.

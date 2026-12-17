@@ -99,6 +99,13 @@ public static class AuditSubjects
     /// <summary>An evidence item (roadmap 1.11), by its id: the record type its change rows carry.</summary>
     public const string EvidenceItem = "EvidenceItem";
 
+    /// <summary>
+    /// A file on a record (roadmap 1.8, D21), by its id: what a request on the attachment alone is about, and the record type
+    /// its change rows carry. <c>AuditRecordStamp</c> and the audit viewer resolve it to the record it is on (D34), a case's to
+    /// the case's incident.
+    /// </summary>
+    public const string Attachment = "Attachment";
+
     /// <summary>An item of an agency's picklist, by its id: the record type its change rows carry, "Picklist" (1.25 PR 14).</summary>
     public const string PicklistItem = "Picklist";
 
@@ -110,7 +117,7 @@ public static class AuditSubjects
         Incident, Arrest, Citation, Name, Location, Narrative, Case, Mugshot, Involvement, Charge, User, Role,
         CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
-        NibrsSubmission, EvidenceItem, PicklistItem, NameNickname,
+        NibrsSubmission, EvidenceItem, PicklistItem, NameNickname, Attachment,
     };
 
     /// <summary>
@@ -147,6 +154,11 @@ public static class AuditSubjects
     {
         if (string.IsNullOrWhiteSpace(ownerType))
             return "Unknown";
+
+        // The owner type of a property item on a report or an attachment is "Property"; its audit type is PropertyItem (roadmap
+        // 1.8, D21), so a refused request about one names it.
+        if (string.Equals(ownerType.Trim(), "Property", StringComparison.OrdinalIgnoreCase))
+            return PropertyItem;
 
         foreach (var known in All)
         {

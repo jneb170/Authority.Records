@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
+using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Attachments.Queries.GetAttachment;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Cases.Commands.AssignCaseTask;
 using Modules.Records.Application.Cases.Commands.CancelCaseTask;
@@ -23,6 +25,7 @@ using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
+using Shared.Infrastructure.Attachments;
 
 namespace Infrastructure.IntegrationTests.Restrictions;
 
@@ -37,9 +40,15 @@ public sealed class AuditRecordStampTests : MasterIndexHarness
 {
     private static readonly Guid Supervisor = Guid.NewGuid();
 
-    /// <summary>Anyone may be given a case task here: the harness's directory lists nobody.</summary>
-    protected override void ConfigureServices(IServiceCollection services) =>
+    /// <summary>
+    /// Anyone may be given a case task here: the harness's directory lists nobody. Files are kept in memory (roadmap 1.8).
+    /// </summary>
+    protected override void ConfigureServices(IServiceCollection services)
+    {
         services.AddSingleton<ICaseAssigneeDirectory>(new AnyoneCanHoldCases());
+        services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
+        services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
+    }
 
     private sealed class AnyoneCanHoldCases : ICaseAssigneeDirectory
     {
@@ -315,5 +324,114 @@ public sealed class AuditRecordStampTests : MasterIndexHarness
             .ToDictionaryAsync(r => r.Id, r => r.RestrictedRecordId);
         foreach (var (name, (row, expected)) in rows)
             Assert.True(expected == stamped[row.Id], $"{name}: expected {expected}, stamped {stamped[row.Id]}");
+    }
+
+    [Fact]
+    public async Task An_attachments_rows_are_stamped_with_its_report_a_cases_with_the_cases_incident_and_withheld_with_it()
+    {
+        // Roadmap 1.8, D34: a file on a report, and a file on the report's case, each with its change rows and the view of its
+        // details, which name only the file.
+        As(UserA, RoleNames.Officer);
+        var incidentId = await CreateIncidentAsync();
+        ActWith(null);
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        await using var uploads = new TestUploads();
+        var onReport = await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Incident, incidentId,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Informant Jones at the door"));
+        var onCase = await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Case, caseId,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Informant Jones, second visit"));
+        await Send(new GetAttachmentQuery(onReport.Id));
+        await Send(new GetAttachmentQuery(onCase.Id));
+
+        await using (var db = CreateDb())
+        {
+            var rows = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+                .Where(r => r.AggregateId == onReport.Id || r.AggregateId == onCase.Id).ToListAsync();
+            Assert.Equal(4, rows.Count);
+            Assert.All(rows, r => Assert.Equal(incidentId, r.RestrictedRecordId));
+        }
+
+        // The report is restricted afterwards: the administrator, who holds no restricted.sensitive, reads none of the rows'
+        // text, and a reader who may see the report reads it all.
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Informant."));
+
+        As(Guid.NewGuid(), RoleNames.Admin);
+        var withheld = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(r => r.AggregateId == onReport.Id || r.AggregateId == onCase.Id).ToList();
+        Assert.Equal(4, withheld.Count);
+        Assert.All(withheld, r =>
+        {
+            Assert.True(r.RecordRestricted, r.ActionType);
+            Assert.Equal(AuditLogQueryExecutor.RestrictedMessage, r.Message);
+            Assert.DoesNotContain("Jones", r.Payload);
+        });
+
+        As(Guid.NewGuid(), RoleNames.Command);
+        var shown = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(r => r.AggregateId == onReport.Id || r.AggregateId == onCase.Id).ToList();
+        Assert.Equal(4, shown.Count);
+        Assert.All(shown, r => Assert.False(r.RecordRestricted, r.ActionType));
+    }
+
+    [Fact]
+    public async Task An_attachments_rows_without_a_stamp_are_decided_by_its_record_and_another_agencys_case_file_is_closed()
+    {
+        // Roadmap 1.8, D34: a row written before stamping names only the file, so the viewer finds the record from the file: a
+        // report's, a case's through the case's incident; another agency's case cannot be decided in the reader's agency.
+        As(UserA, RoleNames.Officer);
+        var incidentId = await CreateIncidentAsync();
+        ActWith(null);
+        var caseId = await Send(new OpenCaseCommand(incidentId));
+        await using var uploads = new TestUploads();
+        var onReport = await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Incident, incidentId,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Informant Jones at the door"));
+        var onCase = await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Case, caseId,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Informant Jones, second visit"));
+        ActAs(UserB, AgencyB);
+        ActWith(null);
+        var otherCaseId = await Send(new OpenCaseCommand(await CreateIncidentAsync()));
+        var otherAgencys = await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Case, otherCaseId,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Informant Smith"));
+        Guid[] ours = [onReport.Id, onCase.Id];
+        Guid[] all = [.. ours, otherAgencys.Id];
+        await using (var db = CreateDb())
+            Assert.Equal(3, await db.AuditLogReadModels.IgnoreQueryFilters().Where(r => all.Contains(r.AggregateId))
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.RestrictedRecordId, (Guid?)null)));
+
+        As(Supervisor, RoleNames.Supervisor);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incidentId, RestrictionCategories.Sensitive, "Informant."));
+
+        // The agency's viewer finds the report from each of its files' rows: withheld from the administrator, shown to a reader
+        // who may see the report. Another agency's rows are not in it.
+        As(Guid.NewGuid(), RoleNames.Admin);
+        var asAdmin = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(r => all.Contains(r.AggregateId)).ToList();
+        Assert.Equal(ours.Order(), asAdmin.Select(r => r.AggregateId).Order());
+        Assert.All(asAdmin, r =>
+        {
+            Assert.True(r.RecordRestricted, r.ActionType);
+            Assert.DoesNotContain("Informant", r.Payload);
+        });
+        As(Guid.NewGuid(), RoleNames.Command);
+        var asCommand = (await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(PageSize: 200)))).Items
+            .Where(r => all.Contains(r.AggregateId)).ToList();
+        Assert.Equal(ours.Order(), asCommand.Select(r => r.AggregateId).Order());
+        Assert.All(asCommand, r => Assert.False(r.RecordRestricted, r.ActionType));
+
+        // The super-user's viewer, which has no agency, cannot decide a case's file by the case: the other agency's, on a
+        // report under no restriction, is closed all the same, and so is this agency's.
+        Guid[] caseFiles = [onCase.Id, otherAgencys.Id];
+        ActInRole(RoleNames.Super);
+        ActAs(UserB, Guid.Empty);
+        var asSuper = (await Send(new GetSuperAuditLogsQuery(new AuditLogSearchRequest(
+                FromUtc: DateTime.UtcNow.AddDays(-15), ToUtc: DateTime.UtcNow.AddDays(15), PageSize: 200)))).Items
+            .Where(r => all.Contains(r.AggregateId)).ToList();
+        Assert.Equal(all.Order(), asSuper.Select(r => r.AggregateId).Order());
+        Assert.All(asSuper.Where(r => caseFiles.Contains(r.AggregateId)), r =>
+        {
+            Assert.True(r.RecordRestricted, r.ActionType);
+            Assert.DoesNotContain("Informant", r.Payload);
+        });
     }
 }

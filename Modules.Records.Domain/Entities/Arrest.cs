@@ -379,6 +379,13 @@ namespace Modules.Records.Domain.Entities
         public void EnsureCanChangePhotos(IModificationContext context) => EnsureCanChangeNibrs(context);
 
         /// <summary>
+        /// The arrest's edit rules for its attachments (roadmap 1.8, D6), as for its photos: free on a draft no one else holds,
+        /// the editor's lock afterwards. Whether a closed, archived, void or deleted arrest takes any is the caller's to refuse
+        /// first: none does, whatever the editor may override.
+        /// </summary>
+        public void EnsureCanChangeAttachments(IModificationContext context) => EnsureCanChangeNibrs(context);
+
+        /// <summary>
         /// The arrest's edit rules for its NIBRS data, which includes whether each incident link reports
         /// it as the arrestee: free on a draft, the editor's lock afterwards, a supervisor's override
         /// once closed.

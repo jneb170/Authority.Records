@@ -31,4 +31,17 @@ public sealed class DemoRateLimitOptions
     /// verbose real record and far above any legitimate single save.
     /// </summary>
     public int MaxBytesPerWrite { get; set; } = 64 * 1024;
+
+    /// <summary>
+    /// The largest file a demo account may attach (roadmap 1.8, D29), whatever the agency's own limit says:
+    /// <c>Demo:RateLimit:MaxAttachmentBytes</c>, 2 MB by default. Refused as too large by the upload's validator. 0 turns it off.
+    /// </summary>
+    public long MaxAttachmentBytes { get; set; } = 2 * 1024 * 1024;
+
+    /// <summary>
+    /// The most the demo jurisdiction's stored attachments, removed ones included, may hold before a demo account's upload is
+    /// refused until the next reset (roadmap 1.8, A4): <c>Demo:RateLimit:MaxAttachmentTotalMegabytes</c>, 1,024 by default.
+    /// 0 turns it off.
+    /// </summary>
+    public int MaxAttachmentTotalMegabytes { get; set; } = 1024;
 }

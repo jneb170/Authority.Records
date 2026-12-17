@@ -460,6 +460,7 @@ internal static class AuditLogQueryExecutor
     [
         AuditSubjects.Case, AuditSubjects.CaseFiling, AuditSubjects.CaseTask, AuditSubjects.CaseActivity, AuditSubjects.Narrative,
         AuditSubjects.Involvement, AuditSubjects.Mugshot, AuditSubjects.ReleaseCopy, AuditSubjects.VictimPseudonym,
+        AuditSubjects.Attachment,
     ];
 
     /// <summary>
@@ -477,10 +478,11 @@ internal static class AuditLogQueryExecutor
     /// <summary>
     /// The records each row names, where they can be worked out (roadmap 1.3, PR 4c), for the rules that withhold a row's text
     /// (<see cref="RestrictedRowsAsync"/>, and <see cref="AuditLogPseudonyms"/> since roadmap 1.27 PR 3). A row can name its
-    /// record in several places: as its subject, through a part of it (a release copy of it and a victim's pseudonym on it
-    /// included), or by id in its payload (a person linked to it, a print or a release copy of it, a case task's incident), so
+    /// record in several places: as its subject, through a part of it (a release copy of it, a victim's pseudonym on it and a
+    /// file attached to it included, roadmap 1.8 D34), or by id in its payload (a person linked to it, a print or a release copy of it, a case task's incident), so
     /// every id in the payload is a candidate too. A row naming a record of an agency that is not the reader's by number only,
-    /// or a case of one, cannot be worked out: it is <see cref="AuditRowRecords.Undecided"/>. Nothing is read when neither
+    /// or a case of one (a file on one written with no incident stamped), cannot be worked out: it is
+    /// <see cref="AuditRowRecords.Undecided"/>. Nothing is read when neither
     /// rule can withhold anything from this reader.
     /// </summary>
     private static async Task<AuditRowRecords> NamedRecordsAsync(
@@ -565,6 +567,7 @@ internal static class AuditLogQueryExecutor
         var mugshotIds = PartIds(AuditSubjects.Mugshot);
         var copyIds = PartIds(AuditSubjects.ReleaseCopy);
         var pseudonymIds = PartIds(AuditSubjects.VictimPseudonym);
+        var attachmentIds = PartIds(AuditSubjects.Attachment);
         var owners = new List<(Guid Part, Guid Record)>();
         // A case, or a filing of one, is covered by the unit the case is assigned to as well as by its incident's (owner, 6
         // December 2026, 15:41 UTC): the part's case incident and assigned unit, for a case of the reader's agency only.
@@ -636,6 +639,30 @@ internal static class AuditLogQueryExecutor
             owners.AddRange((await db.VictimPseudonyms.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
                 .Where(p => pseudonymIds.Contains(p.Id) && RestrictableTypes.Contains(p.OwnerType))
                 .Select(p => new { p.Id, p.OwnerId }).ToListAsync(cancellationToken)).Select(p => (p.Id, p.OwnerId)));
+        // A file on a record is about that record (roadmap 1.8, D34), as a narrative or a photo is. A case's file is about the
+        // case: its incident decides it, and the unit the case is assigned to as well, as for a row about the case itself; a
+        // case of another agency is decided by the incident stamped on the row when it was written, or else closed.
+        var caseFileIds = new HashSet<Guid>();
+        if (attachmentIds.Count > 0)
+        {
+            var files = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
+                .Where(a => attachmentIds.Contains(a.Id))
+                .Select(a => new { a.Id, a.OwnerType, a.OwnerId }).ToListAsync(cancellationToken);
+            owners.AddRange(files.Where(f => RestrictableTypes.Contains(f.OwnerType)).Select(f => (f.Id, f.OwnerId)));
+            var onCases = files.Where(f => f.OwnerType == AttachmentOwnerTypes.Case).ToList();
+            caseFileIds.UnionWith(onCases.Select(f => f.Id));
+            var fileCases = onCases.Select(f => f.OwnerId).Distinct().ToList();
+            var cases = fileCases.Count == 0 || !ownAgency ? [] : await db.Cases.ReadToDecide(access).Where(c => fileCases.Contains(c.Id))
+                .Select(c => new { c.Id, c.IncidentId, c.AssignedUnitId }).ToListAsync(cancellationToken);
+            foreach (var f in onCases)
+            {
+                if (cases.FirstOrDefault(c => c.Id == f.OwnerId) is not { } c)
+                    continue;
+                owners.Add((f.Id, c.IncidentId));
+                if (c.AssignedUnitId is { } unit)
+                    caseOfPart[f.Id] = (c.IncidentId, unit);
+            }
+        }
         var ownerOf = owners.ToLookup(o => o.Part, o => o.Record);
         var caseOfRow = new Dictionary<Guid, (Guid IncidentId, Guid AssignedUnitId)>();
         foreach (var row in parts)
@@ -643,9 +670,15 @@ internal static class AuditLogQueryExecutor
             var found = ownerOf[row.AggregateId].ToList();
             foreach (var record in found)
                 Candidate(row.Id, record);
-            if (CaseRowTypes.Contains(row.RecordType) && caseOfPart.TryGetValue(row.AggregateId, out var ofCase))
+            // A case's file is decided as the case is (its row typed Attachment; only a case's files are in caseOfPart by their id).
+            if ((CaseRowTypes.Contains(row.RecordType) || row.RecordType == AuditSubjects.Attachment)
+                && caseOfPart.TryGetValue(row.AggregateId, out var ofCase))
                 caseOfRow[row.Id] = ofCase;
             if (found.Count == 0 && row.RecordType is AuditSubjects.Case or AuditSubjects.CaseTask or AuditSubjects.CaseActivity
+                && row.AgencyId is not null && row.AgencyId != access.AgencyId)
+                undecided.Add(row.Id);
+            // Another agency's case's file, its row written with no incident stamped on it: closed, as a row about the case is.
+            if (found.Count == 0 && caseFileIds.Contains(row.AggregateId) && row.RestrictedRecordId is null
                 && row.AgencyId is not null && row.AgencyId != access.AgencyId)
                 undecided.Add(row.Id);
         }
@@ -656,16 +689,16 @@ internal static class AuditLogQueryExecutor
     /// <summary>
     /// The rows on the page about a restricted record the reader may not see (roadmap 1.3, PR 4c): an incident, arrest or
     /// citation carrying a restriction they do not qualify for, on which they hold no grant and whose access list does
-    /// not cover them, or a part of one (a case, a filing, a narrative, a person on it, a photo, a release copy of it, a
-    /// victim's pseudonym on it). Such a row keeps its time, user, record type, action and record number, so audit readers
+    /// not cover them, or a part of one (a case, a filing, a narrative, a person on it, a photo, a file attached to it, a
+    /// release copy of it, a victim's pseudonym on it). Such a row keeps its time, user, record type, action and record number, so audit readers
     /// always see who did what to which record; its message, payload and link are withheld. Decided past the reader's own
     /// read permissions (D36), and closed when the record cannot be worked out (a row naming a record of an agency that is
     /// not the reader's by number only, written before rows were stamped with their record). Every record the row names
     /// counts: the one stamped on it when it was written (<see cref="AuditLogReadModel.RestrictedRecordId"/>), and those it
     /// names now. A row about a name of the index that is only a juvenile subject the reader may not see (D15), or naming
     /// one in its payload, is withheld the same way.
-    /// A row about a case, or a filing of one, sees the case's incident where a unit or division grant covers the reader at
-    /// the unit the case is assigned to, as the case itself is seen (owner, 6 December 2026, 15:41 UTC).
+    /// A row about a case, or a filing of one or a file on one, sees the case's incident where a unit or division grant
+    /// covers the reader at the unit the case is assigned to, as the case itself is seen (owner, 6 December 2026, 15:41 UTC).
     /// </summary>
     private static async Task<HashSet<Guid>> RestrictedRowsAsync(
         IApplicationDbContext db, AuditRowRecords named, RecordAccess access, CancellationToken cancellationToken)

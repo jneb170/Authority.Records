@@ -28,6 +28,8 @@ namespace Modules.Records.Application.Common.Scopes;
 /// </remarks>
 internal static class RecordScopeCheck
 {
+    private const string AttachmentNotFound = Modules.Records.Application.Attachments.AttachmentReads.NotFound;
+
     /// <summary>
     /// Refuses unless the user's scope for <paramref name="permission"/> covers every one of <paramref name="targets"/>, except
     /// a target named for reading only (<see cref="RecordTarget.ReadSuffices"/>), which must only be one the user can read.
@@ -162,6 +164,23 @@ internal static class RecordScopeCheck
             }
             case RecordTargetKind.Unit:
                 return [new ScopedRecord(ScopedKind.Unit, id)];
+            case RecordTargetKind.Attachment:
+            {
+                // The record the file is on (roadmap 1.8, D33): a removed one too, since restoring it names it. Another agency's
+                // attachment is not found (the agency filter), and so is one on a record the user may not see, in the words its
+                // handler would use, so the answer does not tell the two apart from an id that does not exist.
+                var owner = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()
+                                .Where(a => a.Id == id).Select(a => new { a.OwnerType, a.OwnerId }).FirstOrDefaultAsync(cancellationToken)
+                            ?? throw new InvalidOperationException(AttachmentNotFound);
+                try
+                {
+                    return await OwnerAsync(db, owner.OwnerType, owner.OwnerId, cancellationToken);
+                }
+                catch (InvalidOperationException)
+                {
+                    throw new InvalidOperationException(AttachmentNotFound);
+                }
+            }
             default:
                 throw new ArgumentOutOfRangeException(nameof(target), target.Kind, "Not a record target.");
         }
