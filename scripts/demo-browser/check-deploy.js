@@ -8,7 +8,7 @@
 // Steps: GET /health reports Healthy (and the expected revision, when given), "Explore the
 // live demo" signs a visitor in and its landing page, the React home, renders, the React incident
 // list (/app/incidents) shows seeded records, the first of them opens in the React app with its
-// number as the heading, and the classic name search (/names) opens. Any
+// number as the heading, and the classic name search (/names) opens its filter panel. Any
 // page error or HTTP 5xx along the way fails it, and so does a React page that shows its error
 // screen ("Page not found", "... is switched off", "Something went wrong!") or the Blazor error
 // banner. Each run creates one demo visitor account, which expires like any other.
@@ -138,6 +138,15 @@ async function checkVisitorFlow() {
     await step('classic name search /names', async () => {
       await t.go('/names');
       await t.page.getByRole('heading', { level: 1, name: 'Names' }).waitFor({ timeout: 20000 });
+      // The heading is in the prerendered page: opening the filter panel is what proves the circuit, since only the
+      // server opens it. A press before the circuit connects does nothing, so it is pressed again until it opens.
+      const filter = t.page.locator('[aria-controls="name-filter-body"]');
+      const deadline = Date.now() + 20000;
+      while ((await filter.getAttribute('aria-expanded')) !== 'true') {
+        if (Date.now() > deadline) throw new Error('the name search did not answer: no Blazor circuit');
+        await filter.click();
+        await t.page.locator('#name-filter-body').waitFor({ timeout: 2000 }).catch(() => {});
+      }
     });
 
     const other = t.events.filter((e) => !fatal().includes(e));

@@ -108,7 +108,7 @@ Here the officer enters the whole first page of the report once, in the order of
    from the `IncidentDto` the `POST` answered (which carries the generated number) plus the time, place and
    charges, never from the form's blank number: the `PUT` replaces every field and refuses a blank number.
 3. Navigate to `/app/incidents/{id}?edit=1` past the unsaved-changes blocker. The editor acquires the lock on
-   mount (`startEditing()`), so the officer lands editing with nothing typed twice. The focus goes to the page's
+   mount, as Modify does (a new draft needs no reason), so the officer lands editing with nothing typed twice. The focus goes to the page's
    `h1`, as on every navigation; the report rail (below) shows what is still missing.
 
 Failures:
