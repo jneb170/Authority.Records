@@ -76,7 +76,7 @@ import {
   type SexOffenseLineForm,
 } from './texas';
 import { OffenderEditor, OffenseEditor, VictimEditor } from './NibrsEditors';
-import { ChangedMeanwhile } from './NibrsFields';
+import { ChangedMeanwhile, RemovedMeanwhile } from './NibrsFields';
 import { OffensePropertyEditor, PropertyPanel, showsPropertyPanel, type DraftReporter } from './PropertyPanel';
 import {
   drugLabel,
@@ -732,10 +732,10 @@ export function NibrsSection({
           today={todayIn(settings.timeZoneId)}
           hotkeys={settings.hotkeys}
           onDraft={onStatusDraft}
-          recordAcceptance={async (acceptedOn, reference) => {
+          recordAcceptance={async (expectedFingerprint, acceptedOn, reference) => {
             await recordNibrsAcceptance(id, {
-              // The report as shown: one changed since is refused, and the panel reads it again.
-              expectedFingerprint: nibrs.reportStatus?.currentFingerprint ?? '',
+              // The report shown when the form opened: one changed since is refused, and the panel reads it again.
+              expectedFingerprint,
               acceptedOn,
               reference,
             });
@@ -815,25 +815,9 @@ function Orphan({
   ids: string[];
   editor: (o: Open, moved: boolean) => ReactNode;
 }) {
-  const warningRef = useRef<HTMLDivElement>(null);
   const orphaned = open !== undefined && open.kind === kind && open.key !== 'new' && !ids.includes(open.key);
-  // The editor moved here from its entry, a refetch's doing: where the field being typed in took the focus with it,
-  // the warning takes it and says why; focus elsewhere on the page stays where it is.
-  useEffect(() => {
-    if (orphaned && (document.activeElement === null || document.activeElement === document.body))
-      warningRef.current?.focus();
-  }, [orphaned]);
   if (!orphaned) return null;
-  return (
-    <>
-      <div ref={warningRef} tabIndex={-1}>
-        <StatusMessage kind="warning">
-          This {kind} was removed meanwhile. What you typed stays here to copy; it can no longer be saved.
-        </StatusMessage>
-      </div>
-      {editor(open, true)}
-    </>
-  );
+  return <RemovedMeanwhile what={kind}>{editor(open, true)}</RemovedMeanwhile>;
 }
 
 function BlockHead({ id, title, children }: { id: string; title: string; children?: ReactNode }) {

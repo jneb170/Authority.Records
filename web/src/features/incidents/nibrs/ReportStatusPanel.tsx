@@ -73,7 +73,9 @@ export function reportStatusLine(status: NibrsReportStatus): { badge?: string; t
   }
 }
 
-type Form = { kind: 'acceptance'; on: string; reference: string } | { kind: 'deletion'; on: string };
+/** An acceptance holds the fingerprint of the report shown when it was opened: that is the report it records. */
+type Form =
+  { kind: 'acceptance'; on: string; reference: string; fingerprint: string } | { kind: 'deletion'; on: string };
 
 export interface ReportStatusPanelProps {
   status: NibrsReportStatus;
@@ -82,8 +84,8 @@ export interface ReportStatusPanelProps {
   /** The agency's date today, yyyy-mm-dd: the default, and the latest the state's answer can be dated. */
   today: string;
   hotkeys: AgencySettings['hotkeys'] | undefined;
-  /** Sends the acceptance against the status's fingerprint; rejects when refused. */
-  recordAcceptance: (acceptedOn: string, reference: string | null) => Promise<void>;
+  /** Sends the acceptance against the fingerprint the form opened on; rejects when refused. */
+  recordAcceptance: (expectedFingerprint: string, acceptedOn: string, reference: string | null) => Promise<void>;
   recordDeletion: (deletedOn: string) => Promise<void>;
   /** Reads the report again (after a refusal that says it changed). */
   reread: () => Promise<unknown>;
@@ -119,6 +121,13 @@ export function ReportStatusPanel(props: ReportStatusPanelProps) {
     setProblem(undefined);
     setChanged(false);
   }
+  // The report shown changed while the acceptance was being entered (a read on returning to the window, an edit saved
+  // meanwhile): the acceptance asked about the report as it was, so it is closed and asked about anew, as on a 409.
+  if (form?.kind === 'acceptance' && !saving && status.currentFingerprint !== form.fingerprint) {
+    setForm(undefined);
+    setProblem(undefined);
+    setChanged(true);
+  }
 
   const line = reportStatusLine(status);
   const open = (next: Form) => {
@@ -141,7 +150,7 @@ export function ReportStatusPanel(props: ReportStatusPanelProps) {
     setChanged(false);
     try {
       if (form.kind === 'acceptance') {
-        await props.recordAcceptance(form.on, form.reference.trim() ? form.reference.trim() : null);
+        await props.recordAcceptance(form.fingerprint, form.on, form.reference.trim() ? form.reference.trim() : null);
         props.onRecorded("The state's acceptance is recorded.");
       } else {
         await props.recordDeletion(form.on);
@@ -190,8 +199,13 @@ export function ReportStatusPanel(props: ReportStatusPanelProps) {
         <>
           {(offersAcceptance(status) || offersDeletion(status)) && (
             <div className={styles.actions}>
-              {offersAcceptance(status) && (
-                <Button onPress={() => open({ kind: 'acceptance', on: today, reference: '' })}>
+              {offersAcceptance(status) && status.currentFingerprint != null && (
+                <Button
+                  onPress={() =>
+                    status.currentFingerprint != null &&
+                    open({ kind: 'acceptance', on: today, reference: '', fingerprint: status.currentFingerprint })
+                  }
+                >
                   <CheckSquare aria-hidden="true" />
                   Record acceptance
                 </Button>

@@ -488,6 +488,30 @@ describe('the Texas segments', () => {
       expect(within(editor).getByRole('textbox', { name: /Offender number/ })).toHaveValue('7');
     });
 
+    it('keeps the editor of a line removed meanwhile at the top, says so, and takes the focus the field lost', async () => {
+      view = emptyNibrs({
+        ...victimAndOffender,
+        offenses: [sexualAssault()],
+        texas: texas({ sexualAssault: [extendedLine], offersSexualAssault: true }),
+      });
+      show({ editing: true });
+      await userEvent.click(await screen.findByRole('button', { name: /Edit Victim 001 and offender 01/ }));
+      const editor = screen.getByRole('region', { name: 'Edit the sexual assault line' });
+      await userEvent.click(within(editor).getByRole('checkbox', { name: 'Sexual Assault of an Adult' }));
+      // Save finds the line gone: the read that says so moves the editor, which keeps what was typed.
+      view = emptyNibrs({
+        ...victimAndOffender,
+        offenses: [sexualAssault()],
+        texas: texas({ offersSexualAssault: true }),
+      });
+      await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+      const warning = await screen.findByText(/This line was removed meanwhile/);
+      await waitFor(() => expect(warning.closest('[tabindex="-1"]')).toHaveFocus());
+      const moved = screen.getByRole('region', { name: 'Edit the sexual assault line' });
+      expect(within(moved).getByRole('checkbox', { name: 'Sexual Assault of an Adult' })).toBeChecked();
+      expect(calls.updateTexasSexOffense).not.toHaveBeenCalled();
+    });
+
     it('asks before removing a line, then sends it', async () => {
       view = emptyNibrs({ texas: texas({ sexualAssault: [extendedLine], offersSexualAssault: true }) });
       show({ editing: true });
@@ -799,6 +823,47 @@ describe('the report status', () => {
     );
     expect(calls.recordNibrsAcceptance.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({ expectedFingerprint: 'fp-1' }),
+    );
+  });
+
+  it('records the report shown when the form opened: a newer one read meanwhile closes the form', async () => {
+    // Roadmap 1.2: an acceptance says the state holds the report as shown. A read while the clerk copies the state's
+    // number (the window's focus, a segment saved meanwhile) must not move it to a report the clerk never saw.
+    view = emptyNibrs({ reportStatus: status() });
+    const { client } = show({ permissions: reporter });
+    const block = await screen.findByRole('region', { name: 'Report status' });
+    await userEvent.click(within(block).getByRole('button', { name: /Record acceptance/ }));
+    await userEvent.type(
+      within(screen.getByRole('region', { name: "Record the state's acceptance" })).getByRole('textbox', {
+        name: /confirmation number/,
+      }),
+      'DPS-9',
+    );
+    view = emptyNibrs({ reportStatus: status({ currentFingerprint: 'fp-2' }) });
+    await client.invalidateQueries();
+    expect(
+      await within(block).findByText(/The report changed since you opened it, so it has been read again/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: "Record the state's acceptance" })).not.toBeInTheDocument();
+    expect(calls.recordNibrsAcceptance).not.toHaveBeenCalled();
+
+    // A read that leaves the report as it was keeps the form and what was typed.
+    await userEvent.click(within(block).getByRole('button', { name: /Record acceptance/ }));
+    await userEvent.type(
+      within(screen.getByRole('region', { name: "Record the state's acceptance" })).getByRole('textbox', {
+        name: /confirmation number/,
+      }),
+      'DPS-10',
+    );
+    await client.invalidateQueries();
+    const form = screen.getByRole('region', { name: "Record the state's acceptance" });
+    expect(within(form).getByRole('textbox', { name: /confirmation number/ })).toHaveValue('DPS-10');
+    await userEvent.click(within(form).getByRole('button', { name: 'Record acceptance' }));
+    await waitFor(() =>
+      expect(calls.recordNibrsAcceptance).toHaveBeenCalledWith(
+        'inc-1',
+        expect.objectContaining({ expectedFingerprint: 'fp-2', reference: 'DPS-10' }),
+      ),
     );
   });
 

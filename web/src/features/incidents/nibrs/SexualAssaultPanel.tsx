@@ -14,7 +14,7 @@ import { TextField } from '../../../components/fields';
 import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import type { IncidentNibrs, NibrsCodeLists, NibrsTexasCodeLists, TexasSexOffenseLineItem } from './api';
 import { EditorFrame, useEditor, WeaponColumn } from './NibrsEditors';
-import { BoxSet, CodeSelect, SlotColumn } from './NibrsFields';
+import { BoxSet, CodeSelect, RemovedMeanwhile, SlotColumn } from './NibrsFields';
 import {
   extendedLineText,
   isExtendedLine,
@@ -92,7 +92,7 @@ export function SexualAssaultPanel(props: SexualAssaultPanelProps) {
         }}
       />
     );
-  // A line removed meanwhile keeps its editor, with what was typed, at the top: the save says it cannot be saved.
+  // A line removed meanwhile keeps its editor, with what was typed, at the top, under a warning that says so.
   const orphan = open !== undefined && open.key !== 'new' && !lines.some((l) => l.id === open.key);
   return (
     <section className={styles.block} aria-labelledby="nibrs-texas-sexual-assault">
@@ -122,7 +122,7 @@ export function SexualAssaultPanel(props: SexualAssaultPanelProps) {
         </p>
       )}
       {open?.key === 'new' && editor()}
-      {orphan && editor(true)}
+      {orphan && <RemovedMeanwhile what="line">{editor(true)}</RemovedMeanwhile>}
       {lines.length > 0 ? (
         <ul className={styles.entries}>
           {lines.map((line) => (
