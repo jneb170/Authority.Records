@@ -5,12 +5,14 @@ using Modules.Records.Application.Attachments;
 namespace Infrastructure.IntegrationTests.TestInfrastructure;
 
 /// <summary>
-/// A record file store in memory (roadmap 1.8), for the request tests: what was stored under which key, and a hook run
-/// before each put so a test can make another upload win the record's next sequence first.
+/// A record file store in memory (roadmap 1.8), for the request tests: what was stored under which key, a hook run before
+/// each put so a test can make another upload win the record's next sequence first, and every stream handed out, so a test
+/// can say a file was never opened, or was closed.
 /// </summary>
 public sealed class MemoryRecordFileStore : IRecordFileStore
 {
     private readonly Dictionary<string, byte[]> _files = new(StringComparer.Ordinal);
+    private readonly List<Stream> _opened = [];
     private readonly Lock _gate = new();
 
     /// <summary>Run before a put stores its file (with its key); a test's way to race the upload.</summary>
@@ -28,6 +30,16 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
         }
     }
 
+    /// <summary>Every stream <see cref="OpenReadAsync"/> handed out, in order (a disposed one can no longer be read).</summary>
+    public IReadOnlyList<Stream> Opened
+    {
+        get
+        {
+            lock (_gate)
+                return [.. _opened];
+        }
+    }
+
     public async Task PutAsync(string key, Stream content, CancellationToken cancellationToken)
     {
         if (BeforePut is { } hook)
@@ -41,7 +53,13 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
     public Task<Stream?> OpenReadAsync(string key, CancellationToken cancellationToken)
     {
         lock (_gate)
-            return Task.FromResult<Stream?>(_files.TryGetValue(key, out var bytes) ? new MemoryStream(bytes, writable: false) : null);
+        {
+            if (!_files.TryGetValue(key, out var bytes))
+                return Task.FromResult<Stream?>(null);
+            var stream = new MemoryStream(bytes, writable: false);
+            _opened.Add(stream);
+            return Task.FromResult<Stream?>(stream);
+        }
     }
 
     public Task DeleteAsync(string key, CancellationToken cancellationToken)

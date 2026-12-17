@@ -91,6 +91,14 @@ public static class RecordOutputs
     public static readonly IReadOnlyList<string> ExportTypes =
         [IncidentList, ArrestList, CitationList, NameList, LocationList, CaseList, ReportResult, ReportRecords, DailyActivity];
 
+    // ---- Output types: files handed out ----
+
+    /// <summary>
+    /// A file kept on a record, downloaded as it was stored (roadmap 1.8, D23): an <see cref="Export"/> of its record, in the
+    /// <see cref="File"/> format, logged only by <see cref="Entities.RecordOutput.Download"/>.
+    /// </summary>
+    public const string Attachment = "Attachment";
+
     // ---- Formats ----
 
     public const string Pdf = "Pdf";
@@ -98,7 +106,10 @@ public static class RecordOutputs
     public const string BrowserPrint = "BrowserPrint";
     public const string Csv = "Csv";
 
-    public static readonly IReadOnlyList<string> Formats = [Pdf, BrowserPrint, Csv];
+    /// <summary>A file handed out as it was stored, byte for byte (roadmap 1.8, D23): an attachment's download.</summary>
+    public const string File = "File";
+
+    public static readonly IReadOnlyList<string> Formats = [Pdf, BrowserPrint, Csv, File];
 
     // ---- Limits ----
 
@@ -133,6 +144,7 @@ public static class RecordOutputs
         ReportResult => "Report result",
         ReportRecords => "Report list of records",
         DailyActivity => "Daily activity report",
+        Attachment => "Attachment",
         _ => outputType,
     };
 
@@ -142,6 +154,7 @@ public static class RecordOutputs
         Pdf => "PDF",
         BrowserPrint => "browser print",
         Csv => "CSV",
+        File => "file as stored",
         _ => format,
     };
 }

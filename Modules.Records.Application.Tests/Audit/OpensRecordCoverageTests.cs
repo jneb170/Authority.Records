@@ -62,7 +62,8 @@ public sealed class OpensRecordCoverageTests
             Assert.False(AuditRequestRule.For(Assert.Single(all, t => t.Name == name)).OpensRecord, name);
 
         // Every marked view answers with a whole record, is a print or export, or is one of the hand-marked views.
-        var handMarked = new HashSet<string>(StringComparer.Ordinal) { "GetReleaseCopyQuery" };
+        // The release workbench (1.19) and a file's content view (roadmap 1.8, D24: the record's content leaving the screen).
+        var handMarked = new HashSet<string>(StringComparer.Ordinal) { "GetReleaseCopyQuery", "GetAttachmentContentQuery" };
         var marked = all.Where(t => t.GetCustomAttribute<AuditedAttribute>(inherit: false)?.Kind == AuditKind.View)
             .Where(t => AuditRequestRule.For(t).OpensRecord)
             .Where(t => !(ResponseType(t) is { } r && WholeRecords.Contains(r.Name)) && !handMarked.Contains(t.Name))
@@ -83,6 +84,8 @@ public sealed class OpensRecordCoverageTests
     [InlineData("GetCaseByIdQuery")]
     [InlineData("GetCaseByIncidentQuery")]
     [InlineData("GetReleaseCopyQuery")]
+    [InlineData("GetAttachmentContentQuery")]
+    [InlineData("DownloadAttachmentCommand")]
     public void The_opens_of_each_record_are_marked(string requestName)
     {
         var request = Assert.Single(CommandAuthorizationCoverageTests.RequestTypes(), t => t.Name == requestName);
@@ -93,6 +96,9 @@ public sealed class OpensRecordCoverageTests
     public void A_part_of_a_record_is_not_an_open_and_every_print_and_export_is()
     {
         Assert.False(AuditRequestRule.For(typeof(Modules.Records.Application.Charges.Queries.GetChargesByIncident.GetChargesByIncidentQuery)).OpensRecord);
+        // A file's list and details are parts of the record (D24, 1.3's D28); its content and download open it.
+        Assert.False(AuditRequestRule.For(typeof(Modules.Records.Application.Attachments.Queries.GetAttachmentsByOwner.GetAttachmentsByOwnerQuery)).OpensRecord);
+        Assert.False(AuditRequestRule.For(typeof(Modules.Records.Application.Attachments.Queries.GetAttachment.GetAttachmentQuery)).OpensRecord);
         Assert.False(AuditRequestRule.For(typeof(Modules.Records.Application.Narratives.Queries.GetNarrativesByOwner.GetNarrativesByOwnerQuery)).OpensRecord);
         foreach (var request in CommandAuthorizationCoverageTests.RequestTypes()
                      .Where(t => t.GetCustomAttribute<AuditedAttribute>(inherit: false)?.Kind is AuditKind.Print or AuditKind.Export))

@@ -5,10 +5,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Attachments.Commands.DownloadAttachment;
 using Modules.Records.Application.Attachments.Commands.RemoveAttachment;
 using Modules.Records.Application.Attachments.Commands.RestoreAttachment;
 using Modules.Records.Application.Attachments.Commands.UpdateAttachmentDetails;
 using Modules.Records.Application.Attachments.Queries.GetAttachment;
+using Modules.Records.Application.Attachments.Queries.GetAttachmentContent;
 using Modules.Records.Application.Attachments.Queries.GetAttachmentsByOwner;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Common;
@@ -330,6 +332,13 @@ public sealed class AttachmentVisibilityTests : MasterIndexHarness, IAsyncLifeti
             (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetAttachmentQuery(file.Id)))).Message);
         Assert.Equal("Attachment not found.", (await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new UpdateAttachmentDetailsCommand(file.Id, Photo, "New title", null, null, file.Version)))).Message);
+        // Its content and its download (PR 4b), before its stored file is opened.
+        var opened = _store.Opened.Count;
+        Assert.Equal("Attachment not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetAttachmentContentQuery(file.Id)))).Message);
+        Assert.Equal("Attachment not found.",
+            (await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new DownloadAttachmentCommand(file.Id)))).Message);
+        Assert.Equal(opened, _store.Opened.Count);
         // An upload to the record too, from a user who holds the owner type's write permission, and nothing is stored.
         var stored = _store.Files.Keys.ToHashSet();
         var upload = await _uploads.BufferAsync(TestUploads.Jpeg());

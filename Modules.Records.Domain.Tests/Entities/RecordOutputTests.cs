@@ -141,6 +141,50 @@ public sealed class RecordOutputTests
     }
 
     [Fact]
+    public void A_downloaded_file_is_an_export_of_its_record_in_the_file_format()
+    {
+        // Roadmap 1.8, D23: a download is numbered and logged as an export whose subject is the record the file is on.
+        var caseId = Guid.NewGuid();
+        var output = RecordOutput.Download(Jurisdiction, Agency, 2026, 47, "Case", caseId, 123, "  CASE-A1, Pdf  ", User, At, prepared: true);
+
+        Assert.Equal((RecordOutputs.Export, RecordOutputs.Attachment, RecordOutputs.File, RecordOutputs.Prepared),
+            (output.Kind, output.OutputType, output.Format, output.Outcome));
+        Assert.Equal(("Case", (Guid?)caseId, (long?)123), (output.SubjectRecordType, output.SubjectId, output.SubjectRecordNumber));
+        Assert.Equal("CASE-A1, Pdf", output.FilterDescription);
+        Assert.Equal((1, 0), (output.RowCount, output.WithheldCount));
+        Assert.Null(output.Sections);
+        Assert.Null(output.Recipient);
+        Assert.Equal(("Attachment", "file as stored"), (RecordOutputs.Label(output.OutputType), RecordOutputs.FormatLabel(output.Format)));
+
+        var e = Assert.IsType<RecordOutputRecordedDomainEvent>(Assert.Single(output.DomainEvents));
+        Assert.Equal((RecordOutputs.Attachment, RecordOutputs.File, "Case", (Guid?)caseId, (long?)123),
+            (e.OutputType, e.Format, e.SubjectRecordType, e.SubjectId, e.SubjectRecordNumber));
+
+        output.ConfirmHandedOver();
+        Assert.Equal(RecordOutputs.Completed, output.Outcome);
+    }
+
+    [Fact]
+    public void A_download_names_its_record_and_file_and_the_file_format_is_its_own()
+    {
+        Assert.Throws<ArgumentException>(() => RecordOutput.Download(Jurisdiction, Agency, 2026, 1, "", Guid.NewGuid(), 1, "INC-A1, Image", User, At));
+        Assert.Throws<ArgumentException>(() => RecordOutput.Download(Jurisdiction, Agency, 2026, 1, "Incident", Guid.Empty, 1, "INC-A1, Image", User, At));
+        Assert.Throws<ArgumentException>(() => RecordOutput.Download(Jurisdiction, Agency, 2026, 1, "Incident", Guid.NewGuid(), 1, " ", User, At));
+        Assert.Throws<ArgumentException>(() => RecordOutput.Download(Jurisdiction, Agency, 2026, 1, "Incident", Guid.NewGuid(), 1,
+            new string('a', RecordOutputs.FilterDescriptionMaxLength + 1), User, At));
+        // A record number is optional: a case whose incident's number cannot be read is still logged by its id.
+        Assert.Null(RecordOutput.Download(Jurisdiction, Agency, 2026, 1, "Case", Guid.NewGuid(), null, "CASE-A1, Image", User, At).SubjectRecordNumber);
+
+        // Only a download is a file handed out as stored; a print or a list export in that format is refused.
+        Assert.Throws<ArgumentException>(() => RecordOutput.Print(Jurisdiction, Agency, 2026, 1, RecordOutputs.IncidentReport, RecordOutputs.File,
+            "Incident", Guid.NewGuid(), 1, [], null, User, At));
+        Assert.Throws<ArgumentException>(() => RecordOutput.Export(Jurisdiction, Agency, 2026, 1, RecordOutputs.IncidentList, RecordOutputs.File,
+            "", 1, 0, User, At));
+        Assert.Throws<ArgumentException>(() => RecordOutput.Export(Jurisdiction, Agency, 2026, 1, RecordOutputs.Attachment, RecordOutputs.Csv,
+            "", 1, 0, User, At));
+    }
+
+    [Fact]
     public void Output_numbers_read_P_year_and_six_digits()
     {
         Assert.Equal("P-2027-000001", RecordOutputs.FormatNumber(2027, 1));

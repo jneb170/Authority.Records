@@ -8,7 +8,14 @@ namespace Modules.Records.Application.DTOs;
 /// are, who added it and, for a holder of <c>records.delete</c> shown removed ones, who removed it and why. The file itself is
 /// never in it, and the original file name is for the people who may see the record (D22: never in an event or a row).
 /// </summary>
+/// <remarks>
+/// A file withheld from the caller because it may name or show a protected victim (D12, <see cref="Withheld"/>) is listed with
+/// its reference, type, the date it was added and whether it is removed only: every other value is null (its title,
+/// description, file name, size, hash and who added or removed it, and why), and <see cref="Version"/> is 0, since the caller
+/// may not change it.
+/// </remarks>
 /// <param name="Version">The attachment's version, to send back with a change to its details; a change over a newer one is refused.</param>
+/// <param name="Withheld">The file may name or show a protected victim and the caller may not see it (roadmap 1.8, D12).</param>
 public sealed record AttachmentDto(
     Guid Id,
     string OwnerType,
@@ -16,16 +23,16 @@ public sealed record AttachmentDto(
     int Sequence,
     string Reference,
     string? TypeCode,
-    string Title,
+    string? Title,
     string? Description,
-    string OriginalFileName,
-    string FileKind,
-    string ContentType,
-    long SizeBytes,
-    string Sha256,
+    string? OriginalFileName,
+    string? FileKind,
+    string? ContentType,
+    long? SizeBytes,
+    string? Sha256,
     DateTime? TakenAtUtc,
-    string ScanStatus,
-    Guid AddedByUserId,
+    string? ScanStatus,
+    Guid? AddedByUserId,
     string? AddedByName,
     DateTime AddedAtUtc,
     bool IsRemoved,
@@ -33,9 +40,10 @@ public sealed record AttachmentDto(
     Guid? RemovedByUserId,
     string? RemovedByName,
     string? RemovedReason,
-    long Version) : IAuditSubject
+    long Version,
+    bool Withheld = false) : IAuditSubject
 {
-    /// <summary>The attachment, for the audit row of the list that showed it (roadmap 1.8, D21).</summary>
+    /// <summary>The attachment, for the audit row of the list that showed it (roadmap 1.8, D21), a withheld one included.</summary>
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.Attachment, Id);
 
     internal static AttachmentDto From(Attachment a, IReadOnlyDictionary<Guid, string> names) => new(
@@ -63,4 +71,35 @@ public sealed record AttachmentDto(
         a.RemovedByUserId is { } removedBy ? names.GetValueOrDefault(removedBy) : null,
         a.RemovedReason,
         a.Version);
+
+    /// <summary>
+    /// What a caller from whom the file is withheld sees of it (D12): its sequence, type and date, "Withheld: may name a
+    /// protected victim" on the screen, never its title, description, file name or size.
+    /// </summary>
+    internal static AttachmentDto WithheldFrom(Attachment a) => new(
+        a.Id,
+        a.OwnerType,
+        a.OwnerId,
+        a.Sequence,
+        a.Reference,
+        a.TypeCode,
+        Title: null,
+        Description: null,
+        OriginalFileName: null,
+        FileKind: null,
+        ContentType: null,
+        SizeBytes: null,
+        Sha256: null,
+        TakenAtUtc: null,
+        ScanStatus: null,
+        AddedByUserId: null,
+        AddedByName: null,
+        a.CreatedAt,
+        a.IsRemoved,
+        RemovedAtUtc: null,
+        RemovedByUserId: null,
+        RemovedByName: null,
+        RemovedReason: null,
+        Version: 0,
+        Withheld: true);
 }

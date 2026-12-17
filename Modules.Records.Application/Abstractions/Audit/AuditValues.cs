@@ -88,6 +88,12 @@ public static class IntegrityActions
     /// rows it changed.
     /// </summary>
     public const string MaintenanceUpdate = "MaintenanceUpdate";
+
+    /// <summary>
+    /// A file kept on a record (roadmap 1.8, D16 with A7) did not hash to the SHA-256 recorded when it was stored, or was
+    /// missing from the file store, when it was to be served: it was not served, and the request failed.
+    /// </summary>
+    public const string RecordFileMismatch = "RecordFileMismatch";
 }
 
 /// <summary>Where a request came from (CJIS AU-3: the source of the event).</summary>

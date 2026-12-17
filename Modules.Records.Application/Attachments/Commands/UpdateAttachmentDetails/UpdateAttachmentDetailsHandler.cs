@@ -8,8 +8,9 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Attachments.Commands.UpdateAttachmentDetails;
 
 /// <summary>
-/// The attachment through the owner check first (D10: one the user may not see is "not found"), then the owner's rules as
-/// for an upload (D7), then the version; a removed attachment is refused by the aggregate.
+/// The attachment through the owner check first (D10: one the user may not see is "not found") and the pseudonym rule (D12: one
+/// withheld from the user is refused), then the owner's rules as for an upload (D7), then the version; a removed attachment is
+/// refused by the aggregate.
 /// </summary>
 public sealed class UpdateAttachmentDetailsHandler(
     IApplicationDbContext db,
@@ -20,7 +21,7 @@ public sealed class UpdateAttachmentDetailsHandler(
 {
     public async Task<AttachmentDto> Handle(UpdateAttachmentDetailsCommand request, CancellationToken cancellationToken)
     {
-        var attachment = await AttachmentReads.LoadAsync(db, request.AttachmentId, tracked: true, cancellationToken);
+        var (attachment, withholding) = await AttachmentReads.LoadAsync(db, currentUser, request.AttachmentId, tracked: true, cancellationToken);
         AttachmentOwnerRules.EnsureMayWrite(currentUser, attachment.OwnerType);
         await AttachmentOwnerRules.EnsureMayChangeAsync(
             db, currentUser, modificationContext, attachment.OwnerType, attachment.OwnerId, cancellationToken);
@@ -32,6 +33,6 @@ public sealed class UpdateAttachmentDetailsHandler(
             tenant.GetUserId());
         await db.SaveChangesAsync(cancellationToken);
 
-        return (await AttachmentReads.ToDtosAsync([attachment], users, cancellationToken))[0];
+        return (await AttachmentReads.ToDtosAsync([attachment], withholding, users, cancellationToken))[0];
     }
 }

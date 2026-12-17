@@ -1,0 +1,155 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
+
+namespace Modules.Records.Application.Attachments;
+
+/// <summary>
+/// How a stored file is served (roadmap 1.8, "Reads", D16 to D18 with A7), shared by the content view and the download: only a
+/// file whose scan has not said otherwise, only a kind the route serves, and only once the whole stored file has hashed to the
+/// SHA-256 recorded when it was stored. The stream handed on checks the hash again as it is read (<see cref="Sha256Stream"/>).
+/// </summary>
+internal static class AttachmentServing
+{
+    /// <summary>The content types a browser may show inline (D17); every other kind is only downloaded.</summary>
+    private static readonly IReadOnlySet<string> InlineContentTypes =
+        new HashSet<string>(StringComparer.Ordinal) { "image/jpeg", "image/png", "image/webp", "image/gif" };
+
+    /// <summary>The type a download is sent with for any other kind: nothing for a browser to interpret.</summary>
+    private const string OpaqueContentType = "application/octet-stream";
+
+    /// <summary>Whether the content view may show the file inline: JPEG, PNG, WebP or GIF, by its sniffed type.</summary>
+    public static bool IsInline(Attachment attachment) => InlineContentTypes.Contains(attachment.ContentType);
+
+    /// <summary>
+    /// Refuses a file not to be served, as "not found": one whose scan has not said it is safe (D18: <c>Pending</c> is served
+    /// to nobody; only <c>NotScanned</c> and <c>Clean</c> are served), or, for the content view, a kind that is only downloaded.
+    /// </summary>
+    public static void EnsureServable(Attachment attachment, bool inline, ILogger logger)
+    {
+        if (attachment.ScanStatus is not (AttachmentScanStatuses.NotScanned or AttachmentScanStatuses.Clean))
+        {
+            logger.LogWarning("Attachment {AttachmentId} was not served: its scan status is {ScanStatus} ({Code}).",
+                attachment.Id, attachment.ScanStatus, AttachmentUnavailableException.Code);
+            throw new AttachmentUnavailableException(AttachmentUnavailableException.NotScannedClean);
+        }
+        if (inline && !IsInline(attachment))
+            throw new AttachmentUnavailableException(AttachmentUnavailableException.NotInline);
+    }
+
+    /// <summary>
+    /// Opens the stored file and hashes the whole of it before anything is served (A7). A file that is missing or does not
+    /// match its recorded SHA-256 raises the alarm (<see cref="AttachmentIntegrityAlarm"/>) and is refused with
+    /// <see cref="AttachmentIntegrityException"/>; otherwise the file is handed back from its start, wrapped in the streaming
+    /// check, for the caller to dispose.
+    /// </summary>
+    public static async Task<Stream> OpenVerifiedAsync(
+        IRecordFileStore store, AttachmentIntegrityAlarm alarm, Attachment attachment, string requestName, CancellationToken cancellationToken)
+    {
+        var content = await store.OpenReadAsync(attachment.StorageKey, cancellationToken);
+        if (content is null)
+            await RefuseAsync(alarm, attachment, actualSha256: null, requestName);
+        try
+        {
+            var actual = await RecordFileHashes.ComputeAsync(content!, cancellationToken);
+            if (!RecordFileHashes.AreEqual(actual, attachment.Sha256))
+                await RefuseAsync(alarm, attachment, actual, requestName);
+
+            // The local store reads the file once to check and again to send (A7); a store that cannot seek opens it again.
+            if (content!.CanSeek)
+            {
+                content.Position = 0;
+            }
+            else
+            {
+                await content.DisposeAsync();
+                content = await store.OpenReadAsync(attachment.StorageKey, cancellationToken);
+                if (content is null)
+                    await RefuseAsync(alarm, attachment, actualSha256: null, requestName);
+            }
+
+            return new Sha256Stream(content!, attachment.Sha256);
+        }
+        catch
+        {
+            if (content is not null)
+                await content.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The type the file is sent with: its sniffed type for the content view and for a download of an image a browser may
+    /// show; <c>application/octet-stream</c> for a download of anything else (D17).
+    /// </summary>
+    public static string ContentTypeFor(Attachment attachment, bool download) =>
+        !download || IsInline(attachment) ? attachment.ContentType : OpaqueContentType;
+
+    /// <summary>
+    /// The name a download is saved under (D17, A10): its reference and its record's number, with the extension of its sniffed
+    /// kind, "INC-A3-123.pdf", never the original file name (typed on the uploader's device, where a protected name is most
+    /// likely written, and a header-injection risk). The record number is the system's, digits only; a case has its
+    /// incident's. Without one (a case whose row is not readable), the reference alone.
+    /// </summary>
+    public static string DownloadFileName(Attachment attachment, long? recordNumber)
+    {
+        var extension = RecordFileKinds.DownloadExtension(attachment.ContentType) ?? "bin";
+        return recordNumber is { } number ? $"{attachment.Reference}-{number}.{extension}" : $"{attachment.Reference}.{extension}";
+    }
+
+    /// <summary>
+    /// The record number of the record the file is on, as the caller sees it (the owner check passed): an incident's, arrest's
+    /// or citation's own, deleted ones included for a caller who may see them; a case's incident's, from the case row the case
+    /// page shows. Null when it cannot be read.
+    /// </summary>
+    public static Task<long?> OwnerRecordNumberAsync(IApplicationDbContext db, Attachment attachment, CancellationToken cancellationToken)
+    {
+        var id = attachment.OwnerId;
+        return attachment.OwnerType switch
+        {
+            AttachmentOwnerTypes.Incident => db.Incidents.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(i => i.Id == id).Select(i => (long?)i.RecordNumber).FirstOrDefaultAsync(cancellationToken),
+            AttachmentOwnerTypes.Arrest => db.Arrests.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(a => a.Id == id).Select(a => (long?)a.RecordNumber).FirstOrDefaultAsync(cancellationToken),
+            AttachmentOwnerTypes.Citation => db.Citations.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(c => c.Id == id).Select(c => (long?)c.RecordNumber).FirstOrDefaultAsync(cancellationToken),
+            AttachmentOwnerTypes.Case => db.CaseReadModels.AsNoTracking().WhereVisibleTo(db.Access)
+                .Where(c => c.Id == id).Select(c => (long?)c.IncidentRecordNumber).FirstOrDefaultAsync(cancellationToken),
+            _ => Task.FromResult<long?>(null),
+        };
+    }
+
+    private static async Task RefuseAsync(AttachmentIntegrityAlarm alarm, Attachment attachment, string? actualSha256, string requestName)
+    {
+        await alarm.RaiseAsync(new AttachmentIntegrityFault(
+            attachment.Id, attachment.OwnerType, attachment.OwnerId, attachment.Reference, attachment.Sha256, actualSha256, requestName));
+        throw new AttachmentIntegrityException();
+    }
+}
+
+/// <summary>
+/// A stored file being served (roadmap 1.8): its bytes, checked against <see cref="Sha256"/> as they are read, and what the
+/// response says of it (D17). The caller owns <see cref="Content"/> and must dispose it; disposing this disposes it, which is
+/// how a read refused after the file was opened (its audit row could not be written, roadmap 1.4) releases it. Its audit row
+/// names the file and the record it is on, so "who downloaded a file of this record" can be answered (D21, D23).
+/// </summary>
+/// <param name="ContentType">The type to send: the sniffed one, or <c>application/octet-stream</c> for a download of a kind a browser does not show.</param>
+/// <param name="Length">The file's size in bytes, as recorded with its hash.</param>
+/// <param name="FileName">For a download, the name it is saved under ("INC-A3-123.pdf"); null for the content view, which is shown inline.</param>
+/// <param name="OutputNumber">For a download, its number on the output log ("P-2026-000047"); null for the content view.</param>
+public sealed record AttachmentContent(
+    Guid AttachmentId, string OwnerType, Guid OwnerId,
+    Stream Content, string ContentType, long Length, string Sha256, string? FileName, string? OutputNumber)
+    : IAuditSubjects, IDisposable, IAsyncDisposable
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() =>
+        [AuditSubject.ById(AuditSubjects.Attachment, AttachmentId), AuditSubject.ById(AuditSubjects.FromOwnerType(OwnerType), OwnerId)];
+
+    public void Dispose() => Content.Dispose();
+
+    public ValueTask DisposeAsync() => Content.DisposeAsync();
+}

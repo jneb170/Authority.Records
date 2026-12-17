@@ -169,6 +169,9 @@ public sealed class ReadToDecideCoverageTests
                 + "which audit rows the reader sees or has withheld."),
             ["Attachments/AttachmentOwnerRules.cs"] = (1,
                 "Whether a case's incident is deleted: an attachment of a deleted case's file is refused (roadmap 1.8, A9)."),
+            ["Attachments/AttachmentWithholding.cs"] = (2,
+                "Ids and times only (pseudonyms in force, a case's incident): whether a file is withheld as one that may name a "
+                + "protected victim (roadmap 1.8, D12)."),
             ["Common/Audit/RestrictedRecordAccessLog.cs"] = (6,
                 "The restrictable record a request named, with its number, its case's unit or a copy's record, written into that "
                 + "request's access row: the audit trail, never the requester, and only for subjects the request itself named."),

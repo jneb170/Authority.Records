@@ -31,14 +31,18 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
 
     /// <summary>
     /// One of <see cref="RecordOutputs.PrintTypes"/> or <see cref="RecordOutputs.ExportTypes"/>; for a release,
-    /// <see cref="RecordOutputs.IncidentRelease"/> or one of <see cref="RecordOutputs.PublicReleaseTypes"/>.
+    /// <see cref="RecordOutputs.IncidentRelease"/> or one of <see cref="RecordOutputs.PublicReleaseTypes"/>; for a file
+    /// downloaded as stored, <see cref="RecordOutputs.Attachment"/>.
     /// </summary>
     public string OutputType { get; private set; } = string.Empty;
 
     /// <summary>One of <see cref="RecordOutputs.Formats"/>.</summary>
     public string Format { get; private set; } = string.Empty;
 
-    /// <summary>For a print or a release copy: the record printed, e.g. "Incident". Null for an export and a public release.</summary>
+    /// <summary>
+    /// For a print, a release copy or a downloaded file: the record printed, released or whose file it is, e.g. "Incident".
+    /// Null for a list export and a public release.
+    /// </summary>
     public string? SubjectRecordType { get; private set; }
     public Guid? SubjectId { get; private set; }
     public long? SubjectRecordNumber { get; private set; }
@@ -51,7 +55,8 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
 
     /// <summary>
     /// For an export: the list's filter in words, built by the application; for a public release, which output it is (the
-    /// blotter's date, or the table and its period). Never an identifier.
+    /// blotter's date, or the table and its period); for a downloaded file, its reference and kind ("INC-A3, Image").
+    /// Never an identifier.
     /// </summary>
     public string? FilterDescription { get; private set; }
 
@@ -102,6 +107,8 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
     {
         if (!RecordOutputs.PrintTypes.Contains(outputType))
             throw new ArgumentException($"'{outputType}' is not a print.", nameof(outputType));
+        if (format == RecordOutputs.File)
+            throw new ArgumentException("A print is not a file handed out as stored.", nameof(format));
         if (string.IsNullOrWhiteSpace(subjectRecordType) || subjectRecordType.Length > RecordOutputs.SubjectRecordTypeMaxLength)
             throw new ArgumentException("A print names the type of record printed.", nameof(subjectRecordType));
         if (subjectId == Guid.Empty)
@@ -200,6 +207,43 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
         return output;
     }
 
+    /// <summary>
+    /// Records a file kept on a record handed to the user as it was stored (roadmap 1.8, D23): an <see cref="RecordOutputs.Export"/>
+    /// of output type <see cref="RecordOutputs.Attachment"/> in the <see cref="RecordOutputs.File"/> format, whose subject is the
+    /// record the file is on, numbered as a print is. <paramref name="description"/> names the file by its reference and kind,
+    /// never by its title or original name (typed text, where a protected name is most likely written).
+    /// </summary>
+    /// <param name="subjectRecordType">The record the file is on: "Incident", "Arrest", "Citation" or "Case".</param>
+    /// <param name="subjectRecordNumber">Its record number; a case's is its incident's, as the case print's.</param>
+    /// <param name="prepared">True when the audit row that records the request confirms it (<see cref="RecordOutputs.Prepared"/>).</param>
+    public static RecordOutput Download(
+        Guid jurisdictionId, Guid agencyId, int year, long number, string subjectRecordType, Guid subjectId,
+        long? subjectRecordNumber, string description, Guid byUserId, DateTime atUtc, bool prepared = false)
+    {
+        if (string.IsNullOrWhiteSpace(subjectRecordType) || subjectRecordType.Length > RecordOutputs.SubjectRecordTypeMaxLength)
+            throw new ArgumentException("A download names the type of record the file is on.", nameof(subjectRecordType));
+        if (subjectId == Guid.Empty)
+            throw new ArgumentException("A download names the record the file is on.", nameof(subjectId));
+        if (string.IsNullOrWhiteSpace(description))
+            throw new ArgumentException("A download says which file it is.", nameof(description));
+        var trimmed = description.Trim();
+        if (trimmed.Length > RecordOutputs.FilterDescriptionMaxLength)
+            throw new ArgumentException($"The description is at most {RecordOutputs.FilterDescriptionMaxLength} characters.", nameof(description));
+
+        var output = new RecordOutput(jurisdictionId, agencyId, year, number, RecordOutputs.Export,
+            prepared ? RecordOutputs.Prepared : RecordOutputs.Completed, RecordOutputs.Attachment, RecordOutputs.File, byUserId, atUtc)
+        {
+            SubjectRecordType = subjectRecordType,
+            SubjectId = subjectId,
+            SubjectRecordNumber = subjectRecordNumber,
+            FilterDescription = trimmed,
+            RowCount = 1,
+            WithheldCount = 0,
+        };
+        output.Raise();
+        return output;
+    }
+
     /// <summary>Records an export of a list that was handed to the user.</summary>
     /// <param name="prepared">True when the audit row that records the request confirms it (<see cref="RecordOutputs.Prepared"/>).</param>
     public static RecordOutput Export(
@@ -221,6 +265,8 @@ public sealed class RecordOutput : AggregateRoot, IMultiTenant, IAgencyOwned
     {
         if (!RecordOutputs.ExportTypes.Contains(outputType))
             throw new ArgumentException($"'{outputType}' is not an export.", nameof(outputType));
+        if (format == RecordOutputs.File)
+            throw new ArgumentException("A list export is not a file handed out as stored.", nameof(format));
         if (rowCount < 0) throw new ArgumentOutOfRangeException(nameof(rowCount));
         if (withheldCount < 0) throw new ArgumentOutOfRangeException(nameof(withheldCount));
         ArgumentNullException.ThrowIfNull(filterDescription);
