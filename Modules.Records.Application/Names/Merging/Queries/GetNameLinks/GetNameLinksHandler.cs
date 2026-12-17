@@ -119,7 +119,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         links.AddRange(victims.Select(v => new NameLinkDto(
             NameLinkRecordTypes.IncidentVictim, v.Id,
             $"NIBRS victim {v.SequenceNumber:000} on incident {v.IncidentNum}",
-            $"/incidents/{v.RecordNumber}",
+            $"{IncidentPath}/{v.RecordNumber}",
             v.OccurredOn)));
 
         var offenders = await _db.Incidents
@@ -133,7 +133,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         links.AddRange(offenders.Select(o => new NameLinkDto(
             NameLinkRecordTypes.IncidentOffender, o.Id,
             $"NIBRS offender {o.SequenceNumber:00} on incident {o.IncidentNum}",
-            $"/incidents/{o.RecordNumber}",
+            $"{IncidentPath}/{o.RecordNumber}",
             o.OccurredOn)));
 
         var involvementRows = await _db.InvolvementReadModels
@@ -149,7 +149,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             .Select(i => new NameLinkDto(
                 NameLinkRecordTypes.Involvement, i.Id,
                 $"{i.RoleLabel ?? "Involved"} {i.SequenceNumber} on {OwnerLabel(i.OwnerType)} {i.OwnerNumber}",
-                $"/{OwnerPath(i.OwnerType)}/{i.OwnerRecordNumber}",
+                $"{OwnerPath(i.OwnerType)}/{i.OwnerRecordNumber}",
                 i.InvolvedOn ?? i.LinkedAtUtc)));
 
         // Owners recorded on property involvements (D11). The agency filter limits them to the
@@ -178,7 +178,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                 .Select(i => new NameLinkDto(
                     NameLinkRecordTypes.PropertyOwner, i.Id,
                     $"Owner of property ({i.RoleLabel ?? "involved"}) on {OwnerLabel(i.OwnerType)} {i.OwnerNumber}",
-                    $"/{OwnerPath(i.OwnerType)}/{i.OwnerRecordNumber}",
+                    $"{OwnerPath(i.OwnerType)}/{i.OwnerRecordNumber}",
                     i.InvolvedOn ?? i.LinkedAtUtc)));
         }
 
@@ -207,7 +207,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
             {
                 var link = vehicleLinks.First(v => v.Id == i.Id);
                 var where = $"({i.RoleLabel ?? "involved"}) on {OwnerLabel(i.OwnerType)} {i.OwnerNumber}";
-                var path = $"/{OwnerPath(i.OwnerType)}/{i.OwnerRecordNumber}";
+                var path = $"{OwnerPath(i.OwnerType)}/{i.OwnerRecordNumber}";
                 if (link.Driver)
                     links.Add(new NameLinkDto(NameLinkRecordTypes.VehicleDriver, i.Id, $"Driver of a vehicle {where}", path, i.InvolvedOn ?? i.LinkedAtUtc));
                 if (link.Owner)
@@ -259,11 +259,17 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         _ => "report"
     };
 
+    /// <summary>
+    /// An incident's address by its number: the React screen (classic retirement B4). Arrests and citations keep their
+    /// classic pages until B11 and B6.
+    /// </summary>
+    private const string IncidentPath = "/app/incidents/by-number";
+
     private static string OwnerPath(string ownerType) => ownerType switch
     {
-        InvolvementOwnerTypes.Incident => "incidents",
-        InvolvementOwnerTypes.Arrest => "arrests",
-        InvolvementOwnerTypes.Citation => "citations",
-        _ => "incidents"
+        InvolvementOwnerTypes.Incident => IncidentPath,
+        InvolvementOwnerTypes.Arrest => "/arrests",
+        InvolvementOwnerTypes.Citation => "/citations",
+        _ => IncidentPath
     };
 }

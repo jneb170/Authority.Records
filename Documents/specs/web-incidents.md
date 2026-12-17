@@ -108,7 +108,7 @@ Here the officer enters the whole first page of the report once, in the order of
    from the `IncidentDto` the `POST` answered (which carries the generated number) plus the time, place and
    charges, never from the form's blank number: the `PUT` replaces every field and refuses a blank number.
 3. Navigate to `/app/incidents/{id}?edit=1` past the unsaved-changes blocker. The editor acquires the lock on
-   mount (`startEditing()`), so the officer lands editing with nothing typed twice. The focus goes to the page's
+   mount, as Modify does (a new draft needs no reason), so the officer lands editing with nothing typed twice. The focus goes to the page's
    `h1`, as on every navigation; the report rail (below) shows what is still missing.
 
 Failures:
@@ -139,7 +139,9 @@ Failures:
 One page, sections in report order, with a **report rail** beside it on desktop (a `nav` of in-page links, above
 the sections on phone width): Details, Offenses, People, Arrests and citations, Narratives, NIBRS, Record. Each
 link shows the section's count or state in text ("2 charges", "Missing: location"), never colour alone.
-`?edit=1` acquires the lock on mount when the record can be edited, then drops the parameter.
+`?edit=1` acquires the lock on mount when the record can be edited, then drops the parameter. It goes through
+Modify, so a report the server says needs a reason (an approved one) asks why first, as the classic page's
+`?autoModify=true` did (classic retirement B4).
 
 | Section | Content | PR |
 |---|---|---|
@@ -153,7 +155,7 @@ link shows the section's count or state in text ("2 charges", "Missing: location
 | Narratives | See [Narratives](#narratives-pr-4) | 4 |
 | NIBRS | See [NIBRS](#nibrs-pr-6) | 6 |
 | Case | The case's status, a link to the case page (classic), "Open case" for `case.supervise` | with 1.25 slice D |
-| Record | Created, updated, by whom; Relationships (the React screen since classic retirement B3); the classic view link | 3 |
+| Record | Created, updated, by whom; Relationships (the React screen since classic retirement B3); no classic view link since B4 removed the classic page | 3 |
 
 Until a section's endpoints exist it shows what the record already carries (`arrestCount`, `citationCount`) and a
 link to the classic page, never an empty list that looks like "none".
@@ -239,7 +241,8 @@ Workflow improvements over the page:
   and never blocks, except that Create report with matches on screen asks once ("It is a different call, or I have
   checked"), as the page does. Its matches link to each report.
 - `/app/incidents/by-number/{n}` reads `GET /incidents/by-number/{n}` and replaces itself with the id URL, so
-  links built from record numbers work (and a create that answered only a number can be opened).
+  links built from record numbers work (and a create that answered only a number can be opened). It carries
+  `?edit=1` on, so the classic address's `?autoModify=true` opens the report editing (classic retirement B4).
 
 ### Narratives (PR 4)
 
@@ -247,6 +250,9 @@ The list in display order; each narrative shows its title, time and (once displa
 "Supplement" badge where it is one. **Supplements are written on the case page**, never added here. While the
 report is Draft or Open and being edited, a supplement can be changed or deleted like any narrative, as on the classic
 incident page and as `IncidentNarrativeGuard` allows (decided in #294's review: hiding it hid what the server allows).
+Where the agency reviews supplements, each one carries its review as on the case page (`SupplementReviewPanel`, given
+through the owner's `renderReview`): its state, the steps this user may take and its history. The classic incident page
+offered it, so a reviewer who cannot read cases decides it here (classic retirement B4).
 
 In edit mode, for the permissions the server checks (`incident.write` and `records.write` to add and edit,
 `records.delete` to delete, after #241):
@@ -355,7 +361,8 @@ As built (`features/incidents/nibrs/`):
     since, and, for `nibrs.report`, recording the state's acceptance (against the fingerprint read, so a report that
     changed meanwhile is read again and asked about anew) or deletion. Neither takes the lock.
   The NIBRS work queue opens an incident's row here (`/app/incidents/{id}#sec-nibrs`); an arrest's or a citation's
-  still opens its classic page. Classic B4's second part removes the classic incident page.
+  still opens its classic page. Classic B4's second part removed the classic incident page: its address
+  (`/incidents/{n}`, `?autoModify=true`) redirects to `/app/incidents/by-number/{n}` (with `?edit=1`).
 
 ## As built: Correct incident number
 
@@ -398,9 +405,9 @@ everywhere else.
   holder sees "Correct incident number" on a Draft, Open or Closed report not waiting for review;
   `CorrectNumberDialog.tsx` asks for the number and the reason, says the server's refusals on their fields and keeps
   what was typed on any other. Every reader sees "Number corrected from ... on ... Reason: ..." under the numbers.
-- **Not done: the classic editor.** `/incidents/{n}` (`IncidentDetails.razor`, until classic B4's second part removes it) still
-  offers the Incident Number field in Modify mode. Changing it there is refused by the server like any other save,
-  and the refusal shows as a page banner, not on the field. Left for B4 under the React-only rule for classic pages.
+- **The classic editor is gone.** `IncidentDetails.razor`, which offered the Incident Number field in Modify mode (the
+  server refused a change there like any other save), was removed in classic retirement B4; `/incidents/{n}` redirects
+  to this screen.
 
 ## Room for report approval
 

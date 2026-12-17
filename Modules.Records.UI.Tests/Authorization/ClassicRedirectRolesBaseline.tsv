@@ -9,6 +9,7 @@
 /citations/{CitationRecordNumber:long}/relationships	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/create	Admin,InternalAffairs,Investigator,Officer,Records,RecordsSupervisor,Supervisor
+/incidents/{IncidentRecordNumber:long}	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/{IncidentRecordNumber:long}/arrests/create	Admin,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}/relationships	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/{IncidentRecordNumber:long}/case	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor

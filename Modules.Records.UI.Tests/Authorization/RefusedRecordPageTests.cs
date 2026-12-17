@@ -12,7 +12,7 @@ namespace Modules.Records.UI.Tests.Authorization;
 /// Citations section said "No citations recorded" over a linked citation. Now a page of a switched-off module answers
 /// with a plain "{Module} is switched off for this agency" page, a page of a record type the role cannot read is not
 /// found, and a section, column or count of a record type the user cannot read is withheld, never shown as none.
-/// The removed lists', create forms' and case page's addresses (classic retirement A1, A2 and B17) are refused the same way: they keep the pages'
+/// The removed lists', create forms', case page's and incident page's addresses (classic retirement A1, A2, B17 and B4) are refused the same way: they keep the pages'
 /// policies on their redirects (<c>ClassicRedirects</c>). Each test uses an agency of its own (with its row in the accounts database, so the active agency resolves), and
 /// edits its roles before anyone in it signs in, while nothing has cached them.
 /// </summary>
@@ -100,29 +100,6 @@ public sealed class RefusedRecordPageTests(ApiTestHost host) : IClassFixture<Api
         Assert.DoesNotContain(PageHeading, html);
         Assert.DoesNotContain(RoleMessage, html);
         Assert.DoesNotContain("switched off", html);
-    }
-
-    [Fact]
-    public async Task The_incident_page_leaves_out_the_citations_section_of_a_role_that_cannot_read_citations()
-    {
-        var agency = await NewAgencyAsync();
-        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor, Without(RoleNames.Supervisor, Permissions.CitationRead));
-        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
-        var id = await ApiRecords.CreateIncidentAsync(supervisor);
-        var number = (await ApiRecords.JsonAsync(await supervisor.GetAsync($"/api/v1/incidents/{id}"))).GetProperty("recordNumber").GetInt64();
-
-        var page = await supervisor.GetAsync($"/incidents/{number}");
-        var html = await page.Content.ReadAsStringAsync();
-
-        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-        Assert.Contains("data-section=\"arrests\"", html);
-        Assert.DoesNotContain("data-section=\"citations\"", html);
-        Assert.DoesNotContain("No citations recorded", html);
-
-        // An officer of the same agency, whose role still reads citations, gets the section: the arrangement is real.
-        var officerHtml = await (await officer.GetAsync($"/incidents/{number}")).Content.ReadAsStringAsync();
-        Assert.Contains("data-section=\"citations\"", officerHtml);
     }
 
     [Fact]

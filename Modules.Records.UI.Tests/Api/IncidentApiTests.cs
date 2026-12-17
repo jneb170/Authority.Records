@@ -292,7 +292,7 @@ public sealed class IncidentApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     /// </summary>
     [Theory]
     [InlineData("/api/v1/incidents", typeof(global::Shared.Infrastructure.Identity.HttpTenantProvider), typeof(global::Shared.Infrastructure.Identity.HttpCurrentUserContext))]
-    [InlineData("/incidents/10000", typeof(Modules.Records.UI.Services.BlazorTenantProvider), typeof(Modules.Records.UI.Services.BlazorCurrentUserContext))]
+    [InlineData("/arrests/10000", typeof(Modules.Records.UI.Services.BlazorTenantProvider), typeof(Modules.Records.UI.Services.BlazorCurrentUserContext))]
     public void TheHost_ChoosesTheTenantProviderPerRequest(string path, Type tenantType, Type userType)
     {
         using var scope = host.Services.CreateScope();

@@ -1,4 +1,4 @@
-// Editing a record under its lock, as the Blazor record pages do (IncidentDetails.razor), over the API's lock routes
+// Editing a record under its lock, as the Blazor record pages do (ArrestDetails.razor), over the API's lock routes
 // (POST /{id}/lock, POST /{id}/lock/renew, DELETE /{id}/lock). See Documents/specs/frontend-shell.md, "Server data and
 // record locks":
 //  - Modify acquires; Save and Release are the screen's; the server decides who may hold the lock.

@@ -146,9 +146,7 @@ builder.Services.AddScoped<
     RevalidatingIdentityAuthenticationStateProvider>();
 
 builder.Services.AddScoped<IIncidentService, IncidentService>();
-builder.Services.AddScoped<IIncidentReviewService, IncidentReviewService>();
 builder.Services.AddScoped<FragmentLanding>();
-builder.Services.AddScoped<ICaseService, CaseService>();
 builder.Services.AddScoped<IArrestService, ArrestService>();
 builder.Services.AddScoped<ICitationService, CitationService>();
 builder.Services.AddScoped<IActiveAgencyContext, ActiveAgencyContext>();
@@ -168,11 +166,8 @@ builder.Services.AddScoped<ILocationService, LocationService>();
 builder.Services.AddScoped<IMugshotService, MugshotService>();
 builder.Services.AddScoped<INarrativeService, NarrativeService>();
 builder.Services.AddScoped<IRecordLockService, RecordLockService>();
-builder.Services.AddScoped<IReportPersonService, ReportPersonService>();
-builder.Services.AddScoped<IIncidentNibrsService, IncidentNibrsService>();
 builder.Services.AddScoped<INibrsReportService, NibrsReportService>();
 builder.Services.AddScoped<IArrestNibrsService, ArrestNibrsService>();
-builder.Services.AddScoped<IIncidentDuplicateCheckService, IncidentDuplicateCheckService>();
 builder.Services.AddScoped<Modules.Records.UI.Printing.ICitationTexasPrintModelBuilder, Modules.Records.UI.Printing.CitationTexasPrintModelBuilder>();
 builder.Services.AddScoped<IKeyboardShortcutService, KeyboardShortcutService>();
 builder.Services.AddScoped<IHotkeyConfigService, HotkeyConfigService>();

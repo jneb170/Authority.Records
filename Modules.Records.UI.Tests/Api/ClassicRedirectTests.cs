@@ -20,7 +20,8 @@ namespace Modules.Records.UI.Tests.Api;
 /// policies. A signed-out visitor is sent to sign in and comes back through it; a signed-in user the page refused is
 /// refused the same way and recorded once, by the route template and never the query; and nothing a caller types can
 /// make the redirect leave the site. The site's root, where a sign-in lands, sends a Super user to the Super pages and
-/// everyone else to the React home. The case page's address (B17) lands on the React case by its incident's number.
+/// everyone else to the React home. The case page's address (B17) lands on the React case by its incident's number, and the
+/// incident page's (B4) on the React incident, editing when the page's <c>?autoModify=true</c> asked for Modify.
 /// </summary>
 public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -51,6 +52,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/names/10011/relationships", "/app/names/by-number/10011/relationships" },
         { "/locations/10013/relationships", "/app/locations/by-number/10013/relationships" },
         { "/locations/20000", "/app/locations/by-number/20000" },
+        { "/incidents/10005", "/app/incidents/by-number/10005" },
     };
 
     [Theory]
@@ -139,6 +141,14 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/10005/arrests/10007/relationships?autoModify=true&returnUrl=//example.org", "/app/arrests/by-number/10007/relationships")]
     [InlineData("/names/10011/relationships?returnUrl=https://example.org", "/app/names/by-number/10011/relationships")]
     [InlineData("/locations/20000?autoModify=true&returnUrl=//example.org", "/app/locations/by-number/20000")]
+    // The incident page's Modify switch (B4), read as the page bound it (bool.TryParse, any case, the name too) and written
+    // as the React screen's own with a fixed value; nothing else it carried, the React name included, is passed on.
+    [InlineData("/incidents/10005?autoModify=true", "/app/incidents/by-number/10005?edit=1")]
+    [InlineData("/incidents/10005?AUTOMODIFY=True&returnUrl=//example.org", "/app/incidents/by-number/10005?edit=1")]
+    [InlineData("/incidents/10005?autoModify=false", "/app/incidents/by-number/10005")]
+    [InlineData("/incidents/10005?autoModify=1", "/app/incidents/by-number/10005")]
+    [InlineData("/incidents/10005?autoModify=%2F%2Fexample.org", "/app/incidents/by-number/10005")]
+    [InlineData("/incidents/10005?edit=1&tab=nibrs", "/app/incidents/by-number/10005")]
     public async Task Only_a_listed_query_parameter_is_passed_on_and_only_as_a_word(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -166,6 +176,9 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/locations/10013%2F..%2Fx/relationships")]
     [InlineData("/locations/abc")]
     [InlineData("/locations/99999999999999999999")]
+    [InlineData("/incidents/abc")]
+    [InlineData("/incidents/99999999999999999999")]
+    [InlineData("/incidents/10005%2F..%2Fx")]
     public async Task A_record_number_that_is_not_one_is_not_found_never_redirected(string address)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -182,6 +195,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/010005/arrests/create", "/app/incidents/by-number/10005")]
     [InlineData("/incidents/10005/arrests/+010007/relationships", "/app/arrests/by-number/10007/relationships")]
     [InlineData("/locations/020000", "/app/locations/by-number/20000")]
+    [InlineData("/incidents/+010005?autoModify=true", "/app/incidents/by-number/10005?edit=1")]
     public async Task A_record_number_is_written_as_the_number_it_is(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -197,6 +211,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents")]
     [InlineData("/citations/create")]
     [InlineData("/incidents/10005/arrests/create")]
+    [InlineData("/incidents/10005")]
     public async Task Nothing_but_GET_and_HEAD_is_mapped(string address)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -218,6 +233,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/locations/10013/relationships")]
     [InlineData("/locations/20000?autoModify=true")]
     [InlineData("/incidents/10005/citations/10009/relationships")]
+    [InlineData("/incidents/10005?autoModify=true")]
     public async Task A_signed_out_visitor_is_sent_to_sign_in_and_returns_through_the_classic_address_unrecorded(string address)
     {
         var before = await host.AuditRowsContainingAsync("endpoint GET /");
@@ -373,13 +389,16 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         "citation", AuditSubjects.Citation, "CitationRecordNumber", Permissions.CitationRead)]
     [InlineData("/incidents/123456789/relationships", "/incidents/{IncidentRecordNumber:long}/relationships",
         "incident", AuditSubjects.Incident, "IncidentRecordNumber", Permissions.IncidentRead)]
-    public async Task A_refused_relationships_address_names_its_record_as_the_page_did(
+    [InlineData("/incidents/123456789", "/incidents/{IncidentRecordNumber:long}",
+        "incident", AuditSubjects.Incident, "IncidentRecordNumber", Permissions.IncidentRead)]
+    public async Task A_refused_record_address_names_its_record_as_the_page_did(
         string address, string template, string noun, string recordType, string routeValue, string needs)
     {
-        // The classic Relationships pages named the record their number found (PageRefusalAuditRecorder, by the page's
-        // folder), and a nested page the incident after it. The rows name each number by its type (B3), so a refusal still
-        // names the record first (the message and the row's record are the first subject's), never the incident it was
-        // reached through. A dispatcher reads neither incidents, arrests nor citations, in an agency of its own.
+        // The classic Relationships pages, and the incident page, named the record their number found
+        // (PageRefusalAuditRecorder, by the page's folder), and a nested page the incident after it. The rows name each
+        // number by its type (B3, B4), so a refusal still names the record first (the message and the row's record are the
+        // first subject's), never the incident it was reached through. A dispatcher reads neither incidents, arrests nor
+        // citations, in an agency of its own.
         var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, await NewAgencyAsync());
         using var client = await host.SignedInAsync(dispatcher);
 
@@ -411,6 +430,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/10005/relationships", "/incidents/{IncidentRecordNumber:long}/relationships")]
     [InlineData("/arrests/10007/relationships", "/arrests/{ArrestRecordNumber:long}/relationships")]
     [InlineData("/citations/10009/relationships", "/citations/{CitationRecordNumber:long}/relationships")]
+    [InlineData("/incidents/10005", "/incidents/{IncidentRecordNumber:long}")]
     public async Task A_record_type_the_role_cannot_read_is_not_found_and_recorded_so(string address, string template)
     {
         // A dispatcher reads the indexes, not incidents, arrests or citations (today's default roles, in an agency of its
@@ -577,6 +597,10 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
 
         Assert.Equal("/rms/app/incidents/by-number/42", ClassicRedirects.LocationOf(context.Request, nested, nested.Target));
         Assert.Equal("/rms/app/citations?issued=correction", ClassicRedirects.LocationOf(context.Request, citations, citations.Target));
+        var incident = ClassicRedirects.Rows.Single(r => r.Route == "/incidents/{IncidentRecordNumber:long}");
+        Assert.Equal("/rms/app/incidents/by-number/42", ClassicRedirects.LocationOf(context.Request, incident, incident.Target));
+        context.Request.QueryString = new QueryString("?autoModify=true&edit=%2F%2Fexample.org");
+        Assert.Equal("/rms/app/incidents/by-number/42?edit=1", ClassicRedirects.LocationOf(context.Request, incident, incident.Target));
         Assert.Equal("/rms/super/jurisdictions", ClassicRedirects.LocationOf(context.Request, root, root.Target));
         Assert.Equal("/rms/app/", ClassicRedirects.LocationOf(context.Request, root, root.Otherwise!));
         Assert.Throws<InvalidOperationException>(() => ClassicRedirects.Fill("/app/incidents/by-number/{IncidentRecordNumber}",

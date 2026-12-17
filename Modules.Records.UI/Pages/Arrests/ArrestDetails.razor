@@ -46,7 +46,7 @@ else if (_arrest is not null)
             <li class="breadcrumb-item"><a href="/app/arrests">Arrests</a></li>
             @if (IncidentRecordNumber.HasValue && _canReadIncidents)
             {
-                <li class="breadcrumb-item"><a href="/incidents/@IncidentRecordNumber">Incident</a></li>
+                <li class="breadcrumb-item"><a href="/app/incidents/by-number/@IncidentRecordNumber">Incident</a></li>
             }
             <li class="breadcrumb-item active">Arrest #@RecordNumber</li>
         </ol>
@@ -284,7 +284,7 @@ else if (_arrest is not null)
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">
                             @if (!_modifyMode && _editPrimaryIncidentRecordNumber.HasValue)
                             {
-                                <a href="/incidents/@_editPrimaryIncidentRecordNumber" class="record-reference-link">@(_editPrimaryIncidentDisplay ?? "— None —")</a>
+                                <a href="/app/incidents/by-number/@_editPrimaryIncidentRecordNumber" class="record-reference-link">@(_editPrimaryIncidentDisplay ?? "— None —")</a>
                             }
                             else
                             {
@@ -736,7 +736,7 @@ else if (_arrest is not null)
                             <td>@link.IncidentNum</td>
                             <td>@link.LinkedAtUtc.ToShortDateString()</td>
                             <td>
-                                <a class="btn btn-sm btn-outline-secondary" href="/incidents/@link.IncidentRecordNumber">View</a>
+                                <a class="btn btn-sm btn-outline-secondary" href="/app/incidents/by-number/@link.IncidentRecordNumber">View</a>
                                 @if (_modifyMode)
                                 {
                                     <button class="btn btn-sm btn-outline-danger ms-1" @onclick="() => UnlinkFromIncidentAsync(link.IncidentId)">Unlink</button>

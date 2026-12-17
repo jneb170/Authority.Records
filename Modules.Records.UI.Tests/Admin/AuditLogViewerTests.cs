@@ -86,7 +86,7 @@ public sealed class AuditLogViewerTests : IDisposable
         string? address = "203.0.113.7", string? session = "sess-41", Guid? correlation = null, string? accessOutcome = null,
         string actionType = "Updated", string payload = """{"Criteria":"x"}""", bool restricted = false, long? recordNumber = 10023,
         string recordType = "Incident") =>
-        new(Guid.NewGuid(), Now.UtcDateTime.AddMinutes(-5), "Information", recordType, recordNumber, "/incidents/10023", actionType,
+        new(Guid.NewGuid(), Now.UtcDateTime.AddMinutes(-5), "Information", recordType, recordNumber, "/app/incidents/by-number/10023", actionType,
             "IncidentUpdated", Guid.Empty, Guid.NewGuid(), 1, Guid.NewGuid(), "Pat Officer",
             restricted ? "Withheld." : "Updated incident 10023", restricted ? string.Empty : payload,
             RecordRestricted: restricted, Category: category, Outcome: outcome, Source: source, ClientAddress: address,

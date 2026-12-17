@@ -525,15 +525,14 @@ describe('the home page', () => {
     expect(row).toHaveAttribute('data-href', '/app/cases/by-incident/10007');
     unmount();
 
-    // A reviewer who cannot read cases decides it on the classic incident page (the React incident screen offers no
-    // supplement's review), as the classic home linked it.
+    // A reviewer who cannot read cases decides it on the incident, whose narratives carry the supplement's review.
     permissions = [...everything];
     mount();
     const plain = await screen.findByRole('grid', { name: 'Supplements awaiting my review' });
     const plainRow = within(plain)
       .getAllByRole('row')
       .find((r) => r.getAttribute('data-href'));
-    expect(plainRow).toHaveAttribute('data-href', '/incidents/10007');
+    expect(plainRow).toHaveAttribute('data-href', '/app/incidents/i7');
   });
 
   it('does not ask for the supplements awaiting review without incident.approve, and says so when they cannot be read', async () => {

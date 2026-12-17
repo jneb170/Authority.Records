@@ -54,10 +54,10 @@ public sealed class PageRefusalAuditRecorderTests
     public async Task An_http_refusal_covers_its_circuits_first_render_only()
     {
         // The load and its circuit render are one attempt; coming back to the page in the app seconds later is another.
-        await _recorder.RecordAsync("Incidents.IncidentDetails", ["incident.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
-        await _recorder.RecordAsync("Incidents.IncidentDetails", ["incident.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
+        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
+        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
         _clock.Advance(TimeSpan.FromSeconds(4));
-        await _recorder.RecordAsync("Incidents.IncidentDetails", ["incident.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
+        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
 
         Assert.Equal(2, _rows.Entries.Count);
     }

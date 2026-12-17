@@ -31,7 +31,6 @@ public sealed class PageRefusalTests
     [Theory]
     [InlineData(typeof(Pages.Citations.CitationDetails), ModuleCatalog.Citations)]
     [InlineData(typeof(Pages.Arrests.ArrestDetails), ModuleCatalog.Arrests)]
-    [InlineData(typeof(Pages.Incidents.IncidentDetails), ModuleCatalog.Incidents)]
     public void A_page_of_a_switched_off_module_says_so(Type page, string module)
     {
         var refusal = Decide(PageRefusal.PoliciesOf(page), Supervisor, module);
@@ -41,7 +40,7 @@ public sealed class PageRefusalTests
         Assert.Equal(module, refusal.SwitchedOff!.Key);
     }
 
-    /// <summary>The removed pages' addresses keep their policies (classic retirement A1, A2 and B17), so they are refused alike.</summary>
+    /// <summary>The removed pages' addresses keep their policies (classic retirement A1, A2, B17 and B4), so they are refused alike.</summary>
     [Theory]
     [InlineData("/cases", ModuleCatalog.Cases)]
     [InlineData("/incidents/{IncidentRecordNumber:long}/case", ModuleCatalog.Cases)]
@@ -53,6 +52,7 @@ public sealed class PageRefusalTests
     [InlineData("/incidents/{IncidentRecordNumber:long}/arrests/create", ModuleCatalog.Arrests)]
     [InlineData("/incidents", ModuleCatalog.Incidents)]
     [InlineData("/incidents/create", ModuleCatalog.Incidents)]
+    [InlineData("/incidents/{IncidentRecordNumber:long}", ModuleCatalog.Incidents)]
     public void A_classic_address_of_a_switched_off_module_says_so(string route, string module)
     {
         var refusal = Decide(Redirect(route), Supervisor, module);
@@ -94,7 +94,6 @@ public sealed class PageRefusalTests
     [Theory]
     [InlineData(typeof(Pages.Citations.CitationDetails), Permissions.CitationRead)]
     [InlineData(typeof(Pages.Arrests.ArrestDetails), Permissions.ArrestRead)]
-    [InlineData(typeof(Pages.Incidents.IncidentDetails), Permissions.IncidentRead)]
     public void A_page_of_a_record_type_the_role_cannot_read_is_not_found(Type page, string read)
     {
         var refusal = Decide(PageRefusal.PoliciesOf(page), Supervisor.Where(p => p != read).ToHashSet());
@@ -108,6 +107,7 @@ public sealed class PageRefusalTests
     [InlineData("/incidents", Permissions.IncidentRead)]
     [InlineData("/cases", Permissions.CaseRead)]
     [InlineData("/incidents/{IncidentRecordNumber:long}/case", Permissions.CaseRead)]
+    [InlineData("/incidents/{IncidentRecordNumber:long}", Permissions.IncidentRead)]
     public void A_classic_address_of_a_record_type_the_role_cannot_read_is_not_found(string route, string read)
     {
         Assert.Equal(PageRefusalKind.NotFound, Decide(Redirect(route), Supervisor.Where(p => p != read).ToHashSet()).Kind);

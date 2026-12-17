@@ -1,6 +1,6 @@
 // The incident's lifecycle actions (Documents/specs/web-incidents.md, "Lifecycle"): which the bar offers, in what
-// order, and what each asks first. The offers mirror IncidentDetails.razor (Open, Close and Delete while editing;
-// Reopen, Archive and Void in read mode), so nothing the classic page hides appears here. The server decides the rest
+// order, and what each asks first. The offers mirror the removed classic IncidentDetails.razor (Open, Close and Delete
+// while editing; Reopen, Archive and Void in read mode), so nothing the classic page hid appears here. The server decides the rest
 // (Close also needs linked arrests finalized and citations issued, no narrative being edited, no other user's lock)
 // and its refusal is shown as it words it. When the API answers allowed actions with their reasons, the bar takes
 // them from there and this list keeps only the order and the wording. Report approval (1.1) adds its own actions to

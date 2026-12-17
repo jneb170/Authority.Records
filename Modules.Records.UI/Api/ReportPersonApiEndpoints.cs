@@ -13,7 +13,7 @@ namespace Modules.Records.UI.Api;
 /// <summary>
 /// The people on an incident over HTTP (1.25 slice F, first part): who is on the report in which role, with the
 /// report's copy of each, and the arrestees and cited people of its linked arrests and citations. Each route sends the
-/// request the incident page's persons section sends (<c>ReportPersonService</c>), so the report's status rules
+/// request the classic incident page's persons section sent (removed in classic retirement B4), so the report's status rules
 /// (a voided or archived incident takes no change, and a closed one keeps its copies), the agency's roles and the audit
 /// are the commands'.
 /// </summary>

@@ -1,15 +1,15 @@
 // One incident, read and edited under its lock: the reference screen for forms, locks and server errors
 // (Documents/specs/frontend-shell.md), growing to parity with the Blazor incident page in the slices of
 // Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions, narratives, property, people, arrests,
-// citations and the whole NIBRS section (its segments, arrestees, the Texas segments and the report's status, classic
-// B4) are here; the classic page stays until classic B4's second part removes it.
-import { useEffect, useMemo, useRef, useState } from 'react';
+// citations, the supplements' reviews and the whole NIBRS section (its segments, arrestees, the Texas segments and the
+// report's status) are here; the classic page is gone (classic retirement B4), and its address opens this screen.
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
-import { ExternalLink, MapPin, Network } from 'lucide-react';
+import { MapPin, Network } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -60,6 +60,7 @@ import { incidentNarrativeOwner } from './incidentNarratives';
 import { IncidentPropertySection } from '../property/IncidentPropertySection';
 import { IncidentVehiclesSection } from '../vehicles/IncidentVehiclesSection';
 import { IncidentCaseCard } from '../cases/IncidentCaseCard';
+import { showsSupplementReview, SupplementReviewPanel } from '../cases/SupplementReview';
 import { IncidentArrestsSection, IncidentCitationsSection } from './LinkedRecordsSections';
 import { NibrsSection } from './nibrs/NibrsSection';
 import { incidentNibrsQuery } from './nibrs/api';
@@ -220,7 +221,8 @@ function IncidentEditor({
 
   // Arriving from "Create report" (?edit=1): the values it could not save, as unsaved changes, and the lock taken
   // on arrival so the officer lands editing. Both once; the parameter is then dropped so Back and reload do not
-  // repeat them.
+  // repeat them. The lock is taken as Modify takes it (below), so an approved report asks why first, as the classic
+  // page's ?autoModify=true did (its address redirects here with ?edit=1, classic retirement B4).
   const arrived = useRef(false);
   // Values handed over are the only copy of what the officer entered: leaving asks even when the lock was not taken.
   const [handedOver, setHandedOver] = useState(false);
@@ -237,7 +239,7 @@ function IncidentEditor({
       setSaveError(handover.problem);
     }
     if (startEditing) {
-      if (canEdit && !heldByOther) void lock.startEditing();
+      if (canEdit && !heldByOther) modifyOnArrival();
       void navigate({
         to: '/incidents/$incidentId',
         params: { incidentId: incident.id },
@@ -245,7 +247,7 @@ function IncidentEditor({
         replace: true,
       });
     }
-  }, [queryClient, incident.id, startEditing, form, canEdit, heldByOther, lock, navigate]);
+  }, [queryClient, incident.id, startEditing, form, canEdit, heldByOther, navigate]);
 
   const stage = (change: (s: StagedCharges) => StagedCharges) => {
     lock.noteActivity();
@@ -399,6 +401,8 @@ function IncidentEditor({
       setAskAmendment(true);
     }
   };
+  // The arrival with ?edit=1 (above) goes through Modify, from an effect.
+  const modifyOnArrival = useEffectEvent(() => void modify());
   const focusFormAfterAmendment = useRef(false);
   useEffect(() => {
     if (!editing || !focusFormAfterAmendment.current) return;
@@ -505,10 +509,6 @@ function IncidentEditor({
                 hasUnsavedChanges={editing && pending}
               />
             )}
-            <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}`}>
-              <ExternalLink aria-hidden="true" />
-              Open in the classic view
-            </a>
           </>
         }
       />
@@ -834,13 +834,28 @@ function IncidentEditor({
               </p>
             )}
             <NarrativesSection
-              owner={incidentNarrativeOwner(incident.id, user, {
-                isEditing: editing && editability.sections.narratives,
-                onActivity: () => lock.noteActivity(),
-                enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
-                offersModify: canEdit && !editing && !lock.takenOver && editability.sections.narratives,
-                offenseCodes,
-              })}
+              owner={{
+                ...incidentNarrativeOwner(incident.id, user, {
+                  isEditing: editing && editability.sections.narratives,
+                  onActivity: () => lock.noteActivity(),
+                  enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+                  offersModify: canEdit && !editing && !lock.takenOver && editability.sections.narratives,
+                  offenseCodes,
+                }),
+                // Each supplement the agency reviews carries its review, as on the case page (and on the classic incident
+                // page, classic retirement B4): its state, the steps this user may take and its history. A reviewer who
+                // cannot read cases decides it here.
+                renderReview: (n, narrativeEditing) =>
+                  showsSupplementReview(n) ? (
+                    <SupplementReviewPanel
+                      incidentId={incident.id}
+                      narrative={n}
+                      zone={settings.timeZoneId}
+                      clock={settings.timeDisplayFormat}
+                      editing={narrativeEditing}
+                    />
+                  ) : null,
+              }}
               user={user}
               settings={settings}
               addTitleId="new-narrative-title"

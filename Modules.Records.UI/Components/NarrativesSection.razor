@@ -32,8 +32,6 @@
             </div>
         }
 
-        <StatusMessage Kind="success" Message="@_notice" OnDismiss="() => _notice = null" />
-
         @if (Help is not null)
         {
             <p class="small text-muted mb-2">@Help</p>
@@ -104,11 +102,6 @@
                                     <div class="small text-muted fst-italic">Names a victim who has a pseudonym: edit it to replace their details with the pseudonym.</div>
                                 }
                                 <div class="small text-muted mt-1">#@n.RecordNumber · updated @Clock.Format(n.UpdatedAtUtc, Clock.DateTimePattern, withZone: true)</div>
-                                @if (ReviewIncidentId is { } incidentId && n.IsSupplement && n.SupplementReviewStatus is { } status && status != ReviewStatuses.NotRequired)
-                                {
-                                    <SupplementReviewActions IncidentId="incidentId" NarrativeId="n.Id" Title="@n.Title" Status="@status"
-                                                             Editing="@(_editingId is not null)" OnChanged="ReviewChangedAsync" />
-                                }
                             </div>
                             @if (CanModify && _editingId is null && !_adding && !ReviewHoldsText(n) && (CanEditItem?.Invoke(n) ?? true))
                             {
@@ -160,12 +153,6 @@
     /// <summary>New narratives are saved as supplements to the incident (the case page; issue #123).</summary>
     [Parameter] public bool AsSupplement { get; set; }
 
-    /// <summary>
-    /// The incident whose supplements go through review here (the case page; roadmap 1.1 PR 6): each reviewed supplement
-    /// shows its review and actions, and isn't offered for editing while it waits or once it is approved.
-    /// </summary>
-    [Parameter] public Guid? ReviewIncidentId { get; set; }
-
     /// <summary>Raised after a narrative is added, edited or deleted.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
 
@@ -206,15 +193,6 @@
     /// <summary>A supplement waiting for review, or approved, can't change (the server refuses it too).</summary>
     private static bool ReviewHoldsText(NarrativeDto n) =>
         n.IsSupplement && n.SupplementReviewStatus is ReviewStatuses.Pending or ReviewStatuses.Approved;
-
-    private string? _notice;
-
-    private async Task ReviewChangedAsync(string done)
-    {
-        _notice = done;
-        await LoadAsync();
-        await OnChanged.InvokeAsync();
-    }
 
     private async Task LoadAsync()
     {

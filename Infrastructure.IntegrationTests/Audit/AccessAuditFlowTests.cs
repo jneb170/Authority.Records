@@ -189,7 +189,7 @@ public sealed class AccessAuditFlowTests : IDisposable
         var own = await SendWith(agencyA, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(Category: AuditLogCategoryFilters.Access)));
         var view = Assert.Single(own.Items, i => i.AggregateId == incidentId);
         Assert.Equal(recordNumber, view.RecordNumber);
-        Assert.Equal($"/incidents/{recordNumber}", view.NavigationUrl);
+        Assert.Equal($"/app/incidents/by-number/{recordNumber}", view.NavigationUrl);
     }
 
     [Fact]

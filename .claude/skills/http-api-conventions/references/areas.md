@@ -91,7 +91,7 @@ The general rules in `SKILL.md` apply to all of them.
 
 ## Persons on an incident (1.25 slice F)
 
-- **The routes** are the incident page's persons section (`ReportPersonService`):
+- **The routes** are the incident's persons section (the classic `ReportPersonsSection`, removed in classic B4; the React People section):
   `GET /incidents/{id}/persons` (`ReportPersonsDto`: the people by role with the report's copy of
   each, and the people of the incident's linked arrests and citations), `POST` the same path with
   `{ nameId, roleId }` (201 with the entry's id, or 200 with `linkedToExisting` for the same name
