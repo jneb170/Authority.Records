@@ -5,7 +5,7 @@ import { signInAsVisitor, watchForErrors } from './helpers';
 // state accepted their reports, and one, reclassified as a Group B offense, whose report needs deleting. Read only, and
 // without counting rows, since other tests may change the seeded incidents; the re-check only corrects stored statuses.
 
-test('the NIBRS work queue sorts reports to resubmit from those to delete and opens each on its classic page', async ({
+test("the NIBRS work queue sorts reports to resubmit from those to delete and opens an incident's at its NIBRS section", async ({
   page,
 }) => {
   const noErrors = watchForErrors(page);
@@ -38,14 +38,16 @@ test('the NIBRS work queue sorts reports to resubmit from those to delete and op
   const resubmit = page.getByRole('grid', { name: 'NIBRS work queue: To resubmit' });
   // The tab's own rows first: while they load the grid holds none, and a count of 0 would prove nothing.
   const link = resubmit.getByRole('row', { name: /^Incident #\d+/ }).first();
-  await expect(link).toContainText('classic view');
-  await expect(link).toHaveAttribute('data-href', /^\/incidents\/\d+#nibrs-section$/);
+  await expect(link).not.toContainText('classic view');
+  await expect(link).toHaveAttribute('data-href', /^\/app\/incidents\/[0-9a-f-]{36}#sec-nibrs$/);
   await expect(resubmit.getByText('Changed since acceptance').first()).toBeVisible();
   await expect(resubmit.getByText('Deletion needed')).toHaveCount(0);
 
-  // The classic page's NIBRS section shows the report's status and records the state's acceptance.
+  // The incident's NIBRS section shows the report's status and records the state's acceptance (classic B4).
   await link.click();
-  await expect(page).toHaveURL(/\/incidents\/\d+#nibrs-section$/);
-  await expect(page.locator('#nibrs-section')).toContainText('Changed since acceptance');
+  await expect(page).toHaveURL(/\/app\/incidents\/[0-9a-f-]{36}#sec-nibrs$/);
+  const status = page.getByRole('region', { name: 'Report status' });
+  await expect(status).toContainText('Changed since acceptance');
+  await expect(status.getByRole('button', { name: 'Record acceptance' })).toBeVisible();
   noErrors();
 });

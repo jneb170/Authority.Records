@@ -51,8 +51,11 @@ export interface EditorProps<T> {
   onForm?: (form: T) => void;
 }
 
-/** The frame every editor shares: its heading, the refusal, Save and Cancel, the hotkeys kept inside, the first focus. */
-function EditorFrame({
+/**
+ * The frame every editor shares: its heading, the refusal, Save and Cancel, the hotkeys kept inside, the first focus.
+ * The Texas panels' editors use it too (SexualAssaultPanel, DrugSeizurePanel).
+ */
+export function EditorFrame({
   id,
   title,
   canSave,
@@ -129,7 +132,7 @@ function EditorFrame({
 }
 
 /** The editor's state and its save: a refusal stays beside the form, with what was typed; a lock refusal is the banner's. */
-function useEditor<T>({
+export function useEditor<T>({
   initial,
   onSave,
   onActivity,
@@ -288,21 +291,28 @@ export function OffenseEditor(props: EditorProps<OffenseForm>) {
   );
 }
 
-/** DE 13: a column of selects, each firearm with its "automatic" box (edit 255). */
-function WeaponColumn({
+/**
+ * DE 13: a column of selects, each firearm with its "automatic" box (edit 255). A Texas Segment 9 line's weapons use it
+ * with their own legend and limit (`max`, the list's own otherwise).
+ */
+export function WeaponColumn({
   id,
   lists,
   weapons,
   notAllowed,
   onChange,
+  legend = 'Weapon or force (DE 13)',
+  max,
 }: {
   id: string;
   lists: NibrsCodeLists;
   weapons: { code: string; automatic: boolean }[];
   notAllowed: readonly string[];
   onChange: (weapons: { code: string; automatic: boolean }[]) => void;
+  legend?: string;
+  max?: number;
 }) {
-  const list = lists.weaponForce;
+  const list = max === undefined ? lists.weaponForce : { ...lists.weaponForce, maxValues: max };
   const codes = weapons.map((w) => w.code);
   const allowed = list.codes.map((c) => c.code).filter((c) => !notAllowed.includes(c));
   const count = slotCount(codes, list);
@@ -312,7 +322,7 @@ function WeaponColumn({
   };
   return (
     <fieldset className={styles.fieldset} id={id} tabIndex={-1}>
-      <legend>Weapon or force (DE 13)</legend>
+      <legend>{legend}</legend>
       {Array.from({ length: count }, (_, i) => (
         <div className={styles.slotRow} key={i}>
           <SelectField

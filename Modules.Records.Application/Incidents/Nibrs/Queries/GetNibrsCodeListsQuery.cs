@@ -293,6 +293,8 @@ public sealed record NibrsSegmentRulesDto(
 /// <param name="MaxSeizureCount">The largest number of fields or gardens (T5) and of labs of one drug type (T6).</param>
 /// <param name="MaxPrecursors">How many precursor chemicals the drug seizure takes, one per measurement.</param>
 /// <param name="MaxPrecursorQuantity">The largest precursor quantity (T8), a whole number.</param>
+/// <param name="MaxVictimSequence">The largest victim sequence number a Segment 9 line can use (T-904); the smallest is 1.</param>
+/// <param name="MaxOffenderSequence">The largest offender sequence number a Segment 9 line can use (T-905); 0 is the unknown offender.</param>
 public sealed record NibrsTexasCodeListsDto(
     NibrsCodeListDto SexOffense,
     IReadOnlyList<string> ExtendedCodes,
@@ -305,7 +307,9 @@ public sealed record NibrsTexasCodeListsDto(
     NibrsCodeListDto PrecursorMeasurement,
     int MaxSeizureCount,
     int MaxPrecursors,
-    int MaxPrecursorQuantity);
+    int MaxPrecursorQuantity,
+    int MaxVictimSequence,
+    int MaxOffenderSequence);
 
 public sealed class GetNibrsCodeListsHandler(IApplicationDbContext db, ITenantProvider tenant)
     : IRequestHandler<GetNibrsCodeListsQuery, NibrsCodeListsDto>
@@ -331,7 +335,9 @@ public sealed class GetNibrsCodeListsHandler(IApplicationDbContext db, ITenantPr
         NibrsCodeListDto.From(TexasNibrsCodes.PrecursorMeasurement),
         TexasNibrsCodes.MaxSeizureCount,
         TexasNibrsCodes.MaxPrecursors,
-        TexasNibrsCodes.MaxPrecursorQuantity);
+        TexasNibrsCodes.MaxPrecursorQuantity,
+        TexasNibrsCodes.MaxVictimSequence,
+        TexasNibrsCodes.MaxOffenderSequence);
 
     private static NibrsCodeListsDto Build() => new(
         NibrsOffenseFields.IncidentOffenses.Select(NibrsOffenseFieldsDto.From).ToList(),

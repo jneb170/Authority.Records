@@ -333,9 +333,29 @@ As built (`features/incidents/nibrs/`):
   uses it, "cleared by arrest", and the exceptional clearance for `incident.clear`: set, changed or removed with the
   reason and the four conditions, offered only where the view's refusals allow (the case's rule), never on a voided,
   archived or deleted report, and taking no lock.
-- **Still on the classic page** (a link under the section): the arrestees, the Texas segments (family violence,
-  Segment 9) and the report's status with the state (recording acceptance and deletion), so the work queue still
-  opens the classic page.
+- **The rest of the classic section (classic B4, first part).** What the section had left on the classic page is
+  here, and the link to it is gone:
+  - *Arrestees* (`ArresteesPanel.tsx`, `arrestees.ts`): each Arrestee segment with its arrest or citation (linked to
+    that record's classic NIBRS section until classic B6 and B11), the arrestee's description, DE 44 and DE 45, and
+    the findings about it; an arrestee from a record the reader cannot open shows its line without the record, as the
+    API withholds it. The meanings of DE 44, DE 45 and DE 52 are the server's (`IncidentArresteeDto`'s
+    `MultipleArresteeMeaning`, `ArrestOffenseLabel`, `TypeOfArrestMeaning`), so no list is held here. The section's
+    check lists the other findings, without those shown under an arrestee.
+  - *Texas segments*, shown only when the view carries `texas` and the lists carry their Texas part: the family
+    violence indicator (`FamilyViolencePanel.tsx`; the derived answer and its reason, and the override for an editor,
+    with "clear the override" where only the override keeps Segment 8), sexual assault lines (Segment 9,
+    `SexualAssaultPanel.tsx`; added, edited and removed one at a time, the extended person fields only for the codes
+    the lists say take them) and the drug seizure (Segment 8, `DrugSeizurePanel.tsx`: fields and gardens, labs and
+    precursor chemicals, entered or cleared as one; emptying every field clears it too), with the drug entries past
+    the two reported first. Every list, limit and number range comes from `GET /nibrs/code-lists`'s Texas part, which
+    now gives the Segment 9 victim and offender number ranges (T-904, T-905); the helpers are `texas.ts`. They follow
+    the segments' rules above: saved at once under the lock, an editor kept through a lapse, a save checked against
+    the line or seizure the editor opened, one editor of the section at a time.
+  - *Report status* (`ReportStatusPanel.tsx`, above the last submission): what the state has and whether it changed
+    since, and, for `nibrs.report`, recording the state's acceptance (against the fingerprint read, so a report that
+    changed meanwhile is read again and asked about anew) or deletion. Neither takes the lock.
+  The NIBRS work queue opens an incident's row here (`/app/incidents/{id}#sec-nibrs`); an arrest's or a citation's
+  still opens its classic page. Classic B4's second part removes the classic incident page.
 
 ## As built: Correct incident number
 
@@ -378,7 +398,7 @@ everywhere else.
   holder sees "Correct incident number" on a Draft, Open or Closed report not waiting for review;
   `CorrectNumberDialog.tsx` asks for the number and the reason, says the server's refusals on their fields and keeps
   what was typed on any other. Every reader sees "Number corrected from ... on ... Reason: ..." under the numbers.
-- **Not done: the classic editor.** `/incidents/{n}` (`IncidentDetails.razor`, until classic B4 removes it) still
+- **Not done: the classic editor.** `/incidents/{n}` (`IncidentDetails.razor`, until classic B4's second part removes it) still
   offers the Incident Number field in Modify mode. Changing it there is refused by the server like any other save,
   and the refusal shows as a page banner, not on the field. Left for B4 under the React-only rule for classic pages.
 

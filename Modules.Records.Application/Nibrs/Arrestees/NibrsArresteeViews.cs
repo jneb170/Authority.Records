@@ -1,4 +1,5 @@
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 
 namespace Modules.Records.Application.Nibrs.Arrestees;
@@ -25,6 +26,16 @@ public sealed record IncidentArresteeDto(
     IReadOnlyList<NibrsArrestRecordDto>? Records)
 {
     public string Label => CanOpen ? $"Arrestee {SequenceLabel}" : $"Arrestee {SequenceLabel}: a record you cannot open";
+
+    /// <summary>DE 44's meaning ("Count Arrestee"), shown whether or not the reader may open the records.</summary>
+    public string? MultipleArresteeMeaning => NibrsCodes.MultipleArresteeSegments.MeaningOf(MultipleArresteeIndicator);
+
+    /// <summary>DE 43's meaning ("Summoned/Cited ..."); null with <see cref="TypeOfArrest"/>, so for a reader who may not open the records.</summary>
+    public string? TypeOfArrestMeaning => NibrsCodes.TypeOfArrest.MeaningOf(TypeOfArrest);
+
+    /// <summary>DE 45 as "120 Robbery", Group B offenses included; null with the details, so for a reader who may not open the records.</summary>
+    public string? ArrestOffenseLabel =>
+        Details?.ArrestOffenseCode is { } code ? (NibrsOffenses.Find(code) is { } offense ? $"{offense.Code} {offense.Name}" : code) : null;
 }
 
 /// <summary>An arrest or citation in an apprehension, as a link the reader can follow.</summary>

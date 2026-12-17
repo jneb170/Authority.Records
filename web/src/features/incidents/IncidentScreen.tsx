@@ -1,8 +1,8 @@
 // One incident, read and edited under its lock: the reference screen for forms, locks and server errors
 // (Documents/specs/frontend-shell.md), growing to parity with the Blazor incident page in the slices of
 // Documents/specs/web-incidents.md. Details, offenses, the lifecycle actions, narratives, property, people, arrests,
-// citations and the NIBRS segments are here; the NIBRS arrestees, Texas segments and report status stay on the classic
-// page for now.
+// citations and the whole NIBRS section (its segments, arrestees, the Texas segments and the report's status, classic
+// B4) are here; the classic page stays until classic B4's second part removes it.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -1016,8 +1016,8 @@ function IncidentEditor({
         onConfirm={() => blocker.proceed?.()}
       >
         {unsaved
-          ? `You have unsaved changes to this incident${nibrsDraft ? ', and a NIBRS entry or clearance you were writing' : ''}. Leaving discards them and releases the lock.`
-          : `A NIBRS entry or clearance you were writing is not saved. Leaving discards what you typed${editing ? ' and releases the lock' : ''}.`}
+          ? `You have unsaved changes to this incident${nibrsDraft ? ", and a NIBRS entry, clearance or state's answer you were writing" : ''}. Leaving discards them and releases the lock.`
+          : `A NIBRS entry, clearance or state's answer you were writing is not saved. Leaving discards what you typed${editing ? ' and releases the lock' : ''}.`}
       </ConfirmDialog>
     </>
   );

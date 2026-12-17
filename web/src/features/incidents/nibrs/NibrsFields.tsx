@@ -1,7 +1,7 @@
 // The NIBRS editors' controls, each over one of the server's code lists (forms.ts): a single value, a column of selects
 // for an element that takes several (the next appears once the one above is filled, until a value that stands alone
 // or the element's maximum), a set of boxes, and the person fields a victim and an offender share with the name link.
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { UserPlus, X } from 'lucide-react';
 import { ApiProblem, ProblemCodes } from '../../../api/problems';
@@ -27,6 +27,27 @@ import styles from './nibrs.module.css';
 
 /** A save the screen refuses itself: the entry changed or went since the editor opened (NibrsSection's check). */
 export class ChangedMeanwhile extends Error {}
+
+/**
+ * An editor whose entry was removed meanwhile, moved to the top of its block (a refetch's doing): it says why, and where
+ * the field being typed in took the focus with it, the warning takes it; focus elsewhere on the page stays where it is.
+ */
+export function RemovedMeanwhile({ what, children }: { what: string; children: ReactNode }) {
+  const warningRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (document.activeElement === null || document.activeElement === document.body) warningRef.current?.focus();
+  }, []);
+  return (
+    <>
+      <div ref={warningRef} tabIndex={-1}>
+        <StatusMessage kind="warning">
+          This {what} was removed meanwhile. What you typed stays here to copy; it can no longer be saved.
+        </StatusMessage>
+      </div>
+      {children}
+    </>
+  );
+}
 
 /**
  * A refused save: the validator's messages listed as it wrote them (the editors' fields are many and conditional, so
