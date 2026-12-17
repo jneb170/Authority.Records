@@ -340,6 +340,17 @@ describe('the arrest form warning', () => {
     expect(screen.getByRole('status')).toHaveTextContent('An active warrant on file for the arrestee.');
   });
 
+  it("warns on a citation's defendant in the defendant's words, and never speaks of serving with an arrest", async () => {
+    user.permissions = officer;
+    answers.set('GET /api/v1/names/{id}/warrants', [active()]);
+    mount(<ArrestWarrants nameId="n1" subject="defendant" />);
+    expect(await screen.findByRole('heading', { name: 'Active warrant' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Warrants on the defendant' })).toBeInTheDocument();
+    expect(screen.queryByText(/Once the arrest is created and finalized/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Serve warrant/ })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('An active warrant on file for the defendant.');
+  });
+
   it('offers to serve only from a finalized arrest of the person, to a holder of warrant.serve, never for a restricted notice', async () => {
     answers.set('GET /api/v1/names/{id}/warrants', [restricted, active()]);
     answers.set('GET /api/v1/arrests/{id}/warrants', []);

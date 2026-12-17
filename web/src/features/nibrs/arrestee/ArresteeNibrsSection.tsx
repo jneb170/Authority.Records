@@ -23,6 +23,7 @@ import { SaveProblem } from '../../incidents/nibrs/NibrsFields';
 import { ReportStatusPanel } from '../../incidents/nibrs/ReportStatusPanel';
 import styles from '../../incidents/nibrs/nibrs.module.css';
 import { recordArresteeAcceptance, recordArresteeDeletion } from './reportStatusApi';
+import { nibrsKeys } from '../api';
 import { todayIn } from '../../names/nameDisplay';
 import {
   ageHint,
@@ -83,7 +84,6 @@ export interface ArresteeNibrsSectionProps {
   editing: boolean;
   /** The lock's noteActivity, so typing here keeps the record's lock. */
   onActivity?: () => void;
-  /** Whether something typed here is not saved: the page asks before leaving. */
   /**
    * What is typed and not saved: `fields` the arrestee fields, which go under the record's lock (so its edit stays open
    * for them), `any` those or the state's answer, which needs no lock (leaving the screen asks for either).
@@ -233,6 +233,12 @@ export function ArresteeNibrsSection({
     ]);
   };
 
+  // After the state's answer: the report, and the work queue and submission lists that open a row here, so going back
+  // does not show it as still to resubmit or delete (as the incident's section does).
+  const answerRecorded = async () => {
+    void queryClient.invalidateQueries({ queryKey: nibrsKeys.all });
+    await reread().catch(() => undefined);
+  };
   const others = report.records.filter((r) => r.id !== owner.recordId);
   const status = report.reportStatus;
   const juvenileShown = d.isJuvenile || Boolean(d.juvenileDisposition);
@@ -563,11 +569,11 @@ export function ArresteeNibrsSection({
           onDraft={setStatusDraft}
           recordAcceptance={async (expectedFingerprint, acceptedOn, reference) => {
             await recordArresteeAcceptance(status, { expectedFingerprint, acceptedOn, reference });
-            await reread().catch(() => undefined);
+            await answerRecorded();
           }}
           recordDeletion={async (deletedOn) => {
             await recordArresteeDeletion(status, deletedOn);
-            await reread().catch(() => undefined);
+            await answerRecorded();
           }}
           reread={reread}
           onRecorded={say}

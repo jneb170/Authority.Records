@@ -987,7 +987,9 @@ export function useCitationEditing(
           void lock.stopEditing();
         }}
       >
-        Your changes to this citation have not been saved.
+        {dirty
+          ? 'Your changes to this citation have not been saved.'
+          : 'The NIBRS fields typed on this citation have not been saved.'}
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={confirmNewest}
@@ -1008,7 +1010,9 @@ export function useCitationEditing(
         onCancel={() => blocker.reset?.()}
         onConfirm={() => blocker.proceed?.()}
       >
-        Your changes to this citation have not been saved.
+        {dirty
+          ? 'Your changes to this citation have not been saved.'
+          : 'The NIBRS fields typed on this citation have not been saved.'}
       </ConfirmDialog>
     </>
   );

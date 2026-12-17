@@ -641,6 +641,12 @@ gave the React citation what only that page offered.
   when its report is held by another of its records (the primary, or the one the state accepted), the section names
   that record and sends the state's answers to it (`nibrs/arrestee/reportStatusApi.ts`), as the classic panel did. The NIBRS
   queue, the submission screen and the incident's arrestees open a citation's row there.
+- **Warrants on the defendant** (roadmap 1.16, D29): the classic page's line under its header (`ActiveWarrantsLine`)
+  is the React arrest's warning (`web/src/features/warrants/ArrestWarrants.tsx` with `subject="defendant"`), at the
+  top of the record, for the defendant as saved and only for a reader of both warrants and names; a citation serves no
+  warrant, so it offers no service.
+- Not carried over: the classic page's location mini map (`LocationMiniMap`), as on the other React records; the place
+  links its location.
 - The classic page and the "Open in the classic view" link stay until B6b removes them.
 
 ## Not in this item

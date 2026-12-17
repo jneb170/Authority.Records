@@ -24,6 +24,7 @@ import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { citationAttachmentOwner } from './citationAttachments';
 import { citationNibrsOwner } from './citationNibrs';
 import { ArresteeNibrsSection, type NibrsDraft } from '../nibrs/arrestee/ArresteeNibrsSection';
+import { ArrestWarrants } from '../warrants/ArrestWarrants';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -333,6 +334,10 @@ function CitationRecord({
 
       <div className={styles.layout}>
         <div className={styles.column}>
+          {/* The defendant's active warrants in this agency's file (roadmap 1.16, D29), as the classic page's line under
+              its header showed them (classic retirement B6a): for the defendant as saved, and nothing for a role that
+              may not read both warrants and names. A citation serves no warrant. */}
+          <ArrestWarrants nameId={citation.defendantNameId} subject="defendant" />
           <Form id={citationFormId} label="Citation" onSubmit={(e) => void edit.submit(e)} className={styles.column}>
             <Card id="citation-details" title="Citation">
               {edit.showFields ? (

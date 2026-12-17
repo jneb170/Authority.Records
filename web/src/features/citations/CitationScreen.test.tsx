@@ -118,10 +118,21 @@ vi.mock('./citationNibrs', async (original) => ({
     },
     save: () => Promise.resolve(),
     setLink: () => Promise.resolve(),
-    recordAcceptance: () => Promise.resolve(),
-    recordDeletion: () => Promise.resolve(),
     mayWrite: user.permissions.includes('citation.write'),
     enabled: () => true,
+  }),
+}));
+
+/** The defendant's warrants as GET /names/{id}/warrants answers them, and the names asked about. */
+const warrantsAsked: string[] = [];
+vi.mock('../warrants/api', async (original) => ({
+  ...(await original<typeof import('../warrants/api')>()),
+  warrantsOnNameQuery: (nameId: string) => ({
+    queryKey: ['warrants', 'on-name', nameId],
+    queryFn: () => {
+      warrantsAsked.push(nameId);
+      return Promise.resolve([]);
+    },
   }),
 }));
 
@@ -233,6 +244,18 @@ describe('the citation record', () => {
     expect(within(section).getByText('FBI error 601')).toBeInTheDocument();
     expect(within(section).queryByRole('button', { name: 'Edit NIBRS fields' })).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it("checks the defendant's warrants, as the classic page's line did, only for a reader of warrants and names", async () => {
+    warrantsAsked.length = 0;
+    const view = mount();
+    await screen.findByRole('heading', { level: 1, name: 'Citation TX-0001' });
+    expect(screen.queryByRole('heading', { name: 'Warrants on the defendant' })).toBeNull();
+    view.unmount();
+    user = { ...user, permissions: [...user.permissions, 'warrant.read', 'name.read'] };
+    mount();
+    expect(await screen.findByRole('heading', { name: 'Warrants on the defendant' })).toBeInTheDocument();
+    expect(warrantsAsked).toEqual([record.defendantNameId]);
   });
 
   it('links to the state’s printed citation in both sizes, in a new tab, only where the state has one', async () => {

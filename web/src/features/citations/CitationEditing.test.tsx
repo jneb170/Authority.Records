@@ -287,8 +287,6 @@ vi.mock('./citationNibrs', () => ({
     },
     save: () => Promise.resolve(),
     setLink: () => Promise.resolve(),
-    recordAcceptance: () => Promise.resolve(),
-    recordDeletion: () => Promise.resolve(),
     mayWrite: true,
     enabled: () => true,
   }),
@@ -473,7 +471,13 @@ describe('the defendant and the snapshot', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Edit NIBRS fields' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Age (DE 47)' }), '30');
     await userEvent.click(screen.getByRole('button', { name: /^Release/ }));
-    expect(await screen.findByRole('alertdialog', { name: 'Release without saving?' })).toBeInTheDocument();
+    const dialog = await screen.findByRole('alertdialog', { name: 'Release without saving?' });
+    expect(
+      within(dialog).getByText('The NIBRS fields typed on this citation have not been saved.'),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Discard changes' }));
+    await screen.findByRole('button', { name: /^Modify/ });
+    expect(screen.queryByRole('textbox', { name: 'Age (DE 47)' })).toBeNull();
   });
 
   it('keeps the edit open after Save while NIBRS fields typed there are not saved yet', async () => {

@@ -72,21 +72,27 @@ export function arrestPrecedesIssue(arrest: ArrestForWarrants, issuedOn: string 
 }
 
 /** What a screen reader hears once the check is done: never a count of sealed warrants (D21). */
-function announcement(shown: number, restricted: boolean): string {
+function announcement(shown: number, restricted: boolean, subject: WarrantSubject): string {
   const counted =
-    shown === 0 ? '' : `${shown === 1 ? 'An active warrant' : `${shown} active warrants`} on file for the arrestee.`;
+    shown === 0 ? '' : `${shown === 1 ? 'An active warrant' : `${shown} active warrants`} on file for the ${subject}.`;
   const notice = restricted ? 'A restricted warrant is on file: contact the warrants unit.' : '';
   return [counted, notice].filter(Boolean).join(' ');
 }
 
+/** Who the person is on the screen showing the warning: an arrest's arrestee, or a citation's defendant (classic B6a). */
+export type WarrantSubject = 'arrestee' | 'defendant';
+
 export function ArrestWarrants({
   nameId,
   arrest,
+  subject = 'arrestee',
 }: {
   /** The arrestee on screen: chosen on the new arrest, or the saved one (or one staged in Modify) on the record. */
   nameId: string | null | undefined;
   /** The saved arrest; none on the new arrest form. */
   arrest?: ArrestForWarrants | undefined;
+  /** The citation's record shows the warning for its defendant, and serves nothing (no arrest). */
+  subject?: WarrantSubject;
 }) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
@@ -146,7 +152,7 @@ export function ArrestWarrants({
   return (
     <section className={styles.card} aria-labelledby="arrest-warrants-title">
       <h2 id="arrest-warrants-title" ref={headingRef} tabIndex={-1} className={styles.cardTitle}>
-        Warrants on the arrestee
+        Warrants on the {subject}
       </h2>
       {message && (
         <StatusMessage kind="success" dismissible onDismiss={() => setMessage(undefined)}>
@@ -160,11 +166,11 @@ export function ArrestWarrants({
         (error ? (
           <ProblemMessage
             error={error}
-            action="Could not load the arrestee's warrants"
+            action={`Could not load the ${subject}'s warrants`}
             actions={<strong>{checkFailed}</strong>}
           />
         ) : !data ? (
-          <p className={styles.muted}>Checking this agency's warrants on the arrestee…</p>
+          <p className={styles.muted}>Checking this agency's warrants on the {subject}…</p>
         ) : active.length === 0 ? (
           <p className={styles.empty}>{noWarrantShown}</p>
         ) : (
@@ -203,15 +209,23 @@ export function ArrestWarrants({
       {showWarning && canServe && sameArrestee && !arrest?.isFinalized && active.some((w) => !w.restricted) && (
         <p className={styles.note}>Once this arrest is finalized, each warrant can be served with it here.</p>
       )}
-      {showWarning && !arrest && hasPermission(user, Permissions.warrantServe) && active.some((w) => !w.restricted) && (
-        <p className={styles.note}>
-          Once the arrest is created and finalized, each warrant can be served with it from the arrest&rsquo;s page.
-        </p>
-      )}
+      {showWarning &&
+        !arrest &&
+        subject === 'arrestee' &&
+        hasPermission(user, Permissions.warrantServe) &&
+        active.some((w) => !w.restricted) && (
+          <p className={styles.note}>
+            Once the arrest is created and finalized, each warrant can be served with it from the arrest&rsquo;s page.
+          </p>
+        )}
       {/* Read by a screen reader once the check is done: the warning appears below the arrestee, out of the focus path. */}
       {showWarning && (
         <p role="status" className="sr-only">
-          {data ? (active.length === 0 ? noWarrantShown : announcement(shownCount, active.length > shownCount)) : ''}
+          {data
+            ? active.length === 0
+              ? noWarrantShown
+              : announcement(shownCount, active.length > shownCount, subject)
+            : ''}
         </p>
       )}
       {served.error ? (

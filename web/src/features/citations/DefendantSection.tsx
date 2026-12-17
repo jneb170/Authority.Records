@@ -250,7 +250,7 @@ export function DefendantSection({
                   New name…
                 </Button>
               )}
-              {defendant.id && !staged && !copyStaged && (
+              {defendant.id && !staged && !copyStaged && !removeStaged && (
                 <Button
                   id={defendantCopyId}
                   variant="quiet"
