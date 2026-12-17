@@ -189,6 +189,44 @@ public sealed class AttachmentPseudonymTests : MasterIndexHarness, IAsyncLifetim
     }
 
     [Fact]
+    public async Task The_list_warns_before_the_first_file_that_a_new_one_would_be_withheld_except_on_a_citation()
+    {
+        // D12's warning for the upload dialog, on records that hold no file yet.
+        var report = await ReportAsync();
+        var suspect = await CreateNameAsync("Suspectson", "Dale", Adult);
+        var arrestId = await ArrestIdAsync(await Send(new CreateArrestCommand(suspect, DateTime.UtcNow.Date.AddDays(-1).AddHours(9),
+            [report.RecordNumber], NextIncidentNumber("AR-"))));
+        var caseId = await Send(new OpenCaseCommand(report.IncidentId));
+        var citationId = await CitationIdAsync(await Send(new CreateCitationCommand("Disorderly conduct", TestAgencyTime.Now.AddHours(-1),
+            [report.RecordNumber])));
+        (string Type, Guid Id)[] covered =
+            [(AttachmentOwnerTypes.Incident, report.IncidentId), (AttachmentOwnerTypes.Arrest, arrestId), (AttachmentOwnerTypes.Case, caseId)];
+        (string Type, Guid Id) citation = (AttachmentOwnerTypes.Citation, citationId);
+
+        ActWith(NonHolder);
+        foreach (var (type, id) in covered.Append(citation))
+            Assert.False((await Send(new GetAttachmentsByOwnerQuery(type, id))).NewFilesWithheld);
+
+        ActWith(Holder);
+        await PseudonymAsync(report.VictimInvolvement);
+
+        ActWith(NonHolder);
+        foreach (var (type, id) in covered)
+        {
+            var list = await Send(new GetAttachmentsByOwnerQuery(type, id));
+            Assert.Empty(list.Items);
+            Assert.True(list.NewFilesWithheld, $"No warning on the {type}.");
+        }
+        // A citation keeps the true name, so its files are never withheld.
+        Assert.False((await Send(new GetAttachmentsByOwnerQuery(citation.Type, citation.Id))).NewFilesWithheld);
+
+        // A holder of records.pseudonym is not warned.
+        ActWith(Holder);
+        foreach (var (type, id) in covered.Append(citation))
+            Assert.False((await Send(new GetAttachmentsByOwnerQuery(type, id))).NewFilesWithheld);
+    }
+
+    [Fact]
     public async Task An_arrests_files_follow_every_incident_it_is_linked_to_and_a_holder_must_cover_each()
     {
         // R1, written by UserA, with a pseudonym; R2, written by another user, with none yet. The arrest's primary report

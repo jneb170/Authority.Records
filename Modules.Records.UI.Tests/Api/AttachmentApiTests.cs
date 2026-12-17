@@ -253,6 +253,22 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             var problem = await Problem.ReadAsync(refused, HttpStatusCode.NotFound);
             Assert.Equal("not-found", Problem.Code(problem));
         }
+        AssertBufferEmpty();
+    }
+
+    [Fact]
+    public async Task AnUploadByARoleThatCannotWrite_IsForbidden_AndLeavesNothingInTheBuffer()
+    {
+        // The permission is the command's, so the file is read first; refused, it is not kept.
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        using var analyst = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst));
+        var incident = await CreateIncidentAsync(officer);
+
+        var refused = await analyst.PostAsync($"/api/v1/incidents/{incident}/attachments", Form(Jpeg()));
+
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.Forbidden)));
+        AssertBufferEmpty();
+        Assert.Empty((await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{incident}/attachments"))).GetProperty("items").EnumerateArray());
     }
 
     [Fact]
