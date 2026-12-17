@@ -202,6 +202,12 @@ describe('arrestees', () => {
     expect(within(block).getByText(/corrected in each record's NIBRS reporting section/)).toBeInTheDocument();
     const check = screen.getByRole('region', { name: 'NIBRS check' });
     expect(within(check).queryByText(/Enter the arrest offense/)).not.toBeInTheDocument();
+    // Not "nothing to fix" over an arrestee's error.
+    expect(
+      within(check).getByText(
+        'The NIBRS check finds nothing else to fix: what it finds about the arrestees is listed under Arrestees.',
+      ),
+    ).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
   });
 
@@ -314,6 +320,38 @@ describe('the Texas segments', () => {
       expect(calls.setTexasFamilyViolence).toHaveBeenLastCalledWith('inc-1', null);
       expect(await screen.findByText('You may not change this report.')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Family violence/ })).toHaveTextContent('Y = Yes, family violence');
+    });
+
+    it('sends one choice at a time, with the section waiting, and says what was saved', async () => {
+      view = emptyNibrs({
+        offenses: [sexualAssault()],
+        texas: texas({
+          familyViolence: {
+            applies: true,
+            derived: false,
+            override: null,
+            effective: false,
+            reason: 'No relationship says so.',
+            needsChoice: false,
+          },
+        }),
+      });
+      let finish: () => void = () => undefined;
+      calls.setTexasFamilyViolence.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      show({ editing: true });
+      await userEvent.click(await screen.findByRole('button', { name: /Family violence/ }));
+      await userEvent.click(await screen.findByRole('option', { name: 'N = No, not family violence' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: /Family violence/ })).toBeDisabled());
+      expect(screen.getByRole('button', { name: /Add victim/ })).toBeDisabled();
+      finish();
+      expect(await screen.findByText('Family violence set by hand: N = No.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Family violence/ })).toBeEnabled();
+      expect(calls.setTexasFamilyViolence).toHaveBeenCalledTimes(1);
     });
 
     it('offers to clear the override where only the override keeps Segment 8', async () => {
@@ -549,6 +587,9 @@ describe('the Texas segments', () => {
       const { container } = show({ editing: true });
       await userEvent.click(await screen.findByRole('button', { name: 'Enter a drug seizure' }));
       const editor = screen.getByRole('region', { name: 'Enter a drug seizure' });
+      // Nothing stored and nothing entered: nothing to save.
+      expect(within(editor).getByText('Enter what was seized to save, or cancel.')).toBeInTheDocument();
+      expect(within(editor).getByRole('button', { name: 'Save' })).toBeDisabled();
       await userEvent.type(within(editor).getByRole('textbox', { name: 'Amphetamines' }), '2');
       await userEvent.click(within(editor).getByRole('button', { name: 'Add a precursor chemical' }));
       await userEvent.type(within(editor).getByRole('textbox', { name: /Precursor 1 quantity/ }), '40');
@@ -593,7 +634,7 @@ describe('the Texas segments', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Clear the drug seizure' }));
       await userEvent.click(
         within(screen.getByRole('alertdialog', { name: 'Clear the drug seizure?' })).getByRole('button', {
-          name: 'Remove',
+          name: 'Clear',
         }),
       );
       await waitFor(() => expect(calls.setTexasDrugSeizure).toHaveBeenCalledWith('inc-1', { precursors: [] }));
@@ -689,7 +730,9 @@ describe('the report status', () => {
     show({ permissions: reporter });
     const block = await screen.findByRole('region', { name: 'Report status' });
     expect(within(block).queryByRole('button', { name: /Record acceptance/ })).not.toBeInTheDocument();
-    expect(within(block).getByText(/needs you to be able to open every arrest and citation/)).toBeInTheDocument();
+    expect(
+      within(block).getByText(/reach this incident, and you to be able to open every arrest and citation/),
+    ).toBeInTheDocument();
   });
 
   it('reads a report changed since again and says so; a refused deletion stays with its reason', async () => {
@@ -724,5 +767,56 @@ describe('the report status', () => {
     ).toBeInTheDocument();
     expect(await within(block).findByText('Changed since acceptance')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: "Record the state's deletion" })).not.toBeInTheDocument();
+  });
+
+  it('records an acceptance refused as stale again against the report as it is now', async () => {
+    view = emptyNibrs({ reportStatus: status() });
+    show({ permissions: reporter });
+    const block = await screen.findByRole('region', { name: 'Report status' });
+    await userEvent.click(within(block).getByRole('button', { name: /Record acceptance/ }));
+    view = emptyNibrs({ reportStatus: status({ currentFingerprint: 'fp-2' }) });
+    calls.recordNibrsAcceptance.mockRejectedValueOnce(
+      new ApiProblem(409, { title: 'Changed', status: 409, code: 'concurrency', detail: 'Changed.' }),
+    );
+    const record = () =>
+      userEvent.click(
+        within(screen.getByRole('region', { name: "Record the state's acceptance" })).getByRole('button', {
+          name: 'Record acceptance',
+        }),
+      );
+    await record();
+    expect(
+      await within(block).findByText(/The report changed since you opened it, so it has been read again/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: "Record the state's acceptance" })).not.toBeInTheDocument();
+    await userEvent.click(within(block).getByRole('button', { name: /Record acceptance/ }));
+    await record();
+    await waitFor(() =>
+      expect(calls.recordNibrsAcceptance).toHaveBeenLastCalledWith(
+        'inc-1',
+        expect.objectContaining({ expectedFingerprint: 'fp-2' }),
+      ),
+    );
+    expect(calls.recordNibrsAcceptance.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ expectedFingerprint: 'fp-1' }),
+    );
+  });
+
+  it('counts its form as unsaved only once something is typed, and holds a date after today', async () => {
+    view = emptyNibrs({ reportStatus: status() });
+    const { onDraft } = show({ permissions: reporter });
+    const block = await screen.findByRole('region', { name: 'Report status' });
+    await userEvent.click(within(block).getByRole('button', { name: /Record acceptance/ }));
+    const form = screen.getByRole('region', { name: "Record the state's acceptance" });
+    expect(onDraft).not.toHaveBeenCalledWith(true);
+    await userEvent.type(within(form).getByRole('textbox', { name: /confirmation number/ }), 'D');
+    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith(true));
+    await userEvent.clear(within(form).getByLabelText(/Accepted on/));
+    await userEvent.type(within(form).getByLabelText(/Accepted on/), '2099-01-01');
+    expect(within(form).getByText('The date cannot be after today.')).toBeInTheDocument();
+    expect(within(form).getByRole('button', { name: 'Record acceptance' })).toBeDisabled();
+    expect(calls.recordNibrsAcceptance).not.toHaveBeenCalled();
+    await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith(false));
   });
 });

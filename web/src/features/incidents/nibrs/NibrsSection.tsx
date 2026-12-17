@@ -137,8 +137,18 @@ type Entry = { id: string; details: unknown; offenseCode?: string; incidentVersi
 /** What an entry's save replaces: its code and details, not the labels the view adds (a name's display can change). */
 const entrySnapshot = (entry: Entry) => JSON.stringify([entry.offenseCode ?? null, entry.details]);
 
-/** A removal asked about: what the dialog names, its note, what it sends, what it says after, where the focus goes. */
-type Removal = { title: string; note: string; send: () => Promise<unknown>; done: string; focusId: string };
+/**
+ * A removal asked about: what the dialog names, its note, its button, what it sends, what it says after, where the focus
+ * goes.
+ */
+type Removal = {
+  title: string;
+  note: string;
+  confirm: string;
+  send: () => Promise<unknown>;
+  done: string;
+  focusId: string;
+};
 
 export function NibrsSection({
   incident,
@@ -355,6 +365,7 @@ export function NibrsSection({
   ): Removal => ({
     title: `Remove ${label}?`,
     note,
+    confirm: 'Remove',
     send: () => (kind === 'offense' ? removeOffense : kind === 'victim' ? removeVictim : removeOffender)(id, entryId),
     done: `Removed ${label}.`,
     focusId: `nibrs-${kind}s`,
@@ -624,13 +635,31 @@ export function NibrsSection({
             canWrite={canWrite}
             isDisabled={!free || busy}
             setOverride={async (value) => {
+              // As `run`, with the refusal shown at the select rather than above the section.
+              if (busy) return;
+              setBusy(true);
+              setProblem(undefined);
+              setDone(undefined);
+              let sent = false;
               try {
                 await setTexasFamilyViolence(id, value);
+                sent = true;
+                await refresh();
+                say(
+                  value === null
+                    ? 'Family violence follows the relationships again.'
+                    : `Family violence set by hand: ${value ? 'Y = Yes' : 'N = No'}.`,
+                );
               } catch (e) {
-                if (shown(e)) throw e;
+                if (sent) {
+                  if (shown(e)) fail(e);
+                } else {
+                  // A refused choice shows the stored one again.
+                  await refresh().catch(() => undefined);
+                  if (shown(e)) throw e;
+                }
               } finally {
-                // A refused choice shows the stored one again.
-                await refresh().catch(() => undefined);
+                setBusy(false);
               }
             }}
           />
@@ -655,6 +684,7 @@ export function NibrsSection({
               setRemoval({
                 title: `Remove ${line.label}?`,
                 note: '',
+                confirm: 'Remove',
                 send: () => removeTexasSexOffense(id, line.id),
                 done: `Removed ${line.label}.`,
                 focusId: 'nibrs-texas-sexual-assault',
@@ -679,6 +709,7 @@ export function NibrsSection({
               setRemoval({
                 title: 'Clear the drug seizure?',
                 note: 'The fields and gardens, labs and precursor chemicals entered are removed.',
+                confirm: 'Clear',
                 send: () => setTexasDrugSeizure(id, { precursors: [] }),
                 done: 'Drug seizure cleared.',
                 focusId: 'nibrs-texas-drug-seizure',
@@ -688,7 +719,11 @@ export function NibrsSection({
         </>
       )}
 
-      <FindingsBlock findings={checkFindings(nibrs)} hasOffenses={nibrs.offenses.length > 0} />
+      <FindingsBlock
+        findings={checkFindings(nibrs)}
+        listedAbove={nibrs.findings.length - checkFindings(nibrs).length}
+        hasOffenses={nibrs.offenses.length > 0}
+      />
 
       {nibrs.reportStatus && (
         <ReportStatusPanel
@@ -721,7 +756,7 @@ export function NibrsSection({
       <ConfirmDialog
         isOpen={removal !== undefined}
         title={removal?.title ?? ''}
-        confirmLabel="Remove"
+        confirmLabel={removal?.confirm ?? 'Remove'}
         onCancel={() => setRemoval(undefined)}
         onConfirm={() => {
           const r = removal;
@@ -1156,7 +1191,16 @@ function OffendersBlock({
   );
 }
 
-function FindingsBlock({ findings, hasOffenses }: { findings: NibrsFinding[]; hasOffenses: boolean }) {
+function FindingsBlock({
+  findings,
+  listedAbove,
+  hasOffenses,
+}: {
+  findings: NibrsFinding[];
+  /** The findings listed under their arrestees instead, so "nothing to fix" is not said over them. */
+  listedAbove: number;
+  hasOffenses: boolean;
+}) {
   return (
     <section className={styles.block} aria-labelledby="nibrs-findings">
       <h3 id="nibrs-findings" tabIndex={-1} className={[styles.blockTitle, incidentStyles.anchorTarget].join(' ')}>
@@ -1164,7 +1208,11 @@ function FindingsBlock({ findings, hasOffenses }: { findings: NibrsFinding[]; ha
       </h3>
       {findings.length === 0 ? (
         <p className={styles.muted}>
-          {hasOffenses ? 'The NIBRS check finds nothing to fix.' : 'Nothing to check yet.'}
+          {listedAbove > 0
+            ? 'The NIBRS check finds nothing else to fix: what it finds about the arrestees is listed under Arrestees.'
+            : hasOffenses
+              ? 'The NIBRS check finds nothing to fix.'
+              : 'Nothing to check yet.'}
         </p>
       ) : (
         <ul className={styles.findings}>

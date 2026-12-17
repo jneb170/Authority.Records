@@ -14,12 +14,14 @@ import type { IncidentNibrs, NibrsTexasCodeLists } from './api';
 import { EditorFrame, useEditor } from './NibrsEditors';
 import { CodeSelect } from './NibrsFields';
 import {
+  isEmptySeizure,
   labTypes,
   overflowText,
   seizureFormErrors,
   seizureFormFrom,
   seizureLines,
   seizureSnapshot,
+  toSeizure,
   type SeizureForm,
 } from './texas';
 import styles from './nibrs.module.css';
@@ -100,6 +102,7 @@ export function DrugSeizurePanel(props: DrugSeizurePanelProps) {
         <SeizureEditor
           {...props}
           title={seizure ? 'Edit the drug seizure' : 'Enter a drug seizure'}
+          isNew={!seizure}
           initial={typed ?? open.form}
           onForm={setTyped}
           onSave={async (form) => {
@@ -122,12 +125,15 @@ function SeizureEditor({
   hotkeys,
   onActivity,
   title,
+  isNew,
   initial,
   onForm,
   onSave,
   onCancel,
 }: DrugSeizurePanelProps & {
   title: string;
+  /** No seizure is stored: an empty form has nothing to save (emptying a stored one clears it). */
+  isNew: boolean;
   initial: SeizureForm;
   onForm: (form: SeizureForm) => void;
   onSave: (form: SeizureForm) => Promise<void>;
@@ -144,7 +150,13 @@ function SeizureEditor({
       id={id}
       title={title}
       canSave={canWrite}
-      blocked={Object.keys(errors).length > 0 ? 'Correct the numbers marked above to save.' : undefined}
+      blocked={
+        Object.keys(errors).length > 0
+          ? 'Correct the numbers marked above to save.'
+          : isNew && isEmptySeizure(toSeizure(form, texas))
+            ? 'Enter what was seized to save, or cancel.'
+            : undefined
+      }
       hotkeys={hotkeys}
       problem={problem}
       onDismissProblem={() => setProblem(undefined)}

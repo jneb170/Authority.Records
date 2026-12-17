@@ -104,11 +104,12 @@ export function ReportStatusPanel(props: ReportStatusPanelProps) {
   useEffect(() => {
     if (problem !== undefined || changed) focusWhenPresent(() => problemRef.current);
   }, [problem, changed]);
-  // A form open counts as unsaved input, as a dialog does: it asks for the state's answer, which is not yet recorded.
+  // A form with something typed counts as unsaved input, as the clearance's does; one left at its defaults does not.
+  const typed = form !== undefined && (form.on !== today || (form.kind === 'acceptance' && form.reference !== ''));
   useEffect(() => {
-    onDraft(form !== undefined);
+    onDraft(typed);
     return () => onDraft(false);
-  }, [form, onDraft]);
+  }, [typed, onDraft]);
   // Another record's status (the same section reused): no form and no message carried over.
   const source = `${status.sourceKind}:${status.sourceId}`;
   const [shownFor, setShownFor] = useState(source);
@@ -131,8 +132,10 @@ export function ReportStatusPanel(props: ReportStatusPanelProps) {
     setProblem(undefined);
     focusWhenPresent(() => lineRef.current);
   };
+  // The agency's dates are ISO calendar dates, so they compare as text.
+  const future = form !== undefined && form.on > today;
   const send = async () => {
-    if (!form || saving) return;
+    if (!form || saving || !form.on || future) return;
     setSaving(true);
     setProblem(undefined);
     setChanged(false);
@@ -203,8 +206,8 @@ export function ReportStatusPanel(props: ReportStatusPanelProps) {
           )}
           {status.isReported && status.currentFingerprint == null && status.status !== 'Accepted' && (
             <p className={styles.muted}>
-              Recording the state's acceptance needs you to be able to open every arrest and citation this report draws
-              on, and to read its property.
+              Recording the state's acceptance needs your NIBRS reporting access to reach this incident, and you to be
+              able to open every arrest and citation it draws on and to read its property.
             </p>
           )}
         </>
@@ -223,6 +226,7 @@ export function ReportStatusPanel(props: ReportStatusPanelProps) {
               value={form.on}
               onChange={(on) => setForm((f) => (f ? { ...f, on } : f))}
               description={`The agency's date, not after ${formatCalendarDate(today) ?? today}.`}
+              error={future ? 'The date cannot be after today.' : undefined}
             />
             {form.kind === 'acceptance' && (
               <TextField
@@ -245,7 +249,7 @@ export function ReportStatusPanel(props: ReportStatusPanelProps) {
             <Button
               variant={form.kind === 'deletion' ? 'danger' : 'primary'}
               onPress={() => void send()}
-              isDisabled={saving || !form.on}
+              isDisabled={saving || !form.on || future}
             >
               {saving ? 'Saving…' : form.kind === 'acceptance' ? 'Record acceptance' : 'Record deletion'}
             </Button>
