@@ -19,8 +19,10 @@ public sealed class ChargeService : IChargeService
         _sender = sender;
     }
 
-    public Task<IReadOnlyList<ChargeDto>> SearchAsync(string? term = null, bool includeInactive = false, bool citationEligibleOnly = false, DateOnly? effectiveOn = null, bool includeHistorical = false, bool includeOtherStates = false, bool statuteFirst = true) =>
-        _sender.Send(new SearchChargesQuery(term, includeInactive, citationEligibleOnly, effectiveOn, includeHistorical, includeOtherStates, statuteFirst));
+    // The picker's search: the agency's own state's rows in effect, statute-citing rows first. The whole catalog is the
+    // React Charges screen's (GET /api/v1/admin/charges).
+    public Task<IReadOnlyList<ChargeDto>> SearchAsync(string? term = null, bool includeInactive = false, bool citationEligibleOnly = false, DateOnly? effectiveOn = null, bool statuteFirst = true) =>
+        _sender.Send(new SearchChargesQuery(term, includeInactive, citationEligibleOnly, effectiveOn, StatuteFirst: statuteFirst));
 
     public Task<IReadOnlyList<RecordChargeDto>> GetByIncidentAsync(Guid incidentId) =>
         _sender.Send(new GetChargesByIncidentQuery(incidentId));

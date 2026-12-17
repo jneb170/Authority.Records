@@ -88,8 +88,8 @@ public sealed class ChargeAdminApiTests(ApiTestHost host) : IClassFixture<ApiTes
     [Fact]
     public async Task TheStates_NameTheAgencysState_ItsDpsList_AndEachStatesLevels()
     {
-        // Classic retirement B5b: what the Charges screen needs to edit a row under its own state's law. A Supervisor, who
-        // browses the catalog, reads it with charge.read, as the search.
+        // Classic retirement B5b: what the Charges screen needs to edit a row under its own state's law. Read with
+        // config.read, as the agency's settings: a Supervisor, who browses the catalog, reads it.
         var texas = Guid.NewGuid();
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, texas));
         var states = await JsonAsync(await supervisor.GetAsync($"{Route}/states"));
@@ -111,11 +111,18 @@ public sealed class ChargeAdminApiTests(ApiTestHost host) : IClassFixture<ApiTes
         Assert.Equal(("OK", "Oklahoma", false),
             (theirs.GetProperty("state").GetString(), theirs.GetProperty("stateName").GetString(), theirs.GetProperty("hasDpsOffenseCodeList").GetBoolean()));
 
-        // A role without charge.read (an auditor) is refused, and the refusal is audited.
-        var auditorAccount = await host.CreateUserAsync(RoleNames.Auditor, texas);
-        using var auditor = await host.SignedInAsync(auditorAccount);
-        await Problem.ReadAsync(await auditor.GetAsync($"{Route}/states"), HttpStatusCode.Forbidden);
-        Assert.Contains(await host.AuditRowsForAsync(auditorAccount.UserId),
+        // An agency's own role that holds admin.charges without charge.read still reads it, so its screen offers Add charge
+        // and the imports, which need nothing more; a role without config.read is refused, and the refusal is audited.
+        var custom = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(custom, RoleNames.Records, [Permissions.AdminCharges, Permissions.ConfigRead]);
+        await host.SetAgencyRolePermissionsAsync(custom, RoleNames.Dispatcher, [Permissions.ChargeRead]);
+        using var keeper = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, custom));
+        Assert.Equal("TX", (await JsonAsync(await keeper.GetAsync($"{Route}/states"))).GetProperty("state").GetString());
+        await Problem.ReadAsync(await keeper.GetAsync(Route), HttpStatusCode.Forbidden);
+        var withoutConfig = await host.CreateUserAsync(RoleNames.Dispatcher, custom);
+        using var dispatcher = await host.SignedInAsync(withoutConfig);
+        await Problem.ReadAsync(await dispatcher.GetAsync($"{Route}/states"), HttpStatusCode.Forbidden);
+        Assert.Contains(await host.AuditRowsForAsync(withoutConfig.UserId),
             r => r.RequestName == "GetChargeStatesQuery" && r.Outcome == AuditOutcomes.Denied);
     }
 

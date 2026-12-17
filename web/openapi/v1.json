@@ -39835,7 +39835,7 @@
     },
     "/api/v1/admin/charges/states": {
       "get": {
-        "description": "state, stateName and hasDpsOffenseCodeList are the agency's (the DPS imports, codes and superseded rows are offered only where it is true). levels names every offense level; states gives, for each state code, the levels a charge under its law may carry, so a row is edited with its own state's levels. Needs charge.read, as the search does.",
+        "description": "state, stateName and hasDpsOffenseCodeList are the agency's (the DPS imports, codes and superseded rows are offered only where it is true). levels names every offense level; states gives, for each state code, the levels a charge under its law may carry, so a row is edited with its own state's levels. Needs config.read, as the agency's settings do.",
         "responses": {
           "200": {
             "content": {

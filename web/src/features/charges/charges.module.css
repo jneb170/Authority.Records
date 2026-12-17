@@ -37,16 +37,22 @@
   gap: var(--space-3);
 }
 
-.inactive {
+.inactive,
+.inactiveName {
   color: var(--color-text-muted);
   font-style: italic;
   overflow-wrap: anywhere;
 }
 
-.badgeOn,
+/* A long catalog word (ABANDON/ENDANGER) breaks rather than widen the table past the page. */
+.name {
+  overflow-wrap: anywhere;
+}
+
 .badgeOff,
 .badgeWarn {
   display: inline-block;
+  margin-left: var(--space-1);
   padding: 0 var(--space-2);
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--status-radius);
@@ -55,16 +61,11 @@
   white-space: nowrap;
 }
 
-.badgeOn {
-  border-color: var(--color-border-strong);
-}
-
 .badgeOff {
   color: var(--color-text-muted);
 }
 
 .badgeWarn {
-  margin-left: var(--space-1);
   border-color: var(--color-warning);
   background: var(--color-warning-subtle);
   color: var(--color-text);

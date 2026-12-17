@@ -15,8 +15,8 @@ namespace Modules.Records.UI.Api;
 /// The agency's charge catalog as an administrator keeps it (roadmap 1.25 PR 14, slice G): the catalog with inactive
 /// rows, rows a later state list closed and rows of another state's law, as the Charges screen browses it; adding, editing,
 /// switching on and off and deleting an agency-defined row; the agency's state and every state's offense levels; and the
-/// two Texas DPS imports. Each route sends the request the classic Charges page sent (the React Charges screen since
-/// classic retirement B5b), so its permission (<c>admin.charges</c> for every change), validation, the Texas gate
+/// two Texas DPS imports. Each route but <c>/states</c> sends the request the classic Charges page sent (the React Charges
+/// screen since classic retirement B5b), so its permission (<c>admin.charges</c> for every change), validation, the Texas gate
 /// (<c>DpsListAvailability</c>, in the import handlers) and the audit apply unchanged. The lookups under
 /// <c>/charges</c> stay the pickers'.
 /// </summary>
@@ -41,7 +41,7 @@ public static class ChargeAdminApiEndpoints
             .WithSummary("The agency's state and every state's offense levels, as the Charges screen needs them")
             .WithDescription("state, stateName and hasDpsOffenseCodeList are the agency's (the DPS imports, codes and superseded rows "
                 + "are offered only where it is true). levels names every offense level; states gives, for each state code, the levels a "
-                + "charge under its law may carry, so a row is edited with its own state's levels. Needs charge.read, as the search does.");
+                + "charge under its law may carry, so a row is edited with its own state's levels. Needs config.read, as the agency's settings do.");
 
         charges.MapPost("/", CreateAsync)
             .Produces<CreatedIdResponse>(StatusCodes.Status201Created)

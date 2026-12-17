@@ -4,8 +4,9 @@
 // list says what to do about such rows. A holder of admin.charges adds and saves agency-defined rows (a row imported from
 // the state's list is read-only), switches any row off and on, deletes an agency-defined row no record holds, and in Texas
 // imports the DPS offense code list and the UCR Offense Code Table. Anyone else the route admits (charge.seed, a
-// Supervisor) browses it. The route answers "Page not found" to a caller with neither permission, and the server refuses
-// each request itself.
+// Supervisor) browses it, with charge.read as the list needs. The state and its levels need only config.read, so a role
+// holding admin.charges without charge.read still adds charges and imports. The route answers "Page not found" to a
+// caller with neither permission, and the server refuses each request itself.
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Power, PowerOff, Trash2, Upload } from 'lucide-react';
@@ -17,6 +18,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { CheckboxField, FileField, SelectField, TextField } from '../../components/fields';
 import { FormDialog } from '../../components/FormDialog';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -291,7 +293,7 @@ function ChargeTable({
   onToggle: (charge: Charge) => void;
   onDelete: (charge: Charge) => void;
 }) {
-  // A row no longer offered is muted and says so in words (Active, Source), never by colour alone.
+  // A row no longer offered is muted and says so in words (its Off badge, its Source dates), never by colour alone.
   const text = (c: Charge, value: string) => (
     <span className={isRetired(c) ? styles.inactive : undefined}>{value}</span>
   );
@@ -303,8 +305,10 @@ function ChargeTable({
       phone: 'title',
       cell: (c) => (
         <>
-          {text(c, c.offenseName)}
-          {isOtherState(states, c) && <span className={styles.badgeWarn}> {stateName(states, c.state)} law</span>}
+          <span className={isRetired(c) ? styles.inactiveName : styles.name}>{c.offenseName}</span>
+          {/* Whether it is on, and another state's law, said in words beside the name. */}
+          {!c.isActive && <span className={styles.badgeOff}>Off</span>}
+          {isOtherState(states, c) && <span className={styles.badgeWarn}>{stateName(states, c.state)} law</span>}
         </>
       ),
     },
@@ -329,13 +333,7 @@ function ChargeTable({
           '—'
         ),
     },
-    { id: 'source', header: 'Source / effective', cell: (c) => text(c, sourceOf(c)) },
-    {
-      id: 'active',
-      header: 'Active',
-      phone: 'badge',
-      cell: (c) => <span className={c.isActive ? styles.badgeOn : styles.badgeOff}>{c.isActive ? 'Yes' : 'No'}</span>,
-    },
+    { id: 'source', header: 'Source', cell: (c) => text(c, sourceOf(c)) },
     { id: 'citation', header: 'Citation', cell: (c) => text(c, c.isCitationEligible ? 'Eligible' : 'No') },
   );
   if (canManage) {
@@ -595,6 +593,10 @@ function ImportPanel({ onImported }: { onImported: () => Promise<unknown> }) {
   const [codesResult, setCodesResult] = useState<OffenseCodeImportResult>();
   const [mappingResult, setMappingResult] = useState<NibrsMappingImportResult>();
   const [problem, setProblem] = useState<{ error: unknown; action: string }>();
+  // A workbook chosen or a date typed and not yet imported is unsaved input (classic B0, D17).
+  useReportUnsaved(
+    Boolean((codesFile && !codesResult) || (effectiveFrom && !codesResult) || (mappingFile && !mappingResult)),
+  );
 
   const run = async (key: 'codes' | 'mapping', action: string, send: () => Promise<void>) => {
     if (pending) return;

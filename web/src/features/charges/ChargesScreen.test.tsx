@@ -120,6 +120,9 @@ describe('the catalog', () => {
     expect(dps).toHaveTextContent('PC 30.02(c)(2)');
     expect(dps).toHaveTextContent('DPS v20, from 2025-09-01');
     expect(await row('Reckless driving')).toHaveTextContent('Oklahoma law');
+    // A switched-off row says so in words beside its name.
+    expect(await row('Reckless driving')).toHaveTextContent(/^Reckless drivingOff/);
+    expect(await row('Loud music')).not.toHaveTextContent('Off');
     expect(screen.getByText(/follow Oklahoma law, not Texas law/)).toBeInTheDocument();
     expect(screen.getByText('3 charges.')).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
@@ -151,12 +154,29 @@ describe('the catalog', () => {
     expect(screen.queryByText(/another state’s law/)).toBeNull();
   });
 
-  it('says when the server caps the list, and shows a refused read as it comes', async () => {
+  it('says when the server caps the list', async () => {
     mock.catalog.mockResolvedValue(
       Array.from({ length: 100 }, (_, i) => charge({ id: `c${i}`, offenseName: `Row ${i}` })),
     );
     show();
     expect(await screen.findByText(/Showing the first 100 matches/)).toBeInTheDocument();
+  });
+
+  it('shows a refused read of the list as it comes, and still offers an administrator Add charge and the imports', async () => {
+    // An agency's own role may hold admin.charges without charge.read: the list is refused, the changes are not.
+    mock.permissions = ['admin.charges', 'config.read'];
+    mock.catalog.mockRejectedValue(
+      new ApiProblem(403, {
+        status: 403,
+        code: 'forbidden',
+        title: 'Forbidden',
+        detail: 'Your role cannot read charges.',
+      }),
+    );
+    show();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your role cannot read charges.');
+    expect(screen.getByRole('button', { name: /Add charge/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Import DPS files' })).toBeInTheDocument();
   });
 
   it('shows a refused read of the states as it comes', async () => {

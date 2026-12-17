@@ -12,7 +12,13 @@ namespace Modules.Records.Application.Charges.Queries.GetChargeStates;
 /// lists every state's rows, so a row is edited with its own state's levels. Nothing here is a record: the same for every
 /// caller in the agency.
 /// </summary>
-[RequiresPermission(Permissions.ChargeRead)]
+/// <remarks>
+/// Needs only <see cref="Permissions.ConfigRead"/>, which every role holds by default, as the client settings do: the
+/// classic page read the state with no permission at all, and the screen admits a holder of <c>admin.charges</c> or
+/// <c>charge.seed</c> whether or not they hold <c>charge.read</c> (an agency's own role may hold <c>admin.charges</c>
+/// alone, and still add a charge and run the imports, which need nothing more).
+/// </remarks>
+[RequiresPermission(Permissions.ConfigRead)]
 [Audited(AuditKind.Reference)]
 public sealed record GetChargeStatesQuery : IRequest<ChargeStatesDto>;
 
