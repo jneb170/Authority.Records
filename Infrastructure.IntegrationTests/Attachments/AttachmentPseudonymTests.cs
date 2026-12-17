@@ -326,7 +326,7 @@ public sealed class AttachmentPseudonymTests : MasterIndexHarness, IAsyncLifetim
     }
 
     [Fact]
-    public async Task A_holders_edit_list_view_content_and_download_each_name_the_pseudonym_on_their_row()
+    public async Task A_holders_add_edit_list_view_content_and_download_each_name_the_pseudonym_on_their_row()
     {
         var report = await ReportAsync();
         var file = await AddAsync(AttachmentOwnerTypes.Incident, report.IncidentId);
@@ -334,6 +334,7 @@ public sealed class AttachmentPseudonymTests : MasterIndexHarness, IAsyncLifetim
         var named = AuditSubject.ById(AuditSubjects.VictimPseudonym, pseudonymId);
         _audit.Clear();
 
+        await AddAsync(AttachmentOwnerTypes.Incident, report.IncidentId, "Back door");
         await Send(new UpdateAttachmentDetailsCommand(file.Id, Photo, "Front door, east side", null, null, file.Version));
         await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Incident, report.IncidentId));
         await Send(new GetAttachmentQuery(file.Id));
@@ -342,7 +343,8 @@ public sealed class AttachmentPseudonymTests : MasterIndexHarness, IAsyncLifetim
 
         foreach (var request in new[]
                  {
-                     nameof(UpdateAttachmentDetailsCommand), nameof(GetAttachmentsByOwnerQuery), nameof(GetAttachmentQuery),
+                     nameof(AddAttachmentCommand), nameof(UpdateAttachmentDetailsCommand), nameof(GetAttachmentsByOwnerQuery),
+                     nameof(GetAttachmentQuery),
                      nameof(GetAttachmentContentQuery), nameof(DownloadAttachmentCommand),
                  })
         {

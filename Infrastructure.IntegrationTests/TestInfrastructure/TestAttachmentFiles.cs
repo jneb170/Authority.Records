@@ -36,6 +36,9 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
     /// <summary>Hand out streams that cannot seek, as an object store's download stream cannot.</summary>
     public bool ForwardOnly { get; set; }
 
+    /// <summary>Hand out streams that open but fail on their first read, as a disk returning a read error does.</summary>
+    public bool FailReads { get; set; }
+
     /// <summary>Every stream <see cref="OpenReadAsync"/> handed out, in order (a disposed one can no longer be read).</summary>
     public IReadOnlyList<Stream> Opened
     {
@@ -64,7 +67,9 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
         {
             if (!_files.TryGetValue(key, out var bytes))
                 return Task.FromResult<Stream?>(null);
-            Stream stream = ForwardOnly ? new ForwardOnlyStream(bytes) : new MemoryStream(bytes, writable: false);
+            Stream stream = FailReads ? new FailingReadStream(bytes)
+                : ForwardOnly ? new ForwardOnlyStream(bytes)
+                : new MemoryStream(bytes, writable: false);
             _opened.Add(stream);
             return Task.FromResult<Stream?>(stream);
         }
@@ -96,6 +101,20 @@ public sealed class MemoryRecordFileStore : IRecordFileStore
         await Task.CompletedTask;
         yield break;
     }
+}
+
+/// <summary>A seekable stream whose every read fails with an I/O error, closed once disposed.</summary>
+public sealed class FailingReadStream(byte[] bytes) : MemoryStream(bytes, writable: false)
+{
+    public override int Read(byte[] buffer, int offset, int count) => throw new IOException("The device is not ready.");
+
+    public override int Read(Span<byte> buffer) => throw new IOException("The device is not ready.");
+
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        Task.FromException<int>(new IOException("The device is not ready."));
+
+    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+        ValueTask.FromException<int>(new IOException("The device is not ready."));
 }
 
 /// <summary>A stream that reads forward only and cannot seek, closed once disposed.</summary>

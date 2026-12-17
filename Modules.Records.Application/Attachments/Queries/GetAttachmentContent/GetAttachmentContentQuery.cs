@@ -7,9 +7,10 @@ namespace Modules.Records.Application.Attachments.Queries.GetAttachmentContent;
 /// <summary>
 /// A file's content for the screen to show inline (roadmap 1.8, "Reads", D17): JPEG, PNG, WebP and GIF only; every other kind
 /// is downloaded (<c>DownloadAttachmentCommand</c>). The attachment through the owner check (D10), not removed unless the user
-/// may see removed ones (D8), not withheld (D12), its scan not pending (D18), and its stored file hashed whole against its
-/// recorded SHA-256 before the first byte (A7). Anything else is "not found", as an id that does not exist; a file that fails
-/// its check is refused with the alarm raised (D16). Not an output: an inline view is not a copy that left (D23).
+/// may see removed ones (D8), its scan not pending (D18), and its stored file hashed whole against its recorded SHA-256 before
+/// the first byte (A7). Anything else is "not found", as an id that does not exist; a file withheld as one that may name a
+/// protected victim is refused (D12: <see cref="AttachmentWithheldException"/>, a <c>Denied</c> row, 404 over HTTP); a file
+/// that fails its check is refused with the alarm raised (D16). Not an output: an inline view is not a copy that left (D23).
 /// </summary>
 /// <remarks>
 /// It opens its record (D24): a view of a restricted record's file writes <c>RestrictedRecordOpened</c> naming the record, and

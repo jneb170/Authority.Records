@@ -30,8 +30,9 @@ namespace Modules.Records.Application.Attachments;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A clearance (D13) is read already, so PR 4c's clearing changes no caller: a file cleared after the last pseudonym in force
-/// on its incidents was recorded is not withheld. Nothing sets the clearing columns until PR 4c, so for now none is cleared.
+/// A clearance (D13) is read already: a file cleared after the last pseudonym in force on its incidents was recorded is not
+/// withheld. Nothing sets the clearing columns until PR 4c, so for now none is cleared; PR 4c must also count when an arrest
+/// gained an incident, since a link made after a clearance to an incident with an older pseudonym would not undo it here.
 /// The index records' files (a protected name's, D12 b) come with PR 4c too, from <c>ScreenPseudonyms.ProtectedNamesAsync</c>;
 /// no file can be added to one before then (A1).
 /// </para>
@@ -45,25 +46,40 @@ internal sealed class AttachmentWithholding
     /// <summary>Nothing withheld: no pseudonym in force on the records' incidents, or the agency's screens show true names.</summary>
     public static readonly AttachmentWithholding None = new(new Dictionary<(string, Guid), Protection>());
 
+    /// <summary>
+    /// Withheld whatever it is: the facts could not be read (no active agency), so the rule fails closed, as every read to
+    /// decide must.
+    /// </summary>
+    private static readonly AttachmentWithholding Undecided = new(new Dictionary<(string, Guid), Protection>(), undecided: true);
+
+    /// <summary>An owner whose incidents could not be read: withheld, from every caller, and named on no row.</summary>
+    private static readonly Protection Unknown = new([], DateTime.MaxValue, CallerSees: false);
+
     /// <param name="PseudonymIds">The pseudonyms in force on the owner's incidents.</param>
     /// <param name="LatestRecordedAtUtc">When the last of them was recorded: a clearance before it does not count (D13).</param>
     /// <param name="CallerSees">The caller holds <c>records.pseudonym</c> at a scope covering every incident that has one.</param>
     private sealed record Protection(IReadOnlyList<Guid> PseudonymIds, DateTime LatestRecordedAtUtc, bool CallerSees);
 
     private readonly IReadOnlyDictionary<(string OwnerType, Guid OwnerId), Protection> _protected;
+    private readonly bool _undecided;
 
-    private AttachmentWithholding(IReadOnlyDictionary<(string OwnerType, Guid OwnerId), Protection> protectedOwners) =>
+    private AttachmentWithholding(IReadOnlyDictionary<(string OwnerType, Guid OwnerId), Protection> protectedOwners, bool undecided = false)
+    {
         _protected = protectedOwners;
+        _undecided = undecided;
+    }
 
     /// <summary>The rule for the files of <paramref name="owners"/>, decided for <paramref name="user"/>.</summary>
     public static async Task<AttachmentWithholding> ForOwnersAsync(
         IApplicationDbContext db, ICurrentUserContext user, IEnumerable<(string OwnerType, Guid OwnerId)> owners,
         CancellationToken cancellationToken)
     {
-        var incidentsOf = await IncidentsOfAsync(db, owners.Distinct().ToList(), cancellationToken);
+        if (db.Access.AgencyId == Guid.Empty)
+            return Undecided;
+        var (incidentsOf, unknown) = await IncidentsOfAsync(db, owners.Distinct().ToList(), cancellationToken);
         var incidentIds = incidentsOf.Values.SelectMany(ids => ids).Distinct().ToList();
         if (incidentIds.Count == 0)
-            return None;
+            return unknown.Count == 0 ? None : new AttachmentWithholding(unknown.ToDictionary(owner => owner, _ => Unknown));
 
         // Most reports have none: one read decides that before the agency's setting is read.
         var pseudonyms = await db.VictimPseudonyms.AsNoTracking().ReadToDecide(db.Access)
@@ -71,7 +87,7 @@ internal sealed class AttachmentWithholding
             .Select(p => new { p.Id, p.OwnerId, p.RecordedAtUtc })
             .ToListAsync(cancellationToken);
         if (pseudonyms.Count == 0 || !await PseudonymScreens.IsOnAsync(db, db.Access.AgencyId, cancellationToken))
-            return None;
+            return unknown.Count == 0 ? None : new AttachmentWithholding(unknown.ToDictionary(owner => owner, _ => Unknown));
 
         // The permission at the scope a role holds it, incident by incident, as the screens decide a true name
         // (ScreenPseudonyms.LoadAsync): a grant the agency narrowed shows the files only on the incidents it covers.
@@ -81,7 +97,7 @@ internal sealed class AttachmentWithholding
                 if (await RecordScopeCheck.HoldsForAsync(db, user, Permissions.RecordsPseudonym, RecordTarget.Incident(incident), cancellationToken))
                     seenOn.Add(incident);
 
-        var result = new Dictionary<(string, Guid), Protection>();
+        var result = unknown.ToDictionary(owner => owner, _ => Unknown);
         foreach (var (owner, incidents) in incidentsOf)
         {
             var onOwner = pseudonyms.Where(p => incidents.Contains(p.OwnerId)).ToList();
@@ -95,7 +111,7 @@ internal sealed class AttachmentWithholding
     }
 
     /// <summary>The file is withheld from the caller: listed by its sequence, type and date only, and refused otherwise.</summary>
-    public bool Withholds(Attachment attachment) => ProtectionOf(attachment) is { CallerSees: false };
+    public bool Withholds(Attachment attachment) => _undecided || ProtectionOf(attachment) is { CallerSees: false };
 
     /// <summary>Refuses a request about a file withheld from the caller (D12: 404 to the client, a <c>Denied</c> row).</summary>
     public void EnsureNotWithheld(Attachment attachment)
@@ -110,7 +126,7 @@ internal sealed class AttachmentWithholding
     /// </summary>
     public void RecordShown(Attachment attachment)
     {
-        if (ProtectionOf(attachment) is not { CallerSees: true } protection)
+        if (_undecided || ProtectionOf(attachment) is not { CallerSees: true } protection)
             return;
         foreach (var id in protection.PseudonymIds)
             AuditScope.Current?.RecordProtectedShown(AuditSubject.ById(AuditSubjects.VictimPseudonym, id));
@@ -126,9 +142,11 @@ internal sealed class AttachmentWithholding
 
     /// <summary>
     /// The incidents whose pseudonyms each owner's files are withheld under, read to decide: an incident itself, an arrest's
-    /// primary and linked incidents, a case's incident. A citation, and any other owner, has none.
+    /// primary and linked incidents, a case's incident. A citation, and any other owner, has none. A case that cannot be
+    /// read is returned as unknown, to be withheld.
     /// </summary>
-    private static async Task<Dictionary<(string OwnerType, Guid OwnerId), IReadOnlySet<Guid>>> IncidentsOfAsync(
+    private static async Task<(Dictionary<(string OwnerType, Guid OwnerId), IReadOnlySet<Guid>> IncidentsOf,
+        List<(string OwnerType, Guid OwnerId)> Unknown)> IncidentsOfAsync(
         IApplicationDbContext db, IReadOnlyList<(string OwnerType, Guid OwnerId)> owners, CancellationToken cancellationToken)
     {
         var result = new Dictionary<(string, Guid), IReadOnlySet<Guid>>();
@@ -147,7 +165,9 @@ internal sealed class AttachmentWithholding
                          .Select(c => new { c.Id, c.IncidentId })
                          .ToListAsync(cancellationToken))
                 result[(AttachmentOwnerTypes.Case, c.Id)] = new HashSet<Guid> { c.IncidentId };
+        var unknown = caseIds.Where(id => !result.ContainsKey((AttachmentOwnerTypes.Case, id)))
+            .Select(id => (AttachmentOwnerTypes.Case, id)).ToList();
 
-        return result;
+        return (result, unknown);
     }
 }
