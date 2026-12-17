@@ -1,8 +1,12 @@
 using System.Text;
 using Modules.Records.Domain.Common;
 
-namespace Modules.Records.UI.Helpers;
+namespace Modules.Records.Application.Picklists;
 
+/// <summary>
+/// How the Picklists screen names and groups each picklist type (<see cref="PicklistTypes.All"/>): its display name and
+/// description, and the group it is listed under. Served by <c>GetPicklistListsQuery</c> (<c>GET /api/v1/admin/picklists</c>).
+/// </summary>
 public static class PicklistAdminMetadata
 {
     public static string GetDisplayName(string type) => type switch
@@ -165,19 +169,6 @@ public static class PicklistAdminMetadata
         "evidence" => "Evidence custody values: categories, packaging, outside parties and check-out purposes.",
         "moi" => "Organization types such as gangs, clubs and schools.",
         _ => "Additional dropdown sets that do not fit the main operational buckets yet."
-    };
-
-    public static string GetGroupIcon(string groupKey) => groupKey switch
-    {
-        "records" => "bi bi-briefcase",
-        "mni" => "bi bi-person-badge",
-        "mli" => "bi bi-geo-alt",
-        "involvement" => "bi bi-diagram-3",
-        "mvi" => "bi bi-car-front",
-        "mpi" => "bi bi-box-seam",
-        "evidence" => "bi bi-safe",
-        "moi" => "bi bi-building",
-        _ => "bi bi-sliders"
     };
 
     public static string GetGroupTag(string groupKey) => groupKey switch
