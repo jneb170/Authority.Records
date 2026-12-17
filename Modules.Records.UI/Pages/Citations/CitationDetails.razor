@@ -1031,10 +1031,8 @@ else if (_citation is not null)
             ? $"/incidents/{IncidentRecordNumber.Value}/citations/{RecordNumber}"
             : $"/citations/{RecordNumber}";
 
-    private string RelationshipsTabUrl =>
-        IncidentRecordNumber.HasValue
-            ? $"/incidents/{IncidentRecordNumber.Value}/citations/{RecordNumber}/relationships"
-            : $"/citations/{RecordNumber}/relationships";
+    // The React Relationships screen (classic retirement B3), by the record's number.
+    private string RelationshipsTabUrl => $"/app/citations/by-number/{RecordNumber}/relationships";
 
     private Guid _citationId;
     private CitationDto? _citation;

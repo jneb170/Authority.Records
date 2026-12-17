@@ -56,9 +56,9 @@ public sealed class GetRecordRelationshipsHandlerTests
 
         Assert.NotNull(result);
         Assert.Equal("INC-1001", result.Source.Title);
-        Assert.Contains(result.Groups, g => g.Title == "Location" && g.Items.Single().NavigationUrl == "/locations/6001");
-        Assert.Contains(result.Groups, g => g.Title == "Linked Arrests" && g.Items.Single().NavigationUrl == "/arrests/2001");
-        Assert.Contains(result.Groups, g => g.Title == "Linked Citations" && g.Items.Single().NavigationUrl == "/citations/4001");
+        Assert.Contains(result.Groups, g => g.Title == "Location" && g.Items.Single().NavigationUrl == "/app/locations/by-number/6001");
+        Assert.Contains(result.Groups, g => g.Title == "Linked Arrests" && g.Items.Single().NavigationUrl == "/app/arrests/by-number/2001");
+        Assert.Contains(result.Groups, g => g.Title == "Linked Citations" && g.Items.Single().NavigationUrl == "/app/citations/by-number/4001");
     }
 
     [Fact]
@@ -90,9 +90,9 @@ public sealed class GetRecordRelationshipsHandlerTests
             CancellationToken.None);
 
         Assert.NotNull(result);
-        Assert.DoesNotContain(result.Groups, g => g.Items.Any(i => i.NavigationUrl == "/arrests/2001"));
-        Assert.DoesNotContain(result.Groups, g => g.Items.Any(i => i.NavigationUrl == "/locations/6001"));
-        Assert.Contains(result.Groups, g => g.Title == "Linked Citations" && g.Items.Single().NavigationUrl == "/citations/4001");
+        Assert.DoesNotContain(result.Groups, g => g.Items.Any(i => i.NavigationUrl == "/app/arrests/by-number/2001"));
+        Assert.DoesNotContain(result.Groups, g => g.Items.Any(i => i.NavigationUrl == "/app/locations/by-number/6001"));
+        Assert.Contains(result.Groups, g => g.Title == "Linked Citations" && g.Items.Single().NavigationUrl == "/app/citations/by-number/4001");
     }
 
     [Fact]
@@ -140,10 +140,10 @@ public sealed class GetRecordRelationshipsHandlerTests
 
         Assert.NotNull(result);
         Assert.Equal("AR-2001", result.Source.Title);
-        Assert.Contains(result.Groups, g => g.Title == "Primary Incident" && g.Items.Single().NavigationUrl == "/incidents/1001");
-        Assert.Contains(result.Groups, g => g.Title == "Linked Incidents" && g.Items.Single().NavigationUrl == "/incidents/1002");
-        Assert.Contains(result.Groups, g => g.Title == "Suspect" && g.Items.Single().NavigationUrl == "/names/3001");
-        Assert.Contains(result.Groups, g => g.Title == "Location" && g.Items.Single().NavigationUrl == "/locations/6001");
+        Assert.Contains(result.Groups, g => g.Title == "Primary Incident" && g.Items.Single().NavigationUrl == "/app/incidents/by-number/1001");
+        Assert.Contains(result.Groups, g => g.Title == "Linked Incidents" && g.Items.Single().NavigationUrl == "/app/incidents/by-number/1002");
+        Assert.Contains(result.Groups, g => g.Title == "Suspect" && g.Items.Single().NavigationUrl == "/app/names/by-number/3001");
+        Assert.Contains(result.Groups, g => g.Title == "Location" && g.Items.Single().NavigationUrl == "/app/locations/by-number/6001");
     }
 
     [Fact]
@@ -170,8 +170,8 @@ public sealed class GetRecordRelationshipsHandlerTests
 
         Assert.NotNull(result);
         Assert.Equal("CT-4001", result.Source.Title);
-        Assert.Contains(result.Groups, g => g.Title == "Linked Incidents" && g.Items.Single().NavigationUrl == "/incidents/1001");
-        Assert.Contains(result.Groups, g => g.Title == "Location" && g.Items.Single().NavigationUrl == "/locations/6001");
+        Assert.Contains(result.Groups, g => g.Title == "Linked Incidents" && g.Items.Single().NavigationUrl == "/app/incidents/by-number/1001");
+        Assert.Contains(result.Groups, g => g.Title == "Location" && g.Items.Single().NavigationUrl == "/app/locations/by-number/6001");
     }
 
     [Fact]
@@ -258,13 +258,13 @@ public sealed class GetRecordRelationshipsHandlerTests
                 Assert.Equal(4001, item.RecordNumber);
                 Assert.Equal("CT-4001", item.Title);
                 Assert.Equal("Speeding", item.Subtitle);
-                Assert.Equal("/citations/4001", item.NavigationUrl);
+                Assert.Equal("/app/citations/by-number/4001", item.NavigationUrl);
                 Assert.Equal("Defendant named in citation", item.RelationshipLabel);
             },
             item =>
             {
                 Assert.Equal(4002, item.RecordNumber);
-                Assert.Equal("/citations/4002", item.NavigationUrl);
+                Assert.Equal("/app/citations/by-number/4002", item.NavigationUrl);
                 Assert.Equal("Defendant named in citation", item.RelationshipLabel);
             });
     }
@@ -317,10 +317,10 @@ public sealed class GetRecordRelationshipsHandlerTests
             CancellationToken.None);
 
         Assert.NotNull(result);
-        Assert.Contains(result.Groups, g => g.Title == "Related Arrests" && g.Items.Single().NavigationUrl == "/arrests/2001");
-        Assert.Contains(result.Groups, g => g.Title == "Related Citations" && g.Items.Single().NavigationUrl == "/citations/4001");
-        Assert.Contains(result.Groups, g => g.Title == "Primary Location" && g.Items.Single().NavigationUrl == "/locations/7001");
-        Assert.Contains(result.Groups, g => g.Title == "Secondary Location" && g.Items.Single().NavigationUrl == "/locations/7002");
+        Assert.Contains(result.Groups, g => g.Title == "Related Arrests" && g.Items.Single().NavigationUrl == "/app/arrests/by-number/2001");
+        Assert.Contains(result.Groups, g => g.Title == "Related Citations" && g.Items.Single().NavigationUrl == "/app/citations/by-number/4001");
+        Assert.Contains(result.Groups, g => g.Title == "Primary Location" && g.Items.Single().NavigationUrl == "/app/locations/by-number/7001");
+        Assert.Contains(result.Groups, g => g.Title == "Secondary Location" && g.Items.Single().NavigationUrl == "/app/locations/by-number/7002");
     }
 
     [Fact]

@@ -774,7 +774,8 @@ else if (_name is not null)
     [Parameter] public long RecordNumber { get; set; }
 
     private string DetailsTabUrl => $"/names/{RecordNumber}";
-    private string RelationshipsTabUrl => $"/names/{RecordNumber}/relationships";
+    // The React Relationships screen (classic retirement B3), by the record's number.
+    private string RelationshipsTabUrl => $"/app/names/by-number/{RecordNumber}/relationships";
 
     [SupplyParameterFromQuery(Name = "autoModify")]
     public bool AutoModify { get; set; }

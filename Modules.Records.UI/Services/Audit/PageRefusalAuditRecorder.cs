@@ -37,7 +37,8 @@ namespace Modules.Records.UI.Services.Audit;
 /// <para>
 /// The record a refused page is about is named as the row's subject, as a refused view names its record: a page's
 /// <c>RecordNumber</c> by its folder (an arrest's page, an incident's, a citation's, a name's or location's; a case page
-/// is found by its incident's number), and an <c>IncidentRecordNumber</c> as the incident.
+/// is found by its incident's number), an <c>IncidentRecordNumber</c> as the incident, and on a classic redirect a number
+/// named by its record type (<c>ArrestRecordNumber</c> and the like) as that record.
 /// </para>
 /// </remarks>
 public sealed class PageRefusalAuditRecorder(
@@ -252,9 +253,23 @@ public sealed class PageRefusalAuditRecorder(
     };
 
     /// <summary>
+    /// The record type a route value named for it names, on a page or an endpoint (an <c>IncidentRecordNumber</c> apart,
+    /// named after the record it led to): a classic redirect names each record number by its type
+    /// (<c>ClassicRedirects.Row</c>), so its refusal names the record as the removed page's did.
+    /// </summary>
+    private static readonly Dictionary<string, string> RecordOfRouteValue = new(StringComparer.Ordinal)
+    {
+        ["ArrestRecordNumber"] = AuditSubjects.Arrest,
+        ["CitationRecordNumber"] = AuditSubjects.Citation,
+        ["NameRecordNumber"] = AuditSubjects.Name,
+        ["LocationRecordNumber"] = AuditSubjects.Location,
+    };
+
+    /// <summary>
     /// The records a refused Blazor page is about, from its typed route values; none for a Razor Page. An endpoint names
-    /// only its <c>IncidentRecordNumber</c>: a classic redirect keeps the removed page's route values, so its refusal names
-    /// the incident as the page's did (<c>ClassicRedirects</c>, classic retirement A1).
+    /// only its record numbers named by type: a classic redirect keeps the removed page's route values under those names,
+    /// so its refusal names the records as the page's did (<c>ClassicRedirects</c>, classic retirement A1 and B3), the
+    /// record first and an incident it was reached through after it.
     /// </summary>
     private static List<AuditSubject> SubjectsOf(string target, IReadOnlyList<KeyValuePair<string, object?>>? routeValues)
     {
@@ -272,6 +287,8 @@ public sealed class PageRefusalAuditRecorder(
                 subjects.Insert(0, AuditSubject.ByNumber(recordType, number));
             else if (name == "IncidentRecordNumber")
                 subjects.Add(AuditSubject.ByNumber(AuditSubjects.Incident, number));
+            else if (RecordOfRouteValue.TryGetValue(name, out var typed))
+                subjects.Insert(0, AuditSubject.ByNumber(typed, number));
         }
         return subjects;
     }

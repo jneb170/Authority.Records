@@ -776,10 +776,14 @@ function ArrestEditor({
             )}
             {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
             {hasPermission(user, Permissions.recordsRead) && (
-              <a className={styles.secondaryLink} href={`${classic}/relationships`}>
+              <Link
+                className={styles.secondaryLink}
+                to="/arrests/by-number/$recordNumber/relationships"
+                params={{ recordNumber: String(arrest.recordNumber) }}
+              >
                 <Network aria-hidden="true" />
-                Related records (classic view)
-              </a>
+                Related records
+              </Link>
             )}
             <a className={styles.secondaryLink} href={classic}>
               <ExternalLink aria-hidden="true" />

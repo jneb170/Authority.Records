@@ -35,7 +35,8 @@ public sealed class RelationshipApiTests(ApiTestHost host) : IClassFixture<ApiTe
 
         var ofIncident = await GraphAsync(officer, "incidents", incidentNumber);
         Assert.Equal(("Incident", incidentNumber), Source(ofIncident));
-        Assert.Equal($"/incidents/{incidentNumber}", ofIncident.GetProperty("source").GetProperty("navigationUrl").GetString());
+        // The React app's by-number route of each record (classic retirement B3), the source's and every item's.
+        Assert.Equal($"/app/incidents/by-number/{incidentNumber}", ofIncident.GetProperty("source").GetProperty("navigationUrl").GetString());
         Assert.Equal([("Location", locationNumber)], Group(ofIncident, "Location"));
         Assert.Equal([("Arrest", arrestNumber)], Group(ofIncident, "Linked Arrests"));
         Assert.Equal([("Citation", citationNumber)], Group(ofIncident, "Linked Citations"));
@@ -57,6 +58,11 @@ public sealed class RelationshipApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var ofLocation = await GraphAsync(officer, "locations", locationNumber);
         Assert.Equal(("Location", locationNumber), Source(ofLocation));
         Assert.Equal([("Incident", incidentNumber)], Group(ofLocation, "Related Incidents"));
+
+        foreach (var graph in new[] { ofIncident, ofArrest, ofCitation, ofName, ofLocation })
+            Assert.All(Items(graph).Append(graph.GetProperty("source")), record => Assert.Equal(
+                $"/app/{Area(record.GetProperty("recordType").GetString())}/by-number/{record.GetProperty("recordNumber").GetInt64()}",
+                record.GetProperty("navigationUrl").GetString()));
 
         // Each view is audited as a view of the record it names, by its number.
         var rows = (await host.AuditRowsForAsync(account.UserId)).Where(r => r.RequestName == "GetRecordRelationshipsQuery").ToList();
@@ -265,6 +271,16 @@ public sealed class RelationshipApiTests(ApiTestHost host) : IClassFixture<ApiTe
 
     private static (string?, long) Source(JsonElement graph) =>
         (graph.GetProperty("source").GetProperty("recordType").GetString(), graph.GetProperty("source").GetProperty("recordNumber").GetInt64());
+
+    private static string Area(string? recordType) => recordType switch
+    {
+        "Incident" => "incidents",
+        "Arrest" => "arrests",
+        "Citation" => "citations",
+        "Name" => "names",
+        "Location" => "locations",
+        _ => throw new InvalidOperationException($"Not a graph record type: {recordType}"),
+    };
 
     private static IEnumerable<JsonElement> Items(JsonElement graph) =>
         graph.GetProperty("groups").EnumerateArray().SelectMany(g => g.GetProperty("items").EnumerateArray());

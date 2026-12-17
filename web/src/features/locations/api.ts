@@ -83,6 +83,16 @@ export const locationDeletion = {
 /** `enabled` for the reads of one location, evaluated when a fetch is decided rather than at the last render. */
 export const unlessDeleted = (id: string) => () => !beingDeleted.has(id);
 
+/** A location by its record number (GET /locations/by-number/{n}): the by-number route's read, which then opens it by id. */
+export const locationByNumberQuery = (recordNumber: number) =>
+  queryOptions({
+    queryKey: ['locations', 'by-number', recordNumber],
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.GET('/api/v1/locations/by-number/{recordNumber}', { signal, params: { path: { recordNumber } } }),
+      ),
+  });
+
 export const locationQuery = (id: string) =>
   queryOptions({
     queryKey: locationKeys.detail(id),

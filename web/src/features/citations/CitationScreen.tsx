@@ -289,10 +289,14 @@ function CitationRecord({
               ))}
             {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
             {canReadRecords && (
-              <a className={styles.secondaryLink} href={`${classic}/relationships`}>
+              <Link
+                className={styles.secondaryLink}
+                to="/citations/by-number/$recordNumber/relationships"
+                params={{ recordNumber: String(citation.recordNumber) }}
+              >
                 <Network aria-hidden="true" />
-                Related records (classic view)
-              </a>
+                Related records
+              </Link>
             )}
             <a className={styles.secondaryLink} href={classic}>
               <ExternalLink aria-hidden="true" />

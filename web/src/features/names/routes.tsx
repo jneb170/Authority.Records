@@ -7,6 +7,7 @@ import { createRoute } from '@tanstack/react-router';
 import { dropTypedFromAddress, urlSearchWithout, useTypedSearch } from '../../components/typedSearch';
 import { signedInRoute } from '../../routes/base';
 import { creatable, readable } from './guards';
+import { NameByNumberScreen } from './NameByNumberScreen';
 import { NameCreateScreen } from './NameCreateScreen';
 import { NameListScreen } from './NameListScreen';
 import { NameScreen } from './NameScreen';
@@ -63,4 +64,15 @@ const detail = createRoute({
   },
 });
 
-export const nameRoutes = [list, create, detail] as const;
+// /names/by-number/{n}: the address that knows only the record number (the classic pages, the related-records screen),
+// replaced by the id route once read. A static segment: the router ranks it before $nameId.
+const byNumber = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/names/by-number/$recordNumber',
+  beforeLoad: readable,
+  component: function NameByNumberRoute() {
+    return <NameByNumberScreen recordNumber={byNumber.useParams().recordNumber} />;
+  },
+});
+
+export const nameRoutes = [list, create, byNumber, detail] as const;

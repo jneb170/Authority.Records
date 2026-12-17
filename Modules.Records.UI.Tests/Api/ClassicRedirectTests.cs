@@ -43,6 +43,13 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/names/create", "/app/names/new" },
         { "/incidents/10005/case", "/app/cases/by-incident/10005" },
         { "/admin/users", "/app/admin/users" },
+        { "/incidents/10005/relationships", "/app/incidents/by-number/10005/relationships" },
+        { "/arrests/10007/relationships", "/app/arrests/by-number/10007/relationships" },
+        { "/incidents/10005/arrests/10007/relationships", "/app/arrests/by-number/10007/relationships" },
+        { "/citations/10009/relationships", "/app/citations/by-number/10009/relationships" },
+        { "/incidents/10005/citations/10009/relationships", "/app/citations/by-number/10009/relationships" },
+        { "/names/10011/relationships", "/app/names/by-number/10011/relationships" },
+        { "/locations/10013/relationships", "/app/locations/by-number/10013/relationships" },
     };
 
     [Theory]
@@ -70,9 +77,13 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
             Assert.StartsWith(WebAppEndpoints.BasePath + "/", r.Target, StringComparison.Ordinal);
             Assert.True(r.TargetNeeds is null || r.Otherwise?.StartsWith(WebAppEndpoints.BasePath + "/", StringComparison.Ordinal) == true);
         });
-        // Only the home and the location list asked for nothing but a signed-in user (Pages/_Imports.razor); every other
-        // page named its policies, and its row keeps them.
-        Assert.Equal(["/", "/locations"], ClassicRedirects.Rows.Where(r => r.Policies.Count == 0).Select(r => r.Route).Order(StringComparer.Ordinal));
+        // Only the home, the location list and the name and location Relationships pages asked for nothing but a signed-in
+        // user (Pages/_Imports.razor); every other page named its policies, and its row keeps them.
+        Assert.Equal(["/", "/locations", "/locations/{LocationRecordNumber:long}/relationships", "/names/{NameRecordNumber:long}/relationships"],
+            ClassicRedirects.Rows.Where(r => r.Policies.Count == 0).Select(r => r.Route).Order(StringComparer.Ordinal));
+        // A record number is named by its record type, so a refusal names the record (PageRefusalAuditRecorder): no row
+        // carries a bare RecordNumber.
+        Assert.DoesNotContain(ClassicRedirects.Rows, r => r.Route.Contains("{RecordNumber", StringComparison.Ordinal));
 
         // The home asked only for a signed-in user, as every page did (Pages/_Imports.razor); a Super user went on to the
         // jurisdictions page, which asks for exactly the permission the row decides by.
@@ -123,6 +134,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/names/create?last=Doe", "/app/names/new")]
     [InlineData("/incidents/10005/case?queue=open&returnUrl=//example.org", "/app/cases/by-incident/10005")]
     [InlineData("/admin/users?returnUrl=//example.org&page=2", "/app/admin/users")]
+    [InlineData("/incidents/10005/arrests/10007/relationships?autoModify=true&returnUrl=//example.org", "/app/arrests/by-number/10007/relationships")]
+    [InlineData("/names/10011/relationships?returnUrl=https://example.org", "/app/names/by-number/10011/relationships")]
     public async Task Only_a_listed_query_parameter_is_passed_on_and_only_as_a_word(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -144,6 +157,10 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents//citations/create")]
     [InlineData("/incidents/abc/case")]
     [InlineData("/incidents/99999999999999999999/case")]
+    [InlineData("/arrests/abc/relationships")]
+    [InlineData("/incidents/10005/citations/abc/relationships")]
+    [InlineData("/names/99999999999999999999/relationships")]
+    [InlineData("/locations/10013%2F..%2Fx/relationships")]
     public async Task A_record_number_that_is_not_one_is_not_found_never_redirected(string address)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -155,17 +172,18 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Theory]
-    [InlineData("/incidents/%2010005/arrests/create")]
-    [InlineData("/incidents/+10005/arrests/create")]
-    [InlineData("/incidents/010005/arrests/create")]
-    public async Task A_record_number_is_written_as_the_number_it_is(string address)
+    [InlineData("/incidents/%2010005/arrests/create", "/app/incidents/by-number/10005")]
+    [InlineData("/incidents/+10005/arrests/create", "/app/incidents/by-number/10005")]
+    [InlineData("/incidents/010005/arrests/create", "/app/incidents/by-number/10005")]
+    [InlineData("/incidents/10005/arrests/+010007/relationships", "/app/arrests/by-number/10007/relationships")]
+    public async Task A_record_number_is_written_as_the_number_it_is(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
 
         var response = await admin.GetAsync(address);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.Equal("/app/incidents/by-number/10005", response.Headers.Location?.OriginalString);
+        Assert.Equal(target, response.Headers.Location?.OriginalString);
     }
 
     [Theory]
@@ -191,6 +209,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/")]
     [InlineData("/incidents/10005/case")]
     [InlineData("/admin/users")]
+    [InlineData("/locations/10013/relationships")]
+    [InlineData("/incidents/10005/citations/10009/relationships")]
     public async Task A_signed_out_visitor_is_sent_to_sign_in_and_returns_through_the_classic_address_unrecorded(string address)
     {
         var before = await host.AuditRowsContainingAsync("endpoint GET /");
@@ -338,6 +358,34 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Theory]
+    [InlineData("/incidents/10005/arrests/123456789/relationships", "/incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}/relationships",
+        "arrest", AuditSubjects.Arrest, "ArrestRecordNumber", Permissions.ArrestRead)]
+    [InlineData("/citations/123456789/relationships", "/citations/{CitationRecordNumber:long}/relationships",
+        "citation", AuditSubjects.Citation, "CitationRecordNumber", Permissions.CitationRead)]
+    public async Task A_refused_relationships_address_names_its_record_as_the_page_did(
+        string address, string template, string noun, string recordType, string routeValue, string needs)
+    {
+        // The classic Relationships pages named the record their number found (PageRefusalAuditRecorder, by the page's
+        // folder), and a nested page the incident after it. The rows name each number by its type (B3), so a refusal still
+        // names the record first. A dispatcher reads neither arrests nor citations, in an agency of its own.
+        var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, await NewAgencyAsync());
+        using var client = await host.SignedInAsync(dispatcher);
+
+        var refused = await client.GetAsync(address + "?x=query-marker");
+
+        Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+        Assert.Null(refused.Headers.Location);
+        var row = Assert.Single(await host.AuditRowsForAsync(dispatcher.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
+        Assert.Equal($"GET {template}", row.RequestName);
+        Assert.Equal($"Refused (no permission): endpoint GET {template} ({noun} 123456789).", row.Message);
+        Assert.Equal((recordType, (long?)123456789), (row.RecordType, row.RecordNumber));
+        var payload = JsonDocument.Parse(row.Payload).RootElement;
+        Assert.Equal(123456789, payload.GetProperty("RouteValues").GetProperty(routeValue).GetInt64());
+        Assert.Equal([needs], payload.GetProperty("Needs").EnumerateArray().Select(e => e.GetString()));
+        Assert.DoesNotContain("query-marker", row.Payload + row.Message);
+    }
+
+    [Theory]
     [InlineData("/incidents", "/incidents")]
     [InlineData("/incidents/create", "/incidents/create")]
     [InlineData("/arrests", "/arrests")]
@@ -348,6 +396,9 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/10005/citations/create", "/incidents/{IncidentRecordNumber:long}/citations/create")]
     [InlineData("/cases", "/cases")]
     [InlineData("/incidents/10005/case", "/incidents/{IncidentRecordNumber:long}/case")]
+    [InlineData("/incidents/10005/relationships", "/incidents/{IncidentRecordNumber:long}/relationships")]
+    [InlineData("/arrests/10007/relationships", "/arrests/{ArrestRecordNumber:long}/relationships")]
+    [InlineData("/citations/10009/relationships", "/citations/{CitationRecordNumber:long}/relationships")]
     public async Task A_record_type_the_role_cannot_read_is_not_found_and_recorded_so(string address, string template)
     {
         // A dispatcher reads the indexes, not incidents, arrests or citations (today's default roles, in an agency of its

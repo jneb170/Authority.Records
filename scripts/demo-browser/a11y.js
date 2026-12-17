@@ -90,9 +90,10 @@ const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
   // The home page and the incident, arrest and citation lists and create forms are React screens (classic retirement
   // A1), and so are the location list and create form, the case list and the name create form (A2), and the case page
-  // (B17): their /app/ rows are below, and their classic addresses (the site's root too) only redirect there.
+  // (B17), and the Relationships pages (B3): their /app/ rows are below, and their classic addresses (the site's root
+  // too) only redirect there.
   { route: '/incidents/10000' },
-  { route: '/incidents/10000', modify: true }, { route: '/incidents/10000/relationships' },
+  { route: '/incidents/10000', modify: true },
   // The seeded shoplifting, with stolen and recovered property: the NIBRS section's property panel (roadmap 1.10N PR 6).
   { route: '/incidents/10006' }, { route: '/incidents/10006', modify: true },
   // The charge search dialog, on a record page in Modify since the create forms went (RecordChargesSection): the seeded
@@ -136,6 +137,9 @@ const DEFAULT_PAGES = [
     // Roadmap 1.8 PR 6: the attachments section (empty until PR 8b seeds files) and its upload dialog.
     { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'attachment upload dialog' },
     { route: '/app/incidents/new' },
+    // The Relationships screen (classic retirement B3), on the seeded incident and name.
+    { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
+    { route: '/app/names/by-number/10000/relationships', as: 'name relationships' },
     { route: '/app/incidents?deleted=true', as: 'deleted' },
     // Lock take-over between two visitors (crawlTakeOver): the dialog, editing after it, the former holder's notice.
     { route: '/app/incidents', takeOver: true, as: 'lock take-over' },

@@ -7,6 +7,7 @@ import { dropTypedFromAddress, urlSearchWithout, useTypedSearch } from '../../co
 import { Permissions } from '../../auth/permissions';
 import { requireRead } from '../../layout/areas';
 import { signedInRoute } from '../../routes/base';
+import { LocationByNumberScreen } from './LocationByNumberScreen';
 import { LocationListScreen } from './LocationListScreen';
 import { LocationNewScreen } from './LocationNewScreen';
 import { LocationScreen } from './LocationScreen';
@@ -56,4 +57,15 @@ const detail = createRoute({
   },
 });
 
-export const locationRoutes = [list, create, detail] as const;
+// /locations/by-number/{n}: the address that knows only the record number (the classic pages, the related-records
+// screen), replaced by the id route once read. A static segment: the router ranks it before $locationId.
+const byNumber = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/locations/by-number/$recordNumber',
+  beforeLoad: readable,
+  component: function LocationByNumberRoute() {
+    return <LocationByNumberScreen recordNumber={byNumber.useParams().recordNumber} />;
+  },
+});
+
+export const locationRoutes = [list, create, byNumber, detail] as const;

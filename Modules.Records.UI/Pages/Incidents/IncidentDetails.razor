@@ -619,7 +619,8 @@ else if (_incident is not null)
         (_review?.AmendmentMode == Modules.Records.Domain.Common.ReportAmendmentModes.RequiresReapproval
             ? " Your agency sends a changed report back for approval before it can close."
             : "");
-    private string RelationshipsTabUrl => $"/incidents/{RecordNumber}/relationships";
+    // The React Relationships screen (classic retirement B3), by the record's number.
+    private string RelationshipsTabUrl => $"/app/incidents/by-number/{RecordNumber}/relationships";
 
     private Guid _incidentId;
     private IncidentDto? _incident;

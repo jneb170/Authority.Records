@@ -613,7 +613,8 @@ on the owner. 14 is the API session's PR 15. 3 stays with the Data track. 6 and 
 
 - **Void, amend after issue, court disposition, e-citation devices, stop data, juvenile confidentiality on
   citations:** not in the domain or the API; roadmap items, not screens.
-- **The related-records view:** a classic link, as on the other record screens.
+- **The related-records view:** a classic link, as on the other record screens (since classic retirement B3, the React
+  Relationships screen).
 - **Printing in the browser:** the server's PDF only.
 
 ## Review of this specification

@@ -799,10 +799,8 @@ else if (_arrest is not null)
             ? $"/incidents/{IncidentRecordNumber.Value}/arrests/{RecordNumber}"
             : $"/arrests/{RecordNumber}";
 
-    private string RelationshipsTabUrl =>
-        IncidentRecordNumber.HasValue
-            ? $"/incidents/{IncidentRecordNumber.Value}/arrests/{RecordNumber}/relationships"
-            : $"/arrests/{RecordNumber}/relationships";
+    // The React Relationships screen (classic retirement B3), by the record's number.
+    private string RelationshipsTabUrl => $"/app/arrests/by-number/{RecordNumber}/relationships";
 
     private Guid _arrestId;
     private ArrestDto? _arrest;

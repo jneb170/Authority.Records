@@ -9,7 +9,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
-import { ExternalLink, MapPin } from 'lucide-react';
+import { ExternalLink, MapPin, Network } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -977,11 +977,18 @@ function IncidentEditor({
             <dd>{formatInstant(utcInstant(incident.updatedAtUtc), zone, clock)}</dd>
           </dl>
           <IncidentCaseCard incident={incident} />
-          {/* The related records view moves here with 1.25 slice F; until then it is the classic page's. */}
-          <a className={styles.secondaryLink} href={`/incidents/${incident.recordNumber}/relationships`}>
-            <ExternalLink aria-hidden="true" />
-            Relationships (classic view)
-          </a>
+          {/* The related records (classic retirement B3); GetRecordRelationshipsQuery needs records.read, which a customised
+              role may leave out. */}
+          {hasPermission(user, Permissions.recordsRead) && (
+            <Link
+              className={styles.secondaryLink}
+              to="/incidents/by-number/$recordNumber/relationships"
+              params={{ recordNumber: String(incident.recordNumber) }}
+            >
+              <Network aria-hidden="true" />
+              Related records
+            </Link>
+          )}
         </aside>
       </div>
 
