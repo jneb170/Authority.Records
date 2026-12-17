@@ -286,7 +286,7 @@ The sections, in the paper citation's order:
 
 - **Header:** eyebrow "Citation · #n"; title the citation number, else "Citation #n"; meta: the defendant's name
   from the snapshot, issue date with zone, Issued or Pending, and the lock badge; actions "Related records"
-  (classic, for `records.read`), Print (PR 8) and "Open in the classic view".
+  (classic, for `records.read`), Print (PR 8) and "Open in the classic view" (removed in classic retirement B6b).
 - **Issue checklist** (`GET /citations/{id}/issue-check`), under the header:
   - On a pending citation with problems: "Before this citation can be issued:" and the server's messages, as a
     list. Without problems: "Ready to issue." Warnings follow, as warnings.
@@ -647,7 +647,7 @@ gave the React citation what only that page offered.
   warrant, so it offers no service.
 - Not carried over: the classic page's location mini map (`LocationMiniMap`), as on the other React records; the place
   links its location.
-- The classic page and the "Open in the classic view" link stay until B6b removes them.
+- The classic page and the "Open in the classic view" link stayed until B6b (below) removed them.
 
 ## As built: classic retirement B6b
 
@@ -662,8 +662,8 @@ reports, a name's links and the audit log open the React citation.
 
 - **Void, amend after issue, court disposition, e-citation devices, stop data, juvenile confidentiality on
   citations:** not in the domain or the API; roadmap items, not screens.
-- **The related-records view:** a classic link, as on the other record screens (since classic retirement B3, the React
-  Relationships screen).
+- **The related-records view:** a link to the React Relationships screen (classic retirement B3), as on the other
+  record screens.
 - **Printing in the browser:** the server's PDF only.
 
 ## Review of this specification
