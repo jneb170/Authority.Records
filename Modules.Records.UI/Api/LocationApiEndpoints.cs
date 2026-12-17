@@ -19,8 +19,8 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// The Master Location Index over HTTP: list and filter, read, create, edit under the record lock, delete and restore. Each endpoint
-/// sends the MediatR request the Locations pages send (see <c>LocationService</c>), so permissions, validation, the
-/// demo quota and lock ownership are the server's. Locations are shared by every agency in the jurisdiction (issue
+/// sends the MediatR request the classic location pages sent (the location screens are React only since classic
+/// retirement A4), so permissions, validation, the demo quota and lock ownership are the server's. Locations are shared by every agency in the jurisdiction (issue
 /// #118); a location in another jurisdiction is a 404.
 /// </summary>
 public static class LocationApiEndpoints

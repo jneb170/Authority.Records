@@ -50,6 +50,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/incidents/10005/citations/10009/relationships", "/app/citations/by-number/10009/relationships" },
         { "/names/10011/relationships", "/app/names/by-number/10011/relationships" },
         { "/locations/10013/relationships", "/app/locations/by-number/10013/relationships" },
+        { "/locations/20000", "/app/locations/by-number/20000" },
     };
 
     [Theory]
@@ -77,9 +78,10 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
             Assert.StartsWith(WebAppEndpoints.BasePath + "/", r.Target, StringComparison.Ordinal);
             Assert.True(r.TargetNeeds is null || r.Otherwise?.StartsWith(WebAppEndpoints.BasePath + "/", StringComparison.Ordinal) == true);
         });
-        // Only the home, the location list and the name and location Relationships pages asked for nothing but a signed-in
-        // user (Pages/_Imports.razor); every other page named its policies, and its row keeps them.
-        Assert.Equal(["/", "/locations", "/locations/{LocationRecordNumber:long}/relationships", "/names/{NameRecordNumber:long}/relationships"],
+        // Only the home, the location list, the location page and the name and location Relationships pages asked for
+        // nothing but a signed-in user (Pages/_Imports.razor); every other page named its policies, and its row keeps them.
+        Assert.Equal(["/", "/locations", "/locations/{LocationRecordNumber:long}", "/locations/{LocationRecordNumber:long}/relationships",
+                "/names/{NameRecordNumber:long}/relationships"],
             ClassicRedirects.Rows.Where(r => r.Policies.Count == 0).Select(r => r.Route).Order(StringComparer.Ordinal));
         // A record number is named by its record type, so a refusal names the record (PageRefusalAuditRecorder): no row
         // carries a bare RecordNumber.
@@ -136,6 +138,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/admin/users?returnUrl=//example.org&page=2", "/app/admin/users")]
     [InlineData("/incidents/10005/arrests/10007/relationships?autoModify=true&returnUrl=//example.org", "/app/arrests/by-number/10007/relationships")]
     [InlineData("/names/10011/relationships?returnUrl=https://example.org", "/app/names/by-number/10011/relationships")]
+    [InlineData("/locations/20000?autoModify=true&returnUrl=//example.org", "/app/locations/by-number/20000")]
     public async Task Only_a_listed_query_parameter_is_passed_on_and_only_as_a_word(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -161,6 +164,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/10005/citations/abc/relationships")]
     [InlineData("/names/99999999999999999999/relationships")]
     [InlineData("/locations/10013%2F..%2Fx/relationships")]
+    [InlineData("/locations/abc")]
+    [InlineData("/locations/99999999999999999999")]
     public async Task A_record_number_that_is_not_one_is_not_found_never_redirected(string address)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -176,6 +181,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/+10005/arrests/create", "/app/incidents/by-number/10005")]
     [InlineData("/incidents/010005/arrests/create", "/app/incidents/by-number/10005")]
     [InlineData("/incidents/10005/arrests/+010007/relationships", "/app/arrests/by-number/10007/relationships")]
+    [InlineData("/locations/020000", "/app/locations/by-number/20000")]
     public async Task A_record_number_is_written_as_the_number_it_is(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -210,6 +216,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/10005/case")]
     [InlineData("/admin/users")]
     [InlineData("/locations/10013/relationships")]
+    [InlineData("/locations/20000?autoModify=true")]
     [InlineData("/incidents/10005/citations/10009/relationships")]
     public async Task A_signed_out_visitor_is_sent_to_sign_in_and_returns_through_the_classic_address_unrecorded(string address)
     {

@@ -1,14 +1,15 @@
-// One location of the Master Location Index, read and edited under its lock, as LocationDetails.razor does
-// (Documents/specs/web-locations.md). Delete is here, with Undo on the list it returns to. Lock take-over is the
-// shared lock banner's (LockBanner, over the API's take-over route). Related records opens the Relationships screen
-// (classic retirement B3), only for users who hold the permission it needs.
+// One location of the Master Location Index, read and edited under its lock (Documents/specs/web-locations.md); the
+// classic LocationDetails.razor it replaced went in classic retirement A4, its address now a redirect here. Delete is
+// here, with Undo on the list it returns to. Lock take-over is the shared lock banner's (LockBanner, over the API's
+// take-over route). Related records opens the Relationships screen (classic retirement B3), only for users who hold the
+// permission it needs.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
-import { ExternalLink, Network, Trash2 } from 'lucide-react';
+import { Network, Trash2 } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -131,7 +132,7 @@ function LocationEditor({
   // version. Until then Modify is not offered: it would start from stale values.
   const [outdated, setOutdated] = useState(false);
 
-  // Renew the lock on input, as the Blazor page does on activity.
+  // Renew the lock on input, as the classic page did on activity.
   useEffect(() => {
     const subscription = watch(() => lock.noteActivity());
     return () => subscription.unsubscribe();
@@ -311,7 +312,6 @@ function LocationEditor({
     document.title = `${title} — Authority Records`;
   }, [title]);
 
-  const classic = `/locations/${location.recordNumber}`;
   const who = (id: string | null | undefined) =>
     id ? (id === user.userId ? 'you' : (names?.[id] ?? 'another user')) : undefined;
   const modifiedBy = who(location.modifiedBy);
@@ -340,23 +340,17 @@ function LocationEditor({
           </>
         }
         actions={
-          <>
-            {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
-            {canReadNames && (
-              <Link
-                className={styles.secondaryLink}
-                to="/locations/by-number/$recordNumber/relationships"
-                params={{ recordNumber: String(location.recordNumber) }}
-              >
-                <Network aria-hidden="true" />
-                Related records
-              </Link>
-            )}
-            <a className={styles.secondaryLink} href={classic}>
-              <ExternalLink aria-hidden="true" />
-              Open in the classic view
-            </a>
-          </>
+          // GetRecordRelationshipsQuery needs records.read, which a customised role may leave out.
+          canReadNames && (
+            <Link
+              className={styles.secondaryLink}
+              to="/locations/by-number/$recordNumber/relationships"
+              params={{ recordNumber: String(location.recordNumber) }}
+            >
+              <Network aria-hidden="true" />
+              Related records
+            </Link>
+          )
         }
       />
 

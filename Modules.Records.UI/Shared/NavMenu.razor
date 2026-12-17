@@ -25,8 +25,8 @@
                 @* The home page and the incident, arrest and citation lists are React screens (classic retirement A1), and so
                    are the case and location lists (A2): plain anchors, which the browser loads from the server, as the menu's
                    tests read them (NavMenuAuthorizationTests). Each record list stays lit on its classic record pages, as the
-                   NavLink's prefix match lit it (ClassicAreaClass); no classic page is the home's or the case list's (a case
-                   page is under /incidents), so those two are never lit. *@
+                   NavLink's prefix match lit it (ClassicAreaClass); no classic page is the home's, the case list's (a case
+                   page is under /incidents) or the location list's (the location page went in A4), so those three are never lit. *@
                 <AuthorizeView Policy="@Permissions.RecordsRead" Context="navHomeAuth">
                     <a href="/app/" class="nav-link" @onclick="OnNavClicked" title="Home">
                         <i class="bi bi-house-fill"></i>
@@ -95,9 +95,10 @@
                         </span>
                     </NavLink>
                 </AuthorizeView>
-                @* The location list is a React screen (classic retirement A2): a plain anchor, lit on the classic location pages. *@
+                @* The location list is a React screen (classic retirement A2): a plain anchor, never lit, as no classic location
+                   page is left (A4). *@
                 <AuthorizeView Policy="@Permissions.LocationRead" Context="navLocationsAuth">
-                    <a href="/app/locations" class="@ClassicAreaClass("locations")" @onclick="OnNavClicked" title="Locations (MLI)">
+                    <a href="/app/locations" class="nav-link" @onclick="OnNavClicked" title="Locations (MLI)">
                         <i class="bi bi-geo-alt-fill"></i>
                         <span class="nav-link-label">
                             <span class="nav-label-full">Locations (MLI)</span>

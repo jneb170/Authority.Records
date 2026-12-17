@@ -30,27 +30,5 @@ public interface ILocationService
         string? commonPlaceName = null,
         string? comments        = null,
         string? address         = null);
-    Task UpdateDetailsAsync(
-        Guid    locationId,
-        string  streetAddress,
-        string  city,
-        string? streetNumber    = null,
-        Guid?   preDirectionId  = null,
-        Guid?   streetTypeId    = null,
-        Guid?   postDirectionId = null,
-        Guid?   stateId         = null,
-        Guid?   countryId       = null,
-        string? zip             = null,
-        string? aptSuite        = null,
-        string? coordinates     = null,
-        string? commonPlaceName = null,
-        string? comments        = null,
-        string? address         = null,
-        // 1.25 PR 5: the version the page loaded the record with; a save over a newer one is refused.
-        Guid? expectedVersion = null);
-    Task AcquireLockAsync(Guid id);
-    Task RenewLockAsync(Guid id);
-    Task ReleaseLockAsync(Guid id);
-    Task SoftDeleteAsync(Guid id);
     Task RestoreAsync(Guid id);
 }

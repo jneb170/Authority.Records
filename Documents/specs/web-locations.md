@@ -19,7 +19,7 @@ Keep this list current. A restarted session picks up from the first unchecked li
 - [x] **PR 2: list, record, edit and new** (#256, merged 2026-11-26). `/app/locations` (search, filters, sort
       and paging in the URL), `/app/locations/$locationId` (every field the Blazor page shows;
       Modify, Save and Release under the record lock; links to the classic page for what the
-      API cannot do yet) and `/app/locations/new` (the possible-match check, "Save and
+      API could not do yet, removed with that page in classic retirement A4) and `/app/locations/new` (the possible-match check, "Save and
       new"); the navigation entry moves to `to`; the router line; Vitest, Playwright and the
       axe crawl entries. The planned PR 3 (new location) was folded into this PR.
 - [x] **PR 3: what #241 and #262 unblocked, and the map** (#274). Users' names for the lock holder
@@ -51,7 +51,7 @@ From `Documents/personas.md` and the `rms-data-entry` skill:
 | Page | What it does |
 |---|---|
 | `LocationList.razor` (`/locations`) | Collapsed filter panel: address contains, city, state, ZIP, common place name; Search and Clear. Count and "n filters applied". Table: record #, address (street line), city, ZIP, common place, lock (with the holder's name). Sort by each column but lock (the first click on a new column sorts ascending), paged in the database, 50 a page by default. New (Alt+N) for `location.write` |
-| `LocationDetails.razor` (`/locations/{recordNumber}`) | Breadcrumb; header with the full address and the lock badge; Details and Relationships tabs. Three cards: street address (street #, pre-direction, street name, street type, post-direction, apt/suite), city/state/ZIP (city, state, ZIP, country), additional info (common place name, GPS coordinates, full address, comments). A map of the coordinates in read mode; "Pick from map" in modify mode. Created by and when; modified by and when only once someone has modified it. Modify (F2) under the lock with a countdown, Save (Alt+S, keeps the lock), Release (Esc) with an unsaved-changes dialog (Save & Release, Discard, Cancel). New (Alt+N) while editing asks Save & New, Discard & New or Cancel. Delete (soft) in modify mode for `location.delete`. Lock takeover for a supervisor. `?autoModify=true` opens in modify mode. Resumes modify mode when the user already holds the lock |
+| `LocationDetails.razor` (`/locations/{recordNumber}`; removed in classic retirement A4, the address a redirect to `/app/locations/by-number/{recordNumber}`) | Breadcrumb; header with the full address and the lock badge; Details and Relationships tabs. Three cards: street address (street #, pre-direction, street name, street type, post-direction, apt/suite), city/state/ZIP (city, state, ZIP, country), additional info (common place name, GPS coordinates, full address, comments). A map of the coordinates in read mode; "Pick from map" in modify mode. Created by and when; modified by and when only once someone has modified it. Modify (F2) under the lock with a countdown, Save (Alt+S, keeps the lock), Release (Esc) with an unsaved-changes dialog (Save & Release, Discard, Cancel). New (Alt+N) while editing asks Save & New, Discard & New or Cancel. Delete (soft) in modify mode for `location.delete`. Lock takeover for a supervisor. `?autoModify=true` opens in modify mode. Resumes modify mode when the user already holds the lock |
 | `LocationCreate.razor` (`/locations/create`) | The same three cards and the map picker; Submit (Alt+S); Escape asks before discarding; on success goes to the new record with `?autoModify=true` |
 | `LocationRelationships.razor` (`/locations/{recordNumber}/relationships`) | The related-records graph (`RecordRelationshipsPanel`) |
 
@@ -121,8 +121,8 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
   "Location not found" screen with a link back to the list (as `RecordNotFound`).
 - **Breadcrumb** Locations › street line. **Header**: eyebrow "Location · #recordNumber",
   title the street line, meta the apt/suite, city, state and ZIP, the common place name and
-  the lock badge. Actions: "Related records" and "Open in the classic view", plain links to
-  the Blazor pages by record number.
+  the lock badge. Action: "Related records", the React Relationships screen by record number
+  (classic retirement B3); the "Open in the classic view" link went with the classic page in A4.
 - **The form is sectioned**, one `<section>` with an `h2` each:
   1. **Street address**: street #, pre-direction, street name (required), street type,
      post-direction, apt/suite.
@@ -181,7 +181,7 @@ The navigation entry "Locations" in `web/src/layout/navigation.tsx` changes from
 - A 400 `validation` puts each error on its field (`StreetAddress`, `City`, `StreetNumber`,
   `Zip`, `AptSuite`, `Coordinates`, `CommonPlaceName`, `Comments`, `Address`); anything
   else is a `ProblemMessage`, the edits kept on screen (a 409 names the holder when the 409
-  does; a 404, the location deleted in the classic view meanwhile, says so).
+  does; a 404, the location deleted by another user meanwhile, says so).
 
 ### New: `/app/locations/new`
 
@@ -305,8 +305,8 @@ change `/api/v1`; each goes to the conductor for the API track.
 | Picklist labels by id across the jurisdiction (inactive and sibling agencies' items) | `GetPicklistItemsByIdsQuery` | labels instead of "Not in your agency's list" | On `master` (#241): `GET /picklist-items?ids=`, labels jurisdiction-wide, retired items included. Used in PR 3 |
 | Filter the list by state code rather than by one agency's item id | – (Blazor has the same limit) | the state filter across the jurisdiction | not planned; noted |
 
-Each gap is shown honestly on screen: a link to the classic page where it does the job, a
-neutral label where it does not.
+Each gap is shown honestly on screen: a link to the classic page where it did the job (until
+classic retirement A4 removed that page), a neutral label where it does not.
 
 ## Decisions taken
 

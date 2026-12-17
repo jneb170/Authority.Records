@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import type { Control } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { MapPin } from 'lucide-react';
 import { isProblem, ProblemCodes } from '../../api/problems';
 import { SelectField } from '../../components/fields';
@@ -272,7 +273,9 @@ function Address({ id }: { id: string }) {
         {data.streetLine || data.streetAddress || data.address}
       </span>
       <span className={styles.muted}>{[data.city, data.zip].filter(Boolean).join(' ')}</span>
-      <a href={`/locations/${data.recordNumber}`}>Open the location</a>
+      <Link to="/locations/$locationId" params={{ locationId: data.id }}>
+        Open the location
+      </Link>
     </span>
   );
 }

@@ -133,6 +133,12 @@ beforeEach(() => {
 });
 
 describe('LocationScreen', () => {
+  it('offers the related records, and no classic view: the classic location page is gone (classic retirement A4)', async () => {
+    show(base);
+    expect(await screen.findByRole('link', { name: 'Related records' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /classic view/ })).not.toBeInTheDocument();
+  });
+
   it('keeps what was typed, the leave guard and the version the edit began from when a newer read lands', async () => {
     const client = show(base);
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));

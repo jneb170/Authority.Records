@@ -90,8 +90,8 @@ const APP_FREE_ROW = '[role="row"][data-href]:has-text("Not locked")';
 const DEFAULT_PAGES = [
   // The home page and the incident, arrest and citation lists and create forms are React screens (classic retirement
   // A1), and so are the location list and create form, the case list and the name create form (A2), and the case page
-  // (B17), and the Relationships pages (B3): their /app/ rows are below, and their classic addresses (the site's root
-  // too) only redirect there.
+  // (B17), and the Relationships pages (B3), and the location page (A4): their /app/ rows are below, and their classic
+  // addresses (the site's root too) only redirect there.
   { route: '/incidents/10000' },
   { route: '/incidents/10000', modify: true },
   // The seeded shoplifting, with stolen and recovered property: the NIBRS section's property panel (roadmap 1.10N PR 6).
@@ -107,7 +107,6 @@ const DEFAULT_PAGES = [
   { route: '/names' }, { route: '/names/10000' }, { route: '/names/10000', modify: true },
   { route: '/names/10000', modify: true, clicks: ['button:text-is("Add")'], as: 'add alias' },
   { route: '/names/duplicates' },
-  { route: '/locations/20000' }, { route: '/locations/20000', modify: true },
   { route: '/admin/picklists' }, { route: '/admin/charges' },
   { route: '/account/set-password', admin: true, unthemed: true },
   { route: '/admin/configurations', admin: true },
