@@ -134,8 +134,9 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents/new' },
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
-    // The seeded burglary by its number, as the classic incident page's address lands (B4).
-    { route: '/app/incidents/by-number/10000', as: 'incident by number' },
+    // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the
+    // seeded 7-Eleven robbery, whose arrestee is linked to the arrest.
+    { route: '/app/incidents?q=26-004588', clicks: ['[role="row"][data-href]'], waitFor: '#nibrs-arrestees', as: 'incident nibrs arrestees' },
     { route: '/app/names/by-number/10000/relationships', as: 'name relationships' },
     { route: '/app/incidents?deleted=true', as: 'deleted' },
     // Lock take-over between two visitors (crawlTakeOver): the dialog, editing after it, the former holder's notice.

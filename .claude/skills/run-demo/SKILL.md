@@ -41,10 +41,10 @@ For custom flows, write a small script using the helper:
 const { start } = require('/home/user/Authority.Records/scripts/demo-browser/lib');
 (async () => {
   const t = await start();                       // signs in via "Explore the live demo" (lands on /app/)
-  await t.go('/incidents/10007');                // a classic record page (the seeded draft: Modify asks no reason)
-  await t.page.click('button:has-text("Modify")');
+  await t.go('/arrests/10000');                  // a classic record page (the incident's went in classic retirement B4)
+  await t.page.click('button:has-text("Modify")');   // an approved record asks a reason first ("Change the report")
   await t.page.waitForTimeout(3000);
-  await t.shot('incident-modify');
+  await t.shot('arrest-modify');
   await t.page.click('.record-mode-banner button:has-text("Release")');   // never leave a seeded record locked
   await t.page.waitForTimeout(1000);
   console.log(t.page.url(), t.events);           // events = console errors, page errors, HTTP >= 400
