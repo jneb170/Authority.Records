@@ -64,7 +64,7 @@ public sealed class ArrestNibrsSectionTests : IDisposable
         Assert.Contains("13A Aggravated Assault", fields);
         Assert.Contains("age 34", fields);
         var incident = section.Find("[data-testid=arrest-nibrs-incidents] li");
-        Assert.Equal("incidents/10004", incident.QuerySelector("a")!.GetAttribute("href"));
+        Assert.Equal("app/incidents/by-number/10004", incident.QuerySelector("a")!.GetAttribute("href"));
         Assert.Contains("Reported as its arrestee", incident.TextContent);
         Assert.Empty(section.FindAll("button"));
         Assert.Empty(section.FindAll("input[role=switch]"));
@@ -230,7 +230,7 @@ public sealed class ArrestNibrsSectionTests : IDisposable
         Assert.Equal(1, Focuses());
 
         // Coming back to it from another page is a new navigation, which lands again.
-        nav.NavigateTo("incidents/10004");
+        nav.NavigateTo("citations/10004");
         nav.NavigateTo("arrests/10000#nibrs-section");
         Render(Report(), canModify: false);
         Assert.Equal(2, Focuses());

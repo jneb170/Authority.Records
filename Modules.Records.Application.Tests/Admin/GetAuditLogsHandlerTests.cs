@@ -112,7 +112,7 @@ public sealed class GetAuditLogsHandlerTests
 
         Assert.Single(result.Items);
         Assert.Equal(12345, result.Items[0].RecordNumber);
-        Assert.Equal("/incidents/12345", result.Items[0].NavigationUrl);
+        Assert.Equal("/app/incidents/by-number/12345", result.Items[0].NavigationUrl);
     }
 
     [Fact]

@@ -172,7 +172,7 @@ public sealed class DeletedRecordVisibilityTests : MasterIndexHarness
             .Where(x => x.AggregateId == incidentId)
             .ToList();
         Assert.NotEmpty(rows);
-        Assert.All(rows, x => Assert.Equal(((long?)recordNumber, $"/incidents/{recordNumber}", true), (x.RecordNumber, x.NavigationUrl, x.RecordDeleted)));
+        Assert.All(rows, x => Assert.Equal(((long?)recordNumber, $"/app/incidents/by-number/{recordNumber}", true), (x.RecordNumber, x.NavigationUrl, x.RecordDeleted)));
         Assert.Contains((await Send(new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: recordNumber, PageSize: 200)))).Items,
             x => x.AggregateId == incidentId);
 

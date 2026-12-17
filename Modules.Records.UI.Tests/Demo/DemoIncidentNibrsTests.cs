@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -6,7 +7,6 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
-using Modules.Records.UI.Components;
 using Modules.Records.UI.Demo;
 using Shared.Infrastructure.Persistence;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
@@ -14,11 +14,11 @@ using static Modules.Records.UI.Tests.Api.ApiRecords;
 namespace Modules.Records.UI.Tests.Demo;
 
 /// <summary>
-/// The classic incident page's NIBRS section on the demo data, as the write-flow audit saw it (item 9), through the real
-/// host. The demo agency's ORI (DE 1, <see cref="DemoDataset.DemoOri"/>): a fresh database gets the fictional ORI and the
+/// The incident's NIBRS section on the demo data, as the write-flow audit saw it (item 9), through the real host. The demo agency's ORI (DE 1, <see cref="DemoDataset.DemoOri"/>): a fresh database gets the fictional ORI and the
 /// NIBRS check accepts it (no error 101 or 059); a database still holding the placeholder the demo seeded before (a manual
 /// deploy does not reset the demo) moves to it on its next start, without marking an accepted report changed; and an ORI an
-/// administrator entered is kept. The robbery's FBI error 601 names its arrest as the arrestees panel links it. Its own
+/// administrator entered is kept. The robbery's FBI error 601 names its arrest as the arrestees panel links it (the React
+/// panel links "Arrest {number}" in the message, <c>web/src/features/incidents/nibrs/arrestees.ts</c>). Its own
 /// seeded host, as a test rewrites the setting.
 /// </summary>
 public sealed class DemoIncidentNibrsTests(DemoDatasetSeedTests.SeededHost host) : IClassFixture<DemoDatasetSeedTests.SeededHost>
@@ -101,9 +101,8 @@ public sealed class DemoIncidentNibrsTests(DemoDatasetSeedTests.SeededHost host)
             .Single(f => f.GetProperty("errorNumber").GetString() == "601" && f.GetProperty("itemId").GetGuid() == arrest.Id);
         var message = missing.GetProperty("message").GetString()!;
         Assert.Contains("the arrest offense (DE 45)", message);
-        var linked = Assert.Single(IncidentArresteesPanel.MessageParts(message, records), p => p.Record is not null);
-        Assert.Equal(($"Arrest {arrest.Number}", arrest.RecordNumber), (linked.Text, linked.Record!.RecordNumber));
-        Assert.Equal(message, string.Concat(IncidentArresteesPanel.MessageParts(message, records).Select(p => p.Text)));
+        // The label the panel links (arrestRecordLabel), once and as a whole name, as its messageParts finds it.
+        Assert.Single(Regex.Matches(message, $@"(?<![\w-])Arrest {Regex.Escape(arrest.Number)}(?![\w-])"));
     }
 
     private static string? ReportStatus(JsonElement nibrs) =>

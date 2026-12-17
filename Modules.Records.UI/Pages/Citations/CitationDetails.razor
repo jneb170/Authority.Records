@@ -49,7 +49,7 @@ else if (_citation is not null)
             <li class="breadcrumb-item"><a href="/app/citations">Citations</a></li>
             @if (IncidentRecordNumber.HasValue && _canReadIncidents)
             {
-                <li class="breadcrumb-item"><a href="/incidents/@IncidentRecordNumber">Incident</a></li>
+                <li class="breadcrumb-item"><a href="/app/incidents/by-number/@IncidentRecordNumber">Incident</a></li>
             }
             <li class="breadcrumb-item active">Citation #@RecordNumber</li>
         </ol>
@@ -970,7 +970,7 @@ else if (_citation is not null)
                             <td>@link.IncidentNum</td>
                             <td>@link.LinkedAtUtc.ToShortDateString()</td>
                             <td>
-                                <a class="btn btn-sm btn-outline-secondary" href="/incidents/@link.IncidentRecordNumber">View</a>
+                                <a class="btn btn-sm btn-outline-secondary" href="/app/incidents/by-number/@link.IncidentRecordNumber">View</a>
                                 @if (_modifyMode)
                                 {
                                     <button class="btn btn-sm btn-outline-danger ms-1" @onclick="() => UnlinkFromIncidentAsync(link.IncidentId)">Unlink</button>

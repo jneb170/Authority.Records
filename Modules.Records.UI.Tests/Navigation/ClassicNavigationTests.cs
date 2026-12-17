@@ -24,8 +24,8 @@ public sealed class ClassicNavigationTests
     [InlineData("/citations?issued=correction", true)]
     [InlineData("/incidents/10000/arrests/create", true)]
     [InlineData("https://example.org/incidents/10000", true)]
-    [InlineData("/incidents/10000", false)]
-    [InlineData("/incidents/10000?autoModify=true", false)]
+    [InlineData("/incidents/10000", true)]
+    [InlineData("/incidents/10000?autoModify=true", true)]
     [InlineData("/incidents/10000/arrests/7", false)]
     [InlineData("/arrests/7", false)]
     [InlineData("/application", false)]
@@ -51,8 +51,8 @@ public sealed class ClassicNavigationTests
         var leave = new LeaveAfterRender();
         var renders = 0;
 
-        leave.Go(nav, "/incidents/10000", () => renders++);
-        Assert.Equal([("https://localhost/incidents/10000", false)], nav.Navigations);
+        leave.Go(nav, "/arrests/10000", () => renders++);
+        Assert.Equal([("https://localhost/arrests/10000", false)], nav.Navigations);
         Assert.Equal(0, renders);
 
         leave.Go(nav, "/app/incidents/new", () => renders++);

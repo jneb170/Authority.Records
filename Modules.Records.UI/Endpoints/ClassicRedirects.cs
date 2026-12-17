@@ -25,7 +25,8 @@ namespace Modules.Records.UI.Endpoints;
 /// The answer cannot leave the site (finding 6): the target is a fixed template (a React screen's, or for the root a Super
 /// page's); a route value is written only from a <c>long</c> route constraint, as a number; a query parameter is passed
 /// on only when the row lists it and its value is a short word (a value the React screen does not know falls back to its
-/// default there), never the raw query string and never a return address; the request's <c>PathBase</c> is kept. A temporary redirect, never cached
+/// default there), or a classic switch the row maps is written as the React screen's own with a fixed value, never the raw
+/// query string and never a return address; the request's <c>PathBase</c> is kept. A temporary redirect, never cached
 /// (finding 8): a permanent one would outlive a rollback to an image where the classic page is the only one.
 /// </para>
 /// <para>
@@ -53,13 +54,16 @@ public static class ClassicRedirects
     /// <param name="Query">The query parameters passed on, by name.</param>
     /// <param name="TargetNeeds">The permission <paramref name="Target"/> needs, when it needs more than the policies.</param>
     /// <param name="Otherwise">The target for a caller without <paramref name="TargetNeeds"/>.</param>
+    /// <param name="Switches">The page's on-off query parameters the React screen reads under its own name, classic name to
+    /// React name: written <c>{name}=1</c> when the classic value reads as true, as the page read it, and left out otherwise.</param>
     public sealed record Row(
         string Route,
         string Target,
         IReadOnlyList<string> Policies,
         IReadOnlyList<string>? Query = null,
         string? TargetNeeds = null,
-        string? Otherwise = null);
+        string? Otherwise = null,
+        IReadOnlyDictionary<string, string>? Switches = null);
 
     /// <summary>The longest query value passed on: the values a row passes on are short words.</summary>
     private const int MaxQueryValueLength = 40;
@@ -67,7 +71,7 @@ public static class ClassicRedirects
     /// <summary>
     /// Every removed route (classic retirement A1: the home page, and the incident, arrest and citation lists and create
     /// forms; A2: the location list and create form, the case list and the name create form; B17: the case page; B1: the
-    /// Users page; B3: the five Relationships pages; A4: the location page).
+    /// Users page; B3: the five Relationships pages; A4: the location page; B4: the incident page).
     /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [
@@ -120,6 +124,10 @@ public static class ClassicRedirects
         // The location page (A4), which named no policy: reading a location is the request's (location.read), as it is
         // the React screen's. Its ?autoModify=true is not passed on: only the classic create form sent it, and that went in A2.
         new("/locations/{LocationRecordNumber:long}", "/app/locations/by-number/{LocationRecordNumber}", []),
+        // The incident page (B4), with its incident.read policy. Its ?autoModify=true opened it in Modify, as the React
+        // screen's ?edit=1 opens it editing (it takes the lock on arrival, if the reader may write; else it opens to read).
+        new("/incidents/{IncidentRecordNumber:long}", "/app/incidents/by-number/{IncidentRecordNumber}", [Permissions.IncidentRead],
+            Switches: new Dictionary<string, string> { ["autoModify"] = "edit" }),
     ];
 
     /// <summary>Maps each row as a GET and HEAD endpoint. Beside <see cref="WebAppEndpoints.MapWebApp"/>.</summary>
@@ -179,7 +187,11 @@ public static class ClassicRedirects
         return target;
     }
 
-    /// <summary>The row's listed parameters whose value is a short word (letters, digits, '-' or '_'), first value each.</summary>
+    /// <summary>
+    /// The row's listed parameters whose value is a short word (letters, digits, '-' or '_'), first value each, then each
+    /// switch whose first value reads as true (<see cref="bool.TryParse(string?, out bool)"/>, as the page bound it), as
+    /// its React name with the value 1.
+    /// </summary>
     internal static string QueryOf(Row row, IQueryCollection query)
     {
         var kept = new List<string>();
@@ -187,6 +199,11 @@ public static class ClassicRedirects
         {
             if (query.TryGetValue(name, out var values) && values.FirstOrDefault() is { } value && IsWord(value))
                 kept.Add($"{name}={value}");
+        }
+        foreach (var (classic, react) in row.Switches ?? new Dictionary<string, string>())
+        {
+            if (query.TryGetValue(classic, out var values) && bool.TryParse(values.FirstOrDefault(), out var on) && on)
+                kept.Add($"{react}=1");
         }
         return kept.Count == 0 ? "" : "?" + string.Join('&', kept);
     }

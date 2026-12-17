@@ -971,7 +971,8 @@ internal static class AuditLogQueryExecutor
                     : q.Where(_ => false))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, x.IsDeleted)),
-            "/incidents/",
+            // The React incident, found by its number (classic retirement B4).
+            "/app/incidents/by-number/",
             links,
             cancellationToken,
             seeDeleted: (access ?? db.Access).CanSeeDeletedIncidents);
