@@ -476,8 +476,8 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
             />
           ) : (
             <p className={styles.muted}>
-              Your role cannot search names, so the defendant is chosen on the citation after it is created, by someone
-              whose role can.
+              Your role cannot search names: record the defendant&rsquo;s details on the citation after it is created.
+              Linking a name record needs a role that can search names.
             </p>
           )}
           {can.names && hasPermission(user, Permissions.nameWrite) && (

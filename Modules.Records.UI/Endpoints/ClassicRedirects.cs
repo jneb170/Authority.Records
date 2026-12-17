@@ -81,7 +81,7 @@ public static class ClassicRedirects
     /// Every removed route (classic retirement A1: the home page, and the incident, arrest and citation lists and create
     /// forms; A2: the location list and create form, the case list and the name create form; B17: the case page; B1: the
     /// Users page; B3: the five Relationships pages; A4: the location page; B4: the incident page; B5: the two Picklists
-    /// pages and the Charges page).
+    /// pages and the Charges page; B6: the citation page and its Texas print page).
     /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [

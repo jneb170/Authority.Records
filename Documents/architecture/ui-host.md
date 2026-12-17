@@ -14,7 +14,7 @@ Thin wrappers around MediatR `ISender`. Blazor components never reference Mediat
 |---|---|
 | `IncidentService` | GetById, GetByRecordNumber, Create, Open, Close, Archive, Reopen, Void, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
 | `ArrestService` | GetById, GetByIncident, LinkToIncident, UnlinkFromIncident, Open, Close, Finalize, Archive, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
-| `CitationService` | GetById, GetByIncident, LinkToIncident, UnlinkFromIncident, Issue, UpdateDetails, SavePage, AcquireLock, RenewLock, ReleaseLock, SoftDelete, Restore |
+| `CitationService` | GetByRecordNumber, GetIssueProblems, GetChargeStatute, GetPrintNotices (what the Texas citation PDF reads; the rest went with the classic citation page in B6) |
 
 There is a service for each other area the classic pages still use too (names, locations, narratives, charges, mugshots, picklists, agency configuration, administration), under `Services/`.
 

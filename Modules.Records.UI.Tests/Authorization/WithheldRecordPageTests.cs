@@ -54,7 +54,7 @@ public sealed class WithheldRecordPageTests(ApiTestHost host) : IClassFixture<Ap
     [Fact]
     public void After_a_delete_the_incident_is_the_way_back_only_for_a_reader_of_incidents()
     {
-        // The arrest and citation record pages use this after a delete.
+        // The classic arrest page uses this after a delete.
         Assert.Equal("/app/incidents/by-number/10005", IncidentReturnLinks.Or(10005, canReadIncidents: true, "/arrests/7"));
         Assert.Equal("/arrests/7", IncidentReturnLinks.Or(10005, canReadIncidents: false, "/arrests/7"));
         Assert.Equal("/app/citations", IncidentReturnLinks.Or(null, canReadIncidents: true, "/app/citations"));

@@ -11,6 +11,7 @@ using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
+using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Incidents.Queries.GetIncidentByRecordNumber;
 using Modules.Records.Application.Incidents.Queries.SearchIncidents;
@@ -190,6 +191,31 @@ public sealed class AccessAuditFlowTests : IDisposable
         var view = Assert.Single(own.Items, i => i.AggregateId == incidentId);
         Assert.Equal(recordNumber, view.RecordNumber);
         Assert.Equal($"/app/incidents/by-number/{recordNumber}", view.NavigationUrl);
+    }
+
+    [Fact]
+    public async Task The_viewer_links_a_citation_row_to_the_React_citation_by_its_number()
+    {
+        // The classic citation page went in classic retirement B6: a citation's row opens the React citation by its
+        // number, as an incident's opens the React incident.
+        Guid citationId;
+        long recordNumber;
+        await using (var db = Db())
+        {
+            var citation = new Modules.Records.Domain.Entities.Citation(_jurisdictionId, _agencyId, "Speeding", new DateTime(2026, 6, 2), "CT-AUDIT-1");
+            db.Citations.Add(citation);
+            await db.SaveChangesAsync();
+            citationId = citation.Id;
+            recordNumber = citation.RecordNumber;
+        }
+
+        await using var reader = Build(services => services.AddScoped<IUserLookupService, NoUserNames>());
+        Assert.NotNull(await SendWith(reader, new GetCitationByIdQuery(citationId)));
+        var page = await SendWith(reader, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(Category: AuditLogCategoryFilters.Access)));
+
+        var view = Assert.Single(page.Items, i => i.AggregateId == citationId);
+        Assert.Equal(recordNumber, view.RecordNumber);
+        Assert.Equal($"/app/citations/by-number/{recordNumber}", view.NavigationUrl);
     }
 
     [Fact]
