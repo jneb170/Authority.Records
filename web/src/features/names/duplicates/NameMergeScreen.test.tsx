@@ -210,6 +210,7 @@ describe('NameMergeScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Merge No. 10005 into No. 10001' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Merge names?' });
     expect(dialog).toHaveTextContent('Merge No. 10005 into No. 10001?');
+    const readsBefore = reads;
     await userEvent.click(within(dialog).getByRole('button', { name: 'Merge' }));
     await waitFor(() =>
       expect(merge).toHaveBeenCalledWith({
@@ -231,6 +232,9 @@ describe('NameMergeScreen', () => {
     expect(screen.getByRole('link', { name: 'Back to possible duplicates' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('Names merged.').closest('[tabindex="-1"]')).toHaveFocus());
     expect(invalidate).toHaveBeenCalledWith();
+    // Everything else is read again once that is done, but not the two just merged: comparing them is an audited view.
+    await invalidate.mock.results.at(-1)?.value;
+    expect(reads).toBe(readsBefore);
   });
 
   it('starts a new survivor from its own defaults', async () => {
@@ -285,6 +289,15 @@ describe('NameMergeScreen', () => {
     expect(screen.queryByText('Names merged.')).toBeNull();
     // The confirmation closed while the button waited for the answer: the focus goes back to it.
     await waitFor(() => expect(screen.getByRole('button', { name: 'Merge No. 10005 into No. 10001' })).toHaveFocus());
+  });
+
+  it('reads a number typed with leading zeros as that number', async () => {
+    mount();
+    await screen.findByRole('radio', { name: /Keep No\. 10001/ });
+    const first = screen.getByRole('textbox', { name: /Name record number/ });
+    await userEvent.clear(first);
+    await userEvent.type(first, '010005');
+    expect(screen.getByRole('button', { name: 'Merge No. 10005 into No. 10001' })).toBeEnabled();
   });
 
   it('merges nothing while the numbers typed are not the two shown', async () => {

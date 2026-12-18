@@ -131,10 +131,19 @@ test('the name screen offers Merge, which opens the merge screen with that recor
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   const headers = await antiforgery(page);
-  const last = unique('Pair');
-  const person = { last, first: 'Morgan', born: '1985-07-02', placeOfBirth: 'Frisco, TX' };
-  const one = await lookalike(page, headers, person);
-  const other = await lookalike(page, headers, person);
+  // Two people who do not look alike, so no scan queues them as a pair (a later run's queue stays as it was).
+  const one = await lookalike(page, headers, {
+    last: unique('Pair'),
+    first: 'Morgan',
+    born: '1985-07-02',
+    placeOfBirth: 'Frisco, TX',
+  });
+  const other = await lookalike(page, headers, {
+    last: unique('Other'),
+    first: 'Riley',
+    born: '1971-11-23',
+    placeOfBirth: 'Frisco, TX',
+  });
   await page.goto(`/app/names/${one.id}`);
   await page.getByRole('link', { name: /^Merge with another name/ }).click();
   await expect(page).toHaveURL(new RegExp(`/app/names/merge\\?first=${one.recordNumber}$`));
@@ -145,7 +154,8 @@ test('the name screen offers Merge, which opens the merge screen with that recor
   await expect(page).toHaveURL(
     new RegExp(`/app/names/merge\\?first=${one.recordNumber}&second=${other.recordNumber}$`),
   );
-  await expect(page.getByText('The two records hold the same values in every field.')).toBeVisible();
+  await expect(page.getByRole('radiogroup', { name: 'Last or business name' })).toBeVisible();
+  await expect(page.getByRole('radiogroup', { name: 'Place of birth' })).toHaveCount(0);
   // Leaving with a reason typed asks first.
   await page.getByRole('textbox', { name: /Reason for merging/ }).fill('Typed, then left.');
   await page.getByRole('link', { name: 'Possible duplicates' }).click();

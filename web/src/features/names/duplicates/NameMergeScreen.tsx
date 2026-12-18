@@ -63,8 +63,8 @@ export function NameMergeScreen({ search }: { search: MergeSearch }) {
     setTexts({ first: first?.toString() ?? '', second: second?.toString() ?? '' });
   }
   const [rounds, setRounds] = useState(0);
-  const numbersChanged =
-    texts.first.trim() !== (first?.toString() ?? '') || texts.second.trim() !== (second?.toString() ?? '');
+  // As numbers, so "010005" is 10005, as Compare reads it.
+  const numbersChanged = recordNumberOf(texts.first) !== first || recordNumberOf(texts.second) !== second;
 
   useEffect(() => {
     document.title = 'Merge names — Authority Records';
@@ -242,9 +242,11 @@ function MergePair({
     mutationFn: mergeNames,
     onSuccess: async (done) => {
       setResult(done);
-      // Every record linked to the retired name moved: whatever was read of names, records and queues is read again.
-      await queryClient.invalidateQueries();
       focusWhenPresent(() => resultRef.current);
+      // Every record linked to the retired name moved: whatever was read of names, records and queues is read again, but
+      // the two compared, which are not compared again until the reviewer asks (each comparison is an audited view).
+      queryClient.removeQueries({ queryKey: duplicateKeys.preview(first, second) });
+      await queryClient.invalidateQueries();
     },
     onError: (e) => {
       const message = reasonMessage(e);

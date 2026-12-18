@@ -25,8 +25,10 @@ public sealed record GetNameDuplicateCandidatesQuery(
 
 /// <param name="LastScanCountsWithheld">
 /// True when the last scan's counts (<see cref="LastNamesScanned"/>, <see cref="LastPairsFound"/>,
-/// <see cref="LastPairsClosed"/>) are withheld from this reviewer, and given as 0: they are of the whole index, and the
-/// index holds a name hidden from them (roadmap 1.3, D15). The queue then says when the scan ran, never "0 pairs added".
+/// <see cref="LastPairsClosed"/>) may be withheld from this reviewer: they are all 0 after a scan, and the reviewer does not
+/// see every name of the index (roadmap 1.3, D15), so 0 may stand for counts withheld because a name is hidden from them.
+/// The queue then says when the scan ran, never "0 pairs added". Worked out from the counts given and the reviewer's access
+/// only (as the classic page did), so it says nothing of whether a hidden name exists that the counts did not.
 /// </param>
 public sealed record NameDuplicatePageDto(
     IReadOnlyList<NameDuplicateCandidateDto> Items,

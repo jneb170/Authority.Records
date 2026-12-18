@@ -78,16 +78,21 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
                 p.ReviewedByUserId))
             .ToList();
 
+        var (scanned, found, closed) = countsShown
+            ? (state?.LastNamesScanned ?? 0, state?.LastPairsFound ?? 0, state?.LastPairsClosed ?? 0)
+            : (0, 0, 0);
         return new NameDuplicatePageDto(
             items,
             total,
             openCount,
             state?.LastScanCompletedAtUtc,
-            countsShown ? state?.LastNamesScanned ?? 0 : 0,
-            countsShown ? state?.LastPairsFound ?? 0 : 0,
-            countsShown ? state?.LastPairsClosed ?? 0 : 0,
-            // Before the first scan there are no counts, so nothing is withheld (and the flag says nothing of a hidden name).
-            LastScanCountsWithheld: state is not null && !countsShown);
+            scanned,
+            found,
+            closed,
+            // Worked out from what this reply already gives and the reviewer's access alone, so it tells nothing more about
+            // the index: zeros, after a scan, to a reviewer from whom a name may be hidden, may be withheld counts (as the
+            // classic page decided). Whether a hidden name exists now never decides it.
+            LastScanCountsWithheld: state is not null && !access.SeesEveryName && scanned + found + closed == 0);
     }
 
     /// <summary>Evidence from its stored codes; a code no longer in the catalogue is left out.</summary>

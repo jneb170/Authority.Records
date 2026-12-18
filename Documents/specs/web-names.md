@@ -473,9 +473,11 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
 
 ## As built: possible duplicates and merging two names (B9)
 
-One server change, additive: the queue's page says when its last-scan counts are withheld
-(`lastScanCountsWithheld`), since a reviewer from whom a juvenile-only name is hidden (D15) is given 0s
-that are not counts. The rest uses the routes of 1.25 PR 12c.
+One server change, additive: the queue's page says when its last-scan counts may be withheld
+(`lastScanCountsWithheld`): a reviewer from whom a juvenile-only name is hidden (D15) is given 0s that are
+not counts. The flag is true when the counts given are all 0 after a scan and the reviewer does not see every
+name, as the classic page decided on screen; it is worked out from the counts and the reviewer's access only,
+so it says nothing the counts did not about whether a hidden name exists. The rest uses the routes of 1.25 PR 12c.
 
 - **Queue** (`/app/names/duplicates`, `duplicates/NameDuplicatesScreen.tsx`, `name.merge`, as the page's
   policy): tabs "To review" (with the open count), "Not the same", "No longer matching" and "Merged", the
@@ -495,12 +497,15 @@ that are not counts. The rest uses the routes of 1.25 PR 12c.
   `POST /names/merge-preview`. The lower number survives unless the reviewer picks the other ("Which
   record survives?", each choice with its name, date of birth and the counts of what is linked to it,
   null counts left out: the server gives null for a kind the reviewer may not read); each field that
-  differs is a choice of the two values, the survivor's by default, and the ones taken from the retired
-  record are sent as `fieldsFromRetired`. The preview's problems (locked, merged away, another type) are
-  shown and the merge button is disabled while the server says it cannot merge. A reason is required
+  differs is a choice of the two values, by default the survivor's, or the other's where the survivor's is
+  blank (as the classic page), and the ones taken from the retired record are sent as `fieldsFromRetired`. The
+  preview's problems (locked, merged away, another type) are shown and the merge button is disabled while the
+  server says it cannot merge, or while the record number fields say other numbers than the two shown (until
+  they are compared or put back). Compare of the same two reads them again, after a merge too. A reason is required
   (500 characters); "Merge No. R into No. S" asks first ("Merge names?") and then `POST /names/merge`; the
   result says what moved and what was kept, with a link to the survivor and back to the queue, and takes
-  focus. A refusal shows its problem and reads the preview again; a reason error goes on the field.
+  focus. A refusal shows its problem, reads the preview again and gives the focus back to the merge button; a
+  reason error goes on the field.
   Leaving with a survivor picked, a field picked or a reason typed asks first ("Leave without merging?").
 - **Name screen:** a "Merge" card links the merge screen with the name's number filled in, for a holder
   of `name.merge`, when the name is not merged away and nobody else holds it. The "More in the classic
