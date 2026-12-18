@@ -67,8 +67,8 @@ load the bad one. A Caddyfile Caddy accepts but that breaks the site fails the v
 below, and `deploy.sh rollback` then puts back the Caddyfile from before the deploy
 (`Caddyfile.rollback`) as well as the app image and databases. The job then runs
 `scripts/demo-browser/check-deploy.js` from the runner against the public site (sign in as
-a demo visitor, see the React home render, open the React incident list and its first incident, then ask the Blazor
-hub for a connection, the one classic step kept while classic pages carry work: no classic page is open to a visitor
+a demo visitor, see the React home render, open the React incident list and its first incident, then negotiate with the Blazor
+hub and complete its WebSocket handshake (no circuit is started), the one classic step kept while classic pages carry work: no classic page is open to a visitor
 since classic retirement B11b removed the arrest page it opened before) and runs `deploy.sh rollback` if
 that fails. Deploys are serialised by a concurrency group and are not cancelled
 mid-flight. The nightly run then calls `.github/workflows/demo-reset.yml` to reset the demo

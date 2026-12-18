@@ -8,17 +8,19 @@
 // Steps: GET /health reports Healthy (and the expected revision, when given), "Explore the
 // live demo" signs a visitor in and its landing page, the React home, renders, the React incident
 // list (/app/incidents) shows seeded records, the first of them opens in the React app with its
-// number as the heading, and the Blazor hub the classic pages' circuits use answers a connection. Any
+// number as the heading, and the Blazor hub the classic pages' circuits use answers a connection
+// and a WebSocket handshake. Any
 // page error or HTTP 5xx along the way fails it, and so does a React page that shows its error
 // screen ("Page not found", "... is switched off", "Something went wrong!") or the Blazor error
 // banner. Each run creates one demo visitor account, which expires like any other.
 //
-// The classic step is the one deploy-time proof that the Blazor host works, kept while classic
+// The classic step is the deploy-time check of the Blazor host, kept while classic
 // pages still carry work (ruling of 9 December 2026, Documents/rulings/process.md): the PR that
 // removes the page it opens repoints it at a classic page that remains (B4 moved it from the
 // incident page to the name search, B8 from the name search to the arrest page), and C2 of
 // Documents/classic-retirement-plan.md deletes it. No classic page is open to a visitor since B11b,
-// so the step asks the Blazor hub for a connection instead of opening a page. The check runs from
+// so the step connects to the Blazor hub (negotiation and WebSocket handshake) instead of opening a
+// page, which no longer proves a circuit starts. The check runs from
 // master against whatever version is deployed, so every step uses only addresses both the deployed and the next image serve.
 const { start, BASE, SHOTS } = require('./lib');
 
@@ -139,10 +141,13 @@ async function checkVisitorFlow() {
 
     await step('Blazor hub', async () => {
       // No classic page is open to a visitor since the arrest page, the last classic record page, went (classic
-      // retirement B11b): the administration pages are the last, and this check signs in no administrator. So the step
-      // that opened a classic page and proved its circuit now asks the hub those pages' circuits connect to for a
-      // connection, as the visitor, the way Blazor's script starts one: the hub must answer with a connection token and
-      // offer WebSockets. Both the image before B11b and the one after serve it. C2 deletes the step with the hub.
+      // retirement B11b): the administration pages are the last, this check signs in no administrator, and the
+      // anonymous not-found page cannot start a circuit (Blazor drops a 404's body). So the step that opened a classic
+      // page and proved its circuit now connects to the hub those pages' circuits use, as the visitor, the way Blazor's
+      // script does: the hub must answer the negotiation with a connection token and WebSockets offered, and then answer
+      // the SignalR handshake over a WebSocket, which proves the proxy carries the upgrade. It does not start a circuit,
+      // so a fault only a circuit meets (a circuit-scoped service, the authentication state) is not covered. Both the
+      // image before B11b and the one after serve the hub. C2 deletes the step with the hub.
       const res = await t.page.request.post(`${BASE}/_blazor/negotiate?negotiateVersion=1`, {
         headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
         data: '',
@@ -152,6 +157,28 @@ async function checkVisitorFlow() {
       if (!body.connectionToken) throw new Error('the Blazor hub gave no connection token');
       if (!(body.availableTransports || []).some((x) => x.transport === 'WebSockets'))
         throw new Error(`the Blazor hub offers no WebSockets (${JSON.stringify(body.availableTransports)})`);
+      // From the page, so the socket carries the visitor's cookie as Blazor's would.
+      const answer = await t.page.evaluate(
+        ({ base, token }) =>
+          new Promise((resolve) => {
+            const ws = new WebSocket(`${base.replace(/^http/, 'ws')}/_blazor?id=${encodeURIComponent(token)}`);
+            ws.binaryType = 'arraybuffer';
+            const done = (result) => {
+              clearTimeout(timer);
+              ws.close();
+              resolve(result);
+            };
+            const timer = setTimeout(() => done('no handshake answer in 15 s'), 15000);
+            ws.onopen = () => ws.send(`${JSON.stringify({ protocol: 'blazorpack', version: 1 })}\u001e`);
+            ws.onmessage = (e) => {
+              const text = typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data);
+              done(text.startsWith('{}\u001e') ? 'ok' : `the handshake was answered with ${JSON.stringify(text.slice(0, 120))}`);
+            };
+            ws.onerror = () => done('the WebSocket did not open');
+          }),
+        { base: BASE, token: body.connectionToken }
+      );
+      if (answer !== 'ok') throw new Error(`the Blazor hub over a WebSocket: ${answer}`);
     });
 
     const other = t.events.filter((e) => !fatal().includes(e));

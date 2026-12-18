@@ -105,12 +105,17 @@ test('a signed-out visit to the site root signs in and lands on the React home',
 test("an administration page's classic menu goes to the React home and lists", async ({ page }) => {
   // The administration pages are the last classic pages (the arrest page, the last record page, went in B11b). Their
   // menu's Home and brand link to the root, which Blazor's router has no page for and so loads from the server (the
-  // redirect); its record entries are plain links to the React lists.
+  // redirect); its record entries are plain links to the React lists. Clicked once the circuit is live (the filter
+  // card folds), as a user would.
   const noErrors = watchForErrors(page);
   await signInAsAdmin(page);
   for (const link of ['a.nav-link[title="Home"]', 'a.sidebar-brand', 'a[href="/app/incidents"]']) {
     await page.goto('/admin/logs');
     await expect(page.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
+    await expect(async () => {
+      await page.locator('.list-filter-card-header').click();
+      await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeHidden({ timeout: 2000 });
+    }).toPass({ timeout: 20000 });
     await page.locator(link).first().click();
     await expect(page).toHaveURL(link.includes('incidents') ? /\/app\/incidents$/ : /\/app\/$/);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

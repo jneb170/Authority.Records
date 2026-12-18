@@ -470,7 +470,8 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
   (`AuditLogQueryExecutor`) link `/app/names/by-number/{n}`. The React name lost "Open in the classic view" and "The
   full record"; its "More in the classic view" card kept print and merging two names (until B9 and B10).
 - **Deploy check:** `check-deploy.js`'s classic step opens the arrest page of the first arrest listed and its print
-  dialog (the circuit proof), in place of the name search.
+  dialog (the circuit proof), in place of the name search (until B11b removed that page: the step now negotiates with
+  the Blazor hub and completes its WebSocket handshake).
 
 ## As built: possible duplicates and merging two names (B9)
 

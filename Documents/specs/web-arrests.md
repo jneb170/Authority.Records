@@ -162,8 +162,8 @@ agency's ArrestType picklist setting requires a type:
   a closed arrest left without a type (closed before this rule, or before the agency required the type) can still be
   finalized; finalizing an arrest that is already final asks nothing either.
 - **The warning shows while editing**, and on New arrest, never in view mode, where nothing can be saved.
-- **The classic arrest page** (`ArrestDetails.razor`, while it stands) still refuses a save without the type, the old
-  stricter rule; it is not changed under the React-only rule and goes with classic retirement.
+- **The classic arrest page** (`ArrestDetails.razor`) refused a save without the type, the old stricter rule; it was
+  not changed under the React-only rule and went in classic retirement B11b.
 
 ## Who it is for
 
@@ -300,7 +300,8 @@ column:
   - eyebrow "Arrest · #n";
   - title: the arrestee's name from the snapshot, else `suspectName`, else "Arrest #n";
   - meta: arrest #, arrested at with zone, status, "Final" when finalized, and the lock badge;
-  - actions: "Related records" (classic, for `records.read`) and "Open in the classic view".
+  - actions: "Related records" (classic, for `records.read`) and "Open in the classic view" (gone with the classic page in
+    classic retirement B11b).
   - The primary mugshot is shown beside the title, read-only. Upload, make primary and remove are on the Photos card
     since classic B11a.
 - **Details:**
