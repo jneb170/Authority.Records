@@ -75,7 +75,7 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 - [ ] **On `master` but not used yet**, left to whoever takes the arrests screens next:
   - `arrestTypeId` and `chargeIds` on create: the create still adds the type and charges with a second save
     (`needsFollowUpSave` in `createArrest.ts`, the `partly-saved` outcome), which these can replace.
-  - `refreshAtTimeOfName` on the save (always `false`; re-copying the arrestee needs a control on the record), and
+  - `refreshAtTimeOfName` on the save ("Copy from the name record" since classic retirement B11a), and
     `arrestedAtTimeUnknown` on the save (sent as `null`; the create sends it).
   - `arrestedAtUtc`, `arrestedAtTimeZoneId` and `lockExpiresAtUtc` on `ArrestDto` (nothing reads them).
 - [ ] **Still to come from the API track:**
@@ -618,8 +618,8 @@ agency-setting approach of the lock take-over branch, or Vitest with a stubbed u
 | Which actions are offered | The classic page's visibility by status in one tested function (`arrestActions`), within the rule above | The API does not say which actions it allows; the server still refuses, and the function goes when it does |
 | Date change on a time-unknown arrest | Requires a time | The server records any changed time as known; a legal record must not gain a midnight nobody entered |
 | Name quick-create | A search-before-create dialog in the form (`/names/matches`, `POST /names`) | The officer types each fact once and stays in one form |
-| "Copy current Name" | Classic link | Not possible over the API for the same name |
-| Mugshots, relationships | Classic links, only for users with the permission the server checks | The endpoints are on `master` (mugshots 1.25 PR 12b, relationships #698); the screens still link to the classic mugshot pages; relationships open the React Relationships screen since classic retirement B3 |
+| "Copy current Name" | "Copy from the name record" in Modify, sent as `refreshAtTimeOfName` (classic retirement B11a) | The save's flag (1.25 PR 8) copies the same name's details afresh |
+| Mugshots, relationships | The Photos card (`RecordPhotos`, classic retirement B11a) and the React Relationships screen (classic B3), each only for users with the permission the server checks | The endpoints are on `master` (mugshots 1.25 PR 12b, relationships #698) |
 | Lock take-over | The shared `LockBanner` (#265); no classic link once it is on `master` | Arrests are in its `takeOverRoutes` |
 | Shared pickers | `LocationPicker`, the charge picker and `useDebounced` move from `features/incidents/` to `components/` with the incident session's agreement, rather than being imported across features or copied. Until they move, no merged PR imports from `features/incidents` (the conductor, 2026-11-26) | One picker per index across the app |
 | Age at arrest | Shown, labelled computed; no juvenile flag | A juvenile determination is state law, and not this item |

@@ -23,7 +23,7 @@ export interface PhotoDialogProps {
   owner: PhotoOwner;
   /** The record has no photo yet: the first one is the primary one whatever is chosen. */
   isFirst: boolean;
-  /** Each step counts as activity on the name, which keeps its lock. */
+  /** Each step counts as activity on the record, which keeps its lock. */
   onActivity: () => void;
   onCancel: () => void;
   onAdded: (response: MugshotUploadResponse, madePrimary: boolean) => void;

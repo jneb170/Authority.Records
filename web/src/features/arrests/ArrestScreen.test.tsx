@@ -467,6 +467,35 @@ describe('the arrest record', () => {
     expect(screen.queryByRole('region', { name: 'Photos' })).toBeNull();
   });
 
+  it('offers no photo change without records.write, or on a closed arrest, even in Modify', async () => {
+    // The base user holds arrest.write but not records.write, which the server's photo changes need.
+    const { unmount } = mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const card = screen.getByRole('region', { name: 'Photos' });
+    expect(within(card).queryByRole('button', { name: 'Add a photo' })).toBeNull();
+    expect(within(card).queryByText('Press Modify to add, change or remove photos.')).toBeNull();
+    unmount();
+    user = { ...user, permissions: [...user.permissions, 'records.write'] };
+    record = { ...base, status: 'Closed' };
+    mount();
+    const closed = await screen.findByRole('region', { name: 'Photos' });
+    await screen.findByText(/can no longer be edited/);
+    expect(within(closed).queryByText('Press Modify to add, change or remove photos.')).toBeNull();
+    expect(within(closed).queryByRole('button', { name: 'Add a photo' })).toBeNull();
+  });
+
+  it('asks before Release drops NIBRS fields typed and not saved', async () => {
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    const section = screen.getByRole('region', { name: 'NIBRS' });
+    await userEvent.click(await within(section).findByRole('button', { name: 'Edit NIBRS fields' }));
+    await userEvent.type(within(section).getByRole('textbox', { name: /Age \(DE 47\)/ }), '34');
+    await userEvent.click(screen.getByRole('button', { name: /^Release/ }));
+    expect(await screen.findByRole('alertdialog', { name: 'Discard your changes?' })).toBeInTheDocument();
+  });
+
   it("shows the arrest's NIBRS report, its fields edited only in Modify (classic B11)", async () => {
     mount();
     const section = await screen.findByRole('region', { name: 'NIBRS' });

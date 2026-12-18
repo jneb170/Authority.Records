@@ -33,8 +33,11 @@ export interface RecordPhotosProps {
   owner: PhotoOwner;
   /** The gallery's read (nameMugshotsQuery, photosQuery). */
   gallery: GalleryQuery;
-  /** The record's list, read again after a change: it shows the primary photo. */
-  listKey: QueryKey;
+  /**
+   * What else is read again after a change, as it shows the primary photo: the record's list, and the record itself
+   * where its header shows the photo (`exact`, so the record's other reads are left alone).
+   */
+  refreshes: { queryKey: QueryKey; exact?: boolean }[];
   /** The card's heading id: focus goes there once the control pressed has gone. */
   headingId: string;
   /** The host screen's card and heading look. */
@@ -54,7 +57,7 @@ export interface RecordPhotosProps {
 export function RecordPhotos({
   owner,
   gallery,
-  listKey,
+  refreshes,
   headingId,
   classes,
   title,
@@ -95,11 +98,11 @@ export function RecordPhotos({
     }
   }
 
-  // The gallery as the server now has it, and the name list's thumbnail, which shows the primary photo.
+  // The gallery as the server now has it, and what else shows the primary photo.
   const refresh = async (read?: Mugshot[] | null) => {
     if (read) queryClient.setQueryData(gallery.queryKey, read);
     else await queryClient.invalidateQueries({ queryKey: gallery.queryKey });
-    void queryClient.invalidateQueries({ queryKey: listKey });
+    for (const r of refreshes) void queryClient.invalidateQueries(r);
   };
   const focusHeading = () => document.getElementById(headingId)?.focus();
 

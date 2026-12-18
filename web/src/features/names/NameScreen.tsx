@@ -735,7 +735,7 @@ function NameProfile({
             <RecordPhotos
               owner={{ kind: 'name', id: name.id }}
               gallery={nameMugshotsQuery(name.id)}
-              listKey={['names', 'list']}
+              refreshes={[{ queryKey: ['names', 'list'] }]}
               headingId="name-photos"
               classes={{ card: styles.card, cardTitle: styles.cardTitle }}
               title={title}

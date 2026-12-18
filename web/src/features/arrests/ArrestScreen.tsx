@@ -1159,7 +1159,10 @@ function ArrestEditor({
             <RecordPhotos
               owner={{ kind: 'arrest', id: arrest.id }}
               gallery={photosQuery({ kind: 'arrest', id: arrest.id })}
-              listKey={arrestKeys.all}
+              refreshes={[
+                { queryKey: [...arrestKeys.all, 'list'] },
+                { queryKey: arrestKeys.detail(arrest.id), exact: true },
+              ]}
               headingId="arrest-sec-photos"
               classes={{ card: styles.card, cardTitle: styles.cardTitle }}
               title={title}

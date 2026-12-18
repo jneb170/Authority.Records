@@ -54,7 +54,7 @@ function show({ canChange = true, editing = false, owner = nameOwner } = {}) {
       <RecordPhotos
         owner={owner}
         gallery={gallery(owner)}
-        listKey={[owner.kind, 'list']}
+        refreshes={[{ queryKey: [owner.kind, 'list'] }]}
         headingId={`${owner.kind}-photos`}
         classes={{ card: undefined, cardTitle: undefined }}
         title="Marcus Carter"
@@ -317,9 +317,6 @@ describe('RecordPhotos', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(removePhoto).not.toHaveBeenCalled();
   });
-});
-
-describe('checkPhoto', () => {
   it("changes an arrest's photos through the arrest's routes, and names the arrest (classic retirement B11)", async () => {
     const arrestOwner: PhotoOwner = { kind: 'arrest', id: 'a' };
     photos = [photo(1, true), photo(2, false)];
@@ -344,7 +341,9 @@ describe('checkPhoto', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Add a photo' });
     expect(within(dialog).getByText('The first photo on an arrest is its primary photo.')).toBeInTheDocument();
   });
+});
 
+describe('checkPhoto', () => {
   it('takes JPEG, PNG and WebP up to 5 MB, and a file whose type the browser cannot tell', () => {
     expect(checkPhoto(new File(['x'], 'a.jpg', { type: 'image/jpeg' }))).toBeUndefined();
     expect(checkPhoto(new File(['x'], 'a.webp', { type: 'image/webp' }))).toBeUndefined();
