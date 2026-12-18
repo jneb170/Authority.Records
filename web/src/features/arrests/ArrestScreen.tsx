@@ -1099,6 +1099,8 @@ function ArrestEditor({
               copy={{
                 // The server copies under name.read; a staged arrestee is copied anyway.
                 offered: changeable && can.names && !links.arrestee,
+                // Its undo, like every staged control, only while the edit is open.
+                editable: changeable,
                 staged: Boolean(links.refreshSnapshot) && !links.arrestee,
                 onCopy: copyFromName,
                 onUndo: () => stageLinks((l) => ({ ...l, refreshSnapshot: undefined })),
@@ -1167,9 +1169,9 @@ function ArrestEditor({
               classes={{ card: styles.card, cardTitle: styles.cardTitle }}
               title={title}
               timeZoneId={zone}
-              canChange={
-                hasPermission(user, Permissions.recordsWrite) && mayWrite && editableStatuses.includes(arrest.status)
-              }
+              // As Modify is offered (an editable status, no review pending, no version conflict), and not after a
+              // take-over: the server's MugshotOwnerRules decide the rest.
+              canChange={hasPermission(user, Permissions.recordsWrite) && mayModify && !lock.takenOver}
               editing={changeable}
               onActivity={lock.noteActivity}
               enabled={unlessDeleted(queryClient, arrest.id)}
@@ -1184,7 +1186,12 @@ function ArrestEditor({
                 NIBRS
               </h2>
               <ArresteeNibrsSection
-                owner={arrestNibrsOwner(arrest.id, user, unlessDeleted(queryClient, arrest.id))}
+                owner={arrestNibrsOwner(
+                  arrest.id,
+                  user,
+                  unlessDeleted(queryClient, arrest.id),
+                  mayModify && !lock.takenOver,
+                )}
                 user={user}
                 settings={settings}
                 editing={changeable}

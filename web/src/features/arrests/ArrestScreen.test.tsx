@@ -246,7 +246,7 @@ vi.mock('../photos/photosApi', async (original) => ({
 let nibrsReport: unknown;
 vi.mock('./arrestNibrs', async (original) => ({
   ...(await original<typeof import('./arrestNibrs')>()),
-  arrestNibrsOwner: (aid: string) => ({
+  arrestNibrsOwner: (aid: string, _user: unknown, _enabled: unknown, editable = true) => ({
     kind: 'Arrest',
     recordId: aid,
     report: { queryKey: ['arrests', 'detail', aid, 'nibrs'], queryFn: () => Promise.resolve(nibrsReport) },
@@ -256,7 +256,7 @@ vi.mock('./arrestNibrs', async (original) => ({
     },
     save: () => Promise.resolve(),
     setLink: () => Promise.resolve(),
-    mayWrite: user.permissions.includes('arrest.write'),
+    mayWrite: user.permissions.includes('arrest.write') && editable,
     enabled: () => true,
   }),
 }));
@@ -483,6 +483,18 @@ describe('the arrest record', () => {
     await screen.findByText(/can no longer be edited/);
     expect(within(closed).queryByText('Press Modify to add, change or remove photos.')).toBeNull();
     expect(within(closed).queryByRole('button', { name: 'Add a photo' })).toBeNull();
+  });
+
+  it('says the NIBRS fields change in Modify only where the arrest can be edited', async () => {
+    const { unmount } = mount();
+    const open = await screen.findByRole('region', { name: 'NIBRS' });
+    expect(await within(open).findByText(/change while the arrest is edited/)).toBeInTheDocument();
+    unmount();
+    record = { ...base, status: 'Closed' };
+    mount();
+    const closed = await screen.findByRole('region', { name: 'NIBRS' });
+    await within(closed).findByText(/Not reported yet/);
+    expect(within(closed).queryByText(/change while the arrest is edited/)).toBeNull();
   });
 
   it('asks before Release drops NIBRS fields typed and not saved', async () => {

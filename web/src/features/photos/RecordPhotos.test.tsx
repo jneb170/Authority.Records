@@ -334,6 +334,21 @@ describe('RecordPhotos', () => {
     expect(screen.getByRole('heading', { name: 'Photos' })).toHaveFocus();
   });
 
+  it('reads again only what it is told shows the photo, with its exactness', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    photos = [photo(1, true), photo(2, false)];
+    makePrimaryPhoto.mockResolvedValue(undefined);
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Make primary/ }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['name', 'list'] }));
+    // The gallery itself, and nothing else.
+    expect(invalidate.mock.calls.map((c) => c[0])).toEqual([
+      { queryKey: ['name', 'mugshots', 'n'] },
+      { queryKey: ['name', 'list'] },
+    ]);
+    invalidate.mockRestore();
+  });
+
   it("says an arrest's first photo is its primary one", async () => {
     photos = [];
     show({ editing: true, owner: { kind: 'arrest', id: 'a' } });

@@ -29,7 +29,16 @@ export const arrestNibrsCodeListsQuery = () =>
 
 const path = (id: string) => ({ params: { path: { id } } });
 
-export function arrestNibrsOwner(arrestId: string, user: CurrentUser, enabled: () => boolean): ArresteeNibrsOwner {
+/**
+ * `editable`: the arrest can be edited at all (an editable status, no review pending), so the section's "change while
+ * the arrest is edited" is never said of a closed one, whose NIBRS data the server does not change.
+ */
+export function arrestNibrsOwner(
+  arrestId: string,
+  user: CurrentUser,
+  enabled: () => boolean,
+  editable = true,
+): ArresteeNibrsOwner {
   return {
     kind: 'Arrest',
     recordId: arrestId,
@@ -43,7 +52,7 @@ export function arrestNibrsOwner(arrestId: string, user: CurrentUser, enabled: (
           body: { reportAsArrestee },
         }),
       ),
-    mayWrite: hasPermission(user, Permissions.arrestWrite),
+    mayWrite: hasPermission(user, Permissions.arrestWrite) && editable,
     enabled,
   };
 }

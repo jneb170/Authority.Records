@@ -75,8 +75,8 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
 - [ ] **On `master` but not used yet**, left to whoever takes the arrests screens next:
   - `arrestTypeId` and `chargeIds` on create: the create still adds the type and charges with a second save
     (`needsFollowUpSave` in `createArrest.ts`, the `partly-saved` outcome), which these can replace.
-  - `refreshAtTimeOfName` on the save ("Copy from the name record" since classic retirement B11a), and
-    `arrestedAtTimeUnknown` on the save (sent as `null`; the create sends it).
+  - `arrestedAtTimeUnknown` on the save (sent as `null`; the create sends it). (`refreshAtTimeOfName` is sent by "Copy
+    from the name record" since classic retirement B11a.)
   - `arrestedAtUtc`, `arrestedAtTimeZoneId` and `lockExpiresAtUtc` on `ArrestDto` (nothing reads them).
 - [ ] **Still to come from the API track:**
   - A deleted-arrests list (the list has no deleted view; Undo after a delete is the only way back here). Served

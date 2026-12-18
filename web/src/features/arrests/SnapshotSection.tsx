@@ -44,6 +44,8 @@ export interface SnapshotSectionProps {
 
 export interface CopyFromName {
   offered: boolean;
+  /** The edit is open: a staged copy can be undone. */
+  editable: boolean;
   staged: boolean;
   onCopy: () => 'staged' | 'asking';
   onUndo: () => void;
@@ -109,20 +111,22 @@ export function SnapshotSection({
           Will be copied again from the name record when you save, replacing the details recorded on this arrest. Edit
           them after saving.
         </p>
-        <div className={styles.linkRow}>
-          <Button
-            id={keepSnapshotId(formId)}
-            variant="quiet"
-            onPress={() => {
-              copy.onUndo();
-              // The button goes with the staged copy: focus moves to the button that stages it again.
-              focusWhenPresent(() => document.getElementById(copySnapshotId(formId)));
-            }}
-          >
-            <Undo2 aria-hidden="true" />
-            Keep the details recorded
-          </Button>
-        </div>
+        {copy.editable && (
+          <div className={styles.linkRow}>
+            <Button
+              id={keepSnapshotId(formId)}
+              variant="quiet"
+              onPress={() => {
+                copy.onUndo();
+                // The button goes with the staged copy: focus moves to the button that stages it again.
+                focusWhenPresent(() => document.getElementById(copySnapshotId(formId)));
+              }}
+            >
+              <Undo2 aria-hidden="true" />
+              Keep the details recorded
+            </Button>
+          </div>
+        )}
       </section>
     );
 
