@@ -1,3 +1,6 @@
+using Authority.Records.Testing;
+using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -301,8 +304,8 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
     [Fact]
     public async Task A_name_print_of_a_juvenile_is_marked_and_a_business_prints_its_name_only()
     {
-        // A fixed date of birth, ten years before any date these tests run on: a juvenile in every state.
-        var child = await CreateNameAsync("Younger", "Kit", new DateTime(2016, 1, 1));
+        // Ten years before the run: a juvenile in every state, on whatever date the tests run.
+        var child = await CreateNameAsync("Younger", "Kit", DateTime.UtcNow.Date.AddYears(-10));
         var business = await CreateNameAsync("Corner Store", null, nameType: NameTypes.Business);
 
         var childReport = await Send(new PrintNameReportCommand(child));
@@ -314,6 +317,32 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
         Assert.False(businessReport.Header.ContainsJuvenile);
         Assert.Equal([PrintSections.Front, PrintNameReportHandler.RecordInfo], businessReport.Sections.Select(s => s.Code));
         Assert.Equal("Corner Store", Fields(businessReport)["Business name"]);
+    }
+
+    [Fact]
+    public async Task A_merged_name_prints_that_it_was_merged_without_naming_the_survivor_and_a_deceased_persons_age_is_at_death()
+    {
+        var retired = await CreateNameAsync("Mergedaway", "Lou", new DateTime(1970, 3, 4));
+        var survivor = await CreateNameAsync("Survivorson", "Lou", new DateTime(1970, 3, 4));
+        long survivorNumber;
+        await using (var db = CreateDb())
+            survivorNumber = await db.Names.Where(n => n.Id == survivor).Select(n => n.RecordNumber).SingleAsync();
+        await Send(new MergeNamesCommand(survivor, retired, [], "Same person: fingerprints match"));
+        // Died in 2000 at 30: the print gives the age at death, not the age the person would be now.
+        var deceasedNumber = (await CreateNamePastDuplicateCheckAsync(new CreateNameCommand(
+            "Person", "Pastaway", "Ida", null, null, null, new DateTime(1970, 1, 1), null, null, null, null, null, null,
+            null, null, null, null, null, false, new DateTime(2000, 6, 1)))).RecordNumber;
+
+        var merged = await Send(new PrintNameReportCommand(retired));
+        var deceased = await Send(new PrintNameReportCommand(RecordNumber: deceasedNumber));
+
+        var note = Assert.Single(merged.Sections[0].Blocks.OfType<ReportNote>());
+        Assert.Equal("This record was merged into another name and is kept read only.", note.Text);
+        IdentifierLeakAssert.NotInText(string.Join("\n", merged.Sections.SelectMany(s => s.Blocks).OfType<ReportFields>()
+            .SelectMany(b => b.Fields).Select(f => f.Value)), survivorNumber.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal("30", Fields(deceased)["Age"]);
+        Assert.Equal("06/01/2000", Fields(deceased)["Deceased"]);
+        Assert.False(deceased.Header.ContainsJuvenile);
     }
 
     private static Dictionary<string, string?> Fields(RecordReport report) =>

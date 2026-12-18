@@ -1,3 +1,4 @@
+using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -395,13 +396,21 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
         // Like every print, no true name on paper for anyone. The pseudonym only for one who may see the name: beside a
         // record opened by the true name, it would tie the two for anyone else. The record number leads back to the
         // person: withheld too, in the label (and so the file name).
+        var number = recordNumber.ToString(System.Globalization.CultureInfo.InvariantCulture);
         foreach (var print in new[] { nonHolders, holders })
         {
             var words = PrintedWords(print);
             Assert.DoesNotContain(words, w => w.Contains("Pseudovictim", StringComparison.OrdinalIgnoreCase) || w.Contains("Alma", StringComparison.Ordinal));
-            Assert.DoesNotContain(words, w => w.Contains(recordNumber.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
+            // The year of the victim's date of birth (1980-06-01), and the record number, which leads back to them.
+            IdentifierLeakAssert.NotInText(string.Join("\n", words), number, "1980");
             Assert.Equal("Name record", print.RecordLabel);
-            Assert.DoesNotContain(recordNumber.ToString(System.Globalization.CultureInfo.InvariantCulture), print.FileName, StringComparison.Ordinal);
+            IdentifierLeakAssert.NotInText(print.FileName, number);
+            // Every identifying cell reads as withheld, whether or not the record holds a value for it.
+            var cells = print.Sections.SelectMany(s => s.Blocks).OfType<ReportFields>().SelectMany(b => b.Fields)
+                .ToDictionary(f => f.Label, f => f.Value);
+            foreach (var label in new[] { "First name", "Middle name", "Suffix", "Place of birth", "Deceased", "Date of birth", "Age",
+                         "SSN", "FBI number", "Local number", "Number", "State" })
+                Assert.Equal("Withheld", cells[label]);
         }
         Assert.DoesNotContain(PrintedWords(nonHolders), w => w.Contains("A.B.", StringComparison.Ordinal));
         Assert.Contains(PrintedWords(holders), w => w.Contains("A.B. (pseudonym)", StringComparison.Ordinal));

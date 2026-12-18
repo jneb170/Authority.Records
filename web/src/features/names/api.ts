@@ -240,16 +240,16 @@ export const locationQuery = (id: string) =>
   });
 
 /**
- * The list as filtered and sorted, every page of it, as CSV (POST /names/export). `dobFrom` and `dobTo` are the same
- * bounds the list sent (`dateOfBirthRange`), so the file is the list that was shown. The filters go in the body.
- */
-/**
  * The name record as a PDF (POST /names/{id}/report, classic retirement B10): logged as a print, a victim with a pseudonym
  * in force printed without their name and identifiers.
  */
 export const printNameReport = (id: string) => () =>
   api.POST('/api/v1/names/{id}/report', { params: { path: { id } }, body: null, parseAs: 'blob' });
 
+/**
+ * The list as filtered and sorted, every page of it, as CSV (POST /names/export). `dobFrom` and `dobTo` are the same
+ * bounds the list sent (`dateOfBirthRange`), so the file is the list that was shown. The filters go in the body.
+ */
 export const exportNameList = (params: NameListParams, dobFrom: string | undefined, dobTo: string | undefined) => () =>
   api.POST('/api/v1/names/export', {
     body: {

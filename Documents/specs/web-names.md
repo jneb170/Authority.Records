@@ -176,7 +176,7 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   proposed updates, addresses and licence search (B8b)").
 - **Photos, merge history and linked records:** built in classic retirement B8c (see "As
   built: photos, merge history and linked records (B8c)").
-- **Not yet on this screen** (gaps 7 and 8): print and merging two names. One card
+- **Not yet on this screen** (gaps 7 and 8; both since built, B9 and B10): print and merging two names. One card
   "More in the classic view" lists them with a link to `/names/{recordNumber}` (and
   `/names/{recordNumber}/print`; relationships moved to the React Relationships screen, linked
   from the header, in classic retirement B3).
@@ -510,7 +510,7 @@ so it says nothing the counts did not about whether a hidden name exists. The re
   while the merge is being sent (the server finishes it either way; the name's merge history then shows it).
 - **Name screen:** a "Merge" card links the merge screen with the name's number filled in, for a holder
   of `name.merge`, when the name is not merged away and nobody else holds it. The "More in the classic
-  view" card keeps print only (B10). The menu's "Possible duplicate names" is a React route.
+  view" card kept print only, until B10 replaced it with Print report. The menu's "Possible duplicate names" is a React route.
 - **Removed:** `NameDuplicates` (`/names/duplicates`) and `NameMerge` (`/names/merge`), the
   `INameIndexReviewService` methods only they called (the nickname ones stay) and the
   `.name-duplicate-side` rule. `NameDuplicateReview` stays (the name search dialog uses it).

@@ -156,7 +156,7 @@ public static class Permissions
     /// </summary>
     public const string RecordsRoute = "records.route";
     /// <summary>
-    /// Print a record (incident, arrest or case report) or open the name print: a dissemination of criminal justice
+    /// Print a record (an incident, arrest or case report, or the name record): a dissemination of criminal justice
     /// information, recorded in the output log (1.7). The record's own read permission is needed as well. A report's PDF
     /// (roadmap 1.21, D32) needs it too, beside <see cref="ReportsRun"/>.
     /// </summary>
