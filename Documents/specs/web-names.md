@@ -46,8 +46,11 @@ Keep this list current. A restarted session picks up from the first unchecked li
   built: proposed updates, addresses and licence search (B8b)" below.
 - [x] **Photos, merge history and linked records** (classic retirement B8c): see "As built:
   photos, merge history and linked records (B8c)" below.
-- [ ] **Classic retirement B8d**: removes the classic `NameList` and `NameDetails`
-  (`Documents/classic-retirement-plan.md`, B8).
+- [x] **Classic retirement B8d**: removes the classic `NameList` and `NameDetails`
+  (`Documents/classic-retirement-plan.md`, B8). See "As built: the classic name list and name page removed (B8d)".
+- [x] **Possible duplicates and merging two names** (classic retirement B9): the React queue and merge
+  screen, and the classic `NameDuplicates` and `NameMerge` removed. See "As built: possible duplicates and
+  merging two names (B9)" below.
 
 ## Who it is for
 
@@ -467,6 +470,48 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
 - **Deploy check:** `check-deploy.js`'s classic step opens the arrest page of the first arrest listed and its print
   dialog (the circuit proof), in place of the name search.
 
+## As built: possible duplicates and merging two names (B9)
+
+One server change, additive: the queue's page says when its last-scan counts are withheld
+(`lastScanCountsWithheld`), since a reviewer from whom a juvenile-only name is hidden (D15) is given 0s
+that are not counts. The rest uses the routes of 1.25 PR 12c.
+
+- **Queue** (`/app/names/duplicates`, `duplicates/NameDuplicatesScreen.tsx`, `name.merge`, as the page's
+  policy): tabs "To review" (with the open count), "Not the same", "No longer matching" and "Merged", the
+  tab and page in the address (`?status=dismissed&page=2`; none for the first tab and page). Each pair is
+  a card: "No. A and No. B", its strength and score, when it was found and last seen, when and by whom it
+  was reviewed (the reviewer named only to a holder of `records.read`, as `GET /users/display-names`
+  needs), both names with their dates of birth (each a link to the name, in a new tab, for a reader of
+  `name.read`) and the evidence, each line marked as for, against or a note in words as well as an icon.
+  An open pair with both names there offers "Compare and merge" (to the merge screen with both numbers)
+  and "Not the same"; a set-aside pair offers "Put back on the queue". One decision at a time: the pair
+  says "Saving…" until the queue is read again. "Scan now" runs the incremental scan and says what it
+  checked, added and took off, or that a scan is already running. The last scan's time is always shown;
+  its counts only when not withheld. A page past the end (a pair decided on the last page) goes to the
+  last page. Times are in the agency's zone and clock.
+- **Merge** (`/app/names/merge?first=&second=`, `duplicates/NameMergeScreen.tsx`, `name.merge`): two
+  record number fields ("Compare" puts them in the address, or reads the same pair again), then
+  `POST /names/merge-preview`. The lower number survives unless the reviewer picks the other ("Which
+  record survives?", each choice with its name, date of birth and the counts of what is linked to it,
+  null counts left out: the server gives null for a kind the reviewer may not read); each field that
+  differs is a choice of the two values, the survivor's by default, and the ones taken from the retired
+  record are sent as `fieldsFromRetired`. The preview's problems (locked, merged away, another type) are
+  shown and the merge button is disabled while the server says it cannot merge. A reason is required
+  (500 characters); "Merge No. R into No. S" asks first ("Merge names?") and then `POST /names/merge`; the
+  result says what moved and what was kept, with a link to the survivor and back to the queue, and takes
+  focus. A refusal shows its problem and reads the preview again; a reason error goes on the field.
+  Leaving with a survivor picked, a field picked or a reason typed asks first ("Leave without merging?").
+- **Name screen:** a "Merge" card links the merge screen with the name's number filled in, for a holder
+  of `name.merge`, when the name is not merged away and nobody else holds it. The "More in the classic
+  view" card keeps print only (B10). The menu's "Possible duplicate names" is a React route.
+- **Removed:** `NameDuplicates` (`/names/duplicates`) and `NameMerge` (`/names/merge`), the
+  `INameIndexReviewService` methods only they called (the nickname ones stay) and the
+  `.name-duplicate-side` rule. `NameDuplicateReview` stays (the name search dialog uses it).
+- **Redirects** (`ClassicRedirects`): `/names/duplicates` to `/app/names/duplicates` and `/names/merge` to
+  `/app/names/merge`, both under `name.merge` as the pages were, so a role without it still gets a `Denied`
+  row naming the route. The merge row passes on `first` and `second` (numbers only); the queue read nothing
+  from its address. The classic menu's entry links the React queue.
+
 ## What the API cannot do yet
 
 For the conductor and the API track (slice E unless noted). The screen links to the
@@ -486,7 +531,7 @@ classic page for each until the endpoint is on `master`.
 6. **Licence barcode read** and adding its address (slice E).
 7. **Merge, unmerge, merge history, linked records, relink, the duplicates queue**
    (slice E): the merge history with its undo and the linked records with their move are done in
-   classic retirement B8c; merging two names and the duplicates queue are B9.
+   classic retirement B8c; merging two names and the duplicates queue in B9.
 8. **Relationships** (slice F). **Print** (Data track, 1.7).
 9. **Who holds the lock, who created and last changed the name**: done by #262,
    `GET /users/display-names` (needs `records.read`). The list and the profile name the

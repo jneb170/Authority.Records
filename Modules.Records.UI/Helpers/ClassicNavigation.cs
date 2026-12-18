@@ -17,8 +17,9 @@ public static class ClassicNavigation
 {
     /// <summary>
     /// The removed pages' routes (<see cref="ClassicRedirects.Rows"/>), matched by shape and by their record numbers: a
-    /// value under a <c>long</c> constraint must be a number, so the classic pages still served beside a redirect
-    /// (<c>/names/duplicates</c> and <c>/names/merge</c> beside <c>/names/{n}</c>, B8) stay the Blazor router's.
+    /// value under a <c>long</c> constraint must be a number, so a classic page still served beside a redirect stays the
+    /// Blazor router's (<c>/names/duplicates</c> and <c>/names/merge</c> were, beside <c>/names/{n}</c>, from B8 until
+    /// they became redirects themselves in B9).
     /// </summary>
     private static readonly (TemplateMatcher Matcher, string[] Numbers)[] RedirectRoutes =
     [

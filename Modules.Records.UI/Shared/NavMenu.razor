@@ -77,8 +77,8 @@
                         </span>
                     </a>
                 </AuthorizeView>
-                @* The name list is a React screen (classic retirement B8): a plain anchor, lit on the classic name pages left
-                   (duplicates, merge, print), as the NavLink's prefix match lit it. *@
+                @* The name list is a React screen (classic retirement B8): a plain anchor, lit on the classic name page left
+                   (print), as the NavLink's prefix match lit it. *@
                 <AuthorizeView Policy="@Permissions.NameRead" Context="navNamesAuth">
                     <a href="/app/names" class="@ClassicAreaClass("names")" @onclick="OnNavClicked" title="Names (MNI)">
                         <i class="bi bi-people-fill"></i>
@@ -88,14 +88,16 @@
                         </span>
                     </a>
                 </AuthorizeView>
+                @* The possible duplicate queue is a React screen (classic retirement B9): a plain anchor, never lit, as no
+                   classic duplicate or merge page is left. *@
                 <AuthorizeView Policy="@Permissions.NameMerge" Context="nameReviewContext">
-                    <NavLink class="nav-link" href="names/duplicates" @onclick="OnNavClicked" title="Possible Duplicate Names">
+                    <a href="/app/names/duplicates" class="nav-link" @onclick="OnNavClicked" title="Possible Duplicate Names">
                         <i class="bi bi-people"></i>
                         <span class="nav-link-label">
                             <span class="nav-label-full">Possible Duplicates</span>
                             <span class="nav-label-short">Duplicates</span>
                         </span>
-                    </NavLink>
+                    </a>
                 </AuthorizeView>
                 @* The location list is a React screen (classic retirement A2): a plain anchor, never lit, as no classic location
                    page is left (A4). *@

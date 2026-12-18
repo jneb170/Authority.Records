@@ -24,8 +24,9 @@ namespace Modules.Records.UI.Tests.Api;
 /// everyone else to the React home. The case page's address (B17) lands on the React case by its incident's number, and the
 /// incident page's (B4) on the React incident, editing when the page's <c>?autoModify=true</c> asked for Modify. The
 /// citation page's and its print page's (B6) land on the React citation, by its number; the Texas PDF stays served. The
-/// name list's and the name page's (B8) land on the React list and the React name, by its number; the classic name pages
-/// left beside them (duplicates, merge, print) stay served.
+/// name list's and the name page's (B8) land on the React list and the React name, by its number; the possible duplicate
+/// queue's and the merge page's (B9) on their React screens, the merge page's two record numbers passed on; the name print
+/// page left beside them stays served.
 /// </summary>
 public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -65,6 +66,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/citations/10009/texas-print", "/app/citations/by-number/10009" },
         { "/names", "/app/names" },
         { "/names/10011", "/app/names/by-number/10011" },
+        { "/names/duplicates", "/app/names/duplicates" },
+        { "/names/merge", "/app/names/merge" },
     };
 
     [Theory]
@@ -180,6 +183,13 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     // put in Modify by its own button).
     [InlineData("/names?q=Doe&type=Person&returnUrl=//example.org", "/app/names")]
     [InlineData("/names/10011?autoModify=true&returnUrl=//example.org", "/app/names/by-number/10011")]
+    // The duplicate queue and the merge page (B9): the queue read no query parameter; the merge page's two record numbers
+    // go on under their own names, and nothing else it carried.
+    [InlineData("/names/duplicates?status=Dismissed&returnUrl=//example.org", "/app/names/duplicates")]
+    [InlineData("/names/merge?first=10011&second=10012", "/app/names/merge?first=10011&second=10012")]
+    [InlineData("/names/merge?second=10012&first=10011&reason=x&returnUrl=//example.org", "/app/names/merge?first=10011&second=10012")]
+    [InlineData("/names/merge?first=10011", "/app/names/merge?first=10011")]
+    [InlineData("/names/merge?first=%2F%2Fexample.org&second=10012", "/app/names/merge?second=10012")]
     public async Task Only_a_listed_query_parameter_is_passed_on_and_only_as_a_word(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -229,19 +239,48 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Null(response.Headers.Location);
     }
 
-    [Theory]
-    [InlineData("/names/duplicates")]
-    [InlineData("/names/merge")]
-    [InlineData("/names/merge?first=10011&second=10012")]
-    public async Task The_classic_name_pages_left_beside_the_name_page_redirect_stay_served(string address)
+    [Fact]
+    public async Task The_classic_name_print_page_left_beside_the_name_redirects_stays_served()
     {
-        // B8 removed /names/{n} only: its long constraint leaves the words to the pages still served (B9 ports them).
+        // B8 and B9 removed /names/{n}, /names/duplicates and /names/merge: the print page stays a classic page (B10).
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+        var name = (await ApiRecords.JsonAsync(await admin.GetAsync($"/api/v1/names/{await ApiRecords.CreatePersonAsync(admin)}")))
+            .GetProperty("recordNumber").GetInt64();
 
-        var response = await admin.GetAsync(address);
+        var response = await admin.GetAsync($"/names/{name}/print");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Null(response.Headers.Location);
+    }
+
+    [Fact]
+    public async Task The_duplicate_and_merge_addresses_refuse_a_role_without_name_merge_as_the_pages_did_and_tell_it_nothing()
+    {
+        // Classic retirement B9: both pages' policy is name.merge, and their rows keep it. An officer reads names but may not
+        // merge them: the role message, as the pages refused them, recorded once by the route, never the query.
+        var officer = await host.CreateUserAsync(RoleNames.Officer, await NewAgencyAsync());
+        using var client = await host.SignedInAsync(officer);
+
+        foreach (var (address, route) in new[]
+                 {
+                     ("/names/duplicates?x=query-marker", "GET /names/duplicates"),
+                     ("/names/merge?first=10011&second=10012&x=query-marker", "GET /names/merge"),
+                 })
+        {
+            var refused = await client.GetAsync(address);
+
+            Assert.Equal(HttpStatusCode.Redirect, refused.StatusCode);
+            Assert.Equal("/account/access-denied", new Uri(Site, refused.Headers.Location!).AbsolutePath);
+            Assert.DoesNotContain("/app/names", refused.Headers.Location!.OriginalString);
+            var row = Assert.Single(await host.AuditRowsForAsync(officer.UserId),
+                r => r.EventType == PageRefusalAuditRecorder.EventType && r.RequestName == route);
+            Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+            var payload = JsonDocument.Parse(row.Payload).RootElement;
+            Assert.Equal([Permissions.NameMerge], payload.GetProperty("Needs").EnumerateArray().Select(e => e.GetString()));
+            Assert.Equal("Role", payload.GetProperty("Refusal").GetString());
+            Assert.DoesNotContain("query-marker", row.Payload + row.Message + row.RequestName);
+            Assert.DoesNotContain("10011", row.Payload + row.Message + row.RequestName);
+        }
     }
 
     [Theory]

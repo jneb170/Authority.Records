@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.UI.Helpers;
@@ -12,7 +13,8 @@ namespace Modules.Records.UI.Tests.Authorization;
 /// got the Cases link, an empty list and "case not found"; the arrest and citation create pages offered incidents to a
 /// role that cannot read them and went back to an incident it cannot open (their addresses now redirect, and only a
 /// reader of incidents is sent to the incident: <c>ClassicRedirectTests</c>, classic retirement A1); the name merge
-/// preview said "0 arrests" to a reviewer who cannot read arrests. Each test uses an agency of its own, its roles edited before anyone signs in.
+/// preview said "0 arrests" to a reviewer who cannot read arrests (the page went in B9; its preview, over the API, gives
+/// none). Each test uses an agency of its own, its roles edited before anyone signs in.
 /// </summary>
 public sealed class WithheldRecordPageTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -65,23 +67,26 @@ public sealed class WithheldRecordPageTests(ApiTestHost host) : IClassFixture<Ap
     }
 
     [Fact]
-    public async Task The_name_merge_preview_shows_only_the_counts_of_record_types_the_reviewer_can_read()
+    public async Task The_name_merge_preview_gives_only_the_counts_of_record_types_the_reviewer_can_read()
     {
+        // The merge page went in classic retirement B9: the React merge screen shows the counts the preview gives, and
+        // leaves out a withheld one (web/src/features/names/duplicates/mergeChoices.ts, linkedCounts).
         var agency = await NewAgencyAsync();
         await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Records, Without(RoleNames.Records, Permissions.ArrestRead));
         using var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         var first = await CreatePersonNumberAsync(supervisor);
         var second = await CreatePersonNumberAsync(supervisor);
-        var path = $"/names/merge?first={first}&second={second}";
 
-        var html = await PageAsync(records, path);
-        Assert.Contains($"data-merge-counts=\"{first}\"", html);
-        Assert.DoesNotContain("arrests,", html);
-        Assert.Contains("In your agency: 0 citations, 0 filings", html);
+        async Task<JsonElement> PreviewAsync(ApiClient who) => await ApiRecords.JsonAsync(await who.PostAsync(
+            "/api/v1/names/merge-preview", new { firstRecordNumber = first, secondRecordNumber = second }));
 
-        var reader = await PageAsync(supervisor, path);
-        Assert.Contains("In your agency: 0 arrests, 0 citations, 0 filings", reader);
+        var withheld = (await PreviewAsync(records)).GetProperty("first");
+        Assert.Equal(JsonValueKind.Null, withheld.GetProperty("arrests").ValueKind);
+        Assert.Equal((0, 0), (withheld.GetProperty("citations").GetInt32(), withheld.GetProperty("filings").GetInt32()));
+
+        var reader = (await PreviewAsync(supervisor)).GetProperty("first");
+        Assert.Equal((0, 0), (reader.GetProperty("arrests").GetInt32(), reader.GetProperty("citations").GetInt32()));
     }
 
     private async Task<string> PageAsync(ApiClient client, string path)

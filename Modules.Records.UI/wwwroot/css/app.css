@@ -2266,13 +2266,6 @@ kbd.shortcut-hint {
     align-items: baseline;
 }
 
-.name-duplicate-side {
-    padding: 0.5rem 0.75rem;
-    border-radius: 0.375rem;
-    background: var(--bs-tertiary-bg);
-    overflow-wrap: anywhere;
-}
-
 /* Record pages (1.7): printing the page from the browser prints only this pointer, because a copy of a record is
    made with Print report, which is logged and carries the agency's marking and output number. */
 .print-use-report {

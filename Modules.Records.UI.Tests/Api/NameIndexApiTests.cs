@@ -9,7 +9,7 @@ namespace Modules.Records.UI.Tests.Api;
 /// <summary>
 /// 1.25 PR 12c (slice E): the name index's tools over HTTP. The merge preview, a merge and its undoing, a name's merges
 /// and the records that point at it, moving a record to another name, and the possible-duplicate queue, each sending
-/// the request the name index pages send.
+/// the request the classic name index pages sent (the React screens use these routes since classic B8 and B9).
 /// </summary>
 public sealed class NameIndexApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {

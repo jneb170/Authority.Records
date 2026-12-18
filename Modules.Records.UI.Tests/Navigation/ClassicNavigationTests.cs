@@ -36,9 +36,9 @@ public sealed class ClassicNavigationTests
     [InlineData("/names", true)]
     [InlineData("/names/10000", true)]
     [InlineData("/names/10000?autoModify=true", true)]
-    // The classic name pages left beside the name page's redirect (B8): a word is not a record number.
-    [InlineData("/names/duplicates", false)]
-    [InlineData("/names/merge?first=10000&second=10001", false)]
+    // The duplicate queue and the merge page are redirects too since B9; the print page stays a classic page.
+    [InlineData("/names/duplicates", true)]
+    [InlineData("/names/merge?first=10000&second=10001", true)]
     [InlineData("/names/10000/print", false)]
     [InlineData("/locations/abc", false)]
     [InlineData("/locations/20000", true)]

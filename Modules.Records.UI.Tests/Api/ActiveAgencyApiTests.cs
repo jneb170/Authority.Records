@@ -541,21 +541,24 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         stillOpen.StateAgency(orchard);
         var (citation, mugshot) = await CitationAndMugshotAsync(client, "Before the agency closed");
         var (orchardCitation, orchardMugshot) = await CitationAndMugshotAsync(stillOpen, "Orchard stays open");
-        // The name and location create forms are React screens since classic retirement A2, and the Picklists pages since
-        // B5: their addresses are redirects that keep the pages' policies, so they are refused alike below.
-        string[] corePages = ["/names/duplicates", "/admin/picklists", "/names/create", "/locations/create"];
+        // A name to print: the name print page is a core classic page still served (the duplicate queue was, until B9).
+        var name = (await JsonAsync(await client.GetAsync($"/api/v1/names/{await CreatePersonAsync(client)}"))).GetProperty("recordNumber").GetInt64();
+        // The name and location create forms are React screens since classic retirement A2, the Picklists pages since B5
+        // and the possible duplicate queue since B9: their addresses are redirects that keep the pages' policies, so they
+        // are refused alike below.
+        string[] corePages = [$"/names/{name}/print", "/names/duplicates", "/admin/picklists", "/names/create", "/locations/create"];
 
         // Working in its agency, each is served, as before; a removed page's address is followed to its React screen
-        // (classic retirement A1, A2 and B6), its policy kept.
+        // (classic retirement A1, A2, B6 and B9), its policy kept.
         async Task ServedAsync(ApiClient who, long number, string image)
         {
-            foreach (var page in new[] { "/names/duplicates", $"/citations/{number}/texas-pdf" })
+            foreach (var page in new[] { $"/names/{name}/print", $"/citations/{number}/texas-pdf" })
                 Assert.Equal(HttpStatusCode.OK, (await who.GetAsync(page)).StatusCode);
             foreach (var (address, target) in new[]
                      {
                          ("/incidents", "/app/incidents"), ("/citations", "/app/citations"),
                          ("/names/create", "/app/names/new"), ("/locations/create", "/app/locations/new"),
-                         ("/admin/picklists", "/app/admin/picklists"),
+                         ("/admin/picklists", "/app/admin/picklists"), ("/names/duplicates", "/app/names/duplicates"),
                          ($"/citations/{number}", $"/app/citations/by-number/{number}"),
                      })
             {

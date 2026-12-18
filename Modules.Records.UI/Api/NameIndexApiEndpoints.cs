@@ -20,8 +20,9 @@ namespace Modules.Records.UI.Api;
 /// <summary>
 /// The name index's tools over HTTP (1.25 PR 12c, slice E): the merge preview, merging two names and undoing a merge,
 /// a name's merges and the records that point at it, moving one record to another name, and the possible-duplicate
-/// queue. Each route sends the request the name index pages send (<c>NameIndexReviewService</c>), so the
-/// <c>name.merge</c> permission, the locks a merge takes, and the rules on what can be moved are the commands'.
+/// queue. The React name screens, the duplicate queue and the merge screen use them (the classic pages they replaced
+/// sent the same requests); the <c>name.merge</c> permission, the locks a merge takes, and the rules on what can be
+/// moved are the commands'.
 /// </summary>
 /// <remarks>
 /// <para>A merge moves every record that points at the retired name, in every agency of the jurisdiction, and keeps the

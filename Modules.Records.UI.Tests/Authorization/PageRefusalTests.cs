@@ -133,7 +133,6 @@ public sealed class PageRefusalTests
 
     [Theory]
     [InlineData(typeof(Pages.Admin.Roles))]
-    [InlineData(typeof(Pages.Names.NameMerge))]
     [InlineData(typeof(Pages.Names.NamePrint))]
     public void A_page_of_a_core_module_keeps_the_role_message(Type page)
     {
