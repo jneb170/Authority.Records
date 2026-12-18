@@ -8,8 +8,8 @@
 // Steps: GET /health reports Healthy (and the expected revision, when given), "Explore the
 // live demo" signs a visitor in and its landing page, the React home, renders, the React incident
 // list (/app/incidents) shows seeded records, the first of them opens in the React app with its
-// number as the heading, and the Blazor hub the classic pages' circuits use answers a connection
-// and a WebSocket handshake. Any
+// number as the heading, a Blazor page renders on the server with Blazor's script, and the hub the
+// classic pages' circuits use answers a connection and a WebSocket handshake. Any
 // page error or HTTP 5xx along the way fails it, and so does a React page that shows its error
 // screen ("Page not found", "... is switched off", "Something went wrong!") or the Blazor error
 // banner. Each run creates one demo visitor account, which expires like any other.
@@ -143,11 +143,21 @@ async function checkVisitorFlow() {
       // No classic page is open to a visitor since the arrest page, the last classic record page, went (classic
       // retirement B11b): the administration pages are the last, this check signs in no administrator, and the
       // anonymous not-found page cannot start a circuit (Blazor drops a 404's body). So the step that opened a classic
-      // page and proved its circuit now connects to the hub those pages' circuits use, as the visitor, the way Blazor's
-      // script does: the hub must answer the negotiation with a connection token and WebSockets offered, and then answer
-      // the SignalR handshake over a WebSocket, which proves the proxy carries the upgrade. It does not start a circuit,
-      // so a fault only a circuit meets (a circuit-scoped service, the authentication state) is not covered. Both the
-      // image before B11b and the one after serve the hub. C2 deletes the step with the hub.
+      // page and proved its circuit now checks what a circuit needs short of one: the not-found page renders the shared
+      // layout's server components with Blazor's script, the script is served, and the hub those pages' circuits use
+      // answers as it does Blazor's script, as the visitor: the negotiation with a connection token and WebSockets
+      // offered, then the SignalR handshake over a WebSocket, which proves the proxy carries the upgrade. It starts no
+      // circuit, so a fault only a circuit meets (a circuit-scoped service, the authentication state) is not covered. Both
+      // the image before B11b and the one after serve all of it. C2 deletes the step with the hub.
+      const notFound = await t.page.request.get(`${BASE}/check-deploy-no-such-page`);
+      const html = await notFound.text();
+      // Signed in, the layout renders around it; Blazor drops a 404's body, so the page's own text may not be there.
+      if (notFound.status() !== 404 || !html.includes('<!--Blazor:{"type":"server"'))
+        throw new Error(`the Blazor not-found page did not render its server components (HTTP ${notFound.status()})`);
+      const script = html.match(/<script[^>]+src="([^"]*_framework\/blazor\.[a-z]+\.js)"/);
+      if (!script) throw new Error('the Blazor not-found page loads no Blazor script');
+      const scriptRes = await t.page.request.get(new URL(script[1], `${BASE}/`).href);
+      if (!scriptRes.ok()) throw new Error(`Blazor's script (${script[1]}) answered HTTP ${scriptRes.status()}`);
       const res = await t.page.request.post(`${BASE}/_blazor/negotiate?negotiateVersion=1`, {
         headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
         data: '',

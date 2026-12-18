@@ -1162,11 +1162,6 @@ h1:focus-visible,
     vertical-align: -0.1rem;
 }
 
-.record-related-empty {
-    margin: 0;
-    color: var(--ar-muted);
-}
-
 .ar-modal-backdrop {
     background: rgba(15, 23, 42, 0.42);
     backdrop-filter: blur(4px);

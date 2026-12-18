@@ -63,7 +63,7 @@ public sealed class SessionAgencyOnEveryRequestTests(ApiTestHost host) : IClassF
 {
     [Theory]
     [InlineData("/api/v1/incidents?pageSize=1")]
-    [InlineData("/arrests/10000")]
+    [InlineData("/admin/configurations")]
     [InlineData("/")]
     public async Task Every_signed_in_request_has_its_agency_resolved_and_checked(string path)
     {
