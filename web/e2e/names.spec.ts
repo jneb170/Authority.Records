@@ -208,6 +208,28 @@ test('a save that makes the name match another shows the possible duplicates and
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
 });
 
+test('searches by driver’s license on its own, never putting the number in the address or the history entry', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/names');
+  await page.getByRole('button', { name: 'Search by driver’s license' }).click();
+  const form = page.getByRole('search', { name: 'Search names by driver’s license' });
+  // A seeded Texas licence (DemoDataset).
+  await form.getByRole('textbox', { name: /Driver’s license number/ }).fill('41872256');
+  await form.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Driver’s license results' })).toBeVisible();
+  await expect(page.locator('[role="row"][data-href]').filter({ hasText: 'Carter' }).first()).toBeVisible();
+  await expect(page).not.toHaveURL(/41872256/);
+  expect(JSON.stringify(await page.evaluate(() => window.history.state as unknown))).not.toContain('41872256');
+
+  await form.getByRole('button', { name: 'Clear' }).click();
+  await expect(page.getByRole('heading', { name: 'Recently added' })).toBeVisible();
+  await expect(form.getByRole('textbox', { name: /Driver’s license number/ })).toBeFocused();
+  noErrors();
+});
+
 test('a new name starts from the search, shows the possible matches while typing, and opens once created', async ({
   page,
 }) => {
@@ -216,7 +238,7 @@ test('a new name starts from the search, shows the possible matches while typing
   await page.goto('/app/names');
   // The search is kept in the history entry, never the address (#342), and a new name starts from it.
   await page.getByRole('searchbox', { name: /Part of a name/ }).fill('Carter');
-  await page.getByRole('button', { name: 'Search' }).click();
+  await page.getByRole('search', { name: 'Search names' }).getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Results' })).toBeVisible();
   await expect(page).not.toHaveURL(/Carter/);
   await page.getByRole('link', { name: /New name/ }).click();
