@@ -4,14 +4,14 @@
 // only reports whose record this reader may read, and for a reader who cannot open every arrest and citation it does
 // not say that an Arrestee segment changed; the screen shows what it is given. No acceptance or deletion is recorded
 // here: each row opens its record's NIBRS section, which shows the report and records the state's answer (the React
-// incident's or citation's; an arrest's classic page until classic B11, labels.ts).
+// incident's, arrest's or citation's, labels.ts).
 // "Check accepted reports again" re-evaluates the accepted reports this queue reaches (POST /nibrs/reports/recheck,
 // roadmap 1.10N, D14 and the owner's ruling of 8 December 2026), correcting their stored status and change summary on
 // the server, says what it found, and reads the queue again.
 import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { ExternalLink, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -36,7 +36,6 @@ import {
 } from './api';
 import {
   acceptedNumberLabels,
-  opensClassic,
   queueRowHref,
   emptyText,
   emptyTextOfReadable,
@@ -123,14 +122,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
       cell: (i) => (
         <span className={styles.recordLink}>
           {sourceLabels[i.sourceKind]} #{i.sourceRecordNumber}
-          {opensClassic(i) ? (
-            <>
-              <span className="sr-only">, classic view, opens its NIBRS section</span>
-              <ExternalLink aria-hidden="true" className={styles.linkIcon} />
-            </>
-          ) : (
-            <span className="sr-only">, opens its NIBRS section</span>
-          )}
+          <span className="sr-only">, opens its NIBRS section</span>
         </span>
       ),
     },
@@ -267,7 +259,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
       <p className={styles.note}>
         {submittedParams
           ? 'Reports sent to the state that are waiting for its answer, that it rejected, or on which it passed on an error after accepting them. Each opens its submission, where the item is listed with the state’s numbers and messages. Only reports of records you may open are listed.'
-          : 'Reports the state accepted that have changed since, to resubmit, or that need deleting at the state, newest change first. Each opens its record’s NIBRS section, which shows the report and records the state’s acceptance or deletion (an arrest’s on its classic page). Only reports of records you may open are listed.'}
+          : 'Reports the state accepted that have changed since, to resubmit, or that need deleting at the state, newest change first. Each opens its record’s NIBRS section, which shows the report and records the state’s acceptance or deletion. Only reports of records you may open are listed.'}
       </p>
       {settingsError !== undefined && settingsError !== null && (
         <ProblemMessage error={settingsError} action="Could not load your agency's settings" />

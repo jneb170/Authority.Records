@@ -84,13 +84,44 @@ with the rule book's changes. After every merge of `master`, re-check `web/opena
     scope; the list's parameters and rows). The screen's "show deleted" view is still to build.
   - API PR 9: the allowed lifecycle actions with refusal reasons are on `master` (#364, `GET /arrests/{id}/actions`),
     but `arrestActions` in `lifecycle.ts` still decides the screen's actions; switching it over is left.
-  - Mugshot routes: on `master` with the names slice (#373); the arrest screen has no mugshots yet, they are still
-    on the classic page.
+  - Mugshot routes: on `master` with the names slice (#373); the arrest screen manages the photos since classic
+    retirement B11a (see [As built: classic retirement B11a](#as-built-classic-retirement-b11a)).
 - [ ] **Item finished.**
   - [x] `ARCHITECTURE.md` updated (the arrests line under "Screens so far"); the conventions skill needed no change.
   - [ ] Report to the conductor, with the API gaps above, once this PR merges.
 
 PRs 3 to 5 follow whichever shared pieces merge first; the order above is the preferred one.
+
+## As built: classic retirement B11a
+
+What only the classic arrest page (`ArrestDetails.razor`) still offered moved here, so classic B11b can remove it:
+
+- **Copy from the name record** (the classic "Copy current Name"): in the snapshot card while the arrest is edited, for
+  a reader of names (the server copies under `name.read`) and only with no other arrestee staged. It is staged like a
+  link (`StagedLinks.refreshSnapshot`, links.ts), counts as an unsaved change, and Save sends
+  `refreshAtTimeOfName: true` with no `atTimeOfName` (`toUpdateRequest`), so the server copies the details afresh.
+  Until then the card says the details will be copied again and offers "Keep the details recorded"; with edits to the
+  details it asks first ("Discard your changes to the arrestee's details?") and discards them. Choosing another
+  arrestee drops a staged copy (that person's details are copied anyway).
+- **Photos** (the classic `MugshotGallery`): the shared `RecordPhotos` card (`web/src/features/photos/`, moved from
+  the name screen's B8c gallery and given an owner: a name or an arrest), over `/api/v1/arrests/{id}/mugshots`. Shown
+  to `records.read`; added, made primary and removed, each saved at once, while the arrest is edited, for
+  `records.write` and `arrest.write` on a Draft or Open arrest (the server's `MugshotOwnerRules` decide: free on a
+  draft, the editor's lock afterwards, never once closed). A change reads the arrest again (its header and the list
+  show the primary photo).
+- **NIBRS** (the classic `ArrestNibrsSection`): the citation's `ArresteeNibrsSection` with an arrest owner
+  (`arrestNibrs.ts`): DE 43 and 45 to 52 edited while the arrest is edited, the linked incidents' "reported as its
+  arrestee" switches, the apprehension's other records (each opening its React screen's section), the findings and a
+  Group B report's status with the state's acceptance and deletion. Its lists come from a new
+  `GET /api/v1/arrests/nibrs/code-lists` (`GetArrestNibrsCodeListsQuery`, `arrest.read`, a reference read), so an
+  arrest's reader needs neither `incident.read` nor `citation.read`. NIBRS fields typed and not saved hold Release
+  ("Discard your changes?") and leaving the screen, as on the citation.
+- The NIBRS work queue, the submission screen's items, the incident's arrestee rows and the citation's NIBRS section
+  open an arrest at `/app/arrests/{id}#sec-nibrs`, no longer the classic page.
+- Without `name.read`, an arrest with no linked name says someone who can search names must choose the arrestee (the
+  classic page's name search needed `name.read` too, classic retirement plan finding 14), with no classic link.
+- Left for B11b: the header's "Open in the classic view", the page itself, its redirect rows and the server links
+  (`GetNameLinksHandler`, `AuditLogQueryExecutor`) to `/arrests/{n}`.
 
 ## As built: warn, don't block, on drafts
 
@@ -253,8 +284,8 @@ column:
   - title: the arrestee's name from the snapshot, else `suspectName`, else "Arrest #n";
   - meta: arrest #, arrested at with zone, status, "Final" when finalized, and the lock badge;
   - actions: "Related records" (classic, for `records.read`) and "Open in the classic view".
-  - The primary mugshot is shown beside the title, read-only. Upload, make primary and remove stay on the classic page
-    (see [API gaps](#api-gaps)).
+  - The primary mugshot is shown beside the title, read-only. Upload, make primary and remove are on the Photos card
+    since classic B11a.
 - **Details:**
   - Arrest number: text, at most 50 (the column; the validators have no rule, see [API gaps](#api-gaps)). Blank is
     allowed on a save, but the server does not generate one then, so clearing a saved number asks first: "This
@@ -385,9 +416,8 @@ details when `nameRecordNumber` is set.
   - Until the save the section says "Will be copied from {name} when you save" and cannot be edited. It shows only
     the new name's display name and date of birth, as the picker did, and no identifiers.
   - Editing the copied snapshot is a second save. This avoids sending a mask with a new name, which the API refuses.
-- **"Copy from the name again"** (the classic "Copy current Name") cannot be done over the API for the same name: an
-  `atTimeOfName` left out keeps the stored snapshot. The screen links to the classic page for it until the API
-  offers a refresh (see [API gaps](#api-gaps)).
+- **"Copy from the name again"** (the classic "Copy current Name"): built in classic B11a as "Copy from the name
+  record", over the save's `refreshAtTimeOfName` (see [As built: classic retirement B11a](#as-built-classic-retirement-b11a)).
 
 ### Times
 

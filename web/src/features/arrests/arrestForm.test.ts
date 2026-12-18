@@ -323,6 +323,7 @@ describe('the save body', () => {
       chargeIdsToAdd: [],
       chargeIdsToRemove: [],
       primaryConflicts: [],
+      refreshSnapshot: false,
     };
     const r = toUpdateRequest({ ...values, sFirstName: 'Jon' }, arrest(), nameId, dirty('sFirstName'), ctx, links);
     expect(r.kind === 'ok' && r.body).toMatchObject({
@@ -334,6 +335,43 @@ describe('the save body', () => {
     });
   });
 
+  it('copies the details afresh from the name record when staged, sending no snapshot, edited or not', () => {
+    const links = {
+      nameId,
+      refreshSnapshot: true,
+      primaryIncidentId: null,
+      incidentIdsToAdd: [],
+      incidentIdsToRemove: [],
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
+      primaryConflicts: [],
+    };
+    const r = toUpdateRequest({ ...values, sFirstName: 'Jon' }, arrest(), nameId, dirty('sFirstName'), ctx, links);
+    expect(r.kind === 'ok' && r.body).toMatchObject({ nameId, refreshAtTimeOfName: true, atTimeOfName: null });
+    // Not staged: nothing is copied, and the edited snapshot goes.
+    const plain = toUpdateRequest({ ...values, sFirstName: 'Jon' }, arrest(), nameId, dirty('sFirstName'), ctx, {
+      ...links,
+      refreshSnapshot: false,
+    });
+    expect(plain.kind === 'ok' && plain.body.refreshAtTimeOfName).toBe(false);
+    expect(plain.kind === 'ok' && plain.body.atTimeOfName?.firstName).toBe('Jon');
+  });
+
+  it('never asks the server to copy again over another arrestee, whose details it copies anyway', () => {
+    const links = {
+      nameId: '33333333-3333-3333-3333-333333333333',
+      refreshSnapshot: true,
+      primaryIncidentId: null,
+      incidentIdsToAdd: [],
+      incidentIdsToRemove: [],
+      chargeIdsToAdd: [],
+      chargeIdsToRemove: [],
+      primaryConflicts: [],
+    };
+    const r = toUpdateRequest(values, arrest(), nameId, dirty(), ctx, links);
+    expect(r.kind === 'ok' && r.body).toMatchObject({ refreshAtTimeOfName: false, atTimeOfName: null });
+  });
+
   it('can give an arrest with no name its arrestee', () => {
     const links = {
       nameId: nameId,
@@ -343,6 +381,7 @@ describe('the save body', () => {
       chargeIdsToAdd: [],
       chargeIdsToRemove: [],
       primaryConflicts: [],
+      refreshSnapshot: false,
     };
     const r = toUpdateRequest(values, arrest({ nameId: null }), null, dirty(), ctx, links);
     expect(r.kind === 'ok' && r.body.nameId).toBe(nameId);

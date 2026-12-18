@@ -1,9 +1,12 @@
 // The arrestee as they were at the arrest: the snapshot the arrest keeps beside its link to the name record
 // (ArrestNameSnapshot; the classic "At Time Of Name" card). Editing it never changes the name record. The SSN is only
 // ever the mask the API returned, kept or replaced on the user's word (Documents/specs/web-arrests.md, "Arrestee
-// snapshot").
+// snapshot"). "Copy from the name record" (classic retirement B11; the classic page's "Copy current Name") stages the
+// details copied afresh from the linked name on save: the server copies them (refreshAtTimeOfName), so nothing typed
+// here goes with it.
 import { useController, useWatch, type Control, type FieldPath } from 'react-hook-form';
 import { Link } from '@tanstack/react-router';
+import { Copy, Undo2 } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { FormTextField, fieldId } from '../../components/form';
 import { SelectField, TextField } from '../../components/fields';
@@ -32,7 +35,23 @@ export interface SnapshotSectionProps {
   canReadLocations: boolean;
   /** Another arrestee staged in edit mode: the snapshot will be copied from them on save. */
   replacedBy?: string | undefined;
+  /**
+   * "Copy from the name record": offered while editing an arrest with a linked name to a reader of names (the server
+   * copies under name.read). `onCopy` stages it, or asks first when snapshot edits would be discarded.
+   */
+  copy?: CopyFromName | undefined;
 }
+
+export interface CopyFromName {
+  offered: boolean;
+  staged: boolean;
+  onCopy: () => 'staged' | 'asking';
+  onUndo: () => void;
+}
+
+/** The ids the copy's controls carry, so focus can move to what stays when one goes. */
+export const copySnapshotId = (formId: string) => `${formId}-copy-snapshot`;
+export const keepSnapshotId = (formId: string) => `${formId}-keep-snapshot`;
 
 export function SnapshotSection({
   formId,
@@ -46,6 +65,7 @@ export function SnapshotSection({
   canReadNames,
   canReadLocations,
   replacedBy,
+  copy,
 }: SnapshotSectionProps) {
   const common = { formId, control, isReadOnly };
   const nameType = useWatch({ control, name: 'sNameType' });
@@ -77,6 +97,35 @@ export function SnapshotSection({
       </section>
     );
 
+  // The details copied again from the same name on save: those on screen are replaced, so they are not shown as if
+  // they would stay.
+  if (copy?.staged)
+    return (
+      <section className={styles.card} aria-labelledby={titleId}>
+        <h2 id={titleId} className={styles.cardTitle} tabIndex={-1}>
+          Arrestee at the time of arrest
+        </h2>
+        <p className={styles.cardIntro} role="status">
+          Will be copied again from the name record when you save, replacing the details recorded on this arrest. Edit
+          them after saving.
+        </p>
+        <div className={styles.linkRow}>
+          <Button
+            id={keepSnapshotId(formId)}
+            variant="quiet"
+            onPress={() => {
+              copy.onUndo();
+              // The button goes with the staged copy: focus moves to the button that stages it again.
+              focusWhenPresent(() => document.getElementById(copySnapshotId(formId)));
+            }}
+          >
+            <Undo2 aria-hidden="true" />
+            Keep the details recorded
+          </Button>
+        </div>
+      </section>
+    );
+
   return (
     <section className={styles.card} aria-labelledby={titleId}>
       <h2 id={titleId} className={styles.cardTitle}>
@@ -94,6 +143,19 @@ export function SnapshotSection({
             </Link>
           ) : (
             <span className={styles.muted}>No name record is linked to this arrest.</span>
+          )}
+          {copy?.offered && name.id && (
+            <Button
+              id={copySnapshotId(formId)}
+              variant="quiet"
+              onPress={() => {
+                // Staged at once: the button goes, and focus moves to the one that undoes it.
+                if (copy.onCopy() === 'staged') focusWhenPresent(() => document.getElementById(keepSnapshotId(formId)));
+              }}
+            >
+              <Copy aria-hidden="true" />
+              Copy from the name record
+            </Button>
           )}
         </div>
       )}

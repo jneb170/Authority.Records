@@ -1,9 +1,6 @@
-// How the work queue names what the API returns, and where each row opens. An incident's row opens the React incident
-// at its NIBRS section (Documents/specs/web-incidents.md; classic B4), which shows the report's status and records the
-// state's acceptance or deletion; a citation's opens the React citation at its NIBRS section (classic B6). The React
-// arrest has no NIBRS section yet (classic B11), so its rows open the arrest's classic page, addressed by record number
-// and named as its breadcrumb names it ("Arrest #10005"), at the section with the same role (id "nibrs-section" in
-// ArrestNibrsSection.razor), which that page goes to once it has loaded (ArrestNibrsSection, FragmentLanding).
+// How the work queue names what the API returns, and where each row opens: the record's React screen at its NIBRS
+// section (#sec-nibrs), which shows the report's status and records the state's acceptance or deletion: an incident's
+// (Documents/specs/web-incidents.md; classic B4), a citation's (classic B6) or an arrest's (classic B11).
 import type {
   NibrsQueueItem,
   NibrsQueueStatus,
@@ -23,26 +20,15 @@ export const sourceLabels: Record<NibrsSourceKind, string> = {
   Citation: 'Citation',
 };
 
-const classicAreas: Record<NibrsSourceKind, string> = {
+const areas: Record<NibrsSourceKind, string> = {
   Incident: 'incidents',
   Arrest: 'arrests',
   Citation: 'citations',
 };
 
-/** The record's classic page, naming its NIBRS section. */
-export function classicHref(item: Pick<NibrsQueueItem, 'sourceKind' | 'sourceRecordNumber'>): string {
-  return `/${classicAreas[item.sourceKind]}/${item.sourceRecordNumber}#nibrs-section`;
-}
-
-/** Whether a queue row opens a classic page: an arrest's, until the React arrest shows the report (classic B11). */
-export function opensClassic(item: Pick<NibrsQueueItem, 'sourceKind'>): boolean {
-  return item.sourceKind === 'Arrest';
-}
-
-/** Where a queue row opens: the React incident's or citation's NIBRS section, or the arrest's classic page. */
-export function queueRowHref(item: Pick<NibrsQueueItem, 'sourceKind' | 'sourceId' | 'sourceRecordNumber'>): string {
-  if (opensClassic(item)) return classicHref(item);
-  return `/app/${item.sourceKind === 'Citation' ? 'citations' : 'incidents'}/${item.sourceId}#sec-nibrs`;
+/** Where a queue row opens: the record's React screen at its NIBRS section. */
+export function queueRowHref(item: Pick<NibrsQueueItem, 'sourceKind' | 'sourceId'>): string {
+  return `/app/${areas[item.sourceKind]}/${item.sourceId}#sec-nibrs`;
 }
 
 /** The report as records staff call it: a Group A Incident Report, or a Group B Arrest Report. */
@@ -220,16 +206,6 @@ export function monthsBetween(first: string, last: string): string[] {
   )
     months.push(monthKey(y, m));
   return months;
-}
-
-/**
- * An arrest's classic page, at its NIBRS section, where its report shows until the React arrest has one (classic B11);
- * none for the zero report. An incident's and a citation's item links its React screen instead (NibrsSubmissionScreen).
- */
-export function itemHref(item: Pick<NibrsSubmissionItem, 'sourceKind' | 'sourceRecordNumber'>): string | undefined {
-  return item.sourceKind && item.sourceRecordNumber !== null
-    ? classicHref({ sourceKind: item.sourceKind, sourceRecordNumber: item.sourceRecordNumber })
-    : undefined;
 }
 
 /** "Incident #10005", or "Zero report" for the item that names no record. */

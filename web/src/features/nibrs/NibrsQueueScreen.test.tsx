@@ -158,6 +158,7 @@ describe('the NIBRS work queue', () => {
       item({
         reportId: 'r-2',
         sourceKind: 'Arrest',
+        sourceId: '22222222-2222-4222-8222-222222222222',
         sourceRecordNumber: 20003,
         reportType: 'GroupBArrest',
         acceptedNumber: '20003',
@@ -177,9 +178,10 @@ describe('the NIBRS work queue', () => {
       'data-href',
       '/app/incidents/11111111-1111-1111-1111-111111111111#sec-nibrs',
     );
-    expect(await open('Arrest #20003, classic view, opens its NIBRS section')).toHaveAttribute(
+    // The React arrest shows its report since classic B11.
+    expect(await open('Arrest #20003, opens its NIBRS section')).toHaveAttribute(
       'data-href',
-      '/arrests/20003#nibrs-section',
+      '/app/arrests/22222222-2222-4222-8222-222222222222#sec-nibrs',
     );
     expect(await open('Citation #30005, opens its NIBRS section')).toHaveAttribute(
       'data-href',

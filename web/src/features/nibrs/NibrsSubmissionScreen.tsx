@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { Ban, CheckCheck, ExternalLink, FileDown, FileUp, Send, Trash2, Undo2, Upload } from 'lucide-react';
+import { Ban, CheckCheck, FileDown, FileUp, Send, Trash2, Undo2, Upload } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { fetchFile, saveFile } from '../../api/download';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
@@ -51,7 +51,6 @@ import {
 import {
   acceptedNumberLabels,
   duplicateErrors,
-  itemHref,
   itemName,
   manualOutcomesFrom,
   monthName,
@@ -832,7 +831,6 @@ function ItemCard({
   onStateCopy: () => void;
 }) {
   const name = itemName(item);
-  const href = itemHref(item);
   const lines =
     item.firstLine !== null
       ? item.lastLine !== null && item.lastLine !== item.firstLine
@@ -865,13 +863,17 @@ function ItemCard({
               {name}
               <span className="sr-only">, opens its NIBRS section</span>
             </Link>
-          ) : href ? (
-            // The React arrest shows no report yet (classic B11): an arrest opens the classic page's NIBRS section.
-            <a href={href} className={styles.recordLink}>
+          ) : item.sourceKind === 'Arrest' && item.sourceId ? (
+            // The React arrest shows its report and the state's answers in its NIBRS section (classic B11).
+            <Link
+              to="/arrests/$arrestId"
+              params={{ arrestId: item.sourceId }}
+              hash="sec-nibrs"
+              className={styles.recordLink}
+            >
               {name}
-              <span className="sr-only">, classic view, opens its NIBRS section</span>
-              <ExternalLink aria-hidden="true" className={styles.linkIcon} />
-            </a>
+              <span className="sr-only">, opens its NIBRS section</span>
+            </Link>
           ) : (
             name
           )}

@@ -233,6 +233,34 @@ vi.mock('../../api/lookups', async (original) => ({
   }),
 }));
 
+/** The arrest's photos as GET /arrests/{id}/mugshots answers them (classic retirement B11). */
+let photos: unknown[] = [];
+vi.mock('../photos/photosApi', async (original) => ({
+  ...(await original<typeof import('../photos/photosApi')>()),
+  photosQuery: (owner: { kind: string; id: string }) => ({
+    queryKey: [owner.kind, 'mugshots', owner.id],
+    queryFn: () => Promise.resolve(photos),
+  }),
+}));
+/** The arrest's NIBRS report as GET /arrests/{id}/nibrs answers it (classic retirement B11). */
+let nibrsReport: unknown;
+vi.mock('./arrestNibrs', async (original) => ({
+  ...(await original<typeof import('./arrestNibrs')>()),
+  arrestNibrsOwner: (aid: string) => ({
+    kind: 'Arrest',
+    recordId: aid,
+    report: { queryKey: ['arrests', 'detail', aid, 'nibrs'], queryFn: () => Promise.resolve(nibrsReport) },
+    codeLists: {
+      queryKey: ['arrest-nibrs-code-lists'],
+      queryFn: async () => (await import('../nibrs/arrestee/testLists')).arresteeLists,
+    },
+    save: () => Promise.resolve(),
+    setLink: () => Promise.resolve(),
+    mayWrite: user.permissions.includes('arrest.write'),
+    enabled: () => true,
+  }),
+}));
+
 const { ArrestScreen } = await import('./ArrestScreen');
 const { arrestTypeDraftWarning } = await import('./arrestForm');
 const { handOver } = await import('./handover');
@@ -287,7 +315,7 @@ function mount(setup?: (c: QueryClient) => void) {
 }
 
 describe('the arrest record', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     inEffectAsked.length = 0;
     saveAnswer = undefined;
     heldRead = undefined;
@@ -313,6 +341,8 @@ describe('the arrest record', () => {
       userId: 'me',
       permissions: ['arrest.read', 'arrest.write', 'charge.read', 'records.read', 'incident.read', 'name.read'],
     };
+    photos = [];
+    nibrsReport = { ...(await import('../nibrs/arrestee/testLists')).emptyReport(id), kind: 'Arrest' };
   });
 
   it('shows the arrest as recorded: its time on the clock with its zone, the SSN only as the mask', async () => {
@@ -368,6 +398,85 @@ describe('the arrest record', () => {
     mount();
     expect(await screen.findByText(/cannot search names/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Modify/ })).toBeNull();
+  });
+
+  it('copies the details again from the name record on save, with undo, and asks before discarding edits (classic B11)', async () => {
+    saved.length = 0;
+    mount();
+    // Not offered outside Modify.
+    await screen.findByRole('textbox', { name: 'Arrest number' });
+    expect(screen.queryByRole('button', { name: 'Copy from the name record' })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.click(screen.getByRole('button', { name: 'Copy from the name record' }));
+    expect(screen.getByText(/Will be copied again from the name record when you save/)).toBeInTheDocument();
+    // The details recorded are not shown as if they would stay, and focus is on the button that undoes the copy.
+    expect(screen.queryByRole('textbox', { name: 'Place of birth' })).toBeNull();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Keep the details recorded' })).toHaveFocus());
+    await userEvent.click(screen.getByRole('button', { name: 'Keep the details recorded' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy from the name record' })).toHaveFocus());
+    // With an edit to the details: asked first, and the edit goes.
+    await userEvent.type(screen.getByRole('textbox', { name: 'Place of birth' }), 'Plano');
+    await userEvent.click(screen.getByRole('button', { name: 'Copy from the name record' }));
+    const dialog = await screen.findByRole('alertdialog', { name: "Discard your changes to the arrestee's details?" });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Discard and copy' }));
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ nameId: base.nameId, refreshAtTimeOfName: true, atTimeOfName: null });
+  });
+
+  it('offers no copy from the name record without name.read, which the server copies under', async () => {
+    user = { userId: 'me', permissions: ['arrest.read', 'arrest.write', 'records.read'] };
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(screen.queryByRole('button', { name: 'Copy from the name record' })).toBeNull();
+  });
+
+  it("shows the arrest's photos, changed only in Modify, and none without records.read (classic B11)", async () => {
+    photos = [
+      {
+        id: 'p1',
+        ownerType: 'Arrest',
+        ownerId: id,
+        fileName: 'front.jpg',
+        contentType: 'image/jpeg',
+        fileSizeBytes: 2048,
+        publicUrl: '/mugshots/p1',
+        capturedAtUtc: '2026-11-20T20:31:00Z',
+        linkedAtUtc: '2026-11-20T20:31:00Z',
+        isPrimary: true,
+        displayOrder: 1,
+      },
+    ];
+    // Changed under records.write and arrest.write, as the server checks.
+    user = { ...user, permissions: [...user.permissions, 'records.write'] };
+    const { unmount } = mount();
+    const card = await screen.findByRole('region', { name: 'Photos' });
+    expect(await within(card).findByRole('img', { name: /Mugshot of Doe, John, taken/ })).toBeInTheDocument();
+    expect(within(card).getByText('Press Modify to add, change or remove photos.')).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Add a photo' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(await within(card).findByRole('button', { name: 'Add a photo' })).toBeInTheDocument();
+    expect(within(card).getByRole('list', { name: 'Photos of this arrest' })).toBeInTheDocument();
+    unmount();
+    user = { userId: 'me', permissions: ['arrest.read', 'arrest.write'] };
+    mount();
+    await screen.findByRole('textbox', { name: 'Arrest number' });
+    expect(screen.queryByRole('region', { name: 'Photos' })).toBeNull();
+  });
+
+  it("shows the arrest's NIBRS report, its fields edited only in Modify (classic B11)", async () => {
+    mount();
+    const section = await screen.findByRole('region', { name: 'NIBRS' });
+    expect(
+      await within(section).findByText(/Not reported yet: the arrest is reported once it is opened/),
+    ).toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: 'Edit NIBRS fields' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    expect(await within(section).findByRole('button', { name: 'Edit NIBRS fields' })).toBeInTheDocument();
   });
 
   it('says a date-only arrest has no time of day', async () => {

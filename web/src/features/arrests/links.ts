@@ -1,5 +1,5 @@
-// What the user has staged to change in the arrest's links while editing: another arrestee, incidents to link or
-// unlink, another primary incident, charges to add or remove. Nothing is sent until Save, which carries them in the
+// What the user has staged to change in the arrest's links while editing: another arrestee, or the arrestee's details
+// copied again from the name record, incidents to link or unlink, another primary incident, charges to add or remove. Nothing is sent until Save, which carries them in the
 // one PUT (UpdateArrestRequest: nameId, primaryIncidentId, incidentIdsToAdd and -Remove, chargeIdsToAdd and -Remove),
 // as the classic page does.
 // Before the save they are reconciled with the newest read, so a link someone else added or removed meanwhile is
@@ -22,6 +22,11 @@ export type StagedCharge = Charge;
 export interface StagedLinks {
   /** Another arrestee, chosen in the name search. The server copies the snapshot from them on save. */
   arrestee?: { id: string; label: string } | undefined;
+  /**
+   * The arrestee's details copied again from the linked name record on save ("Copy from the name record", classic
+   * retirement B11; the classic page's "Copy current Name"): `refreshAtTimeOfName`, with no snapshot sent.
+   */
+  refreshSnapshot?: boolean | undefined;
   /** Another primary incident (an id), or undefined when the primary is unchanged. */
   primaryIncidentId?: string | undefined;
   addIncidents: IncidentRef[];
@@ -55,7 +60,7 @@ export function hasLinkChanges(
   const removes = s.removeIncidentIds.filter((id) => (!linkedIds || linkedIds.includes(id)) && id !== primaryId);
   const arrestee = s.arrestee !== undefined && s.arrestee.id !== latest?.nameId;
   const primary = s.primaryIncidentId !== undefined && s.primaryIncidentId !== latest?.primaryIncidentId;
-  return arrestee || primary || adds.length > 0 || removes.length > 0;
+  return arrestee || Boolean(s.refreshSnapshot) || primary || adds.length > 0 || removes.length > 0;
 }
 
 /** Stage an incident to link. Choosing one staged for removal undoes the removal instead. */
@@ -101,6 +106,8 @@ export function stagePrimary(s: StagedLinks, id: string, storedPrimaryId: string
 
 export interface ReconciledLinks {
   nameId: string | null | undefined;
+  /** Copy the arrestee's details again from the name record: never with another arrestee, whose details the server copies anyway. */
+  refreshSnapshot: boolean;
   primaryIncidentId: string | null;
   incidentIdsToAdd: string[];
   incidentIdsToRemove: string[];
@@ -125,6 +132,7 @@ export function reconcileLinks(
   const primaryConflicts = s.removeIncidentIds.filter((id) => id === primaryIncidentId);
   return {
     nameId: s.arrestee?.id ?? latest.nameId,
+    refreshSnapshot: Boolean(s.refreshSnapshot) && !s.arrestee,
     primaryIncidentId,
     incidentIdsToAdd: s.addIncidents.map((i) => i.id).filter((id) => !linkedIds.includes(id)),
     incidentIdsToRemove: s.removeIncidentIds.filter((id) => linkedIds.includes(id) && id !== primaryIncidentId),

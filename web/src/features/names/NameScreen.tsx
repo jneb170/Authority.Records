@@ -4,7 +4,7 @@
 // (aliases, other dates of birth, identifiers, scars, marks and tattoos, address history, e-mail addresses, employers
 // and the description history) is read and changed here (NameIndexDetail, classic retirement B8a), and so are the
 // proposed updates (ProposedUpdates, B8b: copied into the form and marked applied by its save, or dismissed), the
-// photos (NameMugshots: added, made primary and removed under the lock), the merge history with its undo
+// photos (RecordPhotos: added, made primary and removed under the lock), the merge history with its undo
 // (NameMergeHistory) and the linked records with their move to another name (NameLinks; all three B8c). Print report
 // gives the name record as a PDF (classic retirement B10, which removed the classic print page); "Merge with another
 // name" opens the merge screen with this name first (B9); Related records opens the Relationships screen (classic
@@ -39,6 +39,7 @@ import {
   displayNamesQuery,
   nameKeys,
   nameLockRoutes,
+  nameMugshotsQuery,
   nameQuery,
   printNameReport,
   NamePicklists,
@@ -64,7 +65,7 @@ import {
 } from './nameForm';
 import { lastNameSearch, typedNameList } from './listSearch';
 import { typedSearchState } from '../../components/typedSearch';
-import { NameMugshots } from './NameMugshots';
+import { RecordPhotos } from '../photos/RecordPhotos';
 import { usePicklistLabels } from './picklists';
 import { nameProfileSections } from './profileSections';
 import { NameIndexDetail } from './profile/NameIndexDetail';
@@ -731,8 +732,12 @@ function NameProfile({
 
         <aside className={styles.side} aria-label="About this record">
           {hasPermission(user, Permissions.recordsRead) && (
-            <NameMugshots
-              nameId={name.id}
+            <RecordPhotos
+              owner={{ kind: 'name', id: name.id }}
+              gallery={nameMugshotsQuery(name.id)}
+              listKey={['names', 'list']}
+              headingId="name-photos"
+              classes={{ card: styles.card, cardTitle: styles.cardTitle }}
               title={title}
               timeZoneId={settings.timeZoneId}
               canChange={

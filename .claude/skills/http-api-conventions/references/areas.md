@@ -191,7 +191,7 @@ The general rules in `SKILL.md` apply to all of them.
   `sourceLabel` (`NibrsRules.Describe`) names its source.
   `GET /citations/nibrs/code-lists` (classic B6a, `citation.read`, a reference read) gives a citation's arrestee
   editor its tables (`NibrsArresteeCodeLists`), the ones `NibrsArresteeDetailsValidator` applies, for a role that may
-  not read incidents.
+  not read incidents; `GET /arrests/nibrs/code-lists` (classic B11a, `arrest.read`) the same tables to an arrest's.
 - **Property** (roadmap 1.10N PR 3): the view's `property` needs `property.read` and is `withheld: true` with no segments
   without it, never an empty list; the offenses' answers stay. `PUT .../offenses/{offenseId}/property-loss` and `PUT
   .../drug-priority` follow the segment rules above (lock, review freeze, a child not on the incident a 404); their list

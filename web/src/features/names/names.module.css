@@ -280,17 +280,6 @@
   top: var(--space-4);
 }
 
-.photo {
-  display: block;
-  width: 100%;
-  max-width: 12rem;
-  aspect-ratio: 4 / 5;
-  margin-bottom: var(--space-3);
-  border-radius: var(--radius-md);
-  object-fit: cover;
-  background: var(--color-surface-sunken);
-}
-
 .linkList {
   display: flex;
   flex-direction: column;
@@ -513,48 +502,6 @@
   }
 }
 
-.photoMain {
-  margin: 0 0 var(--space-3);
-}
-
-.photoMain .photo {
-  margin-bottom: var(--space-2);
-}
-
-.photoCaption {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-}
-
-.thumbs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-3);
-  padding: 0;
-  list-style: none;
-}
-
-.thumbs figure {
-  width: 5rem;
-  margin: 0;
-}
-
-.thumbs img {
-  display: block;
-  width: 100%;
-  aspect-ratio: 4 / 5;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
-  background: var(--color-surface-sunken);
-}
-
-.thumbs figcaption {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-  overflow-wrap: anywhere;
-}
-
 .scanTable {
   width: 100%;
   border-collapse: collapse;
@@ -601,45 +548,6 @@
   margin: 0;
   color: var(--color-text);
   font-weight: 600;
-}
-
-/* The photos while the name is edited (classic retirement B8c): each photo with its own buttons, in the side column. */
-.photoList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin: 0 0 var(--space-3);
-  padding: 0;
-  list-style: none;
-}
-
-.photoItem {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-
-.photoItem img {
-  display: block;
-  flex: none;
-  width: 5rem;
-  aspect-ratio: 4 / 5;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
-  background: var(--color-surface-sunken);
-}
-
-.photoItemBody {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.photoItemBody .photoCaption {
-  margin: 0;
-  overflow-wrap: anywhere;
 }
 
 /* Moving a linked record to another name: the form opens inside its entry. */

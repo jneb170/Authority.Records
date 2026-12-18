@@ -426,7 +426,10 @@ export function toUpdateRequest(
   // Another arrestee chosen here: the server copies the new person's snapshot (the screen discards snapshot edits
   // before the change), so no snapshot is sent.
   const newArrestee = Boolean(links && links.nameId && links.nameId !== latest.nameId);
-  const snapshotEdited = !newArrestee && snapshotFields.some((f) => changed(f));
+  // "Copy from the name record" staged: the server copies the details afresh (the screen discards snapshot edits before
+  // staging it), so no snapshot is sent with it either.
+  const refresh = Boolean(links?.refreshSnapshot) && !newArrestee;
+  const snapshotEdited = !newArrestee && !refresh && snapshotFields.some((f) => changed(f));
   if (snapshotEdited && latest.nameId !== loadedNameId) return { kind: 'arrestee-changed' };
 
   // A changed choice alone re-sends the time on screen only while it is still the newest read's: answered for a time
@@ -469,9 +472,9 @@ export function toUpdateRequest(
       // Record versions (#278, "Record versions" in the http-api-conventions skill).
       expectedVersion,
       // API 1.25 PR 8: null keeps what the arrest says (a time typed here is known, as before the field existed); the
-      // screen offers no "time unknown" box or "Copy current Name" yet.
+      // screen offers no "time unknown" box.
       arrestedAtTimeUnknown: null,
-      refreshAtTimeOfName: false,
+      refreshAtTimeOfName: refresh,
     } satisfies Required<UpdateArrestRequest>,
   };
 }
