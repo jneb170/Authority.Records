@@ -445,6 +445,28 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
   photo a dialog, as the attachments' upload), the merge history's undo in Modify mode (above). The
   "More in the classic view" card keeps print (B10) and merging two names (B9).
 
+## As built: the classic name list and name page removed (B8d)
+
+- **Removed:** `NameList` (`/names`) and `NameDetails` (`/names/{n}`), with the components only they used
+  (`NameProfilePanel`, `NameMergeHistory`, `NameLinksPanel`, `NameProtectionOrders`, `ExportCsvButton`,
+  `ListLockCell`), `EditNameViewModel`, `NameProfileService`, and the `INameService` and
+  `INameIndexReviewService` methods only they called. The MediatR requests stay, as the API sends them;
+  `GetNamesByJurisdictionQuery`, which nothing sent before, is left for the cleanup PR.
+- **Redirects** (`ClassicRedirects`): `/names` to `/app/names` and `/names/{n}` to `/app/names/by-number/{n}`, both
+  with no policy, as the pages named none (reading names is the requests' `name.read`, as on the React screens), the
+  number named `NameRecordNumber`. The list read no query parameter; the page's `?autoModify=true`, which only the
+  create form removed in A2 sent, is not passed on, so the name opens to read. `/names/duplicates`, `/names/merge` and
+  `/names/{n}/print` stay classic pages; `ClassicNavigation` now matches a removed route only when its `long` values are
+  numbers, so a navigation in code to those two words stays in the Blazor router. As in A4, a signed-in user without
+  `name.read` no longer leaves a `Denied` row: the pages' requests were refused and recorded, while the React screens
+  answer "Page not found" without asking.
+- **Links:** the classic menu's Names entry is a plain link to `/app/names`, lit on the classic name pages left; the
+  arrest page's suspect, the duplicate queue's and the merge page's names, and the audit log's name rows
+  (`AuditLogQueryExecutor`) link `/app/names/by-number/{n}`. The React name lost "Open in the classic view" and "The
+  full record"; its "More in the classic view" card keeps print and merging two names.
+- **Deploy check:** `check-deploy.js`'s classic step opens the arrest page of the first arrest listed and its print
+  dialog (the circuit proof), in place of the name search.
+
 ## What the API cannot do yet
 
 For the conductor and the API track (slice E unless noted). The screen links to the

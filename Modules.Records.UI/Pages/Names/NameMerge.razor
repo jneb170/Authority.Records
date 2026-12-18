@@ -17,7 +17,7 @@
 
 <nav aria-label="breadcrumb" class="record-breadcrumb">
     <ol class="breadcrumb">
-        <li class="breadcrumb-item"><a href="/names">Names</a></li>
+        <li class="breadcrumb-item"><a href="/app/names">Names</a></li>
         <li class="breadcrumb-item"><a href="/names/duplicates">Possible duplicates</a></li>
         <li class="breadcrumb-item active">Merge</li>
     </ol>
@@ -53,7 +53,7 @@
             </div>
         }
         <div class="mt-2 d-flex gap-2">
-            <a class="btn btn-sm btn-primary" href="@($"/names/{_result.SurvivorRecordNumber}")">Open No. @_result.SurvivorRecordNumber</a>
+            <a class="btn btn-sm btn-primary" href="@($"/app/names/by-number/{_result.SurvivorRecordNumber}")">Open No. @_result.SurvivorRecordNumber</a>
             <a class="btn btn-sm btn-outline-secondary" href="/names/duplicates">Back to possible duplicates</a>
         </div>
     </div>
@@ -107,7 +107,7 @@ else
                                 </span>
                             </div>
                             <div class="mt-1">
-                                <a href="@($"/names/{side.RecordNumber}")" target="_blank" rel="noopener">@side.DisplayName</a>
+                                <a href="@($"/app/names/by-number/{side.RecordNumber}")" target="_blank" rel="noopener">@side.DisplayName</a>
                                 <span class="text-muted small">@(side.DateOfBirth is { } dob ? $" · born {dob:MM/dd/yyyy}" : "")</span>
                             </div>
                             <div class="text-muted small mt-1" data-merge-counts="@side.RecordNumber">
@@ -230,7 +230,8 @@ else
 
     /// <summary>
     /// "2 arrests, 0 citations, …" for the record types the reviewer can read; empty when they can read none. A count
-    /// the server withheld (null) is left out, never shown as 0 (roadmap 1.3, as NameLinksPanel lists only readable kinds).
+    /// the server withheld (null) is left out, never shown as 0 (roadmap 1.3, as the React name's linked records list
+    /// only readable kinds).
     /// </summary>
     internal static string LinkedCounts(NameMergeSideDto side) => string.Join(", ", new (int? Count, string Kind)[]
         {

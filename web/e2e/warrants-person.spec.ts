@@ -3,7 +3,7 @@ import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
 // Where an officer meets the person (roadmap 1.16, D29, PR 6): the marker in the name list, the warrant section on the
-// name profile, the line on the classic pages, and serving a warrant with a finalized arrest of the person. The seeded
+// name profile, the line on the classic arrest page, and serving a warrant with a finalized arrest of the person. The seeded
 // warrants are Modules.Records.UI/Demo/DemoWarrants.cs: Kevin Doyle's is active, armed and dangerous; Jason Kim's is
 // sealed, which a visitor (a Supervisor, without warrant.confidential) sees only as a restricted notice (D21).
 
@@ -27,13 +27,6 @@ test('an officer searching a name sees the marker, and the profile shows the war
   await expect(section).toContainText('Armed and dangerous (CMC 00)');
   await expect(section).toContainText('confirm before acting');
   await expect(section.getByRole('link', { name: /^Warrant #\d+$/ })).toBeVisible();
-
-  // The classic name page's one line, linking back to the profile.
-  await page.getByRole('link', { name: /Open in the classic view/ }).click();
-  const line = page.getByRole('note', { name: 'Warrants' });
-  await expect(line).toContainText("Active warrant in this agency's file.");
-  await expect(line).toContainText('Caution: Armed and dangerous (CMC 00)');
-  await expect(line.getByRole('link', { name: 'View the warrants' })).toHaveAttribute('href', /^\/app\/names\//);
 
   // A sealed warrant: the marker and the section say only that one is on file, with nothing that names it (D21).
   await page.goto('/app/names');
@@ -70,9 +63,13 @@ test('an arrest of the person warns of the warrant, and once finalized serves it
   await expect(warning.getByRole('button', { name: /^Serve warrant/ })).toHaveCount(0);
   await form.close();
 
-  // The classic arrest page's line, before anything is served.
+  // The classic arrest page's line, before anything is served, linking to the person's profile (the classic name page's
+  // line went with the page in classic retirement B8).
   await page.goto(`/arrests/${arrest.recordNumber}`);
-  await expect(page.getByRole('note', { name: 'Warrants' })).toContainText("Active warrant in this agency's file.");
+  const line = page.getByRole('note', { name: 'Warrants' });
+  await expect(line).toContainText("Active warrant in this agency's file.");
+  await expect(line).toContainText('Caution: Armed and dangerous (CMC 00)');
+  await expect(line.getByRole('link', { name: 'View the warrants' })).toHaveAttribute('href', /^\/app\/names\//);
 
   await page.goto(`/app/arrests/${arrest.id}`);
   const section = page.getByRole('region', { name: 'Warrants on the arrestee' });

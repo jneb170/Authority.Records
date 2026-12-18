@@ -1,7 +1,7 @@
 // The classic addresses of the removed home page and incident, arrest and citation lists and create forms (classic
 // retirement A1, Modules.Records.UI/Endpoints/ClassicRedirects.cs), of the location list and create form, the case
-// list and the name create form (A2), of the case page (B17), of the location page (A4), of the incident page (B4) and of the citation and print pages (B6), land on their
-// React screens, signed in or after signing in. The classic record pages that stay reach the React forms by every kind of navigation: a clicked link, the
+// list and the name create form (A2), of the case page (B17), of the location page (A4), of the incident page (B4), of the citation and print pages (B6) and of the
+// name list and name page (B8), land on their React screens, signed in or after signing in. The classic record pages that stay reach the React forms by every kind of navigation: a clicked link, the
 // New hotkey, the unsaved-changes prompt's Save & New, and the return after a delete (the plan's attack notes, finding
 // 3). A sign-in lands on the site's root, which sends a Super user to the Super pages and every other role into the
 // React app, an Auditor too (finding 9); the React app's home and sign-in send a Super user there too, and its shell asks
@@ -38,14 +38,16 @@ async function newIncident(page: Page): Promise<{ id: string; recordNumber: numb
 }
 
 /** A person of the test's own, named in letters only so no other name matches it. */
-async function newName(page: Page): Promise<{ recordNumber: number }> {
+async function newName(
+  page: Page,
+): Promise<{ recordNumber: number; name: { id: string; lastOrBusinessName: string } }> {
   const last = `Redirect${`${Date.now()}`.replace(/\d/g, (d) => 'abcdefghij'[Number(d)] ?? 'z')}`;
   const response = await page.request.post('/api/v1/names', {
     headers: await antiforgery(page),
     data: { nameType: 'Person', lastOrBusinessName: last, firstName: 'Casey' },
   });
   expect(response.status(), await response.text()).toBe(201);
-  return (await response.json()) as { recordNumber: number };
+  return (await response.json()) as { recordNumber: number; name: { id: string; lastOrBusinessName: string } };
 }
 
 /** A Draft arrest of the test's own, on no incident. */
@@ -131,9 +133,9 @@ test('a signed-out visit to the site root signs in and lands on the React home; 
   // From a classic page that stays: the menu's Home, and the brand, a link to the root, which Blazor's router has no page
   // for and so loads from the server (the redirect). Clicked once the circuit is live (Modify answered), as a user would;
   // nothing is edited, so the page lets the user go.
-  const name = await newName(page);
+  const arrest = await newArrest(page);
   for (const link of ['a.nav-link[title="Home"]', 'a.sidebar-brand']) {
-    await openClassicInModify(page, `/names/${name.recordNumber}`);
+    await openClassicInModify(page, `/arrests/${arrest.recordNumber}`);
     await page.locator(link).first().click();
     await expect(page).toHaveURL(/\/app\/$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
@@ -305,7 +307,7 @@ test("the classic citation and print pages' addresses land on the React citation
 });
 
 test('Discard & New from the unsaved-changes prompt opens the React form, asked once', async ({ page }) => {
-  // Save & New is the name page's (below); the incident page that also offered it is gone (B4).
+  // Save & New is below; the incident and name pages that also offered them are gone (B4, B8).
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   const asked = noBrowserLeavePrompt(page);
@@ -337,16 +339,16 @@ test('deleting a classic arrest that has no incident lands on the React arrests 
   noErrors();
 });
 
-test('the unsaved-changes prompt on a classic name page goes on to the React list the menu links to', async ({
+test('the unsaved-changes prompt on a classic arrest page goes on to the React list the menu links to', async ({
   page,
 }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   const asked = noBrowserLeavePrompt(page);
-  const name = await newName(page);
+  const arrest = await newArrest(page);
 
-  await openClassicInModify(page, `/names/${name.recordNumber}`);
-  await page.locator('#name-first').fill('Cassidy');
+  await openClassicInModify(page, `/arrests/${arrest.recordNumber}`);
+  await page.locator('#arrest-details-arrest-number').fill(`E2E-${Date.now() % 100000}`);
   await page.keyboard.press('Tab');
   // The menu's Incidents entry, a plain link to the React list: the page stops it and asks first.
   await page.locator('a[href="/app/incidents"]').first().click();
@@ -400,6 +402,21 @@ test('the classic location, case and name addresses land on their React screens,
   await page.goto('/names/create');
   await expect(page).toHaveURL(/\/app\/names\/new$/);
   await expect(page.getByRole('heading', { level: 1, name: 'New name' })).toBeVisible();
+
+  // The name list's and the name page's addresses (B8): the list read nothing from its address, and the page's
+  // ?autoModify=true, which only the removed create form sent, is left behind. The React name replaces the by-number
+  // address with its own.
+  await page.goto('/names?returnUrl=https://example.org');
+  await expect(page).toHaveURL(/\/app\/names$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Names' })).toBeVisible();
+  const name = await newName(page);
+  await page.goto(`/names/${name.recordNumber}?autoModify=true`);
+  await expect(page).toHaveURL(new RegExp(`/app/names/${name.name.id}$`));
+  await expect(
+    page.getByRole('heading', { level: 1, name: new RegExp(`^${name.name.lastOrBusinessName}`) }),
+  ).toBeVisible();
+  // Read, not editing: Modify is offered.
+  await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
   noErrors();
 });
 
@@ -415,40 +432,30 @@ test('the classic case page address lands on the React case of the incident it n
   noErrors();
 });
 
-test("the New hotkey and Save & New on a classic name, and the name search's New hotkey, open the React form", async ({
-  page,
-}) => {
+test('the New hotkey and Save & New on a classic arrest open the React form', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   const asked = noBrowserLeavePrompt(page);
 
-  const name = await newName(page);
-  const address = `/names/${name.recordNumber}`;
+  const arrest = await newArrest(page);
+  const address = `/arrests/${arrest.recordNumber}`;
   // The New hotkey (Alt+N) with no edit pending: a navigation in code, loaded from the server.
   await page.goto(address);
   await expect(async () => {
     await page.keyboard.press('Alt+n');
-    await expect(page).toHaveURL(/\/app\/names\/new$/, { timeout: 2000 });
+    await expect(page).toHaveURL(/\/app\/arrests\/new$/, { timeout: 2000 });
   }).toPass({ timeout: 20_000 });
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
   // With an edit pending: the page's prompt, then Save & New.
   await openClassicInModify(page, address);
   // Blazor binds the field on change: Tab commits the edit, so the hotkey meets the unsaved-changes prompt.
-  await page.locator('#name-first').fill(`Redirect ${Date.now() % 100000}`);
+  await page.locator('#arrest-details-arrest-number').fill(`E2E-${Date.now() % 100000}`);
   await page.keyboard.press('Tab');
   await page.keyboard.press('Alt+n');
   await page.getByRole('button', { name: 'Save & New' }).click();
-  await expect(page).toHaveURL(/\/app\/names\/new$/);
+  await expect(page).toHaveURL(/\/app\/arrests\/new$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-
-  // The classic name search's New hotkey, a navigation in code too.
-  await page.goto('/names');
-  await expect(async () => {
-    await page.keyboard.press('Alt+n');
-    await expect(page).toHaveURL(/\/app\/names\/new$/, { timeout: 2000 });
-  }).toPass({ timeout: 20_000 });
-  await expect(page.getByRole('heading', { level: 1, name: 'New name' })).toBeVisible();
   asked();
   noErrors();
 });

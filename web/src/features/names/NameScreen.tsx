@@ -6,9 +6,9 @@
 // proposed updates (ProposedUpdates, B8b: copied into the form and marked applied by its save, or dismissed), the
 // photos (NameMugshots: added, made primary and removed under the lock), the merge history with its undo
 // (NameMergeHistory) and the linked records with their move to another name (NameLinks; all three B8c). Print and
-// merging two names are in the classic view, linked from here; Related records opens the Relationships screen (classic
-// retirement B3). The SSN is shown exactly as the API returns it (masked), a proposed one too; nothing here can show
-// more.
+// merging two names are in the classic view, linked from here (the classic name page itself went in classic retirement
+// B8d); Related records opens the Relationships screen (classic retirement B3). The SSN is shown exactly as the API
+// returns it (masked), a proposed one too; nothing here can show more.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -475,7 +475,6 @@ function NameProfile({
   ]);
   const suffix = label(NamePicklists.suffix, name.suffixId);
   const title = displayName(name, suffix && suffix !== '…' ? suffix : undefined);
-  const classic = `/names/${name.recordNumber}`;
   const dob = calendarDate(name.dateOfBirth);
   const deceased = calendarDate(name.deceasedDate);
   // As the Blazor page: the age from the date of birth, and Deceased beside it.
@@ -530,10 +529,6 @@ function NameProfile({
                 Related records
               </Link>
             )}
-            <a className={styles.secondaryLink} href={classic}>
-              <ExternalLink aria-hidden="true" />
-              Open in the classic view
-            </a>
           </>
         }
       />
@@ -760,7 +755,6 @@ function NameProfile({
             </dl>
           </section>
           <ClassicLinks
-            classic={classic}
             recordNumber={name.recordNumber}
             // As the Blazor page: no merge while someone else holds the record's lock.
             canMerge={hasPermission(user, Permissions.nameMerge) && !merged && !heldByOther}
@@ -936,15 +930,7 @@ function ReadView({
   );
 }
 
-function ClassicLinks({
-  classic,
-  recordNumber,
-  canMerge,
-}: {
-  classic: string;
-  recordNumber: number;
-  canMerge: boolean;
-}) {
+function ClassicLinks({ recordNumber, canMerge }: { recordNumber: number; canMerge: boolean }) {
   return (
     <section className={styles.card} aria-labelledby="name-classic">
       <h2 id="name-classic" className={styles.cardTitle}>
@@ -953,13 +939,7 @@ function ClassicLinks({
       <p className={styles.muted}>Not in the new interface yet: printing the name and merging it with another.</p>
       <ul className={styles.linkList}>
         <li>
-          <a href={classic}>
-            <ExternalLink aria-hidden="true" />
-            The full record
-          </a>
-        </li>
-        <li>
-          <a href={`${classic}/print`}>
+          <a href={`/names/${recordNumber}/print`}>
             <ExternalLink aria-hidden="true" />
             Print
           </a>

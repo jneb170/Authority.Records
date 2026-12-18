@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Template;
@@ -14,9 +15,17 @@ namespace Modules.Records.UI.Helpers;
 /// </summary>
 public static class ClassicNavigation
 {
-    /// <summary>The removed pages' routes (<see cref="ClassicRedirects.Rows"/>), matched by shape: the server checks the constraints.</summary>
-    private static readonly TemplateMatcher[] RedirectRoutes =
-        [.. ClassicRedirects.Rows.Select(r => new TemplateMatcher(TemplateParser.Parse(r.Route), new RouteValueDictionary()))];
+    /// <summary>
+    /// The removed pages' routes (<see cref="ClassicRedirects.Rows"/>), matched by shape and by their record numbers: a
+    /// value under a <c>long</c> constraint must be a number, so the classic pages still served beside a redirect
+    /// (<c>/names/duplicates</c> and <c>/names/merge</c> beside <c>/names/{n}</c>, B8) stay the Blazor router's.
+    /// </summary>
+    private static readonly (TemplateMatcher Matcher, string[] Numbers)[] RedirectRoutes =
+    [
+        .. ClassicRedirects.Rows.Select(r => TemplateParser.Parse(r.Route)).Select(t => (
+            new TemplateMatcher(t, new RouteValueDictionary()),
+            t.Parameters.Where(p => p.InlineConstraints.Any(c => c.Constraint == "long")).Select(p => p.Name!).ToArray())),
+    ];
 
     /// <summary>
     /// True for an address the Blazor router does not serve: the React app at <c>/app</c> and below, a removed page's
@@ -30,7 +39,14 @@ public static class ClassicNavigation
         var path = nav.ToBaseRelativePath(absolute).Split('?', '#')[0];
         return path.Equals("app", StringComparison.OrdinalIgnoreCase)
             || path.StartsWith("app/", StringComparison.OrdinalIgnoreCase)
-            || RedirectRoutes.Any(m => m.TryMatch("/" + path, new RouteValueDictionary()));
+            || RedirectRoutes.Any(r => Matches(r.Matcher, r.Numbers, "/" + path));
+    }
+
+    private static bool Matches(TemplateMatcher matcher, string[] numbers, string path)
+    {
+        var values = new RouteValueDictionary();
+        return matcher.TryMatch(path, values)
+            && numbers.All(n => long.TryParse(values[n] as string, NumberStyles.None, CultureInfo.InvariantCulture, out _));
     }
 }
 

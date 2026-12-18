@@ -272,7 +272,7 @@ else
     private RenderFragment Side(NameDuplicateSideDto side) => @<div class="name-duplicate-side">
         @if (side.IsAvailable)
         {
-            <a href="@($"/names/{side.RecordNumber}")" target="_blank" rel="noopener" class="fw-semibold">
+            <a href="@($"/app/names/by-number/{side.RecordNumber}")" target="_blank" rel="noopener" class="fw-semibold">
                 @MatchStrengthDisplay.FormatName(side.LastOrBusinessName, side.FirstName, side.MiddleName)
             </a>
             <div class="text-muted small">

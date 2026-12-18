@@ -47,7 +47,7 @@ export function addDay(date: string): string {
 /** Whole years from a date of birth to today; undefined without a date of birth or for one in the future. */
 export function ageOn(dateOfBirth: string | undefined, today: string): number | undefined {
   if (!dateOfBirth) return undefined;
-  // As the Blazor pages (NameDetails.razor, NameList.razor): `if (dob.AddYears(age) > today) age--`, with .NET's
+  // As the removed Blazor name pages did (NameDetails.razor, NameList.razor): `if (dob.AddYears(age) > today) age--`, with .NET's
   // AddYears, so someone born on 29 February turns a year older on 28 February in a year without one.
   let age = parse(today).y - parse(dateOfBirth).y;
   if (addYears(dateOfBirth, age) > today) age -= 1;
@@ -55,8 +55,8 @@ export function ageOn(dateOfBirth: string | undefined, today: string): number | 
 }
 
 /**
- * The date-of-birth bounds the list sends, after the ages are turned into dates exactly as the Blazor list does
- * (NameList.razor, ApplyFilters): a minimum age sets "born on or before today minus that many years", a maximum age
+ * The date-of-birth bounds the list sends, after the ages are turned into dates exactly as the Blazor list did
+ * (NameList.razor, ApplyFilters, removed in classic retirement B8d): a minimum age sets "born on or before today minus that many years", a maximum age
  * sets "born on or after today minus (max + 1) years, plus one day". An age replaces a typed date bound on its side.
  */
 export function dateOfBirthRange(

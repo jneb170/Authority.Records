@@ -219,6 +219,33 @@ public sealed class AccessAuditFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task The_viewer_links_a_name_row_to_the_React_name_by_its_number()
+    {
+        // The classic name page went in classic retirement B8: a name's row opens the React name by its number, as a
+        // citation's opens the React citation.
+        Guid nameId;
+        long recordNumber;
+        await using (var db = Db())
+        {
+            var name = new Modules.Records.Domain.Entities.Name(_jurisdictionId, _agencyId, Modules.Records.Domain.Common.NameTypes.Person,
+                "DOYLE", "MARTY", null, null, null, new DateTime(1990, 4, 2), null, null, null, null, null, null, null, null, null, null,
+                null, true, null);
+            db.Names.Add(name);
+            await db.SaveChangesAsync();
+            nameId = name.Id;
+            recordNumber = name.RecordNumber;
+        }
+
+        await using var reader = Build(services => services.AddScoped<IUserLookupService, NoUserNames>());
+        Assert.NotNull(await SendWith(reader, new Modules.Records.Application.Names.Queries.GetNameById.GetNameByIdQuery(nameId)));
+        var page = await SendWith(reader, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(Category: AuditLogCategoryFilters.Access)));
+
+        var view = Assert.Single(page.Items, i => i.AggregateId == nameId);
+        Assert.Equal(recordNumber, view.RecordNumber);
+        Assert.Equal($"/app/names/by-number/{recordNumber}", view.NavigationUrl);
+    }
+
+    [Fact]
     public async Task A_read_of_the_audit_log_is_shown_only_to_those_who_manage_the_log()
     {
         // D20 (CJIS AU-9(4)): who searched the audit log, and for whom, is for audit.manage holders (PR 5c), not every audit
