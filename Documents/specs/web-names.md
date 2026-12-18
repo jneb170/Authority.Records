@@ -401,8 +401,8 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
   of Make primary or Remove (another user's lock) is shown, the photos are read again and the focus goes
   to the card's heading. A refused upload (the server's check of the file) is shown in the dialog, which
   keeps the file; a sending stopped or failed reads the photos again, since the server may have kept the
-  photo. A
-  photo change does not move the name's version, so the name's own save is unaffected.
+  photo. A photo change does not move the name's version, so the name's own save is unaffected, and a
+  change's notice goes when the edit ends (a refusal stays).
 - **Merge history** (`merges/NameMergeHistory.tsx`), as the Blazor `NameMergeHistory`: nothing until the
   name took part in a merge (`GET /names/{id}/merges`, `name.read`), on either name's profile, the
   retired one's too. Each merge says which record was merged into which (each linked by its
@@ -412,8 +412,9 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
   "Undo merge": a dialog asks the reason (required, at most 500 characters, kept with the merge) and
   says what comes back (once sent, it stays open for the answer: Escape and a press outside wait), then `POST /name-merges/{mergeId}/unmerge`; the result says how many links and
   rows went back, how many fields were put back and how many were kept, every query is read again (the
-  name, its details and photos, the other areas' sections and the lists), and the focus goes to the
-  card's heading. **Not while the name is edited** (the lock held, or changes not saved): the undo may put
+  name, its details and photos, the other areas' sections and the lists) before the dialog closes, and the
+  focus goes to the card's heading. A failed read again (the window refocused) keeps the history shown,
+  with the problem above it; the linked records do the same. **Not while the name is edited** (the lock held, or changes not saved): the undo may put
   back the survivor's own fields, which would leave the edit's save refused as stale, so the card says
   "Save or release the name to undo this merge" (the Blazor page offered it in Modify mode and reloaded
   its form).
@@ -430,8 +431,10 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
   withholds (a victim's pseudonym, roadmap 1.27) names no record and offers no move. A protection
   order's party or a warrant's subject offers no move without `protection-order.write` or
   `warrant.write` (the server refuses it whatever the name): the entry says which permission it needs.
-  The server's refusals of the reason or the name chosen go on their fields (a 400's `errors`, and the
-  codes `name.link.target`, `.same`, `.duplicate` and `.person`), any other beside the form. The form
+  The server's validation errors for the reason or the name chosen (a 400's `errors`) go on their fields,
+  any other refusal beside the form (only a validation error goes on a field, as on every screen): the
+  name chosen already on the report, a business where a person is needed. The form stays, "Moving…",
+  until the list is read again, so the moved record is never offered again meanwhile. The form
   takes the focus (its name search) when it opens and gives it back to its button on Cancel, counts as
   unsaved once a name is chosen or a reason typed (leaving asks first, "Leave without moving the
   record?", except while the move is sent), and keeps the name screen's keys to itself: Save moves the record, and Release, New

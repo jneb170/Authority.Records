@@ -59,6 +59,8 @@ export function NameMugshots({
     if (!mayChange) {
       setAdding(false);
       setRemoving(undefined);
+      // A change's notice belongs to the edit too; a refusal stays, since it may say why the edit ended.
+      setDone(undefined);
     }
   }
 

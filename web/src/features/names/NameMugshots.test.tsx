@@ -275,6 +275,24 @@ describe('NameMugshots', () => {
     await waitFor(() => expect(reads).toBe(2));
   });
 
+  it("drops a change's notice once the edit ends, and keeps a refusal", async () => {
+    photos = [photo(1, true), photo(2, false)];
+    makePrimaryNamePhoto.mockResolvedValueOnce(undefined);
+    makePrimaryNamePhoto.mockRejectedValueOnce(
+      new ApiProblem(409, { status: 409, code: 'lock-conflict', detail: 'Someone else is editing this name.' }),
+    );
+    const { rerenderWith } = show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Make primary/ }));
+    expect(await screen.findByText(/is now the primary photo\./)).toBeInTheDocument();
+    act(() => rerenderWith({ canChange: true, editing: false }));
+    expect(screen.queryByText(/is now the primary photo\./)).toBeNull();
+    act(() => rerenderWith({ canChange: true, editing: true }));
+    await userEvent.click(await screen.findByRole('button', { name: /Make primary/ }));
+    expect(await screen.findByText('Someone else is editing this name.')).toBeInTheDocument();
+    act(() => rerenderWith({ canChange: true, editing: false }));
+    expect(screen.getByText('Someone else is editing this name.')).toBeInTheDocument();
+  });
+
   it('withdraws the open dialog and question once the lock ends', async () => {
     photos = [photo(1, true)];
     const { rerenderWith } = show({ editing: true });

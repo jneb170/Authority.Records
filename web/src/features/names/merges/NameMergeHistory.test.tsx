@@ -193,7 +193,7 @@ describe('NameMergeHistory', () => {
     expect(await screen.findByText(unmergeText(result))).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(invalidate).toHaveBeenCalledWith();
-    expect(screen.getByRole('heading', { name: 'Merge history' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Merge history' })).toHaveFocus());
   });
 
   it('keeps the dialog open while the undo is sent, so a refusal is shown', async () => {

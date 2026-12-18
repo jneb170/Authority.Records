@@ -260,22 +260,23 @@ describe('NameLinks', () => {
     expect(await screen.findAllByRole('button', { name: /^Move to another name: / })).toHaveLength(2);
   });
 
-  it("puts the server's refusal of the name chosen on the name's field", async () => {
+  it("shows the domain's refusal of the name chosen beside the form, and a validation refusal naming no field", async () => {
     links = [arrest];
     relinkNameRecord.mockRejectedValueOnce(
-      new ApiProblem(400, { status: 400, code: 'name.link.duplicate', detail: 'The report already lists that name.' }),
+      new ApiProblem(409, { status: 409, code: 'name.link.duplicate', detail: 'The report already lists that name.' }),
+    );
+    relinkNameRecord.mockRejectedValueOnce(
+      new ApiProblem(400, { status: 400, code: 'validation', detail: 'Check the request.', errors: {} }),
     );
     show();
-    await openMove();
-    const form = screen.getByRole('form');
-    const search = within(form).getByRole('button', { name: /Move to/ });
-    await userEvent.click(search);
+    const form = await openMove();
+    await userEvent.click(within(form).getByRole('button', { name: /Move to/ }));
     await userEvent.type(within(form).getByRole('textbox'), 'Reason.');
     await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
-    // On the field (the stand-in search shows its error), not as a problem beside the form; the focus goes there.
-    expect(await within(form).findByText('The report already lists that name.')).toBeInTheDocument();
-    expect(within(form).queryByRole('alert')).toBeNull();
-    expect(search).toHaveFocus();
+    // Only a validation error goes on a field (frontend-conventions): this one is a problem beside the form.
+    expect(await within(form).findByRole('alert')).toHaveTextContent('The report already lists that name.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Check the request.');
   });
 
   it('refuses this same name, and takes a name created from the form', async () => {

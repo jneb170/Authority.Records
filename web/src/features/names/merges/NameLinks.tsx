@@ -62,10 +62,10 @@ export function NameLinks({ nameId }: { nameId: string }) {
           {done}
         </StatusMessage>
       )}
-      {error ? (
-        <ProblemMessage error={error} action="Could not load the linked records" />
-      ) : !links ? (
-        <p aria-busy="true">Loading the linked records…</p>
+      {/* A failed read again (the window refocused) keeps the list, and any move being typed, below the problem. */}
+      {error !== null && <ProblemMessage error={error} action="Could not load the linked records" />}
+      {!links ? (
+        error === null && <p aria-busy="true">Loading the linked records…</p>
       ) : links.length === 0 ? (
         <p className={styles.empty}>None of your agency’s records that you may read point at this name.</p>
       ) : (
@@ -111,11 +111,12 @@ export function NameLinks({ nameId }: { nameId: string }) {
                         focusWhenPresent(() => document.getElementById(moveButtonId));
                       }}
                       onMoved={async (text) => {
+                        // The record now names another person: this list, that name's and the record's own screens.
+                        // Read before the form closes, so the moved record is never offered to move again meanwhile.
+                        await queryClient.invalidateQueries();
                         setMoving(undefined);
                         setDone(text);
-                        // The record now names another person: this list, that name's and the record's own screens.
-                        await queryClient.invalidateQueries();
-                        document.getElementById('name-links')?.focus();
+                        focusWhenPresent(() => document.getElementById('name-links'));
                       }}
                     />
                   ) : (
@@ -212,7 +213,8 @@ function MoveForm({
         if (messages.target || messages.reason)
           document.getElementById(messages.target ? `${formId}-search` : `${formId}-reason`)?.focus();
       }
-      if (!messages || messages.other) setProblem(e);
+      // Anything not said on a field is said beside the form.
+      if (!messages || messages.other || !(messages.target || messages.reason)) setProblem(e);
       setSending(false);
     }
   };

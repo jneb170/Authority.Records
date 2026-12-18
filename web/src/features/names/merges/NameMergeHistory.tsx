@@ -11,6 +11,7 @@ import { Permissions } from '../../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../../auth/session';
 import { Button } from '../../../components/Button';
 import { TextField } from '../../../components/fields';
+import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import { FormDialog } from '../../../components/FormDialog';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
@@ -62,7 +63,8 @@ export function NameMergeHistory({
     if (editing) setUndoing(undefined);
   }
 
-  if (error) return <ProblemMessage error={error} action="Could not load the name's merge history" />;
+  // A failed first read is said; a failed read again (the window refocused) keeps the history and any open undo.
+  if (error && !merges) return <ProblemMessage error={error} action="Could not load the name's merge history" />;
   // As the Blazor page: nothing at all until there is a merge.
   if (!merges || merges.length === 0) return null;
 
@@ -72,6 +74,7 @@ export function NameMergeHistory({
       <h2 id="name-merges" className={styles.cardTitle} tabIndex={-1}>
         Merge history
       </h2>
+      {error && <ProblemMessage error={error} action="Could not read the name's merge history again" />}
       {done && (
         <StatusMessage kind="success" dismissible onDismiss={() => setDone(undefined)}>
           {done}
@@ -144,12 +147,13 @@ export function NameMergeHistory({
             sendingRef={sendingRef}
             onCancel={() => setUndoing(undefined)}
             onDone={async (text) => {
+              // Records, details and fields moved between the two names: everything shown may have changed (this
+              // name, its photos and details, the other areas' sections, the lists). Read before the dialog closes,
+              // so the merge just undone is never offered again meanwhile.
+              await queryClient.invalidateQueries();
               setUndoing(undefined);
               setDone(text);
-              // Records, details and fields moved between the two names: everything shown may have changed (this
-              // name, its photos and details, the other areas' sections, the lists).
-              await queryClient.invalidateQueries();
-              document.getElementById('name-merges')?.focus();
+              focusWhenPresent(() => document.getElementById('name-merges'));
             }}
           />
         )}
@@ -185,10 +189,9 @@ function UndoForm({
     setSending(true);
     sendingRef.current = true;
     setProblem(undefined);
+    let result;
     try {
-      const result = await unmergeName(merge.mergeId, reason.trim());
-      sendingRef.current = false;
-      await onDone(unmergeText(result));
+      result = await unmergeName(merge.mergeId, reason.trim());
     } catch (e) {
       sendingRef.current = false;
       const messages = validationMessages(e);
@@ -198,6 +201,13 @@ function UndoForm({
       }
       if (!messages?.reason || messages.other) setProblem(e);
       setSending(false);
+      return;
+    }
+    // Done: the dialog stays, "Undoing…", until everything is read again, then closes.
+    try {
+      await onDone(unmergeText(result));
+    } finally {
+      sendingRef.current = false;
     }
   };
   return (
