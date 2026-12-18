@@ -158,6 +158,8 @@ const DEFAULT_PAGES = [
     { route: '/app/names', clicks: ['button:has-text("Refine")'], as: 'name search refine' },
     { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile' },
     { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'name editing' },
+    { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add address")'], waitFor: '[role="dialog"]', as: 'name add address' },
+    { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Record a description")'], waitFor: '[role="dialog"]', as: 'name record description' },
     { route: '/app/names/new' },
     // The lock screen over a form (roadmap 1.5 PR 3b), asking for the password and the code as at the default lock.
     { route: '/app/incidents/new', lockScreen: true, waitFor: '[role="dialog"]:has-text("Session locked") input[type="password"]', as: 'lock screen' },

@@ -1,9 +1,11 @@
 // One name: read, and edited under its lock (Documents/specs/web-names.md, PR 2 and PR 3). The cards show what the
 // Blazor name page shows that /api/v1 returns; Modify turns them into fields in place, as the incident editor does.
-// The profile items, merge history, links and print are in the classic view, linked from here; Related records opens
-// the Relationships screen (classic retirement B3). The
-// photos are shown (NameMugshots) but added, made primary and removed in the classic view. The SSN is shown exactly
-// as the API returns it (masked); nothing here can show more.
+// The name index detail (aliases, other dates of birth, identifiers, scars, marks and tattoos, address history, e-mail
+// addresses, employers and the description history) is read and changed here (NameIndexDetail, classic retirement
+// B8a); the proposed updates, merge history, linked records and print are in the classic view, linked from here;
+// Related records opens the Relationships screen (classic retirement B3). The photos are shown (NameMugshots) but
+// added, made primary and removed in the classic view. The SSN is shown exactly as the API returns it (masked);
+// nothing here can show more.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -59,6 +61,7 @@ import { typedSearchState } from '../../components/typedSearch';
 import { NameMugshots } from './NameMugshots';
 import { usePicklistLabels } from './picklists';
 import { nameProfileSections } from './profileSections';
+import { NameIndexDetail } from './profile/NameIndexDetail';
 import styles from './names.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
@@ -339,6 +342,23 @@ function NameProfile({
     setStale(false);
     setNewestError(undefined);
     setShowingNewest(true);
+  };
+
+  // A description recorded in the name index detail is the record's current one when it is the newest: the name has
+  // changed, so it is read again, and the form takes the new values where the user has not changed them
+  // (useRefreshFromRead). The change is this edit's own, so the save that follows is checked against the version it
+  // made, not the one the edit began with; only when nothing else had moved the version first, so a change from
+  // elsewhere is still refused (as the Blazor page's OnProfileDescriptorsChangedAsync).
+  const descriptionRecorded = async () => {
+    const before = name.version;
+    try {
+      const fresh = await readName(name.id);
+      queryClient.setQueryData(nameKeys.detail(name.id), fresh);
+      if (baseVersion.current === before) baseVersion.current = fresh.version;
+    } catch {
+      // Read on the next focus or save instead: a save over the old version is refused as stale, which the screen shows.
+      void queryClient.invalidateQueries({ queryKey: nameKeys.detail(name.id) });
+    }
   };
 
   // A failed release call only leaves the lock to lapse on the server; the screen has stopped editing either way.
@@ -660,6 +680,16 @@ function NameProfile({
         </aside>
       </div>
 
+      <NameIndexDetail
+        name={name}
+        editing={editing}
+        canWrite={canEdit && !stale}
+        settings={settings}
+        today={today}
+        onActivity={() => lock.noteActivity()}
+        onDescriptionRecorded={descriptionRecorded}
+      />
+
       <ConfirmDialog
         isOpen={confirmBusiness}
         title="Change this name to a business?"
@@ -828,8 +858,7 @@ function ClassicLinks({
         More in the classic view
       </h2>
       <p className={styles.muted}>
-        Not in the new interface yet: aliases, other dates of birth, identifiers, scars and tattoos, address history,
-        emails, employers, description history, adding or changing photos and proposed updates.
+        Not in the new interface yet: adding or changing photos, proposed updates, merge history and linked records.
       </p>
       <ul className={styles.linkList}>
         <li>

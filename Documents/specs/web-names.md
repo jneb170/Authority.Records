@@ -39,6 +39,13 @@ Keep this list current. A restarted session picks up from the first unchecked li
 - [x] **Shared form refresh** (after #332): the editor's refresh from the newest read and
   the version its edit began with use `useRefreshFromRead(form, latest, { paused: sending })`
   and `useEditBaseVersion` (`web/src/components/formRefresh.ts`) in place of its own copies.
+- [x] **Name index detail** (classic retirement B8a): the profile's repeating detail and
+  description history, read and changed on the React profile. See "As built: name index
+  detail (B8a)" below.
+- [ ] **Classic retirement B8b and B8c**: proposed updates, the primary and secondary
+  address choice, photo management, merge history and linked records, the driver's licence
+  search; then B8d removes the classic `NameList` and `NameDetails`
+  (`Documents/classic-retirement-plan.md`, B8).
 
 ## Who it is for
 
@@ -159,9 +166,10 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   select's options, never a stored value's label. An id with no label shows "Unknown
   value", and labels that could not be read show "Could not load this value": never blank,
   never hidden (`labelFor` in `picklists.ts`).
-- **Not yet in the API** (gaps 2 to 9): aliases, other dates of birth, identifiers, scars
-  and tattoos, address history, emails, employers, description history, the mugshot
-  gallery, proposed updates, merge history, linked records, relationships, print. One card
+- **Name index detail:** built in classic retirement B8a (see "As built: name index detail
+  (B8a)").
+- **Not yet on this screen** (gaps 4, 5 and 7 to 9): the mugshot gallery's changes,
+  proposed updates, merge history, linked records, print. One card
   "More in the classic view" lists them with a link to `/names/{recordNumber}` (and
   `/names/{recordNumber}/print`; relationships moved to the React Relationships screen, linked
   from the header, in classic retirement B3), shown only to
@@ -269,6 +277,42 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
    from the list. Restore belongs with a deleted-names view, out of scope here.
 6. **The live match panel's delay is 400 ms** (Blazor: 300 ms over SignalR); not an agency
    setting, as it changes nothing an agency decides.
+
+## As built: name index detail (B8a)
+
+`web/src/features/names/profile/` (`NameIndexDetail.tsx`, `profileDialogs.tsx`, `profileApi.ts`,
+`BusinessPicker.tsx`), mounted under the profile's cards in `NameScreen.tsx`, ports the Blazor
+`NameProfilePanel`:
+
+- **Read:** one card, "Name index detail", over `GET /names/{id}/profile` (`name.read`), with a
+  section per kind: aliases ("Trade names and aliases" for a business), other dates of birth,
+  identifiers, scars, marks and tattoos, address history, e-mail addresses, employment and the
+  description history. A business shows aliases, identifiers, addresses and e-mail addresses only
+  (the server refuses the person-only kinds on one). Each entry says when it was recorded, by whom
+  for a user who may read display names (`records.read`, as the record card), and the report it
+  came from, linked by its `by-number` address when the reader may see it (otherwise "a report
+  (type) you cannot open"). An address links its location's `by-number` address; one the server
+  withholds (no `location.read`) says "An address your role cannot read". An employer linked to a
+  business links that name.
+- **Change:** only while the user edits the name (holds its lock) and may write it, as the Blazor
+  panel's `CanModify`: Add, Correct and Remove per entry, each saved at once in a dialog
+  (`FormDialog`) and put in the cache from the profile the server answers; otherwise a writer is
+  told "Press Modify to add, correct or remove these details". Remove asks first; the server keeps
+  the entry in the name's history. Each change counts as activity on the lock. The dialogs check
+  what the commands' validators check (required fields, lengths, no date after the agency's today,
+  an end date not before its start, a date of birth after 1900) and put the server's validation
+  errors on their fields. An identifier that matches another name (409 `name.possible-duplicate`)
+  shows the shared `DuplicateReviewPanel` in the dialog, and Save anyway sends the review. An
+  address is chosen with the shared `LocationPicker` (`location.read`, and `location.write` to
+  create one); an employer is typed, and may link a business found by name (`BusinessPicker`,
+  `POST /names/search` with `nameType: Business`).
+- **Description:** "Record a description" (person only) sends `PUT /names/{id}/descriptors` with the
+  date (today by default) and any of height (feet and inches), weight, hair, eyes and skin tone; at
+  least one is needed. The newest entry changes the name, so the profile reads the name again; the
+  form takes the new values where the user has not changed them, and the save that follows is
+  checked against the version the description made when nothing else had moved it (the Blazor
+  page's `OnProfileDescriptorsChangedAsync`).
+- **Not carried over:** the panel's per-row table layout (entries are cards, which fit a phone).
 
 ## What the API cannot do yet
 
