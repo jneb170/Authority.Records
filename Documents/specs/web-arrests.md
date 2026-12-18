@@ -123,6 +123,23 @@ What only the classic arrest page (`ArrestDetails.razor`) still offered moved he
 - Left for B11b: the header's "Open in the classic view", the page itself, its redirect rows and the server links
   (`GetNameLinksHandler`, `AuditLogQueryExecutor`) to `/arrests/{n}`.
 
+## As built: classic retirement B11b
+
+The classic arrest page, the last classic record page, is removed:
+
+- `/arrests/{n}` and `/incidents/{i}/arrests/{n}` are `ClassicRedirects` rows to `/app/arrests/by-number/{n}` under the
+  page's `arrest.read` policy, the number named `ArrestRecordNumber` (and the incident's `IncidentRecordNumber`), so a
+  refusal names the arrest first and then the incident, as the page's did. The page's `?autoModify=true` (read as the
+  page bound it) becomes `?modify=1`, which the `by-number` route now carries on to the arrest's own address
+  (`ArrestByNumberScreen`); nothing else the address carried is passed on.
+- `?modify=1` on arrival goes through Modify (`modifyOnArrival`), not a plain lock: an approved arrest report asks why
+  first, as the Modify button does, and nothing is locked until the user answers. The create screen's hand-over uses
+  the same switch on a draft, which needs no reason.
+- The header's "Open in the classic view" is gone. A name's links (`GetNameLinksHandler`, its own arrests and an
+  involvement on an arrest) and the audit log's arrest rows (`AuditLogQueryExecutor`) open `/app/arrests/by-number/{n}`.
+- The classic page's warrant line (`ActiveWarrantsLine`) is the React arrest's "Warrants on the arrestee" section;
+  its print dialog is the React Print report; its photos and NIBRS section came over in B11a.
+
 ## As built: warn, don't block, on drafts
 
 Usability item 7 (`Documents/backlog-react-usability.md`; rulings in `Documents/rulings/usability.md`). Where the
