@@ -16,7 +16,7 @@ describe('parseHeight', () => {
     ['506', 66],
     ['600', 72],
     ['411', 59],
-    // A leading 0: inches, as a licence prints them.
+    // A leading 0: inches, as a licence's barcode encodes them.
     ['070', 70],
     ['072', 72],
     // Two digits are inches; one digit is feet.
