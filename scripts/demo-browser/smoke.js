@@ -3,7 +3,7 @@
 // and writes screenshots to $DEMO_WORK_DIR/shots (default /tmp/authority-demo/shots).
 //
 //   scripts/run-local-demo.sh --fresh
-//   node scripts/demo-browser/smoke.js            # or pass routes: node smoke.js /arrests/10000 /names
+//   node scripts/demo-browser/smoke.js            # or pass routes: node smoke.js /arrests/10000 /app/names
 //   SMOKE_STRICT=1 node scripts/demo-browser/smoke.js   # exit 1 if any page is flagged (CI)
 const { start } = require('./lib');
 
