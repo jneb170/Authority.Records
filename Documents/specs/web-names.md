@@ -352,9 +352,9 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   before the release, while the lock the server checks is still held; "Saved." says it was
   applied, and a refusal there says the name was saved but the proposal could not be marked
   applied (it stays waiting). Released, discarded or replaced by the newest version unsaved,
-  the proposal waits again. **Dismiss** asks first ("Dismiss these details?", or "Dismiss update 2
-  of 3?" when there are several; Keep takes
-  focus), needs no lock, and says, focused, that the record was not changed.
+  the proposal waits again. **Dismiss** asks first ("Dismiss these details?", or "Dismiss update
+  2 of 3?" when there are several; Keep takes focus), needs no lock, and says, focused, that the
+  record was not changed.
 - **A proposed SSN** goes into the form as the proposal's id and masked value
   (`ssnProposalId`, `ssnProposalMasked`), never digits: the SSN field shows it masked with
   "Type another" and "Keep current", and the save sends the masked value with
