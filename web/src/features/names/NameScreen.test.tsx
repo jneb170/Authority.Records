@@ -45,6 +45,25 @@ vi.mock('../../auth/session', () => ({
   useCurrentUser: () => user,
   hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
 }));
+// The name index detail (profile/NameIndexDetail.tsx) has its own tests: here it reads an empty profile.
+vi.mock('./profile/profileApi', async (original) => ({
+  ...(await original<typeof import('./profile/profileApi')>()),
+  nameProfileQuery: (id: string) => ({
+    queryKey: ['names', 'profile', id],
+    queryFn: () =>
+      Promise.resolve({
+        nameId: id,
+        aliases: [],
+        additionalDatesOfBirth: [],
+        identifiers: [],
+        scarsMarksTattoos: [],
+        addresses: [],
+        emails: [],
+        employers: [],
+        descriptorHistory: [],
+      }),
+  }),
+}));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => Promise.resolve(record) }),

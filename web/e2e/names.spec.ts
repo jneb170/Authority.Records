@@ -243,6 +243,61 @@ test('a new name starts from the search, shows the possible matches while typing
   noErrors();
 });
 
+test('the name index detail: add, correct and remove entries while editing, and record a description', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  // A name of the test's own, so no other test sees its entries.
+  const unique = `Zyp${Date.now().toString(36)}`;
+  await page.goto('/app/names/new');
+  await page.getByRole('textbox', { name: /Last name/ }).fill(unique);
+  await page.getByRole('textbox', { name: 'First name' }).fill('Lee');
+  await page.getByRole('button', { name: /Create name/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${unique}, Lee`) })).toBeVisible();
+
+  const detail = page.getByRole('region', { name: 'Name index detail' });
+  await expect(detail.getByText('Press Modify to add, correct or remove these details.')).toBeVisible();
+  await expect(detail.getByRole('button', { name: 'Add alias' })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+
+  await detail.getByRole('button', { name: 'Add alias' }).click();
+  const aliasDialog = page.getByRole('dialog', { name: 'Add an alias' });
+  await aliasDialog.getByRole('textbox', { name: /Last name/ }).fill('Lefty');
+  await aliasDialog.getByRole('button', { name: 'Add alias' }).click();
+  await expect(detail.getByText('Alias added.')).toBeVisible();
+  const aliases = detail.getByRole('region', { name: /Aliases and other names/ });
+  await expect(aliases.getByText('Lefty', { exact: true })).toBeVisible();
+
+  await aliases.getByRole('button', { name: 'Correct alias Lefty' }).click();
+  const correct = page.getByRole('dialog', { name: 'Correct the alias' });
+  await correct.getByRole('textbox', { name: /Last name/ }).fill('Lefty Lou');
+  await correct.getByRole('button', { name: 'Save correction' }).click();
+  await expect(aliases.getByText('Lefty Lou', { exact: true })).toBeVisible();
+
+  await detail.getByRole('button', { name: 'Record a description' }).click();
+  const description = page.getByRole('dialog', { name: 'Record a description' });
+  await description.getByRole('textbox', { name: 'Height, feet' }).fill('5');
+  await description.getByRole('textbox', { name: 'Height, inches' }).fill('9');
+  await description.getByRole('button', { name: 'Record description' }).click();
+  await expect(detail.getByText('Description recorded.')).toBeVisible();
+  await expect(detail.getByRole('region', { name: 'Description history' }).getByText('5′ 9″')).toBeVisible();
+
+  await aliases.getByRole('button', { name: 'Remove alias Lefty Lou' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(detail.getByText('Alias Lefty Lou removed.')).toBeVisible();
+  await expect(aliases.getByText('None recorded.')).toBeVisible();
+
+  // The name's own save still goes through after the description changed the record, and keeps its new height
+  // (the edit's base version after a description, with the form already changed, is NameEditor.test.tsx's).
+  await page.getByRole('textbox', { name: 'Middle name' }).fill('Ray');
+  await page.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(page.getByText('5′ 9″').first()).toBeVisible();
+  noErrors();
+});
+
 test('deleting a name leaves for the list, where the notice says so and keeps focus', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);

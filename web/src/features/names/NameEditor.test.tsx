@@ -3,7 +3,7 @@
 // the API are replaced as in NameScreen.test.tsx.
 import type { ReactNode } from 'react';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { ApiProblem } from '../../api/problems';
@@ -31,6 +31,7 @@ const saveName = vi.fn();
 const readsOfRecord = vi.fn(() => Promise.resolve(record));
 // "Show the newest version" reads the record outside the cache; by default as the test's record now is.
 const readName = vi.fn();
+const recordDescriptors = vi.fn();
 const deleteName = vi.fn();
 const navigate = vi.fn();
 const lock = {
@@ -92,6 +93,26 @@ vi.mock('../../locks/useRecordLock', async () => {
     },
   };
 });
+// The name index detail (profile/NameIndexDetail.tsx) has its own tests: here it reads an empty profile.
+vi.mock('./profile/profileApi', async (original) => ({
+  ...(await original<typeof import('./profile/profileApi')>()),
+  nameProfileQuery: (id: string) => ({
+    queryKey: ['names', 'profile', id],
+    queryFn: () =>
+      Promise.resolve({
+        nameId: id,
+        aliases: [],
+        additionalDatesOfBirth: [],
+        identifiers: [],
+        scarsMarksTattoos: [],
+        addresses: [],
+        emails: [],
+        employers: [],
+        descriptorHistory: [],
+      }),
+  }),
+  recordDescriptors: (...args: unknown[]) => recordDescriptors(...args) as unknown,
+}));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => readsOfRecord() as unknown }),
@@ -169,6 +190,7 @@ beforeEach(() => {
   saveName.mockReset();
   readName.mockReset();
   readName.mockImplementation(() => Promise.resolve(record));
+  recordDescriptors.mockReset();
   readsOfRecord.mockReset();
   readsOfRecord.mockImplementation(() => Promise.resolve(record));
   deleteName.mockReset();
@@ -360,6 +382,45 @@ describe('the name editor', () => {
       ),
     );
     expect(lastName()).toHaveValue('Carterx');
+  });
+
+  it('saves over the version a description it recorded made, keeping what was typed and taking the new height', async () => {
+    recordDescriptors.mockResolvedValue({ entryId: 'd1', profile: null });
+    saveName.mockResolvedValue({ ...base, version: 'v3' });
+    const u = await open({ ...base, version: 'v1', heightInches: 70 } as Name);
+    // The form has a change of its own when the description is recorded.
+    await u.type(lastName(), 'x');
+    // The description made the name's newest version, with the new height.
+    readName.mockResolvedValue({ ...base, version: 'v2', heightInches: 72 });
+    await u.click(screen.getByRole('button', { name: 'Record a description' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Record a description' });
+    await u.type(within(dialog).getByRole('textbox', { name: 'Height, feet' }), '6');
+    await u.click(within(dialog).getByRole('button', { name: 'Record description' }));
+    expect(await screen.findByText('Description recorded.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /Height \(ft\)/ })).toHaveValue('6'));
+    expect(lastName()).toHaveValue('Carterx');
+
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({ expectedVersion: 'v2', lastOrBusinessName: 'Carterx' });
+  });
+
+  it('keeps the version the edit began with when someone else had moved it before the description', async () => {
+    recordDescriptors.mockResolvedValue({ entryId: 'd1', profile: null });
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.type(lastName(), 'x');
+    // A newer read arrives while the form has changes: the edit's base stays v1.
+    act(() => client.setQueryData(['names', 'detail', base.id], { ...base, version: 'v5' }));
+    readName.mockResolvedValue({ ...base, version: 'v6', heightInches: 72 });
+    await u.click(screen.getByRole('button', { name: 'Record a description' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Record a description' });
+    await u.type(within(dialog).getByRole('textbox', { name: 'Height, feet' }), '6');
+    await u.click(within(dialog).getByRole('button', { name: 'Record description' }));
+    expect(await screen.findByText('Description recorded.')).toBeInTheDocument();
+    saveName.mockResolvedValue({ ...base, version: 'v7' });
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({ expectedVersion: 'v1' });
   });
 
   it('offers no second Save while a save is still being answered', async () => {

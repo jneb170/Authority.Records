@@ -61,7 +61,7 @@ import { formatDate, todayIn } from './dates';
 import { serverErrors, type FieldErrors } from './structureForms';
 import { shiftTimes } from './ShiftsScreen';
 import { unitPath } from './unitTree';
-import { useFocusFirstInvalid } from './useFocusFirstInvalid';
+import { useFocusFirstInvalid } from '../../components/useFocusFirstInvalid';
 import styles from './admin.module.css';
 
 const isGuid = (value: string) => z.guid().safeParse(value).success;
