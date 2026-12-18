@@ -132,6 +132,13 @@ vi.mock('../../api/lookups', async (original) => ({
     queryFn: () => Promise.resolve({ id, recordNumber: 20000, streetLine: '100 Main St', city: 'Plano', zip: '75074' }),
   }),
 }));
+// The merge history (merges/, tested there): one merge that can be undone, so the edit's hold on it shows.
+let merges: unknown[] = [];
+vi.mock('./merges/mergesApi', async (original) => ({
+  ...(await original<typeof import('./merges/mergesApi')>()),
+  nameMergesQuery: (id: string) => ({ queryKey: ['names', 'merges', id], queryFn: () => Promise.resolve(merges) }),
+  nameLinksQuery: (id: string) => ({ queryKey: ['names', 'links', id], queryFn: () => Promise.resolve([]) }),
+}));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
   nameQuery: (id: string) => ({ queryKey: ['names', 'detail', id], queryFn: () => readsOfRecord() as unknown }),
@@ -218,6 +225,7 @@ beforeEach(() => {
   lock.startResult = 'editing';
   user.permissions = allPermissions;
   proposals = [];
+  merges = [];
   resolveProposal.mockReset();
   resolveProposal.mockImplementation(() => Promise.resolve());
 });
@@ -706,6 +714,47 @@ describe('the name editor', () => {
     await u.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleteName).toHaveBeenCalled());
     expect(screen.queryByText(/Could not delete the name/)).toBeNull();
+  });
+});
+
+describe('photos and merges while editing (classic retirement B8c)', () => {
+  it('offers the photos while the lock is held, and the undo of a merge only once it is released', async () => {
+    user.permissions = [...allPermissions, 'records.write', 'name.merge'];
+    merges = [
+      {
+        mergeId: 'm1',
+        survivorNameId: base.id,
+        survivorRecordNumber: 10000,
+        retiredNameId: 'r',
+        retiredRecordNumber: 10002,
+        mergedAtUtc: '2026-12-01T18:00:00',
+        mergedByUserId: 'u',
+        reason: 'Same person.',
+        evidence: [],
+        unmergedAtUtc: null,
+        unmergedByUserId: null,
+        unmergeReason: null,
+        canUndo: true,
+        isUndone: false,
+      },
+    ];
+    await show();
+    expect(await screen.findByText('Press Modify to add, change or remove photos.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Undo merge of/ })).toBeInTheDocument();
+    const u = userEvent.setup();
+    await u.click(screen.getByRole('button', { name: /^Modify/ }));
+    expect(await screen.findByRole('button', { name: 'Add a photo' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Undo merge of/ })).toBeNull();
+    expect(screen.getByText('Save or release the name to undo this merge.')).toBeInTheDocument();
+    // Changes still unsaved once the lock has gone (lost, not got back) hold the undo back too; the photos wait for
+    // the lock.
+    await u.type(lastName(), 'x');
+    act(() => lock.setMode('view'));
+    expect(screen.getByText('Save or release the name to undo this merge.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add a photo' })).toBeNull();
+    // Discarded: the undo is offered again.
+    await u.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(await screen.findByRole('button', { name: /Undo merge of/ })).toBeInTheDocument();
   });
 });
 

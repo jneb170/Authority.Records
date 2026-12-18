@@ -161,6 +161,10 @@ const DEFAULT_PAGES = [
     { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'name editing' },
     { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add address")'], waitFor: '[role="dialog"]', as: 'name add address' },
     { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Record a description")'], waitFor: '[role="dialog"]', as: 'name record description' },
+    // Classic retirement B8c: the photo dialog while editing, and the linked records' move form (the first row's name
+    // has an arrest or citation pointing at it).
+    { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a photo")'], waitFor: '[role="dialog"]', as: 'name add photo' },
+    { route: '/app/names', clicks: ['[role="row"][data-href]', 'button:has-text("Move to another name")'], waitFor: 'form[aria-label^="Move "]', as: 'name move linked record' },
     { route: '/app/names/new' },
     // The lock screen over a form (roadmap 1.5 PR 3b), asking for the password and the code as at the default lock.
     { route: '/app/incidents/new', lockScreen: true, waitFor: '[role="dialog"]:has-text("Session locked") input[type="password"]', as: 'lock screen' },
