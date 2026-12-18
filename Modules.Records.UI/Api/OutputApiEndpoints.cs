@@ -44,8 +44,9 @@ public static class OutputApiEndpoints
 
     private const string NameReportNotes =
         "Optional body: `recipient`, who the copy is for; `sections` must be absent or empty (the name record has no optional " +
-        "sections). Needs records.print and name.read. A victim with a pseudonym in force is printed without their name, " +
-        "identifiers or record number. The print is logged under the output number it carries.";
+        "sections). Needs records.print and name.read. Where the agency's screens show pseudonyms, a victim with a pseudonym in " +
+        "force (or a record merged into one) is printed without their name, identifiers or record number. The print is logged " +
+        "under the output number it carries.";
 
     private const string ExportNotes =
         "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row " +

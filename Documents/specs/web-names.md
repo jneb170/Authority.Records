@@ -532,8 +532,9 @@ layout in the React app.
   `RecordReport`: identity, physical description, identification (the SSN's last four only, as the page printed it),
   driver's licence and the record's created and changed times; a business prints its name and the record only. A
   merged record says it was merged, without naming the name it went into. It is logged (`RecordOutputs.NamePrint`, now in the format `Pdf`), and a
-  person under the agency's adult age marks the print as juvenile, as the other prints do. A victim with a pseudonym in
-  force (roadmap 1.27) is printed without their name, date and place of birth, identifiers, licence or record number,
+  person under the agency's adult age marks the print as juvenile, as the other prints do. Where the agency's screens
+  show pseudonyms (`PseudonymOnScreens`; the name print follows the screens), a victim with a pseudonym in force (roadmap
+  1.27), or a record merged into one (`ScreenPseudonyms.ForNameAsync` now follows a merged record to its survivor), is printed without their name, date and place of birth, identifiers, licence or record number,
   in the label and so the file name too; the pseudonym is named only to a printer who may see the true name, as the
   page decided. `RecordNamePrintCommand` and `RecordedPrint` went with the page.
 - **API:** `POST /names/{id}/report` and `POST /names/by-number/{n}/report` (`OutputApiEndpoints`), the body's

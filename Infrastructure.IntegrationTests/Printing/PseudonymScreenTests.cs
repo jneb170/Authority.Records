@@ -1,3 +1,4 @@
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -421,6 +422,30 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
         Assert.StartsWith("Name ", suspect.RecordLabel, StringComparison.Ordinal);
         Assert.NotEqual("Name record", suspect.RecordLabel);
         Assert.DoesNotContain(PrintedWords(suspect), w => w == "Withheld");
+    }
+
+    [Fact]
+    public async Task A_duplicate_merged_into_a_protected_victim_prints_as_the_victim_does()
+    {
+        // The duplicate had no link of its own: only the name it went into ties it to the incident. It is the same person,
+        // so its print withholds as the victim's does, for everyone (classic retirement B10, review round 2).
+        var report = await ReportAsync();
+        var duplicate = await CreateNameAsync("Pseudovictim", "Alma", Adult, ssn: "512-86-4321");
+        long duplicateNumber;
+        await using (var db = CreateDb())
+            duplicateNumber = await db.Names.Where(n => n.Id == duplicate).Select(n => n.RecordNumber).SingleAsync();
+        await Send(new MergeNamesCommand(report.VictimNameId, duplicate, [], "Same person: fingerprints match"));
+
+        foreach (var who in new[] { NonHolder, Holder })
+        {
+            ActWith(who);
+            var print = await Send(new PrintNameReportCommand(duplicate));
+            var words = PrintedWords(print);
+            Assert.DoesNotContain(words, w => w.Contains("Pseudovictim", StringComparison.OrdinalIgnoreCase) || w.Contains("Alma", StringComparison.Ordinal));
+            IdentifierLeakAssert.NotInText(string.Join("\n", words) + "\n" + print.FileName,
+                duplicateNumber.ToString(System.Globalization.CultureInfo.InvariantCulture), "1980", "4321");
+            Assert.Equal("Name record", print.RecordLabel);
+        }
     }
 
     /// <summary>Every word a record print carries in its sections.</summary>

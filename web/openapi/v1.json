@@ -53903,7 +53903,7 @@
     },
     "/api/v1/names/by-number/{recordNumber}/report": {
       "post": {
-        "description": "Optional body: `recipient`, who the copy is for; `sections` must be absent or empty (the name record has no optional sections). Needs records.print and name.read. A victim with a pseudonym in force is printed without their name, identifiers or record number. The print is logged under the output number it carries.",
+        "description": "Optional body: `recipient`, who the copy is for; `sections` must be absent or empty (the name record has no optional sections). Needs records.print and name.read. Where the agency's screens show pseudonyms, a victim with a pseudonym in force (or a record merged into one) is printed without their name, identifiers or record number. The print is logged under the output number it carries.",
         "parameters": [
           {
             "in": "path",
@@ -55709,7 +55709,7 @@
     },
     "/api/v1/names/{id}/report": {
       "post": {
-        "description": "Optional body: `recipient`, who the copy is for; `sections` must be absent or empty (the name record has no optional sections). Needs records.print and name.read. A victim with a pseudonym in force is printed without their name, identifiers or record number. The print is logged under the output number it carries.",
+        "description": "Optional body: `recipient`, who the copy is for; `sections` must be absent or empty (the name record has no optional sections). Needs records.print and name.read. Where the agency's screens show pseudonyms, a victim with a pseudonym in force (or a record merged into one) is printed without their name, identifiers or record number. The print is logged under the output number it carries.",
         "parameters": [
           {
             "in": "path",

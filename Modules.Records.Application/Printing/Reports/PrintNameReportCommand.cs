@@ -17,9 +17,10 @@ namespace Modules.Records.Application.Printing.Reports;
 /// Prints a name record (1.7; a PDF since classic retirement B10, when the browser-printed classic page went): the
 /// identity, physical description, identifiers and driver's licence of a person, or a business's name, and when the
 /// record was made and changed. The name is read through the query its screen uses, so <c>name.read</c> and the name's
-/// visibility apply; the print is logged before it is returned. A victim with a pseudonym in force is printed without
-/// their name, date and place of birth, identifiers, licence or record number, whoever prints it, as every print does
-/// (roadmap 1.27); the pseudonym stands in their place only for a printer who may see the true name.
+/// visibility apply; the print is logged before it is returned. Where the agency's screens show pseudonyms
+/// (<c>PseudonymOnScreens</c>, roadmap 1.27; the name print follows the screens), a victim with a pseudonym in force, or a
+/// record merged into one, is printed without their name, date and place of birth, identifiers, licence or record number,
+/// whoever prints it; the pseudonym stands in their place only for a printer who may see the true name.
 /// </summary>
 [RequiresPermission(Permissions.RecordsPrint)]
 [Audited(AuditKind.Print)]
