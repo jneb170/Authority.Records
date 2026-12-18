@@ -125,7 +125,7 @@
     --bs-btn-color: var(--ar-danger-ink);
 }
 
-/* Bootstrap's #ffc107 text is about 1.6:1 on white; this amber (as .record-pill-warning) is about 6:1. */
+/* Bootstrap's #ffc107 text is about 1.6:1 on white; this amber (--ar-warn-ink) is about 6:1. */
 .btn-outline-warning {
     --bs-btn-color: var(--ar-warn-ink);
 }

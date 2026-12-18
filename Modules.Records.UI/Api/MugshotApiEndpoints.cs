@@ -17,7 +17,7 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// A name's and an arrest's photos over HTTP (1.25 PR 12b, slice E): the gallery, an upload, the primary photo and a
-/// removal, with the same routes for both, sending the requests the photo gallery sends (<c>MugshotService</c>). The
+/// removal, with the same routes for both, sending the requests the classic photo gallery sent (removed in classic retirement B11b). The
 /// image itself is served by <c>MugshotEndpoints</c> at each photo's <c>publicUrl</c>, under the same sign-in.
 /// </summary>
 /// <remarks>

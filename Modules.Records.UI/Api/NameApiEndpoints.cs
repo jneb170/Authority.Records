@@ -21,7 +21,7 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// The Master Name Index over HTTP: list and filter, read, search before create, create, and edit the name's details
-/// under the record lock. Each endpoint sends the MediatR request the Names pages send (see <c>NameService</c>), so
+/// under the record lock. Each endpoint sends the MediatR request the classic Names pages sent (removed in classic retirement), so
 /// permissions, validation, the duplicate check (issue #128), the demo quota and lock ownership are the server's.
 /// Names are shared by every agency in the jurisdiction (issue #118); a name in another jurisdiction is a 404.
 /// </summary>

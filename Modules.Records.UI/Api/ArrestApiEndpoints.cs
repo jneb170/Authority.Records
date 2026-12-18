@@ -34,8 +34,8 @@ namespace Modules.Records.UI.Api;
 /// <summary>
 /// Arrests over HTTP (roadmap 1.25 slice B): list, read, create, save under the record lock, the lifecycle (open,
 /// finalize, close, archive), delete, the deleted arrests and restore, the arrest's charges, incidents and narratives, and the arrests on an
-/// incident. Each endpoint sends the MediatR request the arrest pages send (see <c>ArrestService</c> and
-/// <c>NarrativeService</c>), so permissions, validation, the demo quota, lock ownership and lifecycle rules are the
+/// incident. Each endpoint sends the MediatR request the classic arrest page sent (removed in classic
+/// retirement B11b), so permissions, validation, the demo quota, lock ownership and lifecycle rules are the
 /// server's. The tenant query filters decide what exists: another agency's arrest is a 404.
 /// </summary>
 /// <remarks>
