@@ -23,7 +23,7 @@ import {
   type UnitValues,
 } from './structureForms';
 import { kindName, parentChoices, unitPath, UnitKind } from './unitTree';
-import { useFocusFirstInvalid } from './useFocusFirstInvalid';
+import { useFocusFirstInvalid } from '../../components/useFocusFirstInvalid';
 import styles from './admin.module.css';
 
 export type UnitDialogMode =

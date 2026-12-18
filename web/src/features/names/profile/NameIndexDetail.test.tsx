@@ -311,6 +311,51 @@ describe('NameIndexDetail', () => {
   });
 });
 
+describe('NameIndexDetail, the details', () => {
+  it('focuses the first field a refused save marks, and names each dialog with its article', async () => {
+    const u = userEvent.setup();
+    show(person, true);
+    await u.click(await screen.findByRole('button', { name: 'Add scar, mark or tattoo' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a scar, mark or tattoo' });
+    await u.click(within(dialog).getByRole('button', { name: 'Add scar, mark or tattoo' }));
+    await waitFor(() => expect(within(dialog).getByRole('textbox', { name: /Description/ })).toHaveFocus());
+  });
+
+  it('offers no new address to a role that cannot read locations, and says why', async () => {
+    const saved = user.permissions;
+    user.permissions = saved.filter((p) => p !== 'location.read');
+    try {
+      show(person, true);
+      const addresses = await screen.findByRole('region', { name: /Address history/ });
+      expect(within(addresses).queryByRole('button', { name: 'Add address' })).toBeNull();
+      expect(within(addresses).getByText(/cannot read locations/)).toBeInTheDocument();
+    } finally {
+      user.permissions = saved;
+    }
+  });
+
+  it('says so when the name already had the entry, or the description was already in effect', async () => {
+    const existing = { id: 'e1', address: 'mc@example.com', provenance: recorded };
+    profile = { ...empty, emails: [existing] };
+    saveProfileItem.mockResolvedValue({ itemId: 'e1', profile });
+    recordDescriptors.mockResolvedValue({ entryId: null, profile });
+    const u = userEvent.setup();
+    const { onDescriptionRecorded } = show(person, true);
+    await u.click(await screen.findByRole('button', { name: 'Add e-mail address' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add an e-mail address' });
+    await u.type(within(dialog).getByRole('textbox', { name: /E-mail address/ }), 'MC@example.com');
+    await u.click(within(dialog).getByRole('button', { name: 'Add e-mail address' }));
+    expect(await screen.findByText('That e-mail address is already on the name.')).toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: 'Record a description' }));
+    const description = await screen.findByRole('dialog', { name: 'Record a description' });
+    await u.type(within(description).getByRole('textbox', { name: 'Weight (lb)' }), '180');
+    await u.click(within(description).getByRole('button', { name: 'Record description' }));
+    expect(await screen.findByText(/Nothing was recorded/)).toBeInTheDocument();
+    expect(onDescriptionRecorded).not.toHaveBeenCalled();
+  });
+});
+
 describe('checks before sending', () => {
   it('needs a part of the description, within the server’s ranges, and no date after today', () => {
     expect(checkDescription({ effectiveDate: '2026-06-01' }, '2026-06-01').found.description).toBeDefined();

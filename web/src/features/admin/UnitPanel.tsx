@@ -32,7 +32,7 @@ import {
 } from './structureForms';
 import { UnitDialog, type UnitDialogMode } from './UnitDialog';
 import { describeUnit, unitPath } from './unitTree';
-import { useFocusFirstInvalid } from './useFocusFirstInvalid';
+import { useFocusFirstInvalid } from '../../components/useFocusFirstInvalid';
 import styles from './admin.module.css';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 

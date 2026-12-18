@@ -16,7 +16,7 @@ import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
 import { formatInstant, utcInstant } from '../../../time/zonedTime';
-import { displayNamesQuery, type Name } from '../api';
+import { displayNamesQuery, unlessDeleted, type Name } from '../api';
 import { calendarDate, formatDate, formatHeight } from '../nameDisplay';
 import { DescriptionDialog, ItemDialog, kindText, type Editing } from './profileDialogs';
 import {
@@ -63,7 +63,11 @@ export function NameIndexDetail({
   const queryClient = useQueryClient();
   const isPerson = name.nameType !== 'Business';
   const mayChange = editing && canWrite;
-  const { data: profile, error: readError } = useQuery(nameProfileQuery(name.id));
+  // Not read again once this screen deleted the name: the deleted name's profile answers 404.
+  const { data: profile, error: readError } = useQuery({
+    ...nameProfileQuery(name.id),
+    enabled: unlessDeleted(queryClient, name.id),
+  });
   // Who recorded each entry, by name, for a user who may read display names (records.read), as the record card does.
   const canReadNames = hasPermission(user, Permissions.recordsRead);
   const recorders =
@@ -100,11 +104,18 @@ export function NameIndexDetail({
       await removeProfileItem(name.id, r.kind, r.id);
       await queryClient.invalidateQueries({ queryKey: nameProfileKey(name.id) });
       setDone(`${capitalise(r.what)} removed.`);
+      // The entry and its Remove button have gone: the focus goes to its section's heading.
+      document.getElementById(sectionId(r.kind))?.focus();
     } catch (e) {
       setError(e);
+      // A refusal may be because someone else removed it already: the list shows what is there now.
+      void queryClient.invalidateQueries({ queryKey: nameProfileKey(name.id) });
     }
   };
 
+  // A new address is a location chosen from the index, which needs location.read (the server refuses one without);
+  // an address already on the name can still be corrected.
+  const canAddAddress = hasPermission(user, Permissions.locationRead);
   const section = <T extends { id: string; provenance: Provenance }>(props: {
     kind: ProfileKind;
     title: string;
@@ -114,14 +125,19 @@ export function NameIndexDetail({
   }) => (
     <DetailSection
       key={props.kind}
-      id={`name-detail-${props.kind}`}
+      id={sectionId(props.kind)}
       title={props.title}
       items={props.items}
       mayChange={mayChange}
       one={kindText[props.kind].one}
       describe={props.describe}
       recorded={recorded}
-      onAdd={() => start(props.edit())}
+      onAdd={props.kind === 'addresses' && !canAddAddress ? undefined : () => start(props.edit())}
+      cannotAdd={
+        props.kind === 'addresses' && !canAddAddress
+          ? 'Your role cannot read locations, so an address cannot be added here.'
+          : undefined
+      }
       onCorrect={(item) => start(props.edit(item))}
       onRemove={(item) => setRemoving({ kind: props.kind, id: item.id, what: props.describe(item).what })}
     />
@@ -277,9 +293,13 @@ export function NameIndexDetail({
           nameId={name.id}
           today={today}
           onCancel={() => setOpen(undefined)}
-          onRecorded={async (next) => {
-            saved(next, 'Description recorded.');
-            await onDescriptionRecorded();
+          onActivity={onActivity}
+          onRecorded={async (next, changed) => {
+            saved(
+              next,
+              changed ? 'Description recorded.' : 'Nothing was recorded: that description was already in effect.',
+            );
+            if (changed) await onDescriptionRecorded();
           }}
         />
       ) : (
@@ -291,7 +311,15 @@ export function NameIndexDetail({
             settings={settings}
             onActivity={onActivity}
             onCancel={() => setOpen(undefined)}
-            onSaved={(next) => saved(next, `${kindText[open.kind].added} ${open.item ? 'corrected' : 'added'}.`)}
+            onSaved={(next, itemId) =>
+              saved(
+                next,
+                // An add the name already had answers that entry's id: nothing new was added.
+                !open.item && had(profile, open.kind, itemId)
+                  ? `That ${kindText[open.kind].one} is already on the name.`
+                  : `${kindText[open.kind].added} ${open.item ? 'corrected' : 'added'}.`,
+              )
+            }
           />
         )
       )}
@@ -308,6 +336,23 @@ export function NameIndexDetail({
     </section>
   );
 }
+
+const sectionId = (kind: ProfileKind) => `name-detail-${kind}`;
+
+const kindItems = (p: NameProfile, kind: ProfileKind): { id: string }[] =>
+  ({
+    aliases: p.aliases,
+    'dates-of-birth': p.additionalDatesOfBirth,
+    identifiers: p.identifiers,
+    'scars-marks-tattoos': p.scarsMarksTattoos,
+    addresses: p.addresses,
+    emails: p.emails,
+    employers: p.employers,
+  })[kind];
+
+/** Whether the profile as shown before a save already held the entry the save answered. */
+const had = (p: NameProfile | undefined, kind: ProfileKind, itemId: string) =>
+  Boolean(p && kindItems(p, kind).some((i) => i.id === itemId));
 
 function provenances(p: NameProfile): Provenance[] {
   return [
@@ -392,6 +437,7 @@ function DetailSection<T extends { id: string; provenance: Provenance }>({
   describe,
   recorded,
   onAdd,
+  cannotAdd,
   onCorrect,
   onRemove,
 }: {
@@ -403,23 +449,26 @@ function DetailSection<T extends { id: string; provenance: Provenance }>({
   one: string;
   describe: (item: T) => { title: ReactNode; what: string; facts: [string, ReactNode][] };
   recorded: (p: Provenance) => ReactNode;
-  onAdd: () => void;
+  /** Absent when the user cannot add one; `cannotAdd` then says why. */
+  onAdd: (() => void) | undefined;
+  cannotAdd?: string | undefined;
   onCorrect: (item: T) => void;
   onRemove: (item: T) => void;
 }) {
   return (
     <section aria-labelledby={id} className={styles.detailSection}>
       <div className={styles.detailHead}>
-        <h3 id={id} className={styles.detailTitle}>
+        <h3 id={id} className={styles.detailTitle} tabIndex={-1}>
           {title} <span className={styles.count}>{items.length}</span>
         </h3>
-        {mayChange && (
+        {mayChange && onAdd && (
           <Button onPress={onAdd}>
             <Plus aria-hidden="true" />
             Add {one}
           </Button>
         )}
       </div>
+      {mayChange && cannotAdd && <p className={styles.muted}>{cannotAdd}</p>}
       {items.length === 0 ? (
         <p className={styles.empty}>None recorded.</p>
       ) : (

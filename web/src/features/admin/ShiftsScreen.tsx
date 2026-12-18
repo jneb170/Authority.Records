@@ -34,7 +34,7 @@ import {
   type FieldErrors,
   type ShiftValues,
 } from './structureForms';
-import { useFocusFirstInvalid } from './useFocusFirstInvalid';
+import { useFocusFirstInvalid } from '../../components/useFocusFirstInvalid';
 import styles from './admin.module.css';
 
 /** "07:00 to 15:00", or "22:00 to 06:00 the next day". */

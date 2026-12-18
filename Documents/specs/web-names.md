@@ -305,10 +305,16 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   shows the shared `DuplicateReviewPanel` in the dialog, and Save anyway sends the review. An
   address is chosen with the shared `LocationPicker` (`location.read`, and `location.write` to
   create one); an employer is typed, and may link a business found by name (`BusinessPicker`,
-  `POST /names/search` with `nameType: Business`).
+  `POST /names/search` with `nameType: Business`). Add address is not offered without
+  `location.read` (the section says why); an address already on the name can still be
+  corrected. A refused save puts the focus on the first field marked invalid
+  (`useFocusFirstInvalid`, moved to `web/src/components/` from the admin screens). An add
+  the name already had answers that entry, and the screen says so ("already on the name");
+  after a Remove the focus goes to the section's heading.
 - **Description:** "Record a description" (person only) sends `PUT /names/{id}/descriptors` with the
   date (today by default) and any of height (feet and inches), weight, hair, eyes and skin tone; at
-  least one is needed. The newest entry changes the name, so the profile reads the name again; the
+  least one is needed (a description already in effect on that date records nothing, and the
+  screen says so). The newest entry changes the name, so the profile reads the name again; the
   form takes the new values where the user has not changed them, and the save that follows is
   checked against the version the description made when nothing else had moved it (the Blazor
   page's `OnProfileDescriptorsChangedAsync`).
@@ -322,8 +328,9 @@ classic page for each until the endpoint is on `master`.
 1. **Identifier search** (licence number and state on the list): left out of `GET /names`
    on purpose. Needs a POST search, or `POST /names/matches` without a required last name.
 2. **Profile items**: aliases, other dates of birth, identifiers, scars, marks and tattoos,
-   address history, emails, employers (slice E).
-3. **Description history** (descriptors) (slice E).
+   address history, emails, employers: done (the API in slice E, the screen in classic
+   retirement B8a).
+3. **Description history** (descriptors): done, as item 2.
 4. **Proposed updates** and resolving them (slice E).
 5. **Mugshot gallery**: list, upload, set primary, remove (slice E; the API has them since #373). Only the display is built on the name page, as a photo card (#418): upload, set primary and remove stay on the classic page. Five demo names have synthetic placeholder photos (#432). The primary image is
    already shown through `primaryMugshotUrl`.

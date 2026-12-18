@@ -1,7 +1,7 @@
 // The dialogs of the name index detail (NameIndexDetail.tsx, classic retirement B8a): add or correct one detail, or
 // record a description. Each checks what it can before sending; the server checks again and decides, and its
 // validation errors land on the fields they name.
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import type { AgencySettings } from '../../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../../api/problems';
@@ -13,6 +13,7 @@ import { SelectField, TextField } from '../../../components/fields';
 import { FormDialog } from '../../../components/FormDialog';
 import { LocationPicker } from '../../../components/LocationPicker';
 import { ProblemMessage } from '../../../components/ProblemMessage';
+import { useFocusFirstInvalid } from '../../../components/useFocusFirstInvalid';
 import { NamePicklists, type Name } from '../api';
 import { calendarDate } from '../nameDisplay';
 import { usePicklistOptions, type Option } from '../picklists';
@@ -46,14 +47,14 @@ export const profileLimits = {
 } as const;
 
 /** One kind of detail as the screen names it. */
-export const kindText: Record<ProfileKind, { one: string; added: string }> = {
-  aliases: { one: 'alias', added: 'Alias' },
-  'dates-of-birth': { one: 'date of birth', added: 'Date of birth' },
-  identifiers: { one: 'identifier', added: 'Identifier' },
-  'scars-marks-tattoos': { one: 'scar, mark or tattoo', added: 'Scar, mark or tattoo' },
-  addresses: { one: 'address', added: 'Address' },
-  emails: { one: 'e-mail address', added: 'E-mail address' },
-  employers: { one: 'employer', added: 'Employer' },
+export const kindText: Record<ProfileKind, { one: string; a: string; added: string }> = {
+  aliases: { one: 'alias', a: 'an alias', added: 'Alias' },
+  'dates-of-birth': { one: 'date of birth', a: 'a date of birth', added: 'Date of birth' },
+  identifiers: { one: 'identifier', a: 'an identifier', added: 'Identifier' },
+  'scars-marks-tattoos': { one: 'scar, mark or tattoo', a: 'a scar, mark or tattoo', added: 'Scar, mark or tattoo' },
+  addresses: { one: 'address', a: 'an address', added: 'Address' },
+  emails: { one: 'e-mail address', a: 'an e-mail address', added: 'E-mail address' },
+  employers: { one: 'employer', a: 'an employer', added: 'Employer' },
 };
 
 export type Values = Record<string, string>;
@@ -245,7 +246,8 @@ export function ItemDialog({
   settings: AgencySettings;
   onActivity: () => void;
   onCancel: () => void;
-  onSaved: (profile: NameProfile | null | undefined) => void;
+  /** The profile read back, and the detail's id (an existing one's when the name already had it). */
+  onSaved: (profile: NameProfile | null | undefined, itemId: string) => void;
 }) {
   const user = useCurrentUser();
   const navigate = useNavigate();
@@ -259,6 +261,8 @@ export function ItemDialog({
     onActivity();
     setValues((v) => ({ ...v, ...change }));
   };
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusFirstInvalid = useFocusFirstInvalid(formRef);
   const kind = editing.kind;
   const correcting = editing.item !== undefined;
   const one = kindText[kind].one;
@@ -267,13 +271,16 @@ export function ItemDialog({
     if (sending) return;
     const found = checkItem(kind, values, today);
     setErrors(found);
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(found).length > 0) {
+      focusFirstInvalid();
+      return;
+    }
     setProblem(undefined);
     setSending(true);
     onActivity();
     try {
       const result = await send(name.id, editing, values, review);
-      onSaved(result.profile);
+      onSaved(result.profile, result.itemId);
     } catch (e) {
       const dup = kind === 'identifiers' ? duplicateProblem(e) : undefined;
       if (dup) {
@@ -283,6 +290,7 @@ export function ItemDialog({
       const { fields, rest } = fieldErrors(e);
       setErrors(fields);
       if (rest) setProblem(e);
+      else focusFirstInvalid();
     } finally {
       setSending(false);
     }
@@ -308,12 +316,8 @@ export function ItemDialog({
   );
 
   return (
-    <FormDialog
-      isOpen
-      title={`${correcting ? 'Correct' : 'Add'} ${correcting ? 'the' : 'an'} ${one}`}
-      onCancel={onCancel}
-    >
-      <form onSubmit={submit} noValidate className={styles.dialogForm}>
+    <FormDialog isOpen title={correcting ? `Correct the ${one}` : `Add ${kindText[kind].a}`} onCancel={onCancel}>
+      <form ref={formRef} onSubmit={submit} noValidate className={styles.dialogForm}>
         {problem !== undefined && (
           <ProblemMessage error={problem} action={`Could not ${correcting ? 'correct' : 'add'} the ${one}`} />
         )}
@@ -535,52 +539,65 @@ export function DescriptionDialog({
   today,
   onCancel,
   onRecorded,
+  onActivity,
 }: {
   nameId: string;
   today: string;
   onCancel: () => void;
-  onRecorded: (profile: NameProfile | null | undefined) => Promise<void>;
+  /** `changed` false when the description was already in effect on that date (nothing recorded). */
+  onRecorded: (profile: NameProfile | null | undefined, changed: boolean) => Promise<void>;
+  onActivity: () => void;
 }) {
   const [values, setValues] = useState<Values>({ effectiveDate: today });
   const [errors, setErrors] = useState<Errors>({});
   const [problem, setProblem] = useState<unknown>();
   const [sending, setSending] = useState(false);
-  const set = (change: Values) => setValues((v) => ({ ...v, ...change }));
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusFirstInvalid = useFocusFirstInvalid(formRef);
+  const set = (change: Values) => {
+    onActivity();
+    setValues((v) => ({ ...v, ...change }));
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (sending) return;
     const { found, body } = checkDescription(values, today);
     setErrors(found);
-    if (Object.keys(found).length > 0 || !body) return;
+    if (Object.keys(found).length > 0 || !body) {
+      focusFirstInvalid();
+      return;
+    }
     setProblem(undefined);
     setSending(true);
+    onActivity();
     try {
       const result = await recordDescriptors(nameId, body);
-      await onRecorded(result.profile);
+      await onRecorded(result.profile, Boolean(result.entryId));
     } catch (e) {
       const { fields, rest } = fieldErrors(e);
       setErrors(fields);
       if (rest) setProblem(e);
+      else focusFirstInvalid();
     } finally {
       setSending(false);
     }
   };
-  const number = (field: string, label: string, description?: string) => (
+  // The height as a whole (the server's HeightInches) is the feet field's error: a field, so the focus goes there.
+  const number = (field: string, label: string, error = errors[field]) => (
     <TextField
       label={label}
       inputMode="numeric"
       maxLength={4}
       value={values[field] ?? ''}
       onChange={(value) => set({ [field]: value })}
-      error={errors[field]}
-      description={description}
+      error={error}
     />
   );
 
   return (
     <FormDialog isOpen title="Record a description" onCancel={onCancel}>
-      <form onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
+      <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate className={styles.dialogForm}>
         {problem !== undefined && <ProblemMessage error={problem} action="Could not record the description" />}
         {errors.description && problem === undefined && (
           <p className={styles.fieldError} role="alert">
@@ -603,28 +620,30 @@ export function DescriptionDialog({
           autoFocus
         />
         <div className={styles.pair}>
-          {number('feet', 'Height, feet')}
+          {number('feet', 'Height, feet', errors.feet ?? errors.heightInches)}
           {number('inches', 'Height, inches')}
         </div>
-        {errors.heightInches && <p className={styles.fieldError}>{errors.heightInches}</p>}
         {number('weightLbs', 'Weight (lb)')}
         <DescriptorSelect
           label="Hair"
           type={NamePicklists.hairColor}
           value={values.hairColorId ?? ''}
           onChange={(hairColorId) => set({ hairColorId })}
+          error={errors.hairColorId}
         />
         <DescriptorSelect
           label="Eyes"
           type={NamePicklists.eyeColor}
           value={values.eyeColorId ?? ''}
           onChange={(eyeColorId) => set({ eyeColorId })}
+          error={errors.eyeColorId}
         />
         <DescriptorSelect
           label="Skin tone"
           type={NamePicklists.skinTone}
           value={values.skinToneId ?? ''}
           onChange={(skinToneId) => set({ skinToneId })}
+          error={errors.skinToneId}
         />
         <div className={styles.dialogActions}>
           <Button variant="quiet" onPress={onCancel}>
@@ -639,7 +658,13 @@ export function DescriptionDialog({
   );
 }
 
-function DescriptorSelect(props: { label: string; type: string; value: string; onChange: (id: string) => void }) {
+function DescriptorSelect(props: {
+  label: string;
+  type: string;
+  value: string;
+  onChange: (id: string) => void;
+  error?: string | undefined;
+}) {
   return <PicklistSelect {...props} />;
 }
 
