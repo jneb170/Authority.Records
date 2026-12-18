@@ -10,10 +10,8 @@
 /admin/roles	Admin
 /arrests/{RecordNumber:long}	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/{IncidentRecordNumber:long}/arrests/{RecordNumber:long}	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
-/names	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Super,Supervisor
 /names/duplicates	Admin,Records,RecordsSupervisor,Supervisor
 /names/merge	Admin,Records,RecordsSupervisor,Supervisor
-/names/{RecordNumber:long}	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Super,Supervisor
 /names/{RecordNumber:long}/print	Admin,Analyst,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /super/jurisdictions	Super
 /super/jurisdictions/{JurisdictionId:guid}/admins	Super

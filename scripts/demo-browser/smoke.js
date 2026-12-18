@@ -12,9 +12,9 @@ const routes = process.argv.slice(2).length ? process.argv.slice(2) : [
   // A1), and so are the location list and create form, the case list and the name create form (A2), crawled by a11y.js
   // and the end-to-end tests; their classic addresses (the site's root too) only redirect. The Relationships pages are
   // the React screen too (B3): the name's is crawled at its React address. So are the location page (A4) and the
-  // incident page (B4) and the citation page (B6), opened by their numbers as their classic addresses now redirect, and
-  // the Picklists and Charges screens (B5).
-  '/app/incidents/by-number/10000', '/arrests/10000', '/app/citations/by-number/10000', '/names', '/names/10000',
+  // incident page (B4), the citation page (B6) and the name page (B8), opened by their numbers as their classic
+  // addresses now redirect, and the Picklists and Charges screens (B5), and the name list (B8).
+  '/app/incidents/by-number/10000', '/arrests/10000', '/app/citations/by-number/10000', '/app/names', '/app/names/by-number/10000',
   '/app/names/by-number/10000/relationships',
   '/app/locations/by-number/20000', '/admin/configurations', '/app/admin/picklists', '/app/admin/charges',
   '/admin/read-model-rebuild', '/account/set-password', '/does-not-exist',

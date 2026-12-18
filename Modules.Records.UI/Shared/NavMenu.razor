@@ -23,7 +23,7 @@
 
             <div class="@GetSectionContentClass(_operationsExpanded)">
                 @* The home page and the incident, arrest and citation lists are React screens (classic retirement A1), and so
-                   are the case and location lists (A2): plain anchors, which the browser loads from the server, as the menu's
+                   are the case and location lists (A2) and the name list (B8): plain anchors, which the browser loads from the server, as the menu's
                    tests read them (NavMenuAuthorizationTests). Each record list stays lit on its classic record pages, as the
                    NavLink's prefix match lit it (ClassicAreaClass); no classic page is the home's, the case list's (a case
                    page is under /incidents) or the location list's (the location page went in A4), so those three are never lit. *@
@@ -77,14 +77,16 @@
                         </span>
                     </a>
                 </AuthorizeView>
+                @* The name list is a React screen (classic retirement B8): a plain anchor, lit on the classic name pages left
+                   (duplicates, merge, print), as the NavLink's prefix match lit it. *@
                 <AuthorizeView Policy="@Permissions.NameRead" Context="navNamesAuth">
-                    <NavLink class="nav-link" href="names" @onclick="OnNavClicked" title="Names (MNI)">
+                    <a href="/app/names" class="@ClassicAreaClass("names")" @onclick="OnNavClicked" title="Names (MNI)">
                         <i class="bi bi-people-fill"></i>
                         <span class="nav-link-label">
                             <span class="nav-label-full">Names (MNI)</span>
                             <span class="nav-label-short">Names</span>
                         </span>
-                    </NavLink>
+                    </a>
                 </AuthorizeView>
                 <AuthorizeView Policy="@Permissions.NameMerge" Context="nameReviewContext">
                     <NavLink class="nav-link" href="names/duplicates" @onclick="OnNavClicked" title="Possible Duplicate Names">

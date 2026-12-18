@@ -204,7 +204,7 @@ else if (_arrest is not null)
                         <span class="@(_modifyMode ? "fw-semibold" : "record-reference-display")">
                             @if (!_modifyMode && _editNameRecordNumber.HasValue)
                             {
-                                <a href="/names/@_editNameRecordNumber" class="record-reference-link">@(_editNameDisplay ?? "— None —")</a>
+                                <a href="/app/names/by-number/@_editNameRecordNumber" class="record-reference-link">@(_editNameDisplay ?? "— None —")</a>
                             }
                             else
                             {

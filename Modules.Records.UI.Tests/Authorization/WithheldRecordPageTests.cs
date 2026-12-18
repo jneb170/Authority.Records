@@ -47,8 +47,12 @@ public sealed class WithheldRecordPageTests(ApiTestHost host) : IClassFixture<Ap
         using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
 
-        Assert.DoesNotContain(CasesLink, await PageAsync(supervisor, "/names"));
-        Assert.Contains(CasesLink, await PageAsync(officer, "/names")); // the arrangement is real: the officer reads both
+        // The classic arrest page shows the menu: the name list that did went in classic retirement B8.
+        var arrest = await ApiRecords.CreateArrestAsync(officer);
+        var number = (await ApiRecords.JsonAsync(await officer.GetAsync($"/api/v1/arrests/{arrest}"))).GetProperty("recordNumber").GetInt64();
+
+        Assert.DoesNotContain(CasesLink, await PageAsync(supervisor, $"/arrests/{number}"));
+        Assert.Contains(CasesLink, await PageAsync(officer, $"/arrests/{number}")); // the arrangement is real: the officer reads both
     }
 
     [Fact]

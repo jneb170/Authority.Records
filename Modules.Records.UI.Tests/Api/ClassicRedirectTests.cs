@@ -23,7 +23,9 @@ namespace Modules.Records.UI.Tests.Api;
 /// make the redirect leave the site. The site's root, where a sign-in lands, sends a Super user to the Super pages and
 /// everyone else to the React home. The case page's address (B17) lands on the React case by its incident's number, and the
 /// incident page's (B4) on the React incident, editing when the page's <c>?autoModify=true</c> asked for Modify. The
-/// citation page's and its print page's (B6) land on the React citation, by its number; the Texas PDF stays served.
+/// citation page's and its print page's (B6) land on the React citation, by its number; the Texas PDF stays served. The
+/// name list's and the name page's (B8) land on the React list and the React name, by its number; the classic name pages
+/// left beside them (duplicates, merge, print) stay served.
 /// </summary>
 public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -61,6 +63,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/citations/10009", "/app/citations/by-number/10009" },
         { "/incidents/10005/citations/10009", "/app/citations/by-number/10009" },
         { "/citations/10009/texas-print", "/app/citations/by-number/10009" },
+        { "/names", "/app/names" },
+        { "/names/10011", "/app/names/by-number/10011" },
     };
 
     [Theory]
@@ -88,10 +92,11 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
             Assert.StartsWith(WebAppEndpoints.BasePath + "/", r.Target, StringComparison.Ordinal);
             Assert.True(r.TargetNeeds is null || r.Otherwise?.StartsWith(WebAppEndpoints.BasePath + "/", StringComparison.Ordinal) == true);
         });
-        // Only the home, the location list, the location page and the name and location Relationships pages asked for
-        // nothing but a signed-in user (Pages/_Imports.razor); every other page named its policies, and its row keeps them.
+        // Only the home, the location list, the location page, the name list, the name page and the name and location
+        // Relationships pages asked for nothing but a signed-in user (Pages/_Imports.razor); every other page named its
+        // policies, and its row keeps them.
         Assert.Equal(["/", "/locations", "/locations/{LocationRecordNumber:long}", "/locations/{LocationRecordNumber:long}/relationships",
-                "/names/{NameRecordNumber:long}/relationships"],
+                "/names", "/names/{NameRecordNumber:long}", "/names/{NameRecordNumber:long}/relationships"],
             ClassicRedirects.Rows.Where(r => r.Policies.Count == 0).Select(r => r.Route).Order(StringComparer.Ordinal));
         // A record number is named by its record type, so a refusal names the record (PageRefusalAuditRecorder): no row
         // carries a bare RecordNumber.
@@ -171,6 +176,10 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/citations/10009?autoModify=true&returnUrl=//example.org", "/app/citations/by-number/10009")]
     [InlineData("/incidents/10005/citations/10009?autoModify=true", "/app/citations/by-number/10009")]
     [InlineData("/citations/10009/texas-print?size=letter&returnUrl=https://example.org", "/app/citations/by-number/10009")]
+    // The name pages (B8): the list read no query parameter, and the page's ?autoModify is not passed on (the React name is
+    // put in Modify by its own button).
+    [InlineData("/names?q=Doe&type=Person&returnUrl=//example.org", "/app/names")]
+    [InlineData("/names/10011?autoModify=true&returnUrl=//example.org", "/app/names/by-number/10011")]
     public async Task Only_a_listed_query_parameter_is_passed_on_and_only_as_a_word(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -207,6 +216,9 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/10005/citations/abc")]
     [InlineData("/incidents/abc/citations/10009")]
     [InlineData("/citations/abc/texas-print")]
+    [InlineData("/names/abc")]
+    [InlineData("/names/99999999999999999999")]
+    [InlineData("/names/10011%2F..%2Fx")]
     public async Task A_record_number_that_is_not_one_is_not_found_never_redirected(string address)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -214,6 +226,21 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         var response = await admin.GetAsync(address);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+    }
+
+    [Theory]
+    [InlineData("/names/duplicates")]
+    [InlineData("/names/merge")]
+    [InlineData("/names/merge?first=10011&second=10012")]
+    public async Task The_classic_name_pages_left_beside_the_name_page_redirect_stay_served(string address)
+    {
+        // B8 removed /names/{n} only: its long constraint leaves the words to the pages still served (B9 ports them).
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
+
+        var response = await admin.GetAsync(address);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Null(response.Headers.Location);
     }
 
@@ -226,6 +253,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/+010005?autoModify=true", "/app/incidents/by-number/10005?edit=1")]
     [InlineData("/incidents/10005/citations/010009", "/app/citations/by-number/10009")]
     [InlineData("/citations/+010009/texas-print", "/app/citations/by-number/10009")]
+    [InlineData("/names/010011", "/app/names/by-number/10011")]
     public async Task A_record_number_is_written_as_the_number_it_is(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -296,6 +324,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/admin/charges")]
     [InlineData("/incidents/10005/citations/10009?autoModify=true")]
     [InlineData("/citations/10009/texas-print?size=4")]
+    [InlineData("/names")]
+    [InlineData("/names/10011?autoModify=true")]
     public async Task A_signed_out_visitor_is_sent_to_sign_in_and_returns_through_the_classic_address_unrecorded(string address)
     {
         var before = await host.AuditRowsContainingAsync("endpoint GET /");

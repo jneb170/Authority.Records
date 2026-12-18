@@ -4,8 +4,6 @@ using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandi
 using Modules.Records.Application.Names.Nicknames.Queries.GetNicknames;
 
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
-using Modules.Records.Application.Names.Merging.Commands.RelinkNameRecord;
-using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 
 namespace Modules.Records.UI.Services;
 
@@ -22,11 +20,7 @@ public interface INameIndexReviewService
     Task SetNicknameActiveAsync(Guid nicknameId, bool isActive);
     Task<int> LoadStandardNicknamesAsync();
 
-    // Merge, unmerge and relink (phase 2c)
+    // Merge (phase 2c); unmerge and relink are the React name screen's (classic retirement B8c)
     Task<NameMergePreviewDto?> GetMergePreviewAsync(long firstRecordNumber, long secondRecordNumber);
     Task<MergeNamesResult> MergeAsync(Guid survivorNameId, Guid retiredNameId, IReadOnlyList<string> fieldsFromRetired, string reason, Guid? duplicateCandidateId);
-    Task<UnmergeNameResult> UnmergeAsync(Guid mergeId, string reason);
-    Task<IReadOnlyList<NameMergeSummaryDto>> GetMergesAsync(Guid nameId);
-    Task<IReadOnlyList<NameLinkDto>> GetLinksAsync(Guid nameId);
-    Task<RelinkNameRecordResult> RelinkAsync(string recordType, Guid recordId, Guid fromNameId, Guid toNameId, string reason);
 }

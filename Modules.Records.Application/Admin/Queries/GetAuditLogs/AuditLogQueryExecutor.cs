@@ -1001,7 +1001,8 @@ internal static class AuditLogQueryExecutor
             ids => Visible(db.NameReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, null, false)),
-            "/names/",
+            // The React name, found by its number (classic retirement B8).
+            "/app/names/by-number/",
             links,
             cancellationToken);
 

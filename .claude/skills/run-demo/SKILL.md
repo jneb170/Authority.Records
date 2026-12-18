@@ -183,15 +183,16 @@ uploaded (`nibrs.submission.unsent-file-downloaded`), and a sent one holds its r
 Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
 arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20019` (the last six are the citation defendants' homes and the municipal court).
-Routes: `/arrests/{n}`, `/names/{n}`; `/arrests/{n}/relationships`, `/names/{n}/relationships` and
+Routes: `/arrests/{n}`; `/arrests/{n}/relationships`, `/names/{n}/relationships` and
 `/citations/{n}/relationships` redirect to the React screen `/app/{area}/by-number/{n}/relationships` (classic retirement B3); `/locations/{n}` redirects
 to the React location (`/app/locations/by-number/{n}`, A4), `/incidents/{n}` to the React incident
 (`/app/incidents/by-number/{n}`, B4), and `/citations/{n}` and `/citations/{n}/texas-print` to the React citation
-(`/app/citations/by-number/{n}`, B6); `/citations/{n}/texas-pdf`, `/names/{n}/print`. The incident,
+(`/app/citations/by-number/{n}`, B6), and `/names/{n}` to the React name (`/app/names/by-number/{n}`, B8);
+`/citations/{n}/texas-pdf`, `/names/{n}/print`. The incident,
 arrest and citation lists and create forms are React screens (`/app/incidents`, `/app/incidents/new` and the same for
-arrests and citations), and so are the location list and create form, the case list and the name create form
-(`/app/locations`, `/app/locations/new`, `/app/cases`, `/app/names/new`); `/incidents`, `/incidents/create`, `/locations`,
-`/cases`, `/names/create` and the rest only redirect there (`Endpoints/ClassicRedirects.cs`).
+arrests and citations), and so are the location list and create form, the case list, the name list and the name create form
+(`/app/locations`, `/app/locations/new`, `/app/cases`, `/app/names`, `/app/names/new`); `/incidents`, `/incidents/create`, `/locations`,
+`/cases`, `/names`, `/names/create` and the rest only redirect there (`Endpoints/ClassicRedirects.cs`).
 So does the site's root, `/`: there is no classic home, and a sign-in lands on the React home (a Super user on
 `/super/jurisdictions`).
 

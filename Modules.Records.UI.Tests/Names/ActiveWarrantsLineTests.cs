@@ -11,7 +11,7 @@ using Modules.Records.UI.Components;
 namespace Modules.Records.UI.Tests.Names;
 
 /// <summary>
-/// The classic name and arrest pages' warrant line (the classic citation page's went in classic retirement B6) (roadmap 1.16, D29): shown only to a user who may read
+/// The classic arrest page's warrant line (the classic citation page's went in classic retirement B6, the name page's in B8) (roadmap 1.16, D29): shown only to a user who may read
 /// warrants, with the active warrants' cautions first and the server's sentences; withheld entirely from anyone else, who
 /// is never told "none" and causes no read (so no audit row); D21's sentence when no active warrant is shown, the same
 /// whatever is hidden; a restricted notice as its sentence alone; and a read that fails is said, never taken for none.

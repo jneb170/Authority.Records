@@ -2,7 +2,7 @@
 //
 //   (cd scripts/demo-browser && npm ci)                  # once, for axe-core
 //   scripts/run-local-demo.sh --fresh
-//   node scripts/demo-browser/a11y.js                    # or pass routes: node a11y.js /names/10000
+//   node scripts/demo-browser/a11y.js                    # or pass routes: node a11y.js /arrests/10000
 //
 // Signs in as a demo visitor (Supervisor) and checks the main pages, including the create forms and each record's
 // edit form in Modify mode, at five profiles (roadmap 1.23, D1; layout-checks.js): desktop 1280x800 and phone 390x844
@@ -25,7 +25,7 @@
 // Baseline entries: { "rule": "<axe rule id>", "route": "<page pattern, * wildcard>",
 //   "target": "<optional substring of the node's CSS selector>", "reason": "<why it is accepted>" }.
 // The page pattern is matched against the route plus "#modify" for Modify mode, or "#<as>" (spaces
-// as dashes) for a page opened by clicks, e.g. "/names/*#modify" or "/arrests/10000#name-search-dialog".
+// as dashes) for a page opened by clicks, e.g. "/arrests/*#modify" or "/arrests/10000#name-search-dialog".
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -91,7 +91,8 @@ const DEFAULT_PAGES = [
   // The home page and the incident, arrest and citation lists and create forms are React screens (classic retirement
   // A1), and so are the location list and create form, the case list and the name create form (A2), and the case page
   // (B17), and the Relationships pages (B3), and the location page (A4), and the incident page (B4), and the citation page
-  // (B6): their /app/ rows are below, and their classic addresses (the site's root too) only redirect there.
+  // (B6), and the name list and name page (B8): their /app/ rows are below, and their classic addresses (the site's root
+  // too) only redirect there.
   { route: '/arrests/10000' }, { route: '/arrests/10000', modify: true },
   // The charge search dialog and the print report dialog, on the classic arrest page since the incident page went (B4):
   // the arrest's charges in Modify (RecordChargesSection), and its Print report.
@@ -99,8 +100,6 @@ const DEFAULT_PAGES = [
   { route: '/arrests/10000', clicks: ['button:has-text("Print report")'], waitFor: '.modal-dialog', as: 'print report dialog' },
   // The name search dialog, on the arrest in Modify ("Change Name" once an arrestee is assigned, "Assign Name" before).
   { route: '/arrests/10000', modify: true, clicks: ['button:has-text("Change Name"), button:has-text("Assign Name")'], waitFor: '.modal-dialog', as: 'name search dialog' },
-  { route: '/names' }, { route: '/names/10000' }, { route: '/names/10000', modify: true },
-  { route: '/names/10000', modify: true, clicks: ['button:text-is("Add")'], as: 'add alias' },
   { route: '/names/duplicates' },
   { route: '/account/set-password', admin: true, unthemed: true },
   { route: '/admin/configurations', admin: true },
