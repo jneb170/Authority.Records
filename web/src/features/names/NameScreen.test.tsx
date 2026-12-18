@@ -22,14 +22,26 @@ let historyState: Record<string, unknown> = {};
 const navigate = vi.fn(() => Promise.resolve());
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, params }: { children: ReactNode; params?: { nameId?: string; locationId?: string } }) => (
+  Link: ({
+    children,
+    to,
+    params,
+    search,
+  }: {
+    children: ReactNode;
+    to?: string;
+    params?: { nameId?: string; locationId?: string };
+    search?: { first?: number };
+  }) => (
     <a
       href={
         params?.nameId
           ? `/app/names/${params.nameId}`
           : params?.locationId
             ? `/app/locations/${params.locationId}`
-            : '/app/names'
+            : to === '/names/merge'
+              ? `/app/names/merge?first=${search?.first}`
+              : '/app/names'
       }
     >
       {children}
@@ -195,7 +207,12 @@ describe('NameScreen', () => {
 
   it('offers Merge, but not while another user holds the lock', async () => {
     const { unmount } = show(base);
-    expect(await screen.findByRole('link', { name: /Merge with another name/ })).toBeInTheDocument();
+    // The React merge screen, this name first (classic retirement B9); print stays the classic view's.
+    expect(await screen.findByRole('link', { name: /Merge with another name/ })).toHaveAttribute(
+      'href',
+      '/app/names/merge?first=10000',
+    );
+    expect(screen.getByRole('link', { name: /Print/ })).toHaveAttribute('href', '/names/10000/print');
     unmount();
     show({ ...base, isLocked: true, lockedByUserId: 'someone-else' } as Name);
     await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
@@ -304,9 +321,7 @@ describe('NameScreen', () => {
     const { unmount } = show(base);
     expect(await screen.findByRole('region', { name: 'Linked records' })).toBeInTheDocument();
     await waitFor(() => expect(linkReads).toBe(1));
-    expect(screen.getByText(/Not in the new interface yet/)).toHaveTextContent(
-      'Not in the new interface yet: printing the name and merging it with another.',
-    );
+    expect(screen.getByText(/Not in the new interface yet/)).toHaveTextContent('Not in the new interface yet: printing the name.');
     unmount();
     show({ ...base, mergedIntoNameId: '99999999-9999-4999-8999-999999999999', mergedIntoRecordNumber: 10009 } as Name);
     expect(await screen.findByText('This record was merged away')).toBeInTheDocument();

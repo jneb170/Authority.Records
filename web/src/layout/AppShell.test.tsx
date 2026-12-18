@@ -51,8 +51,13 @@ function mountAt(
     component: () => <h1>Opening incident</h1>,
   });
   const search = createRoute({ getParentRoute: () => root, path: '/search', component: () => <h1>Search</h1> });
+  const duplicates = createRoute({
+    getParentRoute: () => root,
+    path: '/names/duplicates',
+    component: () => <h1>Possible duplicate names</h1>,
+  });
   const router = createRouter({
-    routeTree: root.addChildren([home, names, incident, search]),
+    routeTree: root.addChildren([home, names, incident, search, duplicates]),
     basepath: '/app',
     history: createMemoryHistory({ initialEntries: [initialPath] }),
   });
@@ -113,19 +118,31 @@ describe('AppShell navigation current-page indicator', () => {
     expect(within(nav).getByRole('link', { name: 'Names' })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current', 'page');
   });
+
+  it('marks only the nearest entry current on a screen under another entry', async () => {
+    mountAt('/app/names/duplicates?status=dismissed', ['records.read', 'name.read', 'name.merge']);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Possible duplicate names' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(within(nav).getByRole('link', { name: 'Possible duplicate names' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: 'Names' })).not.toHaveAttribute('aria-current');
+  });
 });
 
 describe('AppShell classic-view markers', () => {
   it('marks an entry that opens a classic page, and no entry that stays in this app', async () => {
-    mountAt('/app/', ['records.read', 'name.read', 'name.merge']);
+    mountAt('/app/', ['records.read', 'name.read', 'name.merge', 'admin.name-index']);
     await screen.findByRole('heading', { level: 1, name: 'Home' });
     const nav = screen.getByRole('navigation', { name: 'Primary' });
-    const classic = within(nav).getByRole('link', { name: 'Possible duplicate names (classic view)' });
-    expect(classic).toHaveAttribute('href', '/names/duplicates');
+    const classic = within(nav).getByRole('link', { name: 'Nicknames (classic view)' });
+    expect(classic).toHaveAttribute('href', '/admin/nicknames');
     expect(classic.querySelector('svg[aria-hidden="true"]:last-child')).not.toBeNull();
-    // A screen in this app has no marker.
+    // A screen in this app has no marker: the possible duplicate queue is one since classic retirement B9.
     expect(within(nav).getByRole('link', { name: 'Names' })).toBeInTheDocument();
     expect(within(nav).queryByRole('link', { name: 'Names (classic view)' })).toBeNull();
+    expect(within(nav).getByRole('link', { name: 'Possible duplicate names' })).toHaveAttribute(
+      'href',
+      '/app/names/duplicates',
+    );
   });
 
   it('has no "classic view" entry and no link to the site root, which only redirects back here (A1b)', async () => {

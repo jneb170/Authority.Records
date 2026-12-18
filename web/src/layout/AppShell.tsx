@@ -138,8 +138,16 @@ function AppNavLink({ to, current, children }: { to: string; current: boolean; c
   const close = useCloseNavDrawer();
   return (
     // The current page is the nearest entry (isCurrentScreen), not every entry the path is under: on /reports/public
-    // only Public outputs, not Reports.
-    <Link to={to} className={frameStyles.navLink} aria-current={current ? 'page' : undefined} onClick={close}>
+    // only Public outputs, not Reports, and on /names/duplicates only Possible duplicate names. The router marks a link
+    // aria-current itself whenever the path is under it, so it is asked to only on its exact path, where the nearest
+    // entry is that link anyway.
+    <Link
+      to={to}
+      activeOptions={{ exact: true }}
+      className={frameStyles.navLink}
+      aria-current={current ? 'page' : undefined}
+      onClick={close}
+    >
       {children}
     </Link>
   );

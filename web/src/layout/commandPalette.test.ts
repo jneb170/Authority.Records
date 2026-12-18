@@ -49,7 +49,8 @@ describe('the search item (roadmap 1.14)', () => {
     expect(search(all, 'Íñé')).toBeDefined();
   });
   it('comes after the screen and record-number items, last', () => {
-    expect(paletteItems(all, 'names').map((i) => i.kind)).toEqual(['screen', 'search']);
+    // Names and Possible duplicate names (classic retirement B9).
+    expect(paletteItems(all, 'names').map((i) => i.kind)).toEqual(['screen', 'screen', 'search']);
     expect(paletteItems(all, 'nibrs').map((i) => i.kind)).toEqual(['screen', 'screen', 'search']);
     expect(paletteItems(all, '10000').at(-1)?.kind).toBe('search');
   });

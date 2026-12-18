@@ -5,16 +5,17 @@
 // and the description history) is read and changed here (NameIndexDetail, classic retirement B8a), and so are the
 // proposed updates (ProposedUpdates, B8b: copied into the form and marked applied by its save, or dismissed), the
 // photos (NameMugshots: added, made primary and removed under the lock), the merge history with its undo
-// (NameMergeHistory) and the linked records with their move to another name (NameLinks; all three B8c). Print and
-// merging two names are in the classic view, linked from here (the classic name page itself went in classic retirement
-// B8d); Related records opens the Relationships screen (classic retirement B3). The SSN is shown exactly as the API
+// (NameMergeHistory) and the linked records with their move to another name (NameLinks; all three B8c). Print is in the
+// classic view, linked from here (the classic name page itself went in classic retirement B8d); "Merge with another
+// name" opens the merge screen with this name first (B9); Related records opens the Relationships screen (classic
+// retirement B3). The SSN is shown exactly as the API
 // returns it (masked), a proposed one too; nothing here can show more.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
-import { ExternalLink, Network, Trash2 } from 'lucide-react';
+import { ExternalLink, GitMerge, Network, Trash2 } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -754,11 +755,11 @@ function NameProfile({
               </Fact>
             </dl>
           </section>
-          <ClassicLinks
-            recordNumber={name.recordNumber}
-            // As the Blazor page: no merge while someone else holds the record's lock.
-            canMerge={hasPermission(user, Permissions.nameMerge) && !merged && !heldByOther}
-          />
+          {/* As the Blazor page: no merge while someone else holds the record's lock. */}
+          {hasPermission(user, Permissions.nameMerge) && !merged && !heldByOther && (
+            <MergeLink recordNumber={name.recordNumber} />
+          )}
+          <ClassicLinks recordNumber={name.recordNumber} />
         </aside>
       </div>
 
@@ -930,13 +931,13 @@ function ReadView({
   );
 }
 
-function ClassicLinks({ recordNumber, canMerge }: { recordNumber: number; canMerge: boolean }) {
+function ClassicLinks({ recordNumber }: { recordNumber: number }) {
   return (
     <section className={styles.card} aria-labelledby="name-classic">
       <h2 id="name-classic" className={styles.cardTitle}>
         More in the classic view
       </h2>
-      <p className={styles.muted}>Not in the new interface yet: printing the name and merging it with another.</p>
+      <p className={styles.muted}>Not in the new interface yet: printing the name.</p>
       <ul className={styles.linkList}>
         <li>
           <a href={`/names/${recordNumber}/print`}>
@@ -944,14 +945,26 @@ function ClassicLinks({ recordNumber, canMerge }: { recordNumber: number; canMer
             Print
           </a>
         </li>
-        {canMerge && (
-          <li>
-            <a href={`/names/merge?first=${recordNumber}`}>
-              <ExternalLink aria-hidden="true" />
-              Merge with another name
-            </a>
-          </li>
-        )}
+      </ul>
+    </section>
+  );
+}
+
+/** The merge screen with this name as the first of the two (classic retirement B9). */
+function MergeLink({ recordNumber }: { recordNumber: number }) {
+  return (
+    <section className={styles.card} aria-labelledby="name-merge">
+      <h2 id="name-merge" className={styles.cardTitle}>
+        Merge
+      </h2>
+      <p className={styles.muted}>Another record of the same person or business can be merged into this one.</p>
+      <ul className={styles.linkList}>
+        <li>
+          <Link to="/names/merge" search={{ first: recordNumber }}>
+            <GitMerge aria-hidden="true" />
+            Merge with another name
+          </Link>
+        </li>
       </ul>
     </section>
   );

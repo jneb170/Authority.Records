@@ -2,11 +2,16 @@
 // bookmarked and restored with Back; what is typed (part of a name, dates of birth, ages, heights, weights) is kept in
 // the history entry's state, so Back restores it too but it is never in an address (listSearch.ts). No identifier
 // (SSN, licence) is ever either: the URL is kept in browser history and proxy logs. A user who cannot read names gets "Page not found" on every one of them
-// (requireRead, layout/areas.ts), except the new-name form for a role that may create names without reading them.
+// (requireRead, layout/areas.ts), except the new-name form for a role that may create names without reading them, and
+// the possible duplicate queue and the merge screen, which are name.merge's, as their Blazor pages were (classic
+// retirement B9).
 import { createRoute } from '@tanstack/react-router';
 import { dropTypedFromAddress, urlSearchWithout, useTypedSearch } from '../../components/typedSearch';
 import { signedInRoute } from '../../routes/base';
-import { creatable, readable } from './guards';
+import { NameDuplicatesScreen } from './duplicates/NameDuplicatesScreen';
+import { duplicatesSearch, duplicatesView, mergeSearch } from './duplicates/duplicatesSearch';
+import { NameMergeScreen } from './duplicates/NameMergeScreen';
+import { creatable, mergeable, readable } from './guards';
 import { NameByNumberScreen } from './NameByNumberScreen';
 import { NameCreateScreen } from './NameCreateScreen';
 import { NameListScreen } from './NameListScreen';
@@ -75,4 +80,25 @@ const byNumber = createRoute({
   },
 });
 
-export const nameRoutes = [list, create, byNumber, detail] as const;
+// The possible duplicate queue and the merge screen (classic retirement B9): static segments, ranked before $nameId.
+const duplicates = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/names/duplicates',
+  beforeLoad: mergeable,
+  validateSearch: duplicatesSearch,
+  component: function NameDuplicatesRoute() {
+    return <NameDuplicatesScreen view={duplicatesView(duplicates.useSearch())} />;
+  },
+});
+
+const merge = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/names/merge',
+  beforeLoad: mergeable,
+  validateSearch: mergeSearch,
+  component: function NameMergeRoute() {
+    return <NameMergeScreen search={merge.useSearch()} />;
+  },
+});
+
+export const nameRoutes = [list, create, byNumber, duplicates, merge, detail] as const;
