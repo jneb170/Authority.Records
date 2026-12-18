@@ -156,6 +156,7 @@ const DEFAULT_PAGES = [
     { route: '/app/citations/new' },
     { route: '/app/names' },
     { route: '/app/names', clicks: ['button:has-text("Refine")'], as: 'name search refine' },
+    { route: '/app/names', clicks: ['button:has-text("Search by driver")'], as: 'name licence search' },
     { route: '/app/names', clicks: ['[role="row"][data-href]'], as: 'name profile' },
     { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'name editing' },
     { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add address")'], waitFor: '[role="dialog"]', as: 'name add address' },

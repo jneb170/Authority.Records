@@ -129,6 +129,30 @@
   gap: var(--space-3);
 }
 
+.licence {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.licenceForm {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-3);
+  align-self: stretch;
+  padding: var(--space-4) var(--space-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.licenceForm[hidden] {
+  display: none;
+}
+
 .summary {
   display: flex;
   flex-wrap: wrap;
@@ -317,12 +341,20 @@
 
 .ssn {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-2);
 }
 
+/* The field takes the room left; the buttons (one, or two for a proposed SSN) wrap under it when there is none. */
 .ssn > :first-child {
   flex: 1;
+  min-width: 8rem;
+}
+
+.addressFields {
+  display: grid;
+  gap: var(--space-4);
 }
 
 .formActions {
@@ -463,8 +495,13 @@
 
   .searchMain,
   .fieldGrid,
-  .phoneGrid {
+  .phoneGrid,
+  .licenceForm {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .licenceForm {
+    padding: var(--space-4);
   }
 
   .refineGrid {
@@ -532,4 +569,36 @@
   vertical-align: top;
   font-weight: inherit;
   text-align: start;
+}
+
+/* Proposed updates (proposals/ProposedUpdates.tsx): one block per proposal, its table scrolling on its own at phone
+   width rather than widening the page. */
+.proposal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  border-block-start: var(--border-width) solid var(--color-border);
+}
+
+.proposalTitle {
+  font-size: var(--font-size-400);
+}
+
+.tableScroll {
+  overflow-x: auto;
+}
+
+.proposalTable td {
+  overflow-wrap: anywhere;
+}
+
+.proposedValue {
+  font-weight: 600;
+}
+
+.proposalCopied {
+  margin: 0;
+  color: var(--color-text);
+  font-weight: 600;
 }

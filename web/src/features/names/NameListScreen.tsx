@@ -1,11 +1,13 @@
 // The name search: search-first (issue #211), with the newest names shown until a search is made. The code filters,
 // sort and page live in the URL; what is typed lives in the history entry's state (routes.tsx, listSearch.ts), so it is
 // never in an address. The server filters, sorts and pages (POST /api/v1/names/search, as the Blazor NameList). Neither
-// ever carries an identifier: the list has no SSN, licence or FBI number filter (Documents/specs/web-names.md).
+// ever carries an identifier. The driver's licence search (classic retirement B8b) is its own small form, kept in this
+// screen's memory only: never the URL or the history entry, so Back or a reload forgets it
+// (Documents/specs/web-names.md).
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
-import { ExternalLink, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { IdCard, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -33,10 +35,12 @@ import {
 import {
   displayNamesQuery,
   exportNameList,
+  nameLicenceQuery,
   nameListQuery,
   NamePicklists,
   NameSort,
   type Name,
+  type NameLicenceSearch,
   type NameListParams,
 } from './api';
 import {
@@ -71,16 +75,30 @@ export function NameListScreen({
   const today = settings ? todayIn(settings.timeZoneId) : undefined;
   const range = dateOfBirthRange(params, today);
   const usesAge = params.ageMin !== undefined || params.ageMax !== undefined;
+  // The driver's licence search, while its results are shown in place of the name search's: in this screen's memory
+  // only. Any change of the name search (a search, Back, a link) puts the name search back.
+  const [licence, setLicence] = useState<NameLicenceSearch>();
+  const paramsJson = JSON.stringify(params);
+  const [licenceOver, setLicenceOver] = useState(paramsJson);
+  if (licenceOver !== paramsJson) {
+    setLicenceOver(paramsJson);
+    setLicence(undefined);
+  }
+  const licenceResults = useQuery({
+    ...nameLicenceQuery(
+      licence ?? { seq: 0, number: '', stateId: undefined, sort: NameSort.recordNumber, desc: true, page: 1, size: 50 },
+    ),
+    enabled: licence !== undefined,
+  });
+  // Each licence search's key: its number never is one.
+  const licenceSeq = useRef(0);
   // An age needs the agency's date: wait for it rather than guess the browser's.
-  const {
-    data: page,
-    error,
-    isFetching,
-  } = useQuery({
+  const nameResults = useQuery({
     ...nameListQuery(params, range.from, range.to),
     // An identifier in a bookmarked or pasted address is not searched for, so it never becomes a query key either.
-    enabled: (!usesAge || today !== undefined) && !looksLikeIdentifier(params.q ?? ''),
+    enabled: !licence && (!usesAge || today !== undefined) && !looksLikeIdentifier(params.q ?? ''),
   });
+  const { data: page, error, isFetching } = licence ? licenceResults : nameResults;
   // The search waits for the agency's date; without it the list must not say that nothing matched.
   const waitingForToday = usesAge && today === undefined;
   const canCreate = hasPermission(user, Permissions.nameWrite);
@@ -127,7 +145,7 @@ export function NameListScreen({
         replace: true,
       }).then(() => claimFocus(deletedRef.current));
   }, [deletedInState, navigate]);
-  const searched = hasFilters(params);
+  const searched = licence !== undefined || hasFilters(params);
 
   useEffect(() => {
     document.title = 'Names — Authority Records';
@@ -242,7 +260,7 @@ export function NameListScreen({
           <>
             {/* Only a search the list runs: an identifier is never sent (the server logs an export's filters), and an
                 age waits for the agency's date, as the list does. */}
-            {!identifierKept && (!usesAge || today !== undefined) && (
+            {!licence && !identifierKept && (!usesAge || today !== undefined) && (
               <ExportCsvButton
                 user={user}
                 readPermission={Permissions.nameRead}
@@ -277,13 +295,30 @@ export function NameListScreen({
         params={params}
         onApply={(f) => {
           applied.current = JSON.stringify(filterValues({ ...params, ...f }));
+          // The same search again leaves the address as it is: the licence results still give way to it.
+          setLicence(undefined);
           update({ ...f, page: 1 });
         }}
       />
-      {identifierKept ? (
+      <LicenceSearchForm
+        active={licence !== undefined}
+        onSearch={(number, stateId) =>
+          setLicence({
+            seq: ++licenceSeq.current,
+            number,
+            stateId,
+            sort: NameSort.recordNumber,
+            desc: true,
+            page: 1,
+            size: licence?.size ?? params.size,
+          })
+        }
+        onClear={() => setLicence(undefined)}
+      />
+      {identifierKept && !licence ? (
         <StatusMessage kind="warning" title="Not searched">
-          The search holds what looks like an SSN or a license number, not a name. To find someone by one, use the
-          classic view.
+          The search holds what looks like an SSN or a license number, not a name. To find someone by driver’s license,
+          use “Search by driver’s license”.
         </StatusMessage>
       ) : error ? (
         <ProblemMessage error={error} action="Could not search the names" />
@@ -291,12 +326,14 @@ export function NameListScreen({
         <section className={styles.listCard} aria-labelledby="names-results">
           <div className={styles.summary}>
             <h2 id="names-results" className={styles.summaryTitle}>
-              {searched ? 'Results' : 'Recently added'}
+              {licence ? 'Driver’s license results' : searched ? 'Results' : 'Recently added'}
             </h2>
             {page && (
               <p className={styles.muted} role="status">
                 {page.totalCount.toLocaleString()} {page.totalCount === 1 ? 'name' : 'names'}
-                {filterCount > 0 && ` · ${filterCount} ${filterCount === 1 ? 'filter' : 'filters'} applied`}
+                {licence
+                  ? ' · searched by driver’s license only'
+                  : filterCount > 0 && ` · ${filterCount} ${filterCount === 1 ? 'filter' : 'filters'} applied`}
               </p>
             )}
           </div>
@@ -315,15 +352,25 @@ export function NameListScreen({
             rows={page?.items ?? []}
             rowKey={(n) => n.id}
             rowHref={(n) => `/app/names/${n.id}`}
-            sort={{ key: params.sort, descending: params.desc }}
-            onSortChange={(s) => update({ sort: s.key, desc: s.descending, page: 1 })}
-            isLoading={isFetching || (waitingForToday && !settingsError)}
+            sort={
+              licence ? { key: licence.sort, descending: licence.desc } : { key: params.sort, descending: params.desc }
+            }
+            onSortChange={(s) =>
+              licence
+                ? setLicence({ ...licence, sort: s.key, desc: s.descending, page: 1 })
+                : update({ sort: s.key, desc: s.descending, page: 1 })
+            }
+            isLoading={isFetching || (!licence && waitingForToday && !settingsError)}
             empty={
-              waitingForToday
-                ? 'A search by age needs your agency’s settings, which could not be loaded.'
-                : searched
-                  ? 'No names match your search.'
-                  : 'No names yet.'
+              licence
+                ? licence.stateId
+                  ? 'No name has that driver’s license in that state.'
+                  : 'No name has that driver’s license.'
+                : waitingForToday
+                  ? 'A search by age needs your agency’s settings, which could not be loaded.'
+                  : searched
+                    ? 'No names match your search.'
+                    : 'No names yet.'
             }
           />
           {page && (
@@ -332,19 +379,116 @@ export function NameListScreen({
               page={page.pageNumber}
               pageSize={page.pageSize}
               totalCount={page.totalCount}
-              onPageChange={(p) => update({ page: p })}
-              onPageSizeChange={(size) => update({ size, page: 1 })}
+              onPageChange={(p) => (licence ? setLicence({ ...licence, page: p }) : update({ page: p }))}
+              onPageSizeChange={(size) =>
+                licence ? setLicence({ ...licence, size, page: 1 }) : update({ size, page: 1 })
+              }
             />
           )}
         </section>
       )}
-      <p className={styles.muted}>
-        Searching by driver’s license is in the classic view, so the number never goes into an address.{' '}
-        <a href="/names">
-          Open the classic names list <ExternalLink aria-hidden="true" width="0.9em" height="0.9em" />
-        </a>
-      </p>
     </>
+  );
+}
+
+/**
+ * The driver's licence search, as the Blazor list's "DL Number" and "DL State" filters, on its own: the whole number,
+ * and the state if known. What is typed stays in this form's memory, never the URL or the history entry (the name
+ * search's typed text goes there; an identifier must not). Its results replace the name search's until it is cleared
+ * or the name search changes.
+ */
+function LicenceSearchForm({
+  active,
+  onSearch,
+  onClear,
+}: {
+  active: boolean;
+  onSearch: (number: string, stateId: string | undefined) => void;
+  onClear: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  // Open while its results show, so Clear is always at hand.
+  const shown = open || active;
+  const numberRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const [number, setNumber] = useState('');
+  const [stateId, setStateId] = useState('');
+  const [error, setError] = useState<string>();
+  const states = usePicklistOptions(NamePicklists.state, 'Any state');
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const typed = number.trim();
+    // Name.DriversLicenseNumber holds at most 50 characters (the name form's limit); the field stops at 50 too.
+    if (typed === '') {
+      setError('Enter the license number.');
+      return;
+    }
+    setError(undefined);
+    // Stored in capitals (the forms upper-case it); the server matches either way.
+    onSearch(typed.toUpperCase(), stateId || undefined);
+  };
+  return (
+    <div className={styles.licence}>
+      <Button
+        variant="secondary"
+        aria-expanded={shown}
+        aria-controls="names-licence"
+        isDisabled={active}
+        onPress={() => setOpen((o) => !o)}
+      >
+        <IdCard aria-hidden="true" />
+        Search by driver’s license
+      </Button>
+      <form
+        id="names-licence"
+        role="search"
+        aria-label="Search names by driver’s license"
+        className={styles.licenceForm}
+        hidden={!shown}
+        onSubmit={submit}
+      >
+        <TextField
+          label="Driver’s license number"
+          description="The whole number. It is not kept in the page’s address or history."
+          value={number}
+          onChange={setNumber}
+          error={error}
+          inputRef={numberRef}
+          maxLength={50}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          mono
+        />
+        <SelectField
+          label="License state"
+          options={states.options}
+          selectedKey={stateId}
+          onSelectionChange={setStateId}
+        />
+        <div className={styles.searchActions}>
+          <Button type="submit" variant="primary">
+            <Search aria-hidden="true" />
+            Search
+          </Button>
+          {(active || number !== '' || stateId !== '') && (
+            <Button
+              variant="quiet"
+              onPress={() => {
+                setNumber('');
+                setStateId('');
+                setError(undefined);
+                onClear();
+                // The button goes with what it cleared: the number field takes the focus, ready for another.
+                numberRef.current?.focus();
+              }}
+            >
+              <X aria-hidden="true" />
+              Clear
+            </Button>
+          )}
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -465,10 +609,12 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const found: Partial<Record<string, string>> = {};
-    // An identifier is not a name: it is searched on its own route, in the classic view (spec, "Name search").
+    // An identifier is not a name: a licence number has its own search on this screen ("Search by driver’s license"),
+    // and an SSN is not searched (spec, "Name search").
     // Business names may hold digits (7-Eleven, Route 66 Diner); an identifier's run of them may not be a name.
     if (looksLikeIdentifier(q))
-      found.q = 'That looks like an SSN or a license number. To find someone by one, use the classic view.';
+      found.q =
+        'That looks like an SSN or a license number, not a name. To find someone by driver’s license, use “Search by driver’s license”.';
     else if (tooManyNameWords(q)) found.q = tooManyNameWordsText;
     const ageError = 'A whole number from 0 to 120.';
     if (ageMin.trim() && minAge === undefined) found.ageMin = ageError;

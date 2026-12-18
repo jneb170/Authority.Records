@@ -101,6 +101,46 @@ export const nameListQuery = (params: NameListParams, dobFrom: string | undefine
     placeholderData: keepPreviousData,
   });
 
+/**
+ * The driver's licence search (classic retirement B8b): the whole number, and the state if given, in a POST body,
+ * never a URL, a history entry or a query key (an identifier stays out of browser history, proxy logs and the
+ * cache's keys). Kept by this screen in memory only, and not cached once nothing shows it (`gcTime` 0). The server matches the number exactly, ignoring case
+ * (NameSearchCriteria), and audits the search with the number masked.
+ */
+export interface NameLicenceSearch {
+  /** Which search this is (a counter): the query's key, which never holds the number itself. */
+  seq: number;
+  number: string;
+  stateId: string | undefined;
+  sort: string;
+  desc: boolean;
+  page: number;
+  size: number;
+}
+
+export const nameLicenceQuery = (search: NameLicenceSearch) =>
+  queryOptions({
+    // The number stays out of the key, as every identifier does (the possible-matches panel's rule); the counter
+    // tells one search from the next.
+    queryKey: ['names', 'licence', search.seq, search.stateId, search.sort, search.desc, search.page, search.size],
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.POST('/api/v1/names/search', {
+          signal,
+          body: {
+            driversLicenseNumber: search.number,
+            driversLicenseStateId: search.stateId,
+            sort: search.sort,
+            descending: search.desc,
+            page: search.page,
+            pageSize: search.size,
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+    gcTime: 0,
+  });
+
 /** One name, read outside the query cache (the profile's "Show the newest version"; `nameQuery` for the cache). */
 export const readName = (id: string, signal?: AbortSignal) =>
   unwrap(() => api.GET('/api/v1/names/{id}', { signal, params: { path: { id } } }));

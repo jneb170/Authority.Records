@@ -63,6 +63,11 @@ export function nameFormSchema(today: string) {
       // The stored SSN is masked; "replace" opens an empty field for a new one. Its format only: the server checks
       // the SSA rules (SocialSecurityNumberRules).
       ssnReplace: z.boolean(),
+      // A proposed update's SSN, copied into the form (ProposedUpdates.tsx): its id and its masked value, as the
+      // proposals answer it. The save sends both, and the server takes that proposal's number, which never leaves it
+      // in full (UpdateNameRequest.SocialSecurityNumberProposalId). Empty when no proposal's SSN is being applied.
+      ssnProposalId: z.string(),
+      ssnProposalMasked: z.string(),
       ssn: z
         .string()
         .trim()
@@ -81,6 +86,10 @@ export function nameFormSchema(today: string) {
       driversLicenseNumber: text(50, "Driver's license number"),
       driversLicenseStateId: z.string(),
       modusOperandi: text(modusOperandiMaxLength, 'Modus operandi'),
+      // The home and second address, chosen from the location index (LocationPicker); the server checks that a new one
+      // is a location in the jurisdiction (UpdateNameDetailsHandler.EnsureNewAddressesExistAsync).
+      primaryLocationId: z.string(),
+      secondaryLocationId: z.string(),
     })
     .superRefine((v, ctx) => {
       // NameDetailsRules.AddDeceasedAfterBirthRule.
@@ -99,7 +108,7 @@ export function nameFormSchema(today: string) {
 export type NameFormValues = z.infer<ReturnType<typeof nameFormSchema>>;
 
 /**
- * The fields a business holds: its type, its name and the phones. Every other field is person-only, hidden for a
+ * The fields a business holds: its type, its name, the phones and the addresses. Every other field is person-only, hidden for a
  * business and sent as null (details).
  */
 const businessFields = new Set<string>([
@@ -111,6 +120,8 @@ const businessFields = new Set<string>([
   'workPhoneExtension',
   'otherPhone',
   'otherPhoneExtension',
+  'primaryLocationId',
+  'secondaryLocationId',
 ]);
 
 /**
@@ -158,6 +169,8 @@ export const nameFormLabels: Record<keyof NameFormValues, string> = {
   eyeColorId: 'Eyes',
   skinToneId: 'Skin tone',
   ssnReplace: 'SSN',
+  ssnProposalId: 'SSN',
+  ssnProposalMasked: 'SSN',
   ssn: 'SSN',
   fbiNumber: 'FBI number',
   localNumber: 'Local number',
@@ -165,6 +178,8 @@ export const nameFormLabels: Record<keyof NameFormValues, string> = {
   driversLicenseNumber: 'Driver’s license number',
   driversLicenseStateId: 'License state',
   modusOperandi: 'Modus operandi',
+  primaryLocationId: 'Primary address',
+  secondaryLocationId: 'Secondary address',
 };
 
 /** The validators' property names, lower-cased (serverFieldKey) → the form's fields. */
@@ -200,6 +215,8 @@ export const serverFields: Record<string, keyof NameFormValues> = {
   driverslicensenumber: 'driversLicenseNumber',
   driverslicensestateid: 'driversLicenseStateId',
   modusoperandi: 'modusOperandi',
+  primarylocationid: 'primaryLocationId',
+  secondarylocationid: 'secondaryLocationId',
 };
 
 const str = (v: string | null | undefined) => v ?? '';
@@ -234,6 +251,8 @@ export function valuesOf(name: Name): NameFormValues {
     eyeColorId: str(name.eyeColorId),
     skinToneId: str(name.skinToneId),
     ssnReplace: !name.socialSecurityNumber,
+    ssnProposalId: '',
+    ssnProposalMasked: '',
     ssn: '',
     fbiNumber: str(name.fbiNumber),
     localNumber: str(name.localNumber),
@@ -241,6 +260,8 @@ export function valuesOf(name: Name): NameFormValues {
     driversLicenseNumber: str(name.driversLicenseNumber),
     driversLicenseStateId: str(name.driversLicenseStateId),
     modusOperandi: str(name.modusOperandi),
+    primaryLocationId: str(name.primaryLocationId),
+    secondaryLocationId: str(name.secondaryLocationId),
   };
 }
 
@@ -265,12 +286,17 @@ const orNull = (v: string) => (v.trim() === '' ? null : v.trim());
 /**
  * The details as the API takes them (UpdateNameRequest and CreateNameRequest share them). A business holds no
  * person-only detail: those go as null, as the Blazor pages send them. The SSN: kept, the masked value the read
- * returned goes back (the API keeps the stored number); replaced, the new number, or null to clear it.
+ * returned goes back (the API keeps the stored number); a proposed update's, its masked value (with its id, in
+ * `toUpdateRequest`); replaced, the new number, or null to clear it.
  */
 function details(values: NameFormValues, storedMaskedSsn: string | null | undefined) {
   const person = values.nameType === 'Person';
   const p = <T>(v: T): T | null => (person ? v : null);
-  const ssn = values.ssnReplace ? orNull(values.ssn) : (storedMaskedSsn ?? null);
+  const ssn = values.ssnProposalId
+    ? values.ssnProposalMasked
+    : values.ssnReplace
+      ? orNull(values.ssn)
+      : (storedMaskedSsn ?? null);
   const fpc = orNull(values.fingerprintClassification);
   return {
     nameType: values.nameType,
@@ -309,14 +335,16 @@ function details(values: NameFormValues, storedMaskedSsn: string | null | undefi
 
 export type { DuplicateReview };
 
+/** The parts of the one SSN value: the replace switch, what was typed and a proposed update's SSN. */
+const ssnParts: (keyof NameFormValues)[] = ['ssn', 'ssnReplace', 'ssnProposalId', 'ssnProposalMasked'];
+
 /**
  * The save: every field, because a save replaces them all (UpdateNameRequest: a field left out is cleared).
  *
  * `changed` says which fields the user edited (React Hook Form's dirty fields). Every other field goes back exactly as
  * `latest` (the newest read of the name) has it, so a field someone else changed while this user's lock had lapsed is
  * kept, not reverted to what this screen loaded earlier. Height is one value in two boxes, and the SSN one value with
- * its "replace" switch: either part edited counts for both. The two addresses are not edited here (spec, gap 12), so
- * they go back as `latest` has them.
+ * its "replace" switch and a proposed update's SSN: any part edited counts for all.
  */
 export function toUpdateRequest(
   values: NameFormValues,
@@ -328,21 +356,26 @@ export function toUpdateRequest(
   const edited = (f: keyof NameFormValues) =>
     changed(f) ||
     ((f === 'heightFeet' || f === 'heightInches') && (changed('heightFeet') || changed('heightInches'))) ||
-    ((f === 'ssn' || f === 'ssnReplace') && (changed('ssn') || changed('ssnReplace')));
+    (ssnParts.includes(f) && ssnParts.some(changed));
   const effective = Object.fromEntries(
     (Object.keys(stored) as (keyof NameFormValues)[]).map((f) => [f, edited(f) ? values[f] : stored[f]]),
   ) as NameFormValues;
+  const sent = details(effective, latest.socialSecurityNumber);
   return {
-    ...details(effective, latest.socialSecurityNumber),
-    primaryLocationId: latest.primaryLocationId ?? null,
-    secondaryLocationId: latest.secondaryLocationId ?? null,
+    ...sent,
+    primaryLocationId: orNull(effective.primaryLocationId),
+    secondaryLocationId: orNull(effective.secondaryLocationId),
     reviewedMatchNameIds: review?.reviewedMatchNameIds ?? null,
     notDuplicateReason: review?.notDuplicateReason ?? null,
     // Record versions (#278): the screen sets the version its edit began with (`baseVersion`, NameScreen.tsx), which
     // this function cannot know; the server refuses a save that still has none (400, 1.25 cleanup B).
     expectedVersion: null,
-    // Applying a proposed update's SSN (1.25 PR 12a): this screen does not apply proposals yet.
-    socialSecurityNumberProposalId: null,
+    // Applying a proposed update's SSN (1.25 PR 12a): its id with its masked value, only while that value is sent (a
+    // business sends no SSN).
+    socialSecurityNumberProposalId:
+      effective.ssnProposalId && sent.socialSecurityNumber === effective.ssnProposalMasked
+        ? effective.ssnProposalId
+        : null,
   } satisfies Required<UpdateNameRequest>;
 }
 
