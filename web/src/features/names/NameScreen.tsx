@@ -858,7 +858,8 @@ function ClassicLinks({
         More in the classic view
       </h2>
       <p className={styles.muted}>
-        Not in the new interface yet: adding or changing photos, proposed updates, merge history and linked records.
+        Not in the new interface yet: choosing the primary and secondary address, adding or changing photos, proposed
+        updates, merge history and linked records.
       </p>
       <ul className={styles.linkList}>
         <li>

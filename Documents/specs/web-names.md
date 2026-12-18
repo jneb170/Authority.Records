@@ -310,12 +310,17 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   corrected. A refused save puts the focus on the first field marked invalid
   (`useFocusFirstInvalid`, moved to `web/src/components/` from the admin screens). An add
   the name already had answers that entry, and the screen says so ("already on the name");
-  after a Remove the focus goes to the section's heading.
+  after a Remove the focus goes to the section's heading. Once the lock is let go, lapses or is
+  lost, an open dialog or Remove question is withdrawn (as the panel's form was). The identifier
+  type list leaves out the Social Security types the server refuses (`SOC`, `SSN`, a label
+  naming it), and a number written as an SSN is refused before sending; a duplicate review is
+  dropped once the type or number changes, so Save anyway never sends a review of another value.
 - **Description:** "Record a description" (person only) sends `PUT /names/{id}/descriptors` with the
   date (today by default) and any of height (feet and inches), weight, hair, eyes and skin tone; at
   least one is needed (a description already in effect on that date records nothing, and the
   screen says so). The newest entry changes the name, so the profile reads the name again; the
-  form takes the new values where the user has not changed them, and the save that follows is
+  form takes the new values where the user has not changed them (the dialog stays busy until
+  that read lands, so the name's Save cannot go out over the replaced version meanwhile), and the save that follows is
   checked against the version the description made when nothing else had moved it (the Blazor
   page's `OnProfileDescriptorsChangedAsync`).
 - **Not carried over:** the panel's per-row table layout (entries are cards, which fit a phone).

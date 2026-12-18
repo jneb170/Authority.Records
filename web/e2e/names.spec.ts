@@ -289,7 +289,8 @@ test('the name index detail: add, correct and remove entries while editing, and 
   await expect(detail.getByText('Alias Lefty Lou removed.')).toBeVisible();
   await expect(aliases.getByText('None recorded.')).toBeVisible();
 
-  // The name's own save still goes through after the description changed the record (its version moved with it).
+  // The name's own save still goes through after the description changed the record, and keeps its new height
+  // (the edit's base version after a description, with the form already changed, is NameEditor.test.tsx's).
   await page.getByRole('textbox', { name: 'Middle name' }).fill('Ray');
   await page.getByRole('button', { name: /^Save/ }).click();
   await expect(page.getByText('Saved.')).toBeVisible();

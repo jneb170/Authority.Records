@@ -1,7 +1,8 @@
 // The dialogs of the name index detail (NameIndexDetail.tsx, classic retirement B8a): add or correct one detail, or
 // record a description. Each checks what it can before sending; the server checks again and decides, and its
 // validation errors land on the fields they name.
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import type { AgencySettings } from '../../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../../api/problems';
@@ -14,9 +15,9 @@ import { FormDialog } from '../../../components/FormDialog';
 import { LocationPicker } from '../../../components/LocationPicker';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { useFocusFirstInvalid } from '../../../components/useFocusFirstInvalid';
-import { NamePicklists, type Name } from '../api';
+import { NamePicklists, picklistQuery, type Name } from '../api';
 import { calendarDate } from '../nameDisplay';
-import { usePicklistOptions, type Option } from '../picklists';
+import type { Option } from '../picklists';
 import { BusinessPicker } from './BusinessPicker';
 import {
   ProfilePicklists,
@@ -137,6 +138,15 @@ function initialValues(editing: Exclude<Editing, { kind: 'descriptors' }>): Valu
   }
 }
 
+/** A value written as a Social Security number is (NameProfileRules.SocialSecurityNumberShape on the server). */
+const socialSecurityShape = /^\s*\d{3}[- ]\d{2}[- ]\d{4}\s*$/;
+const socialSecurityMessage =
+  'Enter a Social Security number in the name’s SSN field, where it is masked and protected, not as an identifier.';
+
+/** An identifier type the server refuses (NameProfileRules.EnsureNotSocialSecurityTypeAsync): the SSN has its own field. */
+export const isSocialSecurityType = (item: { value: string; label: string }) =>
+  ['SOC', 'SSN'].includes(item.value.trim().toUpperCase()) || /social security/i.test(item.label);
+
 /** What the screen checks before sending (the server checks again and decides). */
 export function checkItem(kind: ProfileKind, v: Values, today: string): Errors {
   const errors: Errors = {};
@@ -161,6 +171,7 @@ export function checkItem(kind: ProfileKind, v: Values, today: string): Errors {
     case 'identifiers':
       if (!v.identifierTypeId) errors.identifierTypeId = 'Choose the identifier type.';
       if (!v.value?.trim()) errors.value = 'Enter the number.';
+      else if (socialSecurityShape.test(v.value)) errors.value = socialSecurityMessage;
       break;
     case 'scars-marks-tattoos':
       if (!v.description?.trim()) errors.description = 'Describe it.';
@@ -260,9 +271,15 @@ export function ItemDialog({
   const set = (change: Values) => {
     onActivity();
     setValues((v) => ({ ...v, ...change }));
+    // A review was of the value it was asked about: another value is checked afresh.
+    setDuplicate(undefined);
   };
   const formRef = useRef<HTMLFormElement>(null);
   const focusFirstInvalid = useFocusFirstInvalid(formRef);
+  // The dialog opens to ask for the detail: its first field takes the focus (the dialog pattern, FormDialog).
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLElement>('input, textarea, button')?.focus();
+  }, []);
   const kind = editing.kind;
   const correcting = editing.item !== undefined;
   const one = kindText[kind].one;
@@ -336,8 +353,6 @@ export function ItemDialog({
               maxLength: profileLimits.lastOrBusinessName,
               autoCapitalize: 'words',
               spellCheck: false,
-              // The dialog opens to ask for it (the dialog pattern).
-              autoFocus: true,
             })}
             {isPerson &&
               text('firstName', 'First name', {
@@ -353,8 +368,7 @@ export function ItemDialog({
               })}
           </>
         )}
-        {kind === 'dates-of-birth' &&
-          text('dateOfBirth', 'Date of birth', { type: 'date', isRequired: true, autoFocus: true })}
+        {kind === 'dates-of-birth' && text('dateOfBirth', 'Date of birth', { type: 'date', isRequired: true })}
         {kind === 'identifiers' && (
           <>
             <PicklistSelect
@@ -365,6 +379,7 @@ export function ItemDialog({
               onChange={(identifierTypeId) => set({ identifierTypeId })}
               error={errors.identifierTypeId}
               isRequired
+              leaveOut={isSocialSecurityType}
             />
             {text('value', 'Number', {
               isRequired: true,
@@ -453,7 +468,6 @@ export function ItemDialog({
             isRequired: true,
             maxLength: profileLimits.email,
             spellCheck: false,
-            autoFocus: true,
           })}
         {kind === 'employers' && (
           <>
@@ -510,17 +524,21 @@ function PicklistSelect({
   onChange,
   error,
   isRequired,
+  leaveOut,
 }: {
   label: string;
   type: string;
   value: string;
+  /** Items the server refuses here, left out of the choices (a stored one stays, so a correction can keep it). */
+  leaveOut?: (item: { value: string; label: string }) => boolean;
   /** The stored value's label, kept as an option when the agency's list lacks it. */
   stored?: string | null | undefined;
   onChange: (id: string) => void;
   error?: string | undefined;
   isRequired?: boolean;
 }) {
-  const { options, error: readError } = usePicklistOptions(type);
+  const { data, error: readError } = useQuery(picklistQuery(type));
+  const options: Option[] = (data ?? []).filter((i) => !leaveOut?.(i)).map((i) => ({ id: i.id, label: i.label }));
   return (
     <SelectField
       label={label}

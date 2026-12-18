@@ -34,9 +34,12 @@ vi.mock('../api', async (original) => ({
     queryFn: () =>
       Promise.resolve(
         type === 'NameIdentifierType'
-          ? [{ id: 'sid', label: 'State ID (SID)' }]
+          ? [
+              { id: 'sid', value: 'SID', label: 'State ID (SID)' },
+              { id: 'soc', value: 'SOC', label: 'Social Security Number' },
+            ]
           : type === 'AliasType'
-            ? [{ id: 'aka', label: 'Also known as' }]
+            ? [{ id: 'aka', value: 'AKA', label: 'Also known as' }]
             : [],
       ),
   }),
@@ -234,6 +237,8 @@ describe('NameIndexDetail', () => {
     await u.type(within(dialog).getByRole('textbox', { name: /E-mail address/ }), 'not-an-address');
     await u.click(within(dialog).getByRole('button', { name: 'Add e-mail address' }));
     expect(await within(dialog).findByText('Enter a valid email address.')).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole('textbox', { name: /E-mail address/ })).toHaveFocus());
+    expect(within(dialog).getByRole('textbox', { name: /E-mail address/ })).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('reviews a possible duplicate identifier and sends the review with Save anyway', async () => {
@@ -274,6 +279,40 @@ describe('NameIndexDetail', () => {
     expect(await screen.findByText('Identifier added.')).toBeInTheDocument();
   });
 
+  it('drops the duplicate review once the identifier is changed', async () => {
+    saveProfileItem.mockRejectedValueOnce(
+      new ApiProblem(409, {
+        code: 'name.possible-duplicate',
+        matches: [
+          {
+            candidate: {
+              nameId: 'x',
+              recordNumber: 10001,
+              nameType: 'Person',
+              lastOrBusinessName: 'Cartwright',
+              score: 60,
+              strength: 3,
+              hasConflicts: false,
+              evidence: [],
+            },
+            action: 1,
+          },
+        ],
+      } as never),
+    );
+    const u = userEvent.setup();
+    show(person, true);
+    await u.click(await screen.findByRole('button', { name: 'Add identifier' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add an identifier' });
+    await u.click(within(dialog).getByRole('button', { name: /Type/ }));
+    await u.click(await screen.findByRole('option', { name: 'State ID (SID)' }));
+    await u.type(within(dialog).getByRole('textbox', { name: /Number/ }), 'TX1');
+    await u.click(within(dialog).getByRole('button', { name: 'Add identifier' }));
+    expect(await within(dialog).findByRole('heading', { name: /Possible duplicate/ })).toBeInTheDocument();
+    await u.type(within(dialog).getByRole('textbox', { name: /Number/ }), '2');
+    expect(within(dialog).queryByRole('heading', { name: /Possible duplicate/ })).toBeNull();
+  });
+
   it('removes an entry after asking', async () => {
     profile = {
       ...empty,
@@ -286,6 +325,7 @@ describe('NameIndexDetail', () => {
     await u.click(await screen.findByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(removeProfileItem).toHaveBeenCalledWith('n1', 'emails', 'e1'));
     expect(await screen.findByText('E-mail address mc@example.com removed.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /E-mail addresses/ })).toHaveFocus();
   });
 
   it('records a description and lets the screen read the name again', async () => {
@@ -353,6 +393,45 @@ describe('NameIndexDetail, the details', () => {
     await u.click(within(description).getByRole('button', { name: 'Record description' }));
     expect(await screen.findByText(/Nothing was recorded/)).toBeInTheDocument();
     expect(onDescriptionRecorded).not.toHaveBeenCalled();
+  });
+});
+
+describe('NameIndexDetail, the lock and the SSN', () => {
+  it('withdraws an open dialog once the lock ends', async () => {
+    const u = userEvent.setup();
+    const { rerender, client } = show(person, true);
+    await u.click(await screen.findByRole('button', { name: 'Add alias' }));
+    await screen.findByRole('dialog', { name: 'Add an alias' });
+    rerender(
+      <QueryClientProvider client={client}>
+        <NameIndexDetail
+          name={person}
+          editing={false}
+          canWrite
+          settings={settings as never}
+          today="2026-06-01"
+          onActivity={() => undefined}
+          onDescriptionRecorded={() => Promise.resolve()}
+        />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Add alias' })).toBeNull();
+  });
+
+  it('offers no Social Security type and refuses an SSN-shaped number before sending', async () => {
+    const u = userEvent.setup();
+    show(person, true);
+    await u.click(await screen.findByRole('button', { name: 'Add identifier' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add an identifier' });
+    await u.click(within(dialog).getByRole('button', { name: /Type/ }));
+    expect(await screen.findByRole('option', { name: 'State ID (SID)' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Social Security/ })).toBeNull();
+    await u.click(screen.getByRole('option', { name: 'State ID (SID)' }));
+    await u.type(within(dialog).getByRole('textbox', { name: /Number/ }), '123-45-6789');
+    await u.click(within(dialog).getByRole('button', { name: 'Add identifier' }));
+    expect(await within(dialog).findByText(/in the name’s SSN field/)).toBeInTheDocument();
+    expect(saveProfileItem).not.toHaveBeenCalled();
   });
 });
 

@@ -78,6 +78,17 @@ export function NameIndexDetail({
   const [done, setDone] = useState<string>();
   const [error, setError] = useState<unknown>();
 
+  // Changes belong to the edit: once the lock is let go, lapses or is lost, an open dialog or question is withdrawn,
+  // as the Blazor panel cancelled its form when CanModify turned false.
+  const [couldChange, setCouldChange] = useState(mayChange);
+  if (mayChange !== couldChange) {
+    setCouldChange(mayChange);
+    if (!mayChange) {
+      setOpen(undefined);
+      setRemoving(undefined);
+    }
+  }
+
   const recorded = (p: Provenance) => (
     <RecordedText provenance={p} who={recorderNames?.[p.recordedByUserId]} settings={settings} />
   );
@@ -295,11 +306,13 @@ export function NameIndexDetail({
           onCancel={() => setOpen(undefined)}
           onActivity={onActivity}
           onRecorded={async (next, changed) => {
+            // The dialog stays busy until the name is read again, so the name's Save is not pressed meanwhile over the
+            // version the description replaced.
+            if (changed) await onDescriptionRecorded();
             saved(
               next,
               changed ? 'Description recorded.' : 'Nothing was recorded: that description was already in effect.',
             );
-            if (changed) await onDescriptionRecorded();
           }}
         />
       ) : (
