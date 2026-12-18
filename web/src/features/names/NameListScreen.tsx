@@ -609,7 +609,8 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const found: Partial<Record<string, string>> = {};
-    // An identifier is not a name: it is searched on its own route, in the classic view (spec, "Name search").
+    // An identifier is not a name: a licence number has its own search on this screen ("Search by driver’s license"),
+    // and an SSN is not searched (spec, "Name search").
     // Business names may hold digits (7-Eleven, Route 66 Diner); an identifier's run of them may not be a name.
     if (looksLikeIdentifier(q))
       found.q =

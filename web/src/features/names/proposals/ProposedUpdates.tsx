@@ -22,6 +22,7 @@ import styles from '../names.module.css';
 export function ProposedUpdates({
   name,
   canWrite,
+  saving,
   applyingId,
   onCopy,
   when,
@@ -29,6 +30,8 @@ export function ProposedUpdates({
   name: Name;
   /** May copy and dismiss: name.write, the name not merged away, no refused stale save on screen. */
   canWrite: boolean;
+  /** A save of the record is under way: nothing is copied meanwhile, since that save neither carries nor keeps it. */
+  saving: boolean;
   /** The proposal copied into the form and waiting for the save, if any. */
   applyingId: string | undefined;
   /** Takes the lock if needed and puts the proposal's details in the form; false when the lock was not got. */
@@ -117,14 +120,16 @@ export function ProposedUpdates({
         )}
       </div>
       {list.length === 0 && <p className={styles.muted}>No proposed updates are waiting.</p>}
-      {list.map((proposal) => {
+      {list.map((proposal, index) => {
         const who = proposal.proposedByUserId ? proposers?.[proposal.proposedByUserId] : undefined;
         const rows = proposalRows(proposal.values, name, label);
         const headingId = `proposal-${proposal.id}`;
         return (
           <article key={proposal.id} className={styles.proposal} aria-labelledby={headingId}>
+            {/* Numbered when there are several: two entered in the same minute by the same user would read alike. */}
             <h3 id={headingId} className={styles.proposalTitle}>
-              Entered {when(proposal.proposedAtUtc)}
+              {list.length > 1 ? `Update ${index + 1} of ${list.length}: entered ` : 'Entered '}
+              {when(proposal.proposedAtUtc)}
               {who && ` by ${who}`}
             </h3>
             <p className={styles.muted}>
@@ -137,8 +142,8 @@ export function ProposedUpdates({
             <div
               className={styles.tableScroll}
               role="region"
-              // Each proposal's own name, so two regions never share one.
-              aria-label={`Details entered ${when(proposal.proposedAtUtc)}`}
+              // Each proposal's own name, by its place in the list, so two regions never share one.
+              aria-label={`Details of proposed update ${index + 1}`}
               // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be focusable (WCAG 2.1.1)
               tabIndex={0}
             >
@@ -175,7 +180,7 @@ export function ProposedUpdates({
                 <div className={styles.formActions}>
                   <Button
                     variant="primary"
-                    isDisabled={dismissing === proposal.id}
+                    isDisabled={saving || dismissing === proposal.id}
                     onPress={() => {
                       focusCopied.current = proposal.id;
                       void onCopy(proposal).then((copied) => {

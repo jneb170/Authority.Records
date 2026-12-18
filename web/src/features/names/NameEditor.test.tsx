@@ -836,6 +836,11 @@ describe('proposed updates on the name', () => {
   it('copies one at a time: another waits for the save', async () => {
     proposals = [waiting, { ...waiting, id: 'p2', values: { middleName: 'James' } }];
     await show();
+    // Entered in the same minute by the same user: numbered, so neither the headings nor the tables' regions share a name.
+    expect(await screen.findByRole('heading', { name: /^Update 1 of 2: entered / })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Update 2 of 2: entered / })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Details of proposed update 1' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Details of proposed update 2' })).toBeInTheDocument();
     const u = userEvent.setup();
     const copies = await screen.findAllByRole('button', { name: 'Copy into the record' });
     expect(copies).toHaveLength(2);
@@ -845,6 +850,40 @@ describe('proposed updates on the name', () => {
     await screen.findByText(/Copied into the form/);
     expect(screen.queryByRole('button', { name: 'Copy into the record' })).toBeNull();
     expect(screen.getByText('Save or release the record to copy this one in.')).toBeInTheDocument();
+  });
+
+  it('reads the record again when Copy takes the lock, and saves over that version', async () => {
+    proposals = [waiting];
+    saveName.mockResolvedValue({ ...base, firstName: 'Mark', version: 'v3' });
+    await show({ ...base, version: 'v1' } as Name);
+    // The holder saved and let go since this screen read the name; nothing has read it again here.
+    record = { ...base, lastOrBusinessName: 'Carver', version: 'v2' } as Name;
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Copy into the record' }));
+    await screen.findByText(/Copied into the form/);
+    expect(readName).toHaveBeenCalledWith(base.id);
+    expect(screen.getByRole('textbox', { name: /Last name/ })).toHaveValue('Carver');
+    expect(screen.getByRole('textbox', { name: /First name/ })).toHaveValue('Mark');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({
+      expectedVersion: 'v2',
+      lastOrBusinessName: 'Carver',
+      firstName: 'Mark',
+    });
+  });
+
+  it('offers no copy while a save is under way, since that save would not carry it', async () => {
+    proposals = [waiting];
+    let finish: (n: Name) => void = () => {};
+    saveName.mockImplementation(() => new Promise<Name>((resolve) => (finish = resolve)));
+    const u = await open();
+    await u.type(lastName(), 'x');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy into the record' })).toBeDisabled());
+    act(() => finish({ ...base, lastOrBusinessName: 'Carterx' }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy into the record' })).toBeEnabled();
   });
 
   it('says so when the record was saved but the proposal could not be marked applied', async () => {

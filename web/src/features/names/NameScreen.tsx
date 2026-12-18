@@ -391,8 +391,25 @@ function NameProfile({
 
   // "Copy into the record": the lock first (Modify, unless already editing), then the proposal's details over the
   // form's, each marked changed so a read that lands meanwhile does not put the record's back. Nothing is saved.
+  // With nothing unsaved, the record is read again once the lock is got, and the edit begins from that version: the
+  // holder may have saved since this screen last read it, and the copy changes the form before Modify's own read lands
+  // (as the Blazor page's StartModifyModeAsync reloads before filling the form). Edits kept from a lapse keep theirs.
   const copyProposal = async (proposal: NameProposedUpdate) => {
-    if (lock.mode !== 'editing' && !(await lock.startEditing())) return false;
+    if (lock.mode !== 'editing') {
+      const keptEdits = formState.isDirty;
+      if (!(await lock.startEditing())) return false;
+      if (!keptEdits) {
+        try {
+          const fresh = await readName(name.id);
+          queryClient.setQueryData(nameKeys.detail(name.id), fresh);
+          reset(valuesOf(fresh));
+          baseVersion.current = fresh.version;
+        } catch {
+          // Modify's own read still lands; a save over a version someone saved meanwhile is refused as stale, which the
+          // screen shows.
+        }
+      }
+    }
     const values = proposalFormValues(proposal);
     for (const field of Object.keys(values) as (keyof NameFormValues)[])
       form.setValue(field, values[field] as never, { shouldDirty: true });
@@ -659,6 +676,7 @@ function NameProfile({
         <ProposedUpdates
           name={name}
           canWrite={canEdit && !stale && !lock.takenOver}
+          saving={sending}
           applyingId={applying}
           onCopy={copyProposal}
           when={when}
