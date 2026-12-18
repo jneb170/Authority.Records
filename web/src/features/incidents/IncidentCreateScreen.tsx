@@ -14,7 +14,15 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import {
+  ErrorSummary,
+  Form,
+  FormDateTimeField,
+  FormTextField,
+  applyServerErrors,
+  fieldId,
+  serverFieldKey,
+} from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -294,12 +302,12 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
           </h2>
           <div className={styles.grid2}>
             <div>
-              <FormTextField
+              <FormDateTimeField
                 formId={formId}
                 control={control}
                 name="occurredOn"
                 label={labels.occurredOn}
-                type="datetime-local"
+                timeZone={zone}
                 description={`In ${zone}`}
               />
               {ambiguous && (

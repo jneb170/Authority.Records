@@ -417,7 +417,8 @@ describe('the arrest form warning', () => {
     await u.click(await screen.findByRole('button', { name: 'Serve warrant #60012 with this arrest' }));
     const dialog = await screen.findByRole('dialog', { name: 'Record service' });
     // 20:30 UTC is 14:30 in Chicago on 20 November.
-    expect(within(dialog).getByLabelText(/Served at/)).toHaveValue('2026-11-20T14:30');
+    expect(within(dialog).getByLabelText('Served at, date')).toHaveValue('2026-11-20');
+    expect(within(dialog).getByRole('textbox', { name: 'Served at, time' })).toHaveValue('14:30');
     expect(within(dialog).getByLabelText(/Arrest #/)).toHaveValue('30009');
 
     // What the arrest served is read again with the rest once the service is recorded.

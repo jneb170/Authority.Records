@@ -9,6 +9,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { DailyActivity, DailyWindow } from './api';
 import type { DailySearch } from './dailySearch';
+import { setDateTime } from '../../test/dateTime';
 
 const navigate = vi.fn<(nav: { search: DailySearch }) => void>();
 vi.mock('@tanstack/react-router', () => ({
@@ -123,4 +124,22 @@ it('runs a shift only with both ends', async () => {
   await user.click(screen.getByRole('button', { name: 'Run report' }));
   expect(navigate).not.toHaveBeenCalled();
   expect(screen.getByText('Enter when the shift starts.')).toBeInTheDocument();
+});
+
+it('runs a shift typed on the 24-hour clock, and not one whose end has no time', async () => {
+  const user = userEvent.setup();
+  mount({ date: '2026-11-29' });
+  await screen.findByRole('grid', { name: 'Incidents approved' });
+  await user.click(screen.getByRole('button', { name: /For/ }));
+  await user.click(await screen.findByRole('option', { name: /A shift/ }));
+  setDateTime('From', '2026-11-29T0600');
+  setDateTime('To', '2026-11-29T');
+  await user.click(screen.getByRole('button', { name: 'Run report' }));
+  expect(navigate).not.toHaveBeenCalled();
+  expect(screen.getByText('Enter when the shift ends.')).toBeInTheDocument();
+  setDateTime('To', '2026-11-29T6p');
+  await user.click(screen.getByRole('button', { name: 'Run report' }));
+  expect(navigate).toHaveBeenCalledWith(
+    expect.objectContaining({ search: { from: '2026-11-29T06:00', to: '2026-11-29T18:00' } }),
+  );
 });

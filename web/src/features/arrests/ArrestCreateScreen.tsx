@@ -15,7 +15,16 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import {
+  ErrorSummary,
+  Form,
+  FormDateTimeField,
+  FormTextField,
+  applyServerErrors,
+  fieldId,
+  serverFieldKey,
+} from '../../components/form';
+import { splitDateTime } from '../../time/typedTime';
 import { LocationPicker } from '../../components/LocationPicker';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -457,19 +466,27 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
             Details
           </h2>
           <div className={styles.grid}>
-            <FormTextField
-              formId={formId}
-              control={control}
-              name="arrestedAt"
-              label="Arrested at"
-              type={timeUnknown.value ? 'date' : 'datetime-local'}
-              isRequired
-              description={
-                timeUnknown.value
-                  ? `The date, in ${zone}. The time of day is recorded as unknown.`
-                  : `On the clock in ${zone}.`
-              }
-            />
+            {timeUnknown.value ? (
+              <FormTextField
+                formId={formId}
+                control={control}
+                name="arrestedAt"
+                label="Arrested at"
+                type="date"
+                isRequired
+                description={`The date, in ${zone}. The time of day is recorded as unknown.`}
+              />
+            ) : (
+              <FormDateTimeField
+                formId={formId}
+                control={control}
+                name="arrestedAt"
+                label="Arrested at"
+                timeZone={zone}
+                isRequired
+                description={`On the clock in ${zone}.`}
+              />
+            )}
             <CheckboxField
               label="Time unknown"
               isSelected={timeUnknown.value}
@@ -480,7 +497,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                 const now = newArrestDefaults(zone).arrestedAt;
                 setValue(
                   'arrestedAt',
-                  on ? v.slice(0, 10) : /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}${now.slice(10)}` : now,
+                  on ? splitDateTime(v).date : /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}${now.slice(10)}` : now,
                   {
                     shouldDirty: true,
                   },

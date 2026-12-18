@@ -8,6 +8,7 @@ import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import { markArrestDeleted, type Arrest } from './api';
+import { dateTimeParts, dateTimeValue, setDateTime } from '../../test/dateTime';
 
 const settings = {
   agencyId: 'a',
@@ -582,7 +583,7 @@ describe('the arrest record', () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
     await screen.findByText(/You are editing/);
-    fireEvent.change(screen.getByLabelText(/^Arrested at/), { target: { value: '2027-11-07T01:30' } });
+    setDateTime('Arrested at', '2027-11-07T01:30');
     await userEvent.click(firstSave());
     expect(await screen.findByRole('link', { name: /Which time: Choose which of the two times/ })).toBeInTheDocument();
     expect(saved).toHaveLength(0);
@@ -598,11 +599,12 @@ describe('the arrest record', () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
     await screen.findByText(/You are editing/);
-    fireEvent.change(screen.getByLabelText(/^Arrested at/), { target: { value: '2026-11-25T10:00' } });
+    setDateTime('Arrested at', '2026-11-25T10:00');
     await userEvent.click(firstSave());
     expect(await screen.findByText('Arrest time cannot be in the future.')).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Arrested at/)).toHaveValue('2026-11-25T10:00');
-    expect(screen.getByLabelText(/^Arrested at/)).toHaveAttribute('aria-invalid', 'true');
+    expect(dateTimeValue('Arrested at')).toBe('2026-11-25T10:00');
+    expect(dateTimeParts('Arrested at').date).toHaveAttribute('aria-invalid', 'true');
+    expect(dateTimeParts('Arrested at').time).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('does not put snapshot edits on another arrestee, and offers the newest version', async () => {
@@ -1355,7 +1357,7 @@ describe('the arrest record', () => {
     await waitFor(() => expect(inEffectAsked).toContainEqual({ on: '2026-11-20', ids: ['c1', 'c2'] }));
     expect(screen.queryByText(/Not in effect/)).toBeNull();
     // The date changes and the server says it was not in effect then: it is marked, not refused.
-    fireEvent.change(screen.getByLabelText(/^Arrested at/), { target: { value: '2026-11-21T10:00' } });
+    setDateTime('Arrested at', '2026-11-21T10:00');
     expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
     expect(screen.getAllByText(/Not in effect/)).toHaveLength(1);
     await userEvent.click(firstSave());

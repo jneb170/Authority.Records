@@ -3,6 +3,7 @@ import { expect, test } from './test';
 import {
   attachDiagnostics,
   createIncident,
+  fillDateTime,
   focusInView,
   signInAsVisitor,
   waitUntilSearchable,
@@ -258,7 +259,7 @@ test('the vehicle, violation, flags, court appearance and officer: edited under 
   await flag.focus();
   await page.keyboard.press('Space');
   await expect(flag).toBeChecked();
-  await page.getByLabel('Court appearance date and time').fill('2027-03-04T09:30');
+  await fillDateTime(page, 'Court appearance date and time', '2027-03-04T0930');
   await page.getByRole('textbox', { name: 'Officer name' }).fill(`Ofc. ${word}`);
   await page.getByRole('textbox', { name: 'Badge or ID' }).fill('412');
   await page.getByRole('button', { name: /^Save/ }).first().click();

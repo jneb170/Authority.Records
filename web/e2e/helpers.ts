@@ -412,3 +412,15 @@ export async function attachDiagnostics(page: Page, parts: Record<string, string
   const all = { ...parts, 'GET /auth/me': me ? `${me.status()} ${await me.text()}` : 'No answer.' };
   for (const [name, body] of Object.entries(all)) await test.info().attach(name, { body, contentType: 'text/plain' });
 }
+
+/**
+ * Fills a date and time (the DateTimeField: the date with the browser's date control, the time typed) labelled
+ * `label` inside `scope` (a page or a dialog) with "yyyy-mm-ddThh:mm".
+ */
+export async function fillDateTime(scope: Page | Locator, label: string, value: string): Promise<void> {
+  const [date = '', time = ''] = value.split('T');
+  await scope.getByLabel(`${label}, date`, { exact: true }).fill(date);
+  const timePart = scope.getByRole('textbox', { name: `${label}, time`, exact: true });
+  await timePart.fill(time);
+  await timePart.blur();
+}

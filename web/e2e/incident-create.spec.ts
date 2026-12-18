@@ -1,7 +1,7 @@
 // Start a report and its pickers (Documents/specs/web-incidents.md, PR 2), driven by keyboard and by role and name.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
-import { pressModify, signInAsVisitor, watchForErrors } from './helpers';
+import { fillDateTime, pressModify, signInAsVisitor, watchForErrors } from './helpers';
 
 /** Opens a draft or open report nobody holds: other tests add reports, so the list's order moves. */
 async function openEditableIncident(page: Page) {
@@ -70,7 +70,7 @@ test('a report started with its time, place and an offense lands in the editor, 
   const when = new Date(Date.UTC(2020, 0, 1) + ((step * 7919) % (5 * 365 * 24 * 60)) * 60_000)
     .toISOString()
     .slice(0, 16);
-  await page.getByLabel('Occurred on').fill(when);
+  await fillDateTime(page, 'Occurred on', when);
   await chooseFirst(page, 'Location', 'Ave');
   await expect(page.getByRole('button', { name: 'Clear the location' })).toBeVisible();
   // One charge only matches, so the test does not rely on the order of results (the search returns substring matches).

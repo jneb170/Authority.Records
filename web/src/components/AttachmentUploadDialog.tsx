@@ -18,6 +18,7 @@ import { picklistQuery } from '../api/lookups';
 import { ProblemCodes, isProblem } from '../api/problems';
 import { Permissions } from '../auth/permissions';
 import { hasPermission, type CurrentUser } from '../auth/session';
+import { DateTimeField } from './DateTimeField';
 import {
   attachmentLimits,
   checkDetails,
@@ -133,10 +134,10 @@ function DetailFields({
         maxLength={attachmentLimits.description}
         isReadOnly={isDisabled}
       />
-      <TextField
+      <DateTimeField
         id={`${idPrefix}-taken`}
         label="Taken or signed at"
-        type="datetime-local"
+        timeZone={zone}
         value={values.takenAt}
         onChange={(v) => {
           set('takenAt')(v);

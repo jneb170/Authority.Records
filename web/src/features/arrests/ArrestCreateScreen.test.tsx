@@ -1,11 +1,12 @@
 // The new-arrest screen with its API replaced: what is sent, and that nothing is ever created twice.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
+import { setDateTime } from '../../test/dateTime';
 
 const settings = {
   agencyId: 'a',
@@ -263,8 +264,7 @@ describe('a new arrest', () => {
 
   it('asks the server whether each charge was in effect on the arrest date, and warns only when it says no', async () => {
     mount();
-    const at = screen.getByLabelText(/^Arrested at/);
-    fireEvent.change(at, { target: { value: '2026-11-20T10:00' } });
+    setDateTime('Arrested at', '2026-11-20T10:00');
     await userEvent.type(screen.getByRole('combobox', { name: 'Add a charge' }), 'theft');
     await screen.findByRole('option', { name: /Theft/ });
     await userEvent.keyboard('{ArrowDown}{Enter}');
@@ -272,7 +272,7 @@ describe('a new arrest', () => {
     // Its raw dates would say not yet in effect; the server says it was, so there is no warning.
     await waitFor(() => expect(inEffectAsked).toContainEqual({ on: '2026-11-20', ids: ['c2'] }));
     expect(screen.queryByText(/Not in effect/)).toBeNull();
-    fireEvent.change(at, { target: { value: '2026-11-21T10:00' } });
+    setDateTime('Arrested at', '2026-11-21T10:00');
     expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
   });
 

@@ -735,7 +735,7 @@ function CorrectionForm({
         <RequestFields
           formId={correctionId}
           control={form.control}
-          zoneLabel={timeZone}
+          timeZone={timeZone}
           canPickIncidents={canPickIncidents}
         />
         <div className={styles.formActions}>

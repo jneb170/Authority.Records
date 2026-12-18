@@ -286,6 +286,36 @@ check.
 | `ConfirmDialog`, `UnsavedChangesGuard` | Modal dialog with focus trap; blocks route changes and tab close with unsaved edits |
 | `EmptyState`, `PageHeader`, `Spinner` | As in Blazor |
 
+### As built: `DateTimeField` (usability backlog item 4)
+
+`web/src/components/DateTimeField.tsx`, bound to React Hook Form as `FormDateTimeField` (`components/form.tsx`), is the
+one way a screen enters a date and time: the incident's Occurred on (create and editor), the arrest's Arrested at, the
+citation's issue date and time and court appearance, a case step's Done on, a release request's Received at, an
+attachment's Taken or signed at, a warrant's history times, and the daily activity report's shift. `TextField` no
+longer takes `type="datetime-local"`.
+
+- A labelled group of two parts named after the label ("Occurred on, date", "Occurred on, time"): the browser's date
+  control, and the time of day typed as `1430`, `0930`, `930`, `14:30`, `9.30`, `14` (the hour) or, on a 12-hour
+  clock, `2:30p`, `230pm`, `2 PM`, `12a` and `12p` (`time/typedTime.ts`, `parseTypedTime`). On leaving the time it is
+  shown back as `HH:mm` on the 24-hour clock, whatever the agency's display clock, so the officer sees what was read;
+  a time not understood says "Type a time such as 1430, 14:30 or 2:30p." under the field.
+- **Now** fills both parts from the clock of the zone the field is in (`timeZone`, the record's or the agency's), and
+  counts as typing (a form that drops its "which of a repeated hour" answer on a new time drops it). It is not offered
+  read only, before the zone is known, or for the court appearance (`showNow={false}`: never now).
+- The value is the one the `datetime-local` input gave (`2026-11-26T14:30` on that clock), so every form's checks and
+  its handling of a repeated or skipped hour (`resolveLocal`, the agency's `AmbiguousLocalTime` and
+  `NonexistentLocalTime`) are unchanged. A value only half entered (a date without a time, a time without a date, a
+  time not understood, or, once the date part is left, a date the browser holds half typed) is kept as typed
+  (`joinDateTime`), never as blank, so
+  the form refuses it ("Enter a date and time.") instead of reading it as a cleared time; `isPartialDateTime` tells
+  one where a form has no such check (the daily activity shift).
+  A date still half typed when a form is saved from the keyboard (the browser fires no change for it) reads blank with
+  `validity.badInput` on the date part, which carries the field's id: the citation editor checks it at save, as it does
+  for its date-only fields.
+- The time part keeps the text keyboard on a phone or tablet, on purpose: `14:30` and `2:30p` need `:` and a letter.
+- The field's `id` (the error summary's link and React Hook Form's focus) is the date part's. Tests set and read the
+  field with `web/src/test/dateTime.ts` (Vitest) and `fillDateTime` (`web/e2e/helpers.ts`).
+
 ## Server data and record locks
 
 - One query key factory per area (`['incidents', 'list', params]`,

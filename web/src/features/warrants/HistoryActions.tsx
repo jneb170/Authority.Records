@@ -17,6 +17,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import dialogStyles from '../../components/ConfirmDialog.module.css';
+import { DateTimeField } from '../../components/DateTimeField';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { serverFieldKey } from '../../components/form';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -160,7 +161,9 @@ export function availableActions(
   const write = has(Permissions.warrantWrite);
   const validate = has(Permissions.warrantValidate);
   const ours = w.stateFileOwner === 'ThisAgency';
-  const reads = has(Permissions.incidentRead) || has(Permissions.citationRead) ||
+  const reads =
+    has(Permissions.incidentRead) ||
+    has(Permissions.citationRead) ||
     // A case is readable only with incident.read too (RecordAccess.CanReadCases), so case.read alone offers nothing to link.
     (has(Permissions.caseRead) && has(Permissions.incidentRead));
   return [
@@ -674,10 +677,10 @@ export function EntryDialog({
   );
   const instant = (name: string, label: string) => (
     <>
-      <TextField
+      <DateTimeField
         id={`${formId}-${name}`}
         label={label}
-        type="datetime-local"
+        timeZone={timeZoneId}
         isRequired
         description={`In the agency's time zone (${timeZoneId}).`}
         value={v[name] ?? ''}

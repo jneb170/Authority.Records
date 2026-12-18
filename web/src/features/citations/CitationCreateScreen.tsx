@@ -16,7 +16,16 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ChargePicker, chargeSummary } from '../../components/ChargePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import {
+  ErrorSummary,
+  Form,
+  FormDateTimeField,
+  FormTextField,
+  applyServerErrors,
+  fieldId,
+  serverFieldKey,
+} from '../../components/form';
+import { splitDateTime } from '../../time/typedTime';
 import { LocationPicker } from '../../components/LocationPicker';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -357,34 +366,27 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
             Citation
           </h2>
           <div className={styles.grid}>
-            <div className={styles.timeField}>
+            {timeUnknown.value ? (
               <FormTextField
                 formId={formId}
                 control={control}
                 name="issueDate"
                 label="Issue date and time"
-                type={timeUnknown.value ? 'date' : 'datetime-local'}
+                type="date"
                 isRequired
-                description={
-                  timeUnknown.value
-                    ? `The date, in ${zone}. The time of day is recorded as unknown.`
-                    : `On the clock in ${zone}.`
-                }
+                description={`The date, in ${zone}. The time of day is recorded as unknown.`}
               />
-              {!timeUnknown.value && (
-                <Button
-                  variant="quiet"
-                  onPress={() =>
-                    setValue('issueDate', toLocalInput(Date.now(), zone), {
-                      shouldDirty: true,
-                      shouldValidate: formState.isSubmitted,
-                    })
-                  }
-                >
-                  Now
-                </Button>
-              )}
-            </div>
+            ) : (
+              <FormDateTimeField
+                formId={formId}
+                control={control}
+                name="issueDate"
+                label="Issue date and time"
+                timeZone={zone}
+                isRequired
+                description={`On the clock in ${zone}.`}
+              />
+            )}
             {askChoice && <ChoiceField control={control} />}
             <FormTextField
               formId={formId}
@@ -415,7 +417,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                   // time to be typed, so no time of day is recorded that nobody entered.
                   const v = form.getValues('issueDate');
                   const now = toLocalInput(Date.now(), zone);
-                  setValue('issueDate', on ? v.slice(0, 10) : v === now.slice(0, 10) || !v ? now : '', {
+                  setValue('issueDate', on ? splitDateTime(v).date : v === now.slice(0, 10) || !v ? now : '', {
                     shouldDirty: true,
                   });
                   setValue('issueDateChoice', undefined);

@@ -258,12 +258,6 @@
   grid-column: 1 / -1;
 }
 
-.timeField {
-  display: grid;
-  gap: var(--space-1);
-  justify-items: start;
-}
-
 .subTitle {
   margin: var(--space-4) 0 var(--space-2);
   font-size: var(--font-size-400);

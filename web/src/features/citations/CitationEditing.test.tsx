@@ -10,6 +10,7 @@ import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
 import { lockEvents } from '../../locks/lockEvents';
 import type { Citation } from './api';
+import { dateTimeParts, setDateTime } from '../../test/dateTime';
 
 const settings = {
   agencyId: 'a',
@@ -1181,14 +1182,37 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
   it('refuses a court appearance left half typed rather than clear it', async () => {
     mount();
     await modify();
-    const appearance = screen.getByLabelText('Court appearance date and time');
-    // A browser reports a half-filled date and time as blank, with badInput set.
-    fireEvent.change(appearance, { target: { value: '' } });
-    Object.defineProperty(appearance, 'validity', { value: { badInput: true }, configurable: true });
+    // A date with its time cleared is kept as typed, never read as a cleared appearance.
+    setDateTime('Court appearance date and time', '2027-01-05T');
+    const { date } = dateTimeParts('Court appearance date and time');
+    await save();
+    await waitFor(() => expect(date).toHaveAccessibleDescription(/Enter a date and time\./));
+    expect(saved).toHaveLength(0);
+  });
+
+  it('refuses a court appearance whose date is still half typed when the form is saved from it', async () => {
+    mount();
+    await modify();
+    const { date } = dateTimeParts('Court appearance date and time');
+    // Still in the date part: the browser has fired no change and the field has not been left.
+    Object.defineProperty(date, 'validity', { value: { badInput: true }, configurable: true });
     await save();
     await waitFor(() =>
-      expect(appearance).toHaveAccessibleDescription(/Enter the whole date and time, or clear the field\./),
+      expect(date).toHaveAccessibleDescription(/Enter the whole date and time, or clear the field\./),
     );
+    expect(saved).toHaveLength(0);
+  });
+
+  it('refuses a court appearance whose date is left half typed', async () => {
+    mount();
+    await modify();
+    const { date } = dateTimeParts('Court appearance date and time');
+    // A browser reports a half-typed date as blank, with badInput set, and fires no change: leaving the date keeps it.
+    Object.defineProperty(date, 'validity', { value: { badInput: true }, configurable: true });
+    fireEvent.change(date, { target: { value: '' } });
+    fireEvent.blur(date);
+    await save();
+    await waitFor(() => expect(date).toHaveAccessibleDescription(/Enter a date and time\./));
     expect(saved).toHaveLength(0);
   });
 
@@ -1298,14 +1322,14 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     record = { ...base, courtAppearanceZone: 'CST' } as Citation;
     const { unmount } = mount();
     await modify();
-    expect(screen.getByLabelText('Court appearance date and time')).toHaveAccessibleDescription(
+    expect(dateTimeParts('Court appearance date and time').date).toHaveAccessibleDescription(
       /^On the clock in America\/Chicago/,
     );
     unmount();
     record = { ...base, courtAppearanceZone: 'EST' } as Citation;
     mount();
     await modify();
-    expect(screen.getByLabelText('Court appearance date and time')).toHaveAccessibleDescription(
+    expect(dateTimeParts('Court appearance date and time').date).toHaveAccessibleDescription(
       'Recorded on the clock in EST. A changed time is entered on the clock in America/Chicago.',
     );
   });
@@ -1313,9 +1337,10 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
   it('enters a changed court appearance as typed, on the agency’s clock', async () => {
     mount();
     await modify();
-    const appearance = screen.getByLabelText('Court appearance date and time');
-    expect(appearance).toHaveAccessibleDescription(/On the clock in America\/Chicago/);
-    fireEvent.change(appearance, { target: { value: '2027-01-05T08:30' } });
+    expect(dateTimeParts('Court appearance date and time').date).toHaveAccessibleDescription(
+      /On the clock in America\/Chicago/,
+    );
+    setDateTime('Court appearance date and time', '2027-01-05T0830');
     await save();
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({
@@ -1627,7 +1652,7 @@ describe('charges and incidents, staged in Modify and sent with the save', () =>
     await modify();
     await waitFor(() => expect(inEffectAsked).toContainEqual({ on: '2026-11-20', ids: ['c1'] }));
     expect(screen.queryByText(/Not in effect/)).toBeNull();
-    fireEvent.change(screen.getByLabelText(/^Issue date and time/), { target: { value: '2026-11-21T10:00' } });
+    setDateTime('Issue date and time', '2026-11-21T10:00');
     expect(await screen.findByText(/Not in effect on Nov 21, 2026/)).toBeInTheDocument();
   });
 

@@ -33,13 +33,14 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
 |---|---|
 | `web/src/api/` | `client.ts` (the one HTTP client, and `postFormWithProgress`, the one `XMLHttpRequest`: an upload with progress), `attachments.ts` (a record's files, roadmap 1.8), `lookups.ts` (locations, charges, picklists shared by screens), `names.ts` (create a name and the search before create, for any "New name" form), `problems.ts` (ApiProblem), `agency.ts` (agency settings), `schema.gen.ts` (generated, gitignored) |
 | `web/src/auth/` | Session (`session.ts`), cross-tab session events (`sessionEvents.ts`), the return-path check (`returnPath.ts`), permission names (`permissions.ts`) |
-| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `FormDialog` (a modal that asks for a name or a choice, its form inside), `ReturnReviewDialog` (a reviewer's return of a report or supplement, with what to fix), `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `Tabs` (a labelled tab list over one panel, manual activation, the selection the screen's: a queue's tab in the URL), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `NarrativesSection` and `AttachmentsSection` (a record's narratives and files, each embedded through an owner adapter beside the screen), `FileField` in `fields.tsx` (a file chosen with a button or dropped, never drag-only), `useDebounced` |
+| `web/src/components/` | Shared components: `Button`, `fields.tsx`, `form.tsx`, `DataTable`, `Pager`, `PageHeader`, `StatusMessage`, `ProblemMessage`, `ConfirmDialog`, `FormDialog` (a modal that asks for a name or a choice, its form inside), `ReturnReviewDialog` (a reviewer's return of a report or supplement, with what to fix), `StatusBadge`, `LockBadge`, `SearchComboBox` (search-as-you-type picker over server results), `Tabs` (a labelled tab list over one panel, manual activation, the selection the screen's: a queue's tab in the URL), `LocationPicker`, `ChargePicker`, `DuplicateReview.tsx` (possible duplicate names: `MatchList` and `MatchCard`, and the 409 review `DuplicateReviewPanel` with `duplicateProblem`), `NarrativesSection` and `AttachmentsSection` (a record's narratives and files, each embedded through an owner adapter beside the screen), `FileField` in `fields.tsx` (a file chosen with a button or dropped, never drag-only), `DateTimeField` (a date and a typed time, with Now), `useDebounced` |
 | `web/src/locks/` | `useRecordLock.ts`, `LockBanner.tsx`, `TakeOverDialog.tsx`, `takeOverRoutes.ts`, `lockEvents.ts` |
 | `web/src/layout/` | `AppFrame` (skip link, landmarks, drawer), `AppShell` (signed-in layout), `CommandPalette` (Ctrl+K), `navigation.tsx`, `shortcuts.ts`, `focusHeading.ts` and `useFocusOnNavigate.ts` |
 | `web/src/routes/base.tsx`, `web/src/router.tsx` | Root, sign-in and signed-in routes; the route tree |
 | `web/src/theme/` | `tokens.css` (every visual value), `global.css`, `fonts.ts`, `preferences.ts` (theme and density) |
 | `web/src/maps/` | Google's Maps script loader (`loadGoogleMaps.ts`) and the map settings query (`mapSettings.ts`), shared by the location map and the analytics page's activity map |
 | `web/src/time/zonedTime.ts` | Instants in an IANA zone, the agency's clock-change rules |
+| `web/src/time/typedTime.ts` | A time of day as typed (1430, 14:30, 2:30p) and a date-and-time field's value |
 | `web/src/features/<area>/` | One area's screens |
 | `web/e2e/` | Playwright tests against the published host |
 | `web/src/prototypes/` | The theme prototypes (`prototypes.html`, dev only; `Documents/frontend-prototypes/`) |
@@ -211,8 +212,11 @@ The API writes UTC instants without a zone designator (`"2026-11-26T13:17:40.44"
 `utcInstant` (`web/src/time/zonedTime.ts`), never `Date.parse` or `new Date(...)`, which would read them as the
 browser's local time. Instants are shown and entered in the record's zone (`occurredOnTimeZoneId`, else the agency's) with
 `web/src/time/zonedTime.ts`: `formatInstant` with the agency's 12- or 24-hour clock, `toLocalInput` for a
-`datetime-local` field (`occurredOnValues` keeps which of a repeated hour a stored time is), `resolveLocal` plus the agency's `ambiguousLocalTime` and `nonexistentLocalTime` for what the
+date-and-time field's value (`occurredOnValues` keeps which of a repeated hour a stored time is), `resolveLocal` plus the agency's `ambiguousLocalTime` and `nonexistentLocalTime` for what the
 user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's description says which zone it is in.
+A date and time is entered with `DateTimeField` (`FormDateTimeField` in a form), never a `datetime-local` input: the
+time typed as 1430, 14:30 or 2:30p, Now on the field's zone, a half-entered value kept as typed (the frontend-shell
+spec's "As built: `DateTimeField`").
 
 ## Accessibility (WCAG 2.1 AA, carried over from the Blazor pages)
 

@@ -248,3 +248,23 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* DateTimeField: the date, the typed time and Now on one line, wrapping on a narrow screen. */
+.dateTimeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.datePart {
+  display: flex;
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.timePart {
+  display: flex;
+  flex: 0 1 7rem;
+  min-width: 5.5rem;
+}

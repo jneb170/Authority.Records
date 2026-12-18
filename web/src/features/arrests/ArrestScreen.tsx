@@ -19,7 +19,15 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Button } from '../../components/Button';
 import { requestHeadingFocus } from '../../layout/focusHeading';
-import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import {
+  ErrorSummary,
+  Form,
+  FormDateTimeField,
+  FormTextField,
+  applyServerErrors,
+  fieldId,
+  serverFieldKey,
+} from '../../components/form';
 import { LocationPicker } from '../../components/LocationPicker';
 import { PrintReportButton } from '../../components/DownloadButtons';
 import { LockBadge } from '../../components/LockBadge';
@@ -986,12 +994,12 @@ function ArrestEditor({
                   description={editing ? 'A cleared number is not generated again.' : undefined}
                 />
                 {editing ? (
-                  <FormTextField
+                  <FormDateTimeField
                     formId={formId}
                     control={control}
                     name="arrestedAt"
                     label="Arrested at"
-                    type="datetime-local"
+                    timeZone={zone}
                     isRequired={!arrest.arrestedAtTimeUnknown}
                     description={
                       arrest.arrestedAtTimeUnknown

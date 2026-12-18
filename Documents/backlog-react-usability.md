@@ -15,7 +15,7 @@ Ranked, most important first:
 1. Location search misses full addresses ("909 E 14th St" finds nothing; "909 14th" works). Strip direction/street type before searching (reuse matchStreet) in LocationPicker and NewLocationDialog.
 2. Name search takes one piece only ("Doyle, Kevin", "Kevin Doyle", "Doile" find nothing). Parse Last, First + year; search aliases and a sounds-like key. BUILT in 1.14 PR 3b, first part (`rulings/1.14.md`, 15 December; the 1.14 spec's "As built: PR 3b, first part"): the Names list, its pickers and the search box share one matcher.
 3. Incident has one Occurred on; add occurred from/to and a reported date defaulting to now.
-4. One shared date-time field: types 1430/14:30/2:30p, Now button, agency clock (incidents use datetime-local).
+4. One shared date-time field: types 1430/14:30/2:30p, Now button, agency clock (incidents use datetime-local). BUILT (the frontend-shell spec's "As built: `DateTimeField`"): every date-and-time entry in the React app.
 5. Unknown/unidentified person from Add person on the incident, with age range and description.
 6. NIBRS victims/offenders: offer the report's own people first ("Add from people").
 7. Warn, don't block, on drafts: citation court on save, arrest type on create; block at issue/finalize. BUILT (usability item 7 PR; `rulings/usability.md`, the web-arrests and web-citations specs' "As built: warn, don't block, on drafts").
