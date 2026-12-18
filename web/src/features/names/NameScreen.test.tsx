@@ -41,6 +41,10 @@ vi.mock('@tanstack/react-router', () => ({
     select({ location: { state: historyState } }),
 }));
 vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+// The pin (features/pins, tested there) shows as a marker: which records the screen offers it on.
+vi.mock('../pins/PinButton', () => ({
+  PinButton: ({ recordId }: { recordId: string }) => <button type="button">Pin {recordId}</button>,
+}));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => user,
   hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
@@ -299,6 +303,7 @@ describe('NameScreen', () => {
     linkReads = 0;
     const { unmount } = show(base);
     expect(await screen.findByRole('region', { name: 'Linked records' })).toBeInTheDocument();
+    await waitFor(() => expect(linkReads).toBe(1));
     expect(screen.getByText(/Not in the new interface yet/)).toHaveTextContent(
       'Not in the new interface yet: printing the name and merging it with another.',
     );
@@ -317,6 +322,15 @@ describe('NameScreen', () => {
     } finally {
       user.permissions = saved;
     }
+  });
+
+  it('offers the pin on a name in the index, never on a name merged away (the server keeps no pin for it)', async () => {
+    const { unmount } = show(base);
+    expect(await screen.findByRole('button', { name: `Pin ${base.id}` })).toBeInTheDocument();
+    unmount();
+    show({ ...base, mergedIntoNameId: '99999999-9999-4999-8999-999999999999', mergedIntoRecordNumber: 10009 } as Name);
+    expect(await screen.findByText('This record was merged away')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Pin / })).toBeNull();
   });
 
   it('shows the merge history on a name merged away too', async () => {

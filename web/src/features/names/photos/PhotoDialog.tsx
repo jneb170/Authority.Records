@@ -20,6 +20,8 @@ export interface PhotoDialogProps {
   onActivity: () => void;
   onCancel: () => void;
   onAdded: (response: MugshotUploadResponse, madePrimary: boolean) => void;
+  /** A sending stopped or failed: the server may have kept the photo all the same, so the gallery is read again. */
+  onNotAdded: () => void;
 }
 
 export function PhotoDialog({ isOpen, ...props }: PhotoDialogProps) {
@@ -45,6 +47,7 @@ function PhotoForm({
   onActivity,
   onCancel,
   onAdded,
+  onNotAdded,
   abortRef,
 }: Omit<PhotoDialogProps, 'isOpen'> & { abortRef: RefObject<AbortController | undefined> }) {
   const formId = useId();
@@ -92,6 +95,7 @@ function PhotoForm({
     } catch (e) {
       abortRef.current = undefined;
       setProgress(undefined);
+      onNotAdded();
       if (e instanceof DOMException && e.name === 'AbortError') return;
       setProblem(e);
     }

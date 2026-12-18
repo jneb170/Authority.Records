@@ -6,9 +6,13 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../../api/problems';
+import { unsavedChanges } from '../../../components/useUnsavedGuard';
 import type { NameLink } from './mergesApi';
 
 const user = { userId: 'me', permissions: ['name.read', 'name.write', 'name.merge'] };
+vi.mock('../../../api/agency', () => ({
+  useAgencySettings: () => ({ data: { hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' } } }),
+}));
 vi.mock('../../../auth/session', () => ({
   useCurrentUser: () => user,
   hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
@@ -115,7 +119,7 @@ describe('NameLinks', () => {
     const [a, c, w] = (await within(card).findAllByRole('listitem')) as [HTMLElement, HTMLElement, HTMLElement];
     expect(within(a).getByRole('link', { name: 'Arrest 26-000123' })).toHaveAttribute('href', '/arrests/10004');
     expect(a).toHaveTextContent('11/20/2026');
-    expect(within(a).getByRole('button', { name: 'Move Arrest 26-000123 to another name' })).toBeInTheDocument();
+    expect(within(a).getByRole('button', { name: 'Move to another name: Arrest 26-000123' })).toBeInTheDocument();
     expect(within(c).getByRole('link', { name: 'Citation C-1001' })).toHaveAttribute(
       'href',
       '/app/citations/by-number/10001',
@@ -131,7 +135,7 @@ describe('NameLinks', () => {
     links = [arrest, citation];
     relinkNameRecord.mockResolvedValue({ toRecordNumber: 10009 });
     const { container, invalidate } = show();
-    await userEvent.click(await screen.findByRole('button', { name: 'Move Arrest 26-000123 to another name' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Move to another name: Arrest 26-000123' }));
     const form = screen.getByRole('form', { name: 'Move Arrest 26-000123 to another name' });
     // Neither the name nor the reason given: both said, nothing sent.
     await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
@@ -150,12 +154,51 @@ describe('NameLinks', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Linked records' })).toHaveFocus());
   });
 
+  it("takes the focus, keeps the name screen's keys to itself, counts as unsaved, and gives the focus back", async () => {
+    links = [arrest];
+    relinkNameRecord.mockResolvedValue({ toRecordNumber: 10009 });
+    // The name screen's own shortcuts listen on the window: none of them may see a key pressed in the form.
+    const screenKeys = vi.fn();
+    window.addEventListener('keydown', screenKeys);
+    try {
+      show();
+      const open = await screen.findByRole('button', { name: /^Move to another name: Arrest/ });
+      await userEvent.click(open);
+      const form = screen.getByRole('form');
+      const search = within(form).getByRole('button', { name: 'Move to (a person in the name index)' });
+      await waitFor(() => expect(search).toHaveFocus());
+      expect(unsavedChanges.any()).toBe(false);
+      await userEvent.type(within(form).getByRole('textbox'), 'Wrong John.');
+      expect(unsavedChanges.any()).toBe(true);
+      // Escape (Release) and Alt+N (New) stop in the form; the reason stays.
+      await userEvent.keyboard('{Escape}{Alt>}n{/Alt}');
+      expect(screenKeys).not.toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }));
+      expect(screenKeys).not.toHaveBeenCalledWith(expect.objectContaining({ key: 'n', altKey: true }));
+      expect(within(form).getByRole('textbox')).toHaveValue('Wrong John.');
+      await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('form')).toBeNull();
+      expect(unsavedChanges.any()).toBe(false);
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Move to another name: Arrest/ })).toHaveFocus());
+
+      // Alt+S (Save) moves the record, not the name.
+      await userEvent.click(screen.getByRole('button', { name: /^Move to another name: Arrest/ }));
+      const again = screen.getByRole('form');
+      await userEvent.click(within(again).getByRole('button', { name: 'Move to (a person in the name index)' }));
+      await userEvent.type(within(again).getByRole('textbox'), 'Wrong John.');
+      await userEvent.keyboard('{Alt>}s{/Alt}');
+      await waitFor(() => expect(relinkNameRecord).toHaveBeenCalledWith(arrest, 'n1', 'name-9', 'Wrong John.'));
+      expect(screenKeys).not.toHaveBeenCalledWith(expect.objectContaining({ key: 's', altKey: true }));
+    } finally {
+      window.removeEventListener('keydown', screenKeys);
+    }
+  });
+
   it('refuses this same name, and takes a name created from the form', async () => {
     links = [arrest];
     chosen = { id: 'n1', label: 'Carter, Marcus', recordNumber: 10000 };
     relinkNameRecord.mockResolvedValue({ toRecordNumber: 10050 });
     show();
-    await userEvent.click(await screen.findByRole('button', { name: /^Move Arrest/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Move to another name: Arrest/ }));
     const form = screen.getByRole('form');
     await userEvent.click(within(form).getByRole('button', { name: /Move to/ }));
     expect(within(form).getByText('Choose a different name from this one.')).toBeInTheDocument();
@@ -172,7 +215,7 @@ describe('NameLinks', () => {
     links = [arrest];
     user.permissions = ['name.read', 'name.merge'];
     show();
-    await userEvent.click(await screen.findByRole('button', { name: /^Move Arrest/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Move to another name: Arrest/ }));
     expect(screen.queryByRole('button', { name: 'New name…' })).toBeNull();
   });
 
@@ -189,7 +232,7 @@ describe('NameLinks', () => {
       new ApiProblem(403, { status: 403, code: 'forbidden', detail: 'You need protection-order.write.' }),
     );
     show();
-    await userEvent.click(await screen.findByRole('button', { name: /^Move Arrest/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Move to another name: Arrest/ }));
     const form = screen.getByRole('form');
     await userEvent.click(within(form).getByRole('button', { name: /Move to/ }));
     await userEvent.type(within(form).getByRole('textbox'), 'Reason.');

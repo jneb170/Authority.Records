@@ -15,11 +15,15 @@ import { FormDialog } from '../../../components/FormDialog';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
 import { displayNamesQuery, unlessDeleted } from '../api';
-import { nameMergesQuery, unmergeName, unmergeText, validationMessages, type NameMerge } from './mergesApi';
+import {
+  nameMergesQuery,
+  reasonMaxLength,
+  unmergeName,
+  unmergeText,
+  validationMessages,
+  type NameMerge,
+} from './mergesApi';
 import styles from '../names.module.css';
-
-/** The reason's limit (NameMerge.ReasonMaxLength). */
-export const reasonMaxLength = 500;
 
 export function NameMergeHistory({
   nameId,
@@ -48,6 +52,12 @@ export function NameMergeHistory({
   const canReview = hasPermission(user, Permissions.nameMerge);
   const [undoing, setUndoing] = useState<NameMerge>();
   const [done, setDone] = useState<string>();
+  // Editing withdraws an open undo for good: the dialog must not come back by itself once the name is saved.
+  const [wasEditing, setWasEditing] = useState(editing);
+  if (editing !== wasEditing) {
+    setWasEditing(editing);
+    if (editing) setUndoing(undefined);
+  }
 
   if (error) return <ProblemMessage error={error} action="Could not load the name's merge history" />;
   // As the Blazor page: nothing at all until there is a merge.

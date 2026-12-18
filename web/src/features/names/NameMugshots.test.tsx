@@ -230,6 +230,27 @@ describe('NameMugshots', () => {
     expect(uploadNamePhoto).toHaveBeenCalledWith('n', expect.any(File), false, expect.anything());
   });
 
+  it('stops a sending on request, keeps the dialog open and reads the photos again, as the server may have kept it', async () => {
+    photos = [photo(1, true)];
+    uploadNamePhoto.mockImplementation(
+      (_id: string, _file: File, _primary: boolean, { signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError'))),
+        ),
+    );
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a photo' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a photo' });
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['x'], 'front.jpg', { type: 'image/jpeg' })] } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add the photo' }));
+    expect(await within(dialog).findByText(/Sending the photo/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Stop sending' }));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+  });
+
   it('withdraws the open dialog and question once the lock ends', async () => {
     photos = [photo(1, true)];
     const { rerenderWith } = show({ editing: true });

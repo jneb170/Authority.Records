@@ -47,6 +47,9 @@ export const relinkNameRecord = (
     }),
   );
 
+/** A merge's, an undo's and a move's reason limit (NameMerge.ReasonMaxLength). */
+export const reasonMaxLength = 500;
+
 /** The id a withheld link carries (a victim's pseudonym, roadmap 1.27): it names no record and cannot be moved. */
 export const emptyId = '00000000-0000-0000-0000-000000000000';
 

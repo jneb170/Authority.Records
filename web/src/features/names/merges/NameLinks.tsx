@@ -4,22 +4,32 @@
 // (a NIBRS victim's or offender's age, sex, race and ethnicity take the new person's, which needs edit rights on the
 // incident). A link the server withholds (a victim's pseudonym) names no record and cannot be moved. Not on a name
 // merged away: its records moved to the survivor.
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link as AriaLink } from 'react-aria-components';
 import { ArrowRightLeft, UserPlus, X } from 'lucide-react';
+import { useAgencySettings } from '../../../api/agency';
 import { Permissions } from '../../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../../auth/session';
 import { Button } from '../../../components/Button';
 import { TextField } from '../../../components/fields';
+import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
+import { useReportUnsaved } from '../../../components/useUnsavedGuard';
+import { useContainHotkeys } from '../../../layout/containHotkeys';
 import { NameSearch } from '../../arrests/ArresteePicker';
 import { NewNameDialog } from '../../arrests/NewNameDialog';
 import { unlessDeleted } from '../api';
 import { calendarDate, formatDate } from '../nameDisplay';
-import { reasonMaxLength } from './NameMergeHistory';
-import { emptyId, nameLinksQuery, relinkNameRecord, validationMessages, type NameLink } from './mergesApi';
+import {
+  emptyId,
+  nameLinksQuery,
+  reasonMaxLength,
+  relinkNameRecord,
+  validationMessages,
+  type NameLink,
+} from './mergesApi';
 import styles from '../names.module.css';
 
 export function NameLinks({ nameId }: { nameId: string }) {
@@ -53,11 +63,18 @@ export function NameLinks({ nameId }: { nameId: string }) {
             const movable = link.recordId !== emptyId && link.recordId !== '';
             const isMoving =
               moving !== undefined && moving.recordId === link.recordId && moving.recordType === link.recordType;
+            const moveButtonId = `move-${link.recordType}-${link.recordId}-open`;
             return (
               <li key={movable ? `${link.recordType}:${link.recordId}` : `withheld:${i}`} className={styles.entry}>
                 <p className={styles.entryTitle}>
                   {/* An address under /app opens in this app; an arrest's is its classic page until classic B11. */}
-                  {link.url ? <AriaLink href={link.url}>{link.description}</AriaLink> : <span>{link.description}</span>}
+                  {link.url ? (
+                    <AriaLink href={link.url} className="standaloneLink">
+                      {link.description}
+                    </AriaLink>
+                  ) : (
+                    <span>{link.description}</span>
+                  )}
                 </p>
                 <dl className={styles.facts}>
                   <div className={styles.fact}>
@@ -71,7 +88,11 @@ export function NameLinks({ nameId }: { nameId: string }) {
                     <MoveForm
                       link={link}
                       nameId={nameId}
-                      onCancel={() => setMoving(undefined)}
+                      onCancel={() => {
+                        setMoving(undefined);
+                        // Back to the button that opened the form, as a dialog's Cancel returns focus.
+                        focusWhenPresent(() => document.getElementById(moveButtonId));
+                      }}
                       onMoved={async (text) => {
                         setMoving(undefined);
                         setDone(text);
@@ -83,11 +104,13 @@ export function NameLinks({ nameId }: { nameId: string }) {
                   ) : (
                     <div className={styles.formActions}>
                       <Button
+                        id={moveButtonId}
                         onPress={() => {
                           setDone(undefined);
                           setMoving(link);
                         }}
-                        aria-label={`Move ${link.description} to another name`}
+                        // Starts with the visible label (WCAG 2.5.3), then names the record.
+                        aria-label={`Move to another name: ${link.description}`}
                       >
                         <ArrowRightLeft aria-hidden="true" />
                         Move to another name
@@ -123,6 +146,18 @@ function MoveForm({
   const [errors, setErrors] = useState<{ target?: string; reason?: string }>({});
   const [problem, setProblem] = useState<unknown>();
   const [sending, setSending] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const { data: settings } = useAgencySettings();
+
+  // A chosen name or a typed reason is work the screen's leave guard keeps, as in any other form.
+  useReportUnsaved(target !== undefined || reason.trim() !== '');
+  // The name screen's Save, Release, New and Modify keys stop here: Save moves the record, and Escape (Release by
+  // default) never releases the name's lock while a reason is being typed.
+  useContainHotkeys(formRef, settings?.hotkeys, () => formRef.current?.requestSubmit());
+  // Opening the form puts the user in its first field.
+  useEffect(() => {
+    focusWhenPresent(() => document.getElementById(`${formId}-search`));
+  }, [formId]);
 
   const choose = (name: { id: string; label: string; recordNumber?: number }) => {
     if (name.id === nameId) {
@@ -162,6 +197,7 @@ function MoveForm({
   return (
     <>
       <form
+        ref={formRef}
         noValidate
         aria-label={`Move ${link.description} to another name`}
         onSubmit={(e) => void submit(e)}

@@ -115,7 +115,7 @@ test('linked records: an arrest moved to another name with a reason; then a merg
   await expect(entry).toHaveCount(1);
   await expect(entry).toContainText('11/20/2026');
   const description = (await entry.getByRole('link').textContent()) ?? '';
-  await entry.getByRole('button', { name: /^Move Arrest .* to another name$/ }).click();
+  await entry.getByRole('button', { name: /^Move to another name: Arrest / }).click();
   const form = page.getByRole('form', { name: /^Move Arrest .* to another name$/ });
   await form.getByRole('combobox', { name: /Move to/ }).fill(rightLast);
   await page.getByRole('option', { name: new RegExp(rightLast) }).click();

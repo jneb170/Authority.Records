@@ -264,10 +264,13 @@ export const exportNameList = (params: NameListParams, dobFrom: string | undefin
     parseAs: 'blob',
   });
 
-/** The name's photos, the primary first (GET /api/v1/names/{id}/mugshots, records.read). Display only here. */
+/** The gallery's key: a name's photos. Adding, changing or removing one (photos/photosApi.ts) refreshes it. */
+export const namePhotosKey = (nameId: string) => ['names', 'mugshots', nameId] as const;
+
+/** The name's photos, the primary first (GET /api/v1/names/{id}/mugshots, records.read). */
 export const nameMugshotsQuery = (id: string) =>
   queryOptions({
-    queryKey: ['names', 'mugshots', id],
+    queryKey: namePhotosKey(id),
     queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/names/{id}/mugshots', { signal, params: { path: { id } } })),
     staleTime: 60_000,
   });

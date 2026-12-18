@@ -3,7 +3,7 @@
 // the API are replaced as in NameScreen.test.tsx.
 import type { ReactNode } from 'react';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { ApiProblem } from '../../api/problems';
@@ -755,6 +755,38 @@ describe('photos and merges while editing (classic retirement B8c)', () => {
     // Discarded: the undo is offered again.
     await u.click(screen.getByRole('button', { name: 'Discard changes' }));
     expect(await screen.findByRole('button', { name: /Undo merge of/ })).toBeInTheDocument();
+  });
+
+  it('neither offers the photos nor asks for Modify once a save is refused as stale or the lock is taken over', async () => {
+    user.permissions = [...allPermissions, 'records.write'];
+    let u = await open({ ...base, version: 'v1' } as Name);
+    expect(await screen.findByRole('button', { name: 'Add a photo' })).toBeInTheDocument();
+    await u.clear(lastName());
+    await u.type(lastName(), 'Cartwright');
+    record = { ...base, lastOrBusinessName: 'Carver', version: 'v2' } as Name;
+    saveName.mockRejectedValueOnce(
+      new ApiProblem(409, { code: 'concurrency', title: 'Changed', detail: 'Someone saved a newer version.' } as never),
+    );
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByText('Someone saved a newer version of this name')).toBeInTheDocument();
+    // Modify is not offered until the newest version is shown: the photo card does not ask for it.
+    expect(screen.queryByRole('button', { name: 'Add a photo' })).toBeNull();
+    expect(screen.queryByText('Press Modify to add, change or remove photos.')).toBeNull();
+    cleanup();
+
+    u = await open();
+    expect(await screen.findByRole('button', { name: 'Add a photo' })).toBeInTheDocument();
+    act(() => {
+      lock.setTakenOver({
+        userId: 'sup',
+        displayName: 'Sgt. Diaz',
+        takenAt: '2026-11-26T21:00:00Z',
+        reason: 'Off shift',
+      });
+      lock.setMode('lost');
+    });
+    expect(screen.queryByRole('button', { name: 'Add a photo' })).toBeNull();
+    expect(screen.queryByText('Press Modify to add, change or remove photos.')).toBeNull();
   });
 });
 

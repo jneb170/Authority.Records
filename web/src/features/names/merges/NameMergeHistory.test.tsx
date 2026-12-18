@@ -2,7 +2,7 @@
 // evidence; Undo merge for a reviewer while the name is not being edited, with a reason, and what it did.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -70,12 +70,13 @@ const when = (utc: string) => `at ${utc}`;
 function show(editing = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const invalidate = vi.spyOn(client, 'invalidateQueries');
-  const result = render(
+  const view = (now: boolean) => (
     <QueryClientProvider client={client}>
-      <NameMergeHistory nameId="s" editing={editing} when={when} />
-    </QueryClientProvider>,
+      <NameMergeHistory nameId="s" editing={now} when={when} />
+    </QueryClientProvider>
   );
-  return { ...result, invalidate };
+  const result = render(view(editing));
+  return { ...result, invalidate, rerenderWith: (now: boolean) => result.rerender(view(now)) };
 }
 
 beforeEach(() => {
@@ -146,6 +147,19 @@ describe('NameMergeHistory', () => {
     const card = await screen.findByRole('region', { name: 'Merge history' });
     expect(within(card).queryByRole('button')).toBeNull();
     expect(card).toHaveTextContent('Save or release the name to undo this merge.');
+  });
+
+  it('withdraws an open undo when the name starts being edited, and does not bring it back after', async () => {
+    merges = [merge()];
+    const { rerenderWith } = show();
+    await userEvent.click(await screen.findByRole('button', { name: /Undo merge of/ }));
+    expect(await screen.findByRole('dialog', { name: 'Undo this merge?' })).toBeInTheDocument();
+    act(() => rerenderWith(true));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    act(() => rerenderWith(false));
+    expect(await screen.findByRole('button', { name: /Undo merge of/ })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(unmergeName).not.toHaveBeenCalled();
   });
 
   it('undoes a merge with a reason, says what it did, reads everything again and focuses the heading', async () => {

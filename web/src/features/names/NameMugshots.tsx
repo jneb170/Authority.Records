@@ -11,15 +11,9 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstantDate } from '../cases/caseTime';
-import { nameMugshotsQuery, type Mugshot } from './api';
+import { nameMugshotsQuery, namePhotosKey, type Mugshot } from './api';
 import { PhotoDialog } from './photos/PhotoDialog';
-import {
-  formatPhotoSize,
-  makePrimaryNamePhoto,
-  namePhotosKey,
-  removeNamePhoto,
-  type MugshotUploadResponse,
-} from './photos/photosApi';
+import { formatPhotoSize, makePrimaryNamePhoto, removeNamePhoto, type MugshotUploadResponse } from './photos/photosApi';
 import styles from './names.module.css';
 
 export function NameMugshots({
@@ -97,8 +91,10 @@ export function NameMugshots({
       focusHeading();
     } catch (e) {
       setFailure({ error: e, action: 'Could not make it the primary photo' });
-      // A refusal may be because someone else changed the photos: the card shows what is there now.
-      void refresh();
+      // A refusal may be because someone else changed the photos: the card shows what is there now, and the focus
+      // goes to its heading, since the button pressed may be gone.
+      await refresh();
+      focusHeading();
     } finally {
       setBusy(undefined);
     }
@@ -119,7 +115,8 @@ export function NameMugshots({
       focusHeading();
     } catch (e) {
       setFailure({ error: e, action: 'Could not remove the photo' });
-      void refresh();
+      await refresh();
+      focusHeading();
     } finally {
       setBusy(undefined);
     }
@@ -235,6 +232,7 @@ export function NameMugshots({
         onActivity={onActivity}
         onCancel={() => setAdding(false)}
         onAdded={added}
+        onNotAdded={() => void refresh()}
       />
       <ConfirmDialog
         isOpen={removing !== undefined}

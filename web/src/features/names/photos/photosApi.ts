@@ -7,9 +7,6 @@ import type { components } from '../../../api/schema.gen';
 
 export type MugshotUploadResponse = components['schemas']['MugshotUploadResponse'];
 
-/** The gallery's key: the photos read with GET /names/{id}/mugshots (nameMugshotsQuery). */
-export const namePhotosKey = (nameId: string) => ['names', 'mugshots', nameId] as const;
-
 /** What the server takes (MugshotImages): JPEG, PNG and WebP. */
 export const photoTypes = ['image/jpeg', 'image/png', 'image/webp'] as const;
 
