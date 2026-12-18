@@ -369,7 +369,10 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   with no export, until Clear or any change of the name search. The server matches the whole
   number ignoring case and audits the search with the number masked.
 - **Not carried over:** the Blazor proposal card's warning colours (a card like the others),
-  and its location mini maps (the React picker has none, as elsewhere).
+  its location mini maps (the React picker has none, as elsewhere), and the Blazor list's
+  licence filters combined with the name and other filters, or a licence state alone: the
+  licence search here is the whole number (and its state), on its own, because the name
+  search's filters are kept in the address and history, where the number may not go.
 
 ## What the API cannot do yet
 

@@ -86,10 +86,12 @@ export function NameListScreen({
   }
   const licenceResults = useQuery({
     ...nameLicenceQuery(
-      licence ?? { number: '', stateId: undefined, sort: NameSort.recordNumber, desc: true, page: 1, size: 50 },
+      licence ?? { seq: 0, number: '', stateId: undefined, sort: NameSort.recordNumber, desc: true, page: 1, size: 50 },
     ),
     enabled: licence !== undefined,
   });
+  // Each licence search's key: its number never is one.
+  const licenceSeq = useRef(0);
   // An age needs the agency's date: wait for it rather than guess the browser's.
   const nameResults = useQuery({
     ...nameListQuery(params, range.from, range.to),
@@ -301,7 +303,15 @@ export function NameListScreen({
       <LicenceSearchForm
         active={licence !== undefined}
         onSearch={(number, stateId) =>
-          setLicence({ number, stateId, sort: NameSort.recordNumber, desc: true, page: 1, size: licence?.size ?? 50 })
+          setLicence({
+            seq: ++licenceSeq.current,
+            number,
+            stateId,
+            sort: NameSort.recordNumber,
+            desc: true,
+            page: 1,
+            size: licence?.size ?? params.size,
+          })
         }
         onClear={() => setLicence(undefined)}
       />
@@ -397,6 +407,9 @@ function LicenceSearchForm({
   onClear: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Open while its results show, so Clear is always at hand.
+  const shown = open || active;
+  const numberRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const [number, setNumber] = useState('');
   const [stateId, setStateId] = useState('');
   const [error, setError] = useState<string>();
@@ -415,7 +428,13 @@ function LicenceSearchForm({
   };
   return (
     <div className={styles.licence}>
-      <Button variant="secondary" aria-expanded={open} aria-controls="names-licence" onPress={() => setOpen((o) => !o)}>
+      <Button
+        variant="secondary"
+        aria-expanded={shown}
+        aria-controls="names-licence"
+        isDisabled={active}
+        onPress={() => setOpen((o) => !o)}
+      >
         <IdCard aria-hidden="true" />
         Search by driver’s license
       </Button>
@@ -424,7 +443,7 @@ function LicenceSearchForm({
         role="search"
         aria-label="Search names by driver’s license"
         className={styles.licenceForm}
-        hidden={!open}
+        hidden={!shown}
         onSubmit={submit}
       >
         <TextField
@@ -433,6 +452,7 @@ function LicenceSearchForm({
           value={number}
           onChange={setNumber}
           error={error}
+          inputRef={numberRef}
           maxLength={50}
           autoComplete="off"
           autoCapitalize="characters"
@@ -458,6 +478,8 @@ function LicenceSearchForm({
                 setStateId('');
                 setError(undefined);
                 onClear();
+                // The button goes with what it cleared: the number field takes the focus, ready for another.
+                numberRef.current?.focus();
               }}
             >
               <X aria-hidden="true" />

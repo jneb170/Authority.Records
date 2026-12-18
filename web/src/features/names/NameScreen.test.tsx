@@ -66,12 +66,17 @@ vi.mock('./profile/profileApi', async (original) => ({
 }));
 // The proposed updates (proposals/ProposedUpdates.tsx): none waiting unless a test sets some.
 let proposals: unknown[] = [];
+/** How many times the proposals were read. */
+let proposalReads = 0;
 const resolveProposal = vi.fn<(...args: unknown[]) => Promise<void>>(() => Promise.resolve());
 vi.mock('./proposals/proposalsApi', async (original) => ({
   ...(await original<typeof import('./proposals/proposalsApi')>()),
   nameProposalsQuery: (id: string) => ({
     queryKey: ['names', 'proposed-updates', id],
-    queryFn: () => Promise.resolve(proposals),
+    queryFn: () => {
+      proposalReads += 1;
+      return Promise.resolve(proposals);
+    },
   }),
   resolveProposal: (...args: unknown[]) => resolveProposal(...args),
 }));
@@ -251,8 +256,12 @@ describe('NameScreen', () => {
     proposals = [
       { id: 'p1', source: 'AutoLink', proposedAtUtc: '2026-12-01T18:00:00Z', fields: [], values: { firstName: 'X' } },
     ];
+    proposalReads = 0;
     show({ ...base, mergedIntoNameId: '99999999-9999-4999-8999-999999999999', mergedIntoRecordNumber: 10009 } as Name);
     expect(await screen.findByText('This record was merged away')).toBeInTheDocument();
+    // Never even asked for: the server would answer none, and the card is not shown.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Photos' })).toBeInTheDocument());
+    expect(proposalReads).toBe(0);
     expect(screen.queryByRole('region', { name: 'Proposed updates' })).toBeNull();
     proposals = [];
   });

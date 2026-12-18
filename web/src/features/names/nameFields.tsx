@@ -114,8 +114,7 @@ const ssnReplaceId = `${formId}-ssn-replace`;
  * The SSN. A stored number shows masked, as the API returns it, with Replace; replacing opens an empty field and
  * "Keep current" goes back to the stored one (SsnField.razor). A proposed update's number, copied into the form
  * (ProposedUpdates.tsx), shows masked too, as its proposal answers it, with "Type another" and "Keep current" to put
- * it aside. The full
- * number is never shown once saved, and the browser is told not to remember what is typed.
+ * it aside. The full number is never shown once saved, and the browser is told not to remember what is typed.
  */
 export function SsnField({
   control,

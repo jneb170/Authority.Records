@@ -297,8 +297,10 @@ describe('NameListScreen', () => {
     expect(screen.getByText(/searched by driver’s license only/)).toBeInTheDocument();
     // Trimmed and in capitals, as stored; any state.
     expect(licenceCalls).toEqual([
-      { number: 'TX1234567', stateId: undefined, sort: 'num', desc: true, page: 1, size: 50 },
+      { seq: 1, number: 'TX1234567', stateId: undefined, sort: 'num', desc: true, page: 1, size: 50 },
     ]);
+    // The form stays open while its results show, so Clear is at hand.
+    expect(toggle).toBeDisabled();
     // The router was never asked to put it anywhere.
     expect(navigate).not.toHaveBeenCalled();
     // The export would export the name search, which is not what is shown: not offered meanwhile.
@@ -306,7 +308,10 @@ describe('NameListScreen', () => {
 
     await user.click(within(form).getByRole('button', { name: 'Clear' }));
     expect(await screen.findByRole('heading', { name: 'Results' })).toBeInTheDocument();
-    expect(within(form).getByRole('textbox', { name: /Driver’s license number/ })).toHaveValue('');
+    const number = within(form).getByRole('textbox', { name: /Driver’s license number/ });
+    expect(number).toHaveValue('');
+    // The Clear button went with what it cleared: the number field has the focus.
+    expect(number).toHaveFocus();
   });
 
   it('asks for the number before a license search, and narrows by the state chosen', async () => {
@@ -323,7 +328,7 @@ describe('NameListScreen', () => {
     await user.click(await screen.findByRole('option', { name: 'Texas' }));
     await user.click(within(form).getByRole('button', { name: 'Search' }));
     expect(await screen.findByText('No name has that driver’s license in that state.')).toBeInTheDocument();
-    expect(licenceCalls).toEqual([{ number: 'A1', stateId: 'tx', sort: 'num', desc: true, page: 1, size: 50 }]);
+    expect(licenceCalls).toEqual([{ seq: 1, number: 'A1', stateId: 'tx', sort: 'num', desc: true, page: 1, size: 50 }]);
   });
 
   it('puts the name search back once the name search changes', async () => {

@@ -132,8 +132,17 @@ export function ProposedUpdates({
                 ? 'Someone entered this person as a new name, and automatic linking opened this record instead because the FBI number matched. These details were entered but are not on this record. Nothing has been changed: copy them into the record to check and save them, or dismiss them.'
                 : 'These details were entered for this person but are not on this record. Nothing has been changed: copy them into the record to check and save them, or dismiss them.'}
             </p>
-            <div className={styles.tableScroll}>
-              <table className={styles.scanTable}>
+            {/* A long value wraps; what still does not fit scrolls inside its own region, which takes the focus so a
+                keyboard can scroll it. */}
+            <div
+              className={styles.tableScroll}
+              role="region"
+              // Each proposal's own name, so two regions never share one.
+              aria-label={`Details entered ${when(proposal.proposedAtUtc)}`}
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be focusable (WCAG 2.1.1)
+              tabIndex={0}
+            >
+              <table className={`${styles.scanTable} ${styles.proposalTable}`}>
                 <caption className="sr-only">Details proposed for this record</caption>
                 <thead>
                   <tr>

@@ -788,6 +788,51 @@ describe('proposed updates on the name', () => {
     expect(saveName).not.toHaveBeenCalled();
   });
 
+  it('copies nothing when the lock is not got', async () => {
+    proposals = [waiting];
+    lock.startResult = 'view';
+    await show();
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Copy into the record' }));
+    expect(screen.getByRole('button', { name: 'Copy into the record' })).toBeInTheDocument();
+    expect(screen.queryByText(/Copied into the form/)).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /First name/ })).toBeNull();
+  });
+
+  it('keeps the copied one through the possible-duplicate review, and marks it applied once Save anyway saves', async () => {
+    proposals = [waiting];
+    saveName
+      .mockRejectedValueOnce(
+        new ApiProblem(409, { code: 'name.possible-duplicate', matches: [{ candidate, action: 1 }] } as never),
+      )
+      .mockResolvedValueOnce({ ...base, firstName: 'Mark' });
+    await show();
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Copy into the record' }));
+    await screen.findByText(/Copied into the form/);
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    const anyway = await screen.findByRole('button', { name: 'Save anyway' });
+    expect(resolveProposal).not.toHaveBeenCalled();
+    await u.click(screen.getByText(/I have checked these records/));
+    await u.click(anyway);
+    await waitFor(() => expect(resolveProposal).toHaveBeenCalledWith('p1', true));
+    expect(resolveProposal).toHaveBeenCalledTimes(1);
+    expect(saveName.mock.calls[1]?.[1]).toMatchObject({ socialSecurityNumberProposalId: 'p1' });
+  });
+
+  it('says so when a dismissal is refused, and the update stays', async () => {
+    proposals = [waiting];
+    resolveProposal.mockRejectedValue(new Error('The connection was lost.'));
+    await show();
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Dismiss' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Dismiss these details?' });
+    await u.click(within(dialog).getByRole('button', { name: 'Dismiss' }));
+    const refusal = await screen.findByText('Could not dismiss the proposed update');
+    await waitFor(() => expect(refusal.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(screen.getByRole('button', { name: 'Copy into the record' })).toBeInTheDocument();
+  });
+
   it('copies one at a time: another waits for the save', async () => {
     proposals = [waiting, { ...waiting, id: 'p2', values: { middleName: 'James' } }];
     await show();
