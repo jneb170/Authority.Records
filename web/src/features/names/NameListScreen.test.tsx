@@ -3,7 +3,7 @@
 // given and what it asks the router for.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -19,6 +19,10 @@ let settingsState: { data: unknown; error: unknown } = {
   error: null,
 };
 const listCalls: unknown[] = [];
+/** The driver's licence searches made: each one's whole search. */
+const licenceCalls: unknown[] = [];
+/** The names the licence search answers with. */
+let licenceItems: unknown[] = [];
 /** The names the list answers with (none by default). */
 let listItems: unknown[] = [];
 /** The warrant marker requests: the name ids each asked about. */
@@ -46,7 +50,17 @@ vi.mock('./api', async (original) => ({
       return Promise.resolve({ items: listItems, pageNumber: 1, pageSize: 50, totalCount: listItems.length });
     },
   }),
-  picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
+  nameLicenceQuery: (search: unknown) => ({
+    queryKey: ['names', 'licence', search],
+    queryFn: () => {
+      licenceCalls.push(search);
+      return Promise.resolve({ items: licenceItems, pageNumber: 1, pageSize: 50, totalCount: licenceItems.length });
+    },
+  }),
+  picklistQuery: (type: string) => ({
+    queryKey: ['picklists', type],
+    queryFn: () => Promise.resolve(type === 'State' ? [{ id: 'tx', label: 'Texas' }] : []),
+  }),
   displayNamesQuery: (ids: string[]) => ({
     queryKey: ['users', 'display-names', ids],
     queryFn: () => Promise.resolve(Object.fromEntries(ids.map((id) => [id, 'D. Reyes']))),
@@ -98,6 +112,8 @@ const lastUrl = (prev: All = {}) => lastCall().search(nameListSearch.parse(prev)
 beforeEach(() => {
   navigate.mockReset();
   listCalls.length = 0;
+  licenceCalls.length = 0;
+  licenceItems = [];
   markerCalls.length = 0;
   markerFailure = undefined;
   listItems = [];
@@ -259,5 +275,67 @@ describe('NameListScreen', () => {
     show({ ageMin: 18 });
     expect(await screen.findByText(/A search by age needs your agency’s settings/)).toBeInTheDocument();
     expect(listCalls).toEqual([]);
+  });
+
+  it('searches by driver’s license in a body of its own, never the address or the history entry', async () => {
+    const user = userEvent.setup();
+    permissions = ['name.read', 'records.export'];
+    licenceItems = [
+      { id: 'n1', recordNumber: 10001, nameType: 'Person', lastOrBusinessName: 'Garza', isLocked: false },
+    ];
+    show({ q: 'Garza' });
+    expect(screen.getByRole('button', { name: 'Export to CSV' })).toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: 'Search by driver’s license' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    const form = screen.getByRole('search', { name: 'Search names by driver’s license' });
+    await user.type(within(form).getByRole('textbox', { name: /Driver’s license number/ }), ' tx1234567 ');
+    await user.click(within(form).getByRole('button', { name: 'Search' }));
+
+    expect(await screen.findByRole('heading', { name: 'Driver’s license results' })).toBeInTheDocument();
+    expect(await screen.findByText('Garza')).toBeInTheDocument();
+    expect(screen.getByText(/searched by driver’s license only/)).toBeInTheDocument();
+    // Trimmed and in capitals, as stored; any state.
+    expect(licenceCalls).toEqual([
+      { number: 'TX1234567', stateId: undefined, sort: 'num', desc: true, page: 1, size: 50 },
+    ]);
+    // The router was never asked to put it anywhere.
+    expect(navigate).not.toHaveBeenCalled();
+    // The export would export the name search, which is not what is shown: not offered meanwhile.
+    expect(screen.queryByRole('button', { name: 'Export to CSV' })).not.toBeInTheDocument();
+
+    await user.click(within(form).getByRole('button', { name: 'Clear' }));
+    expect(await screen.findByRole('heading', { name: 'Results' })).toBeInTheDocument();
+    expect(within(form).getByRole('textbox', { name: /Driver’s license number/ })).toHaveValue('');
+  });
+
+  it('asks for the number before a license search, and narrows by the state chosen', async () => {
+    const user = userEvent.setup();
+    show({});
+    await user.click(screen.getByRole('button', { name: 'Search by driver’s license' }));
+    const form = screen.getByRole('search', { name: 'Search names by driver’s license' });
+    await user.click(within(form).getByRole('button', { name: 'Search' }));
+    expect(within(form).getByText('Enter the license number.')).toBeInTheDocument();
+    expect(licenceCalls).toEqual([]);
+
+    await user.type(within(form).getByRole('textbox', { name: /Driver’s license number/ }), 'A1');
+    await user.click(within(form).getByRole('button', { name: /License state/ }));
+    await user.click(await screen.findByRole('option', { name: 'Texas' }));
+    await user.click(within(form).getByRole('button', { name: 'Search' }));
+    expect(await screen.findByText('No name has that driver’s license in that state.')).toBeInTheDocument();
+    expect(licenceCalls).toEqual([{ number: 'A1', stateId: 'tx', sort: 'num', desc: true, page: 1, size: 50 }]);
+  });
+
+  it('puts the name search back once the name search changes', async () => {
+    const user = userEvent.setup();
+    const { show: again } = show({});
+    await user.click(screen.getByRole('button', { name: 'Search by driver’s license' }));
+    const form = screen.getByRole('search', { name: 'Search names by driver’s license' });
+    await user.type(within(form).getByRole('textbox', { name: /Driver’s license number/ }), 'A1');
+    await user.click(within(form).getByRole('button', { name: 'Search' }));
+    expect(await screen.findByRole('heading', { name: 'Driver’s license results' })).toBeInTheDocument();
+    // Back, or a link, to another search.
+    again({ q: 'Smith' });
+    expect(await screen.findByRole('heading', { name: 'Results' })).toBeInTheDocument();
   });
 });

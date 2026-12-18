@@ -112,8 +112,10 @@ const ssnReplaceId = `${formId}-ssn-replace`;
 
 /**
  * The SSN. A stored number shows masked, as the API returns it, with Replace; replacing opens an empty field and
- * "Keep current" goes back to the stored one (SsnField.razor). The full number is never shown once saved, and the
- * browser is told not to remember what is typed.
+ * "Keep current" goes back to the stored one (SsnField.razor). A proposed update's number, copied into the form
+ * (ProposedUpdates.tsx), shows masked too, as its proposal answers it, with "Type another" and "Keep current" to put
+ * it aside. The full
+ * number is never shown once saved, and the browser is told not to remember what is typed.
  */
 export function SsnField({
   control,
@@ -126,14 +128,54 @@ export function SsnField({
 }) {
   const replace = useController({ name: 'ssnReplace', control });
   const ssn = useController({ name: 'ssn', control });
-  // Replace and Keep current swap the field for another, so focus follows to the field that takes their place.
+  const proposalId = useController({ name: 'ssnProposalId', control });
+  const proposalMasked = useController({ name: 'ssnProposalMasked', control });
+  // Replace, Type another and Keep current swap the field for another, so focus follows to the field that takes their
+  // place.
   const focusNext = useRef<'input' | 'replace'>(undefined);
   const replacing = Boolean(replace.field.value);
+  const proposed = Boolean(proposalId.field.value);
+  const state = proposed ? 'proposed' : replacing ? 'replacing' : 'kept';
   useEffect(() => {
     const target = focusNext.current;
     focusNext.current = undefined;
     if (target) document.getElementById(target === 'input' ? fieldId(formId, 'ssn') : ssnReplaceId)?.focus();
-  }, [replacing]);
+  }, [state]);
+  const typeAnother = () => {
+    focusNext.current = 'input';
+    proposalId.field.onChange('');
+    proposalMasked.field.onChange('');
+    replace.field.onChange(true);
+    ssn.field.onChange('');
+  };
+  if (proposed)
+    return (
+      <div className={styles.ssn}>
+        <TextField
+          label="SSN"
+          id={fieldId(formId, 'ssn')}
+          isReadOnly
+          mono
+          value={proposalMasked.field.value as string}
+          description="From the proposed update: saved when you save the record."
+          error={ssn.fieldState.error?.message}
+        />
+        {!isReadOnly && <Button onPress={typeAnother}>Type another</Button>}
+        {!isReadOnly && masked && (
+          <Button
+            onPress={() => {
+              focusNext.current = 'replace';
+              proposalId.field.onChange('');
+              proposalMasked.field.onChange('');
+              replace.field.onChange(false);
+              ssn.field.onChange('');
+            }}
+          >
+            Keep current
+          </Button>
+        )}
+      </div>
+    );
   if (isReadOnly || (masked && !replacing))
     return (
       <div className={styles.ssn}>
@@ -146,14 +188,7 @@ export function SsnField({
           value={replacing ? (ssn.field.value as string) : (masked ?? '')}
         />
         {!isReadOnly && masked && (
-          <Button
-            id={ssnReplaceId}
-            onPress={() => {
-              focusNext.current = 'input';
-              replace.field.onChange(true);
-              ssn.field.onChange('');
-            }}
-          >
+          <Button id={ssnReplaceId} onPress={typeAnother}>
             Replace
           </Button>
         )}

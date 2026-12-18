@@ -101,6 +101,42 @@ export const nameListQuery = (params: NameListParams, dobFrom: string | undefine
     placeholderData: keepPreviousData,
   });
 
+/**
+ * The driver's licence search (classic retirement B8b): the whole number, and the state if given, in a POST body,
+ * never a URL or a history entry (an identifier stays out of browser history and proxy logs). Kept by this screen in
+ * memory only, and not cached once nothing shows it (`gcTime` 0). The server matches the number exactly, ignoring case
+ * (NameSearchCriteria), and audits the search with the number masked.
+ */
+export interface NameLicenceSearch {
+  number: string;
+  stateId: string | undefined;
+  sort: string;
+  desc: boolean;
+  page: number;
+  size: number;
+}
+
+export const nameLicenceQuery = (search: NameLicenceSearch) =>
+  queryOptions({
+    queryKey: ['names', 'licence', search],
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        api.POST('/api/v1/names/search', {
+          signal,
+          body: {
+            driversLicenseNumber: search.number,
+            driversLicenseStateId: search.stateId,
+            sort: search.sort,
+            descending: search.desc,
+            page: search.page,
+            pageSize: search.size,
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+    gcTime: 0,
+  });
+
 /** One name, read outside the query cache (the profile's "Show the newest version"; `nameQuery` for the cache). */
 export const readName = (id: string, signal?: AbortSignal) =>
   unwrap(() => api.GET('/api/v1/names/{id}', { signal, params: { path: { id } } }));

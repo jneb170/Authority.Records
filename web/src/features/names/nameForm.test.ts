@@ -89,6 +89,41 @@ describe('toUpdateRequest', () => {
     expect(toUpdateRequest({ ...values, ssn: '' }, stored).socialSecurityNumber).toBeNull();
   });
 
+  it('sends a proposed update’s SSN as its masked value with the proposal’s id, and the stored one otherwise', () => {
+    const values = {
+      ...valuesOf(stored),
+      ssnReplace: true,
+      ssn: '',
+      ssnProposalId: 'proposal-1',
+      ssnProposalMasked: '***-**-4321',
+    };
+    // Only the proposal's id was marked changed: the SSN's parts are one value.
+    const body = toUpdateRequest(values, stored, undefined, (f) => f === 'ssnProposalId');
+    expect(body.socialSecurityNumber).toBe('***-**-4321');
+    expect(body.socialSecurityNumberProposalId).toBe('proposal-1');
+    // Not applied (nothing about the SSN changed): the stored number is kept, and no proposal is named.
+    const kept = toUpdateRequest(values, stored, undefined, () => false);
+    expect(kept.socialSecurityNumber).toBe('***-**-6789');
+    expect(kept.socialSecurityNumberProposalId).toBeNull();
+    // A business holds no SSN: neither is sent.
+    const business = toUpdateRequest({ ...values, nameType: 'Business' }, stored);
+    expect(business.socialSecurityNumber).toBeNull();
+    expect(business.socialSecurityNumberProposalId).toBeNull();
+  });
+
+  it('sends the addresses chosen, cleared as null, and an address this user did not touch as the newest read has it', () => {
+    const latest = { ...stored, secondaryLocationId: 'loc-9' } as Name;
+    const values = { ...valuesOf(stored), primaryLocationId: 'loc-2', secondaryLocationId: '' };
+    const onlyPrimary = toUpdateRequest(values, latest, undefined, (f) => f === 'primaryLocationId');
+    expect(onlyPrimary.primaryLocationId).toBe('loc-2');
+    // Someone else set the secondary meanwhile; this user did not touch it.
+    expect(onlyPrimary.secondaryLocationId).toBe('loc-9');
+    const both = toUpdateRequest(values, latest);
+    expect(both.secondaryLocationId).toBeNull();
+    // A business keeps its addresses.
+    expect(toUpdateRequest({ ...values, nameType: 'Business' }, latest).primaryLocationId).toBe('loc-2');
+  });
+
   it('turns feet and inches into inches', () => {
     const values = { ...valuesOf(stored), heightFeet: '6', heightInches: '' };
     expect(toUpdateRequest(values, stored).heightInches).toBe(72);

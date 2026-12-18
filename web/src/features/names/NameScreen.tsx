@@ -1,11 +1,13 @@
 // One name: read, and edited under its lock (Documents/specs/web-names.md, PR 2 and PR 3). The cards show what the
-// Blazor name page shows that /api/v1 returns; Modify turns them into fields in place, as the incident editor does.
-// The name index detail (aliases, other dates of birth, identifiers, scars, marks and tattoos, address history, e-mail
-// addresses, employers and the description history) is read and changed here (NameIndexDetail, classic retirement
-// B8a); the proposed updates, merge history, linked records and print are in the classic view, linked from here;
-// Related records opens the Relationships screen (classic retirement B3). The photos are shown (NameMugshots) but
-// added, made primary and removed in the classic view. The SSN is shown exactly as the API returns it (masked);
-// nothing here can show more.
+// Blazor name page shows that /api/v1 returns; Modify turns them into fields in place, as the incident editor does,
+// the primary and secondary address chosen from the location index (classic retirement B8b). The name index detail
+// (aliases, other dates of birth, identifiers, scars, marks and tattoos, address history, e-mail addresses, employers
+// and the description history) is read and changed here (NameIndexDetail, classic retirement B8a), and so are the
+// proposed updates (ProposedUpdates, B8b: copied into the form and marked applied by its save, or dismissed); merge
+// history, linked records and print are in the classic view, linked from here; Related records opens the
+// Relationships screen (classic retirement B3). The photos are shown (NameMugshots) but added, made primary and
+// removed in the classic view. The SSN is shown exactly as the API returns it (masked), a proposed one too; nothing
+// here can show more.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -62,6 +64,9 @@ import { NameMugshots } from './NameMugshots';
 import { usePicklistLabels } from './picklists';
 import { nameProfileSections } from './profileSections';
 import { NameIndexDetail } from './profile/NameIndexDetail';
+import { ProposedUpdates } from './proposals/ProposedUpdates';
+import { proposalFormValues } from './proposals/proposalValues';
+import { resolveProposal, type NameProposedUpdate } from './proposals/proposalsApi';
 import styles from './names.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
@@ -170,6 +175,12 @@ function NameProfile({
   const [saveError, setSaveError] = useState<unknown>();
   const [unplaced, setUnplaced] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
+  // The proposed update copied into the form ("Copy into the record"): its save marks it applied, under the lock the
+  // save was made with, as the Blazor page does. Releasing or discarding without saving leaves it waiting.
+  const [applying, setApplying] = useState<string>();
+  // How the save closed it: applied (said with "Saved."), or the refusal to mark it applied after the record was saved.
+  const [proposalApplied, setProposalApplied] = useState(false);
+  const [proposalError, setProposalError] = useState<unknown>();
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [duplicate, setDuplicate] = useState<DuplicateProblem>();
   const [confirmBusiness, setConfirmBusiness] = useState(false);
@@ -219,6 +230,8 @@ function NameProfile({
     setWasEditing(editing);
     if (editing) {
       setSaved(false);
+      setProposalApplied(false);
+      setProposalError(undefined);
       setDuplicate(undefined);
       setShowingNewest(false);
     }
@@ -281,6 +294,8 @@ function NameProfile({
     setSaveError(undefined);
     setUnplaced([]);
     setSaved(false);
+    setProposalApplied(false);
+    setProposalError(undefined);
     setSending(true);
     // The version the save says the edits began from: a refusal as stale means the server holds a newer one.
     const sentVersion = baseVersion.current;
@@ -291,10 +306,23 @@ function NameProfile({
       });
       setDuplicate(undefined);
       if (updated) queryClient.setQueryData(nameKeys.detail(name.id), updated);
+      // The record is saved and its lock still held, so a proposal copied into the form can be marked applied. A
+      // refusal does not undo the save: it is said beside it, and the proposal stays waiting.
+      if (applying) {
+        try {
+          await resolveProposal(applying, true);
+          setProposalApplied(true);
+        } catch (e) {
+          setProposalError(e);
+        }
+        setApplying(undefined);
+      }
       await queryClient.invalidateQueries({ queryKey: nameKeys.all });
       // The form takes the record as now read, never what was typed: a replaced SSN does not stay in it.
       const fresh = updated ?? queryClient.getQueryData<Name>(nameKeys.detail(name.id));
-      reset(fresh ? valuesOf(fresh) : { ...values, ssn: '', ssnReplace: false });
+      reset(
+        fresh ? valuesOf(fresh) : { ...values, ssn: '', ssnReplace: false, ssnProposalId: '', ssnProposalMasked: '' },
+      );
       setSaved(true);
       // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
       await lock.stopEditing().catch(() => undefined);
@@ -361,6 +389,18 @@ function NameProfile({
     }
   };
 
+  // "Copy into the record": the lock first (Modify, unless already editing), then the proposal's details over the
+  // form's, each marked changed so a read that lands meanwhile does not put the record's back. Nothing is saved.
+  const copyProposal = async (proposal: NameProposedUpdate) => {
+    if (lock.mode !== 'editing' && !(await lock.startEditing())) return false;
+    const values = proposalFormValues(proposal);
+    for (const field of Object.keys(values) as (keyof NameFormValues)[])
+      form.setValue(field, values[field] as never, { shouldDirty: true });
+    setApplying(proposal.id);
+    lock.noteActivity();
+    return true;
+  };
+
   // A failed release call only leaves the lock to lapse on the server; the screen has stopped editing either way.
   const release = async () => {
     if (formState.isDirty) setConfirmRelease(true);
@@ -391,6 +431,9 @@ function NameProfile({
   // then shows; from the first change it stays, so a save over a version someone saved meanwhile (after a lapse, or
   // a save made while nobody held the lock) is refused with `concurrency` rather than undoing their change.
   const baseVersion = useEditBaseVersion(name.version, unsaved);
+  // A copied proposal waits for the save only while its details are on screen: once editing has ended with nothing
+  // left unsaved (released, discarded, the newest version shown), it waits on the record again.
+  if (applying !== undefined && !editing && !unsaved) setApplying(undefined);
   const blocker = useUnsavedGuard(unsaved, {
     shouldBlock: () => unsaved && !deleted.current,
     beforeUnload: () => unsaved && !deleted.current,
@@ -504,14 +547,21 @@ function NameProfile({
             Your agency links a new entry to an existing record when they clearly match, so this record was used instead
             of a new one.
             {notice.detailsProposed.length > 0 &&
-              ` The details you entered that differ were proposed as updates to it: ${notice.detailsProposed.join(', ')}. Review them in the classic view.`}
+              ` The details you entered that differ were proposed as updates to it: ${notice.detailsProposed.join(', ')}. Review them under Proposed updates.`}
           </StatusMessage>
         )}
       </div>
       {saved && !editing && (
         <StatusMessage kind="success" dismissible>
-          Saved.
+          Saved.{proposalApplied && ' The proposed update was applied to the record.'}
         </StatusMessage>
+      )}
+      {proposalError !== undefined && (
+        <ProblemMessage
+          error={proposalError}
+          action="The name was saved, but the proposed update could not be marked applied"
+          onDismiss={() => setProposalError(undefined)}
+        />
       )}
       {saveError !== undefined && (
         <ProblemMessage error={saveError} action="Could not save the name" onDismiss={() => setSaveError(undefined)} />
@@ -603,6 +653,17 @@ function NameProfile({
       {nameProfileSections.map((Section, i) => (
         <Section key={i} nameId={name.id} merged={merged} mergedIntoNameId={name.mergedIntoNameId} />
       ))}
+
+      {/* A merged-away name holds none: they show on the name it was merged into. */}
+      {!merged && (
+        <ProposedUpdates
+          name={name}
+          canWrite={canEdit && !stale && !lock.takenOver}
+          applyingId={applying}
+          onCopy={copyProposal}
+          when={when}
+        />
+      )}
 
       <div className={styles.layout}>
         {showForm ? (
@@ -858,8 +919,7 @@ function ClassicLinks({
         More in the classic view
       </h2>
       <p className={styles.muted}>
-        Not in the new interface yet: choosing the primary and secondary address, adding or changing photos, proposed
-        updates, merge history and linked records.
+        Not in the new interface yet: adding or changing photos, merge history and linked records.
       </p>
       <ul className={styles.linkList}>
         <li>

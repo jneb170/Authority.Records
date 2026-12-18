@@ -2,7 +2,7 @@
 // are replaced, so this checks what the screen shows from what the API returns.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { Name } from './api';
@@ -63,6 +63,17 @@ vi.mock('./profile/profileApi', async (original) => ({
         descriptorHistory: [],
       }),
   }),
+}));
+// The proposed updates (proposals/ProposedUpdates.tsx): none waiting unless a test sets some.
+let proposals: unknown[] = [];
+const resolveProposal = vi.fn<(...args: unknown[]) => Promise<void>>(() => Promise.resolve());
+vi.mock('./proposals/proposalsApi', async (original) => ({
+  ...(await original<typeof import('./proposals/proposalsApi')>()),
+  nameProposalsQuery: (id: string) => ({
+    queryKey: ['names', 'proposed-updates', id],
+    queryFn: () => Promise.resolve(proposals),
+  }),
+  resolveProposal: (...args: unknown[]) => resolveProposal(...args),
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -204,12 +215,46 @@ describe('NameScreen', () => {
     historyState = {};
   });
 
-  it('says an existing record was used, with the details proposed', async () => {
-    historyState = { nameNotice: { kind: 'linked', detailsProposed: ['Phone'] } };
-    show(base);
+  it('says an existing record was used, with the details proposed, and shows them on this screen', async () => {
+    historyState = { nameNotice: { kind: 'linked', detailsProposed: ['Primary phone'] } };
+    proposals = [
+      {
+        id: 'p1',
+        source: 'AutoLink',
+        proposedAtUtc: '2026-12-01T18:00:00Z',
+        proposedByUserId: 'u9',
+        proposedByAgencyId: 'a',
+        fields: ['Primary phone'],
+        values: { primaryPhone: '214-555-0199' },
+      },
+    ];
+    const { container } = show(base);
     expect(await screen.findByText('This one was already in the index')).toBeInTheDocument();
-    expect(screen.getByText(/proposed as updates to it: Phone/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/proposed as updates to it: Primary phone\. Review them under Proposed updates\./),
+    ).toBeInTheDocument();
+    const card = await screen.findByRole('region', { name: 'Proposed updates' });
+    // When, in the agency's zone and clock, and by whom for a reader of display names.
+    expect(
+      await within(card).findByRole('heading', { name: 'Entered Dec 1, 2026, 12:00 CST by D. Reyes' }),
+    ).toBeInTheDocument();
+    expect(within(card).getByRole('row', { name: /Primary phone/ })).toHaveTextContent('214-555-0199');
+    expect(within(card).getByRole('button', { name: 'Copy into the record' })).toBeInTheDocument();
+    // The classic view no longer lists them.
+    expect(screen.getByText(/Not in the new interface yet/)).not.toHaveTextContent(/proposed|address/);
+    expect((await axe(container)).violations).toEqual([]);
     historyState = {};
+    proposals = [];
+  });
+
+  it('shows no proposed updates on a merged-away record', async () => {
+    proposals = [
+      { id: 'p1', source: 'AutoLink', proposedAtUtc: '2026-12-01T18:00:00Z', fields: [], values: { firstName: 'X' } },
+    ];
+    show({ ...base, mergedIntoNameId: '99999999-9999-4999-8999-999999999999', mergedIntoRecordNumber: 10009 } as Name);
+    expect(await screen.findByText('This record was merged away')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Proposed updates' })).toBeNull();
+    proposals = [];
   });
 
   it('tells the sections a record was merged away, and the name kept', async () => {

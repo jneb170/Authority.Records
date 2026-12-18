@@ -1,11 +1,15 @@
 // The name's cards, shared by the profile (read and edit) and the new-name form: the field cards under React Hook
 // Form, and the read-only pieces (cards, labelled facts, addresses).
 import type { ReactNode } from 'react';
-import type { Control } from 'react-hook-form';
+import { useController, type Control } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { MapPin } from 'lucide-react';
+import { useAgencySettings } from '../../api/agency';
 import { isProblem, ProblemCodes } from '../../api/problems';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { LocationPicker } from '../../components/LocationPicker';
 import { SelectField } from '../../components/fields';
 import { locationQuery, NamePicklists, type Name } from './api';
 import { fieldId } from '../../components/form';
@@ -208,8 +212,58 @@ export function NameFields({
         </>
       )}
 
-      {name && <Addresses name={name} note="Change the addresses in the classic view." />}
+      {name && <AddressFields control={control} isReadOnly={isReadOnly} />}
     </>
+  );
+}
+
+/**
+ * The primary and secondary address under the lock, each chosen from the location index or created there
+ * (`LocationPicker`), as the Blazor page's `LocationSearchModal`. Read only (a lapsed or lost lock) they show as the
+ * form holds them, which is what would be saved. A role without location.read cannot search, so the addresses go back
+ * as they are.
+ */
+function AddressFields({ control, isReadOnly }: { control: Control<NameFormValues>; isReadOnly: boolean }) {
+  const primary = useController({ name: 'primaryLocationId', control });
+  const secondary = useController({ name: 'secondaryLocationId', control });
+  if (isReadOnly)
+    return <AddressFacts primary={primary.field.value as string} secondary={secondary.field.value as string} />;
+  return (
+    <Card id="name-addresses" title="Addresses">
+      <div className={styles.addressFields}>
+        <AddressPicker control={control} name="primaryLocationId" />
+        <AddressPicker control={control} name="secondaryLocationId" />
+      </div>
+    </Card>
+  );
+}
+
+function AddressPicker({
+  control,
+  name,
+}: {
+  control: Control<NameFormValues>;
+  name: 'primaryLocationId' | 'secondaryLocationId';
+}) {
+  const user = useCurrentUser();
+  const { data: settings } = useAgencySettings();
+  const { field, fieldState } = useController({ name, control });
+  const canRead = hasPermission(user, Permissions.locationRead);
+  return (
+    <LocationPicker
+      id={fieldId(formId, name)}
+      label={nameFormLabels[name]}
+      value={field.value || null}
+      onChange={(locationId) => {
+        field.onChange(locationId ?? '');
+        field.onBlur();
+      }}
+      canRead={canRead}
+      canCreate={canRead && hasPermission(user, Permissions.locationWrite)}
+      canReadPicklists={hasPermission(user, Permissions.picklistRead)}
+      agencyState={settings?.state ?? ''}
+      error={fieldState.error?.message}
+    />
   );
 }
 
@@ -244,14 +298,23 @@ export function phone(number: string | null | undefined, extension: string | nul
   return extension ? `${number} ext. ${extension}` : number;
 }
 
-export function Addresses({ name, note }: { name: Name; note?: string }) {
+export function Addresses({ name }: { name: Name }) {
+  return <AddressFacts primary={name.primaryLocationId} secondary={name.secondaryLocationId} />;
+}
+
+function AddressFacts({
+  primary,
+  secondary,
+}: {
+  primary: string | null | undefined;
+  secondary: string | null | undefined;
+}) {
   return (
     <Card id="name-addresses" title="Addresses">
       <Facts>
-        <Fact label="Primary address">{name.primaryLocationId && <Address id={name.primaryLocationId} />}</Fact>
-        <Fact label="Secondary address">{name.secondaryLocationId && <Address id={name.secondaryLocationId} />}</Fact>
+        <Fact label="Primary address">{primary && <Address id={primary} />}</Fact>
+        <Fact label="Secondary address">{secondary && <Address id={secondary} />}</Fact>
       </Facts>
-      {note && <p className={styles.muted}>{note}</p>}
     </Card>
   );
 }

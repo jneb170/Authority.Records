@@ -42,10 +42,11 @@ Keep this list current. A restarted session picks up from the first unchecked li
 - [x] **Name index detail** (classic retirement B8a): the profile's repeating detail and
   description history, read and changed on the React profile. See "As built: name index
   detail (B8a)" below.
-- [ ] **Classic retirement B8b and B8c**: proposed updates, the primary and secondary
-  address choice, photo management, merge history and linked records, the driver's licence
-  search; then B8d removes the classic `NameList` and `NameDetails`
-  (`Documents/classic-retirement-plan.md`, B8).
+- [x] **Proposed updates, addresses and licence search** (classic retirement B8b): see "As
+  built: proposed updates, addresses and licence search (B8b)" below.
+- [ ] **Classic retirement B8c**: photo management, merge history and linked records; then
+  B8d removes the classic `NameList` and `NameDetails` (`Documents/classic-retirement-plan.md`,
+  B8).
 
 ## Who it is for
 
@@ -93,7 +94,7 @@ Search-first (issue #211): the page opens on the search form, with the results b
   matches (this closes gap 13).
 - **No identifier in the name box.** An SSN shape, or a run of five or more digits (a
   licence, FBI or local number), typed into the wrong box would go into the address: the
-  screen refuses it as an error on the field and points to the classic view. Business
+  screen refuses it as an error on the field and points to the driver's licence search. Business
   names with digits (7-Eleven, Route 66 Diner) search as usual. A bad age, height or
   weight is an error on its field too; nothing typed is dropped silently.
 - **Refine** (a disclosure under the search box, "Refine", open by itself whenever a
@@ -122,17 +123,16 @@ Search-first (issue #211): the page opens on the search form, with the results b
   Page sizes from `Pager` (25, 50, 100, 200; default 50). A summary line says the total and how
   many filters are applied.
 - **Every filter, sort and page is in the URL** (`routes.tsx`, Zod with fallbacks). The
-  URL never carries an identifier (SSN, licence, FBI number); the list has no identifier
-  filters. A name fragment and a date of birth do reach browser history and proxy logs,
+  URL never carries an identifier (SSN, licence, FBI number); the driver's licence search
+  (B8b) is kept in the screen's memory only. A name fragment and a date of birth do reach browser history and proxy logs,
   as `GET /names` accepts today, the same as the Blazor list's address.
 - **Phone width:** cards with name as title, type badge, date of birth and age labelled.
 - **"New name"** (with `name.write`, and the agency's New hotkey) opens `/app/names/new`
   carrying the searched name and the refine values that map to fields (type, sex, race,
   date of birth when the range is a single day; never an identifier), so an officer who did not find the person
   does not type them again (PR 4; until then it opens the classic create page).
-- **The licence search** of the Blazor list is not offered (the API leaves it out on
-  purpose: an identifier never travels in a URL). A "Search by licence in the classic
-  view" link stays until an identifier search exists in the API (gap 1).
+- **The licence search** of the Blazor list: built in classic retirement B8b (see "As built:
+  proposed updates, addresses and licence search (B8b)").
 
 ### Name profile (`/app/names/$nameId`)
 
@@ -168,8 +168,10 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   never hidden (`labelFor` in `picklists.ts`).
 - **Name index detail:** built in classic retirement B8a (see "As built: name index detail
   (B8a)").
-- **Not yet on this screen** (gaps 4, 5 and 7 to 9): the mugshot gallery's changes,
-  proposed updates, merge history, linked records, print. One card
+- **Proposed updates and the addresses:** built in classic retirement B8b (see "As built:
+  proposed updates, addresses and licence search (B8b)").
+- **Not yet on this screen** (gaps 5 and 7 to 9): the mugshot gallery's changes,
+  merge history, linked records, print. One card
   "More in the classic view" lists them with a link to `/names/{recordNumber}` (and
   `/names/{recordNumber}/print`; relationships moved to the React Relationships screen, linked
   from the header, in classic retirement B3), shown only to
@@ -206,11 +208,13 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
 - **SSN:** a stored SSN shows masked with a "Replace" button; replacing opens an empty
   input with "Keep current". Kept, the masked value is sent back (the API keeps the stored
   number); cleared on purpose, `null`. The full number never appears on screen once saved.
+  A proposed update's SSN (B8b) shows masked too, with "Type another" and "Keep current".
 - **Person or Business:** a switch with a confirm ("Saving as a business clears the
   person-only details"); the person-only values are then sent as `null`, as the Blazor
   page does.
-- **Fields this screen does not edit** (the two location ids until a location picker
-  exists) are sent back exactly as loaded (`toUpdateRequest`, like `incidentForm.ts`).
+- **The primary and secondary address** are chosen with the shared `LocationPicker` since
+  B8b; a field the user did not touch is sent as the newest read has it (`toUpdateRequest`,
+  like `incidentForm.ts`).
 - **Possible duplicate on save:** a 409 `name.possible-duplicate` shows the review panel
   (below) under the form; "Save anyway" resends with `reviewedMatchNameIds` (every match's
   `nameId`) and `notDuplicateReason`. `name.duplicate-blocked` shows the matches with no
@@ -325,18 +329,61 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   page's `OnProfileDescriptorsChangedAsync`).
 - **Not carried over:** the panel's per-row table layout (entries are cards, which fit a phone).
 
+## As built: proposed updates, addresses and licence search (B8b)
+
+- **Proposed updates** (`web/src/features/names/proposals/`: `ProposedUpdates.tsx`,
+  `proposalValues.ts`, `proposalsApi.ts`), as the Blazor page's "Proposed update" cards: one
+  card, "Proposed updates", under the other areas' sections (warrants stay first), over
+  `GET /names/{id}/proposed-updates` (`name.read`), shown only when one waits and never on a
+  merged-away name (the server shows them on the survivor). Each says when it was entered (the
+  agency's zone and clock) and by whom for a reader of display names (`records.read`), why
+  (automatic linking matched the FBI number), and a table of each detail it holds: what the
+  record holds now and what was entered. Picklist values by label, read with the record's; an
+  SSN only as the API answers it, both masked. With `name.write` (not merged away, no refused
+  stale save, not taken over): **Copy into the record** takes the lock (Modify) unless held,
+  puts only the proposal's details over the form's, each marked changed (a phone is its number
+  and extension together, as the Blazor page copies them), and says, focused, that they are in
+  the form and the save applies them. The save then marks the proposal applied
+  (`POST /name-proposed-updates/{id}/resolve`, `applied: true`) after `PUT /names/{id}` and
+  before the release, while the lock the server checks is still held; "Saved." says it was
+  applied, and a refusal there says the name was saved but the proposal could not be marked
+  applied (it stays waiting). Released, discarded or replaced by the newest version unsaved,
+  the proposal waits again. **Dismiss** asks first ("Dismiss these details?", Keep takes
+  focus), needs no lock, and says, focused, that the record was not changed.
+- **A proposed SSN** goes into the form as the proposal's id and masked value
+  (`ssnProposalId`, `ssnProposalMasked`), never digits: the SSN field shows it masked with
+  "Type another" and "Keep current", and the save sends the masked value with
+  `socialSecurityNumberProposalId` (1.25 PR 12a), so the server takes the number, which never
+  leaves it in full. A business sends neither.
+- **The primary and secondary address** (`AddressFields` in `nameCards.tsx`): two shared
+  `LocationPicker`s under the lock (search, choose, clear, or a new location with
+  `location.write`; `location.read` to search, or the picker says why and the stored ids go
+  back as read). Read only after a lapse or a lost lock, they show as the form holds them. The
+  server checks a new address is a location in the jurisdiction.
+- **The driver's licence search** (`LicenceSearchForm` in `NameListScreen.tsx`): "Search by
+  driver's license" opens a small form (the whole number, upper-cased and trimmed, at most 50
+  characters, and a state from the agency's list, or any). It sends `POST /names/search` with
+  `driversLicenseNumber` and `driversLicenseStateId` only (`nameLicenceQuery`, not cached once
+  nothing shows it): the number is never in the URL or the history entry, so Back or a reload
+  forgets it. Its results replace the name search's, sorted and paged in the screen's memory,
+  with no export, until Clear or any change of the name search. The server matches the whole
+  number ignoring case and audits the search with the number masked.
+- **Not carried over:** the Blazor proposal card's warning colours (a card like the others),
+  and its location mini maps (the React picker has none, as elsewhere).
+
 ## What the API cannot do yet
 
 For the conductor and the API track (slice E unless noted). The screen links to the
 classic page for each until the endpoint is on `master`.
 
-1. **Identifier search** (licence number and state on the list): left out of `GET /names`
-   on purpose. Needs a POST search, or `POST /names/matches` without a required last name.
+1. **Identifier search** (licence number and state on the list): done in classic retirement
+   B8b over `POST /names/search` (the number in the body), kept in the screen's memory only.
 2. **Profile items**: aliases, other dates of birth, identifiers, scars, marks and tattoos,
    address history, emails, employers: done (the API in slice E, the screen in classic
    retirement B8a).
 3. **Description history** (descriptors): done, as item 2.
-4. **Proposed updates** and resolving them (slice E).
+4. **Proposed updates** and resolving them: done (the API in 1.25 PR 12a, the screen in
+   classic retirement B8b).
 5. **Mugshot gallery**: list, upload, set primary, remove (slice E; the API has them since #373). Only the display is built on the name page, as a photo card (#418): upload, set primary and remove stay on the classic page. Five demo names have synthetic placeholder photos (#432). The primary image is
    already shown through `primaryMugshotUrl`.
 6. **Licence barcode read** and adding its address (slice E).
@@ -356,9 +403,8 @@ classic page for each until the endpoint is on `master`.
 11. **Lock takeover, by record number, delete, restore, inactive picklist labels**: in the
     API since slice A (#241). Delete and inactive labels are used here; takeover comes with
     the shared `LockBanner` (#265), and restore has no button (see Decisions).
-12. **Choosing a primary or secondary address**: a location picker over `GET /locations`
-    is possible today but belongs with the Locations track's React screens; until then the
-    two ids are kept as loaded and changed in the classic view.
+12. **Choosing a primary or secondary address**: done in classic retirement B8b with the
+    shared `LocationPicker`.
 13. **A search by full name or alias**: done by roadmap 1.14 PR 3b's first part (A8): the
     Names list and search use the search box's name matcher, which splits "John Smith" into
     words and searches aliases.
