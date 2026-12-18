@@ -85,6 +85,24 @@ def validate_classes(classes: list[str]) -> None:
                 )
 
 
+# The balanced strategy weighs a class by its listed test count times the first multiplier whose
+# prefix matches (default 1). Test count is a poor stand-in for time where a class starts a real
+# PostgreSQL work or builds a volume fixture: since PR 767 those classes made one shard run
+# 11.5-14.6 min against the job's 15-min limit while the other took about 6. Roughly 9 s a test
+# there against about 0.3 s elsewhere is about 30; adjust from the job timings, and keep the job's
+# timeout-minutes as the safety net.
+WEIGHT_MULTIPLIERS: tuple[tuple[str, int], ...] = (
+    ("Infrastructure.IntegrationTests.Postgres.", 30),
+)
+
+
+def class_weight(cls: str, count: int) -> int:
+    for prefix, multiplier in WEIGHT_MULTIPLIERS:
+        if cls.startswith(prefix):
+            return count * multiplier
+    return count
+
+
 def partition_classes(
     counts: dict[str, int], total: int, strategy: str
 ) -> list[list[str]]:
@@ -95,10 +113,11 @@ def partition_classes(
             buckets[idx % total].append(cls)
     elif strategy == "balanced":
         weights = [0] * total
-        for cls, cnt in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        weighted = {cls: class_weight(cls, cnt) for cls, cnt in counts.items()}
+        for cls, weight in sorted(weighted.items(), key=lambda kv: (-kv[1], kv[0])):
             target = min(range(total), key=lambda i: (weights[i], i))
             buckets[target].append(cls)
-            weights[target] += cnt
+            weights[target] += weight
         for bucket in buckets:
             bucket.sort()
     else:
