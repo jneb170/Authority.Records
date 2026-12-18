@@ -394,6 +394,10 @@ public sealed partial class StandardReportTests
             db.ArrestFacts.Add(Arrest<ArrestFact>(arrest, number, august20, null, person, null, null));
             // Whatever the restriction stamper decided, only the age at the conduct is left to withhold the row.
             await db.Set<RestrictedRecord>().IgnoreQueryFilters().Where(r => r.RecordId == arrest).ExecuteDeleteAsync();
+            // The fixture's cases are dated back from today (one opened 120 days ago fell on 20 August when this ran on
+            // 18 December 2026): none may share the day, so the file holds this arrest's row only.
+            await db.CaseFacts.IgnoreQueryFilters()
+                .Where(f => f.OpenedDate == august20 || f.ClosedDate == august20).ExecuteDeleteAsync();
             await db.SaveChangesAsync();
         }
         ActWith(new HashSet<string>(Officer) { Permissions.RecordsExport });
