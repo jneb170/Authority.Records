@@ -173,7 +173,7 @@ describe('NameMergeHistory', () => {
       itemsKept: 0,
     };
     unmergeName.mockResolvedValue(result);
-    const { container, invalidate } = show();
+    const { invalidate } = show();
     await userEvent.click(await screen.findByRole('button', { name: /Undo merge of/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Undo this merge?' });
     expect(dialog).toHaveTextContent(
@@ -185,7 +185,8 @@ describe('NameMergeHistory', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Undo merge' }));
     expect(within(dialog).getByText('Give a reason for undoing the merge.')).toBeInTheDocument();
     expect(unmergeName).not.toHaveBeenCalled();
-    expect((await axe(container)).violations).toEqual([]);
+    // The dialog is portalled outside the card: checked where it is.
+    expect((await axe(document.body)).violations).toEqual([]);
     await userEvent.type(reason, '  Two brothers.  ');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Undo merge' }));
     expect(unmergeName).toHaveBeenCalledWith('m1', 'Two brothers.');
@@ -193,6 +194,31 @@ describe('NameMergeHistory', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(invalidate).toHaveBeenCalledWith();
     expect(screen.getByRole('heading', { name: 'Merge history' })).toHaveFocus();
+  });
+
+  it('keeps the dialog open while the undo is sent, so a refusal is shown', async () => {
+    merges = [merge()];
+    let refuse: (e: unknown) => void = () => undefined;
+    unmergeName.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: /Undo merge of/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Undo this merge?' });
+    await userEvent.type(within(dialog).getByRole('textbox'), 'Two brothers.');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Undo merge' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Undo this merge?' })).toBeInTheDocument();
+    act(() =>
+      refuse(new ApiProblem(409, { status: 409, code: 'record.locked', detail: 'Someone else is editing No. 10000.' })),
+    );
+    expect(await within(dialog).findByText('Someone else is editing No. 10000.')).toBeInTheDocument();
+    // Answered: Cancel closes it again.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it("puts the server's refusal of the reason on the field, and any other refusal in the dialog", async () => {

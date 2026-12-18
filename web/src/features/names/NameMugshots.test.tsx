@@ -251,6 +251,30 @@ describe('NameMugshots', () => {
     expect(within(dialog).queryByRole('alert')).toBeNull();
   });
 
+  it('stops a sending under way once the lock ends, and reads the photos again', async () => {
+    photos = [photo(1, true)];
+    let sent: AbortSignal | undefined;
+    uploadNamePhoto.mockImplementation(
+      (_id: string, _file: File, _primary: boolean, { signal }: { signal: AbortSignal }) => {
+        sent = signal;
+        return new Promise((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError'))),
+        );
+      },
+    );
+    const { rerenderWith } = show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a photo' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a photo' });
+    const input = dialog.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['x'], 'front.jpg', { type: 'image/jpeg' })] } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add the photo' }));
+    expect(await within(dialog).findByText(/Sending the photo/)).toBeInTheDocument();
+    act(() => rerenderWith({ canChange: true, editing: false }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent?.aborted).toBe(true);
+    await waitFor(() => expect(reads).toBe(2));
+  });
+
   it('withdraws the open dialog and question once the lock ends', async () => {
     photos = [photo(1, true)];
     const { rerenderWith } = show({ editing: true });

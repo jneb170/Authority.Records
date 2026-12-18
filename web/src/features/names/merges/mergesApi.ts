@@ -73,12 +73,18 @@ function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** The move's refusals of the name chosen (RelinkNameRecordHandler, NameLinkRules): said on the name's field. */
+const targetCodes = new Set(['name.link.target', 'name.link.same', 'name.link.duplicate', 'name.link.person']);
+
 /**
- * The server's validation messages for a refused undo or move (a 400 with `errors`), for the form's own fields: the
- * reason, or the name chosen. Undefined for any other refusal, which the form shows as a problem.
+ * The server's messages for a refused undo or move that belong on the form's own fields: a 400's `errors` (the reason,
+ * or the name chosen), and the move's refusals of the name chosen by their code. Undefined for any other refusal,
+ * which the form shows as a problem.
  */
 export function validationMessages(error: unknown): { reason?: string; target?: string; other?: string } | undefined {
-  if (!(error instanceof ApiProblem) || !error.problem.errors) return undefined;
+  if (!(error instanceof ApiProblem)) return undefined;
+  if (error.code && targetCodes.has(error.code)) return { target: error.message };
+  if (!error.problem.errors) return undefined;
   const found: { reason?: string; target?: string; other?: string } = {};
   for (const [key, messages] of Object.entries(error.problem.errors)) {
     const text = messages.join(' ');

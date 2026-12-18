@@ -6,10 +6,21 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../../api/problems';
-import { unsavedChanges } from '../../../components/useUnsavedGuard';
+import { resetUnsavedChangesForTests, unsavedChanges } from '../../../components/useUnsavedGuard';
 import type { NameLink } from './mergesApi';
 
 const user = { userId: 'me', permissions: ['name.read', 'name.write', 'name.merge'] };
+// The leave guard: what the form asks to block, and the router's answer (idle unless a test blocks a navigation).
+const blocker = {
+  shouldBlock: () => false,
+  state: { status: 'idle' } as { status: string; proceed?: () => void; reset?: () => void },
+};
+vi.mock('@tanstack/react-router', () => ({
+  useBlocker: ({ shouldBlockFn }: { shouldBlockFn: () => boolean }) => {
+    blocker.shouldBlock = shouldBlockFn;
+    return blocker.state;
+  },
+}));
 vi.mock('../../../api/agency', () => ({
   useAgencySettings: () => ({ data: { hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' } } }),
 }));
@@ -96,7 +107,17 @@ function show() {
   return { ...result, invalidate };
 }
 
+/** Opens the move form and waits for it to take the focus, which it does a frame later: typing before would be lost. */
+async function openMove(name: string | RegExp = /^Move to another name: Arrest/) {
+  await userEvent.click(await screen.findByRole('button', { name }));
+  const form = screen.getByRole('form');
+  await waitFor(() => expect(form.querySelector('[id$="-search"]')).toHaveFocus());
+  return form;
+}
+
 beforeEach(() => {
+  resetUnsavedChangesForTests();
+  blocker.state = { status: 'idle' };
   reads = 0;
   relinkNameRecord.mockReset();
   chosen = { id: 'name-9', label: 'Doe, John', recordNumber: 10009 };
@@ -135,7 +156,7 @@ describe('NameLinks', () => {
     links = [arrest, citation];
     relinkNameRecord.mockResolvedValue({ toRecordNumber: 10009 });
     const { container, invalidate } = show();
-    await userEvent.click(await screen.findByRole('button', { name: 'Move to another name: Arrest 26-000123' }));
+    await openMove('Move to another name: Arrest 26-000123');
     const form = screen.getByRole('form', { name: 'Move Arrest 26-000123 to another name' });
     // Neither the name nor the reason given: both said, nothing sent.
     await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
@@ -168,8 +189,10 @@ describe('NameLinks', () => {
       const search = within(form).getByRole('button', { name: 'Move to (a person in the name index)' });
       await waitFor(() => expect(search).toHaveFocus());
       expect(unsavedChanges.any()).toBe(false);
+      expect(blocker.shouldBlock()).toBe(false);
       await userEvent.type(within(form).getByRole('textbox'), 'Wrong John.');
       expect(unsavedChanges.any()).toBe(true);
+      expect(blocker.shouldBlock()).toBe(true);
       // Escape (Release) and Alt+N (New) stop in the form; the reason stays.
       await userEvent.keyboard('{Escape}{Alt>}n{/Alt}');
       expect(screenKeys).not.toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }));
@@ -181,8 +204,7 @@ describe('NameLinks', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: /^Move to another name: Arrest/ })).toHaveFocus());
 
       // Alt+S (Save) moves the record, not the name.
-      await userEvent.click(screen.getByRole('button', { name: /^Move to another name: Arrest/ }));
-      const again = screen.getByRole('form');
+      const again = await openMove();
       await userEvent.click(within(again).getByRole('button', { name: 'Move to (a person in the name index)' }));
       await userEvent.type(within(again).getByRole('textbox'), 'Wrong John.');
       await userEvent.keyboard('{Alt>}s{/Alt}');
@@ -193,12 +215,75 @@ describe('NameLinks', () => {
     }
   });
 
+  it('asks before leaving with a name chosen or a reason typed, and stays on Stay', async () => {
+    links = [arrest];
+    const proceed = vi.fn();
+    const reset = vi.fn();
+    show();
+    await openMove();
+    const form = screen.getByRole('form');
+    // A navigation the guard held: the next render asks.
+    blocker.state = { status: 'blocked', proceed, reset };
+    await userEvent.type(within(form).getByRole('textbox'), 'W');
+    const ask = await screen.findByRole('alertdialog', { name: 'Leave without moving the record?' });
+    expect(ask).toHaveTextContent('Arrest 26-000123 has not been moved');
+    await userEvent.click(within(ask).getByRole('button', { name: 'Stay' }));
+    expect(reset).toHaveBeenCalled();
+    expect(proceed).not.toHaveBeenCalled();
+  });
+
+  it('says a protection order or warrant move needs that area’s write permission instead of offering it', async () => {
+    const order: NameLink = {
+      recordType: 'ProtectionOrderParty',
+      recordId: 'p1',
+      description: 'Restrained person on protection order 50001',
+      url: '/app/protection-orders/p1',
+      date: null,
+    };
+    const warrant: NameLink = {
+      recordType: 'WarrantSubject',
+      recordId: 'w1',
+      description: 'Wanted person on warrant 60001',
+      url: '/app/warrants/w1',
+      date: null,
+    };
+    links = [order, warrant];
+    const { unmount } = show();
+    const [o, w] = (await screen.findAllByRole('listitem')) as [HTMLElement, HTMLElement];
+    expect(within(o).queryByRole('button')).toBeNull();
+    expect(o).toHaveTextContent('Moving it to another name needs permission to change protection orders.');
+    expect(within(w).queryByRole('button')).toBeNull();
+    expect(w).toHaveTextContent('Moving it to another name needs permission to change warrants.');
+    unmount();
+    user.permissions = [...user.permissions, 'protection-order.write', 'warrant.write'];
+    show();
+    expect(await screen.findAllByRole('button', { name: /^Move to another name: / })).toHaveLength(2);
+  });
+
+  it("puts the server's refusal of the name chosen on the name's field", async () => {
+    links = [arrest];
+    relinkNameRecord.mockRejectedValueOnce(
+      new ApiProblem(400, { status: 400, code: 'name.link.duplicate', detail: 'The report already lists that name.' }),
+    );
+    show();
+    await openMove();
+    const form = screen.getByRole('form');
+    const search = within(form).getByRole('button', { name: /Move to/ });
+    await userEvent.click(search);
+    await userEvent.type(within(form).getByRole('textbox'), 'Reason.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
+    // On the field (the stand-in search shows its error), not as a problem beside the form; the focus goes there.
+    expect(await within(form).findByText('The report already lists that name.')).toBeInTheDocument();
+    expect(within(form).queryByRole('alert')).toBeNull();
+    expect(search).toHaveFocus();
+  });
+
   it('refuses this same name, and takes a name created from the form', async () => {
     links = [arrest];
     chosen = { id: 'n1', label: 'Carter, Marcus', recordNumber: 10000 };
     relinkNameRecord.mockResolvedValue({ toRecordNumber: 10050 });
     show();
-    await userEvent.click(await screen.findByRole('button', { name: /^Move to another name: Arrest/ }));
+    await openMove();
     const form = screen.getByRole('form');
     await userEvent.click(within(form).getByRole('button', { name: /Move to/ }));
     expect(within(form).getByText('Choose a different name from this one.')).toBeInTheDocument();
@@ -215,7 +300,7 @@ describe('NameLinks', () => {
     links = [arrest];
     user.permissions = ['name.read', 'name.merge'];
     show();
-    await userEvent.click(await screen.findByRole('button', { name: /^Move to another name: Arrest/ }));
+    await openMove();
     expect(screen.queryByRole('button', { name: 'New name…' })).toBeNull();
   });
 
@@ -232,7 +317,7 @@ describe('NameLinks', () => {
       new ApiProblem(403, { status: 403, code: 'forbidden', detail: 'You need protection-order.write.' }),
     );
     show();
-    await userEvent.click(await screen.findByRole('button', { name: /^Move to another name: Arrest/ }));
+    await openMove();
     const form = screen.getByRole('form');
     await userEvent.click(within(form).getByRole('button', { name: /Move to/ }));
     await userEvent.type(within(form).getByRole('textbox'), 'Reason.');

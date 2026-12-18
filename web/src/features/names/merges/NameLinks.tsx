@@ -12,11 +12,12 @@ import { useAgencySettings } from '../../../api/agency';
 import { Permissions } from '../../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../../auth/session';
 import { Button } from '../../../components/Button';
+import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { TextField } from '../../../components/fields';
 import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
-import { useReportUnsaved } from '../../../components/useUnsavedGuard';
+import { useUnsavedGuard } from '../../../components/useUnsavedGuard';
 import { useContainHotkeys } from '../../../layout/containHotkeys';
 import { NameSearch } from '../../arrests/ArresteePicker';
 import { NewNameDialog } from '../../arrests/NewNameDialog';
@@ -32,7 +33,17 @@ import {
 } from './mergesApi';
 import styles from '../names.module.css';
 
+/**
+ * A record whose move needs its own area's write permission besides name.merge (RelinkNameRecordHandler): the server
+ * refuses it whatever name is chosen, so the screen says so instead of offering the move.
+ */
+const moveNeeds: Record<string, { permission: string; what: string }> = {
+  ProtectionOrderParty: { permission: Permissions.protectionOrderWrite, what: 'protection orders' },
+  WarrantSubject: { permission: Permissions.warrantWrite, what: 'warrants' },
+};
+
 export function NameLinks({ nameId }: { nameId: string }) {
+  const user = useCurrentUser();
   const queryClient = useQueryClient();
   const { data: links, error } = useQuery({ ...nameLinksQuery(nameId), enabled: unlessDeleted(queryClient, nameId) });
   const [moving, setMoving] = useState<NameLink>();
@@ -61,6 +72,8 @@ export function NameLinks({ nameId }: { nameId: string }) {
         <ul className={styles.entries} aria-labelledby="name-links">
           {links.map((link, i) => {
             const movable = link.recordId !== emptyId && link.recordId !== '';
+            const needs = moveNeeds[link.recordType];
+            const mayMove = !needs || hasPermission(user, needs.permission);
             const isMoving =
               moving !== undefined && moving.recordId === link.recordId && moving.recordType === link.recordType;
             const moveButtonId = `move-${link.recordType}-${link.recordId}-open`;
@@ -83,7 +96,11 @@ export function NameLinks({ nameId }: { nameId: string }) {
                     <dd>{formatDate(calendarDate(link.date)) ?? 'Not recorded'}</dd>
                   </div>
                 </dl>
+                {movable && !mayMove && needs && (
+                  <p className={styles.muted}>Moving it to another name needs permission to change {needs.what}.</p>
+                )}
                 {movable &&
+                  mayMove &&
                   (isMoving ? (
                     <MoveForm
                       link={link}
@@ -149,8 +166,10 @@ function MoveForm({
   const formRef = useRef<HTMLFormElement>(null);
   const { data: settings } = useAgencySettings();
 
-  // A chosen name or a typed reason is work the screen's leave guard keeps, as in any other form.
-  useReportUnsaved(target !== undefined || reason.trim() !== '');
+  // A chosen name or a typed reason is unsaved work: leaving asks first (not while the move is being sent).
+  const unsaved = target !== undefined || reason.trim() !== '';
+  const asks = unsaved && !sending;
+  const guard = useUnsavedGuard(unsaved, { shouldBlock: () => asks, beforeUnload: () => asks });
   // The name screen's Save, Release, New and Modify keys stop here: Save moves the record, and Escape (Release by
   // default) never releases the name's lock while a reason is being typed.
   useContainHotkeys(formRef, settings?.hotkeys, () => formRef.current?.requestSubmit());
@@ -188,7 +207,11 @@ function MoveForm({
       await onMoved(`${link.description} now points at name No. ${result.toRecordNumber}.`);
     } catch (e) {
       const messages = validationMessages(e);
-      if (messages) setErrors({ target: messages.target, reason: messages.reason });
+      if (messages) {
+        setErrors({ target: messages.target, reason: messages.reason });
+        if (messages.target || messages.reason)
+          document.getElementById(messages.target ? `${formId}-search` : `${formId}-reason`)?.focus();
+      }
       if (!messages || messages.other) setProblem(e);
       setSending(false);
     }
@@ -256,6 +279,18 @@ function MoveForm({
           </Button>
         </div>
       </form>
+      {guard.status === 'blocked' && (
+        <ConfirmDialog
+          isOpen
+          title="Leave without moving the record?"
+          confirmLabel="Leave"
+          cancelLabel="Stay"
+          onConfirm={() => guard.proceed()}
+          onCancel={() => guard.reset()}
+        >
+          {link.description} has not been moved: the name and reason you entered are lost.
+        </ConfirmDialog>
+      )}
       {/* Beside the form, not in it: the dialog's own form must not submit this one. */}
       {creating && (
         <NewNameDialog

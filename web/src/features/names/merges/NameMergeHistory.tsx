@@ -3,7 +3,7 @@
 // name's profile, the retired one's too, once there is a merge. A reviewer (name.merge) undoes the latest merge of a
 // retired record from here, with a reason kept with the merge; not while editing the name, since the undo may put back
 // the name's own fields under the edit (the Blazor page reloaded its form; here the edit is saved or released first).
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Undo2, X } from 'lucide-react';
@@ -52,6 +52,9 @@ export function NameMergeHistory({
   const canReview = hasPermission(user, Permissions.nameMerge);
   const [undoing, setUndoing] = useState<NameMerge>();
   const [done, setDone] = useState<string>();
+  // An undo under way: Escape and a press outside do not close the dialog then, so its answer, a refusal above all,
+  // is shown (its Cancel waits too).
+  const sendingRef = useRef(false);
   // Editing withdraws an open undo for good: the dialog must not come back by itself once the name is saved.
   const [wasEditing, setWasEditing] = useState(editing);
   if (editing !== wasEditing) {
@@ -131,11 +134,14 @@ export function NameMergeHistory({
       <FormDialog
         isOpen={undoing !== undefined && !editing}
         title="Undo this merge?"
-        onCancel={() => setUndoing(undefined)}
+        onCancel={() => {
+          if (!sendingRef.current) setUndoing(undefined);
+        }}
       >
         {undoing && (
           <UndoForm
             merge={undoing}
+            sendingRef={sendingRef}
             onCancel={() => setUndoing(undefined)}
             onDone={async (text) => {
               setUndoing(undefined);
@@ -154,10 +160,12 @@ export function NameMergeHistory({
 
 function UndoForm({
   merge,
+  sendingRef,
   onCancel,
   onDone,
 }: {
   merge: NameMerge;
+  sendingRef: RefObject<boolean>;
   onCancel: () => void;
   onDone: (text: string) => Promise<void>;
 }) {
@@ -175,11 +183,14 @@ function UndoForm({
       return;
     }
     setSending(true);
+    sendingRef.current = true;
     setProblem(undefined);
     try {
       const result = await unmergeName(merge.mergeId, reason.trim());
+      sendingRef.current = false;
       await onDone(unmergeText(result));
     } catch (e) {
+      sendingRef.current = false;
       const messages = validationMessages(e);
       if (messages?.reason) {
         setReasonError(messages.reason);

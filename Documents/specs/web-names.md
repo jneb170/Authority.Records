@@ -398,9 +398,10 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
   counts as activity on the lock, and reads the name list again (its thumbnail is the primary photo).
   Otherwise a writer is told "Press Modify to add, change or remove photos". Once the lock is let go,
   lapses or is lost, an open dialog or question is withdrawn and an upload under way stops. A refusal
-  (another user's lock, the server's check of the file) is shown, the photos are read again and the
-  focus goes to the card's heading; a sending stopped or failed reads them again too, since the server
-  may have kept the photo. A
+  of Make primary or Remove (another user's lock) is shown, the photos are read again and the focus goes
+  to the card's heading. A refused upload (the server's check of the file) is shown in the dialog, which
+  keeps the file; a sending stopped or failed reads the photos again, since the server may have kept the
+  photo. A
   photo change does not move the name's version, so the name's own save is unaffected.
 - **Merge history** (`merges/NameMergeHistory.tsx`), as the Blazor `NameMergeHistory`: nothing until the
   name took part in a merge (`GET /names/{id}/merges`, `name.read`), on either name's profile, the
@@ -409,7 +410,7 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
   (`records.read`), the reason, the evidence's descriptions, and when an undone merge was undone, by
   whom and why. A holder of `name.merge` undoes a merge the server says can be undone (`canUndo`) with
   "Undo merge": a dialog asks the reason (required, at most 500 characters, kept with the merge) and
-  says what comes back, then `POST /name-merges/{mergeId}/unmerge`; the result says how many links and
+  says what comes back (once sent, it stays open for the answer: Escape and a press outside wait), then `POST /name-merges/{mergeId}/unmerge`; the result says how many links and
   rows went back, how many fields were put back and how many were kept, every query is read again (the
   name, its details and photos, the other areas' sections and the lists), and the focus goes to the
   card's heading. **Not while the name is edited** (the lock held, or changes not saved): the undo may put
@@ -426,11 +427,14 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
   with `name.write`), never this same name, and a reason (required, at most 500 characters); `POST
   /names/relink` moves the record's link and keeps its snapshot of the person. The result names the new
   name's number, every query is read again and the focus goes to the card's heading. A link the server
-  withholds (a victim's pseudonym, roadmap 1.27) names no record and offers no move. The server's
-  refusals of the reason or the name go on their fields, any other (a protection order's party without
-  `protection-order.write`) beside the form. The form takes the focus (its name search) when it opens and
-  gives it back to its button on Cancel, counts as unsaved once a name is chosen or a reason typed (the
-  leave guard asks), and keeps the name screen's keys to itself: Save moves the record, and Release, New
+  withholds (a victim's pseudonym, roadmap 1.27) names no record and offers no move. A protection
+  order's party or a warrant's subject offers no move without `protection-order.write` or
+  `warrant.write` (the server refuses it whatever the name): the entry says which permission it needs.
+  The server's refusals of the reason or the name chosen go on their fields (a 400's `errors`, and the
+  codes `name.link.target`, `.same`, `.duplicate` and `.person`), any other beside the form. The form
+  takes the focus (its name search) when it opens and gives it back to its button on Cancel, counts as
+  unsaved once a name is chosen or a reason typed (leaving asks first, "Leave without moving the
+  record?", except while the move is sent), and keeps the name screen's keys to itself: Save moves the record, and Release, New
   and Modify stop there, so Escape never releases the name's lock while a reason is typed.
 - **Pin:** not offered on a name merged away (the header showed it, and the server's pinnable records
   leave merged names out, so its state could not be read); the survivor is the record to pin.

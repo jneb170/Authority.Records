@@ -35,7 +35,9 @@ async function newPerson(post: Awaited<ReturnType<typeof api>>, last: string, fi
   return { id: created.name?.id ?? '', recordNumber: created.name?.recordNumber ?? 0 };
 }
 
-test('photos: added, made primary and removed while editing the name, and shown once released', async ({ page }) => {
+test('photos: added, made primary and removed while editing the name, which then saves, and shown after', async ({
+  page,
+}) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   const post = await api(page);
@@ -50,6 +52,9 @@ test('photos: added, made primary and removed while editing the name, and shown 
   await expect(photos.getByRole('button')).toHaveCount(0);
   await page.getByRole('button', { name: /^Modify/ }).click();
   await expect(page.getByText('You are editing')).toBeVisible();
+  // An edit of the name's own fields under way: the photo changes below must not get its save refused as stale.
+  const phone = page.getByRole('textbox', { name: 'Primary phone' });
+  await phone.fill('972-555-0177');
 
   // The first photo is the primary one.
   await photos.getByRole('button', { name: 'Add a photo' }).click();
@@ -84,8 +89,11 @@ test('photos: added, made primary and removed while editing the name, and shown 
   await expect(photos.getByText('Photo removed.', { exact: true })).toBeVisible();
   await expect(list.getByRole('listitem')).toHaveCount(1);
 
-  // Released: the photo shows large, and nothing is offered.
-  await page.getByRole('button', { name: /^Release/ }).click();
+  // Saved, as the photo changes left the name's version alone: the photo shows large, and nothing is offered.
+  await expect(phone).toHaveValue('972-555-0177');
+  await page.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(page.getByText('972-555-0177')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
   const shown = photos.getByRole('img', { name: new RegExp(`^Mugshot of ${last}, Pat, taken .*\\(side\\.png\\)$`) });
   await expect(shown).toBeVisible();
