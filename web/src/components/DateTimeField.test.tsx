@@ -1,0 +1,130 @@
+import { useState } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import { DateTimeField } from './DateTimeField';
+
+function Harness({
+  initial = '',
+  onValue,
+  error,
+  ...rest
+}: {
+  initial?: string;
+  onValue?: (v: string) => void;
+  error?: string;
+  isReadOnly?: boolean;
+  showNow?: boolean;
+  timeZone?: string;
+}) {
+  const [value, setValue] = useState(initial);
+  return (
+    <>
+      <DateTimeField
+        label="Occurred on"
+        description="In America/Chicago"
+        timeZone="America/Chicago"
+        value={value}
+        onChange={(v) => {
+          setValue(v);
+          onValue?.(v);
+        }}
+        error={error}
+        {...rest}
+      />
+      <output data-testid="value">{value}</output>
+      <button type="button" onClick={() => setValue('2027-01-02T03:04')}>
+        Load another
+      </button>
+    </>
+  );
+}
+
+const date = () => screen.getByLabelText('Occurred on, date');
+const time = () => screen.getByRole('textbox', { name: 'Occurred on, time' });
+const value = () => screen.getByTestId('value').textContent;
+
+afterEach(() => vi.useRealTimers());
+
+describe('DateTimeField', () => {
+  it('names its parts after the label, groups them, and passes axe', async () => {
+    const { container } = render(<Harness initial="2026-11-26T14:30" />);
+    expect(screen.getByRole('group', { name: 'Occurred on' })).toBeInTheDocument();
+    expect(date()).toHaveValue('2026-11-26');
+    expect(time()).toHaveValue('14:30');
+    expect(time()).toHaveAccessibleDescription(/1430, 14:30 or 2:30p.*In America\/Chicago/);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it.each([
+    ['1430', '14:30'],
+    ['2:30p', '14:30'],
+    ['930', '09:30'],
+  ])('takes the time typed as %s and shows it as %s on leaving', async (typed, shown) => {
+    render(<Harness initial="2026-11-26T08:00" />);
+    await userEvent.clear(time());
+    await userEvent.type(time(), typed);
+    // The value is whole while the text is still as typed.
+    expect(value()).toBe(`2026-11-26T${shown}`);
+    expect(time()).toHaveValue(typed);
+    await userEvent.tab();
+    expect(time()).toHaveValue(shown);
+  });
+
+  it('keeps a half-entered value as typed and says what it understands on leaving', async () => {
+    render(<Harness />);
+    fireEvent.change(date(), { target: { value: '2026-11-26' } });
+    expect(value()).toBe('2026-11-26T');
+    await userEvent.type(time(), '2:3x');
+    expect(value()).toBe('2026-11-26T2:3x');
+    await userEvent.tab();
+    expect(time()).toHaveAccessibleDescription(/Type a time such as 1430, 14:30 or 2:30p\./);
+    expect(time()).toBeInvalid();
+    expect(date()).toBeInvalid();
+  });
+
+  it('gives an empty value when both parts are cleared', async () => {
+    render(<Harness initial="2026-11-26T14:30" />);
+    await userEvent.clear(time());
+    expect(value()).toBe('2026-11-26T');
+    fireEvent.change(date(), { target: { value: '' } });
+    expect(value()).toBe('');
+  });
+
+  it("fills the date and time with Now on the given zone's clock", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.UTC(2026, 11, 18, 3, 5)); // 21:05 the day before in Chicago
+    render(<Harness />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Occurred on: now' }));
+    });
+    expect(value()).toBe('2026-12-17T21:05');
+    expect(date()).toHaveValue('2026-12-17');
+    expect(time()).toHaveValue('21:05');
+  });
+
+  it('takes a value set from outside in place of what was typed', async () => {
+    render(<Harness initial="2026-11-26T08:00" />);
+    await userEvent.clear(time());
+    await userEvent.type(time(), '1430');
+    await userEvent.click(screen.getByRole('button', { name: 'Load another' }));
+    expect(date()).toHaveValue('2027-01-02');
+    expect(time()).toHaveValue('03:04');
+  });
+
+  it("shows the form's error on both parts", () => {
+    render(<Harness error="Enter a date and time." />);
+    expect(date()).toHaveAccessibleDescription(/Enter a date and time\./);
+    expect(time()).toHaveAccessibleDescription(/Enter a date and time\./);
+  });
+
+  it('offers no Now when read only, for a time never now, or before the zone is known', () => {
+    const { rerender } = render(<Harness isReadOnly />);
+    expect(screen.queryByRole('button', { name: /now/ })).toBeNull();
+    rerender(<Harness showNow={false} />);
+    expect(screen.queryByRole('button', { name: /now/ })).toBeNull();
+    rerender(<Harness timeZone={undefined} />);
+    expect(screen.queryByRole('button', { name: /now/ })).toBeNull();
+  });
+});

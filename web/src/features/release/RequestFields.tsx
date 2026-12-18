@@ -8,7 +8,7 @@ import { X } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { SearchComboBox } from '../../components/SearchComboBox';
 import { SelectField } from '../../components/fields';
-import { fieldId, FormTextField } from '../../components/form';
+import { fieldId, FormDateTimeField, FormTextField } from '../../components/form';
 import { useDebounced } from '../../components/useDebounced';
 import { incidentSearchQuery, type IncidentResult } from './api';
 import { receivedVia, requesterKinds, type Choice } from './labels';
@@ -19,7 +19,7 @@ interface Props {
   formId: string;
   control: Control<RequestFormValues>;
   /** The agency's zone, named beside the received time. */
-  zoneLabel: string;
+  timeZone: string;
   /** May pick incidents (incident.read). */
   canPickIncidents: boolean;
 }
@@ -109,7 +109,7 @@ function IncidentPicker({ formId, control }: { formId: string; control: Control<
   );
 }
 
-export function RequestFields({ formId, control, zoneLabel, canPickIncidents }: Props) {
+export function RequestFields({ formId, control, timeZone, canPickIncidents }: Props) {
   const via = useWatch({ control, name: 'receivedVia' });
   return (
     <div className={styles.stack}>
@@ -169,14 +169,14 @@ export function RequestFields({ formId, control, zoneLabel, canPickIncidents }: 
             options={receivedVia}
             isRequired
           />
-          <FormTextField
+          <FormDateTimeField
             formId={formId}
             name="receivedAt"
             control={control}
             label="Received at"
-            type="datetime-local"
+            timeZone={timeZone}
             isRequired
-            description={`On the agency's clock (${zoneLabel}). Its date is the day the deadlines count from.`}
+            description={`On the agency's clock (${timeZone}). Its date is the day the deadlines count from.`}
           />
           {via === 'Mail' && (
             <FormTextField

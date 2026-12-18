@@ -98,7 +98,7 @@ function LogRequestForm({ timeZone }: { timeZone: string }) {
           <RequestFields
             formId={formId}
             control={form.control}
-            zoneLabel={timeZone}
+            timeZone={timeZone}
             canPickIncidents={hasPermission(user, Permissions.incidentRead)}
           />
           <div className={styles.formActions}>

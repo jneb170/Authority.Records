@@ -1,5 +1,6 @@
 import { AlertTriangle, Check, Circle, MapPin, Plus, Save, Unlock, X } from 'lucide-react';
 import { Button } from '../components/Button';
+import { DateTimeField } from '../components/DateTimeField';
 import { LockBadge } from '../components/LockBadge';
 import { StatusBadge } from '../components/StatusBadge';
 import { TextField } from '../components/fields';
@@ -105,11 +106,12 @@ export function IncidentFormPrototype() {
               When and where
             </h2>
             <div className={styles.grid2}>
-              <TextField
+              <DateTimeField
                 label="Occurred on"
-                type="datetime-local"
+                timeZone="America/Chicago"
                 isRequired
-                defaultValue="2026-11-26T13:40"
+                value="2026-11-26T13:40"
+                onChange={() => undefined}
                 description="Central Time (America/Chicago)"
               />
               <div className={styles.locationField}>

@@ -17,7 +17,15 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { CheckboxField, SelectField } from '../../components/fields';
-import { applyServerErrors, ErrorSummary, fieldId, Form, FormTextField, serverFieldKey } from '../../components/form';
+import {
+  applyServerErrors,
+  ErrorSummary,
+  fieldId,
+  Form,
+  FormDateTimeField,
+  FormTextField,
+  serverFieldKey,
+} from '../../components/form';
 import { claimFocus } from '../../layout/focusHeading';
 import { picklistQuery } from '../../api/lookups';
 import { incidentKeys } from '../incidents/api';
@@ -983,11 +991,11 @@ export function StepForm({
         {spec.fields.includes('unit') && <UnitField formId={formId} control={control} user={user} />}
         {spec.fields.includes('when') && (
           <>
-            <FormTextField
+            <FormDateTimeField
               formId={formId}
               control={control}
               name="when"
-              type="datetime-local"
+              timeZone={ctx.zone}
               label="Done on"
               isRequired
               description={`On the agency's clock (${ctx.zone}). Not in the future.`}

@@ -7,6 +7,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
+import { dateTimeValue, setDateTime } from '../../test/dateTime';
 
 const settings = {
   agencyId: 'a',
@@ -147,9 +148,7 @@ describe('a new citation', () => {
 
   it('refuses an issue time in the future on the agency clock', async () => {
     mount();
-    const when = screen.getByLabelText(/Issue date and time/);
-    await userEvent.clear(when);
-    await userEvent.type(when, '2099-01-01T09:00');
+    setDateTime('Issue date and time', '2099-01-01T09:00');
     await create();
     expect((await screen.findAllByText('Issue time cannot be in the future.')).length).toBeGreaterThan(0);
     expect(posted).toHaveLength(0);
@@ -190,14 +189,12 @@ describe('a new citation', () => {
 
   it('starts another with the issue date kept and the description cleared', async () => {
     mount();
-    const when = screen.getByLabelText(/Issue date and time/);
-    await userEvent.clear(when);
-    await userEvent.type(when, '2026-11-20T08:15');
+    setDateTime('Issue date and time', '2026-11-20T08:15');
     await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), 'First one');
     await userEvent.click(screen.getByRole('button', { name: 'Create and start another' }));
     expect(await screen.findByText('Citation #40009 created.')).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
-    expect(screen.getByLabelText(/Issue date and time/)).toHaveValue('2026-11-20T08:15');
+    expect(dateTimeValue('Issue date and time')).toBe('2026-11-20T08:15');
     expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('');
   });
 
@@ -242,7 +239,7 @@ describe('a new citation', () => {
     await userEvent.clear(day);
     await userEvent.type(day, '2026-11-20');
     await userEvent.click(screen.getByRole('checkbox', { name: 'Time unknown' }));
-    expect(screen.getByLabelText(/Issue date and time/)).toHaveValue('');
+    expect(dateTimeValue('Issue date and time')).toBe('');
   });
 
   it('says so to a role that cannot create citations', () => {

@@ -12,6 +12,7 @@ import {
 } from 'react-hook-form';
 import { AlertTriangle } from 'lucide-react';
 import { ApiProblem, ProblemCodes } from '../api/problems';
+import { DateTimeField, type DateTimeFieldProps } from './DateTimeField';
 import { TextField, type TextFieldProps } from './fields';
 import styles from './form.module.css';
 
@@ -145,6 +146,36 @@ export function FormTextField<T extends FieldValues>({
         }
         field.onBlur();
       }}
+      inputRef={field.ref}
+      error={fieldState.error?.message}
+    />
+  );
+}
+
+export interface FormDateTimeFieldProps<T extends FieldValues> extends Omit<
+  DateTimeFieldProps,
+  'value' | 'onChange' | 'onBlur' | 'error' | 'id' | 'inputRef'
+> {
+  formId: string;
+  name: FieldPath<T>;
+  control: Control<T>;
+}
+
+/** A date and time (DateTimeField) bound to React Hook Form, with its id for the error summary and its error tied to it. */
+export function FormDateTimeField<T extends FieldValues>({
+  formId,
+  name,
+  control,
+  ...props
+}: FormDateTimeFieldProps<T>) {
+  const { field, fieldState } = useController({ name, control });
+  return (
+    <DateTimeField
+      {...props}
+      id={fieldId(formId, name)}
+      value={(field.value as string | null | undefined) ?? ''}
+      onChange={field.onChange}
+      onBlur={field.onBlur}
       inputRef={field.ref}
       error={fieldState.error?.message}
     />

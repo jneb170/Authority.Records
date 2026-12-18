@@ -58,7 +58,8 @@ export interface TextFieldProps extends FieldChrome {
   inputRef?: React.Ref<HTMLInputElement & HTMLTextAreaElement>;
   isReadOnly?: boolean;
   isDisabled?: boolean;
-  type?: 'text' | 'search' | 'date' | 'datetime-local' | 'email' | 'password' | 'tel';
+  /** A date and time is a DateTimeField (the time typed as 1430, 14:30 or 2:30p, and Now), not a datetime-local input. */
+  type?: 'text' | 'search' | 'date' | 'email' | 'password' | 'tel';
   placeholder?: string;
   /**
    * `off` unless given: a browser must not offer the officer's own address or name for a suspect's (spec 1.23, D11).

@@ -23,7 +23,7 @@ test('the readiness list names what is missing and takes the focus to the field'
   });
   await expect(readiness).toBeVisible();
   await readiness.getByRole('link', { name: 'the occurred date and time' }).click();
-  await expect(page.getByLabel('Occurred on')).toBeFocused();
+  await expect(page.getByLabel('Occurred on, date', { exact: true })).toBeFocused();
   noErrors();
 });
 

@@ -14,9 +14,11 @@ import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { DataTable, type DataColumn } from '../../components/DataTable';
 import { DownloadPdfButton, ExportCsvButton } from '../../components/DownloadButtons';
+import { DateTimeField } from '../../components/DateTimeField';
 import { SelectField, TextField } from '../../components/fields';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
+import { isPartialDateTime } from '../../time/typedTime';
 import { formatInstant, utcInstant } from '../../time/zonedTime';
 import {
   dailyActivityQuery,
@@ -104,6 +106,7 @@ export function DailyActivityScreen({ search }: { search: DailySearch }) {
       <DailyFilters
         key={formKey}
         search={search}
+        timeZone={settings?.timeZoneId}
         onRun={(next) => {
           const nextKey = JSON.stringify(toDailyWindow(next));
           // Run for the same date or shift reads it again; otherwise the new URL is the run.
@@ -339,10 +342,21 @@ function DailySection<T>({
   );
 }
 
+/** A shift's end with both its date and its time. */
+const isWhole = (v: string) => v !== '' && !isPartialDateTime(v);
+
 const day = 'day';
 const shift = 'shift';
 
-function DailyFilters({ search, onRun }: { search: DailySearch; onRun: (s: DailySearch) => void }) {
+function DailyFilters({
+  search,
+  onRun,
+  timeZone,
+}: {
+  search: DailySearch;
+  onRun: (s: DailySearch) => void;
+  timeZone: string | undefined;
+}) {
   const [mode, setMode] = useState(search.from && search.to ? shift : day);
   const [date, setDate] = useState(search.date ?? '');
   const [from, setFrom] = useState(search.from ?? '');
@@ -350,8 +364,8 @@ function DailyFilters({ search, onRun }: { search: DailySearch; onRun: (s: Daily
   const [missing, setMissing] = useState(false);
   const run = (e: FormEvent) => {
     e.preventDefault();
-    // A shift needs both ends: with one, the server would answer for yesterday instead.
-    if (mode === shift && (!from || !to)) {
+    // A shift needs both ends, each whole: with one, the server would answer for yesterday instead.
+    if (mode === shift && (!isWhole(from) || !isWhole(to))) {
       setMissing(true);
       return;
     }
@@ -380,21 +394,21 @@ function DailyFilters({ search, onRun }: { search: DailySearch; onRun: (s: Daily
           />
         ) : (
           <>
-            <TextField
+            <DateTimeField
               label="From"
-              type="datetime-local"
+              timeZone={timeZone}
               isRequired
               description="The agency's local time."
-              error={missing && !from ? 'Enter when the shift starts.' : undefined}
+              error={missing && !isWhole(from) ? 'Enter when the shift starts.' : undefined}
               value={from}
               onChange={setFrom}
             />
-            <TextField
+            <DateTimeField
               label="To"
-              type="datetime-local"
+              timeZone={timeZone}
               isRequired
               description="Not included; at most 24 hours after From."
-              error={missing && !to ? 'Enter when the shift ends.' : undefined}
+              error={missing && !isWhole(to) ? 'Enter when the shift ends.' : undefined}
               value={to}
               onChange={setTo}
             />

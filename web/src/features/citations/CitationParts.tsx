@@ -14,7 +14,7 @@ import type { AgencySettings } from '../../api/agency';
 import { locationQuery } from '../../api/lookups';
 import { Button } from '../../components/Button';
 import { CheckboxField } from '../../components/fields';
-import { FormTextField, fieldId } from '../../components/form';
+import { FormDateTimeField, FormTextField, fieldId } from '../../components/form';
 import { LocationPicker, locationLine, locationSub } from '../../components/LocationPicker';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { NameSearch } from '../arrests/ArresteePicker';
@@ -232,11 +232,12 @@ export function CourtAppearanceFields(props: PartsProps) {
       : `On the clock in ${zone}, as the court sets it.`;
   return (
     <div className={styles.grid}>
-      <FormTextField
+      <FormDateTimeField
         {...common}
         name="fAppearance"
         label="Court appearance date and time"
-        type="datetime-local"
+        timeZone={zone}
+        showNow={false}
         description={description}
       />
       {settings.citationMinimumWaivedOnEarlierHearingDemand && (

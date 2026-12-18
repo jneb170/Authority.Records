@@ -1,0 +1,201 @@
+// One date-and-time field for every record screen (backlog-react-usability item 4): the date with the browser's date
+// control, the time of day typed as 1430, 14:30 or 2:30p (time/typedTime.ts), and Now on the agency's clock. Its value
+// is the one a datetime-local input gave ("2026-11-26T14:30", on the clock of `timeZone`), so the forms' checks and
+// their questions about a repeated or skipped hour are unchanged; a half-entered value is kept as typed (see
+// joinDateTime) and so is never read as a blank one.
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { Input, TextField as AriaTextField } from 'react-aria-components';
+import { toLocalInput } from '../time/zonedTime';
+import { joinDateTime, parseTypedTime, splitDateTime } from '../time/typedTime';
+import { Button } from './Button';
+import styles from './fields.module.css';
+
+export const typedTimeHint = 'Type the time as 1430, 14:30 or 2:30p.';
+const timeNotUnderstood = 'Type a time such as 1430, 14:30 or 2:30p.';
+
+export interface DateTimeFieldProps {
+  label: string;
+  description?: ReactNode;
+  /** A server or client error for this field. Marks both parts invalid and is announced with them. */
+  error?: string | undefined;
+  isRequired?: boolean;
+  className?: string;
+  /** The date part's id, for links to the field (an error summary) and focus. Generated when absent. */
+  id?: string;
+  /** "yyyy-mm-ddThh:mm", "" for none, or a half-entered value as typed. */
+  value: string;
+  onChange: (value: string) => void;
+  onBlur?: () => void;
+  /** The zone whose clock the value is on: Now reads it, and is not offered until it is known. */
+  timeZone: string | undefined;
+  isReadOnly?: boolean;
+  isDisabled?: boolean;
+  /** Offer Now. False for a time that is never now (a court date). */
+  showNow?: boolean;
+  /** For React Hook Form (its field.ref): focus moves to the date part when the field is invalid. */
+  inputRef?: (el: HTMLInputElement | null) => void;
+}
+
+export function DateTimeField({
+  label,
+  description,
+  error,
+  isRequired,
+  className,
+  id,
+  value,
+  onChange,
+  onBlur,
+  timeZone,
+  isReadOnly,
+  isDisabled,
+  showNow = true,
+  inputRef,
+}: DateTimeFieldProps) {
+  const baseId = useId();
+  const labelId = `${baseId}-label`;
+  const descriptionId = `${baseId}-description`;
+  const hintId = `${baseId}-hint`;
+  const errorId = `${baseId}-error`;
+  const dateInput = useRef<HTMLInputElement | null>(null);
+  const { date } = splitDateTime(value);
+
+  // The time as typed ("1430"), so it is not rewritten under the keyboard; a value set from outside (a loaded record,
+  // a reset, Now) replaces it. `seen` is the last value this field gave or was given.
+  const [timeText, setTimeText] = useState(() => splitDateTime(value).time);
+  const [seen, setSeen] = useState(value);
+  const [dateHalfTyped, setDateHalfTyped] = useState(false);
+  const [timeLeft, setTimeLeft] = useState(false);
+  if (value !== seen) {
+    setSeen(value);
+    setTimeText(splitDateTime(value).time);
+    setDateHalfTyped(false);
+    setTimeLeft(false);
+  }
+
+  const emit = (next: string) => {
+    setSeen(next);
+    if (next !== value) onChange(next);
+  };
+  const halfTyped = () => Boolean(dateInput.current?.validity?.badInput);
+  const onDate = (nextDate: string) => {
+    const half = halfTyped();
+    setDateHalfTyped(half);
+    emit(joinDateTime(nextDate, timeText, half));
+  };
+  const onTime = (nextText: string) => {
+    setTimeText(nextText);
+    setTimeLeft(false);
+    emit(joinDateTime(date, nextText, dateHalfTyped));
+  };
+  const leaveDate = () => {
+    // A browser fires no change while a date is half typed: on leaving, a half-typed date is kept as entered.
+    const half = halfTyped();
+    if (half !== dateHalfTyped) {
+      setDateHalfTyped(half);
+      emit(joinDateTime(date, timeText, half));
+    }
+    onBlur?.();
+  };
+  const leaveTime = () => {
+    const time = parseTypedTime(timeText);
+    if (time) setTimeText(time);
+    setTimeLeft(true);
+    onBlur?.();
+  };
+  const now = (zone: string) => {
+    const next = toLocalInput(Date.now(), zone);
+    setTimeText(next.slice(11));
+    setDateHalfTyped(false);
+    setTimeLeft(false);
+    emit(next);
+  };
+
+  const shownError = timeLeft && timeText.trim() && !parseTypedTime(timeText) ? timeNotUnderstood : error;
+  const describedBy = [description ? descriptionId : undefined, shownError ? errorId : undefined]
+    .filter(Boolean)
+    .join(' ');
+  const setDateInput = (el: HTMLInputElement | null) => {
+    dateInput.current = el;
+    inputRef?.(el);
+  };
+  const editable = !isReadOnly && !isDisabled;
+  return (
+    <div
+      role="group"
+      aria-labelledby={labelId}
+      className={[styles.field, className].filter(Boolean).join(' ')}
+      data-invalid={shownError ? true : undefined}
+    >
+      <span id={labelId} className={styles.label}>
+        {label}
+        {isRequired && (
+          <>
+            <span aria-hidden="true" className={styles.required}>
+              *
+            </span>
+            <span className="sr-only">&nbsp;(required)</span>
+          </>
+        )}
+      </span>
+      <div className={styles.dateTimeRow}>
+        <AriaTextField
+          type="date"
+          aria-label={`${label}, date`}
+          aria-describedby={describedBy || undefined}
+          value={date}
+          onChange={onDate}
+          onBlur={leaveDate}
+          isRequired={isRequired}
+          isReadOnly={isReadOnly}
+          isDisabled={isDisabled}
+          isInvalid={Boolean(shownError)}
+          validationBehavior="aria"
+          className={styles.datePart}
+        >
+          <Input ref={setDateInput} id={id} className={styles.control} autoComplete="off" />
+        </AriaTextField>
+        <AriaTextField
+          aria-label={`${label}, time`}
+          aria-describedby={[hintId, describedBy].filter(Boolean).join(' ')}
+          value={timeText}
+          onChange={onTime}
+          onBlur={leaveTime}
+          isRequired={isRequired}
+          isReadOnly={isReadOnly}
+          isDisabled={isDisabled}
+          isInvalid={Boolean(shownError)}
+          validationBehavior="aria"
+          className={styles.timePart}
+        >
+          <Input
+            className={`${styles.control} ${styles.mono}`}
+            placeholder="1430"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="next"
+          />
+        </AriaTextField>
+        {showNow && editable && timeZone && (
+          <Button variant="quiet" aria-label={`${label}: now`} onPress={() => now(timeZone)}>
+            Now
+          </Button>
+        )}
+      </div>
+      <span id={hintId} className="sr-only">
+        {typedTimeHint}
+      </span>
+      {description && (
+        <p id={descriptionId} className={styles.description}>
+          {description}
+        </p>
+      )}
+      {shownError && (
+        <p id={errorId} className={styles.error}>
+          {shownError}
+        </p>
+      )}
+    </div>
+  );
+}

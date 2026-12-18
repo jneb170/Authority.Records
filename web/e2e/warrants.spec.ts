@@ -1,5 +1,5 @@
 import { expect, test } from './test';
-import { signInAsVisitor, watchForErrors } from './helpers';
+import { fillDateTime, signInAsVisitor, watchForErrors } from './helpers';
 
 // The demo agency's nine synthetic warrants (Modules.Records.UI/Demo/DemoWarrants.cs), one of each case a reader meets:
 // active and armed and dangerous, a capias pro fine kept locally, one served by Marcus Carter's arrest, one recalled,
@@ -90,7 +90,7 @@ test('enter a warrant from the court’s paper, record an attempt, correct it un
   const attempt = page.getByRole('dialog', { name: 'Record a service attempt' });
   // A fixed past time at midday: never in an hour the clocks skip or repeat, whatever day the test runs.
   const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
-  await attempt.getByLabel(/^When/).fill(`${yesterday}T12:00`);
+  await fillDateTime(attempt, 'When', `${yesterday}T12:00`);
   await attempt.getByRole('button', { name: /^Choose the result/ }).click();
   await page.getByRole('option').nth(1).click();
   const address = `${Date.now() % 10_000} Elm St`;

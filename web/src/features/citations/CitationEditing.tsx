@@ -24,7 +24,14 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { ErrorSummary, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
+import {
+  ErrorSummary,
+  FormDateTimeField,
+  FormTextField,
+  applyServerErrors,
+  fieldId,
+  serverFieldKey,
+} from '../../components/form';
 import { LocationPicker } from '../../components/LocationPicker';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
@@ -33,7 +40,7 @@ import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRef
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
 import { LockBanner } from '../../locks/LockBanner';
 import { useRecordLock, type RecordLockState } from '../../locks/useRecordLock';
-import { resolveLocal, toLocalInput } from '../../time/zonedTime';
+import { resolveLocal } from '../../time/zonedTime';
 import { picklistSettingQuery } from '../arrests/api';
 import { PicklistField } from '../arrests/PicklistField';
 import {
@@ -437,20 +444,18 @@ export function useCitationEditing(
     if (!editing) setConfirmBlankNumber(false);
   }, [editing]);
   const checkThenSave = async (values: CitationFormValues, keepLock = false) => {
-    // A date or time input left half filled reads as blank, which the save would send as a cleared value: it is
-    // refused here instead, so a court appearance or affidavit date is never deleted by a slip of the keyboard.
-    // The defendant's date of birth and the issue date are on this form too: the same slip would clear or drop them.
-    const partial = (['issueDate', 'fAppearance', 'fAffidavitDate', 'sDateOfBirth'] as const).filter(
+    // A date input left half filled reads as blank, which the save would send as a cleared value: it is refused here
+    // instead, so an affidavit date or the defendant's date of birth is never deleted by a slip of the keyboard. The
+    // issue date and the court appearance are DateTimeFields, which keep a half-entered value as typed for the form's
+    // checks to refuse (citationForm.ts).
+    const partial = (['fAffidavitDate', 'sDateOfBirth'] as const).filter(
       (f) => (document.getElementById(fieldId(citationFormId, f)) as HTMLInputElement | null)?.validity?.badInput,
     );
     if (partial.length > 0) {
       for (const f of partial)
         form.setError(f, {
           type: 'partial',
-          message:
-            f === 'fAffidavitDate' || f === 'sDateOfBirth'
-              ? 'Enter the whole date, or clear the field.'
-              : 'Enter the whole date and time, or clear the field.',
+          message: 'Enter the whole date, or clear the field.',
         });
       setFailedSubmits((n) => n + 1);
       return;
@@ -750,33 +755,16 @@ export function useCitationEditing(
             : 'A number is assigned only when a citation is created; a cleared one is not assigned again.'
         }
       />
-      <div className={styles.timeField}>
-        <FormTextField
-          formId={citationFormId}
-          control={control}
-          name="issueDate"
-          label="Issue date and time"
-          type="datetime-local"
-          isRequired={!citation.issuedAtTimeUnknown}
-          isReadOnly={readOnly}
-          description={timeDescription}
-        />
-        {!readOnly && (
-          <Button
-            variant="quiet"
-            onPress={() => {
-              // A new time drops the choice made for the time before it, as typing one does.
-              form.setValue('issueDateChoice', undefined, { shouldDirty: true });
-              form.setValue('issueDate', toLocalInput(Date.now(), zone), {
-                shouldDirty: true,
-                shouldValidate: formState.isSubmitted,
-              });
-            }}
-          >
-            Now
-          </Button>
-        )}
-      </div>
+      <FormDateTimeField
+        formId={citationFormId}
+        control={control}
+        name="issueDate"
+        label="Issue date and time"
+        timeZone={zone}
+        isRequired={!citation.issuedAtTimeUnknown}
+        isReadOnly={readOnly}
+        description={timeDescription}
+      />
       {askChoice && <ChoiceField control={control} />}
       <PicklistField
         formId={citationFormId}
