@@ -28,7 +28,7 @@ export function ArresteesPanel({ nibrs }: { nibrs: IncidentNibrs }) {
                 <h4 className={styles.entryTitle}>Arrestee {a.sequenceLabel}</h4>
                 {a.canOpen &&
                   records.map((r) => (
-                    <a key={r.id} href={arrestRecordHref(r)}>
+                    <a key={r.id} href={arrestRecordHref(r)} className={styles.entryLink}>
                       {arrestRecordLabel(r)}
                       <span className="sr-only">, opens its NIBRS section</span>
                     </a>
