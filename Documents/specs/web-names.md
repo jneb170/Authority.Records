@@ -155,7 +155,7 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   the not-found screen with a link back to the search. A 403 is a `ProblemMessage`.
 - **Sections (cards):** Identity (names, suffix, place of birth, date of birth, deceased
   date, US citizen, unidentified); Phones (primary, work or "secondary" for a business,
-  other, with extensions); Physical description (sex, race, ethnicity, height as ft and in,
+  other, with extensions); Physical description (sex, race, ethnicity, height in one box (`HeightField`),
   weight, hair, eye, skin tone); Identification (SSN exactly as the API returns it, FBI
   number, local number, fingerprint classification, driver's licence number and state);
   Modus operandi; Addresses (primary and secondary location lines from

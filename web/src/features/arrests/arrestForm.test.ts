@@ -278,6 +278,17 @@ describe('the save body', () => {
     });
   });
 
+  it('sends a height as typed in inches, and none when the box is cleared', () => {
+    const latest = arrest();
+    for (const [typed, inches] of [
+      ['5-11', 71],
+      ['511', 71],
+      ['71', 71],
+      ['', null],
+    ] as const)
+      expect(build({ ...values, sHeight: typed }, latest, dirty('sHeight')).atTimeOfName?.heightInches).toBe(inches);
+  });
+
   it('replaces or clears the SSN only when the user says so', () => {
     const replaced = build(
       { ...values, sSsnMode: 'replace', sSsn: '123-45-6780' },

@@ -16,6 +16,9 @@ describe('parseHeight', () => {
     ['506', 66],
     ['600', 72],
     ['411', 59],
+    // A leading 0: inches, as a licence prints them.
+    ['070', 70],
+    ['072', 72],
     // Two digits are inches; one digit is feet.
     ['70', 70],
     ['66', 66],

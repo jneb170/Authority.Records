@@ -217,6 +217,8 @@ user typed (`incidentForm.ts`), and `toOffsetIso` for the API. The field's descr
 A date and time is entered with `DateTimeField` (`FormDateTimeField` in a form), never a `datetime-local` input: the
 time typed as 1430, 14:30 or 2:30p, Now on the field's zone, a half-entered value kept as typed (the frontend-shell
 spec's "As built: `DateTimeField`").
+A person's height is entered with `HeightField` (`FormHeightField` in a form), one box typed as 510, 5-10, 5'10" or
+70, never feet and inches boxes of a screen's own (the frontend-shell spec's "As built: `HeightField`").
 
 ## Accessibility (WCAG 2.1 AA, carried over from the Blazor pages)
 

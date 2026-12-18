@@ -204,6 +204,31 @@ describe('NameListScreen', () => {
     expect(screen.getByRole('textbox', { name: 'Age from' })).toHaveAccessibleDescription(/0 to 120/);
   });
 
+  it('searches a height range typed as 510 or 6-2, in inches', async () => {
+    show({});
+    await userEvent.click(screen.getByRole('button', { name: 'Refine' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Height from' }), '510');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Height to' }), '6-2');
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(lastSearch()).toMatchObject({ heightMin: 70, heightMax: 74 });
+    // The heights went to the history entry's state, never the address.
+    expect(lastUrl()).not.toHaveProperty('heightMin');
+  });
+
+  it('shows a restored height range as feet and inches', () => {
+    show({ heightMin: 70 });
+    expect(screen.getByRole('textbox', { name: 'Height from' })).toHaveValue('5\'10"');
+  });
+
+  it('refuses a height it cannot read, on its field, and does not search', async () => {
+    show({});
+    await userEvent.click(screen.getByRole('button', { name: 'Refine' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Height to' }), '5.10');
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Height to' })).toHaveAccessibleDescription(/Type a height such as 510/);
+  });
+
   it('refuses a name of more than six words, as the server does', async () => {
     show({});
     await userEvent.type(screen.getByRole('searchbox', { name: /Part of a name/ }), 'Ana, Maria de la Garza y Lopez');

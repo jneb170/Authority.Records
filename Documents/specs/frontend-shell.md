@@ -323,7 +323,8 @@ screen enters a person's height: the name form, a name's "Record a description",
 and the arrest's and the citation's copy of the person. Each is one box labelled Height; the two feet-and-inches boxes
 and the "Height (inches)" box are gone.
 
-- Typed as `510` or `600` (NCIC's HGT shape: feet, then two digits of inches), `5-10`, `5 10`, `5/10`, `5'10"`,
+- Typed as `510` or `600` (NCIC's HGT shape: feet, then two digits of inches; after a `0`, as in `070`, inches, as a
+  driver licence prints them), `5-10`, `5 10`, `5/10`, `5'10"`,
   `5′10″`, `5 ft 10 in`, `6'` or `6 ft` (feet alone), `70"` or `70 in`, or two digits alone (`70`, inches). One digit
   alone is feet. Inches after feet are 0 to 11 (`components/typedHeight.ts`, `parseHeight`).
 - On leaving the box an understood height is shown back as `5'10"` (so `70` is seen to mean 5 feet 10 inches); a

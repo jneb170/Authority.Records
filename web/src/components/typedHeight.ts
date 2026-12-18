@@ -17,7 +17,8 @@ const inchMark = /^(?:"|in\.?|inch|inches)$/;
 /**
  * Inches for a height as typed, or undefined when it is blank or not one. Bounds are not checked here (heightError):
  *
- * - one digit is feet (5 → 5'0"); two digits are inches (70 → 5'10"); three digits are feet then inches (510, 600);
+ * - one digit is feet (5 → 5'0"); two digits are inches (70 → 5'10"); three digits are feet then inches (510, 600),
+ *   except after a 0, where they are inches as a driver licence prints them (070 → 5'10");
  * - feet and inches with a mark or a gap between them: 5'10", 5' 10, 5-10, 5 10, 5/10, 5ft10in, 5 feet 10 inches;
  * - feet alone with a mark (6', 6 ft) or inches alone with one (70", 70 in).
  *
@@ -33,7 +34,8 @@ export function parseHeight(text: string): number | undefined {
   if (/^\d+$/.test(t)) {
     if (t.length === 1) return Number(t) * 12;
     if (t.length === 2) return Number(t);
-    if (t.length === 3) return feetAndInches(Number(t[0]), Number(t.slice(1)));
+    // 070 is inches, as a driver licence prints it (AAMVA); no person is 0 feet and some inches.
+    if (t.length === 3) return t.startsWith('0') ? Number(t) : feetAndInches(Number(t[0]), Number(t.slice(1)));
     return undefined;
   }
   // Feet, a mark or gap, then inches with an optional mark; or one number with its mark.
