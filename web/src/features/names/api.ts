@@ -4,6 +4,7 @@
 import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
+import { photosQuery } from '../photos/photosApi';
 
 export type Name = components['schemas']['NameDto'];
 export type NamesPage = components['schemas']['PagedResultOfNameDto'];
@@ -271,16 +272,8 @@ export const exportNameList = (params: NameListParams, dobFrom: string | undefin
     parseAs: 'blob',
   });
 
-/** The gallery's key: a name's photos. Adding, changing or removing one (photos/photosApi.ts) refreshes it. */
-export const namePhotosKey = (nameId: string) => ['names', 'mugshots', nameId] as const;
-
-/** The name's photos, the primary first (GET /api/v1/names/{id}/mugshots, records.read). */
-export const nameMugshotsQuery = (id: string) =>
-  queryOptions({
-    queryKey: namePhotosKey(id),
-    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/names/{id}/mugshots', { signal, params: { path: { id } } })),
-    staleTime: 60_000,
-  });
+/** The name's photos, the primary first (GET /api/v1/names/{id}/mugshots, records.read; features/photos). */
+export const nameMugshotsQuery = (id: string) => photosQuery({ kind: 'name', id });
 
 export type LicenceScan = components['schemas']['DriversLicenseScanDto'];
 export type LicenceScanAddress = components['schemas']['DriversLicenseScanAddress'];

@@ -16,8 +16,22 @@ import { ArresteeNibrsSection, type ArresteeNibrsOwner } from './ArresteeNibrsSe
 import { arresteeLists, emptyReport } from './testLists';
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, to, params }: { children: ReactNode; to: string; params?: Record<string, string> }) => (
-    <a href={`/app${Object.entries(params ?? {}).reduce((p, [k, v]) => p.replace(`$${k}`, v), to)}`}>{children}</a>
+  Link: ({
+    children,
+    to,
+    params,
+    hash,
+  }: {
+    children: ReactNode;
+    to: string;
+    params?: Record<string, string>;
+    hash?: string;
+  }) => (
+    <a
+      href={`/app${Object.entries(params ?? {}).reduce((p, [k, v]) => p.replace(`$${k}`, v), to)}${hash ? `#${hash}` : ''}`}
+    >
+      {children}
+    </a>
   ),
 }));
 
@@ -149,8 +163,8 @@ describe("a citation's NIBRS section", () => {
     expect(screen.getByText('13B Simple Assault')).toBeInTheDocument();
     expect(screen.getByText('Handgun (automatic)')).toBeInTheDocument();
     expect(screen.getByText('age 34 · male')).toBeInTheDocument();
-    // The other record of the apprehension: an arrest, on its classic page until the React arrest has the section.
-    expect(screen.getByRole('link', { name: /Arrest AR-7/ })).toHaveAttribute('href', '/arrests/10007#nibrs-section');
+    // The other record of the apprehension: an arrest, at the React arrest's NIBRS section (classic B11).
+    expect(screen.getByRole('link', { name: 'Arrest AR-7' })).toHaveAttribute('href', '/app/arrests/arr-1#sec-nibrs');
     expect(screen.getByRole('link', { name: 'Incident 26-000123' })).toHaveAttribute(
       'href',
       '/app/incidents/by-number/10123',

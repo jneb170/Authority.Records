@@ -387,7 +387,8 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
 
 No server change: the three cards use the routes of 1.25 PR 12b and 12c.
 
-- **Photos** (`NameMugshots.tsx`, `photos/PhotoDialog.tsx`, `photos/photosApi.ts`), as the Blazor
+- **Photos** (`web/src/features/photos/`: `RecordPhotos.tsx`, `PhotoDialog.tsx`, `photosApi.ts`, shared with the
+  arrest since classic B11a; they were `NameMugshots.tsx` and `photos/` under names), as the Blazor
   `MugshotGallery`: shown to a reader of `records.read` (the gallery and the image route need it), the
   primary photo large and the others as thumbnails. While the user edits the name (holds its lock) and
   may change its photos (`records.write` and `name.write`, the name not merged away, no refused stale

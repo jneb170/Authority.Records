@@ -1,7 +1,9 @@
 // One arrest, read and edited under its lock, as ArrestDetails.razor does (Documents/specs/web-arrests.md, "Record").
 // It edits the arrest's own fields, the arrestee snapshot, the arrestee, incidents, location and charges, runs the
-// lifecycle actions (ArrestActions) and holds the shared narratives card. Re-copying the snapshot and mugshots stay on
-// the classic page for now, linked only for users who hold the permission the server checks.
+// lifecycle actions (ArrestActions) and holds the shared narratives card. Classic retirement B11 brought what only the
+// classic page had: the arrestee's details copied again from the name record ("Copy from the name record", staged and
+// sent with Save), the photos (RecordPhotos, changed at once under the lock) and the NIBRS section
+// (ArresteeNibrsSection, as the citation's).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useController, useForm, useWatch, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -79,7 +81,11 @@ import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { arrestAttachmentOwner } from './arrestAttachments';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { arrestNarrativeOwner } from './arrestNarratives';
-import { SnapshotSection } from './SnapshotSection';
+import { SnapshotSection, keepSnapshotId } from './SnapshotSection';
+import { RecordPhotos } from '../photos/RecordPhotos';
+import { photosQuery } from '../photos/photosApi';
+import { ArresteeNibrsSection, type NibrsDraft } from '../nibrs/arrestee/ArresteeNibrsSection';
+import { arrestNibrsOwner } from './arrestNibrs';
 import { formatWallClock, formatWallDate, wallClockParts } from './wallClock';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
@@ -484,8 +490,9 @@ function ArrestEditor({
       reset(
         updated
           ? arrestValues(updated, zone)
-          : built.body.nameId !== latest.nameId
-            ? // A 204 after another arrestee was chosen: the details on screen are the previous person's, so they go.
+          : built.body.nameId !== latest.nameId || built.body.refreshAtTimeOfName
+            ? // A 204 after another arrestee was chosen, or the details copied again: those on screen are no longer the
+              // arrest's, so they go.
               { ...values, ...blankSnapshot }
             : { ...values, sSsn: values.sSsnMode === 'replace' ? '' : values.sSsn },
         savedVersion,
@@ -557,6 +564,9 @@ function ArrestEditor({
   })();
 
   const [confirmRelease, setConfirmRelease] = useState(false);
+  // What is typed in the NIBRS section and not saved there: its fields go under this lock (Release asks first), and
+  // leaving the screen asks for those or a state's answer being typed.
+  const [nibrsDraft, setNibrsDraft] = useState<NibrsDraft>({ fields: false, any: false });
   const dirty =
     formState.isDirty ||
     hasLinkChanges(
@@ -566,7 +576,7 @@ function ArrestEditor({
       linkedCharges.data?.map((c) => c.chargeId),
     );
   const release = async () => {
-    if (dirty) {
+    if (dirty || nibrsDraft.fields) {
       setConfirmRelease(true);
       return;
     }
@@ -599,7 +609,18 @@ function ArrestEditor({
       setPendingArrestee(name);
       return 'asking';
     }
-    stageLinks((l) => ({ ...l, arrestee: name }));
+    stageLinks((l) => ({ ...l, arrestee: name, refreshSnapshot: undefined }));
+    return 'staged';
+  };
+  // "Copy from the name record": the server copies the details afresh on save, so edits to them are discarded first,
+  // with the user's word when there are any.
+  const [pendingCopy, setPendingCopy] = useState(false);
+  const copyFromName = (): 'staged' | 'asking' => {
+    if (snapshotDirty) {
+      setPendingCopy(true);
+      return 'asking';
+    }
+    stageLinks((l) => ({ ...l, refreshSnapshot: true }));
     return 'staged';
   };
   const discardSnapshotEdits = () => {
@@ -696,7 +717,7 @@ function ArrestEditor({
     showNewest();
     focusWhenPresent(() => document.getElementById('arrest-sec-details'));
   };
-  const blocker = useUnsavedGuard(unsaved);
+  const blocker = useUnsavedGuard(unsaved || nibrsDraft.any);
 
   const snapshot = arrest.atTimeOfName;
   const arresteeName = snapshot
@@ -882,13 +903,9 @@ function ArrestEditor({
       {mayWrite && editableStatuses.includes(arrest.status) && !arrest.nameId && !links.arrestee && (
         <StatusMessage kind="warning">
           This arrest has no linked name, so it cannot be saved until one is chosen.{' '}
-          {canChooseArrestee ? (
-            'Choose the arrestee in Modify.'
-          ) : (
-            <>
-              Your role cannot search names; choose the arrestee on <a href={classic}>the classic view</a>.
-            </>
-          )}
+          {canChooseArrestee
+            ? 'Choose the arrestee in Modify.'
+            : 'Your role cannot search names, so someone who can must choose the arrestee.'}
         </StatusMessage>
       )}
 
@@ -1079,6 +1096,15 @@ function ArrestEditor({
               isReadOnly={!changeable || Boolean(links.arrestee)}
               loaded={baseline}
               replacedBy={links.arrestee?.label}
+              copy={{
+                // The server copies under name.read; a staged arrestee is copied anyway.
+                offered: changeable && can.names && !links.arrestee,
+                // Its undo, like every staged control, only while the edit is open.
+                editable: changeable,
+                staged: Boolean(links.refreshSnapshot) && !links.arrestee,
+                onCopy: copyFromName,
+                onUndo: () => stageLinks((l) => ({ ...l, refreshSnapshot: undefined })),
+              }}
               snapshot={snapshot}
               arrestedOn={typed && resolveLocal(typed, zone) ? typed : arrest.arrestedAt}
               name={{ id: arrest.nameId, recordNumber: arrest.nameRecordNumber }}
@@ -1128,6 +1154,51 @@ function ArrestEditor({
               conflicts={linkConflicts}
               refusal={linkRefusal}
             />
+          )}
+          {/* The photos (classic retirement B11; the classic page's MugshotGallery): withheld without records.read, which
+              the gallery and the images need. Each change is saved at once, under the lock, while the arrest is edited. */}
+          {can.narratives && (
+            <RecordPhotos
+              owner={{ kind: 'arrest', id: arrest.id }}
+              gallery={photosQuery({ kind: 'arrest', id: arrest.id })}
+              refreshes={[
+                { queryKey: [...arrestKeys.all, 'list'] },
+                { queryKey: arrestKeys.detail(arrest.id), exact: true },
+              ]}
+              headingId="arrest-sec-photos"
+              classes={{ card: styles.card, cardTitle: styles.cardTitle }}
+              title={title}
+              timeZoneId={zone}
+              // As Modify is offered (an editable status, no review pending, no version conflict), and not after a
+              // take-over: the server's MugshotOwnerRules decide the rest.
+              canChange={hasPermission(user, Permissions.recordsWrite) && mayModify && !lock.takenOver}
+              editing={changeable}
+              onActivity={lock.noteActivity}
+              enabled={unlessDeleted(queryClient, arrest.id)}
+            />
+          )}
+          {/* NIBRS (roadmap 1.2; classic retirement B11, as the citation's B6): the arrestee fields and the incidents'
+              switches change while the arrest is edited, each sent at once; the state's answers take no lock. A deleted
+              arrest has none. */}
+          {unlessDeleted(queryClient, arrest.id)() && (
+            <section className={styles.card} aria-labelledby="sec-nibrs">
+              <h2 id="sec-nibrs" className={styles.cardTitle} tabIndex={-1}>
+                NIBRS
+              </h2>
+              <ArresteeNibrsSection
+                owner={arrestNibrsOwner(
+                  arrest.id,
+                  user,
+                  unlessDeleted(queryClient, arrest.id),
+                  mayModify && !lock.takenOver,
+                )}
+                user={user}
+                settings={settings}
+                editing={changeable}
+                onActivity={lock.noteActivity}
+                onDraft={setNibrsDraft}
+              />
+            </section>
           )}
           {/* Outside the arrest's form: a narrative is saved by itself, under its own lock. */}
           {can.narratives && (
@@ -1197,12 +1268,6 @@ function ArrestEditor({
               </>
             )}
           </dl>
-          {mayWrite && (
-            <p className={styles.asideNote}>
-              To copy the arrestee&rsquo;s details from the name record again, use{' '}
-              <a href={classic}>the classic view</a>. Mugshots are managed there too.
-            </p>
-          )}
         </aside>
       </div>
 
@@ -1225,12 +1290,28 @@ function ArrestEditor({
         onCancel={() => setPendingArrestee(undefined)}
         onConfirm={() => {
           discardSnapshotEdits();
-          stageLinks((l) => ({ ...l, arrestee: pendingArrestee }));
+          stageLinks((l) => ({ ...l, arrestee: pendingArrestee, refreshSnapshot: undefined }));
           setPendingArrestee(undefined);
         }}
       >
         Your changes to the arrestee details will be discarded. {pendingArrestee?.label}&rsquo;s details are copied from
         the name record when you save.
+      </ConfirmDialog>
+      <ConfirmDialog
+        isOpen={pendingCopy}
+        title="Discard your changes to the arrestee's details?"
+        confirmLabel="Discard and copy"
+        onCancel={() => setPendingCopy(false)}
+        onConfirm={() => {
+          discardSnapshotEdits();
+          stageLinks((l) => ({ ...l, refreshSnapshot: true }));
+          setPendingCopy(false);
+          // The copy button goes with the staged copy: focus moves to the button that undoes it.
+          focusWhenPresent(() => document.getElementById(keepSnapshotId(formId)));
+        }}
+      >
+        Your changes to the arrestee details will be discarded. The details are copied again from the name record when
+        you save.
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={confirmNewest}

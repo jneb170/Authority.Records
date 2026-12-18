@@ -56,6 +56,12 @@
   align-items: center;
   gap: var(--space-2) var(--space-3);
 }
+/* A record named in an entry's head (an arrestee's arrest or citation): a target of its own, not a link in a sentence. */
+.entryLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+}
 .entryTitle {
   margin: 0;
   font-size: var(--font-size-300);

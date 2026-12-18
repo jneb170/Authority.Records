@@ -1,19 +1,12 @@
 // The incident's Arrestee Segments, read-only (classic IncidentArresteesPanel; arrestees.ts says why). Each row the
-// reader may open names its records, linked to their NIBRS sections (a citation's on the React citation, an arrest's on
-// its classic page until classic B11) where DE 43 and 45 to 52 are corrected (DE 41 and 42
+// reader may open names its records, linked to their NIBRS sections (on the React citation or arrest, classic B6 and
+// B11) where DE 43 and 45 to 52 are corrected (DE 41 and 42
 // come from the record's own number and date, DE 44 from the links), and lists its own findings; a finding that names
 // one of the row's records ("Enter the arrest offense (DE 45) on Arrest AR-2026-000002") links that name too. A row
 // whose records the reader may not open shows its sequence number and DE 44 only, as the view gives it.
-import { AlertTriangle, ExternalLink, XCircle } from 'lucide-react';
+import { AlertTriangle, XCircle } from 'lucide-react';
 import type { IncidentNibrs } from './api';
-import {
-  arresteeFindings,
-  arresteeLine,
-  arrestRecordHref,
-  arrestRecordIsClassic,
-  arrestRecordLabel,
-  messageParts,
-} from './arrestees';
+import { arresteeFindings, arresteeLine, arrestRecordHref, arrestRecordLabel, messageParts } from './arrestees';
 import styles from './nibrs.module.css';
 import incidentStyles from '../incidents.module.css';
 
@@ -35,16 +28,9 @@ export function ArresteesPanel({ nibrs }: { nibrs: IncidentNibrs }) {
                 <h4 className={styles.entryTitle}>Arrestee {a.sequenceLabel}</h4>
                 {a.canOpen &&
                   records.map((r) => (
-                    <a key={r.id} href={arrestRecordHref(r)}>
+                    <a key={r.id} href={arrestRecordHref(r)} className={styles.entryLink}>
                       {arrestRecordLabel(r)}
-                      {arrestRecordIsClassic(r) ? (
-                        <>
-                          <span className="sr-only">, classic view, opens its NIBRS section</span>
-                          <ExternalLink aria-hidden="true" className={incidentStyles.inlineIcon} />
-                        </>
-                      ) : (
-                        <span className="sr-only">, opens its NIBRS section</span>
-                      )}
+                      <span className="sr-only">, opens its NIBRS section</span>
                     </a>
                   ))}
               </div>

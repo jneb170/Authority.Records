@@ -2,7 +2,6 @@
 // them: read-only here, since they come from the arrests and citations linked to the incident and reported as its
 // arrestees, and are corrected on those records. What a reader who may not open a row's records sees is the server's
 // (the view gives such a row its sequence number and DE 44 only).
-import { classicHref } from '../../nibrs/labels';
 import { formatCalendarDate } from '../people';
 import type { IncidentNibrs, NibrsArrestee, NibrsArrestRecord, NibrsFinding } from './api';
 
@@ -11,16 +10,11 @@ export const arrestRecordLabel = (record: Pick<NibrsArrestRecord, 'kind' | 'numb
   `${record.kind === 'Citation' ? 'Citation' : 'Arrest'} ${record.number}`;
 
 /**
- * Where a record's arrestee fields are corrected: its NIBRS section, on the React citation (classic retirement B6) or the
- * arrest's classic page until the React arrest has one (B11).
+ * Where a record's arrestee fields are corrected: its NIBRS section, on the React citation (classic retirement B6) or
+ * arrest (B11).
  */
-export const arrestRecordHref = (record: Pick<NibrsArrestRecord, 'kind' | 'id' | 'recordNumber'>) =>
-  record.kind === 'Citation'
-    ? `/app/citations/${record.id}#sec-nibrs`
-    : classicHref({ sourceKind: 'Arrest', sourceRecordNumber: record.recordNumber });
-
-/** Whether a record's NIBRS section is on its classic page: an arrest's, until B11. */
-export const arrestRecordIsClassic = (record: Pick<NibrsArrestRecord, 'kind'>) => record.kind !== 'Citation';
+export const arrestRecordHref = (record: Pick<NibrsArrestRecord, 'kind' | 'id'>) =>
+  `/app/${record.kind === 'Citation' ? 'citations' : 'arrests'}/${record.id}#sec-nibrs`;
 
 /** A row's own findings: the Arrestee ones about its record, for a row the reader may open. */
 export const arresteeFindings = (arrestee: NibrsArrestee, findings: readonly NibrsFinding[]) =>

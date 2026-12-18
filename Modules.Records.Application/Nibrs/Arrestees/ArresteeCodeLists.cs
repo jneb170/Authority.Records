@@ -21,6 +21,16 @@ namespace Modules.Records.Application.Nibrs.Arrestees;
 [Audited(AuditKind.Reference)]
 public sealed record GetCitationNibrsCodeListsQuery : IRequest<NibrsArresteeCodeListsDto>;
 
+/// <summary>
+/// The same lists for an arrest's NIBRS section (classic retirement B11, the React arrest), under the arrest's own read
+/// permission, which an arrest's reader holds without <see cref="Permissions.IncidentRead"/> or
+/// <see cref="Permissions.CitationRead"/>.
+/// </summary>
+/// <remarks>National reference data, audited as a reference read, as the citation's.</remarks>
+[RequiresPermission(Permissions.ArrestRead)]
+[Audited(AuditKind.Reference)]
+public sealed record GetArrestNibrsCodeListsQuery : IRequest<NibrsArresteeCodeListsDto>;
+
 /// <summary>The NIBRS code lists of an arrestee's fields.</summary>
 /// <param name="TypeOfArrest">DE 43, with X = another agency reports the arrest. A citation's is always S, set by the server.</param>
 /// <param name="MultipleArresteeSegments">DE 44, which the links set: shown, never entered.</param>
@@ -61,6 +71,12 @@ public sealed record NibrsArrestOffenseDto(string Code, string Name, string Grou
 public sealed class GetCitationNibrsCodeListsHandler : IRequestHandler<GetCitationNibrsCodeListsQuery, NibrsArresteeCodeListsDto>
 {
     public Task<NibrsArresteeCodeListsDto> Handle(GetCitationNibrsCodeListsQuery request, CancellationToken cancellationToken) =>
+        Task.FromResult(NibrsArresteeCodeLists.All);
+}
+
+public sealed class GetArrestNibrsCodeListsHandler : IRequestHandler<GetArrestNibrsCodeListsQuery, NibrsArresteeCodeListsDto>
+{
+    public Task<NibrsArresteeCodeListsDto> Handle(GetArrestNibrsCodeListsQuery request, CancellationToken cancellationToken) =>
         Task.FromResult(NibrsArresteeCodeLists.All);
 }
 

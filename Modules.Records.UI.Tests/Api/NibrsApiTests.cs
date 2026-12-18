@@ -365,6 +365,34 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
             await withoutRead.GetAsync("/api/v1/citations/nibrs/code-lists"), HttpStatusCode.Forbidden)));
     }
 
+    [Fact]
+    public async Task AnArrestsCodeLists_AreTheArresteeTables_AndNeedArrestReadNotIncidentOrCitationRead()
+    {
+        // A role that reads arrests but neither incidents nor citations: the arrest's lists are its own (classic
+        // retirement B11, the React arrest's NIBRS section), the same tables as the citation's.
+        var agency = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentRead && p != Permissions.CitationRead).ToArray());
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync("/api/v1/nibrs/code-lists")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await officer.GetAsync("/api/v1/citations/nibrs/code-lists")).StatusCode);
+        var lists = await JsonAsync(await officer.GetAsync("/api/v1/arrests/nibrs/code-lists"));
+
+        var offenses = lists.GetProperty("arrestOffenses").EnumerateArray().Select(o => o.GetProperty("code").GetString()!).ToArray();
+        Assert.Equal(NibrsOffenses.All.Where(o => !o.FederalOnly && o.Code != "09C").Select(o => o.Code), offenses);
+        Assert.Equal(NibrsArrestTypes.All.Codes.Select(c => c.Code), Codes(lists.GetProperty("typeOfArrest")));
+        Assert.Equal(NibrsCodes.ArresteeArmedWith.Codes.Select(c => c.Code), Codes(lists.GetProperty("armedWith")));
+        Assert.Equal(NibrsAge.Codes.Codes.Select(c => c.Code).Where(c => !NibrsAge.VictimOnlyCodes.Contains(c)), Codes(lists.GetProperty("ageCodes")));
+
+        // arrest.read, the arrest's own read.
+        var noArrests = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noArrests, RoleNames.Officer,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.ArrestRead).ToArray());
+        using var withoutRead = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, noArrests));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await withoutRead.GetAsync("/api/v1/arrests/nibrs/code-lists"), HttpStatusCode.Forbidden)));
+    }
+
     private static string[] Codes(JsonElement list) =>
         list.GetProperty("codes").EnumerateArray().Select(c => c.GetProperty("code").GetString()!).ToArray();
 

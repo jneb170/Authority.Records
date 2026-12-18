@@ -422,3 +422,55 @@ test('a person not in the name index is created from the new-arrest form, search
   await expect(page.getByText(/Details are copied from the name record/)).toBeVisible();
   noErrors();
 });
+
+/** A one-pixel PNG: the smallest photo the server takes. */
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test("what only the classic page had (B11): the arrestee's details copied again, a photo, and the NIBRS section", async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const arrest = await createArrest(page);
+  await page.goto(`/app/arrests/${arrest.id}`);
+  const nibrs = page.getByRole('region', { name: 'NIBRS' });
+  await expect(nibrs.getByText(/Not reported yet|Reported|Not reported to NIBRS/).first()).toBeVisible();
+  await expect(nibrs.getByRole('button', { name: 'Edit NIBRS fields' })).toHaveCount(0);
+  const photos = page.getByRole('region', { name: 'Photos' });
+  await expect(photos.getByText('No photos on this record.')).toBeVisible();
+
+  await page.getByRole('button', { name: /^Modify/ }).click();
+  await expect(page.getByText('You are editing')).toBeVisible();
+  await expect(nibrs.getByRole('button', { name: 'Edit NIBRS fields' })).toBeVisible();
+
+  // A photo, saved at once under the lock.
+  await photos.getByRole('button', { name: 'Add a photo' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a photo' });
+  await expect(dialog.getByText('The first photo on an arrest is its primary photo.')).toBeVisible();
+  await dialog.locator('input[type="file"]').setInputFiles({ name: 'front.png', mimeType: 'image/png', buffer: png });
+  await dialog.getByRole('button', { name: 'Add the photo' }).click();
+  await expect(photos.getByText('Photo added as the primary photo.')).toBeVisible();
+
+  // The arrest's own details changed, then copied again from the name record, which never had the change.
+  const pob = page.getByRole('textbox', { name: 'Place of birth' });
+  await pob.fill('Nowhere Junction');
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(pob).toHaveValue('Nowhere Junction');
+  await page.getByRole('button', { name: 'Copy from the name record' }).click();
+  await expect(page.getByText(/copied again from the name record when you save/)).toBeVisible();
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(pob).not.toHaveValue('Nowhere Junction');
+
+  // Read back: the photo shows large, and nothing is offered outside Modify.
+  await page.getByRole('button', { name: /^Release/ }).click();
+  await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+  await page.reload();
+  await expect(photos.getByRole('img', { name: /^Mugshot of .*\(front\.png\)$/ })).toBeVisible();
+  await expect(photos.getByRole('button')).toHaveCount(0);
+  noErrors();
+});

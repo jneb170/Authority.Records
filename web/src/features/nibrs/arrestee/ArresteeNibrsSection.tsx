@@ -1,4 +1,4 @@
-// A citation's (and, from classic retirement B11, an arrest's) NIBRS report, as the classic ArrestNibrsSection showed it
+// A citation's (classic retirement B6) or an arrest's (B11) NIBRS report, as the classic ArrestNibrsSection showed it
 // (arrestee.ts says what each part is): how the record is reported, DE 41 and 42, the arrestee fields with the
 // suggestions a blank takes, an editor for them while the record is edited, the other records of the apprehension, the
 // linked incidents with the "reported as its arrestee" switch, the check's findings, and a Group B report's status with
@@ -93,7 +93,7 @@ export interface ArresteeNibrsSectionProps {
 
 const formId = 'arrestee-nibrs';
 
-/** Where another record of the apprehension opens: a citation's React screen, an arrest's classic page until B11. */
+/** Where another record of the apprehension opens: its React screen, at its NIBRS section. */
 function RecordLink({ record }: { record: ArresteeRecord }) {
   if (record.kind === 'Citation')
     return (
@@ -102,10 +102,9 @@ function RecordLink({ record }: { record: ArresteeRecord }) {
       </Link>
     );
   return (
-    <a href={`/arrests/${record.recordNumber}#nibrs-section`}>
+    <Link to="/arrests/$arrestId" params={{ arrestId: record.id }} hash="sec-nibrs">
       Arrest {record.number}
-      <span className="sr-only"> (classic view)</span>
-    </a>
+    </Link>
   );
 }
 

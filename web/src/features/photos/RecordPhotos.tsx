@@ -1,41 +1,75 @@
-// The name's photos (classic retirement B8c; the Blazor MugshotGallery): the primary one large, the others as
-// thumbnails, each with its date and the file name the record holds. While the user edits the name (holds its lock) and
-// may change its photos (records.write and name.write, the name not merged away), a photo is added, made the primary one
-// or removed, each saved at once, as on the Blazor page, whose buttons showed in Modify mode only. Shown only to who
-// holds records.read (the gallery query and the image route need it); the caller checks.
+// A record's photos (the Blazor MugshotGallery): a name's (classic retirement B8c) or an arrest's (B11). The primary one
+// large, the others as thumbnails, each with its date and the file name the record holds. While the user edits the
+// record (holds its lock) and may change its photos (records.write and the record's write permission, and the record's
+// own rules: a name not merged away, an arrest not closed), a photo is added, made the primary one or removed, each saved
+// at once, as on the Blazor pages, whose buttons showed in Modify mode only. Shown only to who holds records.read (the
+// gallery query and the image route need it); the caller checks.
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryFunctionContext, type QueryKey } from '@tanstack/react-query';
 import { ImagePlus, Star, Trash2 } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { formatInstantDate } from '../cases/caseTime';
-import { nameMugshotsQuery, namePhotosKey, type Mugshot } from './api';
-import { PhotoDialog } from './photos/PhotoDialog';
-import { formatPhotoSize, makePrimaryNamePhoto, removeNamePhoto, type MugshotUploadResponse } from './photos/photosApi';
-import styles from './names.module.css';
+import { PhotoDialog } from './PhotoDialog';
+import {
+  formatPhotoSize,
+  makePrimaryPhoto,
+  removePhoto,
+  type Mugshot,
+  type MugshotUploadResponse,
+  type PhotoOwner,
+} from './photosApi';
+import styles from './photos.module.css';
 
-export function NameMugshots({
-  nameId,
+/** The gallery's read as the owner's area builds it (`queryOptions`); its key is the one a change refreshes. */
+export interface GalleryQuery {
+  queryKey: QueryKey;
+  queryFn?(context: QueryFunctionContext): Mugshot[] | Promise<Mugshot[]>;
+}
+
+export interface RecordPhotosProps {
+  owner: PhotoOwner;
+  /** The gallery's read (nameMugshotsQuery, photosQuery). */
+  gallery: GalleryQuery;
+  /**
+   * What else is read again after a change, as it shows the primary photo: the record's list, and the record itself
+   * where its header shows the photo (`exact`, so the record's other reads are left alone).
+   */
+  refreshes: { queryKey: QueryKey; exact?: boolean }[];
+  /** The card's heading id: focus goes there once the control pressed has gone. */
+  headingId: string;
+  /** The host screen's card and heading look. */
+  classes: { card: string | undefined; cardTitle: string | undefined };
+  title: string;
+  timeZoneId: string;
+  /** The user may change photos (records.write and the record's write permission) and the record's rules allow it. */
+  canChange: boolean;
+  /** The user holds the record's lock: photos may change. */
+  editing: boolean;
+  /** Each change counts as activity on the record, which keeps its lock. */
+  onActivity: () => void;
+  /** Whether the gallery is read: off once the record is deleted in this tab. */
+  enabled?: () => boolean;
+}
+
+export function RecordPhotos({
+  owner,
+  gallery,
+  refreshes,
+  headingId,
+  classes,
   title,
   timeZoneId,
   canChange,
   editing,
   onActivity,
-}: {
-  nameId: string;
-  title: string;
-  timeZoneId: string;
-  /** The user may change photos (records.write and name.write) and the name is not merged away. */
-  canChange: boolean;
-  /** The user holds the name's lock: photos may change. */
-  editing: boolean;
-  /** Each change counts as activity on the name, which keeps its lock. */
-  onActivity: () => void;
-}) {
+  enabled,
+}: RecordPhotosProps) {
   const queryClient = useQueryClient();
-  const { data, error, isPending } = useQuery(nameMugshotsQuery(nameId));
+  const { data, error, isPending } = useQuery({ ...gallery, ...(enabled ? { enabled } : {}) });
+  const noun = owner.kind;
   const photos = data ?? [];
   const primary = photos.find((m) => m.isPrimary) ?? photos[0];
   const others = photos.filter((m) => m !== primary);
@@ -64,13 +98,13 @@ export function NameMugshots({
     }
   }
 
-  // The gallery as the server now has it, and the name list's thumbnail, which shows the primary photo.
-  const refresh = async (gallery?: Mugshot[] | null) => {
-    if (gallery) queryClient.setQueryData(namePhotosKey(nameId), gallery);
-    else await queryClient.invalidateQueries({ queryKey: namePhotosKey(nameId) });
-    void queryClient.invalidateQueries({ queryKey: ['names', 'list'] });
+  // The gallery as the server now has it, and what else shows the primary photo.
+  const refresh = async (read?: Mugshot[] | null) => {
+    if (read) queryClient.setQueryData(gallery.queryKey, read);
+    else await queryClient.invalidateQueries({ queryKey: gallery.queryKey });
+    for (const r of refreshes) void queryClient.invalidateQueries(r);
   };
-  const focusHeading = () => document.getElementById('name-photos')?.focus();
+  const focusHeading = () => document.getElementById(headingId)?.focus();
 
   const start = () => {
     onActivity();
@@ -86,7 +120,7 @@ export function NameMugshots({
     start();
     setBusy(m.id);
     try {
-      await makePrimaryNamePhoto(nameId, m.id);
+      await makePrimaryPhoto(owner, m.id);
       await refresh();
       setDone(`The photo taken ${taken(m)} is now the primary photo.`);
       // Its button has gone (the primary photo has none), and the photos have moved: the focus goes to the heading.
@@ -108,7 +142,7 @@ export function NameMugshots({
     start();
     setBusy(m.id);
     try {
-      await removeNamePhoto(nameId, m.id);
+      await removePhoto(owner, m.id);
       await refresh();
       setDone(
         m.isPrimary && photos.length > 1 ? 'Photo removed. Another photo is now the primary one.' : 'Photo removed.',
@@ -125,8 +159,8 @@ export function NameMugshots({
   };
 
   return (
-    <section className={styles.card} aria-labelledby="name-photos">
-      <h2 id="name-photos" className={styles.cardTitle} tabIndex={-1}>
+    <section className={classes.card} aria-labelledby={headingId}>
+      <h2 id={headingId} className={classes.cardTitle} tabIndex={-1}>
         Photos
       </h2>
       {mayChange ? (
@@ -147,7 +181,7 @@ export function NameMugshots({
       {!isPending && !error && photos.length === 0 && <p className={styles.muted}>No photos on this record.</p>}
       {mayChange ? (
         photos.length > 0 && (
-          <ul className={styles.photoList} aria-label="Photos of this name">
+          <ul className={styles.photoList} aria-label={`Photos of this ${noun}`}>
             {[primary, ...others].map(
               (m) =>
                 m && (
@@ -229,7 +263,7 @@ export function NameMugshots({
 
       <PhotoDialog
         isOpen={adding}
-        nameId={nameId}
+        owner={owner}
         isFirst={photos.length === 0}
         onActivity={onActivity}
         onCancel={() => setAdding(false)}
@@ -245,7 +279,7 @@ export function NameMugshots({
       >
         {removing && (
           <>
-            {`The photo taken ${taken(removing)}${removing.fileName ? ` (${removing.fileName})` : ''} is taken off this name. `}
+            {`The photo taken ${taken(removing)}${removing.fileName ? ` (${removing.fileName})` : ''} is taken off this ${noun}. `}
             {removing.isPrimary && photos.length > 1 && 'Another photo becomes the primary one. '}
             If it is on no other record, it is deleted.
           </>

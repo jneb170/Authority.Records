@@ -1,22 +1,29 @@
-// "Add a photo" on the name profile (classic retirement B8c; the Blazor MugshotGallery's upload): one photo at a time,
+// "Add a photo" on a name (classic retirement B8c) or an arrest (B11), the Blazor MugshotGallery's upload: one photo at a time,
 // chosen with a button or dropped, and whether it becomes the primary photo. Sent in one multipart request through
 // XMLHttpRequest, so its progress is shown and heard. The browser checks the type and size as a hint only; the server
 // reads the kind from the bytes and decides. A refusal leaves the chosen file in the form.
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { Upload, X } from 'lucide-react';
-import { Button } from '../../../components/Button';
-import { CheckboxField, FileField } from '../../../components/fields';
-import { FormDialog } from '../../../components/FormDialog';
-import { ProblemMessage } from '../../../components/ProblemMessage';
-import { checkPhoto, formatPhotoSize, photoTypes, uploadNamePhoto, type MugshotUploadResponse } from './photosApi';
-import styles from '../names.module.css';
+import { Button } from '../../components/Button';
+import { CheckboxField, FileField } from '../../components/fields';
+import { FormDialog } from '../../components/FormDialog';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import {
+  checkPhoto,
+  formatPhotoSize,
+  photoTypes,
+  uploadPhoto,
+  type MugshotUploadResponse,
+  type PhotoOwner,
+} from './photosApi';
+import styles from './photos.module.css';
 
 export interface PhotoDialogProps {
   isOpen: boolean;
-  nameId: string;
-  /** The name has no photo yet: the first one is the primary one whatever is chosen. */
+  owner: PhotoOwner;
+  /** The record has no photo yet: the first one is the primary one whatever is chosen. */
   isFirst: boolean;
-  /** Each step counts as activity on the name, which keeps its lock. */
+  /** Each step counts as activity on the record, which keeps its lock. */
   onActivity: () => void;
   onCancel: () => void;
   onAdded: (response: MugshotUploadResponse, madePrimary: boolean) => void;
@@ -42,7 +49,7 @@ export function PhotoDialog({ isOpen, ...props }: PhotoDialogProps) {
 }
 
 function PhotoForm({
-  nameId,
+  owner,
   isFirst,
   onActivity,
   onCancel,
@@ -86,7 +93,7 @@ function PhotoForm({
     onActivity();
     try {
       const primary = isFirst || makePrimary;
-      const response = await uploadNamePhoto(nameId, file, primary, {
+      const response = await uploadPhoto(owner, file, primary, {
         signal: controller.signal,
         onProgress: (sent, total) => setProgress({ sent, total }),
       });
@@ -118,11 +125,13 @@ function PhotoForm({
         focusOnOpen
       />
       {isFirst ? (
-        <p className={styles.muted}>The first photo on a name is its primary photo.</p>
+        <p className={styles.muted}>
+          The first photo on {owner.kind === 'name' ? 'a name' : 'an arrest'} is its primary photo.
+        </p>
       ) : (
         <CheckboxField
           label="Make it the primary photo"
-          description="The primary photo is the one the name list and the top of this card show."
+          description={`The primary photo is the one the ${owner.kind} list and the top of this card show.`}
           isSelected={makePrimary}
           onChange={(selected) => {
             onActivity();

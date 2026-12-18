@@ -23,12 +23,6 @@
   white-space: nowrap;
 }
 
-.linkIcon {
-  width: 1em;
-  height: 1em;
-  flex: none;
-}
-
 .stack {
   display: flex;
   flex-direction: column;

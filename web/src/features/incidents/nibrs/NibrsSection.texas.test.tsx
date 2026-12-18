@@ -195,7 +195,7 @@ describe('arrestees', () => {
     const links = within(block).getAllByRole('link', { name: /Arrest AR-2026-000002/ });
     // The record itself, then its name in the finding: both open the record's NIBRS section.
     expect(links).toHaveLength(2);
-    for (const link of links) expect(link).toHaveAttribute('href', '/arrests/20003#nibrs-section');
+    for (const link of links) expect(link).toHaveAttribute('href', '/app/arrests/ar-1#sec-nibrs');
     expect(within(block).getByText(/arrested Jun 16, 2026 · on-view arrest/)).toBeInTheDocument();
     expect(within(block).getByText('Arrest offense (DE 45): 120 Robbery')).toBeInTheDocument();
     expect(within(block).getByText('FBI error 601')).toBeInTheDocument();

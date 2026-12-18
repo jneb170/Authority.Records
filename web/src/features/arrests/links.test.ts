@@ -65,6 +65,7 @@ describe('staged links', () => {
     const r = reconcileLinks(s, { nameId: 'n1', primaryIncidentId: 'p' }, ['a', 'c', 'p']);
     expect(r).toEqual({
       nameId: 'n1',
+      refreshSnapshot: false,
       primaryIncidentId: 'p',
       incidentIdsToAdd: ['b'],
       incidentIdsToRemove: ['a'],
@@ -72,6 +73,14 @@ describe('staged links', () => {
       chargeIdsToRemove: [],
       primaryConflicts: ['p'],
     });
+  });
+
+  it('counts a staged copy from the name record as a change, and drops it under another arrestee', () => {
+    const s = { ...noLinks, refreshSnapshot: true };
+    expect(hasLinkChanges(s, [], { nameId: 'n1' })).toBe(true);
+    expect(reconcileLinks(s, { nameId: 'n1' }, []).refreshSnapshot).toBe(true);
+    const other = { ...s, arrestee: { id: 'n2', label: 'Other' } };
+    expect(reconcileLinks(other, { nameId: 'n1' }, [])).toMatchObject({ nameId: 'n2', refreshSnapshot: false });
   });
 
   it('stages charges: an add, a remove kept by choosing it again, a staged add dropped by removing it', () => {
