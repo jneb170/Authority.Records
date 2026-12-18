@@ -98,12 +98,14 @@ public sealed class PrintNameReportHandler(
         string? Label(Guid? itemId) => itemId is { } key ? labels.GetValueOrDefault(key) : null;
         string? Kept(string? value) => withheld ? PseudonymSubstitution.WithheldCell : Blank(value);
 
-        var reservation = await p.LogAsync(RecordOutputs.NamePrint, AuditSubjects.Name, name.Id, name.RecordNumber, [],
+        var person = name.NameType == NameTypes.Person;
+        // Every section printed is logged, as the other record prints log theirs (the front page is always added).
+        IReadOnlyList<string> printed = person ? [Physical, Identification, License, RecordInfo] : [RecordInfo];
+        var reservation = await p.LogAsync(RecordOutputs.NamePrint, AuditSubjects.Name, name.Id, name.RecordNumber, printed,
             request.Recipient, cancellationToken);
         var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(reservation.AtUtc, DateTimeKind.Utc), p.Zone).Date;
         // A deceased person's age is their age at death.
         var age = PersonAge.On(name.DateOfBirth, name.DeceasedDate ?? today);
-        var person = name.NameType == NameTypes.Person;
         // Marked as the other prints mark a juvenile, whether or not the date of birth itself is withheld from this print.
         var juvenile = person && age is { } years && years < p.AdultCriminalAge;
 
@@ -113,8 +115,8 @@ public sealed class PrintNameReportHandler(
             identity.Add(new ReportNote(pseudonym is not null
                 ? $"A victim pseudonym is on file: this person is printed as {pseudonym}, and their name, date of birth, identifiers and record number are withheld."
                 : "This person's name, date of birth, identifiers and record number are withheld."));
-        // A merged record still prints, as its screen still opens. The survivor is not named: a pseudonym in force on it is
-        // not this record's to decide (ScreenPseudonyms reads the names merged into a person, not the one it went into).
+        // A merged record still prints, as its screen still opens. The survivor is not named; whether it stands for a
+        // protected victim was decided above, on the survivor (ForNameAsync follows the merge forward).
         else if (name.IsRetired)
             identity.Add(new ReportNote("This record was merged into another name and is kept read only."));
         var printedName = withheld

@@ -219,7 +219,7 @@ public sealed class ReadToDecideCoverageTests
                 "Ages, roles, pseudonyms and identifiers of everyone on the incident and its linked records: the juvenile refusal, "
                 + "the protections and the redaction terms; only pseudonyms and withheld marks go into the copy."),
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
-            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (6, "Ids only (pseudonyms in force, merges, a name's incidents, linked arrests): where a pseudonym replaces a name."),
+            ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (7, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name."),
             ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = (3, "Ids only (pseudonyms in force, their involvements' names, merge links): which name records a name search leaves out (1.14, D12)."),
             ["Release/Pseudonyms/VictimPseudonymRequests.cs"] = (1, "The victim's true names and aliases: a pseudonym that would reveal them is refused."),
             ["Release/Requests/ReleaseRequestCommands.cs"] = (1, "Whether issued copies withheld under a ruling, and how much: the close is decided or refused."),

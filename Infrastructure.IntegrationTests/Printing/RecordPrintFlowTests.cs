@@ -280,7 +280,7 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
             Assert.Equal(RecordOutputs.Pdf, output.Format);
             Assert.Equal(nameId, output.SubjectId);
             Assert.Equal(recordNumber, output.SubjectRecordNumber);
-            Assert.Equal("front", output.Sections);
+            Assert.Equal("front,physical,identification,license,record", output.Sections);
             Assert.Equal("Court", output.Recipient);
         }
 

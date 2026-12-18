@@ -57,7 +57,7 @@ public static class RecordOutputs
     public const string IncidentReport = "IncidentReport";
     public const string ArrestReport = "ArrestReport";
     public const string CaseReport = "CaseReport";
-    /// <summary>The browser-printed name record page.</summary>
+    /// <summary>The name record print: a PDF since classic retirement B10, a browser-printed page before it.</summary>
     public const string NamePrint = "NamePrint";
     /// <summary>A state citation form handed to the defendant (today the Texas Uniform Traffic Citation).</summary>
     public const string CitationForm = "CitationForm";
@@ -102,7 +102,7 @@ public static class RecordOutputs
     // ---- Formats ----
 
     public const string Pdf = "Pdf";
-    /// <summary>An HTML page the browser prints (the name print).</summary>
+    /// <summary>An HTML page the browser printed: the name print before classic retirement B10, kept for the rows logged then.</summary>
     public const string BrowserPrint = "BrowserPrint";
     public const string Csv = "Csv";
 
