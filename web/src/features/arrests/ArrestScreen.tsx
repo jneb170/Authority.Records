@@ -1290,7 +1290,7 @@ function ArrestEditor({
         onCancel={() => setPendingArrestee(undefined)}
         onConfirm={() => {
           discardSnapshotEdits();
-          stageLinks((l) => ({ ...l, arrestee: pendingArrestee }));
+          stageLinks((l) => ({ ...l, arrestee: pendingArrestee, refreshSnapshot: undefined }));
           setPendingArrestee(undefined);
         }}
       >
