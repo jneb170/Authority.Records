@@ -425,6 +425,8 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         // The administrator holds name.merge but not restricted.juvenile: the scan still matches the whole index.
         ActAs(Guid.NewGuid(), AgencyA);
         ActWith(RolePermissions.For(RoleNames.Admin));
+        // Before any scan there are no counts to withhold: the queue says nothing that a hidden name exists.
+        Assert.False((await Send(new GetNameDuplicateCandidatesQuery())).LastScanCountsWithheld);
         var scan = await Send(new ScanNameDuplicatesCommand(FullScan: true));
         // The counts the administrator is told leave the hidden pair out, so "scan now" is no probe for a hidden name.
         Assert.Equal(0, scan.PairsFound);

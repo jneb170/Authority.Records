@@ -13,11 +13,8 @@ export function displayName(side: Pick<DuplicateSide, 'lastOrBusinessName' | 'fi
   return [side.lastOrBusinessName, given].filter(Boolean).join(', ') || '(no name)';
 }
 
-/** A stored date of birth ("1994-03-12T00:00:00") as MM/DD/YYYY: a calendar date, never moved by a time zone. */
-export function birthDate(value: string | null | undefined): string | undefined {
-  const m = value ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
-  return m ? `${m[2]}/${m[3]}/${m[1]}` : undefined;
-}
+/** A stored date of birth as MM/DD/YYYY (the duplicate review's own). */
+export { birthDate } from '../../../components/DuplicateReview';
 
 /**
  * When the scan last ran and what it did. Its counts are of the whole index: when the server withholds them from this

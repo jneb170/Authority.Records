@@ -84,7 +84,8 @@ The general rules in `SKILL.md` apply to all of them.
   the name moved from, and names the other name and the record.
 - **The duplicate queue**: `GET /names/duplicates?status=&page=&pageSize=` (Open by default; also
   Dismissed, Closed, Merged; 25 a page, at most 100; a page or size out of range is a 400)
-  answers the queue page's `NameDuplicatePageDto`, with when the scan last ran, and its audit
+  answers the queue page's `NameDuplicatePageDto`, with when the scan last ran (its counts 0 with
+  `lastScanCountsWithheld` true for a reviewer from whom a juvenile-only name is hidden, D15), and its audit
   row names both names of each pair. `POST /names/duplicates/{candidateId}/dismiss` and
   `/reopen` (audited under the pair), and `POST /names/duplicates/scan`, whose `FullScan` is the
   page's `false` (decision 3).

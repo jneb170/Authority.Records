@@ -411,7 +411,7 @@ job feeding a review queue.
   and reopen do, so they are audited. Evidence is stored as catalogue codes, never values.
   `Shared.Infrastructure/Names/NameDuplicateScanService.cs` runs it for every jurisdiction every
   hour (settings `NameDuplicateScan:Enabled`, `InitialDelay`, `Interval`), registered only in the
-  UI host. Queue page `Pages/Names/NameDuplicates.razor` and "Scan now" for
+  UI host. Queue page `Pages/Names/NameDuplicates.razor` (the React `/app/names/duplicates` since classic retirement B9) and "Scan now" for
   `name.merge` (held by Admin, Supervisor and Records; group 2c's merge uses it too).
 - **Tests**: domain `Matching/NameMatcherDetailTests.cs`, `Matching/NicknameTableTests.cs`,
   `Entities/NameNicknameTests.cs`, `Entities/NameDuplicateCandidateTests.cs`; application
@@ -488,7 +488,7 @@ retired record as an ordinary name.
   name). Merge, unmerge, relink, preview and links are `name.merge`.
 - **Audit**: `NameMergedDomainEvent` and `NameUnmergedDomainEvent` carry ids, the reason, evidence
   codes and a count, never values; `AuditLogEntryFactory` words all three events.
-- **UI**: `Pages/Names/NameMerge.razor` (`/names/merge?first=&second=`): choose the survivor
+- **UI**: `Pages/Names/NameMerge.razor` (`/names/merge?first=&second=`; the React `/app/names/merge` since classic retirement B9): choose the survivor
   (the older record by default), pick a value per differing field (the survivor's, or the other's
   where the survivor has none), give a reason, confirm. "Compare and merge" on the queue and
   "Merge with another name" on a name open it. On a name page, a retired record shows a banner

@@ -294,13 +294,22 @@ function PairCard({
           </Link>
         )}
         {pair.status === 'Open' && (
-          <Button isDisabled={disabled} onPress={onDismiss} aria-label={`Not the same: ${title}`}>
+          <Button
+            isDisabled={disabled}
+            onPress={onDismiss}
+            // While it is sent, its name is what it shows ("Saving…").
+            aria-label={busy ? undefined : `Not the same: ${title}`}
+          >
             <X aria-hidden="true" />
             {busy ? 'Saving…' : 'Not the same'}
           </Button>
         )}
         {pair.status === 'Dismissed' && (
-          <Button isDisabled={disabled} onPress={onReopen} aria-label={`Put back on the queue: ${title}`}>
+          <Button
+            isDisabled={disabled}
+            onPress={onReopen}
+            aria-label={busy ? undefined : `Put back on the queue: ${title}`}
+          >
             <Undo2 aria-hidden="true" />
             {busy ? 'Saving…' : 'Put back on the queue'}
           </Button>

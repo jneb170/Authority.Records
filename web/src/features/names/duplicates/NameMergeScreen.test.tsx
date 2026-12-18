@@ -283,6 +283,43 @@ describe('NameMergeScreen', () => {
     ).toBeInTheDocument();
     await waitFor(() => expect(reads).toBeGreaterThan(before));
     expect(screen.queryByText('Names merged.')).toBeNull();
+    // The confirmation closed while the button waited for the answer: the focus goes back to it.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Merge No. 10005 into No. 10001' })).toHaveFocus());
+  });
+
+  it('merges nothing while the numbers typed are not the two shown', async () => {
+    mount();
+    await screen.findByRole('radio', { name: /Keep No\. 10001/ });
+    await userEvent.type(screen.getByRole('textbox', { name: /Reason for merging/ }), 'Same person.');
+    const other = screen.getByRole('textbox', { name: /Other record number/ });
+    await userEvent.clear(other);
+    await userEvent.type(other, '10009');
+    const button = screen.getByRole('button', { name: 'Merge No. 10005 into No. 10001' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(
+      'The record numbers above are not the two shown here. Press Compare to compare them, or put back No. 10005 and No. 10001 to merge these.',
+    );
+    // Put back: the two shown can be merged again.
+    await userEvent.clear(other);
+    await userEvent.type(other, '10001');
+    expect(button).toBeEnabled();
+  });
+
+  it('compares the same two afresh after a merge when Compare is pressed', async () => {
+    mount();
+    await screen.findByRole('radio', { name: /Keep No\. 10001/ });
+    await userEvent.type(screen.getByRole('textbox', { name: /Reason for merging/ }), 'Same person.');
+    await userEvent.click(screen.getByRole('button', { name: 'Merge No. 10005 into No. 10001' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Merge' }));
+    expect(await screen.findByText('Names merged.')).toBeInTheDocument();
+    const before = reads;
+    preview = { ...base(), problems: ['No. 10005 has been merged into No. 10001.'], canMerge: false };
+    await userEvent.click(screen.getByRole('button', { name: 'Compare' }));
+    expect(await screen.findByText('No. 10005 has been merged into No. 10001.')).toBeInTheDocument();
+    expect(reads).toBeGreaterThan(before);
+    expect(screen.queryByText('Names merged.')).toBeNull();
+    // Nothing chosen or typed is carried over from the merge that was done.
+    expect(screen.getByRole('textbox', { name: /Reason for merging/ })).toHaveValue('');
   });
 
   it('puts the server’s reason message on the field', async () => {

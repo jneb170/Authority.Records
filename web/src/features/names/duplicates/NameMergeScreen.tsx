@@ -54,6 +54,17 @@ import styles from './duplicates.module.css';
 export function NameMergeScreen({ search }: { search: MergeSearch }) {
   const user = useCurrentUser();
   const { first, second } = search;
+  // The numbers typed; the address holds the two compared. The address changing from outside (Back, a link) shows its
+  // numbers again.
+  const [texts, setTexts] = useState<Texts>({ first: first?.toString() ?? '', second: second?.toString() ?? '' });
+  const [addressShown, setAddressShown] = useState({ first, second });
+  if (addressShown.first !== first || addressShown.second !== second) {
+    setAddressShown({ first, second });
+    setTexts({ first: first?.toString() ?? '', second: second?.toString() ?? '' });
+  }
+  const [rounds, setRounds] = useState(0);
+  const numbersChanged =
+    texts.first.trim() !== (first?.toString() ?? '') || texts.second.trim() !== (second?.toString() ?? '');
 
   useEffect(() => {
     document.title = 'Merge names — Authority Records';
@@ -79,28 +90,51 @@ export function NameMergeScreen({ search }: { search: MergeSearch }) {
         title="Merge names"
         meta="Combine two records of the same person or business. Reports keep what they recorded at the time; only their link moves."
       />
-      <CompareForm first={first} second={second} />
+      <CompareForm
+        first={first}
+        second={second}
+        texts={texts}
+        setTexts={setTexts}
+        onCompareAgain={() => setRounds((n) => n + 1)}
+      />
       {first !== undefined && second !== undefined && (
         // A new pair starts afresh: its survivor, choices, reason and result are its own.
-        <MergePair key={`${first}-${second}`} first={first} second={second} />
+        <MergePair
+          key={`${first}-${second}`}
+          first={first}
+          second={second}
+          round={rounds}
+          numbersChanged={numbersChanged}
+        />
       )}
     </>
   );
 }
 
+type Texts = { first: string; second: string };
+
 /** The two record numbers; Compare puts them in the address, so the comparison can be bookmarked and Back returns. */
-function CompareForm({ first, second }: { first: number | undefined; second: number | undefined }) {
+function CompareForm({
+  first,
+  second,
+  texts,
+  setTexts,
+  onCompareAgain,
+}: {
+  first: number | undefined;
+  second: number | undefined;
+  texts: Texts;
+  setTexts: (update: (t: Texts) => Texts) => void;
+  onCompareAgain: () => void;
+}) {
   const navigate = useNavigate({ from: '/names/merge' });
   const queryClient = useQueryClient();
-  const [firstText, setFirstText] = useState(first?.toString() ?? '');
-  const [secondText, setSecondText] = useState(second?.toString() ?? '');
+  const { first: firstText, second: secondText } = texts;
   const [errors, setErrors] = useState<{ first?: string; second?: string }>({});
-  // The address changed from outside (Back, a link): the fields show its numbers.
+  // The address changed from outside (Back, a link): the fields show its numbers (the screen resets them) and no error.
   const [shown, setShown] = useState({ first, second });
   if (shown.first !== first || shown.second !== second) {
     setShown({ first, second });
-    setFirstText(first?.toString() ?? '');
-    setSecondText(second?.toString() ?? '');
     setErrors({});
   }
 
@@ -117,9 +151,12 @@ function CompareForm({ first, second }: { first: number | undefined; second: num
       document.getElementById(found.first ? 'merge-first' : 'merge-second')?.focus();
       return;
     }
-    // The same two again: compared afresh (another user may have released or changed one since).
-    if (a === first && b === second) void queryClient.invalidateQueries({ queryKey: duplicateKeys.preview(a, b) });
-    else void navigate({ search: { first: a, second: b } });
+    // The same two again: compared afresh (another user may have released or changed one since, or they were just
+    // merged).
+    if (a === first && b === second) {
+      onCompareAgain();
+      void queryClient.invalidateQueries({ queryKey: duplicateKeys.preview(a, b) });
+    } else void navigate({ search: { first: a, second: b } });
   };
 
   return (
@@ -134,7 +171,7 @@ function CompareForm({ first, second }: { first: number | undefined; second: num
         maxLength={16}
         value={firstText}
         onChange={(v) => {
-          setFirstText(v);
+          setTexts((t) => ({ ...t, first: v }));
           setErrors((e) => ({ ...e, first: undefined }));
         }}
         error={errors.first}
@@ -149,7 +186,7 @@ function CompareForm({ first, second }: { first: number | undefined; second: num
         maxLength={16}
         value={secondText}
         onChange={(v) => {
-          setSecondText(v);
+          setTexts((t) => ({ ...t, second: v }));
           setErrors((e) => ({ ...e, second: undefined }));
         }}
         error={errors.second}
@@ -162,12 +199,25 @@ function CompareForm({ first, second }: { first: number | undefined; second: num
   );
 }
 
-function MergePair({ first, second }: { first: number; second: number }) {
+function MergePair({
+  first,
+  second,
+  round,
+  numbersChanged,
+}: {
+  first: number;
+  second: number;
+  /** Counts the reviewer's Compare of these same two: after a merge, it shows them compared afresh. */
+  round: number;
+  /** The record number fields no longer say these two: nothing is merged until they are compared. */
+  numbersChanged: boolean;
+}) {
   const user = useCurrentUser();
   const canOpenNames = hasPermission(user, Permissions.nameRead);
   const queryClient = useQueryClient();
   const [result, setResult] = useState<MergeResult>();
-  // Once merged, the two are not compared again: the retired one would only say it has been merged.
+  // Once merged, the two are not compared again until the reviewer asks: the retired one would only say it has been
+  // merged.
   const { data: preview, error } = useQuery({ ...mergePreviewQuery(first, second), enabled: !result });
   const [survivorChoice, setSurvivorChoice] = useState<SideKey>();
   const [picks, setPicks] = useState<FieldPicks>({});
@@ -175,6 +225,18 @@ function MergePair({ first, second }: { first: number; second: number }) {
   const [reasonError, setReasonError] = useState<string>();
   const [confirming, setConfirming] = useState(false);
   const resultRef = useRef<HTMLDivElement>(null);
+  const mergeButtonRef = useRef<HTMLButtonElement>(null);
+  const [seenRound, setSeenRound] = useState(round);
+  if (seenRound !== round) {
+    setSeenRound(round);
+    if (result) {
+      setResult(undefined);
+      setSurvivorChoice(undefined);
+      setPicks({});
+      setReason('');
+      setReasonError(undefined);
+    }
+  }
 
   const merge = useMutation({
     mutationFn: mergeNames,
@@ -189,6 +251,9 @@ function MergePair({ first, second }: { first: number; second: number }) {
       if (message) {
         setReasonError(message);
         document.getElementById('merge-reason')?.focus();
+      } else {
+        // The confirmation closed while the button was disabled for the send: focus goes back to it, beside the problem.
+        focusWhenPresent(() => (mergeButtonRef.current?.disabled === false ? mergeButtonRef.current : null));
       }
       // What stops the merge may have changed (a name taken for editing): the two are compared again.
       void queryClient.invalidateQueries({ queryKey: duplicateKeys.preview(first, second) });
@@ -293,9 +358,10 @@ function MergePair({ first, second }: { first: number; second: number }) {
         </div>
         {canOpenNames && (
           <div className={styles.links}>
-            {[preview.first, preview.second].map((s) => (
+            {[preview.first, preview.second].map((s, i) => (
               <a
-                key={s.nameId}
+                // The two sides are the same name when the same number was entered twice (the preview says so).
+                key={i}
                 href={`/app/names/by-number/${s.recordNumber}`}
                 target="_blank"
                 rel="noreferrer"
@@ -384,10 +450,18 @@ function MergePair({ first, second }: { first: number; second: number }) {
         {merge.isError && !reasonMessage(merge.error) && (
           <ProblemMessage error={merge.error} action="Could not merge the names" onDismiss={() => merge.reset()} />
         )}
+        {numbersChanged && (
+          <p className={styles.muted} id="merge-numbers-changed">
+            The record numbers above are not the two shown here. Press Compare to compare them, or put back No. {first}{' '}
+            and No. {second} to merge these.
+          </p>
+        )}
         <div className={styles.formActions}>
           <Button
+            ref={mergeButtonRef}
             variant="danger"
-            isDisabled={!preview.canMerge || merge.isPending}
+            isDisabled={!preview.canMerge || merge.isPending || numbersChanged}
+            aria-describedby={numbersChanged ? 'merge-numbers-changed' : undefined}
             onPress={() => {
               if (!reason.trim()) {
                 setReasonError('Give a reason for merging the names.');

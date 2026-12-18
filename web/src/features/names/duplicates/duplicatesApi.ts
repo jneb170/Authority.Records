@@ -61,7 +61,8 @@ export const scanDuplicates = () => unwrap(() => api.POST('/api/v1/names/duplica
 /**
  * Two names, by record number, compared for a merge: who they are, what is linked to each in the reviewer's agency, the
  * fields where they differ (the SSN masked), the evidence and what stops the merge. A POST that reads (the server records
- * it as a view); null when either number is not a name in the jurisdiction (404).
+ * it as a view). Either number not a name in the jurisdiction is a 404 ApiProblem, which the screen words. Read again
+ * on returning to the window, as the app's reads are: a name taken for editing meanwhile shows as a problem.
  */
 export const mergePreviewQuery = (first: number, second: number) =>
   queryOptions({

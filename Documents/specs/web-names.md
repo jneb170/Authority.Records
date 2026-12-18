@@ -181,8 +181,8 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   `/names/{recordNumber}/print`; relationships moved to the React Relationships screen, linked
   from the header, in classic retirement B3).
 - **Merge** ("Merge with another name", `name.merge`, not while another user holds the
-  lock, as the Blazor page) is a link to the classic `/names/merge?first={recordNumber}`
-  (gap 7). Relationships shows with `records.read`, which its query needs.
+  lock, as the Blazor page) was a link to the classic `/names/merge?first={recordNumber}`
+  (gap 7); since classic retirement B9 it is the "Merge" card's link to the React `/app/names/merge?first={recordNumber}`. Relationships shows with `records.read`, which its query needs.
 
 ### Edit under the lock (PR 3)
 
@@ -446,7 +446,7 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
   leave merged names out, so its state could not be read); the survivor is the record to pin.
 - **Not carried over:** the Blazor gallery's collapsed section and its several files in one choice (one
   photo a dialog, as the attachments' upload), the merge history's undo in Modify mode (above). The
-  "More in the classic view" card keeps print (B10) and merging two names (B9).
+  "More in the classic view" card kept print (B10) and merging two names (B9; print only since B9).
 
 ## As built: the classic name list and name page removed (B8d)
 
@@ -459,8 +459,9 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
   with no policy, as the pages named none (reading names is the requests' `name.read`, as on the React screens), the
   number named `NameRecordNumber`. The list read no query parameter; the page's `?autoModify=true`, which only the
   create form removed in A2 sent, is not passed on, so the name opens to read. `/names/duplicates`, `/names/merge` and
-  `/names/{n}/print` stay classic pages; `ClassicNavigation` now matches a removed route only when its `long` values are
-  numbers, so a navigation in code to those two words stays in the Blazor router. As in A4, a signed-in user without
+  `/names/{n}/print` stayed classic pages (the first two until B9); `ClassicNavigation` now matches a removed route only
+  when its `long` values are numbers, so a navigation in code to those two words stayed in the Blazor router until B9
+  made them redirect rows too. As in A4, a signed-in user without
   `name.read` no longer leaves a `Denied` row: the pages' requests were refused and recorded, while the React screens
   answer "Page not found" without asking.
 - **Links:** the classic menu's Names entry is a plain link to `/app/names`, lit on the classic name pages left; the
@@ -509,7 +510,8 @@ that are not counts. The rest uses the routes of 1.25 PR 12c.
   `.name-duplicate-side` rule. `NameDuplicateReview` stays (the name search dialog uses it).
 - **Redirects** (`ClassicRedirects`): `/names/duplicates` to `/app/names/duplicates` and `/names/merge` to
   `/app/names/merge`, both under `name.merge` as the pages were, so a role without it still gets a `Denied`
-  row naming the route. The merge row passes on `first` and `second` (numbers only); the queue read nothing
+  row naming the route. The merge row passes on `first` and `second` (each only as a short word; the React route
+  reads numbers only); the queue read nothing
   from its address. The classic menu's entry links the React queue.
 
 ## What the API cannot do yet

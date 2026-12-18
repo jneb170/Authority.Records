@@ -86,7 +86,8 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
             countsShown ? state?.LastNamesScanned ?? 0 : 0,
             countsShown ? state?.LastPairsFound ?? 0 : 0,
             countsShown ? state?.LastPairsClosed ?? 0 : 0,
-            LastScanCountsWithheld: !countsShown);
+            // Before the first scan there are no counts, so nothing is withheld (and the flag says nothing of a hidden name).
+            LastScanCountsWithheld: state is not null && !countsShown);
     }
 
     /// <summary>Evidence from its stored codes; a code no longer in the catalogue is left out.</summary>
