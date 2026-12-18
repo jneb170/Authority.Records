@@ -41,6 +41,10 @@ vi.mock('@tanstack/react-router', () => ({
     select({ location: { state: historyState } }),
 }));
 vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+// The pin (features/pins, tested there) shows as a marker: which records the screen offers it on.
+vi.mock('../pins/PinButton', () => ({
+  PinButton: ({ recordId }: { recordId: string }) => <button type="button">Pin {recordId}</button>,
+}));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => user,
   hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
@@ -79,6 +83,20 @@ vi.mock('./proposals/proposalsApi', async (original) => ({
     },
   }),
   resolveProposal: (...args: unknown[]) => resolveProposal(...args),
+}));
+// The merge history and the linked records (merges/, tested there): none unless a test sets some.
+let merges: unknown[] = [];
+let linkReads = 0;
+vi.mock('./merges/mergesApi', async (original) => ({
+  ...(await original<typeof import('./merges/mergesApi')>()),
+  nameMergesQuery: (id: string) => ({ queryKey: ['names', 'merges', id], queryFn: () => Promise.resolve(merges) }),
+  nameLinksQuery: (id: string) => ({
+    queryKey: ['names', 'links', id],
+    queryFn: () => {
+      linkReads += 1;
+      return Promise.resolve([]);
+    },
+  }),
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
@@ -278,6 +296,75 @@ describe('NameScreen', () => {
       );
     } finally {
       nameProfileSections.length = 0;
+    }
+  });
+
+  it('lists the linked records to a reviewer, never on a name merged away, nor without name.merge', async () => {
+    linkReads = 0;
+    const { unmount } = show(base);
+    expect(await screen.findByRole('region', { name: 'Linked records' })).toBeInTheDocument();
+    await waitFor(() => expect(linkReads).toBe(1));
+    expect(screen.getByText(/Not in the new interface yet/)).toHaveTextContent(
+      'Not in the new interface yet: printing the name and merging it with another.',
+    );
+    unmount();
+    show({ ...base, mergedIntoNameId: '99999999-9999-4999-8999-999999999999', mergedIntoRecordNumber: 10009 } as Name);
+    expect(await screen.findByText('This record was merged away')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Linked records' })).toBeNull();
+    expect(linkReads).toBe(1);
+    const saved = user.permissions;
+    user.permissions = saved.filter((p) => p !== 'name.merge');
+    try {
+      show(base);
+      await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+      expect(screen.queryByRole('region', { name: 'Linked records' })).toBeNull();
+      expect(linkReads).toBe(1);
+    } finally {
+      user.permissions = saved;
+    }
+  });
+
+  it('offers the pin on a name in the index, never on a name merged away (the server keeps no pin for it)', async () => {
+    const { unmount } = show(base);
+    expect(await screen.findByRole('button', { name: `Pin ${base.id}` })).toBeInTheDocument();
+    unmount();
+    show({ ...base, mergedIntoNameId: '99999999-9999-4999-8999-999999999999', mergedIntoRecordNumber: 10009 } as Name);
+    expect(await screen.findByText('This record was merged away')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Pin / })).toBeNull();
+  });
+
+  it('shows the merge history on a name merged away too', async () => {
+    merges = [
+      {
+        mergeId: 'm1',
+        survivorNameId: '99999999-9999-4999-8999-999999999999',
+        survivorRecordNumber: 10009,
+        retiredNameId: base.id,
+        retiredRecordNumber: 10000,
+        mergedAtUtc: '2026-12-01T18:00:00',
+        mergedByUserId: 'u',
+        reason: 'Same person.',
+        evidence: [],
+        unmergedAtUtc: null,
+        unmergedByUserId: null,
+        unmergeReason: null,
+        canUndo: true,
+        isUndone: false,
+      },
+    ];
+    try {
+      show({
+        ...base,
+        mergedIntoNameId: '99999999-9999-4999-8999-999999999999',
+        mergedIntoRecordNumber: 10009,
+      } as Name);
+      const card = await screen.findByRole('region', { name: 'Merge history' });
+      expect(card).toHaveTextContent('No. 10000 merged into No. 10009');
+      expect(
+        within(card).getByRole('button', { name: /Undo merge of No\. 10000 into No\. 10009/ }),
+      ).toBeInTheDocument();
+    } finally {
+      merges = [];
     }
   });
 

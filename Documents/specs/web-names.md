@@ -44,9 +44,10 @@ Keep this list current. A restarted session picks up from the first unchecked li
   detail (B8a)" below.
 - [x] **Proposed updates, addresses and licence search** (classic retirement B8b): see "As
   built: proposed updates, addresses and licence search (B8b)" below.
-- [ ] **Classic retirement B8c**: photo management, merge history and linked records; then
-  B8d removes the classic `NameList` and `NameDetails` (`Documents/classic-retirement-plan.md`,
-  B8).
+- [x] **Photos, merge history and linked records** (classic retirement B8c): see "As built:
+  photos, merge history and linked records (B8c)" below.
+- [ ] **Classic retirement B8d**: removes the classic `NameList` and `NameDetails`
+  (`Documents/classic-retirement-plan.md`, B8).
 
 ## Who it is for
 
@@ -170,12 +171,12 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   (B8a)").
 - **Proposed updates and the addresses:** built in classic retirement B8b (see "As built:
   proposed updates, addresses and licence search (B8b)").
-- **Not yet on this screen** (gaps 5 and 7 to 9): the mugshot gallery's changes,
-  merge history, linked records, print. One card
+- **Photos, merge history and linked records:** built in classic retirement B8c (see "As
+  built: photos, merge history and linked records (B8c)").
+- **Not yet on this screen** (gaps 7 and 8): print and merging two names. One card
   "More in the classic view" lists them with a link to `/names/{recordNumber}` (and
   `/names/{recordNumber}/print`; relationships moved to the React Relationships screen, linked
-  from the header, in classic retirement B3), shown only to
-  users the classic page would show each to (merge history and links: `name.merge`).
+  from the header, in classic retirement B3).
 - **Merge** ("Merge with another name", `name.merge`, not while another user holds the
   lock, as the Blazor page) is a link to the classic `/names/merge?first={recordNumber}`
   (gap 7). Relationships shows with `records.read`, which its query needs.
@@ -379,6 +380,71 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   licence search here is the whole number (and its state), on its own, because the name
   search's filters are kept in the address and history, where the number may not go.
 
+## As built: photos, merge history and linked records (B8c)
+
+No server change: the three cards use the routes of 1.25 PR 12b and 12c.
+
+- **Photos** (`NameMugshots.tsx`, `photos/PhotoDialog.tsx`, `photos/photosApi.ts`), as the Blazor
+  `MugshotGallery`: shown to a reader of `records.read` (the gallery and the image route need it), the
+  primary photo large and the others as thumbnails. While the user edits the name (holds its lock) and
+  may change its photos (`records.write` and `name.write`, the name not merged away, no refused stale
+  save, not taken over), each photo is listed with "Make primary" and "Remove" (Remove asks first, and
+  says another photo becomes the primary one when it was), and "Add a photo" opens a dialog: one JPEG,
+  PNG or WebP of at most 5 MB, chosen with a button or dropped (`FileField`), and "Make it the primary
+  photo" (the first photo on a name is the primary one, and the dialog says so). The upload is one
+  multipart `POST /names/{id}/mugshots` through `postFormWithProgress` (its progress said, a "Stop
+  sending" button), and the gallery it answers is shown without another read; the type and size checked
+  before sending are a hint, the server reads the kind from the bytes. Each change is saved at once,
+  counts as activity on the lock, and reads the name list again (its thumbnail is the primary photo).
+  Otherwise a writer is told "Press Modify to add, change or remove photos". Once the lock is let go,
+  lapses or is lost, an open dialog or question is withdrawn and an upload under way stops. A refusal
+  of Make primary or Remove (another user's lock) is shown, the photos are read again and the focus goes
+  to the card's heading. A refused upload (the server's check of the file) is shown in the dialog, which
+  keeps the file; a sending stopped or failed reads the photos again, since the server may have kept the
+  photo. A photo change does not move the name's version, so the name's own save is unaffected, and a
+  change's notice goes when the edit ends (a refusal stays).
+- **Merge history** (`merges/NameMergeHistory.tsx`), as the Blazor `NameMergeHistory`: nothing until the
+  name took part in a merge (`GET /names/{id}/merges`, `name.read`), on either name's profile, the
+  retired one's too. Each merge says which record was merged into which (each linked by its
+  `by-number` address), when (the agency's zone and clock) and by whom for a reader of display names
+  (`records.read`), the reason, the evidence's descriptions, and when an undone merge was undone, by
+  whom and why. A holder of `name.merge` undoes a merge the server says can be undone (`canUndo`) with
+  "Undo merge": a dialog asks the reason (required, at most 500 characters, kept with the merge) and
+  says what comes back (once sent, it stays open for the answer: Escape and a press outside wait), then `POST /name-merges/{mergeId}/unmerge`; the result says how many links and
+  rows went back, how many fields were put back and how many were kept, every query is read again (the
+  name, its details and photos, the other areas' sections and the lists) before the dialog closes, and the
+  focus goes to the card's heading. A failed read again (the window refocused) keeps the history shown,
+  with the problem above it; the linked records do the same. **Not while the name is edited** (the lock held, or changes not saved): the undo may put
+  back the survivor's own fields, which would leave the edit's save refused as stale, so the card says
+  "Save or release the name to undo this merge" (the Blazor page offered it in Modify mode and reloaded
+  its form).
+- **Linked records** (`merges/NameLinks.tsx`), as the Blazor `NameLinksPanel`: for a holder of `name.merge`,
+  not on a name merged away (its records moved to the survivor), `GET /names/{id}/links`: the user's
+  agency's records that point at the name, of the types they may read (the server decides, and an empty
+  list names no type), each linked to its record (an address under `/app` opens in the app, an arrest's
+  classic page until B11) with its date as the calendar date it holds, as the Blazor panel showed it.
+  "Move to another name" opens a form in the entry: a person found in the name index (the arrest
+  screens' `NameSearch`, people only, as the Blazor `NameSearchModal`), or a new one (`NewNameDialog`,
+  with `name.write`), never this same name, and a reason (required, at most 500 characters); `POST
+  /names/relink` moves the record's link and keeps its snapshot of the person. The result names the new
+  name's number, every query is read again and the focus goes to the card's heading. A link the server
+  withholds (a victim's pseudonym, roadmap 1.27) names no record and offers no move. A protection
+  order's party or a warrant's subject offers no move without `protection-order.write` or
+  `warrant.write` (the server refuses it whatever the name): the entry says which permission it needs.
+  The server's validation errors for the reason or the name chosen (a 400's `errors`) go on their fields,
+  any other refusal beside the form (only a validation error goes on a field, as on every screen): the
+  name chosen already on the report, a business where a person is needed. The form stays, "Moving…",
+  until the list is read again, so the moved record is never offered again meanwhile. The form
+  takes the focus (its name search) when it opens and gives it back to its button on Cancel, counts as
+  unsaved once a name is chosen or a reason typed (leaving asks first, "Leave without moving the
+  record?", except while the move is sent), and keeps the name screen's keys to itself: Save moves the record, and Release, New
+  and Modify stop there, so Escape never releases the name's lock while a reason is typed.
+- **Pin:** not offered on a name merged away (the header showed it, and the server's pinnable records
+  leave merged names out, so its state could not be read); the survivor is the record to pin.
+- **Not carried over:** the Blazor gallery's collapsed section and its several files in one choice (one
+  photo a dialog, as the attachments' upload), the merge history's undo in Modify mode (above). The
+  "More in the classic view" card keeps print (B10) and merging two names (B9).
+
 ## What the API cannot do yet
 
 For the conductor and the API track (slice E unless noted). The screen links to the
@@ -392,11 +458,13 @@ classic page for each until the endpoint is on `master`.
 3. **Description history** (descriptors): done, as item 2.
 4. **Proposed updates** and resolving them: done (the API in 1.25 PR 12a, the screen in
    classic retirement B8b).
-5. **Mugshot gallery**: list, upload, set primary, remove (slice E; the API has them since #373). Only the display is built on the name page, as a photo card (#418): upload, set primary and remove stay on the classic page. Five demo names have synthetic placeholder photos (#432). The primary image is
-   already shown through `primaryMugshotUrl`.
+5. **Mugshot gallery**: list, upload, set primary, remove: done (the API in slice E, #373; the display
+   as a photo card, #418; the changes in classic retirement B8c). Five demo names have synthetic
+   placeholder photos (#432).
 6. **Licence barcode read** and adding its address (slice E).
 7. **Merge, unmerge, merge history, linked records, relink, the duplicates queue**
-   (slice E).
+   (slice E): the merge history with its undo and the linked records with their move are done in
+   classic retirement B8c; merging two names and the duplicates queue are B9.
 8. **Relationships** (slice F). **Print** (Data track, 1.7).
 9. **Who holds the lock, who created and last changed the name**: done by #262,
    `GET /users/display-names` (needs `records.read`). The list and the profile name the

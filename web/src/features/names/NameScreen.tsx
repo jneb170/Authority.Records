@@ -3,11 +3,12 @@
 // the primary and secondary address chosen from the location index (classic retirement B8b). The name index detail
 // (aliases, other dates of birth, identifiers, scars, marks and tattoos, address history, e-mail addresses, employers
 // and the description history) is read and changed here (NameIndexDetail, classic retirement B8a), and so are the
-// proposed updates (ProposedUpdates, B8b: copied into the form and marked applied by its save, or dismissed); merge
-// history, linked records and print are in the classic view, linked from here; Related records opens the
-// Relationships screen (classic retirement B3). The photos are shown (NameMugshots) but added, made primary and
-// removed in the classic view. The SSN is shown exactly as the API returns it (masked), a proposed one too; nothing
-// here can show more.
+// proposed updates (ProposedUpdates, B8b: copied into the form and marked applied by its save, or dismissed), the
+// photos (NameMugshots: added, made primary and removed under the lock), the merge history with its undo
+// (NameMergeHistory) and the linked records with their move to another name (NameLinks; all three B8c). Print and
+// merging two names are in the classic view, linked from here; Related records opens the Relationships screen (classic
+// retirement B3). The SSN is shown exactly as the API returns it (masked), a proposed one too; nothing here can show
+// more.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -64,6 +65,8 @@ import { NameMugshots } from './NameMugshots';
 import { usePicklistLabels } from './picklists';
 import { nameProfileSections } from './profileSections';
 import { NameIndexDetail } from './profile/NameIndexDetail';
+import { NameLinks } from './merges/NameLinks';
+import { NameMergeHistory } from './merges/NameMergeHistory';
 import { ProposedUpdates } from './proposals/ProposedUpdates';
 import { proposalFormValues } from './proposals/proposalValues';
 import { resolveProposal, type NameProposedUpdate } from './proposals/proposalsApi';
@@ -501,7 +504,8 @@ function NameProfile({
       </nav>
       <PageHeader
         eyebrow={`${name.nameType === 'Business' ? 'Business' : 'Person'} · Name No. ${name.recordNumber}`}
-        pin={{ recordType: 'Name', recordId: name.id }}
+        // A name merged away cannot be pinned (PinnableRecords leaves it out, and its pin state answers 404).
+        pin={merged ? undefined : { recordType: 'Name', recordId: name.id }}
         title={title}
         meta={
           <span className={styles.headerMeta}>
@@ -725,11 +729,16 @@ function NameProfile({
             <NameMugshots
               nameId={name.id}
               title={title}
-              classic={classic}
               timeZoneId={settings.timeZoneId}
               canChange={
-                hasPermission(user, Permissions.recordsWrite) && hasPermission(user, Permissions.nameWrite) && !merged
+                hasPermission(user, Permissions.recordsWrite) &&
+                hasPermission(user, Permissions.nameWrite) &&
+                !merged &&
+                !stale &&
+                !lock.takenOver
               }
+              editing={editing}
+              onActivity={() => lock.noteActivity()}
             />
           )}
           <section className={styles.card} aria-labelledby="name-record">
@@ -768,6 +777,11 @@ function NameProfile({
         onActivity={() => lock.noteActivity()}
         onDescriptionRecorded={descriptionRecorded}
       />
+
+      <NameMergeHistory nameId={name.id} editing={editing || unsaved} when={when} />
+
+      {/* As the Blazor page: for reviewers, and not on a name merged away (its records moved to the survivor). */}
+      {hasPermission(user, Permissions.nameMerge) && !merged && <NameLinks nameId={name.id} />}
 
       <ConfirmDialog
         isOpen={confirmBusiness}
@@ -936,9 +950,7 @@ function ClassicLinks({
       <h2 id="name-classic" className={styles.cardTitle}>
         More in the classic view
       </h2>
-      <p className={styles.muted}>
-        Not in the new interface yet: adding or changing photos, merge history and linked records.
-      </p>
+      <p className={styles.muted}>Not in the new interface yet: printing the name and merging it with another.</p>
       <ul className={styles.linkList}>
         <li>
           <a href={classic}>

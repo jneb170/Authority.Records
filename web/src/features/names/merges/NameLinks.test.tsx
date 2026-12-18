@@ -1,0 +1,333 @@
+// The linked records (classic retirement B8c): what points at the name, each moved to another name with a reason; a
+// withheld link named but never moved; the server's refusals on the fields they are about.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import { ApiProblem } from '../../../api/problems';
+import { resetUnsavedChangesForTests, unsavedChanges } from '../../../components/useUnsavedGuard';
+import type { NameLink } from './mergesApi';
+
+const user = { userId: 'me', permissions: ['name.read', 'name.write', 'name.merge'] };
+// The leave guard: what the form asks to block, and the router's answer (idle unless a test blocks a navigation).
+const blocker = {
+  shouldBlock: () => false,
+  state: { status: 'idle' } as { status: string; proceed?: () => void; reset?: () => void },
+};
+vi.mock('@tanstack/react-router', () => ({
+  useBlocker: ({ shouldBlockFn }: { shouldBlockFn: () => boolean }) => {
+    blocker.shouldBlock = shouldBlockFn;
+    return blocker.state;
+  },
+}));
+vi.mock('../../../api/agency', () => ({
+  useAgencySettings: () => ({ data: { hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' } } }),
+}));
+vi.mock('../../../auth/session', () => ({
+  useCurrentUser: () => user,
+  hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
+}));
+let links: NameLink[] = [];
+let reads = 0;
+const relinkNameRecord = vi.fn();
+vi.mock('./mergesApi', async (original) => ({
+  ...(await original<typeof import('./mergesApi')>()),
+  nameLinksQuery: (id: string) => ({
+    queryKey: ['names', 'links', id],
+    queryFn: () => {
+      reads += 1;
+      return Promise.resolve(links);
+    },
+  }),
+  relinkNameRecord: (...args: unknown[]) => relinkNameRecord(...args) as unknown,
+}));
+// The name index search and the new-name dialog are the Arrests track's (tested there): here each choice is a button.
+let chosen = { id: 'name-9', label: 'Doe, John', recordNumber: 10009 };
+vi.mock('../../arrests/ArresteePicker', () => ({
+  NameSearch: ({
+    id,
+    label,
+    onChoose,
+    fieldError,
+  }: {
+    id: string;
+    label: string;
+    onChoose: (n: unknown) => void;
+    fieldError?: string;
+  }) => (
+    <div>
+      <button id={id} type="button" onClick={() => onChoose(chosen)}>
+        {label}
+      </button>
+      {fieldError && <p>{fieldError}</p>}
+    </div>
+  ),
+}));
+vi.mock('../../arrests/NewNameDialog', () => ({
+  NewNameDialog: ({ onChosen }: { onChosen: (n: { id: string; label: string }) => void }) => (
+    <button type="button" onClick={() => onChosen({ id: 'new-1', label: 'Roe, Jane' })}>
+      Create Roe, Jane
+    </button>
+  ),
+}));
+const { NameLinks } = await import('./NameLinks');
+const { emptyId } = await import('./mergesApi');
+
+const arrest: NameLink = {
+  recordType: 'Arrest',
+  recordId: 'a1',
+  description: 'Arrest 26-000123',
+  url: '/arrests/10004',
+  date: '2026-11-20T22:15:00',
+};
+const citation: NameLink = {
+  recordType: 'Citation',
+  recordId: 'c1',
+  description: 'Citation C-1001',
+  url: '/app/citations/by-number/10001',
+  date: null,
+};
+const withheld: NameLink = {
+  recordType: 'Withheld',
+  recordId: emptyId,
+  description: 'Withheld: a record you may not see this person on',
+  url: '',
+  date: null,
+};
+
+function show() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  const result = render(
+    <QueryClientProvider client={client}>
+      <NameLinks nameId="n1" />
+    </QueryClientProvider>,
+  );
+  return { ...result, invalidate };
+}
+
+/** Opens the move form and waits for it to take the focus, which it does a frame later: typing before would be lost. */
+async function openMove(name: string | RegExp = /^Move to another name: Arrest/) {
+  await userEvent.click(await screen.findByRole('button', { name }));
+  const form = screen.getByRole('form');
+  await waitFor(() => expect(form.querySelector('[id$="-search"]')).toHaveFocus());
+  return form;
+}
+
+beforeEach(() => {
+  resetUnsavedChangesForTests();
+  blocker.state = { status: 'idle' };
+  reads = 0;
+  relinkNameRecord.mockReset();
+  chosen = { id: 'name-9', label: 'Doe, John', recordNumber: 10009 };
+  user.permissions = ['name.read', 'name.write', 'name.merge'];
+});
+
+describe('NameLinks', () => {
+  it('says so when nothing points at the name', async () => {
+    links = [];
+    show();
+    expect(
+      await screen.findByText('None of your agency’s records that you may read point at this name.'),
+    ).toBeInTheDocument();
+  });
+
+  it('lists each record with its link and date; a withheld one names no record and cannot be moved', async () => {
+    links = [arrest, citation, withheld];
+    const { container } = show();
+    const card = await screen.findByRole('region', { name: 'Linked records' });
+    const [a, c, w] = (await within(card).findAllByRole('listitem')) as [HTMLElement, HTMLElement, HTMLElement];
+    expect(within(a).getByRole('link', { name: 'Arrest 26-000123' })).toHaveAttribute('href', '/arrests/10004');
+    expect(a).toHaveTextContent('11/20/2026');
+    expect(within(a).getByRole('button', { name: 'Move to another name: Arrest 26-000123' })).toBeInTheDocument();
+    expect(within(c).getByRole('link', { name: 'Citation C-1001' })).toHaveAttribute(
+      'href',
+      '/app/citations/by-number/10001',
+    );
+    expect(c).toHaveTextContent('Not recorded');
+    expect(within(w).queryByRole('link')).toBeNull();
+    expect(within(w).queryByRole('button')).toBeNull();
+    expect(w).toHaveTextContent('Withheld: a record you may not see this person on');
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('moves a record with a reason, says where to, reads everything again and focuses the heading', async () => {
+    links = [arrest, citation];
+    relinkNameRecord.mockResolvedValue({ toRecordNumber: 10009 });
+    const { container, invalidate } = show();
+    await openMove('Move to another name: Arrest 26-000123');
+    const form = screen.getByRole('form', { name: 'Move Arrest 26-000123 to another name' });
+    // Neither the name nor the reason given: both said, nothing sent.
+    await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
+    expect(within(form).getByText('Choose the name to move the record to.')).toBeInTheDocument();
+    expect(within(form).getByText('Give a reason for moving the record.')).toBeInTheDocument();
+    expect(relinkNameRecord).not.toHaveBeenCalled();
+    await userEvent.click(within(form).getByRole('button', { name: 'Move to (a person in the name index)' }));
+    expect(form).toHaveTextContent('Move to: Doe, John · No. 10009');
+    await userEvent.type(within(form).getByRole('textbox', { name: /Reason/ }), 'Wrong John chosen.');
+    expect((await axe(container)).violations).toEqual([]);
+    await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
+    expect(relinkNameRecord).toHaveBeenCalledWith(arrest, 'n1', 'name-9', 'Wrong John chosen.');
+    expect(await screen.findByText('Arrest 26-000123 now points at name No. 10009.')).toBeInTheDocument();
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(invalidate).toHaveBeenCalledWith();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Linked records' })).toHaveFocus());
+  });
+
+  it("takes the focus, keeps the name screen's keys to itself, counts as unsaved, and gives the focus back", async () => {
+    links = [arrest];
+    relinkNameRecord.mockResolvedValue({ toRecordNumber: 10009 });
+    // The name screen's own shortcuts listen on the window: none of them may see a key pressed in the form.
+    const screenKeys = vi.fn();
+    window.addEventListener('keydown', screenKeys);
+    try {
+      show();
+      const open = await screen.findByRole('button', { name: /^Move to another name: Arrest/ });
+      await userEvent.click(open);
+      const form = screen.getByRole('form');
+      const search = within(form).getByRole('button', { name: 'Move to (a person in the name index)' });
+      await waitFor(() => expect(search).toHaveFocus());
+      expect(unsavedChanges.any()).toBe(false);
+      expect(blocker.shouldBlock()).toBe(false);
+      await userEvent.type(within(form).getByRole('textbox'), 'Wrong John.');
+      expect(unsavedChanges.any()).toBe(true);
+      expect(blocker.shouldBlock()).toBe(true);
+      // Escape (Release) and Alt+N (New) stop in the form; the reason stays.
+      await userEvent.keyboard('{Escape}{Alt>}n{/Alt}');
+      expect(screenKeys).not.toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }));
+      expect(screenKeys).not.toHaveBeenCalledWith(expect.objectContaining({ key: 'n', altKey: true }));
+      expect(within(form).getByRole('textbox')).toHaveValue('Wrong John.');
+      await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('form')).toBeNull();
+      expect(unsavedChanges.any()).toBe(false);
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Move to another name: Arrest/ })).toHaveFocus());
+
+      // Alt+S (Save) moves the record, not the name.
+      const again = await openMove();
+      await userEvent.click(within(again).getByRole('button', { name: 'Move to (a person in the name index)' }));
+      await userEvent.type(within(again).getByRole('textbox'), 'Wrong John.');
+      await userEvent.keyboard('{Alt>}s{/Alt}');
+      await waitFor(() => expect(relinkNameRecord).toHaveBeenCalledWith(arrest, 'n1', 'name-9', 'Wrong John.'));
+      expect(screenKeys).not.toHaveBeenCalledWith(expect.objectContaining({ key: 's', altKey: true }));
+    } finally {
+      window.removeEventListener('keydown', screenKeys);
+    }
+  });
+
+  it('asks before leaving with a name chosen or a reason typed, and stays on Stay', async () => {
+    links = [arrest];
+    const proceed = vi.fn();
+    const reset = vi.fn();
+    show();
+    await openMove();
+    const form = screen.getByRole('form');
+    // A navigation the guard held: the next render asks.
+    blocker.state = { status: 'blocked', proceed, reset };
+    await userEvent.type(within(form).getByRole('textbox'), 'W');
+    const ask = await screen.findByRole('alertdialog', { name: 'Leave without moving the record?' });
+    expect(ask).toHaveTextContent('Arrest 26-000123 has not been moved');
+    await userEvent.click(within(ask).getByRole('button', { name: 'Stay' }));
+    expect(reset).toHaveBeenCalled();
+    expect(proceed).not.toHaveBeenCalled();
+  });
+
+  it('says a protection order or warrant move needs that area’s write permission instead of offering it', async () => {
+    const order: NameLink = {
+      recordType: 'ProtectionOrderParty',
+      recordId: 'p1',
+      description: 'Restrained person on protection order 50001',
+      url: '/app/protection-orders/p1',
+      date: null,
+    };
+    const warrant: NameLink = {
+      recordType: 'WarrantSubject',
+      recordId: 'w1',
+      description: 'Wanted person on warrant 60001',
+      url: '/app/warrants/w1',
+      date: null,
+    };
+    links = [order, warrant];
+    const { unmount } = show();
+    const [o, w] = (await screen.findAllByRole('listitem')) as [HTMLElement, HTMLElement];
+    expect(within(o).queryByRole('button')).toBeNull();
+    expect(o).toHaveTextContent('Moving it to another name needs permission to change protection orders.');
+    expect(within(w).queryByRole('button')).toBeNull();
+    expect(w).toHaveTextContent('Moving it to another name needs permission to change warrants.');
+    unmount();
+    user.permissions = [...user.permissions, 'protection-order.write', 'warrant.write'];
+    show();
+    expect(await screen.findAllByRole('button', { name: /^Move to another name: / })).toHaveLength(2);
+  });
+
+  it("shows the domain's refusal of the name chosen beside the form, and a validation refusal naming no field", async () => {
+    links = [arrest];
+    relinkNameRecord.mockRejectedValueOnce(
+      new ApiProblem(409, { status: 409, code: 'name.link.duplicate', detail: 'The report already lists that name.' }),
+    );
+    relinkNameRecord.mockRejectedValueOnce(
+      new ApiProblem(400, { status: 400, code: 'validation', detail: 'Check the request.', errors: {} }),
+    );
+    show();
+    const form = await openMove();
+    await userEvent.click(within(form).getByRole('button', { name: /Move to/ }));
+    await userEvent.type(within(form).getByRole('textbox'), 'Reason.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
+    // Only a validation error goes on a field (frontend-conventions): this one is a problem beside the form.
+    expect(await within(form).findByRole('alert')).toHaveTextContent('The report already lists that name.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Check the request.');
+  });
+
+  it('refuses this same name, and takes a name created from the form', async () => {
+    links = [arrest];
+    chosen = { id: 'n1', label: 'Carter, Marcus', recordNumber: 10000 };
+    relinkNameRecord.mockResolvedValue({ toRecordNumber: 10050 });
+    show();
+    await openMove();
+    const form = screen.getByRole('form');
+    await userEvent.click(within(form).getByRole('button', { name: /Move to/ }));
+    expect(within(form).getByText('Choose a different name from this one.')).toBeInTheDocument();
+    expect(form).not.toHaveTextContent('Move to: Carter');
+    await userEvent.click(within(form).getByRole('button', { name: 'New name…' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create Roe, Jane' }));
+    expect(form).toHaveTextContent('Move to: Roe, Jane');
+    await userEvent.type(within(form).getByRole('textbox'), 'Not him.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
+    expect(relinkNameRecord).toHaveBeenCalledWith(arrest, 'n1', 'new-1', 'Not him.');
+  });
+
+  it('offers no new name without name.write', async () => {
+    links = [arrest];
+    user.permissions = ['name.read', 'name.merge'];
+    show();
+    await openMove();
+    expect(screen.queryByRole('button', { name: 'New name…' })).toBeNull();
+  });
+
+  it("puts the server's refusals on their fields, shows any other, and Cancel closes the form", async () => {
+    links = [arrest];
+    relinkNameRecord.mockRejectedValueOnce(
+      new ApiProblem(400, {
+        status: 400,
+        code: 'validation',
+        errors: { toNameId: ['Choose a different name to move the record to.'] },
+      }),
+    );
+    relinkNameRecord.mockRejectedValueOnce(
+      new ApiProblem(403, { status: 403, code: 'forbidden', detail: 'You need protection-order.write.' }),
+    );
+    show();
+    await openMove();
+    const form = screen.getByRole('form');
+    await userEvent.click(within(form).getByRole('button', { name: /Move to/ }));
+    await userEvent.type(within(form).getByRole('textbox'), 'Reason.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
+    expect(await within(form).findByText('Choose a different name to move the record to.')).toBeInTheDocument();
+    await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
+    expect(await within(form).findByText('You need protection-order.write.')).toBeInTheDocument();
+    await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form')).toBeNull();
+    expect(reads).toBe(1);
+  });
+});
