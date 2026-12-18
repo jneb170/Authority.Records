@@ -334,8 +334,7 @@ describe('NameIndexDetail', () => {
     const { onDescriptionRecorded } = show(person, true);
     await u.click(await screen.findByRole('button', { name: 'Record a description' }));
     const dialog = await screen.findByRole('dialog', { name: 'Record a description' });
-    await u.type(within(dialog).getByRole('textbox', { name: 'Height, feet' }), '5');
-    await u.type(within(dialog).getByRole('textbox', { name: 'Height, inches' }), '11');
+    await u.type(within(dialog).getByRole('textbox', { name: 'Height' }), '511');
     await u.click(within(dialog).getByRole('button', { name: 'Record description' }));
     await waitFor(() => expect(recordDescriptors).toHaveBeenCalledTimes(1));
     expect(recordDescriptors).toHaveBeenCalledWith('n1', {
@@ -441,13 +440,17 @@ describe('checks before sending', () => {
     expect(checkDescription({ effectiveDate: '2026-06-02', weightLbs: '180' }, '2026-06-01').found.effectiveDate).toBe(
       'A description cannot take effect after today.',
     );
-    expect(checkDescription({ effectiveDate: '2026-06-01', feet: '11' }, '2026-06-01').found.heightInches).toBe(
-      'Height must be between 1 inch and 10 feet.',
+    expect(checkDescription({ effectiveDate: '2026-06-01', height: "11'" }, '2026-06-01').found.height).toBe(
+      'Height must be from 1 inch to 10 feet.',
+    );
+    expect(checkDescription({ effectiveDate: '2026-06-01', height: '5.10' }, '2026-06-01').found.height).toBe(
+      'Type a height such as 510, 5-10, 5\'10" or 70 (inches).',
     );
     expect(checkDescription({ effectiveDate: '2026-06-01', weightLbs: 'heavy' }, '2026-06-01').found.weightLbs).toBe(
       'Enter a whole number.',
     );
-    expect(checkDescription({ effectiveDate: '2026-06-01', inches: '70' }, '2026-06-01').body?.heightInches).toBe(70);
+    expect(checkDescription({ effectiveDate: '2026-06-01', height: '70' }, '2026-06-01').body?.heightInches).toBe(70);
+    expect(checkDescription({ effectiveDate: '2026-06-01', height: '5-10' }, '2026-06-01').body?.heightInches).toBe(70);
   });
 
   it('keeps an end date after its start and both no later than today', () => {

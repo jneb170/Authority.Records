@@ -316,6 +316,24 @@ longer takes `type="datetime-local"`.
 - The field's `id` (the error summary's link and React Hook Form's focus) is the date part's. Tests set and read the
   field with `web/src/test/dateTime.ts` (Vitest) and `fillDateTime` (`web/e2e/helpers.ts`).
 
+### As built: `HeightField` (usability backlog item 9)
+
+`web/src/components/HeightField.tsx`, bound to React Hook Form as `FormHeightField` (same file), is the one way a
+screen enters a person's height: the name form, a name's "Record a description", the Names list's Height from and to,
+and the arrest's and the citation's copy of the person. Each is one box labelled Height; the two feet-and-inches boxes
+and the "Height (inches)" box are gone.
+
+- Typed as `510` or `600` (NCIC's HGT shape: feet, then two digits of inches), `5-10`, `5 10`, `5/10`, `5'10"`,
+  `5′10″`, `5 ft 10 in`, `6'` or `6 ft` (feet alone), `70"` or `70 in`, or two digits alone (`70`, inches). One digit
+  alone is feet. Inches after feet are 0 to 11 (`components/typedHeight.ts`, `parseHeight`).
+- On leaving the box an understood height is shown back as `5'10"` (so `70` is seen to mean 5 feet 10 inches); a
+  height not understood ("Type a height such as 510, 5-10, 5'10" or 70 (inches).") or outside the validators' 1 to 120
+  inches ("Height must be from 1 inch to 10 feet.") is said under the box as it is left, and the form refuses it.
+- The form's value is the text as typed; a stored height loads as `5'10"`; the save sends inches (`heightInches`),
+  null when the box is blank. The arrest and citation form field is `sHeight`.
+- The phone keyboard is the number pad: digits type every height (`510`, `70`). A hardware keyboard can type the rest.
+- A read view shows a height with `formatHeight` (`5′ 10″`), the citation's copy of the person included.
+
 ## Server data and record locks
 
 - One query key factory per area (`['incidents', 'list', params]`,

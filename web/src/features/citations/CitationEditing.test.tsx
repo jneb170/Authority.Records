@@ -415,7 +415,7 @@ describe('the defendant and the snapshot', () => {
     mount();
     await screen.findByRole('region', { name: 'Defendant at the time of the citation' });
     await modify();
-    for (const name of ['Height (inches)', 'Weight (lbs)', 'Plate year', 'Model year', 'Speed (mph)']) {
+    for (const name of ['Height', 'Weight (lbs)', 'Plate year', 'Model year', 'Speed (mph)']) {
       expect(screen.getByRole('textbox', { name })).toHaveAttribute('inputmode', 'numeric');
     }
   });

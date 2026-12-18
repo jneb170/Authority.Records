@@ -11,6 +11,7 @@ import { Link } from '@tanstack/react-router';
 import { Copy, Undo2, UserMinus, UserPlus } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { FormTextField } from '../../components/form';
+import { FormHeightField } from '../../components/HeightField';
 import { NameSearch } from '../arrests/ArresteePicker';
 import { NewNameDialog } from '../arrests/NewNameDialog';
 import { PicklistField } from '../arrests/PicklistField';
@@ -28,7 +29,7 @@ const personFields = [
   'sDateOfBirth',
   'sSexId',
   'sRaceId',
-  'sHeightInches',
+  'sHeight',
   'sWeightLbs',
   'sSsn',
   'sDriversLicenseNumber',
@@ -372,14 +373,7 @@ export function DefendantSection({
                   picklist={CitationPicklists.race}
                   loadedId={loaded.sRaceId}
                 />
-                <FormTextField
-                  {...common}
-                  name="sHeightInches"
-                  label="Height (inches)"
-                  maxLength={3}
-                  inputMode="numeric"
-                  mono
-                />
+                <FormHeightField {...common} name="sHeight" />
                 <FormTextField
                   {...common}
                   name="sWeightLbs"

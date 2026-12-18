@@ -1,6 +1,7 @@
 // What a scanned licence fills in on the new-name form (the classic page's ApplyScan, NameCreate.razor): a field the
 // card left empty keeps what the user typed. The server returns names in ordinary case and codes as the agency's
 // picklist ids, so nothing is converted here.
+import { heightText } from '../../components/typedHeight';
 import { calendarDate } from './nameDisplay';
 import type { LicenceScan } from './api';
 import type { NameFormValues } from './nameForm';
@@ -19,10 +20,7 @@ export function scanToValues(scan: LicenceScan): Partial<NameFormValues> {
   set('sexId', scan.sexId);
   set('raceId', scan.raceId);
   set('ethnicityId', scan.ethnicityId);
-  if (scan.heightInches !== null && scan.heightInches !== undefined) {
-    out.heightFeet = String(Math.floor(scan.heightInches / 12));
-    out.heightInches = String(scan.heightInches % 12);
-  }
+  if (scan.heightInches !== null && scan.heightInches !== undefined) out.height = heightText(scan.heightInches);
   set('weightLbs', scan.weightLbs === null || scan.weightLbs === undefined ? undefined : String(scan.weightLbs));
   set('eyeColorId', scan.eyeColorId);
   set('hairColorId', scan.hairColorId);

@@ -76,10 +76,11 @@ describe('toUpdateRequest', () => {
     expect(body.heightInches).toBe(71);
   });
 
-  it('counts either height box, and either SSN control, as editing the whole value', () => {
-    const values = { ...valuesOf(stored), heightFeet: '6', ssnReplace: true, ssn: '' };
-    const body = toUpdateRequest(values, stored, undefined, (f) => f === 'heightFeet' || f === 'ssnReplace');
-    expect(body.heightInches).toBe(6 * 12 + 11);
+  it('shows a stored height as 5\'11", and counts either SSN control as editing the whole value', () => {
+    expect(valuesOf(stored).height).toBe('5\'11"');
+    const values = { ...valuesOf(stored), height: '6-0', ssnReplace: true, ssn: '' };
+    const body = toUpdateRequest(values, stored, undefined, (f) => f === 'height' || f === 'ssnReplace');
+    expect(body.heightInches).toBe(72);
     expect(body.socialSecurityNumber).toBeNull();
   });
 
@@ -124,10 +125,12 @@ describe('toUpdateRequest', () => {
     expect(toUpdateRequest({ ...values, nameType: 'Business' }, latest).primaryLocationId).toBe('loc-2');
   });
 
-  it('turns feet and inches into inches', () => {
-    const values = { ...valuesOf(stored), heightFeet: '6', heightInches: '' };
-    expect(toUpdateRequest(values, stored).heightInches).toBe(72);
-    expect(toUpdateRequest({ ...values, heightFeet: '' }, stored).heightInches).toBeNull();
+  it('turns a height as typed into inches', () => {
+    const values = { ...valuesOf(stored), height: '510' };
+    expect(toUpdateRequest(values, stored).heightInches).toBe(70);
+    expect(toUpdateRequest({ ...values, height: '70' }, stored).heightInches).toBe(70);
+    expect(toUpdateRequest({ ...values, height: "6'" }, stored).heightInches).toBe(72);
+    expect(toUpdateRequest({ ...values, height: ' ' }, stored).heightInches).toBeNull();
   });
 
   it('clears the person-only details for a business', () => {
@@ -175,8 +178,11 @@ describe('nameFormSchema', () => {
   it('refuses a date of birth after today in the agency', () =>
     expect(check({ dateOfBirth: '2026-11-27' })).toEqual(['dateOfBirth']));
   it('refuses a death before the birth', () => expect(check({ deceasedDate: '1990-01-01' })).toEqual(['deceasedDate']));
-  it('refuses a height over 120 inches', () =>
-    expect(check({ heightFeet: '10', heightInches: '1' })).toEqual(['heightFeet']));
+  it('refuses a height over 120 inches, or one not understood', () => {
+    expect(check({ height: '10-1' })).toEqual(['height']);
+    expect(check({ height: '5.10' })).toEqual(['height']);
+    expect(check({ height: '511' })).toBeUndefined();
+  });
   it('refuses a fingerprint class with punctuation', () =>
     expect(check({ fingerprintClassification: 'PO-12' })).toEqual(['fingerprintClassification']));
   it('checks only the shape of a new SSN', () => {

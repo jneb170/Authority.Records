@@ -104,7 +104,7 @@ Search-first (issue #211): the page opens on the search form, with the results b
 - **Refine** (a disclosure under the search box, "Refine", open by itself whenever a
   refine filter is set, so the page stays search-first at every width): type (All, Person,
   Business), sex, race, hair, eye, date of birth from and to, **age from and to** (0 to
-  120), height from and to (feet and inches), weight from and to (lb). Age is turned into a
+  120), height from and to (one box each, typed as the name form's height), weight from and to (lb). Age is turned into a
   date-of-birth range exactly as the Blazor list does (min age sets "born on or before
   today minus min years"; max age sets "born on or after today minus (max + 1) years plus
   one day"), with "today" in the agency's time zone, and an age overrides a typed date of
@@ -199,7 +199,7 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   to 1000 lb as the validators; fingerprint classification letters and digits only,
   upper-cased, at most `Name.FingerprintClassificationMaxLength`; modus operandi at most
   `Name.ModusOperandiMaxLength`; deceased not before birth; date of birth not after
-  today in the agency's zone (`NameDetailsRules`, since #262). Height is entered as feet and inches and sent as inches. Last, first,
+  today in the agency's zone (`NameDetailsRules`, since #262). Height is one box, typed as 510, 5-10, 5'10" or 70 (inches) and sent as inches (`HeightField`, the frontend-shell spec's "As built: `HeightField`"). Last, first,
   middle and place of birth are put in name case on leaving the field, as the Blazor
   pages do (`NameCaseConverter`; mirrored in TypeScript with its tests' cases). Anything
   else is the server's 400, put on its field by `serverFields`.
@@ -324,7 +324,7 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   naming it), and a number written as an SSN is refused before sending; a duplicate review is
   dropped once the type or number changes, so Save anyway never sends a review of another value.
 - **Description:** "Record a description" (person only) sends `PUT /names/{id}/descriptors` with the
-  date (today by default) and any of height (feet and inches), weight, hair, eyes and skin tone; at
+  date (today by default) and any of height (the same one box), weight, hair, eyes and skin tone; at
   least one is needed (a description already in effect on that date records nothing, and the
   screen says so). The newest entry changes the name, so the profile reads the name again; the
   form takes the new values where the user has not changed them (the dialog stays busy until
@@ -604,7 +604,7 @@ matches, at desktop and phone width in light and dark.
 ## Testing
 
 - **Vitest:** the form mapping (`toUpdateRequest`, `toCreateRequest`: SSN kept, replaced
-  and cleared; height feet and inches; business clears person-only fields; untouched
+  and cleared; height as typed to inches; business clears person-only fields; untouched
   values sent as loaded; a picklist value not in the options kept), name case, the
   age-to-date-of-birth range in a zone near midnight and on 29 February, the URL schema's
   fallbacks, the match panel and review panel with an axe check.

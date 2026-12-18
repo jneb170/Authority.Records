@@ -81,7 +81,7 @@ describe('the arrest form', () => {
       arrestedAt: '2026-11-20T14:30',
       arrestNum: 'A-1',
       sDateOfBirth: '1990-05-01',
-      sHeightInches: '70',
+      sHeight: '5\'10"',
       sSsn: '***-**-1234',
       sSsnMode: 'keep',
       sIsCitizen: 'yes',
@@ -111,7 +111,7 @@ describe('the arrest form', () => {
       ...values,
       arrestNum: 'x'.repeat(51),
       sLastOrBusinessName: ' ',
-      sHeightInches: '121',
+      sHeight: '10-1',
       sWeightLbs: '0',
       sDateOfBirth: 'not-a-date',
       sDeceasedDate: '2026-01-01',
@@ -125,7 +125,7 @@ describe('the arrest form', () => {
       expect.arrayContaining([
         'arrestNum',
         'sLastOrBusinessName',
-        'sHeightInches',
+        'sHeight',
         'sWeightLbs',
         'sDateOfBirth',
         'sSsn',
@@ -185,7 +185,7 @@ describe('the arrest form', () => {
     );
     const schema = arrestFormSchema({ ...ctx, loadedSnapshot: snap(stored) });
     expect(schema.safeParse({ ...stored, arrestNum: 'A-5' }).success).toBe(true);
-    expect(schema.safeParse({ ...stored, sFirstName: 'Jon' }).error?.issues[0]?.path).toEqual(['sHeightInches']);
+    expect(schema.safeParse({ ...stored, sFirstName: 'Jon' }).error?.issues[0]?.path).toEqual(['sHeight']);
   });
 });
 

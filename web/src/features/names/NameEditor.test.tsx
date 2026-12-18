@@ -424,10 +424,10 @@ describe('the name editor', () => {
     readName.mockResolvedValue({ ...base, version: 'v2', heightInches: 72 });
     await u.click(screen.getByRole('button', { name: 'Record a description' }));
     const dialog = await screen.findByRole('dialog', { name: 'Record a description' });
-    await u.type(within(dialog).getByRole('textbox', { name: 'Height, feet' }), '6');
+    await u.type(within(dialog).getByRole('textbox', { name: 'Height' }), '6');
     await u.click(within(dialog).getByRole('button', { name: 'Record description' }));
     expect(await screen.findByText('Description recorded.')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('textbox', { name: /Height \(ft\)/ })).toHaveValue('6'));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Height' })).toHaveValue('6\'0"'));
     expect(lastName()).toHaveValue('Carterx');
 
     await u.click(screen.getByRole('button', { name: /^Save/ }));
@@ -444,7 +444,7 @@ describe('the name editor', () => {
     readName.mockResolvedValue({ ...base, version: 'v6', heightInches: 72 });
     await u.click(screen.getByRole('button', { name: 'Record a description' }));
     const dialog = await screen.findByRole('dialog', { name: 'Record a description' });
-    await u.type(within(dialog).getByRole('textbox', { name: 'Height, feet' }), '6');
+    await u.type(within(dialog).getByRole('textbox', { name: 'Height' }), '6');
     await u.click(within(dialog).getByRole('button', { name: 'Record description' }));
     expect(await screen.findByText('Description recorded.')).toBeInTheDocument();
     saveName.mockResolvedValue({ ...base, version: 'v7' });

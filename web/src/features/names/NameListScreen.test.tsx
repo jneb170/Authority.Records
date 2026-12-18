@@ -215,7 +215,7 @@ describe('NameListScreen', () => {
   it('asks the on-screen keyboard for digits on the age, weight and height fields', async () => {
     show({});
     await userEvent.click(screen.getByRole('button', { name: 'Refine' }));
-    for (const name of ['Age from', 'Age to', 'Weight from (lb)', 'Height to (in)']) {
+    for (const name of ['Age from', 'Age to', 'Weight from (lb)', 'Height to']) {
       expect(screen.getByRole('textbox', { name })).toHaveAttribute('inputmode', 'numeric');
     }
   });

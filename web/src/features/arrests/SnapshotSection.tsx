@@ -9,6 +9,7 @@ import { Link } from '@tanstack/react-router';
 import { Copy, Undo2 } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { FormTextField, fieldId } from '../../components/form';
+import { FormHeightField } from '../../components/HeightField';
 import { SelectField, TextField } from '../../components/fields';
 import { ArrestPicklists, type NameSnapshot } from './api';
 import { snapshotFields, type ArrestFormValues, type SnapshotValues } from './arrestForm';
@@ -232,14 +233,7 @@ export function SnapshotSection({
               picklist={ArrestPicklists.race}
               loadedId={loaded.sRaceId}
             />
-            <FormTextField
-              {...common}
-              name="sHeightInches"
-              label="Height (inches)"
-              maxLength={3}
-              inputMode="numeric"
-              mono
-            />
+            <FormHeightField {...common} name="sHeight" />
             <FormTextField {...common} name="sWeightLbs" label="Weight (lbs)" maxLength={4} inputMode="numeric" mono />
             <PicklistField
               {...common}
@@ -370,7 +364,7 @@ const personOnlyFields = [
   'sDeceasedDate',
   'sSexId',
   'sRaceId',
-  'sHeightInches',
+  'sHeight',
   'sWeightLbs',
   'sHairColorId',
   'sEyeColorId',

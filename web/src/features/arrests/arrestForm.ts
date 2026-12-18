@@ -4,6 +4,7 @@
 // summary lists every one of them.
 import { z } from 'zod';
 import type { AgencySettings } from '../../api/agency';
+import { heightError, heightInches, heightText } from '../../components/typedHeight';
 import { resolveLocal, toLocalInput } from '../../time/zonedTime';
 import type { Arrest, NameSnapshot, NameSnapshotRequest, UpdateArrestRequest } from './api';
 import type { ReconciledLinks } from './links';
@@ -38,7 +39,7 @@ export const snapshotShape = {
   sRaceId: z.string(),
   sIsCitizen: z.enum(['yes', 'no']),
   sDeceasedDate: z.string(),
-  sHeightInches: z.string(),
+  sHeight: z.string(),
   sWeightLbs: z.string(),
   sHairColorId: z.string(),
   sEyeColorId: z.string(),
@@ -98,7 +99,7 @@ export const blankSnapshot = {
   sRaceId: '',
   sIsCitizen: 'no',
   sDeceasedDate: '',
-  sHeightInches: '',
+  sHeight: '',
   sWeightLbs: '',
   sHairColorId: '',
   sEyeColorId: '',
@@ -214,14 +215,12 @@ export function snapshotRules(v: SnapshotValues, ctx: z.RefinementCtx) {
   if (!v.sLastOrBusinessName.trim()) issue('sLastOrBusinessName', 'Enter the last or business name.');
   for (const [field, width] of Object.entries(snapshotWidths) as [SnapshotField, number][])
     if (String(v[field]).length > width) issue(field, `Must be ${width} characters or fewer.`);
-  // InclusiveBetween(1, 120) and (1, 1000).
-  const whole = (field: 'sHeightInches' | 'sWeightLbs', min: number, top: number, what: string) => {
-    const t = v[field].trim();
-    if (t && !(/^\d+$/.test(t) && Number(t) >= min && Number(t) <= top))
-      issue(field, `${what} must be a whole number from ${min} to ${top}.`);
-  };
-  whole('sHeightInches', 1, 120, 'Height');
-  whole('sWeightLbs', 1, 1000, 'Weight');
+  // InclusiveBetween(1, 120) and (1, 1000); the height typed as 510, 5-10, 5'10" or 70 (components/typedHeight.ts).
+  const height = heightError(v.sHeight);
+  if (height) issue('sHeight', height);
+  const weight = v.sWeightLbs.trim();
+  if (weight && !(/^\d+$/.test(weight) && Number(weight) >= 1 && Number(weight) <= 1000))
+    issue('sWeightLbs', 'Weight must be a whole number from 1 to 1000.');
   const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
   if (v.sDateOfBirth && !isDate(v.sDateOfBirth)) issue('sDateOfBirth', 'Enter a date.');
   if (v.sDeceasedDate && !isDate(v.sDeceasedDate)) issue('sDeceasedDate', 'Enter a date.');
@@ -247,7 +246,7 @@ export const snapshotLabels: Record<SnapshotField, string> = {
   sRaceId: 'Race',
   sIsCitizen: 'US citizen',
   sDeceasedDate: 'Deceased date',
-  sHeightInches: 'Height (inches)',
+  sHeight: 'Height',
   sWeightLbs: 'Weight (lbs)',
   sHairColorId: 'Hair colour',
   sEyeColorId: 'Eye colour',
@@ -292,7 +291,7 @@ export const snapshotServerFields: Record<string, SnapshotField> = {
   raceid: 'sRaceId',
   iscitizen: 'sIsCitizen',
   deceaseddate: 'sDeceasedDate',
-  heightinches: 'sHeightInches',
+  heightinches: 'sHeight',
   weightlbs: 'sWeightLbs',
   haircolorid: 'sHairColorId',
   eyecolorid: 'sEyeColorId',
@@ -347,7 +346,7 @@ export function snapshotValues(stored: NameSnapshot | null | undefined): Snapsho
     sRaceId: s.raceId ?? '',
     sIsCitizen: s.isCitizen ? 'yes' : 'no',
     sDeceasedDate: calendar(s.deceasedDate),
-    sHeightInches: s.heightInches == null ? '' : String(s.heightInches),
+    sHeight: heightText(s.heightInches),
     sWeightLbs: s.weightLbs == null ? '' : String(s.weightLbs),
     sHairColorId: s.hairColorId ?? '',
     sEyeColorId: s.eyeColorId ?? '',
@@ -495,7 +494,7 @@ export function toSnapshotRequest(
     changed(key) ? values[key] || null : (was ?? null);
   const day = (key: 'sDateOfBirth' | 'sDeceasedDate', was: string | null | undefined) =>
     changed(key) ? values[key] || null : calendar(was) || null;
-  const number = (key: 'sHeightInches' | 'sWeightLbs', was: number | null | undefined) =>
+  const number = (key: 'sWeightLbs', was: number | null | undefined) =>
     changed(key) ? (values[key].trim() ? Number(values[key]) : null) : (was ?? null);
   const address = (
     key: 'sPrimaryAddress' | 'sSecondaryAddress',
@@ -533,7 +532,7 @@ export function toSnapshotRequest(
     raceId: id('sRaceId', stored?.raceId),
     isCitizen: changed('sIsCitizen') ? values.sIsCitizen === 'yes' : Boolean(stored?.isCitizen),
     deceasedDate: day('sDeceasedDate', stored?.deceasedDate),
-    heightInches: number('sHeightInches', stored?.heightInches),
+    heightInches: changed('sHeight') ? heightInches(values.sHeight) : (stored?.heightInches ?? null),
     weightLbs: number('sWeightLbs', stored?.weightLbs),
     hairColorId: id('sHairColorId', stored?.hairColorId),
     eyeColorId: id('sEyeColorId', stored?.eyeColorId),

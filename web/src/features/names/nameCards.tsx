@@ -13,6 +13,7 @@ import { LocationPicker } from '../../components/LocationPicker';
 import { SelectField } from '../../components/fields';
 import { locationQuery, NamePicklists, type Name } from './api';
 import { fieldId } from '../../components/form';
+import { FormHeightField } from '../../components/HeightField';
 import { FormCheckbox, FormPicklist, FormText, SsnField, formId } from './nameFields';
 import { fingerprintMaxLength, modusOperandiMaxLength, nameFormLabels, type NameFormValues } from './nameForm';
 import { usePicklistOptions } from './picklists';
@@ -147,22 +148,7 @@ export function NameFields({
                 {...pick(NamePicklists.ethnicity, 'ethnicityId', name?.ethnicityId)}
                 options={ethnicities}
               />
-              <div className={styles.pair}>
-                <FormText
-                  {...b}
-                  name="heightFeet"
-                  label={nameFormLabels.heightFeet}
-                  inputMode="numeric"
-                  maxLength={2}
-                />
-                <FormText
-                  {...b}
-                  name="heightInches"
-                  label={nameFormLabels.heightInches}
-                  inputMode="numeric"
-                  maxLength={2}
-                />
-              </div>
+              <FormHeightField {...b} formId={formId} name="height" label={nameFormLabels.height} />
               <FormText {...b} name="weightLbs" label={nameFormLabels.weightLbs} inputMode="numeric" maxLength={4} />
               <FormPicklist {...pick(NamePicklists.hairColor, 'hairColorId', name?.hairColorId)} options={hairs} />
               <FormPicklist {...pick(NamePicklists.eyeColor, 'eyeColorId', name?.eyeColorId)} options={eyes} />

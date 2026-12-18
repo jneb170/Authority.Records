@@ -98,7 +98,7 @@ describe('the new-name form', () => {
     for (const name of ['Primary phone', 'Other phone']) {
       expect(screen.getByLabelText(name)).toHaveAttribute('type', 'tel');
     }
-    for (const name of ['Weight (lb)']) {
+    for (const name of ['Height', 'Weight (lb)']) {
       expect(screen.getByLabelText(name)).toHaveAttribute('inputmode', 'numeric');
     }
   });

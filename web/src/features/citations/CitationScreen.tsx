@@ -57,6 +57,7 @@ import styles from './citations.module.css';
 import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { Button } from '../../components/Button';
 import { requestHeadingFocus } from '../../layout/focusHeading';
+import { formatHeight } from '../names/nameDisplay';
 
 /** The printed citation's sizes, as the classic header offers them. */
 const printSizes = [
@@ -375,7 +376,7 @@ function CitationRecord({
                               ['Date of birth', snapshot.dateOfBirth ? formatWallDate(snapshot.dateOfBirth) : '—'],
                               ['Sex', label(snapshot.sexId) ?? '—'],
                               ['Race', label(snapshot.raceId) ?? '—'],
-                              ['Height', snapshot.heightInches ? `${snapshot.heightInches} in` : '—'],
+                              ['Height', formatHeight(snapshot.heightInches) ?? '—'],
                               ['Weight', snapshot.weightLbs ? `${snapshot.weightLbs} lb` : '—'],
                               // Masked by the server (***-**-1234); shown exactly as it came.
                               ['SSN', snapshot.socialSecurityNumber || '—'],

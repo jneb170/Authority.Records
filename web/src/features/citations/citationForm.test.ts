@@ -707,7 +707,7 @@ describe('the citation form rules', () => {
   it('checks the snapshot only once it is edited, and accepts the masked SSN kept', () => {
     const loadedSnapshot = loadedSnapshotOf(base);
     // A stored value the save would not send never stops it.
-    const odd = { ...base, sHeightInches: '0' };
+    const odd = { ...base, sHeight: '0' };
     expect(errors(citationFormSchema(ctx({ loadedSnapshot: loadedSnapshotOf(odd) })), odd)).toEqual({});
     expect(base.sSsn).toBe('***-**-1234');
     expect(errors(citationFormSchema(ctx({ loadedSnapshot })), { ...base, sFirstName: 'Ana' })).toEqual({});

@@ -33,7 +33,7 @@ interface FieldChrome {
 }
 
 /** The label with its required marker: hidden from screen readers and spelled out for them instead. */
-function FieldLabel({ label, isRequired }: { label: string; isRequired?: boolean | undefined }) {
+export function FieldLabel({ label, isRequired }: { label: string; isRequired?: boolean | undefined }) {
   return (
     <Label className={styles.label}>
       {label}
