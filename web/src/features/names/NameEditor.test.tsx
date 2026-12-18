@@ -849,7 +849,9 @@ describe('proposed updates on the name', () => {
     await u.click(first);
     await screen.findByText(/Copied into the form/);
     expect(screen.queryByRole('button', { name: 'Copy into the record' })).toBeNull();
-    expect(screen.getByText('Save or release the record to copy this one in.')).toBeInTheDocument();
+    expect(
+      screen.getByText('One at a time: this one can be copied in once the record is saved, or its changes are let go.'),
+    ).toBeInTheDocument();
   });
 
   it('reads the record again when Copy takes the lock, and saves over that version', async () => {
@@ -884,6 +886,82 @@ describe('proposed updates on the name', () => {
     act(() => finish({ ...base, lastOrBusinessName: 'Carterx' }));
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy into the record' })).toBeEnabled();
+  });
+
+  it('keeps edits kept through a lapse when Copy takes the lock again, and the version they began from', async () => {
+    proposals = [waiting];
+    saveName.mockResolvedValue({ ...base, firstName: 'Mark', version: 'v3' });
+    const u = await open({ ...base, version: 'v1' } as Name);
+    await u.type(lastName(), 'x');
+    act(() => lock.setMode('lapsed'));
+    record = { ...base, lastOrBusinessName: 'Carver', version: 'v2' } as Name;
+    await u.click(screen.getByRole('button', { name: 'Copy into the record' }));
+    await screen.findByText(/Copied into the form/);
+    // Not read again over the edits: a save over a version someone saved meanwhile is refused as stale instead.
+    expect(readName).not.toHaveBeenCalled();
+    expect(lastName()).toHaveValue('Carterx');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({
+      expectedVersion: 'v1',
+      lastOrBusinessName: 'Carterx',
+      firstName: 'Mark',
+    });
+  });
+
+  it('sends a number typed over the proposed SSN, and no proposal for it', async () => {
+    proposals = [waiting];
+    saveName.mockResolvedValue({ ...base, firstName: 'Mark', socialSecurityNumber: '***-**-1111' });
+    await show();
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Copy into the record' }));
+    await screen.findByText(/Copied into the form/);
+    await u.click(screen.getByRole('button', { name: 'Type another' }));
+    const ssn = screen.getByRole('textbox', { name: 'SSN' });
+    expect(ssn).toHaveValue('');
+    expect(ssn).toHaveFocus();
+    await u.type(ssn, '123-45-1111');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({
+      firstName: 'Mark',
+      socialSecurityNumber: '123-45-1111',
+      socialSecurityNumberProposalId: null,
+    });
+  });
+
+  it('offers no Keep current for a proposed SSN when the name holds none', async () => {
+    proposals = [waiting];
+    await show({ ...base, socialSecurityNumber: null } as Name);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Copy into the record' }));
+    await screen.findByText(/Copied into the form/);
+    expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveValue('***-**-4321');
+    expect(screen.getByRole('button', { name: 'Type another' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Keep current' })).toBeNull();
+  });
+
+  it('starts one copy at a time, and names the update a dismissal is about', async () => {
+    proposals = [waiting, { ...waiting, id: 'p2', values: { middleName: 'James' } }];
+    await show();
+    const u = userEvent.setup();
+    const [, second] = await screen.findAllByRole('button', { name: 'Dismiss' });
+    if (!second) throw new Error('two proposals expected');
+    await u.click(second);
+    expect(await screen.findByRole('alertdialog', { name: 'Dismiss update 2 of 2?' })).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Keep' }));
+
+    // The record is still being read again after the lock was got.
+    let read: (n: Name) => void = () => {};
+    readName.mockImplementation(() => new Promise<Name>((resolve) => (read = resolve)));
+    const [first] = screen.getAllByRole('button', { name: 'Copy into the record' });
+    if (!first) throw new Error('two proposals expected');
+    await u.click(first);
+    await waitFor(() => expect(readName).toHaveBeenCalledTimes(1));
+    for (const copy of screen.getAllByRole('button', { name: 'Copy into the record' })) expect(copy).toBeDisabled();
+    act(() => read(base));
+    expect(await screen.findByText(/Copied into the form/)).toBeInTheDocument();
+    expect(readName).toHaveBeenCalledTimes(1);
   });
 
   it('says so when the record was saved but the proposal could not be marked applied', async () => {

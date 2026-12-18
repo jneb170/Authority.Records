@@ -47,6 +47,8 @@ export function ProposedUpdates({
   const [dismissing, setDismissing] = useState<string>();
   const [dismissError, setDismissError] = useState<unknown>();
   const [dismissed, setDismissed] = useState(false);
+  // The proposal whose copy is under way (the lock, then the record read again): no copy starts meanwhile.
+  const [copying, setCopying] = useState<string>();
   const noticeRef = useRef<HTMLDivElement>(null);
   // Focus goes to what replaced the button pressed: the copied note, or the notice once the dismissed one has gone.
   const focusCopied = useRef<string>(undefined);
@@ -99,6 +101,7 @@ export function ProposedUpdates({
   const notice = dismissed || dismissError !== undefined;
   if (error) return <ProblemMessage error={error} action="Could not load the proposed updates for this name" />;
   if (list.length === 0 && !notice) return null;
+  const confirmingIndex = confirming ? list.findIndex((p) => p.id === confirming.id) : -1;
 
   return (
     <section className={styles.card} aria-labelledby="name-proposals">
@@ -170,7 +173,9 @@ export function ProposedUpdates({
             {canWrite &&
               (applyingId !== undefined && applyingId !== proposal.id ? (
                 // One at a time: the save marks only the copied one applied, so another waits for that save.
-                <p className={styles.muted}>Save or release the record to copy this one in.</p>
+                <p className={styles.muted}>
+                  One at a time: this one can be copied in once the record is saved, or its changes are let go.
+                </p>
               ) : applyingId === proposal.id ? (
                 <p id={copiedId(proposal.id)} tabIndex={-1} className={styles.proposalCopied} role="status">
                   Copied into the form. Check the details and save the record to apply them; releasing the record
@@ -180,18 +185,25 @@ export function ProposedUpdates({
                 <div className={styles.formActions}>
                   <Button
                     variant="primary"
-                    isDisabled={saving || dismissing === proposal.id}
+                    isDisabled={saving || copying !== undefined || dismissing === proposal.id}
                     onPress={() => {
                       focusCopied.current = proposal.id;
-                      void onCopy(proposal).then((copied) => {
-                        if (!copied && focusCopied.current === proposal.id) focusCopied.current = undefined;
-                      });
+                      setCopying(proposal.id);
+                      void onCopy(proposal)
+                        .catch(() => false)
+                        .then((copied) => {
+                          if (!copied && focusCopied.current === proposal.id) focusCopied.current = undefined;
+                        })
+                        .finally(() => setCopying(undefined));
                     }}
                   >
                     <ClipboardCopy aria-hidden="true" />
                     Copy into the record
                   </Button>
-                  <Button isDisabled={dismissing === proposal.id} onPress={() => setConfirming(proposal)}>
+                  <Button
+                    isDisabled={copying === proposal.id || dismissing === proposal.id}
+                    onPress={() => setConfirming(proposal)}
+                  >
                     {dismissing === proposal.id ? 'Dismissing…' : 'Dismiss'}
                   </Button>
                 </div>
@@ -201,7 +213,12 @@ export function ProposedUpdates({
       })}
       <ConfirmDialog
         isOpen={confirming !== undefined}
-        title="Dismiss these details?"
+        // Named by its number when there are several, as its heading is.
+        title={
+          list.length > 1 && confirmingIndex >= 0
+            ? `Dismiss update ${confirmingIndex + 1} of ${list.length}?`
+            : 'Dismiss these details?'
+        }
         confirmLabel="Dismiss"
         cancelLabel="Keep"
         onCancel={() => setConfirming(undefined)}
