@@ -70,6 +70,7 @@ public sealed class NameDuplicateScanFlowTests : MasterIndexHarness
         Assert.Equal(["NAME_DOB"], queue.Items[1].Evidence.Select(e => e.Code));
         Assert.All(queue.Items, p => Assert.True(p.First.IsAvailable && p.Second.IsAvailable));
         Assert.Equal(6, queue.LastNamesScanned);
+        Assert.False(queue.LastScanCountsWithheld);
         Assert.NotNull(queue.LastScanCompletedAtUtc);
     }
 

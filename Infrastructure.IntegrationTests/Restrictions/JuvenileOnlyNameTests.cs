@@ -430,6 +430,8 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         Assert.Equal(0, scan.PairsFound);
         var adminQueue = await Send(new GetNameDuplicateCandidatesQuery());
         Assert.Equal(0, adminQueue.LastPairsFound);
+        // And says so, so the queue shows when the scan ran, never "0 pairs added" (classic retirement B9).
+        Assert.True(adminQueue.LastScanCountsWithheld);
         Assert.DoesNotContain(adminQueue.Items, p => p.First.NameId == people.Juvenile || p.Second.NameId == people.Juvenile);
         Assert.Equal(adminQueue.Items.Count, adminQueue.OpenCount);
 
@@ -441,6 +443,7 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         ActAsReader(Reader.Holder);
         var queue = await WithAsync(Permissions.NameMerge, () => Send(new GetNameDuplicateCandidatesQuery()));
         Assert.Contains(queue.Items, p => p.First.NameId == people.Juvenile || p.Second.NameId == people.Juvenile);
+        Assert.False(queue.LastScanCountsWithheld);
 
         // A second scan by the administrator does not take the pair off as no longer matching.
         ActAs(Guid.NewGuid(), AgencyA);

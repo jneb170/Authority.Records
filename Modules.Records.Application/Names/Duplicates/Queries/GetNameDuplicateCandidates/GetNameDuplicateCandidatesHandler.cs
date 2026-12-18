@@ -85,7 +85,8 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
             state?.LastScanCompletedAtUtc,
             countsShown ? state?.LastNamesScanned ?? 0 : 0,
             countsShown ? state?.LastPairsFound ?? 0 : 0,
-            countsShown ? state?.LastPairsClosed ?? 0 : 0);
+            countsShown ? state?.LastPairsClosed ?? 0 : 0,
+            LastScanCountsWithheld: !countsShown);
     }
 
     /// <summary>Evidence from its stored codes; a code no longer in the catalogue is left out.</summary>

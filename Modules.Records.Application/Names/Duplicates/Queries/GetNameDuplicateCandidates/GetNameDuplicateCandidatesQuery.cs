@@ -23,6 +23,11 @@ public sealed record GetNameDuplicateCandidatesQuery(
     public const int MaxPageSize = 100;
 }
 
+/// <param name="LastScanCountsWithheld">
+/// True when the last scan's counts (<see cref="LastNamesScanned"/>, <see cref="LastPairsFound"/>,
+/// <see cref="LastPairsClosed"/>) are withheld from this reviewer, and given as 0: they are of the whole index, and the
+/// index holds a name hidden from them (roadmap 1.3, D15). The queue then says when the scan ran, never "0 pairs added".
+/// </param>
 public sealed record NameDuplicatePageDto(
     IReadOnlyList<NameDuplicateCandidateDto> Items,
     int TotalCount,
@@ -30,7 +35,8 @@ public sealed record NameDuplicatePageDto(
     DateTime? LastScanCompletedAtUtc,
     int LastNamesScanned,
     int LastPairsFound,
-    int LastPairsClosed) : IAuditSubjects
+    int LastPairsClosed,
+    bool LastScanCountsWithheld = false) : IAuditSubjects
 {
     /// <summary>Both names of every pair on the page: each was shown to the reviewer.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => Items
