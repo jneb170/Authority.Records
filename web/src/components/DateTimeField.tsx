@@ -191,7 +191,9 @@ export function DateTimeField({
         </p>
       )}
       {shownError && (
-        <p id={errorId} className={styles.error}>
+        // The field's own "not understood" appears as the time is left, so it is announced; a form's error is announced
+        // by its error summary, as TextField's is.
+        <p id={errorId} className={styles.error} role={shownError === timeNotUnderstood ? 'alert' : undefined}>
           {shownError}
         </p>
       )}

@@ -15,6 +15,7 @@ function Harness({
   onValue?: (v: string) => void;
   error?: string;
   isReadOnly?: boolean;
+  isDisabled?: boolean;
   showNow?: boolean;
   timeZone?: string;
 }) {
@@ -117,6 +118,28 @@ describe('DateTimeField', () => {
     render(<Harness error="Enter a date and time." />);
     expect(date()).toHaveAccessibleDescription(/Enter a date and time\./);
     expect(time()).toHaveAccessibleDescription(/Enter a date and time\./);
+  });
+
+  it('keeps a date the browser holds half typed, which fires no change, as entered when the date is left', () => {
+    render(<Harness />);
+    Object.defineProperty(date(), 'validity', { value: { badInput: true }, configurable: true });
+    fireEvent.blur(date());
+    expect(value()).toBe('?T');
+  });
+
+  it('announces a time it does not understand as the time is left', async () => {
+    render(<Harness initial="2026-11-26T08:00" />);
+    await userEvent.clear(time());
+    await userEvent.type(time(), '2400');
+    await userEvent.tab();
+    expect(screen.getByRole('alert')).toHaveTextContent('Type a time such as 1430, 14:30 or 2:30p.');
+  });
+
+  it('disables both parts and offers no Now when disabled', () => {
+    render(<Harness initial="2026-11-26T08:00" isDisabled />);
+    expect(date()).toBeDisabled();
+    expect(time()).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /now/ })).toBeNull();
   });
 
   it('offers no Now when read only, for a time never now, or before the zone is known', () => {
