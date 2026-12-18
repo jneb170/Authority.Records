@@ -174,7 +174,6 @@ export function DateTimeField({
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
-            enterKeyHint="next"
           />
         </AriaTextField>
         {showNow && editable && timeZone && (
