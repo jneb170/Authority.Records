@@ -230,7 +230,8 @@ else
 
     /// <summary>
     /// "2 arrests, 0 citations, …" for the record types the reviewer can read; empty when they can read none. A count
-    /// the server withheld (null) is left out, never shown as 0 (roadmap 1.3, as NameLinksPanel lists only readable kinds).
+    /// the server withheld (null) is left out, never shown as 0 (roadmap 1.3, as the React name's linked records list
+    /// only readable kinds).
     /// </summary>
     internal static string LinkedCounts(NameMergeSideDto side) => string.Join(", ", new (int? Count, string Kind)[]
         {
