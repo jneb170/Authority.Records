@@ -9,7 +9,13 @@ import type { DuplicateStatus } from './duplicatesApi';
 const statusWords = { dismissed: 'Dismissed', closed: 'Closed', merged: 'Merged' } as const;
 type StatusWord = keyof typeof statusWords;
 
-const recordNumber = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional().catch(undefined);
+// A number, or digits the router left as text (a classic bookmark's "?first=010005", which the Blazor page read as 10005).
+const recordNumber = z
+  .preprocess(
+    (v) => (typeof v === 'string' && /^\d{1,15}$/.test(v) ? Number(v) : v),
+    z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
+  )
+  .catch(undefined);
 
 export const duplicatesSearch = z.object({
   status: z

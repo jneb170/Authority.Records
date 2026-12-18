@@ -244,8 +244,9 @@ function MergePair({
       setResult(done);
       focusWhenPresent(() => resultRef.current);
       // Every record linked to the retired name moved: whatever was read of names, records and queues is read again, but
-      // the two compared, which are not compared again until the reviewer asks (each comparison is an audited view).
-      queryClient.removeQueries({ queryKey: duplicateKeys.preview(first, second) });
+      // the two compared, which are not compared again until the reviewer asks (each comparison is an audited view). Every
+      // other comparison kept is dropped too: one holding either name would show it as before the merge.
+      queryClient.removeQueries({ queryKey: duplicateKeys.previews });
       await queryClient.invalidateQueries();
     },
     onError: (e) => {

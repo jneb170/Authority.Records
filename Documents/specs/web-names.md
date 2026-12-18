@@ -506,7 +506,8 @@ so it says nothing the counts did not about whether a hidden name exists. The re
   result says what moved and what was kept, with a link to the survivor and back to the queue, and takes
   focus. A refusal shows its problem, reads the preview again and gives the focus back to the merge button; a
   reason error goes on the field.
-  Leaving with a survivor picked, a field picked or a reason typed asks first ("Leave without merging?").
+  Leaving with a survivor picked, a field picked or a reason typed asks first ("Leave without merging?"), but not
+  while the merge is being sent (the server finishes it either way; the name's merge history then shows it).
 - **Name screen:** a "Merge" card links the merge screen with the name's number filled in, for a holder
   of `name.merge`, when the name is not merged away and nobody else holds it. The "More in the classic
   view" card keeps print only (B10). The menu's "Possible duplicate names" is a React route.

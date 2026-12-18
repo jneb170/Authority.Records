@@ -26,6 +26,7 @@ export const duplicatePageSize = 25;
 export const duplicateKeys = {
   all: ['names', 'duplicates'] as const,
   page: (status: DuplicateStatus, page: number) => ['names', 'duplicates', status, page] as const,
+  previews: ['names', 'merge-preview'] as const,
   preview: (first: number, second: number) => ['names', 'merge-preview', first, second] as const,
 };
 
