@@ -991,7 +991,8 @@ internal static class AuditLogQueryExecutor
             ids => Visible(db.CitationReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, false)),
-            "/citations/",
+            // The React citation, found by its number (classic retirement B6).
+            "/app/citations/by-number/",
             links,
             cancellationToken);
 

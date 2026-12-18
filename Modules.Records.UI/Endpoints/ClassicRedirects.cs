@@ -81,7 +81,7 @@ public static class ClassicRedirects
     /// Every removed route (classic retirement A1: the home page, and the incident, arrest and citation lists and create
     /// forms; A2: the location list and create form, the case list and the name create form; B17: the case page; B1: the
     /// Users page; B3: the five Relationships pages; A4: the location page; B4: the incident page; B5: the two Picklists
-    /// pages and the Charges page).
+    /// pages and the Charges page; B6: the citation page and its Texas print page).
     /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [
@@ -148,6 +148,15 @@ public static class ClassicRedirects
         // The Charges page (B5b), with its one policy met by either permission: charge.seed (a Supervisor, who browses the
         // catalog) or admin.charges (who changes it). The page read no query parameter.
         new("/admin/charges", "/app/admin/charges", [PermissionPolicyProvider.AnyOf(Permissions.ChargeSeed, Permissions.AdminCharges)]),
+        // The citation page and its print page (B6), each with its citation.read policy, land on the React citation, found
+        // by its number. The page opened under an incident carried that incident's number too, which the screen does not
+        // need: its refusal still names both, as the page's did. The page's ?autoModify=true is not passed on: the React
+        // citation has no switch to carry it to, so it opens to read and is put in Modify by its own button. The print
+        // page's ?size= is not either: the React citation's Print offers both sizes of the server's PDF.
+        new("/citations/{CitationRecordNumber:long}", "/app/citations/by-number/{CitationRecordNumber}", [Permissions.CitationRead]),
+        new("/incidents/{IncidentRecordNumber:long}/citations/{CitationRecordNumber:long}", "/app/citations/by-number/{CitationRecordNumber}",
+            [Permissions.CitationRead]),
+        new("/citations/{CitationRecordNumber:long}/texas-print", "/app/citations/by-number/{CitationRecordNumber}", [Permissions.CitationRead]),
     ];
 
     /// <summary>Maps each row as a GET and HEAD endpoint. Beside <see cref="WebAppEndpoints.MapWebApp"/>.</summary>

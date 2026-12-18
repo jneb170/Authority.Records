@@ -33,8 +33,8 @@ namespace Modules.Records.UI.Api;
 /// <summary>
 /// Citations over HTTP (roadmap 1.25 slice C): list, read, create, save under the record lock, issuing and what
 /// blocks it, delete and restore, the citation's charges, incidents and narratives, the charge statute and the notices
-/// its print carries, and the citations on an incident. Each endpoint sends the MediatR request the citation pages send
-/// (see <c>CitationService</c> and <c>NarrativeService</c>), so permissions, validation, the demo quota, lock ownership
+/// its print carries, and the citations on an incident. Each endpoint sends the MediatR request the classic citation
+/// pages sent (they went in classic retirement B6), so permissions, validation, the demo quota, lock ownership
 /// and the issue rule are the server's. The tenant query filters decide what exists: another agency's citation is a 404.
 /// </summary>
 /// <remarks>

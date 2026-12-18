@@ -3,7 +3,6 @@ using Modules.Records.Application.Charges.Commands.UnlinkChargeFromArrest;
 using Modules.Records.Application.Charges.Commands.UnlinkChargeFromCitation;
 using Modules.Records.Application.Charges.Commands.UnlinkChargeFromIncident;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
-using Modules.Records.Application.Charges.Queries.GetChargesByCitation;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.Charges.Queries.SearchCharges;
 using Modules.Records.Application.DTOs;
@@ -29,9 +28,6 @@ public sealed class ChargeService : IChargeService
 
     public Task<IReadOnlyList<RecordChargeDto>> GetByArrestAsync(Guid arrestId) =>
         _sender.Send(new GetChargesByArrestQuery(arrestId));
-
-    public Task<IReadOnlyList<RecordChargeDto>> GetByCitationAsync(Guid citationId) =>
-        _sender.Send(new GetChargesByCitationQuery(citationId));
 
     public Task UnlinkFromIncidentAsync(Guid incidentId, Guid chargeId) =>
         _sender.Send(new UnlinkChargeFromIncidentCommand(incidentId, chargeId));

@@ -36,7 +36,7 @@ namespace Modules.Records.UI.Services.Audit;
 /// </para>
 /// <para>
 /// The record a refused page is about is named as the row's subject, as a refused view names its record: a page's
-/// <c>RecordNumber</c> by its folder (an arrest's page, a citation's or a name's; a case page
+/// <c>RecordNumber</c> by its folder (an arrest's page or a name's; a case page
 /// is found by its incident's number), an <c>IncidentRecordNumber</c> as the incident, and on a classic redirect a number
 /// named by its record type (<c>ArrestRecordNumber</c> and the like) as that record.
 /// </para>
@@ -121,8 +121,8 @@ public sealed class PageRefusalAuditRecorder(
     {
         try
         {
-            // The router adds a null for each parameter of the page's other templates (CitationDetails' IncidentRecordNumber
-            // when reached at /citations/{n}); HTTP has none. A null names nothing, so it is left out of both.
+            // The router adds a null for each parameter of the page's other templates (ArrestDetails' IncidentRecordNumber
+            // when reached at /arrests/{n}); HTTP has none. A null names nothing, so it is left out of both.
             var values = string.Join('\n', (routeValues ?? [])
                 .Where(v => v.Value is not null)
                 .OrderBy(v => v.Key, StringComparer.Ordinal)
@@ -245,7 +245,6 @@ public sealed class PageRefusalAuditRecorder(
     private static readonly Dictionary<string, string> RecordOfFolder = new(StringComparer.Ordinal)
     {
         ["Arrests"] = AuditSubjects.Arrest,
-        ["Citations"] = AuditSubjects.Citation,
         ["Cases"] = AuditSubjects.Incident,
         ["Names"] = AuditSubjects.Name,
     };

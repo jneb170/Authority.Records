@@ -32,8 +32,8 @@ public sealed class PageRefusalAuditRecorderTests
     [Fact]
     public async Task The_circuits_render_of_a_refusal_just_recorded_over_http_is_the_same_attempt()
     {
-        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
-        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
+        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
+        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
 
         Assert.Single(_rows.Entries);
     }
@@ -41,10 +41,10 @@ public sealed class PageRefusalAuditRecorderTests
     [Fact]
     public async Task The_routers_null_for_another_templates_parameter_does_not_part_the_twins()
     {
-        // CitationDetails has two templates; reached at /citations/{n}, the router adds IncidentRecordNumber = null, which
+        // ArrestDetails has two templates; reached at /arrests/{n}, the router adds IncidentRecordNumber = null, which
         // the HTTP request's values do not have.
-        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
-        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound,
+        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
+        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound,
             [new("RecordNumber", 10023L), new("IncidentRecordNumber", null)], inCircuit: true);
 
         Assert.Single(_rows.Entries);
@@ -65,7 +65,7 @@ public sealed class PageRefusalAuditRecorderTests
     [Fact]
     public async Task The_refused_record_is_the_rows_subject()
     {
-        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound,
+        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound,
             [new("IncidentRecordNumber", 500L), new("RecordNumber", 10023L)]);
         await _recorder.RecordAsync("Cases.CaseDetails", ["case.read"], PageRefusalKind.Role, [new("RecordNumber", 500L)]);
         await _recorder.RecordAsync("/Cases/FilingPacketPdf", ["case.work"], PageRefusalKind.Role, [new("RecordNumber", 7L)]);
@@ -74,10 +74,10 @@ public sealed class PageRefusalAuditRecorderTests
             ["arrest.read"], PageRefusalKind.NotFound, [new("IncidentRecordNumber", 500L), new("ArrestRecordNumber", 10031L)]);
 
         Assert.Collection(_rows.Entries,
-            citation =>
+            arrest =>
             {
-                Assert.Equal([AuditSubject.ByNumber(AuditSubjects.Citation, 10023), AuditSubject.ByNumber(AuditSubjects.Incident, 500)], citation.Subjects);
-                Assert.Equal("Refused (no permission): page Citations.CitationDetails (citation 10023).", citation.Message);
+                Assert.Equal([AuditSubject.ByNumber(AuditSubjects.Arrest, 10023), AuditSubject.ByNumber(AuditSubjects.Incident, 500)], arrest.Subjects);
+                Assert.Equal("Refused (no permission): page Arrests.ArrestDetails (arrest 10023).", arrest.Message);
             },
             // A case page is found by its incident's number.
             casePage => Assert.Equal([AuditSubject.ByNumber(AuditSubjects.Incident, 500)], casePage.Subjects),
@@ -114,13 +114,13 @@ public sealed class PageRefusalAuditRecorderTests
     [Fact]
     public async Task Every_refusal_over_http_is_written_and_only_an_identical_one_is_coalesced()
     {
-        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
-        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
+        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
+        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
         // Another record, then the window gone by: neither is the HTTP refusal's twin.
-        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound,
+        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound,
             [new("RecordNumber", 10024L)], inCircuit: true);
         _clock.Advance(AuditReadCoalescer.Window);
-        await _recorder.RecordAsync("Citations.CitationDetails", ["citation.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
+        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
 
         Assert.Equal(4, _rows.Entries.Count);
     }

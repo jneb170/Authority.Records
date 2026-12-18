@@ -137,6 +137,10 @@ describe('a new citation', () => {
 
   it('does not ask a role that cannot search names for a defendant, which the server allows', async () => {
     mount();
+    // Never the classic page, which went in classic retirement B6b.
+    expect(screen.getByText(/Your role cannot search names/)).toHaveTextContent(
+      'Your role cannot search names: record the defendant’s details on the citation after it is created. Linking a name record needs a role that can search names.',
+    );
     await create();
     await waitFor(() => expect(posted).toHaveLength(1));
   });

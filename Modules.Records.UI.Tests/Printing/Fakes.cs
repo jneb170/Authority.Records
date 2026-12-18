@@ -1,11 +1,10 @@
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
-using Modules.Records.Domain.Common.Violations;
 using Modules.Records.UI.Services;
 
 namespace Modules.Records.UI.Tests.Printing;
 
-/// <summary>Minimal hand-built stubs — the builder only calls one method on each service. Everything
+/// <summary>Minimal hand-built stubs — the builder only calls a few methods on each service. Everything
 /// else throws so an accidental new dependency surfaces loudly in tests.</summary>
 internal sealed class FakeCitationService : ICitationService
 {
@@ -27,23 +26,7 @@ internal sealed class FakeCitationService : ICitationService
     public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueProblemsAsync(Guid id)
         => Task.FromResult<IReadOnlyList<CitationIssueProblem>?>(_citation is null ? null : _issueProblems);
 
-    public Task<IReadOnlyList<CitationIssueProblem>?> GetIssueWarningsAsync(Guid id) => throw new NotImplementedException();
     public Task<CitationDto?> GetByRecordNumberAsync(long recordNumber) => Task.FromResult(_citation);
-
-    public Task<CitationDto?> GetByIdAsync(Guid id) => throw new NotImplementedException();
-    public Task<IReadOnlyList<CitationDto>> GetByJurisdictionAsync() => throw new NotImplementedException();
-    public Task<IReadOnlyList<CitationDto>> GetByIncidentAsync(Guid incidentId) => throw new NotImplementedException();
-    public Task<IReadOnlyList<IncidentCitationLinkDto>> GetLinkedIncidentsAsync(Guid citationId) => throw new NotImplementedException();
-    public Task LinkToIncidentAsync(Guid citationId, Guid incidentId) => throw new NotImplementedException();
-    public Task UnlinkFromIncidentAsync(Guid citationId, Guid incidentId) => throw new NotImplementedException();
-    public Task IssueAsync(Guid id) => throw new NotImplementedException();
-    public Task SavePageAsync(Guid id, Guid? defendantNameId, string description, DateTime issueDate, Guid? courtId = null, string citationNum = "", Guid? locationId = null, NameSnapshotInput? atTimeOfName = null, CitationOfficerProfileInput? officerProfile = null, CitationTexasDetailsInput? texasDetails = null, CitationVehicleInput? vehicle = null, CitationOffenseDetailsInput? offenseDetails = null, IReadOnlyCollection<ViolationFlagKey>? violationFlags = null, IReadOnlyCollection<Guid>? incidentIdsToAdd = null, IReadOnlyCollection<Guid>? incidentIdsToRemove = null, IReadOnlyCollection<Guid>? chargeIdsToAdd = null, IReadOnlyCollection<Guid>? chargeIdsToRemove = null, string? entryTimeZoneId = null, AmbiguousTimeChoice? issueDateChoice = null, Guid? expectedVersion = null, string? correctionReason = null) => throw new NotImplementedException();
-    public Task<IReadOnlyList<Modules.Records.Application.Citations.Queries.GetCitationCorrections.CitationCorrectionDto>?> GetCorrectionsAsync(Guid id) => throw new NotImplementedException();
-    public Task AcquireLockAsync(Guid id) => throw new NotImplementedException();
-    public Task RenewLockAsync(Guid id) => throw new NotImplementedException();
-    public Task ReleaseLockAsync(Guid id) => throw new NotImplementedException();
-    public Task SoftDeleteAsync(Guid id) => throw new NotImplementedException();
-    public Task RestoreAsync(Guid id) => throw new NotImplementedException();
 }
 
 internal sealed class FakePicklistService : IPicklistService
@@ -70,7 +53,6 @@ internal sealed class FakeAgencyConfigurationService : IAgencyConfigurationServi
             : null);
 
     public Task<IReadOnlyList<AgencyConfigurationDto>> GetAllAsync() => throw new NotImplementedException();
-    public Task<Modules.Records.Application.Configurations.Queries.GetClientSettings.ClientSettingsDto> GetClientSettingsAsync() => throw new NotImplementedException();
     public Task SetAsync(string key, string value) => throw new NotImplementedException();
     public Task DeleteAsync(string key) => throw new NotImplementedException();
     public Task<Modules.Records.Application.Configurations.Queries.GetAgencySettings.AgencySettingsView> GetSettingsAsync() => throw new NotImplementedException();
@@ -81,7 +63,6 @@ internal sealed class FakeAgencyConfigurationService : IAgencyConfigurationServi
     public Task<Modules.Records.Application.Configurations.Transfer.ConfigurationImportResult> ImportAsync(
         Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument document, string baseFingerprint, bool changeStateAndTimeZone) => throw new NotImplementedException();
     public Task<string> GenerateArrestNumAsync() => throw new NotImplementedException();
-    public Task<string> GenerateCitationNumAsync() => throw new NotImplementedException();
 }
 
 internal sealed class FakeLocationService : ILocationService

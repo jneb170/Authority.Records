@@ -9,7 +9,9 @@
 /cases	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /citations	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /citations/create	Admin,Investigator,Officer,Records,RecordsSupervisor,Supervisor
+/citations/{CitationRecordNumber:long}	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /citations/{CitationRecordNumber:long}/relationships	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
+/citations/{CitationRecordNumber:long}/texas-print	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/create	Admin,InternalAffairs,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/{IncidentRecordNumber:long}	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
@@ -17,6 +19,7 @@
 /incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}/relationships	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/{IncidentRecordNumber:long}/case	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/{IncidentRecordNumber:long}/citations/create	Admin,Investigator,Officer,Records,RecordsSupervisor,Supervisor
+/incidents/{IncidentRecordNumber:long}/citations/{CitationRecordNumber:long}	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/{IncidentRecordNumber:long}/citations/{CitationRecordNumber:long}/relationships	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /incidents/{IncidentRecordNumber:long}/relationships	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /locations	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Super,Supervisor

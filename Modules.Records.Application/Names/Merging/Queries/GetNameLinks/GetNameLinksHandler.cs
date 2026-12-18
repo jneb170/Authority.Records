@@ -51,7 +51,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                 .Where(c => c.JurisdictionId == jurisdictionId && c.DefendantNameId == request.NameId)
                 .Select(c => new { c.Id, c.RecordNumber, c.CitationNum, c.IssueDate })
                 .ToListAsync(cancellationToken))
-            .Select(c => new NameLinkDto(NameLinkRecordTypes.Citation, c.Id, $"Citation {c.CitationNum}", $"/citations/{c.RecordNumber}", c.IssueDate)));
+            .Select(c => new NameLinkDto(NameLinkRecordTypes.Citation, c.Id, $"Citation {c.CitationNum}", $"{CitationPath}/{c.RecordNumber}", c.IssueDate)));
 
         // The agency filter limits filings to the reader's agency; a filing is part of a case (roadmap 1.3), and only of one
         // within the reader's case read scope (PR 5).
@@ -260,16 +260,19 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
     };
 
     /// <summary>
-    /// An incident's address by its number: the React screen (classic retirement B4). Arrests and citations keep their
-    /// classic pages until B11 and B6.
+    /// An incident's address by its number: the React screen (classic retirement B4). Arrests keep their classic page
+    /// until B11.
     /// </summary>
     private const string IncidentPath = "/app/incidents/by-number";
+
+    /// <summary>A citation's address by its number: the React screen (classic retirement B6).</summary>
+    private const string CitationPath = "/app/citations/by-number";
 
     private static string OwnerPath(string ownerType) => ownerType switch
     {
         InvolvementOwnerTypes.Incident => IncidentPath,
         InvolvementOwnerTypes.Arrest => "/arrests",
-        InvolvementOwnerTypes.Citation => "/citations",
+        InvolvementOwnerTypes.Citation => CitationPath,
         _ => IncidentPath
     };
 }

@@ -68,7 +68,11 @@ const releases = vi.fn();
 const navigate = vi.fn(() => Promise.resolve());
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children }: { children: ReactNode }) => <a href="/app/property">{children}</a>,
+  Link: ({ children, to, params }: { children: ReactNode; to?: string; params?: Record<string, string> }) => (
+    <a href="/app/property" data-to={to} data-params={params ? JSON.stringify(params) : undefined}>
+      {children}
+    </a>
+  ),
   useBlocker: () => ({ status: 'idle' }),
   useNavigate: () => navigate,
   useRouterState: () => undefined,
@@ -204,6 +208,34 @@ describe('PropertyScreen', () => {
     expect(within(card).getByText('Evidence')).toBeInTheDocument();
     expect(within(card).getByText('Arrests are withheld: your roles cannot read them.')).toBeInTheDocument();
     expect(within(card).queryByText('Not on any report you can open.')).not.toBeInTheDocument();
+  });
+
+  it('opens a citation report in the app by its id, as the other report types (the classic page went in B6b)', async () => {
+    reports = {
+      involvements: [
+        {
+          id: 'inv-2',
+          indexType: 'Property',
+          indexEntryId: base.id,
+          ownerType: 'Citation',
+          ownerId: 'cit-1',
+          ownerRecordNumber: 10009,
+          ownerNumber: 'CT-26-0009',
+          roleId: 'role-1',
+          roleValue: 'EVIDENCE',
+          roleLabel: 'Evidence',
+          sequenceNumber: 1,
+          involvedOn: null,
+          linkedAtUtc: '2026-11-20T15:00:00Z',
+        },
+      ],
+      withheldReportTypes: [],
+    };
+    show();
+    const card = await screen.findByRole('region', { name: 'Your agency’s reports' });
+    const link = (await within(card).findByText('Citation CT-26-0009')).closest('a');
+    expect(link).toHaveAttribute('data-to', '/citations/$citationId');
+    expect(link).toHaveAttribute('data-params', JSON.stringify({ citationId: 'cit-1' }));
   });
 
   it('says every report type is withheld, and lists nothing, when the user can read none', async () => {

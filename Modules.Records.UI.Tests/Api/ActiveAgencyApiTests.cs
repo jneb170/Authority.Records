@@ -170,7 +170,7 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
     [Fact]
     public async Task The_pages_and_images_outside_the_api_follow_the_session_too()
     {
-        // The classic citation PDF page and the mugshot endpoint are not under /api: their agency was the account's own
+        // The citation PDF page and the mugshot endpoint are not under /api: their agency was the account's own
         // until the classic header followed the session (D19). Now they answer the session's agency's records only.
         var f = await TwoAgencyAccountAsync();
         using var client = await host.SignedInAsync(f.Account);
@@ -546,16 +546,17 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
         string[] corePages = ["/names/duplicates", "/admin/picklists", "/names/create", "/locations/create"];
 
         // Working in its agency, each is served, as before; a removed page's address is followed to its React screen
-        // (classic retirement A1 and A2), its policy kept.
+        // (classic retirement A1, A2 and B6), its policy kept.
         async Task ServedAsync(ApiClient who, long number, string image)
         {
-            foreach (var page in new[] { "/names/duplicates", $"/citations/{number}", $"/citations/{number}/texas-pdf" })
+            foreach (var page in new[] { "/names/duplicates", $"/citations/{number}/texas-pdf" })
                 Assert.Equal(HttpStatusCode.OK, (await who.GetAsync(page)).StatusCode);
             foreach (var (address, target) in new[]
                      {
                          ("/incidents", "/app/incidents"), ("/citations", "/app/citations"),
                          ("/names/create", "/app/names/new"), ("/locations/create", "/app/locations/new"),
                          ("/admin/picklists", "/app/admin/picklists"),
+                         ($"/citations/{number}", $"/app/citations/by-number/{number}"),
                      })
             {
                 var redirect = await who.GetAsync(address);

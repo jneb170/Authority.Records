@@ -275,6 +275,9 @@ describe('the citation record', () => {
       expect(link.getAttribute('rel')).toContain('noopener');
     }
     expect(container.querySelector('a[href*="texas-print"]')).toBeNull();
+    // The classic page went in B6b: no link back to it, by name or by address.
+    expect(screen.queryByRole('link', { name: /classic view/ })).toBeNull();
+    expect(container.querySelector('a[href="/citations/40001"]')).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
   });
 

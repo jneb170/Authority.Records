@@ -63,17 +63,17 @@ public sealed class PageRefusalAuditTests(ApiTestHost host) : IClassFixture<ApiT
         // A record type the role cannot read at all answers 404 and leaves the browser on the address; the circuit then
         // routes it again, and its render is coalesced with this row (PageRefusalAuditRecorderTests), which it can only
         // be if both carry the same values.
-        var noCitations = Guid.NewGuid();
-        await host.SetAgencyRolePermissionsAsync(noCitations, RoleNames.Dispatcher,
-            RolePermissions.For(RoleNames.Dispatcher).Where(p => p != Permissions.CitationRead).ToArray());
-        var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, noCitations);
+        var noArrests = Guid.NewGuid();
+        await host.SetAgencyRolePermissionsAsync(noArrests, RoleNames.Dispatcher,
+            RolePermissions.For(RoleNames.Dispatcher).Where(p => p != Permissions.ArrestRead).ToArray());
+        var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, noArrests);
         using var client = await host.SignedInAsync(dispatcher);
 
-        var refused = await client.GetAsync("/citations/123456789");
+        var refused = await client.GetAsync("/arrests/123456789");
 
         Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
         var row = Assert.Single(await host.AuditRowsForAsync(dispatcher.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
-        Assert.Equal("Citations.CitationDetails", row.RequestName);
+        Assert.Equal("Arrests.ArrestDetails", row.RequestName);
         Assert.Equal("NotFound", JsonDocument.Parse(row.Payload).RootElement.GetProperty("Refusal").GetString());
         // Typed by the route's constraint, as the router types it: a nine-digit record number is kept, not read as an SSN.
         Assert.Equal(123456789, JsonDocument.Parse(row.Payload).RootElement.GetProperty("RouteValues").GetProperty("RecordNumber").GetInt64());

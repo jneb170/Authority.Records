@@ -8,7 +8,8 @@
 @inject FragmentLanding Landing
 
 @*
-    An arrest's or citation's NIBRS arrestee data (roadmap 1.2 PR 8), shared by both pages: how the apprehension is
+    An arrest's or citation's NIBRS arrestee data (roadmap 1.2 PR 8), on the classic arrest page (the classic citation
+    page that also showed it went in classic retirement B6, for the React citation's ArresteeNibrsSection): how the apprehension is
     reported (an Arrestee Segment on its linked incidents, its own Group B Arrest Report, not yet, or not at all), DE 41 to
     DE 52, the other records of the apprehension, the linked incidents with the "report as arrestee" switch, the findings,
     and the Group B report status. Blank fields take the record's suggestions when saved. The commands check everything;
@@ -387,7 +388,7 @@
     }
 
     private static string RecordHref(NibrsArrestRecordDto record) =>
-        record.Kind == NibrsArrestSourceKind.Arrest ? $"arrests/{record.RecordNumber}" : $"citations/{record.RecordNumber}";
+        record.Kind == NibrsArrestSourceKind.Arrest ? $"arrests/{record.RecordNumber}" : $"app/citations/by-number/{record.RecordNumber}";
 
     private RenderFragment FormBlock(ArresteeForm form) => __builder =>
     {
