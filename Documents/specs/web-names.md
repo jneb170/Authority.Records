@@ -336,12 +336,16 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   card, "Proposed updates", under the other areas' sections (warrants stay first), over
   `GET /names/{id}/proposed-updates` (`name.read`), shown only when one waits and never on a
   merged-away name (the server shows them on the survivor). Each says when it was entered (the
-  agency's zone and clock) and by whom for a reader of display names (`records.read`), why
+  agency's zone and clock) and by whom for a reader of display names (`records.read`), numbered
+  when there are several ("Update 1 of 2", since two can share the minute and the user), why
   (automatic linking matched the FBI number), and a table of each detail it holds: what the
   record holds now and what was entered. Picklist values by label, read with the record's; an
   SSN only as the API answers it, both masked. With `name.write` (not merged away, no refused
-  stale save, not taken over): **Copy into the record** takes the lock (Modify) unless held,
-  puts only the proposal's details over the form's, each marked changed (a phone is its number
+  stale save, not taken over, no save under way): **Copy into the record** takes the lock
+  (Modify) unless held, and then, with nothing unsaved, reads the name again and begins the edit
+  from that version (the holder may have saved meanwhile; the Blazor page's
+  `StartModifyModeAsync` reloads the same way). It puts only the proposal's details over the
+  form's, each marked changed (a phone is its number
   and extension together, as the Blazor page copies them), and says, focused, that they are in
   the form and the save applies them. The save then marks the proposal applied
   (`POST /name-proposed-updates/{id}/resolve`, `applied: true`) after `PUT /names/{id}` and
