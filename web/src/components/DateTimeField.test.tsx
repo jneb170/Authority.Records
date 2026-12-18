@@ -135,6 +135,15 @@ describe('DateTimeField', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Type a time such as 1430, 14:30 or 2:30p.');
   });
 
+  it("announces a time it does not understand even where the form's error stood", async () => {
+    render(<Harness initial="2026-11-26T08:00" error="Enter a date and time." />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await userEvent.clear(time());
+    await userEvent.type(time(), '99x');
+    await userEvent.tab();
+    expect(screen.getByRole('alert')).toHaveTextContent('Type a time such as 1430, 14:30 or 2:30p.');
+  });
+
   it('disables both parts and offers no Now when disabled', () => {
     render(<Harness initial="2026-11-26T08:00" isDisabled />);
     expect(date()).toBeDisabled();

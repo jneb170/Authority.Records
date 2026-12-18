@@ -168,6 +168,7 @@ export function DateTimeField({
           validationBehavior="aria"
           className={styles.timePart}
         >
+          {/* The text keyboard, on purpose: a time may be typed 14:30 or 2:30p, which a digits keyboard cannot. */}
           <Input
             className={`${styles.control} ${styles.mono}`}
             placeholder="1430"
@@ -193,7 +194,13 @@ export function DateTimeField({
       {shownError && (
         // The field's own "not understood" appears as the time is left, so it is announced; a form's error is announced
         // by its error summary, as TextField's is.
-        <p id={errorId} className={styles.error} role={shownError === timeNotUnderstood ? 'alert' : undefined}>
+        <p
+          // A new node when the message changes kind, so the alert is announced even where a form's error stood.
+          key={shownError === timeNotUnderstood ? 'typed' : 'form'}
+          id={errorId}
+          className={styles.error}
+          role={shownError === timeNotUnderstood ? 'alert' : undefined}
+        >
           {shownError}
         </p>
       )}

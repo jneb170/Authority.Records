@@ -1190,6 +1190,19 @@ describe('the rest of the form: vehicle, violation, court appearance, officer an
     expect(saved).toHaveLength(0);
   });
 
+  it('refuses a court appearance whose date is still half typed when the form is saved from it', async () => {
+    mount();
+    await modify();
+    const { date } = dateTimeParts('Court appearance date and time');
+    // Still in the date part: the browser has fired no change and the field has not been left.
+    Object.defineProperty(date, 'validity', { value: { badInput: true }, configurable: true });
+    await save();
+    await waitFor(() =>
+      expect(date).toHaveAccessibleDescription(/Enter the whole date and time, or clear the field\./),
+    );
+    expect(saved).toHaveLength(0);
+  });
+
   it('refuses a court appearance whose date is left half typed', async () => {
     mount();
     await modify();

@@ -445,17 +445,20 @@ export function useCitationEditing(
   }, [editing]);
   const checkThenSave = async (values: CitationFormValues, keepLock = false) => {
     // A date input left half filled reads as blank, which the save would send as a cleared value: it is refused here
-    // instead, so an affidavit date or the defendant's date of birth is never deleted by a slip of the keyboard. The
-    // issue date and the court appearance are DateTimeFields, which keep a half-entered value as typed for the form's
-    // checks to refuse (citationForm.ts).
-    const partial = (['fAffidavitDate', 'sDateOfBirth'] as const).filter(
+    // instead, so a court appearance or affidavit date is never deleted by a slip of the keyboard. The defendant's date
+    // of birth and the issue date are on this form too. A DateTimeField keeps a half-typed date only once it is left;
+    // saved from the keyboard while still in it, its date part (the field's id) is still checked here.
+    const partial = (['issueDate', 'fAppearance', 'fAffidavitDate', 'sDateOfBirth'] as const).filter(
       (f) => (document.getElementById(fieldId(citationFormId, f)) as HTMLInputElement | null)?.validity?.badInput,
     );
     if (partial.length > 0) {
       for (const f of partial)
         form.setError(f, {
           type: 'partial',
-          message: 'Enter the whole date, or clear the field.',
+          message:
+            f === 'fAffidavitDate' || f === 'sDateOfBirth'
+              ? 'Enter the whole date, or clear the field.'
+              : 'Enter the whole date and time, or clear the field.',
         });
       setFailedSubmits((n) => n + 1);
       return;

@@ -305,9 +305,14 @@ longer takes `type="datetime-local"`.
 - The value is the one the `datetime-local` input gave (`2026-11-26T14:30` on that clock), so every form's checks and
   its handling of a repeated or skipped hour (`resolveLocal`, the agency's `AmbiguousLocalTime` and
   `NonexistentLocalTime`) are unchanged. A value only half entered (a date without a time, a time without a date, a
-  time not understood, or a date the browser holds half typed) is kept as typed (`joinDateTime`), never as blank, so
+  time not understood, or, once the date part is left, a date the browser holds half typed) is kept as typed
+  (`joinDateTime`), never as blank, so
   the form refuses it ("Enter a date and time.") instead of reading it as a cleared time; `isPartialDateTime` tells
   one where a form has no such check (the daily activity shift).
+  A date still half typed when a form is saved from the keyboard (the browser fires no change for it) reads blank with
+  `validity.badInput` on the date part, which carries the field's id: the citation editor checks it at save, as it does
+  for its date-only fields.
+- The time part keeps the text keyboard on a phone or tablet, on purpose: `14:30` and `2:30p` need `:` and a letter.
 - The field's `id` (the error summary's link and React Hook Form's focus) is the date part's. Tests set and read the
   field with `web/src/test/dateTime.ts` (Vitest) and `fillDateTime` (`web/e2e/helpers.ts`).
 
