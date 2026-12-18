@@ -89,7 +89,7 @@ export const navigation: NavSection[] = [
         label: 'Possible duplicate names',
         icon: icon(UsersRound),
         anyOf: [Permissions.nameMerge],
-        href: '/names/duplicates',
+        to: '/names/duplicates',
       },
       { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations' },
       // A new module: React screens only, no Blazor page (roadmap 1.10).

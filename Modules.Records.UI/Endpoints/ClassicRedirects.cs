@@ -81,7 +81,8 @@ public static class ClassicRedirects
     /// Every removed route (classic retirement A1: the home page, and the incident, arrest and citation lists and create
     /// forms; A2: the location list and create form, the case list and the name create form; B17: the case page; B1: the
     /// Users page; B3: the five Relationships pages; A4: the location page; B4: the incident page; B5: the two Picklists
-    /// pages and the Charges page; B6: the citation page and its Texas print page; B8: the name list and the name page).
+    /// pages and the Charges page; B6: the citation page and its Texas print page; B8: the name list and the name page; B9:
+    /// the possible duplicate queue and the merge page).
     /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [
@@ -163,6 +164,12 @@ public static class ClassicRedirects
         // its own button.
         new("/names", "/app/names", []),
         new("/names/{NameRecordNumber:long}", "/app/names/by-number/{NameRecordNumber}", []),
+        // The possible duplicate queue and the merge page (B9), each with its name.merge policy. The queue read no query
+        // parameter (its tab and page were the page's own state). The merge page's ?first= and ?second= are the two names'
+        // record numbers, which the React screen reads under the same names: passed on, as the duplicate queue and the
+        // name page linked them; a value that is not a number is the screen's to drop.
+        new("/names/duplicates", "/app/names/duplicates", [Permissions.NameMerge]),
+        new("/names/merge", "/app/names/merge", [Permissions.NameMerge], Query: ["first", "second"]),
     ];
 
     /// <summary>Maps each row as a GET and HEAD endpoint. Beside <see cref="WebAppEndpoints.MapWebApp"/>.</summary>

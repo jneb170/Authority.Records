@@ -60,7 +60,7 @@ const strengths = ['Conflict', 'Supporting', 'Moderate', 'Strong', 'Very strong'
 export const strengthLabel = (s: number) => strengths[s] ?? `Strength ${s}`;
 
 /** A stored date of birth ("1994-03-12T00:00:00") as MM/DD/YYYY: a calendar date, never moved by a time zone. */
-function birthDate(value: string | null | undefined): string | undefined {
+export function birthDate(value: string | null | undefined): string | undefined {
   const m = value ? /^(\d{4})-(\d{2})-(\d{2})/.exec(value) : null;
   return m ? `${m[2]}/${m[3]}/${m[1]}` : undefined;
 }

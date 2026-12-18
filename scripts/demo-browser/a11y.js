@@ -100,7 +100,6 @@ const DEFAULT_PAGES = [
   { route: '/arrests/10000', clicks: ['button:has-text("Print report")'], waitFor: '.modal-dialog', as: 'print report dialog' },
   // The name search dialog, on the arrest in Modify ("Change Name" once an arrestee is assigned, "Assign Name" before).
   { route: '/arrests/10000', modify: true, clicks: ['button:has-text("Change Name"), button:has-text("Assign Name")'], waitFor: '.modal-dialog', as: 'name search dialog' },
-  { route: '/names/duplicates' },
   { route: '/account/set-password', admin: true, unthemed: true },
   { route: '/admin/configurations', admin: true },
   { route: '/admin/agencies', admin: true }, { route: '/admin/hotkeys', admin: true },
@@ -165,6 +164,14 @@ const DEFAULT_PAGES = [
     { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a photo")'], waitFor: '[role="dialog"]', as: 'name add photo' },
     { route: '/app/names', clicks: ['[role="row"][data-href]', 'button:has-text("Move to another name")'], waitFor: 'form[aria-label^="Move "]', as: 'name move linked record' },
     { route: '/app/names/new' },
+    // Classic retirement B9: the possible duplicate queue (empty on a fresh demo; then the scan's outcome above it) and
+    // the merge screen, empty and comparing two seeded names.
+    { route: '/app/names/duplicates' },
+    { route: '/app/names/duplicates', clicks: ['button:has-text("Scan now")'], waitFor: '[role="status"]:has-text("Scan finished"), [role="status"]:has-text("already running")', as: 'duplicate scan' },
+    { route: '/app/names/merge' },
+    { route: '/app/names/merge?first=10000&second=10001', waitFor: 'button:has-text("Merge No.")', as: 'merge compare' },
+    // The question only: the crawl never confirms it (the reason typed makes leaving ask, which the crawl's browser accepts).
+    { route: '/app/names/merge?first=10000&second=10001', fills: [['#merge-reason', 'Accessibility crawl']], clicks: ['button:has-text("Merge No.")'], waitFor: '[role="alertdialog"]', as: 'merge confirm' },
     // The lock screen over a form (roadmap 1.5 PR 3b), asking for the password and the code as at the default lock.
     { route: '/app/incidents/new', lockScreen: true, waitFor: '[role="dialog"]:has-text("Session locked") input[type="password"]', as: 'lock screen' },
     // The Picklists screens (classic retirement B5): the list, a list with an NCIC table (as the visitor, and as the demo
@@ -256,8 +263,9 @@ const DEFAULT_PAGES = [
     { route: '/app/warrants', clicks: ['[role="row"][data-href]', 'button:has-text("Modify")'], as: 'warrant editing' },
     { route: '/app/warrants', clicks: ['[role="row"][data-href]', 'button:has-text("Record service")'], as: 'warrant service dialog' },
     // Where an officer meets the person (1.16 PR 6): the profile of an active warrant's subject, its Warrants section
-    // first (the list's newest active warrant, then its wanted person's link).
-    { route: '/app/warrants', clicks: ['[role="row"][data-href]', 'a[href^="/app/names/"]'], waitFor: 'h3:has-text("Active warrant")', as: 'name profile with a warrant' },
+    // first (the list's newest active warrant, then its wanted person's link, in the page: the menu's "Possible duplicate
+    // names" is an /app/names/ link too since classic B9).
+    { route: '/app/warrants', clicks: ['[role="row"][data-href]', 'main a[href^="/app/names/"]'], waitFor: 'h3:has-text("Active warrant")', as: 'name profile with a warrant' },
     { route: '/app/warrants/new' },
     { route: '/app/warrants/validation?within=0' },
     { route: '/app/nibrs/queue' },

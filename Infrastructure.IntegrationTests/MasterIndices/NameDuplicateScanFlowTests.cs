@@ -3,6 +3,7 @@ using Authority.Records.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
@@ -70,6 +71,7 @@ public sealed class NameDuplicateScanFlowTests : MasterIndexHarness
         Assert.Equal(["NAME_DOB"], queue.Items[1].Evidence.Select(e => e.Code));
         Assert.All(queue.Items, p => Assert.True(p.First.IsAvailable && p.Second.IsAvailable));
         Assert.Equal(6, queue.LastNamesScanned);
+        Assert.False(queue.LastScanCountsWithheld);
         Assert.NotNull(queue.LastScanCompletedAtUtc);
     }
 
@@ -102,6 +104,15 @@ public sealed class NameDuplicateScanFlowTests : MasterIndexHarness
                                                      .SetProperty(x => x.ModifiedAt, DateTime.UtcNow.AddHours(-1)));
         }
         Assert.Equal(0, (await Scan()).NamesScanned);
+        // A quiet scan's zeros, to a reviewer from whom a name may be hidden (the administrator does not hold
+        // restricted.juvenile), may be withheld counts: the queue says only when it ran. To one who sees every name, they
+        // are counts (classic retirement B9). Neither depends on whether a hidden name exists.
+        var quiet = await Queue();
+        Assert.Equal((0, 0, 0), (quiet.LastNamesScanned, quiet.LastPairsFound, quiet.LastPairsClosed));
+        Assert.True(quiet.LastScanCountsWithheld);
+        ActWith(new HashSet<string>(RolePermissions.For(RoleNames.Admin)) { Permissions.RestrictedJuvenile });
+        Assert.False((await Queue()).LastScanCountsWithheld);
+        ActWith(null);
 
         await Send(new SaveNameAliasCommand(b, null, null, "Smith", "John", null));
         var third = await Scan();

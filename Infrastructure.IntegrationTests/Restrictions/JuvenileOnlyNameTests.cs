@@ -425,11 +425,15 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         // The administrator holds name.merge but not restricted.juvenile: the scan still matches the whole index.
         ActAs(Guid.NewGuid(), AgencyA);
         ActWith(RolePermissions.For(RoleNames.Admin));
+        // Before any scan there are no counts to withhold: the queue says nothing that a hidden name exists.
+        Assert.False((await Send(new GetNameDuplicateCandidatesQuery())).LastScanCountsWithheld);
         var scan = await Send(new ScanNameDuplicatesCommand(FullScan: true));
         // The counts the administrator is told leave the hidden pair out, so "scan now" is no probe for a hidden name.
         Assert.Equal(0, scan.PairsFound);
         var adminQueue = await Send(new GetNameDuplicateCandidatesQuery());
         Assert.Equal(0, adminQueue.LastPairsFound);
+        // And says so, so the queue shows when the scan ran, never "0 pairs added" (classic retirement B9).
+        Assert.True(adminQueue.LastScanCountsWithheld);
         Assert.DoesNotContain(adminQueue.Items, p => p.First.NameId == people.Juvenile || p.Second.NameId == people.Juvenile);
         Assert.Equal(adminQueue.Items.Count, adminQueue.OpenCount);
 
@@ -441,6 +445,7 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         ActAsReader(Reader.Holder);
         var queue = await WithAsync(Permissions.NameMerge, () => Send(new GetNameDuplicateCandidatesQuery()));
         Assert.Contains(queue.Items, p => p.First.NameId == people.Juvenile || p.Second.NameId == people.Juvenile);
+        Assert.False(queue.LastScanCountsWithheld);
 
         // A second scan by the administrator does not take the pair off as no longer matching.
         ActAs(Guid.NewGuid(), AgencyA);

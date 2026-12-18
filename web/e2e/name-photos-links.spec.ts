@@ -138,7 +138,8 @@ test('linked records: an arrest moved to another name with a reason; then a merg
     page.getByRole('region', { name: 'Linked records' }).getByRole('link', { name: description }),
   ).toBeVisible();
 
-  // Merged (through the API: the merge screen is classic B9), then undone from the retired name's profile.
+  // Merged through the API (the merge screen has its own test, name-duplicates.spec.ts), then undone from the retired
+  // name's profile.
   await post('/api/v1/names/merge', {
     survivorNameId: right.id,
     retiredNameId: wrong.id,
