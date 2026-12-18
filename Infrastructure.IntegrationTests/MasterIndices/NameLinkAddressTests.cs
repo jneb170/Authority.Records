@@ -8,15 +8,15 @@ using Modules.Records.Domain.Entities;
 namespace Infrastructure.IntegrationTests.MasterIndices;
 
 /// <summary>
-/// The addresses a name's links open, exactly: an incident's and a citation's are the React screens' <c>by-number</c>
-/// addresses (the classic incident and citation pages went in classic retirement B4 and B6, and their addresses only
-/// redirect there), an arrest's is still its classic page, whether the link is the arrestee's or defendant's own or an
-/// involvement on the record.
+/// The addresses a name's links open, exactly: an incident's, an arrest's and a citation's are the React screens'
+/// <c>by-number</c> addresses (the classic incident, citation and arrest pages went in classic retirement B4, B6 and B11,
+/// and their addresses only redirect there), whether the link is the arrestee's or defendant's own or an involvement on
+/// the record.
 /// </summary>
 public sealed class NameLinkAddressTests : MasterIndexHarness
 {
     [Fact]
-    public async Task A_names_links_open_the_React_incident_and_citation_and_the_classic_arrest_by_record_number()
+    public async Task A_names_links_open_the_React_incident_arrest_and_citation_by_record_number()
     {
         var name = await CreateNameAsync("Linkaddress", "Robin", new DateTime(1990, 5, 1));
         var witness = await RoleAsync(PicklistTypes.NameInvolvementRole, "Witness");
@@ -40,9 +40,9 @@ public sealed class NameLinkAddressTests : MasterIndexHarness
         var involvements = links.Where(l => l.RecordType == NameLinkRecordTypes.Involvement).Select(l => l.Url).Order().ToList();
         Assert.Equal(new[]
         {
-            $"/app/incidents/by-number/{incidentNumber}", $"/arrests/{arrestNumber}", $"/app/citations/by-number/{citationNumber}",
+            $"/app/incidents/by-number/{incidentNumber}", $"/app/arrests/by-number/{arrestNumber}", $"/app/citations/by-number/{citationNumber}",
         }.Order(), involvements);
-        Assert.Equal($"/arrests/{arrestNumber}", Assert.Single(links, l => l.RecordType == NameLinkRecordTypes.Arrest).Url);
+        Assert.Equal($"/app/arrests/by-number/{arrestNumber}", Assert.Single(links, l => l.RecordType == NameLinkRecordTypes.Arrest).Url);
         Assert.Equal($"/app/citations/by-number/{citationNumber}", Assert.Single(links, l => l.RecordType == NameLinkRecordTypes.Citation).Url);
     }
 

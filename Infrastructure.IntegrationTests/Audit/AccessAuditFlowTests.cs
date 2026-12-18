@@ -219,6 +219,31 @@ public sealed class AccessAuditFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task The_viewer_links_an_arrest_row_to_the_React_arrest_by_its_number()
+    {
+        // The classic arrest page, the last classic record page, went in classic retirement B11: an arrest's row opens the
+        // React arrest by its number, as a citation's opens the React citation.
+        Guid arrestId;
+        long recordNumber;
+        await using (var db = Db())
+        {
+            var arrest = new Modules.Records.Domain.Entities.Arrest(_jurisdictionId, _agencyId, null, new DateTime(2026, 6, 2, 14, 30, 0), "AR-AUDIT-1", null);
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+            arrestId = arrest.Id;
+            recordNumber = arrest.RecordNumber;
+        }
+
+        await using var reader = Build(services => services.AddScoped<IUserLookupService, NoUserNames>());
+        Assert.NotNull(await SendWith(reader, new Modules.Records.Application.Arrests.Queries.GetArrestById.GetArrestByIdQuery(arrestId)));
+        var page = await SendWith(reader, new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(Category: AuditLogCategoryFilters.Access)));
+
+        var view = Assert.Single(page.Items, i => i.AggregateId == arrestId);
+        Assert.Equal(recordNumber, view.RecordNumber);
+        Assert.Equal($"/app/arrests/by-number/{recordNumber}", view.NavigationUrl);
+    }
+
+    [Fact]
     public async Task The_viewer_links_a_name_row_to_the_React_name_by_its_number()
     {
         // The classic name page went in classic retirement B8: a name's row opens the React name by its number, as a

@@ -11,7 +11,6 @@ using Modules.Records.UI.Api;
 using Modules.Records.UI.Authorization;
 using Modules.Records.UI.Demo;
 using Modules.Records.UI.Endpoints;
-using Modules.Records.UI.Interop;
 using Modules.Records.UI.Middleware;
 using Modules.Records.UI.Services;
 using Shared.Infrastructure;
@@ -145,33 +144,21 @@ builder.Services.AddScoped<
     Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider,
     RevalidatingIdentityAuthenticationStateProvider>();
 
-builder.Services.AddScoped<IIncidentService, IncidentService>();
-builder.Services.AddScoped<FragmentLanding>();
-builder.Services.AddScoped<IArrestService, ArrestService>();
 builder.Services.AddScoped<ICitationService, CitationService>();
 builder.Services.AddScoped<IActiveAgencyContext, ActiveAgencyContext>();
 builder.Services.AddScoped<IAgencyClock, AgencyClock>();
 builder.Services.AddScoped<IAgencyStateService, AgencyStateService>();
 builder.Services.AddScoped<IAgencyConfigurationService, AgencyConfigurationService>();
 builder.Services.AddScoped<IPicklistService, PicklistService>();
-builder.Services.AddScoped<IChargeService, ChargeService>();
-builder.Services.AddScoped<INameService, NameService>();
-builder.Services.AddScoped<IRecordOutputService, RecordOutputService>();
 // A release copy is drawn inside its issue command (roadmap 1.19).
 builder.Services.AddSingleton<Modules.Records.Application.Release.Copies.IReleaseCopyRenderer, Modules.Records.UI.Printing.ReleaseCopyPdfRenderer>();
 builder.Services.AddSingleton<Modules.Records.Application.Reports.Public.IPublicOutputRenderer, Modules.Records.UI.Printing.PublicOutputPdfRenderer>();
 builder.Services.AddScoped<INameIndexReviewService, NameIndexReviewService>();
 builder.Services.AddScoped<ILocationService, LocationService>();
-builder.Services.AddScoped<IMugshotService, MugshotService>();
-builder.Services.AddScoped<INarrativeService, NarrativeService>();
-builder.Services.AddScoped<IRecordLockService, RecordLockService>();
-builder.Services.AddScoped<INibrsReportService, NibrsReportService>();
-builder.Services.AddScoped<IArrestNibrsService, ArrestNibrsService>();
 builder.Services.AddScoped<Modules.Records.UI.Printing.ICitationTexasPrintModelBuilder, Modules.Records.UI.Printing.CitationTexasPrintModelBuilder>();
 builder.Services.AddScoped<IKeyboardShortcutService, KeyboardShortcutService>();
 builder.Services.AddScoped<IHotkeyConfigService, HotkeyConfigService>();
 builder.Services.AddScoped<IGoogleMapsConfigService, GoogleMapsConfigService>();
-builder.Services.AddTransient<IGoogleMapsInterop, GoogleMapsInterop>();
 builder.Services.AddScoped<IAdminService, AdminService>();
 // The audit status the layout's alert banner and the Logs page's integrity panel share in a circuit (roadmap 1.4 PR 6c).
 builder.Services.AddScoped<AuditStatusState>();

@@ -28,18 +28,7 @@ public sealed class PageRefusalTests
     /// <summary>The policies a removed page's address keeps (<see cref="ClassicRedirects"/>).</summary>
     private static IReadOnlyList<string> Redirect(string route) => ClassicRedirects.Rows.Single(r => r.Route == route).Policies;
 
-    [Theory]
-    [InlineData(typeof(Pages.Arrests.ArrestDetails), ModuleCatalog.Arrests)]
-    public void A_page_of_a_switched_off_module_says_so(Type page, string module)
-    {
-        var refusal = Decide(PageRefusal.PoliciesOf(page), Supervisor, module);
-
-        Assert.Equal(PageRefusalKind.ModuleSwitchedOff, refusal.Kind);
-        Assert.Equal(module, refusal.Module!.Key);
-        Assert.Equal(module, refusal.SwitchedOff!.Key);
-    }
-
-    /// <summary>The removed pages' addresses keep their policies (classic retirement A1, A2, B17, B4 and B6), so they are refused alike.</summary>
+    /// <summary>The removed pages' addresses keep their policies (classic retirement A1, A2, B17, B4, B6 and B11), so they are refused alike.</summary>
     [Theory]
     [InlineData("/cases", ModuleCatalog.Cases)]
     [InlineData("/incidents/{IncidentRecordNumber:long}/case", ModuleCatalog.Cases)]
@@ -55,6 +44,8 @@ public sealed class PageRefusalTests
     [InlineData("/citations/{CitationRecordNumber:long}", ModuleCatalog.Citations)]
     [InlineData("/incidents/{IncidentRecordNumber:long}/citations/{CitationRecordNumber:long}", ModuleCatalog.Citations)]
     [InlineData("/citations/{CitationRecordNumber:long}/texas-print", ModuleCatalog.Citations)]
+    [InlineData("/arrests/{ArrestRecordNumber:long}", ModuleCatalog.Arrests)]
+    [InlineData("/incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}", ModuleCatalog.Arrests)]
     public void A_classic_address_of_a_switched_off_module_says_so(string route, string module)
     {
         var refusal = Decide(Redirect(route), Supervisor, module);
@@ -94,15 +85,6 @@ public sealed class PageRefusalTests
     }
 
     [Theory]
-    [InlineData(typeof(Pages.Arrests.ArrestDetails), Permissions.ArrestRead)]
-    public void A_page_of_a_record_type_the_role_cannot_read_is_not_found(Type page, string read)
-    {
-        var refusal = Decide(PageRefusal.PoliciesOf(page), Supervisor.Where(p => p != read).ToHashSet());
-
-        Assert.Equal(PageRefusalKind.NotFound, refusal.Kind);
-    }
-
-    [Theory]
     [InlineData("/citations", Permissions.CitationRead)]
     [InlineData("/arrests", Permissions.ArrestRead)]
     [InlineData("/incidents", Permissions.IncidentRead)]
@@ -112,6 +94,8 @@ public sealed class PageRefusalTests
     [InlineData("/citations/{CitationRecordNumber:long}", Permissions.CitationRead)]
     [InlineData("/incidents/{IncidentRecordNumber:long}/citations/{CitationRecordNumber:long}", Permissions.CitationRead)]
     [InlineData("/citations/{CitationRecordNumber:long}/texas-print", Permissions.CitationRead)]
+    [InlineData("/arrests/{ArrestRecordNumber:long}", Permissions.ArrestRead)]
+    [InlineData("/incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}", Permissions.ArrestRead)]
     public void A_classic_address_of_a_record_type_the_role_cannot_read_is_not_found(string route, string read)
     {
         Assert.Equal(PageRefusalKind.NotFound, Decide(Redirect(route), Supervisor.Where(p => p != read).ToHashSet()).Kind);

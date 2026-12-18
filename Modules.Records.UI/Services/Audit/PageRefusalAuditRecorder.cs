@@ -35,10 +35,11 @@ namespace Modules.Records.UI.Services.Audit;
 /// in-app navigation the circuit refuses, the same page clicked again included.
 /// </para>
 /// <para>
-/// The record a refused page is about is named as the row's subject, as a refused view names its record: a page's
-/// <c>RecordNumber</c> by its folder (an arrest's page; a case page
-/// is found by its incident's number), an <c>IncidentRecordNumber</c> as the incident, and on a classic redirect a number
-/// named by its record type (<c>ArrestRecordNumber</c> and the like) as that record.
+/// The record a refused page is about is named as the row's subject, as a refused view names its record: on a classic
+/// redirect a number named by its record type (<c>ArrestRecordNumber</c> and the like) as that record, and an
+/// <c>IncidentRecordNumber</c> as the incident. No classic page left has a record's number in its address (the arrest
+/// page, the last, went in classic retirement B11; the redirects that replaced the record pages keep their numbers under
+/// those names), so a page's own refusal names no record.
 /// </para>
 /// </remarks>
 public sealed class PageRefusalAuditRecorder(
@@ -121,8 +122,8 @@ public sealed class PageRefusalAuditRecorder(
     {
         try
         {
-            // The router adds a null for each parameter of the page's other templates (ArrestDetails' IncidentRecordNumber
-            // when reached at /arrests/{n}); HTTP has none. A null names nothing, so it is left out of both.
+            // The router adds a null for each parameter of a page's other templates (the arrest page's IncidentRecordNumber
+            // when reached at /arrests/{n}, until B11); HTTP has none. A null names nothing, so it is left out of both.
             var values = string.Join('\n', (routeValues ?? [])
                 .Where(v => v.Value is not null)
                 .OrderBy(v => v.Key, StringComparer.Ordinal)
@@ -241,13 +242,6 @@ public sealed class PageRefusalAuditRecorder(
         };
     }
 
-    /// <summary>The record type a page folder's <c>RecordNumber</c> names: a case page is found by its incident's number.</summary>
-    private static readonly Dictionary<string, string> RecordOfFolder = new(StringComparer.Ordinal)
-    {
-        ["Arrests"] = AuditSubjects.Arrest,
-        ["Cases"] = AuditSubjects.Incident,
-    };
-
     /// <summary>
     /// The record type a route value named for it names, on a page or an endpoint (an <c>IncidentRecordNumber</c> apart,
     /// named after the record it led to): a classic redirect names each record number by its type
@@ -262,10 +256,11 @@ public sealed class PageRefusalAuditRecorder(
     };
 
     /// <summary>
-    /// The records a refused Blazor page is about, from its typed route values; none for a Razor Page. An endpoint names
-    /// only its record numbers named by type: a classic redirect keeps the removed page's route values under those names,
-    /// so its refusal names the records as the page's did (<c>ClassicRedirects</c>, classic retirement A1 and B3), the
-    /// record first and an incident it was reached through after it.
+    /// The records a refused Blazor page or endpoint is about, from its typed route values; none for a Razor Page. Only a
+    /// record number named by its type names a record: a classic redirect keeps the removed page's route values under
+    /// those names, so its refusal names the records as the page's did (<c>ClassicRedirects</c>, classic retirement A1 and
+    /// B3), the record first and an incident it was reached through after it. A bare <c>RecordNumber</c> names nothing:
+    /// the pages that read one by their folder are gone (the arrest page, the last, in B11).
     /// </summary>
     private static List<AuditSubject> SubjectsOf(string target, IReadOnlyList<KeyValuePair<string, object?>>? routeValues)
     {
@@ -279,9 +274,7 @@ public sealed class PageRefusalAuditRecorder(
         {
             if (value is not long number)
                 continue;
-            if (name == "RecordNumber" && !endpoint && RecordOfFolder.TryGetValue(target[..dot], out var recordType))
-                subjects.Insert(0, AuditSubject.ByNumber(recordType, number));
-            else if (name == "IncidentRecordNumber")
+            if (name == "IncidentRecordNumber")
                 subjects.Add(AuditSubject.ByNumber(AuditSubjects.Incident, number));
             else if (RecordOfRouteValue.TryGetValue(name, out var typed))
                 subjects.Insert(0, AuditSubject.ByNumber(typed, number));

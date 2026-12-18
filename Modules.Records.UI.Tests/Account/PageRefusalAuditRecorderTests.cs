@@ -19,7 +19,7 @@ namespace Modules.Records.UI.Tests.Account;
 public sealed class PageRefusalAuditRecorderTests
 {
     private static readonly Guid Agency = Guid.NewGuid();
-    private static readonly KeyValuePair<string, object?>[] Record = [new("RecordNumber", 10023L)];
+    private static readonly KeyValuePair<string, object?>[] Record = [new("JurisdictionId", Guid.Parse("6f1c2a52-0d3e-4b8e-9a61-2f4f0b8f7a10"))];
 
     private readonly Rows _rows = new();
     private readonly FakeClock _clock = new();
@@ -32,8 +32,8 @@ public sealed class PageRefusalAuditRecorderTests
     [Fact]
     public async Task The_circuits_render_of_a_refusal_just_recorded_over_http_is_the_same_attempt()
     {
-        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
-        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
+        await _recorder.RecordAsync("Super.JurisdictionAdmins", ["super.jurisdictions"], PageRefusalKind.Role, Record, circuitFollows: true);
+        await _recorder.RecordAsync("Super.JurisdictionAdmins", ["super.jurisdictions"], PageRefusalKind.Role, Record, inCircuit: true);
 
         Assert.Single(_rows.Entries);
     }
@@ -41,11 +41,11 @@ public sealed class PageRefusalAuditRecorderTests
     [Fact]
     public async Task The_routers_null_for_another_templates_parameter_does_not_part_the_twins()
     {
-        // ArrestDetails has two templates; reached at /arrests/{n}, the router adds IncidentRecordNumber = null, which
-        // the HTTP request's values do not have.
-        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
-        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound,
-            [new("RecordNumber", 10023L), new("IncidentRecordNumber", null)], inCircuit: true);
+        // A page with two templates (the arrest page had, until classic retirement B11) reached by one: the router adds a
+        // null for the other's parameter, which the HTTP request's values do not have.
+        await _recorder.RecordAsync("Super.JurisdictionAdmins", ["super.jurisdictions"], PageRefusalKind.Role, Record, circuitFollows: true);
+        await _recorder.RecordAsync("Super.JurisdictionAdmins", ["super.jurisdictions"], PageRefusalKind.Role,
+            [.. Record, new("IncidentRecordNumber", null)], inCircuit: true);
 
         Assert.Single(_rows.Entries);
     }
@@ -54,10 +54,10 @@ public sealed class PageRefusalAuditRecorderTests
     public async Task An_http_refusal_covers_its_circuits_first_render_only()
     {
         // The load and its circuit render are one attempt; coming back to the page in the app seconds later is another.
-        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
-        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
+        await _recorder.RecordAsync("Super.JurisdictionAdmins", ["super.jurisdictions"], PageRefusalKind.Role, Record, circuitFollows: true);
+        await _recorder.RecordAsync("Super.JurisdictionAdmins", ["super.jurisdictions"], PageRefusalKind.Role, Record, inCircuit: true);
         _clock.Advance(TimeSpan.FromSeconds(4));
-        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
+        await _recorder.RecordAsync("Super.JurisdictionAdmins", ["super.jurisdictions"], PageRefusalKind.Role, Record, inCircuit: true);
 
         Assert.Equal(2, _rows.Entries.Count);
     }
@@ -65,29 +65,34 @@ public sealed class PageRefusalAuditRecorderTests
     [Fact]
     public async Task The_refused_record_is_the_rows_subject()
     {
-        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound,
-            [new("IncidentRecordNumber", 500L), new("RecordNumber", 10023L)]);
-        await _recorder.RecordAsync("Cases.CaseDetails", ["case.read"], PageRefusalKind.Role, [new("RecordNumber", 500L)]);
-        await _recorder.RecordAsync("/Cases/FilingPacketPdf", ["case.work"], PageRefusalKind.Role, [new("RecordNumber", 7L)]);
         // A classic redirect (an endpoint) names each record number by its type (B3): the record, then the incident.
-        await _recorder.RecordAsync("GET /incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}/relationships",
-            ["arrest.read"], PageRefusalKind.NotFound, [new("IncidentRecordNumber", 500L), new("ArrestRecordNumber", 10031L)]);
+        await _recorder.RecordAsync("GET /incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}",
+            ["arrest.read"], PageRefusalKind.NotFound, [new("IncidentRecordNumber", 500L), new("ArrestRecordNumber", 10023L)]);
+        await _recorder.RecordAsync("GET /arrests/{ArrestRecordNumber:long}", ["arrest.read"], PageRefusalKind.NotFound,
+            [new("ArrestRecordNumber", 10031L)]);
+        // A bare RecordNumber names nothing, on a page or an endpoint: the pages that read one by their folder are gone (the
+        // arrest page, the last, in classic retirement B11).
+        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, [new("RecordNumber", 10023L)]);
+        await _recorder.RecordAsync("/Cases/FilingPacketPdf", ["case.work"], PageRefusalKind.Role, [new("RecordNumber", 7L)]);
 
         Assert.Collection(_rows.Entries,
+            nested =>
+            {
+                Assert.Equal([AuditSubject.ByNumber(AuditSubjects.Arrest, 10023), AuditSubject.ByNumber(AuditSubjects.Incident, 500)], nested.Subjects);
+                Assert.Equal("Refused (no permission): endpoint GET /incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long} (arrest 10023).", nested.Message);
+            },
             arrest =>
             {
-                Assert.Equal([AuditSubject.ByNumber(AuditSubjects.Arrest, 10023), AuditSubject.ByNumber(AuditSubjects.Incident, 500)], arrest.Subjects);
-                Assert.Equal("Refused (no permission): page Arrests.ArrestDetails (arrest 10023).", arrest.Message);
+                Assert.Equal([AuditSubject.ByNumber(AuditSubjects.Arrest, 10031)], arrest.Subjects);
+                Assert.Equal("Refused (no permission): endpoint GET /arrests/{ArrestRecordNumber:long} (arrest 10031).", arrest.Message);
             },
-            // A case page is found by its incident's number.
-            casePage => Assert.Equal([AuditSubject.ByNumber(AuditSubjects.Incident, 500)], casePage.Subjects),
-            // A Razor Page's route value names no record type.
-            razor => Assert.Empty(razor.Subjects),
-            redirect =>
+            page =>
             {
-                Assert.Equal([AuditSubject.ByNumber(AuditSubjects.Arrest, 10031), AuditSubject.ByNumber(AuditSubjects.Incident, 500)], redirect.Subjects);
-                Assert.Equal("Refused (no permission): endpoint GET /incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}/relationships (arrest 10031).", redirect.Message);
-            });
+                Assert.Empty(page.Subjects);
+                Assert.Equal("Refused (no permission): page Arrests.ArrestDetails.", page.Message);
+            },
+            // A Razor Page's route value names no record type.
+            razor => Assert.Empty(razor.Subjects));
     }
 
     [Fact]
@@ -114,13 +119,13 @@ public sealed class PageRefusalAuditRecorderTests
     [Fact]
     public async Task Every_refusal_over_http_is_written_and_only_an_identical_one_is_coalesced()
     {
-        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
-        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, circuitFollows: true);
-        // Another record, then the window gone by: neither is the HTTP refusal's twin.
-        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound,
-            [new("RecordNumber", 10024L)], inCircuit: true);
+        await _recorder.RecordAsync("Super.JurisdictionAdmins", ["super.jurisdictions"], PageRefusalKind.Role, Record, circuitFollows: true);
+        await _recorder.RecordAsync("Super.JurisdictionAdmins", ["super.jurisdictions"], PageRefusalKind.Role, Record, circuitFollows: true);
+        // Another jurisdiction, then the window gone by: neither is the HTTP refusal's twin.
+        await _recorder.RecordAsync("Super.JurisdictionAdmins", ["super.jurisdictions"], PageRefusalKind.Role,
+            [new("JurisdictionId", Guid.Parse("0b9a3c4e-8f21-4d7a-b5e6-1c2d3e4f5a60"))], inCircuit: true);
         _clock.Advance(AuditReadCoalescer.Window);
-        await _recorder.RecordAsync("Arrests.ArrestDetails", ["arrest.read"], PageRefusalKind.NotFound, Record, inCircuit: true);
+        await _recorder.RecordAsync("Super.JurisdictionAdmins", ["super.jurisdictions"], PageRefusalKind.Role, Record, inCircuit: true);
 
         Assert.Equal(4, _rows.Entries.Count);
     }

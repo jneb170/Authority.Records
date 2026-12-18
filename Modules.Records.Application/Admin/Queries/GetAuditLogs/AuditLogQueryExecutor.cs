@@ -982,7 +982,8 @@ internal static class AuditLogQueryExecutor
             ids => Visible(db.ArrestReadModels, static (q, a) => q.WhereVisibleTo(a))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, false)),
-            "/arrests/",
+            // The React arrest, found by its number (classic retirement B11).
+            "/app/arrests/by-number/",
             links,
             cancellationToken);
 

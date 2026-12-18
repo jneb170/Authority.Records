@@ -17,7 +17,7 @@ public sealed class ApiTenancyTests
     [Theory]
     [InlineData("/api/v1/incidents", typeof(HttpTenantProvider), typeof(HttpCurrentUserContext))]
     [InlineData("/API/v1/charges", typeof(HttpTenantProvider), typeof(HttpCurrentUserContext))]
-    [InlineData("/arrests/10000", typeof(BlazorTenantProvider), typeof(BlazorCurrentUserContext))]
+    [InlineData("/admin/configurations", typeof(BlazorTenantProvider), typeof(BlazorCurrentUserContext))]
     [InlineData("/_blazor", typeof(BlazorTenantProvider), typeof(BlazorCurrentUserContext))]
     [InlineData("/apiary", typeof(BlazorTenantProvider), typeof(BlazorCurrentUserContext))]
     public void ApiRequests_GetThePrincipalOnlyTenant_EverythingElseTheBlazorOne(string path, Type tenantType, Type userType)

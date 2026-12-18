@@ -6,7 +6,6 @@ using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Common.Locks.CanTakeOverRecordLock;
 using Modules.Records.Application.Common.Locks.GetLockTakeoverNotice;
 using Modules.Records.Domain.Common.Exceptions;
-using Modules.Records.UI.Services;
 
 namespace Modules.Records.UI.Api;
 
@@ -16,6 +15,18 @@ namespace Modules.Records.UI.Api;
 /// </summary>
 internal static class ApiRecordWrites
 {
+    /// <summary>
+    /// Codes the lock-ownership checks raise when the caller no longer holds the lock: a refusal with one of them tells a
+    /// former holder whether their lock was taken over. The classic pages' lock service shared the list until the last
+    /// classic record page went (classic retirement B11).
+    /// </summary>
+    internal static readonly IReadOnlySet<string> LockLossCodes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "record.lock.ownership",
+        "record.lock.required",
+        "record.lock.release.denied",
+    };
+
     /// <summary>
     /// Reads a record back after a write. Null when the caller's roles may write it but not read it (agencies edit
     /// their roles): the write stands, so the answer must still report success rather than a 403.
@@ -131,9 +142,8 @@ internal static class ApiRecordWrites
             detail = $"{name ?? "Another user"} is editing this {record.What}. Try again when they release it.";
         }
 
-        // The refusals a former holder meets once their lock was taken over (the page's list, so both say the same),
-        // and, since 1.25 PR 7, the refusal to lock it again while the user who took it still holds it.
-        var lockLoss = RecordLockService.LockLossCodes.Contains(refusal.Code);
+        // The refusals a former holder meets once their lock was taken over (LockLossCodes), and, since 1.25 PR 7, the refusal to lock it again while the user who took it still holds it.
+        var lockLoss = LockLossCodes.Contains(refusal.Code);
         if ((lockLoss || refusal.Code == RecordLockedCode)
             && await TakenOverAsync(record.Id, sender, nameOf, ct) is { } notice
             && (lockLoss || StillTheTakenLock(state, notice)))

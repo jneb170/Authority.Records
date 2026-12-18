@@ -26,10 +26,5 @@ public interface IAgencyConfigurationService
 
     /// <summary>Applies a configuration file as its preview showed, all or nothing.</summary>
     Task<ConfigurationImportResult> ImportAsync(AgencyConfigurationDocument document, string baseFingerprint, bool changeStateAndTimeZone);
-
-    /// <summary>
-    /// Atomically reserves and returns the next formatted ArrestNum for the current agency.
-    /// </summary>
-    Task<string> GenerateArrestNumAsync();
 }
 

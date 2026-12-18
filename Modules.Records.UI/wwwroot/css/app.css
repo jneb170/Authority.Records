@@ -491,148 +491,6 @@ html, body {
     }
 }
 
-.mugshot-thumb {
-    width: 8rem;
-    aspect-ratio: 1 / 1.15;
-    border-radius: 1rem;
-    overflow: hidden;
-    border: 1px solid var(--ar-line-strong);
-    background: linear-gradient(180deg, var(--ar-surface-alt), var(--ar-surface));
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.6);
-}
-
-.mugshot-thumb-compact {
-    width: 3rem;
-    aspect-ratio: 1 / 1;
-    border-radius: 0.85rem;
-}
-
-.mugshot-thumb-image,
-.mugshot-thumb-placeholder {
-    width: 100%;
-    height: 100%;
-}
-
-.mugshot-thumb-image {
-    object-fit: cover;
-    display: block;
-}
-
-.mugshot-thumb-placeholder {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--ar-muted);
-    background:
-        radial-gradient(circle at top left, rgba(201,162,39,.18), transparent 35%),
-        linear-gradient(180deg, var(--ar-surface-alt), var(--ar-neutral-bg));
-    font-size: 1.4rem;
-}
-
-.mugshot-thumb-compact .mugshot-thumb-placeholder {
-    font-size: 1rem;
-}
-
-.mugshot-gallery-section .record-related-header {
-    display: flex;
-    justify-content: space-between;
-    gap: 1rem;
-    align-items: flex-start;
-}
-
-.mugshot-section-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    font-weight: 700;
-}
-
-.mugshot-section-toggle i {
-    color: var(--ar-muted);
-}
-
-.mugshot-header-chips {
-    display: flex;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-}
-
-.mugshot-upload-panel {
-    padding: 1rem;
-    border-radius: 1rem;
-    border: 1px dashed var(--ar-line-strong);
-    background: linear-gradient(180deg, var(--ar-surface-alt), var(--ar-surface));
-}
-
-.mugshot-upload-controls {
-    display: flex;
-    gap: 1rem;
-    align-items: center;
-    flex-wrap: wrap;
-}
-
-.mugshot-gallery-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 1rem;
-}
-
-.mugshot-card {
-    border: 1px solid var(--ar-line);
-    border-radius: 1rem;
-    background: var(--ar-surface);
-    overflow: hidden;
-    box-shadow: var(--ar-card-shadow);
-}
-
-.mugshot-card-media {
-    padding: 1rem 1rem 0;
-}
-
-.mugshot-card-media .mugshot-thumb {
-    width: 100%;
-}
-
-.mugshot-card-body {
-    padding: 1rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-}
-
-.mugshot-card-top {
-    display: flex;
-    justify-content: space-between;
-    gap: 0.75rem;
-    align-items: flex-start;
-}
-
-.mugshot-card-title {
-    display: block;
-    font-size: 0.95rem;
-    word-break: break-word;
-}
-
-.mugshot-card-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem 0.75rem;
-    color: var(--ar-muted);
-    font-size: 0.8rem;
-}
-
-.mugshot-card-actions {
-    display: flex;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-}
-
 a:focus-visible,
 button:focus-visible,
 .btn:focus-visible,
@@ -1110,15 +968,6 @@ h1:focus-visible,
     line-height: 1.35;
 }
 
-.record-breadcrumb {
-    margin-bottom: 0.65rem !important;
-}
-
-.record-breadcrumb .breadcrumb {
-    margin-bottom: 0;
-    font-size: 0.8rem;
-}
-
 .list-filter-card {
     border: 1px solid var(--ar-line);
     overflow: hidden;
@@ -1182,42 +1031,6 @@ h1:focus-visible,
     align-items: center;
     flex-wrap: wrap;
     gap: 0.5rem;
-}
-
-/* Server-paged list footer (ListPager, issue #130). */
-.list-pager {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    margin-top: 0.85rem;
-    color: var(--ar-ink);
-    font-size: 0.88rem;
-}
-
-.list-pager-controls {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-}
-
-.list-pager-size {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    margin: 0;
-    color: var(--ar-muted);
-}
-
-.list-pager-size .form-select {
-    width: auto;
-}
-
-.list-pager-page {
-    color: var(--ar-muted);
-    white-space: nowrap;
 }
 
 .list-summary-chip {
@@ -1291,237 +1104,11 @@ h1:focus-visible,
     border-radius: 4px;
 }
 
-.record-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.3rem 0.6rem;
-    border-radius: 999px;
-    border: 1px solid transparent;
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.03em;
-    line-height: 1;
-    white-space: nowrap;
-}
-
-.record-pill i {
-    font-size: 0.78rem;
-}
-
-.record-pill-compact {
-    padding-inline: 0.45rem;
-    gap: 0.25rem;
-    font-size: 0.66rem;
-}
-
-.record-pill-neutral {
-    color: var(--ar-muted);
-    background: var(--ar-neutral-bg);
-    border-color: rgba(70, 85, 105, .16);
-}
-
-.record-pill-primary {
-    color: var(--ar-info-ink);
-    background: var(--ar-info-bg);
-    border-color: rgba(24, 69, 123, .16);
-}
-
-.record-pill-success {
-    color: var(--ar-success-ink);
-    background: var(--ar-success-bg);
-    border-color: rgba(23, 96, 58, .16);
-}
-
-.record-pill-warning {
-    color: var(--ar-warn-ink);
-    background: var(--ar-warn-bg);
-    border-color: rgba(138, 83, 0, .16);
-}
-
-.record-pill-danger {
-    color: var(--ar-danger-ink);
-    background: var(--ar-danger-bg);
-    border-color: rgba(159, 18, 57, .16);
-}
-
-.record-page-header {
-    margin-bottom: 0.9rem;
-}
-
-.record-header-meta {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-}
-
-.record-header-thumb {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    margin-right: 0.25rem;
-}
-
-.record-header-thumb .mugshot-thumb {
-    width: 4.5rem;
-    aspect-ratio: 1 / 1.08;
-    border-radius: 1rem;
-}
-
-.record-toolbar {
-    margin-bottom: 0.75rem;
-}
-
-.record-mode-banner {
-    border: 1px solid rgba(217, 119, 6, .16);
-    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.04);
-    flex-wrap: wrap;
-    justify-content: flex-start;
-}
-
-.record-mode-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-}
-
-.record-action-bar {
-    padding: 0.75rem 0.9rem;
-    border: 1px solid var(--ar-line);
-    border-radius: 0.9rem;
-    background: linear-gradient(180deg, var(--ar-surface-alt), var(--ar-surface));
-    box-shadow: var(--ar-card-shadow);
-}
-
-.record-action-bar .btn-outline-danger {
-    background: rgba(185, 28, 28, .05);
-    border-color: rgba(185, 28, 28, .16);
-    color: var(--ar-danger-ink);
-}
-
-.record-action-bar .btn-outline-danger:hover {
-    background: rgba(185, 28, 28, .1);
-    border-color: rgba(185, 28, 28, .28);
-    color: var(--ar-danger-ink);
-}
-
-/* Modify mode on a record page (issue #132): Save and Release stay in view while the page scrolls,
-   and the action bar (RecordActionBar) keeps status changes and Delete in separate groups, with
-   Delete pushed to the far end behind a rule, or onto its own row on a narrow screen. */
-/* The negative top cancels .main-content's top padding, so the bar sticks flush to the top of
-   the scrolling area instead of leaving a strip of scrolled content above it. */
-.record-toolbar-sticky {
-    position: sticky;
-    top: -1.75rem;
-    z-index: 1010;
-}
-
-@media (max-width: 767.98px) {
-    .record-toolbar-sticky {
-        top: -1rem;
-    }
-}
-
-.record-toolbar-sticky .record-mode-banner {
-    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12);
-}
-
-.action-bar.record-action-bar {
-    align-items: center;
-    column-gap: 1.5rem;
-    row-gap: 0.5rem;
-}
-
-.record-action-group {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-}
-
-.record-action-group-label {
-    color: var(--ar-muted);
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
-}
-
-.record-delete-actions {
-    margin-left: auto;
-    padding-left: 1.5rem;
-    border-left: 1px solid var(--ar-line-strong);
-}
-
-@media (max-width: 575.98px) {
-    .record-delete-actions {
-        width: 100%;
-        margin-left: 0;
-        margin-top: 0.75rem;
-        padding-top: 0.75rem;
-        padding-left: 0;
-        border-left: 0;
-        border-top: 1px solid var(--ar-line-strong);
-    }
-}
-
-.record-content-card {
-    border: 1px solid var(--ar-line);
-    box-shadow: var(--ar-card-shadow);
-}
-
-.record-content-card .card-body {
-    padding: 1rem 1.05rem;
-}
-
 .record-section-title {
     margin: 0;
     color: var(--ar-ink);
     font-size: 1.05rem;
     font-weight: 700;
-}
-
-.record-grid-3 {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.9rem;
-}
-
-/* Full width on phones. "span 2" there created an implicit second column, so every record form
-   was two cramped columns at 390px (issue #101). */
-.record-field-span-2 {
-    grid-column: 1 / -1;
-}
-
-.record-field-span-full {
-    grid-column: 1 / -1;
-}
-
-.record-content-card .card-title {
-    margin-bottom: 0.8rem;
-    color: var(--ar-ink);
-    font-size: 0.82rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-}
-
-.record-content-card .form-label {
-    margin-bottom: 0.35rem;
-    color: var(--ar-muted);
-    font-size: 0.72rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-}
-
-.record-content-card .form-text {
-    margin-top: 0.4rem;
-    color: var(--ar-muted);
-    font-size: 0.76rem;
-    line-height: 1.4;
 }
 
 .validation-message {
@@ -1535,40 +1122,6 @@ h1:focus-visible,
     font-size: 0.76rem;
     font-weight: 600;
     line-height: 1.35;
-}
-
-/* ── Shared primitives: form field + field-level validation ─────── */
-.ar-form-field {
-    display: flex;
-    flex-direction: column;
-}
-
-.ar-form-field .form-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.2rem;
-}
-
-.ar-required {
-    color: var(--ar-danger-ink);
-    font-weight: 700;
-}
-
-/* Style Blazor's auto-emitted field classes (modified/valid/invalid) and
-   Bootstrap's is-invalid; neutralize the default green "valid" border so a
-   merely-touched-but-fine field stays calm. */
-.record-content-card .form-control.invalid,
-.record-content-card .form-control.is-invalid,
-.record-content-card .form-select.invalid,
-.record-content-card .form-select.is-invalid {
-    border-color: var(--ar-danger);
-    box-shadow: 0 0 0 0.15rem rgba(185, 28, 28, .12);
-}
-
-.record-content-card .form-control.valid,
-.record-content-card .form-control.modified.valid {
-    border-color: var(--ar-border);
-    box-shadow: none;
 }
 
 .invalid-feedback {
@@ -1609,109 +1162,9 @@ h1:focus-visible,
     vertical-align: -0.1rem;
 }
 
-.record-content-card .form-control-plaintext {
-    min-height: 2.35rem;
-    margin-bottom: 0;
-    padding: 0.4rem 0.7rem;
-    border: 1px solid var(--ar-line);
-    border-radius: 0.8rem;
-    background: linear-gradient(180deg, var(--ar-surface-alt), var(--ar-surface));
-    color: var(--ar-ink);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.7);
-}
-
-.record-content-card .form-control-plaintext.text-muted,
-.record-content-card .text-muted.form-control-plaintext {
-    color: var(--ar-muted) !important;
-}
-
-.record-reference-display {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.35rem;
-    padding: 0.4rem 0.7rem;
-    border: 1px solid var(--ar-line);
-    border-radius: 0.8rem;
-    background: linear-gradient(180deg, var(--ar-surface-alt), var(--ar-surface));
-    color: var(--ar-ink);
-    font-weight: 600;
-}
-
-.record-reference-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    font-weight: 600;
-    color: var(--ar-link);
-    text-decoration: none;
-}
-
-.record-reference-link:hover {
-    color: var(--ar-link-hover);
-    text-decoration: underline;
-}
-
-.record-save-row {
-    margin-top: 0.85rem;
-    padding-top: 0.65rem;
-    border-top: 1px solid var(--ar-line);
-    display: flex;
-    justify-content: flex-start;
-    gap: 0.5rem;
-}
-
-.record-link-picker {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-top: 0.75rem;
-}
-
-.record-link-picker .form-select {
-    max-width: 300px;
-}
-
-.record-related-section {
-    margin-bottom: 0.85rem;
-    border: 1px solid var(--ar-line);
-    border-radius: 1rem;
-    background: var(--ar-surface);
-    box-shadow: var(--ar-card-shadow);
-    overflow: hidden;
-}
-
-.record-related-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0.85rem 1rem;
-    border-bottom: 1px solid var(--ar-line);
-    background: linear-gradient(180deg, var(--ar-surface-alt), var(--ar-surface));
-}
-
-.record-related-title {
-    margin: 0;
-    color: var(--ar-ink);
-    font-size: 1rem;
-    font-weight: 700;
-}
-
-.record-related-body {
-    padding: 0.85rem 1rem;
-}
-
-.record-related-body > .table:last-child {
-    margin-bottom: 0;
-}
-
 .record-related-empty {
     margin: 0;
     color: var(--ar-muted);
-}
-
-.record-related-empty-state .empty-state {
-    padding: 1.75rem 0.5rem;
 }
 
 .ar-modal-backdrop {
@@ -1728,10 +1181,6 @@ h1:focus-visible,
 
 .ar-modal-content-danger {
     border-top: 4px solid #dc3545;
-}
-
-.ar-modal-content-warning {
-    border-top: 4px solid #d97706;
 }
 
 .ar-modal-header {
@@ -1761,11 +1210,6 @@ h1:focus-visible,
     color: var(--ar-danger-ink);
 }
 
-.ar-modal-icon-warning {
-    background: var(--ar-warn-bg);
-    color: var(--ar-warn-ink);
-}
-
 .ar-modal-subtitle {
     margin-top: 0.15rem;
     color: var(--ar-muted);
@@ -1783,22 +1227,6 @@ h1:focus-visible,
     background: var(--ar-surface-alt);
 }
 
-@media (min-width: 768px) {
-    .record-field-span-2 {
-        grid-column: span 2;
-    }
-
-    .record-grid-3 {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-}
-
-@media (min-width: 992px) {
-    .record-grid-3 {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-}
-
 /* ── Tables ─────────────────────────────────────────────────── */
 .table > :not(caption) > * > * {
     vertical-align: middle;
@@ -1814,14 +1242,6 @@ h1:focus-visible,
     background-color: var(--ar-neutral-bg);
     border-bottom-width: 1px;
     white-space: nowrap;
-}
-
-/* ── Buttons ────────────────────────────────────────────────── */
-.action-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    margin-bottom: 1rem;
 }
 
 /* ── Loading Spinner ────────────────────────────────────────── */
@@ -2120,8 +1540,6 @@ kbd.shortcut-hint {
     }
 
     .list-results-summary,
-    .record-related-header,
-    .record-link-picker,
     .ar-modal-footer {
         align-items: flex-start;
         flex-wrap: wrap;
@@ -2131,13 +1549,7 @@ kbd.shortcut-hint {
         width: 100%;
     }
 
-    .record-header-meta {
-        width: 100%;
-    }
-
-    .ar-modal-footer .btn,
-    .record-link-picker .form-select,
-    .record-link-picker .btn {
+    .ar-modal-footer .btn {
         width: 100%;
     }
 
@@ -2187,7 +1599,6 @@ kbd.shortcut-hint {
     }
 }
 
-
 /* Phones: the agency picker already names the agency, so drop the duplicate
    context name and the picker's label/note, and let the picker shrink instead
    of overlapping its neighbours. */
@@ -2222,74 +1633,6 @@ kbd.shortcut-hint {
     .top-header-user {
         flex: 1 1 auto;
         min-width: 0;
-    }
-}
-
-.location-mini-map-placeholder {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem 0.6rem;
-    max-width: 300px;
-    margin-top: 0.5rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px dashed var(--ar-line-strong);
-    border-radius: 6px;
-    background: var(--ar-surface-alt);
-}
-
-/* ── Possible matches and the duplicate queue (name matching) ── */
-.name-match-list {
-    display: grid;
-    gap: 0.75rem;
-}
-
-.name-match-item {
-    padding-top: 0.75rem;
-    border-top: 1px solid var(--bs-border-color);
-}
-
-.name-match-item:first-child {
-    padding-top: 0;
-    border-top: 0;
-}
-
-.name-match-evidence {
-    list-style: none;
-    padding-left: 0;
-    margin-top: 0.25rem;
-}
-
-.name-match-evidence li {
-    display: flex;
-    gap: 0.375rem;
-    align-items: baseline;
-}
-
-/* Record pages (1.7): printing the page from the browser prints only this pointer, because a copy of a record is
-   made with Print report, which is logged and carries the agency's marking and output number. */
-.print-use-report {
-    display: none;
-}
-
-@media print {
-    body:has(.print-use-report) * {
-        visibility: hidden;
-    }
-
-    body:has(.print-use-report) .print-use-report,
-    body:has(.print-use-report) .print-use-report * {
-        visibility: visible;
-    }
-
-    .print-use-report {
-        display: block;
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        padding: 2rem;
-        font-size: 14pt;
     }
 }
 

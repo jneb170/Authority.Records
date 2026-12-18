@@ -8,8 +8,6 @@
 /admin/nicknames	Admin
 /admin/read-model-rebuild	Admin
 /admin/roles	Admin
-/arrests/{RecordNumber:long}	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
-/incidents/{IncidentRecordNumber:long}/arrests/{RecordNumber:long}	Admin,Analyst,Command,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /super/jurisdictions	Super
 /super/jurisdictions/{JurisdictionId:guid}/admins	Super
 /super/logs	Super

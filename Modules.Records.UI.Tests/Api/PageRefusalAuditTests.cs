@@ -58,28 +58,6 @@ public sealed class PageRefusalAuditTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
-    public async Task A_page_refused_as_not_found_is_recorded_with_its_route_values_typed_as_the_router_types_them()
-    {
-        // A record type the role cannot read at all answers 404 and leaves the browser on the address; the circuit then
-        // routes it again, and its render is coalesced with this row (PageRefusalAuditRecorderTests), which it can only
-        // be if both carry the same values.
-        var noArrests = Guid.NewGuid();
-        await host.SetAgencyRolePermissionsAsync(noArrests, RoleNames.Dispatcher,
-            RolePermissions.For(RoleNames.Dispatcher).Where(p => p != Permissions.ArrestRead).ToArray());
-        var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, noArrests);
-        using var client = await host.SignedInAsync(dispatcher);
-
-        var refused = await client.GetAsync("/arrests/123456789");
-
-        Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
-        var row = Assert.Single(await host.AuditRowsForAsync(dispatcher.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
-        Assert.Equal("Arrests.ArrestDetails", row.RequestName);
-        Assert.Equal("NotFound", JsonDocument.Parse(row.Payload).RootElement.GetProperty("Refusal").GetString());
-        // Typed by the route's constraint, as the router types it: a nine-digit record number is kept, not read as an SSN.
-        Assert.Equal(123456789, JsonDocument.Parse(row.Payload).RootElement.GetProperty("RouteValues").GetProperty("RecordNumber").GetInt64());
-    }
-
-    [Fact]
     public async Task A_signed_out_visitor_sent_to_sign_in_writes_no_row()
     {
         // Nothing about the page was tried yet: the visitor is asked who they are.
