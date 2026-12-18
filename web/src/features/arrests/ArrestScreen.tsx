@@ -1,16 +1,17 @@
-// One arrest, read and edited under its lock, as ArrestDetails.razor does (Documents/specs/web-arrests.md, "Record").
+// One arrest, read and edited under its lock, as the classic ArrestDetails.razor did until classic retirement B11b
+// (Documents/specs/web-arrests.md, "Record").
 // It edits the arrest's own fields, the arrestee snapshot, the arrestee, incidents, location and charges, runs the
 // lifecycle actions (ArrestActions) and holds the shared narratives card. Classic retirement B11 brought what only the
 // classic page had: the arrestee's details copied again from the name record ("Copy from the name record", staged and
 // sent with Save), the photos (RecordPhotos, changed at once under the lock) and the NIBRS section
 // (ArresteeNibrsSection, as the citation's).
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { useController, useForm, useWatch, type Control } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
-import { ExternalLink, Network } from 'lucide-react';
+import { Network } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
@@ -153,14 +154,23 @@ export function ArrestScreen({ id, modify }: { id: string; modify?: boolean | un
   return <p aria-busy="true">Loading the arrest…</p>;
 }
 
-/** /arrests/by-number/{n}: the address Blazor pages and other records know. It replaces itself with the id route. */
-export function ArrestByNumberScreen({ recordNumber }: { recordNumber: string }) {
+/**
+ * /arrests/by-number/{n}: the address other records, the server's links and the classic arrest address's redirect know.
+ * It replaces itself with the id route, carrying ?modify=1 on (the classic page's ?autoModify=true, classic retirement B11).
+ */
+export function ArrestByNumberScreen({ recordNumber, modify = false }: { recordNumber: string; modify?: boolean }) {
   const n = /^\d{1,18}$/.test(recordNumber) ? Number(recordNumber) : NaN;
   const { data, error } = useQuery({ ...arrestByNumberQuery(n), enabled: Number.isSafeInteger(n) });
   const navigate = useNavigate();
   useEffect(() => {
-    if (data) void navigate({ to: '/arrests/$arrestId', params: { arrestId: data.id }, replace: true });
-  }, [data, navigate]);
+    if (data)
+      void navigate({
+        to: '/arrests/$arrestId',
+        params: { arrestId: data.id },
+        search: modify ? { modify: 1 } : {},
+        replace: true,
+      });
+  }, [data, modify, navigate]);
   if (!Number.isSafeInteger(n) || (error instanceof ApiProblem && error.code === ProblemCodes.notFound))
     return <ArrestNotFound />;
   if (error) return <ProblemMessage error={error} action="Could not load the arrest" />;
@@ -404,15 +414,6 @@ function ArrestEditor({
   const holder = arrest.isLocked
     ? { isYou: arrest.lockedByUserId === user.userId, name: holderName, userId: arrest.lockedByUserId }
     : undefined;
-
-  // ?modify=1 (from the create screen): start editing once, when the arrest can be edited and nobody else holds it.
-  const [autoStarted, setAutoStarted] = useState(false);
-  useEffect(() => {
-    if (autoModify && !autoStarted && canEdit && !heldByOther && lock.mode === 'view') {
-      setAutoStarted(true);
-      void lock.startEditing();
-    }
-  }, [autoModify, autoStarted, canEdit, heldByOther, lock]);
 
   // Set at once, so a second save in the same frame (a double press of a confirmation) does not start.
   const savingNow = useRef(false);
@@ -667,6 +668,17 @@ function ArrestEditor({
       setAskAmendment(true);
     }
   };
+  // ?modify=1 (the create screen's hand-over, and the classic arrest address's ?autoModify=true since classic retirement
+  // B11): Modify once, when the arrest can be edited and nobody else holds it. Through Modify, so an approved report asks
+  // why first, as the button does.
+  const modifyOnArrival = useEffectEvent(() => void modify());
+  const [autoStarted, setAutoStarted] = useState(false);
+  useEffect(() => {
+    if (autoModify && !autoStarted && canEdit && !heldByOther && lock.mode === 'view') {
+      setAutoStarted(true);
+      modifyOnArrival();
+    }
+  }, [autoModify, autoStarted, canEdit, heldByOther, lock.mode]);
   const focusFormAfterAmendment = useRef(false);
   useEffect(() => {
     if (!editing || !focusFormAfterAmendment.current) return;
@@ -697,7 +709,6 @@ function ArrestEditor({
     setAskAmendment(false);
   };
 
-  const classic = `/arrests/${arrest.recordNumber}`;
   const bindings = useShortcuts({
     new: mayWrite && !editing ? () => void navigate({ to: '/arrests/new', search: {} }) : undefined,
     // Also while someone else holds the lock: the server's refusal names them and says whether a take-over is offered.
@@ -806,10 +817,6 @@ function ArrestEditor({
                 Related records
               </Link>
             )}
-            <a className={styles.secondaryLink} href={classic}>
-              <ExternalLink aria-hidden="true" />
-              Open in the classic view
-            </a>
           </>
         }
       />
@@ -877,7 +884,7 @@ function ArrestEditor({
       )}
       {blocked === 'version-conflict' && (
         <div id="arrest-version-conflict" tabIndex={-1}>
-          {/* Not "by another user": the same user may have saved it in another tab or on the classic page. */}
+          {/* Not "by another user": the same user may have saved it in another tab. */}
           <StatusMessage kind="error" title="This arrest changed since you began editing">
             It was saved again after you began editing, so your changes were not saved. They stay below, read only, so
             you can copy them.{' '}

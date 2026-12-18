@@ -1,11 +1,11 @@
 // The classic addresses of the removed home page and incident, arrest and citation lists and create forms (classic
 // retirement A1, Modules.Records.UI/Endpoints/ClassicRedirects.cs), of the location list and create form, the case
-// list and the name create form (A2), of the case page (B17), of the location page (A4), of the incident page (B4), of the citation and print pages (B6) and of the
-// name list and name page (B8) and the name print page (B10), land on their React screens, signed in or after signing in. The classic record pages that stay reach the React forms by every kind of navigation: a clicked link, the
-// New hotkey, the unsaved-changes prompt's Save & New, and the return after a delete (the plan's attack notes, finding
-// 3). A sign-in lands on the site's root, which sends a Super user to the Super pages and every other role into the
-// React app, an Auditor too (finding 9); the React app's home and sign-in send a Super user there too, and its shell asks
-// nothing of an agency for them. bUnit does not route, so only a browser shows these.
+// list and the name create form (A2), of the case page (B17), of the location page (A4), of the incident page (B4), of
+// the citation and print pages (B6), of the name list and name page (B8), the name print page (B10) and the arrest page
+// (B11), land on their React screens, signed in or after signing in. The administration pages that stay classic reach
+// the React app from their menu. A sign-in lands on the site's root, which sends a Super user to the Super pages and
+// every other role into the React app, an Auditor too (finding 9); the React app's home and sign-in send a Super user
+// there too, and its shell asks nothing of an agency for them. bUnit does not route, so only a browser shows these.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import {
@@ -63,34 +63,6 @@ async function newArrest(page: Page): Promise<{ id: string; recordNumber: number
   return (await response.json()) as { id: string; recordNumber: number };
 }
 
-/**
- * Opens a classic record page and presses its Modify. A click during the server's prerender, before the page's circuit
- * is live, does nothing, so Modify is pressed again until the page says it is in Modify mode.
- */
-async function openClassicInModify(page: Page, address: string) {
-  await page.goto(address);
-  // By its text: the button's icon is not hidden from the accessibility tree, so its glyph is part of the name.
-  const modify = page.locator('button', { hasText: /^\s*Modify\s*$/ });
-  const banner = page.getByText('Modify mode', { exact: true });
-  await expect(async () => {
-    if (await modify.isVisible()) await modify.click();
-    await expect(banner).toBeVisible({ timeout: 2000 });
-  }).toPass({ timeout: 20_000 });
-}
-
-/**
- * Fails on the browser's own "Leave site?" question: a full load from a classic page starts only once the page's leave
- * prompt is off (LeaveAfterRender), so the user is asked once, by the page, never again by the browser.
- */
-function noBrowserLeavePrompt(page: Page): () => void {
-  const asked: string[] = [];
-  page.on('dialog', (dialog) => {
-    asked.push(dialog.type());
-    void dialog.accept();
-  });
-  return () => expect(asked, 'the browser asked before leaving').toEqual([]);
-}
-
 test('a signed-in visitor opening a classic list lands on its React screen, with the filter it carried', async ({
   page,
 }) => {
@@ -117,9 +89,7 @@ test('a signed-in visitor opening a classic list lands on its React screen, with
   noErrors();
 });
 
-test('a signed-out visit to the site root signs in and lands on the React home; the classic menu goes there too', async ({
-  page,
-}) => {
+test('a signed-out visit to the site root signs in and lands on the React home', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await page.goto('/');
   await expect(page).toHaveURL(/\/account\/login\?ReturnUrl=%2F$/i);
@@ -129,16 +99,21 @@ test('a signed-out visit to the site root signs in and lands on the React home; 
     .click();
   await expect(page).toHaveURL(/\/app\/$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+  noErrors();
+});
 
-  // From a classic page that stays: the menu's Home, and the brand, a link to the root, which Blazor's router has no page
-  // for and so loads from the server (the redirect). Clicked once the circuit is live (Modify answered), as a user would;
-  // nothing is edited, so the page lets the user go.
-  const arrest = await newArrest(page);
-  for (const link of ['a.nav-link[title="Home"]', 'a.sidebar-brand']) {
-    await openClassicInModify(page, `/arrests/${arrest.recordNumber}`);
+test("an administration page's classic menu goes to the React home and lists", async ({ page }) => {
+  // The administration pages are the last classic pages (the arrest page, the last record page, went in B11b). Their
+  // menu's Home and brand link to the root, which Blazor's router has no page for and so loads from the server (the
+  // redirect); its record entries are plain links to the React lists.
+  const noErrors = watchForErrors(page);
+  await signInAsAdmin(page);
+  for (const link of ['a.nav-link[title="Home"]', 'a.sidebar-brand', 'a[href="/app/incidents"]']) {
+    await page.goto('/admin/logs');
+    await expect(page.getByRole('heading', { name: 'Admin Logs' })).toBeVisible();
     await page.locator(link).first().click();
-    await expect(page).toHaveURL(/\/app\/$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+    await expect(page).toHaveURL(link.includes('incidents') ? /\/app\/incidents$/ : /\/app\/$/);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   }
   noErrors();
 });
@@ -306,57 +281,32 @@ test("the classic citation and print pages' addresses land on the React citation
   noErrors();
 });
 
-test('Discard & New from the unsaved-changes prompt opens the React form, asked once', async ({ page }) => {
-  // Save & New is below; the incident and name pages that also offered them are gone (B4, B8).
-  const noErrors = watchForErrors(page);
-  await signInAsVisitor(page);
-  const asked = noBrowserLeavePrompt(page);
-
-  const arrest = await newArrest(page);
-  await openClassicInModify(page, `/arrests/${arrest.recordNumber}`);
-  // Blazor binds the field on change: Tab commits the edit, so the hotkey meets the unsaved-changes prompt.
-  await page.locator('#arrest-details-arrest-number').fill(`E2E-${Date.now() % 100000}`);
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Alt+n');
-  await page.getByRole('button', { name: 'Discard & New' }).click();
-  await expect(page).toHaveURL(/\/app\/arrests\/new$/);
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  asked();
-  noErrors();
-});
-
-test('deleting a classic arrest that has no incident lands on the React arrests list', async ({ page }) => {
-  const noErrors = watchForErrors(page);
-  await signInAsVisitor(page);
-  const arrest = await newArrest(page);
-
-  await openClassicInModify(page, `/arrests/${arrest.recordNumber}`);
-  await page.getByRole('button', { name: 'Delete' }).click();
-  await page.locator('.modal').getByRole('button', { name: 'Confirm' }).click();
-
-  await expect(page).toHaveURL(/\/app\/arrests$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Arrests' })).toBeVisible();
-  noErrors();
-});
-
-test('the unsaved-changes prompt on a classic arrest page goes on to the React list the menu links to', async ({
+test("the classic arrest page's addresses land on the React arrest, in Modify when it asked for it", async ({
   page,
 }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  const asked = noBrowserLeavePrompt(page);
   const arrest = await newArrest(page);
+  const own = new RegExp(`/app/arrests/${arrest.id}(\\?modify=1)?$`);
 
-  await openClassicInModify(page, `/arrests/${arrest.recordNumber}`);
-  await page.locator('#arrest-details-arrest-number').fill(`E2E-${Date.now() % 100000}`);
-  await page.keyboard.press('Tab');
-  // The menu's Incidents entry, a plain link to the React list: the page stops it and asks first.
-  await page.locator('a[href="/app/incidents"]').first().click();
-  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  // The page's own address, under an incident or not, opens the React arrest to read, by its number, at the arrest's own
+  // address; nothing else the address carried is passed on.
+  for (const address of [
+    `/arrests/${arrest.recordNumber}?returnUrl=https://example.org`,
+    `/incidents/10000/arrests/${arrest.recordNumber}`,
+  ]) {
+    await page.goto(address);
+    await expect(page).toHaveURL(new RegExp(`/app/arrests/${arrest.id}$`));
+    await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+    await expect(page.getByText('You are editing')).toHaveCount(0);
+  }
 
-  await expect(page).toHaveURL(/\/app\/incidents$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
-  asked();
+  // Its ?autoModify=true opened it in Modify: the redirect writes ?modify=1, and the arrest goes through Modify on arrival.
+  await page.goto(`/arrests/${arrest.recordNumber}?autoModify=true`);
+  await expect(page).toHaveURL(own);
+  await expect(page.getByText('You are editing')).toBeVisible();
+  const lock = (await (await page.request.get(`/api/v1/arrests/${arrest.id}`)).json()) as { isLocked: boolean };
+  expect(lock.isLocked, 'the arrest is held by the visitor').toBe(true);
   noErrors();
 });
 
@@ -433,33 +383,5 @@ test('the classic case page address lands on the React case of the incident it n
   await page.goto('/incidents/10000/case?returnUrl=https://example.org');
   await expect(page).toHaveURL(/\/app\/cases\/[0-9a-f-]{36}$/);
   await expect(page.getByRole('heading', { level: 1, name: /^Case / })).toBeVisible();
-  noErrors();
-});
-
-test('the New hotkey and Save & New on a classic arrest open the React form', async ({ page }) => {
-  const noErrors = watchForErrors(page);
-  await signInAsVisitor(page);
-  const asked = noBrowserLeavePrompt(page);
-
-  const arrest = await newArrest(page);
-  const address = `/arrests/${arrest.recordNumber}`;
-  // The New hotkey (Alt+N) with no edit pending: a navigation in code, loaded from the server.
-  await page.goto(address);
-  await expect(async () => {
-    await page.keyboard.press('Alt+n');
-    await expect(page).toHaveURL(/\/app\/arrests\/new$/, { timeout: 2000 });
-  }).toPass({ timeout: 20_000 });
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-
-  // With an edit pending: the page's prompt, then Save & New.
-  await openClassicInModify(page, address);
-  // Blazor binds the field on change: Tab commits the edit, so the hotkey meets the unsaved-changes prompt.
-  await page.locator('#arrest-details-arrest-number').fill(`E2E-${Date.now() % 100000}`);
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Alt+n');
-  await page.getByRole('button', { name: 'Save & New' }).click();
-  await expect(page).toHaveURL(/\/app\/arrests\/new$/);
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  asked();
   noErrors();
 });
