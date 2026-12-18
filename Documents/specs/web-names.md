@@ -457,7 +457,9 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
   number named `NameRecordNumber`. The list read no query parameter; the page's `?autoModify=true`, which only the
   create form removed in A2 sent, is not passed on, so the name opens to read. `/names/duplicates`, `/names/merge` and
   `/names/{n}/print` stay classic pages; `ClassicNavigation` now matches a removed route only when its `long` values are
-  numbers, so a navigation in code to those two words stays in the Blazor router.
+  numbers, so a navigation in code to those two words stays in the Blazor router. As in A4, a signed-in user without
+  `name.read` no longer leaves a `Denied` row: the pages' requests were refused and recorded, while the React screens
+  answer "Page not found" without asking.
 - **Links:** the classic menu's Names entry is a plain link to `/app/names`, lit on the classic name pages left; the
   arrest page's suspect, the duplicate queue's and the merge page's names, and the audit log's name rows
   (`AuditLogQueryExecutor`) link `/app/names/by-number/{n}`. The React name lost "Open in the classic view" and "The

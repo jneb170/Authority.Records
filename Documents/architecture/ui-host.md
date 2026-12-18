@@ -39,7 +39,7 @@ The case queues and the case file are React screens (`/app/cases`, `/app/cases/$
 
 #### Names
 
-`NameList` and `NameDetails` were removed in classic retirement B8 (B8d), with the components only they used (`NameProfilePanel`, `NameMergeHistory`, `NameLinksPanel`, `NameProtectionOrders`, `ExportCsvButton`, `ListLockCell`), `EditNameViewModel`, `NameProfileService` and the `INameService` and `INameIndexReviewService` methods only they called; the name list and name are React screens (`web/src/features/names/`, `Documents/specs/web-names.md`). The duplicate queue, the merge page and the print page stay classic until B9 and B10.
+`NameList` and `NameDetails` were removed in classic retirement B8 (B8d), with the components only they used (`NameProfilePanel`, `NameMergeHistory`, `NameLinksPanel`, `NameProtectionOrders`, `ExportCsvButton`, `ListLockCell`), `EditNameViewModel`, `NameProfileService` and the `INameService` and `INameIndexReviewService` methods only they called; the name list and name are React screens (`web/src/features/names/`, `Documents/specs/web-names.md`). A signed-in user without `name.read` no longer leaves a `Denied` row there (the pages' requests were refused and recorded; the React screens answer "Page not found" without asking), as for the location page in A4. The duplicate queue, the merge page and the print page stay classic until B9 and B10.
 
 #### `ArrestDetails.razor` / `CitationDetails.razor`
 

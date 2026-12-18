@@ -1,6 +1,6 @@
 // A proposed update read two ways: the rows the screen compares (what the record holds now beside what was entered),
-// and the form values "Copy into the record" puts over the name's form, as the Blazor page's ProposalRows and
-// CopyProposalIntoFormAsync (Modules.Records.UI/Pages/Names/NameDetails.razor). Only the details the proposal holds;
+// and the form values "Copy into the record" puts over the name's form, as the Blazor name page's ProposalRows and
+// CopyProposalIntoFormAsync did (NameDetails.razor, removed in classic retirement B8d). Only the details the proposal holds;
 // every other field is left as it is.
 import type { Name } from '../api';
 import { NamePicklists } from '../api';
