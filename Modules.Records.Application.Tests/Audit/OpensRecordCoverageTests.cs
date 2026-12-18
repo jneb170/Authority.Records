@@ -113,7 +113,7 @@ public sealed class OpensRecordCoverageTests
     {
         ["ExportNameListCommand"] = "the name index, a shared index (D29); no incident, arrest, citation or case",
         ["ExportLocationListCommand"] = "the location index, a shared index (D29)",
-        ["RecordNamePrintCommand"] = "a name's record; the records it lists are read through WhereVisibleTo and are parts (D28)",
+        ["PrintNameReportCommand"] = "a name's record, in the shared name index (D29); it lists no incident, arrest, citation or case",
         ["ExportAgencyConfigurationQuery"] = "the agency's settings, no record",
     };
 

@@ -53901,6 +53901,55 @@
         ]
       }
     },
+    "/api/v1/names/by-number/{recordNumber}/report": {
+      "post": {
+        "description": "Optional body: `recipient`, who the copy is for; `sections` must be absent or empty (the name record has no optional sections). Needs records.print and name.read. Where the agency's screens show pseudonyms, a victim with a pseudonym in force (or a record merged into one) is printed without their name, identifiers or record number. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recordNumber",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the name record (PDF), by its record number",
+        "tags": [
+          "Prints and exports"
+        ]
+      }
+    },
     "/api/v1/names/duplicates": {
       "get": {
         "description": "status is Open (the default), Dismissed, Closed or Merged. page is 1-based; pageSize defaults to 25, at most 100. The evidence says what matched, never the values.",
@@ -55655,6 +55704,54 @@
         "summary": "The agency's orders naming the person, for their name record: in force first, with their side of each",
         "tags": [
           "Protection orders"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/report": {
+      "post": {
+        "description": "Optional body: `recipient`, who the copy is for; `sections` must be absent or empty (the name record has no optional sections). Needs records.print and name.read. Where the agency's screens show pseudonyms, a victim with a pseudonym in force (or a record merged into one) is printed without their name, identifiers or record number. The print is logged under the output number it carries.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PrintReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the name record (PDF)",
+        "tags": [
+          "Prints and exports"
         ]
       }
     },

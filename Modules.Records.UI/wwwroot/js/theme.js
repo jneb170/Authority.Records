@@ -17,8 +17,6 @@
     function apply() {
         var choice = read();
         var dark = choice === 'dark' || (choice === 'system' && media && media.matches);
-        // Print layouts (a report on its way to paper) stay light in every theme.
-        if (document.body && document.querySelector('.print-page-wrapper')) dark = false;
         var root = document.documentElement;
         root.setAttribute('data-theme', dark ? 'dark' : 'light');
         root.setAttribute('data-bs-theme', dark ? 'dark' : 'light'); // Bootstrap 5.3 components follow it

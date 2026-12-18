@@ -119,7 +119,7 @@ trail shows it removed from), writing each role's change row through the applica
 `EditedRoleDefaultsGrant`, on the same pattern, gives edited Command roles `restricted.internal`, edited Supervisor roles
 `record.restrict`, and edited Supervisor, Admin and Records roles that hold `records.write` the `records.route` of D38; and
 `StrayContributorGrantCleanup` ends, once, the contributor grants that only opening a narrative had written (#512). From 1.7 PR 4 the
-name print page (`/names/{n}/print`) needs `records.print` as well as `name.read`; the citation form prints
+name print (a PDF from the React name since classic retirement B10, `POST /names/{id}/report`) needs `records.print` as well as `name.read`; the citation form prints
 with `citation.read` alone (printing it is part of issuing it), and is logged all the same. A record print
 checks the record's read permission in its handler and each section's own permission, leaving out and naming a
 section the viewer may not see. `RequestPermissionBaselineTests` checks every request against

@@ -26,7 +26,7 @@ namespace Modules.Records.UI.Tests.Api;
 /// citation page's and its print page's (B6) land on the React citation, by its number; the Texas PDF stays served. The
 /// name list's and the name page's (B8) land on the React list and the React name, by its number; the possible duplicate
 /// queue's and the merge page's (B9) on their React screens, the merge page's two record numbers passed on; the name print
-/// page left beside them stays served.
+/// page's (B10) on the React name, by its number, under the page's two policies.
 /// </summary>
 public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -68,6 +68,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/names/10011", "/app/names/by-number/10011" },
         { "/names/duplicates", "/app/names/duplicates" },
         { "/names/merge", "/app/names/merge" },
+        { "/names/10011/print", "/app/names/by-number/10011" },
     };
 
     [Theory]
@@ -240,17 +241,27 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Fact]
-    public async Task The_classic_name_print_page_left_beside_the_name_redirects_stays_served()
+    public async Task The_name_print_address_refuses_a_role_without_records_print_as_the_page_did_naming_the_name()
     {
-        // B8 and B9 removed /names/{n}, /names/duplicates and /names/merge: the print page stays a classic page (B10).
-        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
-        var name = (await ApiRecords.JsonAsync(await admin.GetAsync($"/api/v1/names/{await ApiRecords.CreatePersonAsync(admin)}")))
-            .GetProperty("recordNumber").GetInt64();
+        // Classic retirement B10: the print page needed name.read and records.print, and its row keeps both. An auditor reads
+        // names but may not print them: the role message, as the page refused it, recorded once by the route with the name
+        // its number names, never the query.
+        var auditor = await host.CreateUserAsync(RoleNames.Auditor, await NewAgencyAsync());
+        using var client = await host.SignedInAsync(auditor);
 
-        var response = await admin.GetAsync($"/names/{name}/print");
+        var refused = await client.GetAsync("/names/123456789/print?x=query-marker");
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Null(response.Headers.Location);
+        Assert.Equal(HttpStatusCode.Redirect, refused.StatusCode);
+        Assert.Equal("/account/access-denied", new Uri(Site, refused.Headers.Location!).AbsolutePath);
+        Assert.DoesNotContain("/app/names", refused.Headers.Location!.OriginalString);
+        var row = Assert.Single(await host.AuditRowsForAsync(auditor.UserId), r => r.EventType == PageRefusalAuditRecorder.EventType);
+        Assert.Equal(AuditOutcomes.Denied, row.Outcome);
+        Assert.Equal("GET /names/{NameRecordNumber:long}/print", row.RequestName);
+        Assert.Equal((AuditSubjects.Name, (long?)123456789), (row.RecordType, row.RecordNumber));
+        var payload = JsonDocument.Parse(row.Payload).RootElement;
+        Assert.Equal([Permissions.NameRead, Permissions.RecordsPrint], payload.GetProperty("Needs").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal("Role", payload.GetProperty("Refusal").GetString());
+        Assert.DoesNotContain("query-marker", row.Payload + row.Message + row.RequestName);
     }
 
     [Fact]
@@ -293,6 +304,7 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/incidents/10005/citations/010009", "/app/citations/by-number/10009")]
     [InlineData("/citations/+010009/texas-print", "/app/citations/by-number/10009")]
     [InlineData("/names/010011", "/app/names/by-number/10011")]
+    [InlineData("/names/+010011/print", "/app/names/by-number/10011")]
     public async Task A_record_number_is_written_as_the_number_it_is(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));

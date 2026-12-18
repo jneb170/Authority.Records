@@ -241,14 +241,30 @@ internal sealed partial class ScreenPseudonyms
     /// The person a name record stands for as the name print shows them (roadmap 1.27, the owner's ruling of 6 December
     /// 2026): null when they have no pseudonym in force on any incident; otherwise the pseudonym, and whether this caller
     /// may see the true name on every such incident (<see cref="ScreenSubstitution.Shown.Hide"/> false). The print shows
-    /// no true name to anyone, so nothing is recorded. The record is matched with every name merged into it.
+    /// no true name to anyone, so nothing is recorded. The record is matched with every name merged into it, and a record
+    /// merged away is matched as the name it went into (classic retirement B10): a merge moves its links there, so a
+    /// pseudonym recorded since names only the survivor, and the duplicate is the same person.
     /// </summary>
     public static async Task<ScreenSubstitution.Shown?> ForNameAsync(
         IApplicationDbContext db, ICurrentUserContext user, Guid nameId, CancellationToken cancellationToken)
     {
-        var screens = await ForPeopleAsync(db, user, [nameId], cancellationToken);
-        var protecting = screens.IncidentsProtecting(nameId);
-        return protecting.Count == 0 ? null : screens.For(protecting.Cast<Guid?>()).PersonWithoutReveal(nameId);
+        // Read to decide, whatever the caller may see: the survivor's visibility does not change who the record stands for.
+        var person = nameId;
+        var seen = new HashSet<Guid> { person };
+        for (var hops = 0; hops < MaxMerges; hops++)
+        {
+            var from = person;
+            var into = await db.Names.AsNoTracking().ReadToDecide(db.Access)
+                .Where(n => n.Id == from && n.MergedIntoNameId != null)
+                .Select(n => n.MergedIntoNameId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (into is not { } next || !seen.Add(next))
+                break;
+            person = next;
+        }
+        var screens = await ForPeopleAsync(db, user, [person], cancellationToken);
+        var protecting = screens.IncidentsProtecting(person);
+        return protecting.Count == 0 ? null : screens.For(protecting.Cast<Guid?>()).PersonWithoutReveal(person);
     }
 
     /// <summary>

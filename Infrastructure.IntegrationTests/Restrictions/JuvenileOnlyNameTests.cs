@@ -208,7 +208,7 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         ActWith(new HashSet<string>(held ?? Supervisor) { Permissions.RecordsPrint });
         try
         {
-            await Send(new RecordNamePrintCommand(recordNumber));
+            await Send(new PrintNameReportCommand(RecordNumber: recordNumber));
             return true;
         }
         catch (InvalidOperationException)

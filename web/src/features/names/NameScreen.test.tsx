@@ -207,18 +207,34 @@ describe('NameScreen', () => {
 
   it('offers Merge, but not while another user holds the lock', async () => {
     const { unmount } = show(base);
-    // The React merge screen, this name first (classic retirement B9); print stays the classic view's.
+    // The React merge screen, this name first (classic retirement B9).
     expect(await screen.findByRole('link', { name: /Merge with another name/ })).toHaveAttribute(
       'href',
       '/app/names/merge?first=10000',
     );
-    expect(screen.getByRole('link', { name: /Print/ })).toHaveAttribute('href', '/names/10000/print');
     unmount();
     show({ ...base, isLocked: true, lockedByUserId: 'someone-else' } as Name);
     await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
     expect(screen.queryByRole('link', { name: /Merge with another name/ })).toBeNull();
     // The holder is named, where the user may read display names.
     expect(await screen.findByText(/Read only while D\. Reyes edits it/)).toBeInTheDocument();
+  });
+
+  it('offers Print report only with records.print, and no classic print link', async () => {
+    // The classic print page went in classic retirement B10: the name record prints as a PDF here.
+    const { unmount } = show(base);
+    await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+    expect(screen.queryByRole('button', { name: 'Print report' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Print/ })).toBeNull();
+    unmount();
+    user.permissions.push('records.print');
+    try {
+      show(base);
+      expect(await screen.findByRole('button', { name: 'Print report' })).toBeInTheDocument();
+      expect(screen.queryByText(/classic view/)).toBeNull();
+    } finally {
+      user.permissions.pop();
+    }
   });
 
   it('shows a business without the person-only cards', async () => {
@@ -280,8 +296,8 @@ describe('NameScreen', () => {
     ).toBeInTheDocument();
     expect(within(card).getByRole('row', { name: /Primary phone/ })).toHaveTextContent('214-555-0199');
     expect(within(card).getByRole('button', { name: 'Copy into the record' })).toBeInTheDocument();
-    // The classic view no longer lists them.
-    expect(screen.getByText(/Not in the new interface yet/)).not.toHaveTextContent(/proposed|address/);
+    // No classic view is left to list them (classic retirement B10 removed its last link).
+    expect(screen.queryByText(/Not in the new interface yet/)).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
     historyState = {};
     proposals = [];
@@ -321,7 +337,7 @@ describe('NameScreen', () => {
     const { unmount } = show(base);
     expect(await screen.findByRole('region', { name: 'Linked records' })).toBeInTheDocument();
     await waitFor(() => expect(linkReads).toBe(1));
-    expect(screen.getByText(/Not in the new interface yet/)).toHaveTextContent('Not in the new interface yet: printing the name.');
+    expect(screen.queryByText(/Not in the new interface yet/)).toBeNull();
     unmount();
     show({ ...base, mergedIntoNameId: '99999999-9999-4999-8999-999999999999', mergedIntoRecordNumber: 10009 } as Name);
     expect(await screen.findByText('This record was merged away')).toBeInTheDocument();

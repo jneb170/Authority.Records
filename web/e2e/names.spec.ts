@@ -27,9 +27,11 @@ test('search by part of a name, refine, and open the profile; Back restores the 
   await row.click();
   await expect(page.getByRole('heading', { level: 1, name: /^Carter, / })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Physical description' })).toBeVisible();
-  // The classic name page went in classic retirement B8: nothing links it, and the classic card keeps print and merge.
-  await expect(page.getByRole('link', { name: /Open in the classic view|The full record/ })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Print' })).toHaveAttribute('href', /^\/names\/\d+\/print$/);
+  // The classic name pages went in classic retirement B8 and B10: nothing links them, and the name prints as a PDF here.
+  await expect(page.getByRole('link', { name: /Open in the classic view|The full record|^Print$/ })).toHaveCount(0);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Print report' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^Name-.+\.pdf$/);
 
   await page.goBack();
   await expect(page.getByRole('searchbox', { name: /Part of a name/ })).toHaveValue('Carter');

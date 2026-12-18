@@ -1,7 +1,7 @@
 // The classic addresses of the removed home page and incident, arrest and citation lists and create forms (classic
 // retirement A1, Modules.Records.UI/Endpoints/ClassicRedirects.cs), of the location list and create form, the case
 // list and the name create form (A2), of the case page (B17), of the location page (A4), of the incident page (B4), of the citation and print pages (B6) and of the
-// name list and name page (B8), land on their React screens, signed in or after signing in. The classic record pages that stay reach the React forms by every kind of navigation: a clicked link, the
+// name list and name page (B8) and the name print page (B10), land on their React screens, signed in or after signing in. The classic record pages that stay reach the React forms by every kind of navigation: a clicked link, the
 // New hotkey, the unsaved-changes prompt's Save & New, and the return after a delete (the plan's attack notes, finding
 // 3). A sign-in lands on the site's root, which sends a Super user to the Super pages and every other role into the
 // React app, an Auditor too (finding 9); the React app's home and sign-in send a Super user there too, and its shell asks
@@ -417,6 +417,10 @@ test('the classic location, case and name addresses land on their React screens,
   ).toBeVisible();
   // Read, not editing: Modify is offered.
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+  // The name print page's address (B10) lands on the same React name, which prints when asked: arriving prints nothing.
+  await page.goto(`/names/${name.recordNumber}/print`);
+  await expect(page).toHaveURL(new RegExp(`/app/names/${name.name.id}$`));
+  await expect(page.getByRole('button', { name: 'Print report' })).toBeVisible();
   noErrors();
 });
 

@@ -5,8 +5,8 @@
 // and the description history) is read and changed here (NameIndexDetail, classic retirement B8a), and so are the
 // proposed updates (ProposedUpdates, B8b: copied into the form and marked applied by its save, or dismissed), the
 // photos (NameMugshots: added, made primary and removed under the lock), the merge history with its undo
-// (NameMergeHistory) and the linked records with their move to another name (NameLinks; all three B8c). Print is in the
-// classic view, linked from here (the classic name page itself went in classic retirement B8d); "Merge with another
+// (NameMergeHistory) and the linked records with their move to another name (NameLinks; all three B8c). Print report
+// gives the name record as a PDF (classic retirement B10, which removed the classic print page); "Merge with another
 // name" opens the merge screen with this name first (B9); Related records opens the Relationships screen (classic
 // retirement B3). The SSN is shown exactly as the API
 // returns it (masked), a proposed one too; nothing here can show more.
@@ -15,13 +15,14 @@ import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
-import { ExternalLink, GitMerge, Network, Trash2 } from 'lucide-react';
+import { GitMerge, Network, Trash2 } from 'lucide-react';
 import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { PrintReportButton } from '../../components/DownloadButtons';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
 import { LockBadge } from '../../components/LockBadge';
@@ -39,6 +40,7 @@ import {
   nameKeys,
   nameLockRoutes,
   nameQuery,
+  printNameReport,
   NamePicklists,
   markNameDeleted,
   readName,
@@ -519,6 +521,13 @@ function NameProfile({
         }
         actions={
           <>
+            <PrintReportButton
+              user={user}
+              readPermission={Permissions.nameRead}
+              print={printNameReport(name.id)}
+              fallbackName={`name-${name.recordNumber}.pdf`}
+              hasUnsavedChanges={editing && unsaved}
+            />
             {/* GetRecordRelationshipsQuery needs records.read, which a customised role may leave out. */}
             {hasPermission(user, Permissions.recordsRead) && (
               <Link
@@ -759,7 +768,6 @@ function NameProfile({
           {hasPermission(user, Permissions.nameMerge) && !merged && !heldByOther && (
             <MergeLink recordNumber={name.recordNumber} />
           )}
-          <ClassicLinks recordNumber={name.recordNumber} />
         </aside>
       </div>
 
@@ -928,25 +936,6 @@ function ReadView({
 
       <Addresses name={name} />
     </div>
-  );
-}
-
-function ClassicLinks({ recordNumber }: { recordNumber: number }) {
-  return (
-    <section className={styles.card} aria-labelledby="name-classic">
-      <h2 id="name-classic" className={styles.cardTitle}>
-        More in the classic view
-      </h2>
-      <p className={styles.muted}>Not in the new interface yet: printing the name.</p>
-      <ul className={styles.linkList}>
-        <li>
-          <a href={`/names/${recordNumber}/print`}>
-            <ExternalLink aria-hidden="true" />
-            Print
-          </a>
-        </li>
-      </ul>
-    </section>
   );
 }
 

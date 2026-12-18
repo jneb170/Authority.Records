@@ -170,6 +170,9 @@ public static class ClassicRedirects
         // name page linked them; a value that is not a number is the screen's to drop.
         new("/names/duplicates", "/app/names/duplicates", [Permissions.NameMerge]),
         new("/names/merge", "/app/names/merge", [Permissions.NameMerge], Query: ["first", "second"]),
+        // The name print page (B10), with its two policies: the React name, whose "Print report" gives the record as a PDF.
+        // The page printed as it opened; the screen prints when asked, so arriving logs no print.
+        new("/names/{NameRecordNumber:long}/print", "/app/names/by-number/{NameRecordNumber}", [Permissions.NameRead, Permissions.RecordsPrint]),
     ];
 
     /// <summary>Maps each row as a GET and HEAD endpoint. Beside <see cref="WebAppEndpoints.MapWebApp"/>.</summary>

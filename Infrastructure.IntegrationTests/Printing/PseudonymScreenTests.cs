@@ -1,3 +1,5 @@
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -387,28 +389,75 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
             recordNumber = await db.Names.Where(n => n.Id == report.VictimNameId).Select(n => n.RecordNumber).SingleAsync();
 
         ActWith(NonHolder);
-        var nonHolders = await Send(new RecordNamePrintCommand(recordNumber));
+        var nonHolders = await Send(new PrintNameReportCommand(report.VictimNameId));
         ActWith(Holder);
         _audit.Clear();
-        var holders = await Send(new RecordNamePrintCommand(recordNumber));
+        var holders = await Send(new PrintNameReportCommand(RecordNumber: recordNumber));
 
         // Like every print, no true name on paper for anyone. The pseudonym only for one who may see the name: beside a
-        // record opened by the true name, it would tie the two for anyone else.
-        Assert.True(nonHolders.NameWithheld);
-        Assert.Null(nonHolders.Pseudonym);
-        Assert.True(holders.NameWithheld);
-        Assert.Equal("A.B.", holders.Pseudonym);
-        // Nothing was revealed, so the print's row names no pseudonym.
-        Assert.DoesNotContain(Rows(nameof(RecordNamePrintCommand)), r => NamesPseudonym(r, report.PseudonymId));
-        // The suspect's own print withholds nothing.
-        await using (var db = CreateDb())
+        // record opened by the true name, it would tie the two for anyone else. The record number leads back to the
+        // person: withheld too, in the label (and so the file name).
+        var number = recordNumber.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var print in new[] { nonHolders, holders })
         {
-            var suspectNumber = await db.Names.Where(n => n.Id == report.SuspectNameId).Select(n => n.RecordNumber).SingleAsync();
-            var suspect = await Send(new RecordNamePrintCommand(suspectNumber));
-            Assert.False(suspect.NameWithheld);
-            Assert.Null(suspect.Pseudonym);
+            var words = PrintedWords(print);
+            Assert.DoesNotContain(words, w => w.Contains("Pseudovictim", StringComparison.OrdinalIgnoreCase) || w.Contains("Alma", StringComparison.Ordinal));
+            // The year of the victim's date of birth (1980-06-01), and the record number, which leads back to them.
+            IdentifierLeakAssert.NotInText(string.Join("\n", words), number, "1980");
+            Assert.Equal("Name record", print.RecordLabel);
+            IdentifierLeakAssert.NotInText(print.FileName, number);
+            // Every identifying cell reads as withheld, whether or not the record holds a value for it.
+            var cells = print.Sections.SelectMany(s => s.Blocks).OfType<ReportFields>().SelectMany(b => b.Fields)
+                .ToDictionary(f => f.Label, f => f.Value);
+            foreach (var label in new[] { "First name", "Middle name", "Suffix", "Place of birth", "Deceased", "Date of birth", "Age",
+                         "SSN", "FBI number", "Local number", "Number", "State" })
+                Assert.Equal("Withheld", cells[label]);
+        }
+        Assert.DoesNotContain(PrintedWords(nonHolders), w => w.Contains("A.B.", StringComparison.Ordinal));
+        Assert.Contains(PrintedWords(holders), w => w.Contains("A.B. (pseudonym)", StringComparison.Ordinal));
+        // Nothing was revealed, so the print's row names no pseudonym.
+        Assert.DoesNotContain(Rows(nameof(PrintNameReportCommand)), r => NamesPseudonym(r, report.PseudonymId));
+        // The suspect's own print withholds nothing.
+        var suspect = await Send(new PrintNameReportCommand(report.SuspectNameId));
+        Assert.StartsWith("Name ", suspect.RecordLabel, StringComparison.Ordinal);
+        Assert.NotEqual("Name record", suspect.RecordLabel);
+        Assert.DoesNotContain(PrintedWords(suspect), w => w == "Withheld");
+    }
+
+    [Fact]
+    public async Task A_duplicate_merged_into_a_protected_victim_prints_as_the_victim_does()
+    {
+        // The duplicate had no link of its own: only the name it went into ties it to the incident. It is the same person,
+        // so its print withholds as the victim's does, for everyone (classic retirement B10, review round 2).
+        var report = await ReportAsync();
+        var duplicate = await CreateNameAsync("Pseudovictim", "Alma", Adult, ssn: "512-86-4321");
+        long duplicateNumber;
+        await using (var db = CreateDb())
+            duplicateNumber = await db.Names.Where(n => n.Id == duplicate).Select(n => n.RecordNumber).SingleAsync();
+        await Send(new MergeNamesCommand(report.VictimNameId, duplicate, [], "Same person: fingerprints match"));
+
+        foreach (var who in new[] { NonHolder, Holder })
+        {
+            ActWith(who);
+            var print = await Send(new PrintNameReportCommand(duplicate));
+            var words = PrintedWords(print);
+            Assert.DoesNotContain(words, w => w.Contains("Pseudovictim", StringComparison.OrdinalIgnoreCase) || w.Contains("Alma", StringComparison.Ordinal));
+            IdentifierLeakAssert.NotInText(string.Join("\n", words) + "\n" + print.FileName,
+                duplicateNumber.ToString(System.Globalization.CultureInfo.InvariantCulture), "1980", "4321");
+            Assert.Equal("Name record", print.RecordLabel);
         }
     }
+
+    /// <summary>Every word a record print carries in its sections.</summary>
+    private static List<string> PrintedWords(RecordReport print) =>
+        print.Sections.SelectMany(s => s.Blocks).SelectMany(b => b switch
+        {
+            ReportFields f => f.Fields.SelectMany(x => new[] { x.Label, x.Value ?? "" }),
+            ReportNote n => [n.Text],
+            ReportText t => [t.Heading, t.Meta ?? "", t.Body],
+            ReportTable t => t.Rows.SelectMany(r => r.Select(c => c ?? "")),
+            _ => [],
+        }).ToList();
 
     [Fact]
     public async Task A_holders_view_of_text_names_only_the_victims_whose_details_it_holds()

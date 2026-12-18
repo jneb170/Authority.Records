@@ -42,6 +42,12 @@ public static class OutputApiEndpoints
     private const string Pdf = "application/pdf";
     private const string Csv = "text/csv; charset=utf-8";
 
+    private const string NameReportNotes =
+        "Optional body: `recipient`, who the copy is for; `sections` must be absent or empty (the name record has no optional " +
+        "sections). Needs records.print and name.read. Where the agency's screens show pseudonyms, a victim with a pseudonym in " +
+        "force (or a record merged into one) is printed without their name, identifiers or record number. The print is logged " +
+        "under the output number it carries.";
+
     private const string ExportNotes =
         "Optional body: the list's filters and sort. Needs records.export and the list's read permission. Every matching row " +
         "is exported, with only the columns the list shows; rows for a person under the agency's adult criminal age are " +
@@ -70,6 +76,16 @@ public static class OutputApiEndpoints
         Report(api.MapPost("/incidents/by-number/{recordNumber:long}/case/report", (long recordNumber, PrintReportRequest? body, ISender sender, CancellationToken ct) =>
                 PdfAsync(sender, new PrintCaseReportCommand(null, recordNumber, body?.Sections, body?.Recipient), ct)), tag)
             .WithSummary("Print the report of the case on an incident (PDF), by the incident's record number");
+
+        // The name record (classic retirement B10: the classic page was printed by the browser). It has no optional sections.
+        Report(api.MapPost("/names/{id:guid}/report", (Guid id, PrintReportRequest? body, ISender sender, CancellationToken ct) =>
+                PdfAsync(sender, new PrintNameReportCommand(id, null, body?.Sections, body?.Recipient), ct)), tag)
+            .WithSummary("Print the name record (PDF)")
+            .WithDescription(NameReportNotes);
+        Report(api.MapPost("/names/by-number/{recordNumber:long}/report", (long recordNumber, PrintReportRequest? body, ISender sender, CancellationToken ct) =>
+                PdfAsync(sender, new PrintNameReportCommand(null, recordNumber, body?.Sections, body?.Recipient), ct)), tag)
+            .WithSummary("Print the name record (PDF), by its record number")
+            .WithDescription(NameReportNotes);
 
         // The filing packet (1.7, the classic /cases/filings/{id}/packet page): the export command the page and
         // POST /filings/{filingId}/packet send, drawn as the page draws it.

@@ -43,6 +43,37 @@ public sealed class OutputApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     [Fact]
+    public async Task A_name_record_is_a_logged_pdf_by_id_or_record_number_and_takes_no_sections()
+    {
+        // Classic retirement B10: the name print is the PDF every other record print is.
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var id = await CreatePersonAsync(officer);
+        var recordNumber = (await JsonAsync(await officer.GetAsync($"/api/v1/names/{id}"))).GetProperty("recordNumber").GetInt64();
+
+        var byId = await officer.PostAsync($"/api/v1/names/{id}/report", new { recipient = "Court" });
+        var pdf = await FileAsync(byId, "application/pdf");
+        Assert.Equal("%PDF", Encoding.ASCII.GetString(pdf, 0, 4));
+        Assert.StartsWith($"Name-{recordNumber}-", byId.Content.Headers.ContentDisposition?.FileNameStar ?? byId.Content.Headers.ContentDisposition?.FileName);
+        await FileAsync(await officer.PostAsync($"/api/v1/names/by-number/{recordNumber}/report"), "application/pdf");
+        Assert.Equal(2, await host.RecordOutputCountAsync(agency, RecordOutputs.NamePrint));
+
+        // A section asked for is refused, not ignored; a name that does not exist is 404. Neither is logged.
+        var sections = await Problem.ReadAsync(
+            await officer.PostAsync($"/api/v1/names/{id}/report", new { sections = new[] { PrintSections.Narratives } }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(sections));
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(
+            await officer.PostAsync($"/api/v1/names/{Guid.NewGuid()}/report"), HttpStatusCode.NotFound)));
+        Assert.Equal(2, await host.RecordOutputCountAsync(agency, RecordOutputs.NamePrint));
+
+        // An auditor reads names but may not print them.
+        using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agency));
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(
+            await auditor.PostAsync($"/api/v1/names/{id}/report"), HttpStatusCode.Forbidden)));
+        Assert.Equal(2, await host.RecordOutputCountAsync(agency, RecordOutputs.NamePrint));
+    }
+
+    [Fact]
     public async Task A_print_without_the_antiforgery_token_is_refused_and_not_logged()
     {
         var agency = Guid.NewGuid();

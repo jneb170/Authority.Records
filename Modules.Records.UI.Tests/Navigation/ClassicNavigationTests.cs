@@ -36,10 +36,10 @@ public sealed class ClassicNavigationTests
     [InlineData("/names", true)]
     [InlineData("/names/10000", true)]
     [InlineData("/names/10000?autoModify=true", true)]
-    // The duplicate queue and the merge page are redirects too since B9; the print page stays a classic page.
+    // The duplicate queue and the merge page are redirects too since B9, and the print page since B10.
     [InlineData("/names/duplicates", true)]
     [InlineData("/names/merge?first=10000&second=10001", true)]
-    [InlineData("/names/10000/print", false)]
+    [InlineData("/names/10000/print", true)]
     [InlineData("/locations/abc", false)]
     [InlineData("/locations/20000", true)]
     [InlineData("/locations/20000?autoModify=true", true)]
