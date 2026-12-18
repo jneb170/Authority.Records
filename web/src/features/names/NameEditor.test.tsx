@@ -746,7 +746,7 @@ describe('proposed updates on the name', () => {
     await waitFor(() => expect(within(card).getByText(/Copied into the form/)).toHaveFocus());
     expect(screen.getByRole('textbox', { name: /First name/ })).toHaveValue('Mark');
     expect(screen.getByRole('textbox', { name: 'SSN' })).toHaveValue('***-**-4321');
-    expect(screen.getByText('From the proposed update: saved when you save the record.')).toBeInTheDocument();
+    expect(screen.getByText('From the proposed update.')).toBeInTheDocument();
 
     await u.click(screen.getByRole('button', { name: /^Save/ }));
     await waitFor(() => expect(resolveProposal).toHaveBeenCalledWith('p1', true));
@@ -786,6 +786,20 @@ describe('proposed updates on the name', () => {
     await waitFor(() => expect(resolveProposal).toHaveBeenCalledWith('p1', false));
     expect(await screen.findByText('Proposed update dismissed. The record was not changed.')).toBeInTheDocument();
     expect(saveName).not.toHaveBeenCalled();
+  });
+
+  it('copies one at a time: another waits for the save', async () => {
+    proposals = [waiting, { ...waiting, id: 'p2', values: { middleName: 'James' } }];
+    await show();
+    const u = userEvent.setup();
+    const copies = await screen.findAllByRole('button', { name: 'Copy into the record' });
+    expect(copies).toHaveLength(2);
+    const [first] = copies;
+    if (!first) throw new Error('no Copy button');
+    await u.click(first);
+    await screen.findByText(/Copied into the form/);
+    expect(screen.queryByRole('button', { name: 'Copy into the record' })).toBeNull();
+    expect(screen.getByText('Save or release the record to copy this one in.')).toBeInTheDocument();
   });
 
   it('says so when the record was saved but the proposal could not be marked applied', async () => {

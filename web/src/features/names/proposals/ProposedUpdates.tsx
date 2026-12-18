@@ -154,7 +154,10 @@ export function ProposedUpdates({
               </table>
             </div>
             {canWrite &&
-              (applyingId === proposal.id ? (
+              (applyingId !== undefined && applyingId !== proposal.id ? (
+                // One at a time: the save marks only the copied one applied, so another waits for that save.
+                <p className={styles.muted}>Save or release the record to copy this one in.</p>
+              ) : applyingId === proposal.id ? (
                 <p id={copiedId(proposal.id)} tabIndex={-1} className={styles.proposalCopied} role="status">
                   Copied into the form. Check the details and save the record to apply them; releasing the record
                   without saving leaves this update waiting.

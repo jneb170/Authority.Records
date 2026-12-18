@@ -157,7 +157,7 @@ export function SsnField({
           isReadOnly
           mono
           value={proposalMasked.field.value as string}
-          description="From the proposed update: saved when you save the record."
+          description="From the proposed update."
           error={ssn.fieldState.error?.message}
         />
         {!isReadOnly && <Button onPress={typeAnother}>Type another</Button>}
