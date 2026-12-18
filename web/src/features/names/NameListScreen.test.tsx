@@ -23,6 +23,8 @@ const listCalls: unknown[] = [];
 const licenceCalls: unknown[] = [];
 /** The names the licence search answers with. */
 let licenceItems: unknown[] = [];
+/** How many names the licence search says it found, when more than the page it answers with. */
+let licenceTotal: number | undefined;
 /** The names the list answers with (none by default). */
 let listItems: unknown[] = [];
 /** The warrant marker requests: the name ids each asked about. */
@@ -50,11 +52,16 @@ vi.mock('./api', async (original) => ({
       return Promise.resolve({ items: listItems, pageNumber: 1, pageSize: 50, totalCount: listItems.length });
     },
   }),
-  nameLicenceQuery: (search: unknown) => ({
+  nameLicenceQuery: (search: { page: number; size: number }) => ({
     queryKey: ['names', 'licence', search],
     queryFn: () => {
       licenceCalls.push(search);
-      return Promise.resolve({ items: licenceItems, pageNumber: 1, pageSize: 50, totalCount: licenceItems.length });
+      return Promise.resolve({
+        items: licenceItems,
+        pageNumber: search.page,
+        pageSize: search.size,
+        totalCount: licenceTotal ?? licenceItems.length,
+      });
     },
   }),
   picklistQuery: (type: string) => ({
@@ -114,6 +121,7 @@ beforeEach(() => {
   listCalls.length = 0;
   licenceCalls.length = 0;
   licenceItems = [];
+  licenceTotal = undefined;
   markerCalls.length = 0;
   markerFailure = undefined;
   listItems = [];
@@ -329,6 +337,32 @@ describe('NameListScreen', () => {
     await user.click(within(form).getByRole('button', { name: 'Search' }));
     expect(await screen.findByText('No name has that driver’s license in that state.')).toBeInTheDocument();
     expect(licenceCalls).toEqual([{ seq: 1, number: 'A1', stateId: 'tx', sort: 'num', desc: true, page: 1, size: 50 }]);
+  });
+
+  it('sorts and pages the license results in memory, never the address', async () => {
+    const user = userEvent.setup();
+    licenceItems = [
+      { id: 'n1', recordNumber: 10001, nameType: 'Person', lastOrBusinessName: 'Garza', isLocked: false },
+    ];
+    licenceTotal = 120;
+    show({ q: 'Garza' });
+    await user.click(screen.getByRole('button', { name: 'Search by driver’s license' }));
+    const form = screen.getByRole('search', { name: 'Search names by driver’s license' });
+    await user.type(within(form).getByRole('textbox', { name: /Driver’s license number/ }), 'A1');
+    await user.click(within(form).getByRole('button', { name: 'Search' }));
+    await screen.findByText('Garza');
+
+    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    await screen.findByRole('columnheader', { name: /First/ });
+    await user.click(screen.getByRole('columnheader', { name: /First/ }));
+    await vi.waitFor(() => expect(licenceCalls).toHaveLength(3));
+    expect(licenceCalls).toEqual([
+      { seq: 1, number: 'A1', stateId: undefined, sort: 'num', desc: true, page: 1, size: 50 },
+      { seq: 1, number: 'A1', stateId: undefined, sort: 'num', desc: true, page: 2, size: 50 },
+      expect.objectContaining({ seq: 1, number: 'A1', sort: 'firstname', page: 1 }),
+    ]);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Driver’s license results' })).toBeInTheDocument();
   });
 
   it('puts the name search back once the name search changes', async () => {
