@@ -78,7 +78,7 @@ const arrest: NameLink = {
   recordType: 'Arrest',
   recordId: 'a1',
   description: 'Arrest 26-000123',
-  url: '/arrests/10004',
+  url: '/app/arrests/by-number/10004',
   date: '2026-11-20T22:15:00',
 };
 const citation: NameLink = {
@@ -138,7 +138,7 @@ describe('NameLinks', () => {
     const { container } = show();
     const card = await screen.findByRole('region', { name: 'Linked records' });
     const [a, c, w] = (await within(card).findAllByRole('listitem')) as [HTMLElement, HTMLElement, HTMLElement];
-    expect(within(a).getByRole('link', { name: 'Arrest 26-000123' })).toHaveAttribute('href', '/arrests/10004');
+    expect(within(a).getByRole('link', { name: 'Arrest 26-000123' })).toHaveAttribute('href', '/app/arrests/by-number/10004');
     expect(a).toHaveTextContent('11/20/2026');
     expect(within(a).getByRole('button', { name: 'Move to another name: Arrest 26-000123' })).toBeInTheDocument();
     expect(within(c).getByRole('link', { name: 'Citation C-1001' })).toHaveAttribute(

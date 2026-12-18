@@ -16,7 +16,7 @@ agency, users and dataset as production.
 scripts/run-local-demo.sh --fresh          # install SDK if missing, publish, start on :8080, wait until ready
 node scripts/demo-browser/smoke.js         # crawl key pages at desktop + phone width, report errors, save screenshots
                                            # (SMOKE_STRICT=1: exit 1 if any page is flagged, as CI does)
-node scripts/demo-browser/check-deploy.js  # the post-deploy visitor check: React home, React incident list and incident, one classic page
+node scripts/demo-browser/check-deploy.js  # the post-deploy visitor check: React home, React incident list and incident, the Blazor hub's negotiate
 scripts/run-local-demo.sh --stop           # stop it
 ```
 
@@ -41,11 +41,11 @@ For custom flows, write a small script using the helper:
 const { start } = require('/home/user/Authority.Records/scripts/demo-browser/lib');
 (async () => {
   const t = await start();                       // signs in via "Explore the live demo" (lands on /app/)
-  await t.go('/arrests/10000');                  // a classic record page (the incident's went in classic retirement B4)
-  await t.page.click('button:has-text("Modify")');   // an approved record asks a reason first ("Change the report")
+  await t.go('/app/arrests/by-number/10000');   // no classic record page is left (the arrest's went in classic retirement B11)
+  await t.page.getByRole('button', { name: /^Modify/ }).click();   // an approved record asks a reason first ("Change the report")
   await t.page.waitForTimeout(3000);
   await t.shot('arrest-modify');
-  await t.page.click('.record-mode-banner button:has-text("Release")');   // never leave a seeded record locked
+  await t.page.getByRole('button', { name: /^Release/ }).click();   // never leave a seeded record locked
   await t.page.waitForTimeout(1000);
   console.log(t.page.url(), t.events);           // events = console errors, page errors, HTTP >= 400
   await t.browser.close();
@@ -183,7 +183,7 @@ uploaded (`nibrs.submission.unsent-file-downloaded`), and a sent one holds its r
 Seeded record numbers on a fresh DB: incidents `10000-10011` (incident #s like `26-004102`; `10007`
 is the draft vehicle theft, `10010` and `10011` the two thefts added for screening),
 arrests `10000-10003`, citations `10000-10005`, names `10000-10013`, locations `20000-20019` (the last six are the citation defendants' homes and the municipal court).
-Routes: `/arrests/{n}`; `/arrests/{n}/relationships`, `/names/{n}/relationships` and
+Routes: `/arrests/{n}` (and `/incidents/{i}/arrests/{n}`) redirect to the React arrest (`/app/arrests/by-number/{n}`, B11; `?autoModify=true` opens it in Modify); `/arrests/{n}/relationships`, `/names/{n}/relationships` and
 `/citations/{n}/relationships` redirect to the React screen `/app/{area}/by-number/{n}/relationships` (classic retirement B3); `/locations/{n}` redirects
 to the React location (`/app/locations/by-number/{n}`, A4), `/incidents/{n}` to the React incident
 (`/app/incidents/by-number/{n}`, B4), and `/citations/{n}` and `/citations/{n}/texas-print` to the React citation

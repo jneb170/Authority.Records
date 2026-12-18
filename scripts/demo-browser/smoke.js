@@ -3,7 +3,7 @@
 // and writes screenshots to $DEMO_WORK_DIR/shots (default /tmp/authority-demo/shots).
 //
 //   scripts/run-local-demo.sh --fresh
-//   node scripts/demo-browser/smoke.js            # or pass routes: node smoke.js /arrests/10000 /app/names
+//   node scripts/demo-browser/smoke.js            # or pass routes: node smoke.js /app/arrests/by-number/10000 /app/names
 //   SMOKE_STRICT=1 node scripts/demo-browser/smoke.js   # exit 1 if any page is flagged (CI)
 const { start } = require('./lib');
 
@@ -12,9 +12,9 @@ const routes = process.argv.slice(2).length ? process.argv.slice(2) : [
   // A1), and so are the location list and create form, the case list and the name create form (A2), crawled by a11y.js
   // and the end-to-end tests; their classic addresses (the site's root too) only redirect. The Relationships pages are
   // the React screen too (B3): the name's is crawled at its React address. So are the location page (A4) and the
-  // incident page (B4), the citation page (B6) and the name page (B8), opened by their numbers as their classic
-  // addresses now redirect, and the Picklists and Charges screens (B5), and the name list (B8).
-  '/app/incidents/by-number/10000', '/arrests/10000', '/app/citations/by-number/10000', '/app/names', '/app/names/by-number/10000',
+  // incident page (B4), the citation page (B6), the name page (B8) and the arrest page (B11), opened by their numbers as
+  // their classic addresses now redirect, and the Picklists and Charges screens (B5), and the name list (B8).
+  '/app/incidents/by-number/10000', '/app/arrests/by-number/10000', '/app/citations/by-number/10000', '/app/names', '/app/names/by-number/10000',
   '/app/names/by-number/10000/relationships',
   '/app/locations/by-number/20000', '/admin/configurations', '/app/admin/picklists', '/app/admin/charges',
   '/admin/read-model-rebuild', '/account/set-password', '/does-not-exist',

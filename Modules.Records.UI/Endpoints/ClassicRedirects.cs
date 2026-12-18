@@ -82,7 +82,7 @@ public static class ClassicRedirects
     /// forms; A2: the location list and create form, the case list and the name create form; B17: the case page; B1: the
     /// Users page; B3: the five Relationships pages; A4: the location page; B4: the incident page; B5: the two Picklists
     /// pages and the Charges page; B6: the citation page and its Texas print page; B8: the name list and the name page; B9:
-    /// the possible duplicate queue and the merge page).
+    /// the possible duplicate queue and the merge page; B10: the name print page; B11: the arrest page).
     /// </summary>
     public static readonly IReadOnlyList<Row> Rows =
     [
@@ -173,6 +173,15 @@ public static class ClassicRedirects
         // The name print page (B10), with its two policies: the React name, whose "Print report" gives the record as a PDF.
         // The page printed as it opened; the screen prints when asked, so arriving logs no print.
         new("/names/{NameRecordNumber:long}/print", "/app/names/by-number/{NameRecordNumber}", [Permissions.NameRead, Permissions.RecordsPrint]),
+        // The arrest page (B11), the last classic record page, with its arrest.read policy, lands on the React arrest, found
+        // by its number. The page opened under an incident carried that incident's number too, which the screen does not
+        // need: its refusal still names both, as the page's did. Its ?autoModify=true opened it in Modify, as the React
+        // screen's ?modify=1 does (on arrival, when the reader may write and nobody else holds the arrest; else it opens
+        // to read); the by-number route carries it on.
+        new("/arrests/{ArrestRecordNumber:long}", "/app/arrests/by-number/{ArrestRecordNumber}", [Permissions.ArrestRead],
+            Switches: new Dictionary<string, string> { ["autoModify"] = "modify" }),
+        new("/incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}", "/app/arrests/by-number/{ArrestRecordNumber}",
+            [Permissions.ArrestRead], Switches: new Dictionary<string, string> { ["autoModify"] = "modify" }),
     ];
 
     /// <summary>Maps each row as a GET and HEAD endpoint. Beside <see cref="WebAppEndpoints.MapWebApp"/>.</summary>

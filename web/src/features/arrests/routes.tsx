@@ -30,17 +30,6 @@ const list = createRoute({
   },
 });
 
-// A static segment: the router ranks it before $arrestId.
-const byNumber = createRoute({
-  getParentRoute: () => signedInRoute,
-  beforeLoad: readable,
-  path: '/arrests/by-number/$recordNumber',
-  component: function ArrestByNumberRoute() {
-    const { recordNumber } = byNumber.useParams();
-    return <ArrestByNumberScreen recordNumber={recordNumber} />;
-  },
-});
-
 // A new arrest; ?incident=<id> starts it from that incident (the primary), and goes back there. A static segment,
 // ranked before $arrestId. It needs arrest.write, as the classic create page did (classic retirement A1, finding 12): a
 // role that may create but not read reaches it, and one that may only read does not.
@@ -56,12 +45,27 @@ const create = createRoute({
   },
 });
 
-// ?modify=1 starts editing once the arrest is read (the create screen's hand-over, as the classic ?autoModify=true).
+// ?modify=1 starts editing once the arrest is read (the create screen's hand-over, and the classic address's for the
+// page's ?autoModify=true).
 const detailSearch = z.object({
   modify: z
     .union([z.literal(1), z.literal('1')])
     .optional()
     .catch(undefined),
+});
+
+// A static segment: the router ranks it before $arrestId. It carries ?modify=1 on to the arrest (the classic address's
+// redirect writes it for the page's ?autoModify=true, classic retirement B11).
+const byNumber = createRoute({
+  getParentRoute: () => signedInRoute,
+  beforeLoad: readable,
+  path: '/arrests/by-number/$recordNumber',
+  validateSearch: detailSearch,
+  component: function ArrestByNumberRoute() {
+    const { recordNumber } = byNumber.useParams();
+    const { modify } = byNumber.useSearch();
+    return <ArrestByNumberScreen recordNumber={recordNumber} modify={modify !== undefined} />;
+  },
 });
 
 const detail = createRoute({

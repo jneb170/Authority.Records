@@ -26,7 +26,8 @@ namespace Modules.Records.UI.Tests.Api;
 /// citation page's and its print page's (B6) land on the React citation, by its number; the Texas PDF stays served. The
 /// name list's and the name page's (B8) land on the React list and the React name, by its number; the possible duplicate
 /// queue's and the merge page's (B9) on their React screens, the merge page's two record numbers passed on; the name print
-/// page's (B10) on the React name, by its number, under the page's two policies.
+/// page's (B10) on the React name, by its number, under the page's two policies; the arrest page's (B11), at both its
+/// addresses, on the React arrest, by its number, editing when the page's <c>?autoModify=true</c> asked for Modify.
 /// </summary>
 public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 {
@@ -69,6 +70,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         { "/names/duplicates", "/app/names/duplicates" },
         { "/names/merge", "/app/names/merge" },
         { "/names/10011/print", "/app/names/by-number/10011" },
+        { "/arrests/10007", "/app/arrests/by-number/10007" },
+        { "/incidents/10005/arrests/10007", "/app/arrests/by-number/10007" },
     };
 
     [Theory]
@@ -191,6 +194,13 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/names/merge?second=10012&first=10011&reason=x&returnUrl=//example.org", "/app/names/merge?first=10011&second=10012")]
     [InlineData("/names/merge?first=10011", "/app/names/merge?first=10011")]
     [InlineData("/names/merge?first=%2F%2Fexample.org&second=10012", "/app/names/merge?second=10012")]
+    // The arrest page (B11): its Modify switch, as the incident page's, written as the React arrest's own (?modify=1),
+    // which the by-number route carries on; nothing else it carried is passed on.
+    [InlineData("/arrests/10007?autoModify=true&returnUrl=//example.org", "/app/arrests/by-number/10007?modify=1")]
+    [InlineData("/incidents/10005/arrests/10007?AutoModify=TRUE", "/app/arrests/by-number/10007?modify=1")]
+    [InlineData("/arrests/10007?autoModify=false", "/app/arrests/by-number/10007")]
+    [InlineData("/arrests/10007?autoModify=1", "/app/arrests/by-number/10007")]
+    [InlineData("/arrests/10007?modify=1&tab=nibrs", "/app/arrests/by-number/10007")]
     public async Task Only_a_listed_query_parameter_is_passed_on_and_only_as_a_word(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -230,6 +240,11 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/names/abc")]
     [InlineData("/names/99999999999999999999")]
     [InlineData("/names/10011%2F..%2Fx")]
+    [InlineData("/arrests/abc")]
+    [InlineData("/arrests/99999999999999999999")]
+    [InlineData("/arrests/10007%2F..%2Fx")]
+    [InlineData("/incidents/abc/arrests/10007")]
+    [InlineData("/incidents/10005/arrests/abc")]
     public async Task A_record_number_that_is_not_one_is_not_found_never_redirected(string address)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -305,6 +320,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/citations/+010009/texas-print", "/app/citations/by-number/10009")]
     [InlineData("/names/010011", "/app/names/by-number/10011")]
     [InlineData("/names/+010011/print", "/app/names/by-number/10011")]
+    [InlineData("/arrests/010007?autoModify=true", "/app/arrests/by-number/10007?modify=1")]
+    [InlineData("/incidents/+010005/arrests/+010007", "/app/arrests/by-number/10007")]
     public async Task A_record_number_is_written_as_the_number_it_is(string address, string target)
     {
         using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin));
@@ -572,12 +589,16 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
         "citation", AuditSubjects.Citation, "CitationRecordNumber", Permissions.CitationRead)]
     [InlineData("/citations/123456789/texas-print", "/citations/{CitationRecordNumber:long}/texas-print",
         "citation", AuditSubjects.Citation, "CitationRecordNumber", Permissions.CitationRead)]
+    [InlineData("/arrests/123456789", "/arrests/{ArrestRecordNumber:long}",
+        "arrest", AuditSubjects.Arrest, "ArrestRecordNumber", Permissions.ArrestRead)]
+    [InlineData("/incidents/10005/arrests/123456789", "/incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}",
+        "arrest", AuditSubjects.Arrest, "ArrestRecordNumber", Permissions.ArrestRead)]
     public async Task A_refused_record_address_names_its_record_as_the_page_did(
         string address, string template, string noun, string recordType, string routeValue, string needs)
     {
-        // The classic Relationships pages, and the incident and citation pages, named the record their number found
+        // The classic Relationships pages, and the incident, citation and arrest pages, named the record their number found
         // (PageRefusalAuditRecorder, by the page's folder), and a nested page the incident after it. The rows name each
-        // number by its type (B3, B4, B6), so a refusal still names the record first (the message and the row's record are the
+        // number by its type (B3, B4, B6, B11), so a refusal still names the record first (the message and the row's record are the
         // first subject's), never the incident it was reached through. A dispatcher reads neither incidents, arrests nor
         // citations, in an agency of its own.
         var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, await NewAgencyAsync());
@@ -615,6 +636,8 @@ public sealed class ClassicRedirectTests(ApiTestHost host) : IClassFixture<ApiTe
     [InlineData("/citations/10009", "/citations/{CitationRecordNumber:long}")]
     [InlineData("/incidents/10005/citations/10009", "/incidents/{IncidentRecordNumber:long}/citations/{CitationRecordNumber:long}")]
     [InlineData("/citations/10009/texas-print", "/citations/{CitationRecordNumber:long}/texas-print")]
+    [InlineData("/arrests/10007", "/arrests/{ArrestRecordNumber:long}")]
+    [InlineData("/incidents/10005/arrests/10007", "/incidents/{IncidentRecordNumber:long}/arrests/{ArrestRecordNumber:long}")]
     public async Task A_record_type_the_role_cannot_read_is_not_found_and_recorded_so(string address, string template)
     {
         // A dispatcher reads the indexes, not incidents, arrests or citations (today's default roles, in an agency of its

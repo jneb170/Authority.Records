@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.UI.Helpers;
 using Modules.Records.UI.Tests.Api;
 
 namespace Modules.Records.UI.Tests.Authorization;
@@ -45,25 +44,14 @@ public sealed class WithheldRecordPageTests(ApiTestHost host) : IClassFixture<Ap
     public async Task The_cases_link_is_shown_only_to_a_role_that_reads_cases_and_incidents()
     {
         var agency = await NewAgencyAsync();
-        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Supervisor, Without(RoleNames.Supervisor, Permissions.IncidentRead));
-        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agency));
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Admin, Without(RoleNames.Admin, Permissions.IncidentRead));
+        using var withheld = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, await NewAgencyAsync()));
 
-        // The classic arrest page shows the menu: the name list that did went in classic retirement B8.
-        var arrest = await ApiRecords.CreateArrestAsync(officer);
-        var number = (await ApiRecords.JsonAsync(await officer.GetAsync($"/api/v1/arrests/{arrest}"))).GetProperty("recordNumber").GetInt64();
-
-        Assert.DoesNotContain(CasesLink, await PageAsync(supervisor, $"/arrests/{number}"));
-        Assert.Contains(CasesLink, await PageAsync(officer, $"/arrests/{number}")); // the arrangement is real: the officer reads both
-    }
-
-    [Fact]
-    public void After_a_delete_the_incident_is_the_way_back_only_for_a_reader_of_incidents()
-    {
-        // The classic arrest page uses this after a delete.
-        Assert.Equal("/app/incidents/by-number/10005", IncidentReturnLinks.Or(10005, canReadIncidents: true, "/arrests/7"));
-        Assert.Equal("/arrests/7", IncidentReturnLinks.Or(10005, canReadIncidents: false, "/arrests/7"));
-        Assert.Equal("/app/citations", IncidentReturnLinks.Or(null, canReadIncidents: true, "/app/citations"));
+        // The audit log is a classic page that shows the menu: the arrest page that did went in classic retirement B11b,
+        // and the administration pages are the last classic pages.
+        Assert.DoesNotContain(CasesLink, await PageAsync(withheld, "/admin/logs"));
+        Assert.Contains(CasesLink, await PageAsync(admin, "/admin/logs")); // the arrangement is real: the Admin reads both
     }
 
     [Fact]

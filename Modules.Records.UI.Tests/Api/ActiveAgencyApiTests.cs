@@ -617,10 +617,11 @@ public sealed class ActiveAgencyApiTests(ApiTestHost host) : IClassFixture<ApiTe
 
         // A session in an agency that is still open is unchanged.
         await ServedAsync(stillOpen, orchardCitation, orchardMugshot);
-        // The classic arrest page, one of the few classic pages left since the name print went (classic retirement B10).
-        var orchardArrest = (await JsonAsync(await stillOpen.GetAsync($"/api/v1/arrests/{await CreateArrestAsync(stillOpen)}")))
-            .GetProperty("recordNumber").GetInt64();
-        Assert.DoesNotContain(NoAgencyBanner, await HtmlAsync(stillOpen, $"/arrests/{orchardArrest}"));
+        // The administration pages are the last classic pages since the arrest page went (classic retirement B11): one
+        // served to an administrator of the agency still open shows no banner.
+        using var orchardAdmin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, orchard));
+        orchardAdmin.StateAgency(orchard);
+        Assert.DoesNotContain(NoAgencyBanner, await HtmlAsync(orchardAdmin, "/admin/logs"));
         await SentHomeAsync(stillOpen);
     }
 

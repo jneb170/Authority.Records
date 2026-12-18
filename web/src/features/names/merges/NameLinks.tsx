@@ -80,7 +80,7 @@ export function NameLinks({ nameId }: { nameId: string }) {
             return (
               <li key={movable ? `${link.recordType}:${link.recordId}` : `withheld:${i}`} className={styles.entry}>
                 <p className={styles.entryTitle}>
-                  {/* An address under /app opens in this app; an arrest's is its classic page until classic B11. */}
+                  {/* An address under /app opens in this app; every record's is since classic B11. */}
                   {link.url ? (
                     <AriaLink href={link.url} className="standaloneLink">
                       {link.description}

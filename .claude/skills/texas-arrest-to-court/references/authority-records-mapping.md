@@ -87,7 +87,7 @@ catalog row needs"). Migration approach:
 - **Pickers search by literal, statute citation and code,** show the level, and hide
   rows not effective on the offense date. For a picker the search lists the rows that cite
   a statute first (Admin > Charges keeps the order by name: `SearchChargesQuery.StatuteFirst`),
-  and the pickers (React `ChargePicker`, classic `ChargeSearchModal`) say "no statute" on a
+  and the picker (React `ChargePicker`; the classic `ChargeSearchModal` went in classic retirement B11b) say "no statute" on a
   row that cites none: one with no section, such as the seed's generic "Burglary" (Felony,
   degree per statute) or an agency row typed without one, or a DPS generic Class C code,
   whose statute is the list's `X` and citation `CLASS C` (`ChargeStatutes`,

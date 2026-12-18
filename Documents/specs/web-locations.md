@@ -55,7 +55,7 @@ From `Documents/personas.md` and the `rms-data-entry` skill:
 | `LocationCreate.razor` (`/locations/create`) | The same three cards and the map picker; Submit (Alt+S); Escape asks before discarding; on success goes to the new record with `?autoModify=true` |
 | `LocationRelationships.razor` (`/locations/{recordNumber}/relationships`) | The related-records graph (`RecordRelationshipsPanel`) |
 
-The map (`wwwroot/js/googleMaps.js`, `IGoogleMapsInterop`): shown only when the
+The map (`wwwroot/js/googleMaps.js`, `IGoogleMapsInterop`, both removed with the classic arrest page in classic retirement B11b): shown only when the
 jurisdiction has a Google Maps API key (set on Location settings). Read mode shows a static
 map with a marker at the coordinates. The picker centres on the record's coordinates, else
 the agency's `MapStartCoordinates` setting, else the centre of the United States

@@ -1,6 +1,5 @@
 using MediatR;
 using Modules.Records.Application.Configurations.Commands.DeleteAgencyConfiguration;
-using Modules.Records.Application.Configurations.Commands.GenerateArrestNum;
 using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
@@ -43,7 +42,4 @@ public sealed class AgencyConfigurationService : IAgencyConfigurationService
 
     public Task<ConfigurationImportResult> ImportAsync(AgencyConfigurationDocument document, string baseFingerprint, bool changeStateAndTimeZone) =>
         _sender.Send(new ImportAgencyConfigurationCommand(document, document.Sections, baseFingerprint, changeStateAndTimeZone));
-
-    public Task<string> GenerateArrestNumAsync() =>
-        _sender.Send(new GenerateArrestNumCommand());
 }

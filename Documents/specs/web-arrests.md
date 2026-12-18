@@ -123,6 +123,23 @@ What only the classic arrest page (`ArrestDetails.razor`) still offered moved he
 - Left for B11b: the header's "Open in the classic view", the page itself, its redirect rows and the server links
   (`GetNameLinksHandler`, `AuditLogQueryExecutor`) to `/arrests/{n}`.
 
+## As built: classic retirement B11b
+
+The classic arrest page, the last classic record page, is removed:
+
+- `/arrests/{n}` and `/incidents/{i}/arrests/{n}` are `ClassicRedirects` rows to `/app/arrests/by-number/{n}` under the
+  page's `arrest.read` policy, the number named `ArrestRecordNumber` (and the incident's `IncidentRecordNumber`), so a
+  refusal names the arrest first and then the incident, as the page's did. The page's `?autoModify=true` (read as the
+  page bound it) becomes `?modify=1`, which the `by-number` route now carries on to the arrest's own address
+  (`ArrestByNumberScreen`); nothing else the address carried is passed on.
+- `?modify=1` on arrival goes through Modify (`modifyOnArrival`), not a plain lock: an approved arrest report asks why
+  first, as the Modify button does, and nothing is locked until the user answers. The create screen's hand-over uses
+  the same switch on a draft, which needs no reason.
+- The header's "Open in the classic view" is gone. A name's links (`GetNameLinksHandler`, its own arrests and an
+  involvement on an arrest) and the audit log's arrest rows (`AuditLogQueryExecutor`) open `/app/arrests/by-number/{n}`.
+- The classic page's warrant line (`ActiveWarrantsLine`) is the React arrest's "Warrants on the arrestee" section;
+  its print dialog is the React Print report; its photos and NIBRS section came over in B11a.
+
 ## As built: warn, don't block, on drafts
 
 Usability item 7 (`Documents/backlog-react-usability.md`; rulings in `Documents/rulings/usability.md`). Where the
@@ -145,8 +162,8 @@ agency's ArrestType picklist setting requires a type:
   a closed arrest left without a type (closed before this rule, or before the agency required the type) can still be
   finalized; finalizing an arrest that is already final asks nothing either.
 - **The warning shows while editing**, and on New arrest, never in view mode, where nothing can be saved.
-- **The classic arrest page** (`ArrestDetails.razor`, while it stands) still refuses a save without the type, the old
-  stricter rule; it is not changed under the React-only rule and goes with classic retirement.
+- **The classic arrest page** (`ArrestDetails.razor`) refused a save without the type, the old stricter rule; it was
+  not changed under the React-only rule and went in classic retirement B11b.
 
 ## Who it is for
 
@@ -283,7 +300,8 @@ column:
   - eyebrow "Arrest · #n";
   - title: the arrestee's name from the snapshot, else `suspectName`, else "Arrest #n";
   - meta: arrest #, arrested at with zone, status, "Final" when finalized, and the lock badge;
-  - actions: "Related records" (classic, for `records.read`) and "Open in the classic view".
+  - actions: "Related records" (classic, for `records.read`) and "Open in the classic view" (gone with the classic page in
+    classic retirement B11b).
   - The primary mugshot is shown beside the title, read-only. Upload, make primary and remove are on the Photos card
     since classic B11a.
 - **Details:**

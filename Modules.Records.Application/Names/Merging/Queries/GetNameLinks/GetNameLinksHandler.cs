@@ -43,7 +43,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
                 .Where(a => a.JurisdictionId == jurisdictionId && a.NameId == request.NameId)
                 .Select(a => new { a.Id, a.RecordNumber, a.ArrestNum, a.ArrestedAt })
                 .ToListAsync(cancellationToken))
-            .Select(a => new NameLinkDto(NameLinkRecordTypes.Arrest, a.Id, $"Arrest {a.ArrestNum}", $"/arrests/{a.RecordNumber}", a.ArrestedAt)));
+            .Select(a => new NameLinkDto(NameLinkRecordTypes.Arrest, a.Id, $"Arrest {a.ArrestNum}", $"{ArrestPath}/{a.RecordNumber}", a.ArrestedAt)));
 
         links.AddRange((await _db.CitationReadModels
                 .AsNoTracking()
@@ -259,11 +259,11 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
         _ => "report"
     };
 
-    /// <summary>
-    /// An incident's address by its number: the React screen (classic retirement B4). Arrests keep their classic page
-    /// until B11.
-    /// </summary>
+    /// <summary>An incident's address by its number: the React screen (classic retirement B4).</summary>
     private const string IncidentPath = "/app/incidents/by-number";
+
+    /// <summary>An arrest's address by its number: the React screen (classic retirement B11).</summary>
+    private const string ArrestPath = "/app/arrests/by-number";
 
     /// <summary>A citation's address by its number: the React screen (classic retirement B6).</summary>
     private const string CitationPath = "/app/citations/by-number";
@@ -271,7 +271,7 @@ public sealed class GetNameLinksHandler : IRequestHandler<GetNameLinksQuery, IRe
     private static string OwnerPath(string ownerType) => ownerType switch
     {
         InvolvementOwnerTypes.Incident => IncidentPath,
-        InvolvementOwnerTypes.Arrest => "/arrests",
+        InvolvementOwnerTypes.Arrest => ArrestPath,
         InvolvementOwnerTypes.Citation => CitationPath,
         _ => IncidentPath
     };

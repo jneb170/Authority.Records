@@ -304,12 +304,12 @@ const firstSave = () => screen.getAllByRole('button', { name: /^Save/ })[0] as H
 
 let client: QueryClient;
 
-function mount(setup?: (c: QueryClient) => void) {
+function mount(setup?: (c: QueryClient) => void, modify?: boolean) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   setup?.(client);
   return render(
     <QueryClientProvider client={client}>
-      <ArrestScreen id={id} />
+      <ArrestScreen id={id} modify={modify} />
     </QueryClientProvider>,
   );
 }
@@ -355,6 +355,9 @@ describe('the arrest record', () => {
     expect(screen.getByText('Felony 2 · PC 29.02 · DPS 12990003 · NIBRS 120')).toBeInTheDocument();
     expect(screen.getByText(/by Officer Diaz/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Modify/ })).toBeInTheDocument();
+    // The classic page went in B11b: no link back to it, by name or by address.
+    expect(screen.queryByRole('link', { name: /classic view/ })).toBeNull();
+    expect(container.querySelector(`a[href="/arrests/${base.recordNumber}"]`)).toBeNull();
     expect((await axe(container)).violations).toEqual([]);
   });
 
@@ -1096,6 +1099,20 @@ describe('the arrest record', () => {
     expect(await screen.findByText(/You are editing/)).toBeInTheDocument();
     expect(amendedWith).toEqual(['Correct the time.']);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('arriving with ?modify=1 starts editing, as Modify does (the create hand-over, the classic address since B11b)', async () => {
+    mount(undefined, true);
+    expect(await screen.findByText(/You are editing/)).toBeInTheDocument();
+    expect(amendedWith).toEqual([]);
+  });
+
+  it('arriving with ?modify=1 at an approved arrest report asks why first, and edits nothing until told', async () => {
+    reviewAnswer = approvedReview(true);
+    mount(undefined, true);
+    expect(await screen.findByRole('dialog', { name: 'Change an approved report?' })).toBeInTheDocument();
+    expect(screen.queryByText(/You are editing/)).toBeNull();
+    expect(amendedWith).toEqual([]);
   });
 
   it('asks why when the plain lock is refused for an approved arrest report the screen did not know of', async () => {

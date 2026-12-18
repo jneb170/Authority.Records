@@ -38,7 +38,6 @@ internal sealed class FakePicklistService : IPicklistService
         => Task.FromResult(ids.Where(_labels.ContainsKey).ToDictionary(id => id, id => _labels[id]));
 
     public Task<IReadOnlyList<PicklistItemDto>> GetItemsAsync(string picklistType, bool activeOnly = true) => throw new NotImplementedException();
-    public Task<PicklistSettingDto?> GetSettingAsync(string picklistType) => throw new NotImplementedException();
     public Task<Guid> CreateItemAsync(string picklistType, string value, string label, int sortOrder) => throw new NotImplementedException();
 }
 
@@ -62,7 +61,6 @@ internal sealed class FakeAgencyConfigurationService : IAgencyConfigurationServi
         Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument document, bool changeStateAndTimeZone) => throw new NotImplementedException();
     public Task<Modules.Records.Application.Configurations.Transfer.ConfigurationImportResult> ImportAsync(
         Modules.Records.Application.Configurations.Transfer.AgencyConfigurationDocument document, string baseFingerprint, bool changeStateAndTimeZone) => throw new NotImplementedException();
-    public Task<string> GenerateArrestNumAsync() => throw new NotImplementedException();
 }
 
 internal sealed class FakeLocationService : ILocationService
@@ -71,10 +69,4 @@ internal sealed class FakeLocationService : ILocationService
     public FakeLocationService(Dictionary<Guid, LocationDto>? locations = null) => _locations = locations ?? new();
 
     public Task<LocationDto?> GetByIdAsync(Guid id) => Task.FromResult(_locations.GetValueOrDefault(id));
-    public Task<LocationDto?> GetByRecordNumberAsync(long recordNumber) => throw new NotImplementedException();
-
-    public Task<IReadOnlyList<LocationDto>> GetByJurisdictionAsync() => throw new NotImplementedException();
-    public Task<IReadOnlyList<LocationDto>> SearchAsync(string? addressContains = null, string? city = null, Guid? stateId = null, string? zip = null, string? commonPlaceName = null) => throw new NotImplementedException();
-    public Task<long> CreateAsync(string streetAddress, string city, string? streetNumber = null, Guid? preDirectionId = null, Guid? streetTypeId = null, Guid? postDirectionId = null, Guid? stateId = null, Guid? countryId = null, string? zip = null, string? aptSuite = null, string? coordinates = null, string? commonPlaceName = null, string? comments = null, string? address = null) => throw new NotImplementedException();
-    public Task RestoreAsync(Guid id) => throw new NotImplementedException();
 }
