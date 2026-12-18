@@ -467,7 +467,7 @@ No server change: the three cards use the routes of 1.25 PR 12b and 12c.
 - **Links:** the classic menu's Names entry is a plain link to `/app/names`, lit on the classic name pages left; the
   arrest page's suspect, the duplicate queue's and the merge page's names, and the audit log's name rows
   (`AuditLogQueryExecutor`) link `/app/names/by-number/{n}`. The React name lost "Open in the classic view" and "The
-  full record"; its "More in the classic view" card keeps print and merging two names.
+  full record"; its "More in the classic view" card kept print and merging two names (until B9 and B10).
 - **Deploy check:** `check-deploy.js`'s classic step opens the arrest page of the first arrest listed and its print
   dialog (the circuit proof), in place of the name search.
 
@@ -519,6 +519,31 @@ so it says nothing the counts did not about whether a hidden name exists. The re
   row naming the route. The merge row passes on `first` and `second` (each only as a short word; the React route
   reads numbers only); the queue read nothing
   from its address. The classic menu's entry links the React queue.
+
+## As built: the name print (B10)
+
+The classic print page (`NamePrint`, a browser-printed sheet under `PrintLayout`) went; the name record prints as a
+PDF, as the incident, arrest and case do (the owner's ruling of 18 December, `Documents/rulings/classic-retirement.md`):
+it reuses the tested report drawer and button, keeps the pseudonym withholding on the server, and needs no print
+layout in the React app.
+
+- **Server:** `PrintNameReportCommand` (`Printing/Reports/`, by id or record number, `records.print` then `name.read`)
+  reads the name through the query its screen uses, so a name the user may not see (D15) is not found, and builds a
+  `RecordReport`: identity, physical description, identification (the SSN's last four only, as the page printed it),
+  driver's licence and the record's created and changed times; a business prints its name and the record only. A
+  merged record says it was merged, without naming the name it went into. It is logged (`RecordOutputs.NamePrint`, now in the format `Pdf`), and a
+  person under the agency's adult age marks the print as juvenile, as the other prints do. A victim with a pseudonym in
+  force (roadmap 1.27) is printed without their name, date and place of birth, identifiers, licence or record number,
+  in the label and so the file name too; the pseudonym is named only to a printer who may see the true name, as the
+  page decided. `RecordNamePrintCommand` and `RecordedPrint` went with the page.
+- **API:** `POST /names/{id}/report` and `POST /names/by-number/{n}/report` (`OutputApiEndpoints`), the body's
+  `recipient` printed on it; `sections` must be absent or empty (400 otherwise).
+- **React:** the name's header has Print report (`PrintReportButton`, offered with `records.print` and `name.read`;
+  it prints the saved record and says so while there are unsaved changes). The "More in the classic view" card went.
+- **Redirect:** `/names/{n}/print` lands on `/app/names/by-number/{n}` under `name.read` and `records.print`, the
+  page's two policies, so a role without `records.print` still gets the role message and a `Denied` row naming the
+  name. Arriving prints nothing: the page printed as it opened, the screen when asked. `PrintLayout` and
+  `wwwroot/js/print.js`, used by this page only, went too.
 
 ## What the API cannot do yet
 

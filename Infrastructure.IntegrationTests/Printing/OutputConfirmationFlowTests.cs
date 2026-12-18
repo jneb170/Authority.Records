@@ -21,7 +21,7 @@ public sealed class OutputConfirmationFlowTests : MasterIndexHarness
         await using (var db = CreateDb())
             recordNumber = await db.Names.IgnoreQueryFilters().Where(n => n.Id == nameId).Select(n => n.RecordNumber).SingleAsync();
 
-        await Send(new RecordNamePrintCommand(recordNumber));
+        await Send(new PrintNameReportCommand(RecordNumber: recordNumber));
 
         await using var check = CreateDb();
         var output = await check.RecordOutputs.IgnoreQueryFilters().SingleAsync();
@@ -31,6 +31,6 @@ public sealed class OutputConfirmationFlowTests : MasterIndexHarness
         var access = await check.AuditLogReadModels.IgnoreQueryFilters()
             .SingleAsync(a => a.Category == AuditCategories.Of(AuditKind.Print));
         Assert.Equal(AuditOutcomes.Succeeded, access.Outcome);
-        Assert.Equal(nameof(RecordNamePrintCommand), access.RequestName);
+        Assert.Equal(nameof(PrintNameReportCommand), access.RequestName);
     }
 }

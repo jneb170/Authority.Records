@@ -387,28 +387,43 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
             recordNumber = await db.Names.Where(n => n.Id == report.VictimNameId).Select(n => n.RecordNumber).SingleAsync();
 
         ActWith(NonHolder);
-        var nonHolders = await Send(new RecordNamePrintCommand(recordNumber));
+        var nonHolders = await Send(new PrintNameReportCommand(report.VictimNameId));
         ActWith(Holder);
         _audit.Clear();
-        var holders = await Send(new RecordNamePrintCommand(recordNumber));
+        var holders = await Send(new PrintNameReportCommand(RecordNumber: recordNumber));
 
         // Like every print, no true name on paper for anyone. The pseudonym only for one who may see the name: beside a
-        // record opened by the true name, it would tie the two for anyone else.
-        Assert.True(nonHolders.NameWithheld);
-        Assert.Null(nonHolders.Pseudonym);
-        Assert.True(holders.NameWithheld);
-        Assert.Equal("A.B.", holders.Pseudonym);
-        // Nothing was revealed, so the print's row names no pseudonym.
-        Assert.DoesNotContain(Rows(nameof(RecordNamePrintCommand)), r => NamesPseudonym(r, report.PseudonymId));
-        // The suspect's own print withholds nothing.
-        await using (var db = CreateDb())
+        // record opened by the true name, it would tie the two for anyone else. The record number leads back to the
+        // person: withheld too, in the label (and so the file name).
+        foreach (var print in new[] { nonHolders, holders })
         {
-            var suspectNumber = await db.Names.Where(n => n.Id == report.SuspectNameId).Select(n => n.RecordNumber).SingleAsync();
-            var suspect = await Send(new RecordNamePrintCommand(suspectNumber));
-            Assert.False(suspect.NameWithheld);
-            Assert.Null(suspect.Pseudonym);
+            var words = PrintedWords(print);
+            Assert.DoesNotContain(words, w => w.Contains("Pseudovictim", StringComparison.OrdinalIgnoreCase) || w.Contains("Alma", StringComparison.Ordinal));
+            Assert.DoesNotContain(words, w => w.Contains(recordNumber.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
+            Assert.Equal("Name record", print.RecordLabel);
+            Assert.DoesNotContain(recordNumber.ToString(System.Globalization.CultureInfo.InvariantCulture), print.FileName, StringComparison.Ordinal);
         }
+        Assert.DoesNotContain(PrintedWords(nonHolders), w => w.Contains("A.B.", StringComparison.Ordinal));
+        Assert.Contains(PrintedWords(holders), w => w.Contains("A.B. (pseudonym)", StringComparison.Ordinal));
+        // Nothing was revealed, so the print's row names no pseudonym.
+        Assert.DoesNotContain(Rows(nameof(PrintNameReportCommand)), r => NamesPseudonym(r, report.PseudonymId));
+        // The suspect's own print withholds nothing.
+        var suspect = await Send(new PrintNameReportCommand(report.SuspectNameId));
+        Assert.StartsWith("Name ", suspect.RecordLabel, StringComparison.Ordinal);
+        Assert.NotEqual("Name record", suspect.RecordLabel);
+        Assert.DoesNotContain(PrintedWords(suspect), w => w == "Withheld");
     }
+
+    /// <summary>Every word a record print carries in its sections.</summary>
+    private static List<string> PrintedWords(RecordReport print) =>
+        print.Sections.SelectMany(s => s.Blocks).SelectMany(b => b switch
+        {
+            ReportFields f => f.Fields.SelectMany(x => new[] { x.Label, x.Value ?? "" }),
+            ReportNote n => [n.Text],
+            ReportText t => [t.Heading, t.Meta ?? "", t.Body],
+            ReportTable t => t.Rows.SelectMany(r => r.Select(c => c ?? "")),
+            _ => [],
+        }).ToList();
 
     [Fact]
     public async Task A_holders_view_of_text_names_only_the_victims_whose_details_it_holds()

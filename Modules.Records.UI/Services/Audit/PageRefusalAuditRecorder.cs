@@ -36,7 +36,7 @@ namespace Modules.Records.UI.Services.Audit;
 /// </para>
 /// <para>
 /// The record a refused page is about is named as the row's subject, as a refused view names its record: a page's
-/// <c>RecordNumber</c> by its folder (an arrest's page or a name's; a case page
+/// <c>RecordNumber</c> by its folder (an arrest's page; a case page
 /// is found by its incident's number), an <c>IncidentRecordNumber</c> as the incident, and on a classic redirect a number
 /// named by its record type (<c>ArrestRecordNumber</c> and the like) as that record.
 /// </para>
@@ -246,7 +246,6 @@ public sealed class PageRefusalAuditRecorder(
     {
         ["Arrests"] = AuditSubjects.Arrest,
         ["Cases"] = AuditSubjects.Incident,
-        ["Names"] = AuditSubjects.Name,
     };
 
     /// <summary>

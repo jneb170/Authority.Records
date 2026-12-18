@@ -131,22 +131,21 @@ public sealed class PageRefusalTests
         Assert.Equal(PageRefusalKind.NotFound, Decide(Redirect("/citations/create"), new HashSet<string>()).Kind);
     }
 
-    [Theory]
-    [InlineData(typeof(Pages.Admin.Roles))]
-    [InlineData(typeof(Pages.Names.NamePrint))]
-    public void A_page_of_a_core_module_keeps_the_role_message(Type page)
+    [Fact]
+    public void A_page_of_a_core_module_keeps_the_role_message()
     {
-        // Core modules cannot be switched off: whatever an agency switched off, the cause is the role.
-        var refusal = Decide(PageRefusal.PoliciesOf(page), new HashSet<string>(), ModuleCatalog.Incidents, ModuleCatalog.Citations);
-
-        Assert.Equal(PageRefusalKind.Role, refusal.Kind);
+        // Core modules cannot be switched off: whatever an agency switched off, the cause is the role. The name print page's
+        // policies (name.read and records.print) are its address's since classic retirement B10.
+        foreach (var policies in new[] { PageRefusal.PoliciesOf(typeof(Pages.Admin.Roles)), Redirect("/names/{NameRecordNumber:long}/print") })
+            Assert.Equal(PageRefusalKind.Role,
+                Decide(policies, new HashSet<string>(), ModuleCatalog.Incidents, ModuleCatalog.Citations).Kind);
     }
 
     [Fact]
     public void A_policy_the_user_meets_is_not_the_cause()
     {
         // Name print needs name.read and records.print; the user holds name.read only.
-        var refusal = Decide(PageRefusal.PoliciesOf(typeof(Pages.Names.NamePrint)), new HashSet<string>([Permissions.NameRead]));
+        var refusal = Decide(Redirect("/names/{NameRecordNumber:long}/print"), new HashSet<string>([Permissions.NameRead]));
 
         Assert.Equal(PageRefusalKind.Role, refusal.Kind);
     }

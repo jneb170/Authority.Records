@@ -157,7 +157,7 @@ public sealed class AuditWriterOutputConfirmationTests : IDisposable
     {
         Category = AuditCategories.Of(AuditKind.Print),
         ActionType = nameof(AuditKind.Print),
-        EventType = "RecordNamePrintCommand",
+        EventType = "PrintNameReportCommand",
         Outcome = AuditOutcomes.Succeeded,
         Severity = "Information",
         OccurredOnUtc = DateTime.UtcNow,

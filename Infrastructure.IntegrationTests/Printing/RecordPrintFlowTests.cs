@@ -237,30 +237,88 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_name_print_is_logged_before_the_page_shows_it()
+    public async Task A_name_print_is_logged_and_prints_the_person_with_the_ssn_masked()
     {
-        var nameId = await CreateNameAsync("Printname", "Joy", new DateTime(1980, 1, 1));
+        UserNames[UserA] = "Pat Printer";
+        var nameId = await CreateNameAsync("Printname", "Joy", new DateTime(1980, 1, 1), dl: "D1234567", fbi: "FBI-77",
+            ssn: "512-86-4321");
         long recordNumber;
         await using (var db = CreateDb())
             recordNumber = await db.Names.Where(n => n.Id == nameId).Select(n => n.RecordNumber).SingleAsync();
 
-        var print = await Send(new RecordNamePrintCommand(recordNumber));
+        var report = await Send(new PrintNameReportCommand(nameId, Recipient: "Court"));
 
-        Assert.Matches(@"^P-\d{4}-\d{6}$", print.OutputNumber);
-        Assert.Contains(ConfigurationKeys.DefaultPrintMarking, print.Marking);
-        await using var check = CreateDb();
-        var output = await check.RecordOutputs.IgnoreQueryFilters().SingleAsync();
-        Assert.Equal(RecordOutputs.NamePrint, output.OutputType);
-        Assert.Equal(RecordOutputs.BrowserPrint, output.Format);
-        Assert.Equal(nameId, output.SubjectId);
+        Assert.Equal("Name record", report.Title);
+        Assert.Equal($"Name {recordNumber}", report.RecordLabel);
+        Assert.Null(report.Watermark);
+        Assert.Matches(@"^P-\d{4}-\d{6}$", report.Header.OutputNumber);
+        Assert.Contains(ConfigurationKeys.DefaultPrintMarking, report.Header.Marking);
+        Assert.Equal("Pat Printer", report.Header.PrintedBy);
+        Assert.Equal("Court", report.Header.Recipient);
+        Assert.False(report.Header.ContainsJuvenile);
+        Assert.Equal(
+            [PrintSections.Front, PrintNameReportHandler.Physical, PrintNameReportHandler.Identification,
+                PrintNameReportHandler.License, PrintNameReportHandler.RecordInfo],
+            report.Sections.Select(s => s.Code));
+        var fields = Fields(report);
+        Assert.Equal("Printname", fields["Last name"]);
+        Assert.Equal("Joy", fields["First name"]);
+        Assert.Equal("01/01/1980", fields["Date of birth"]);
+        Assert.Equal("***-**-4321", fields["SSN"]);
+        Assert.Equal("FBI-77", fields["FBI number"]);
+        Assert.Equal("D1234567", fields["Number"]);
+        Assert.DoesNotContain(report.Sections.SelectMany(s => s.Blocks).OfType<ReportFields>().SelectMany(b => b.Fields),
+            f => f.Value?.Contains("512-86", StringComparison.Ordinal) == true || f.Value?.Contains("51286", StringComparison.Ordinal) == true);
+
+        await using (var check = CreateDb())
+        {
+            var output = await check.RecordOutputs.IgnoreQueryFilters().SingleAsync();
+            Assert.Equal(RecordOutputs.NamePrint, output.OutputType);
+            Assert.Equal(RecordOutputs.Pdf, output.Format);
+            Assert.Equal(nameId, output.SubjectId);
+            Assert.Equal(recordNumber, output.SubjectRecordNumber);
+            Assert.Equal("front", output.Sections);
+            Assert.Equal("Court", output.Recipient);
+        }
+
+        // By its record number, as the classic page's address named it.
+        var byNumber = await Send(new PrintNameReportCommand(RecordNumber: recordNumber));
+        Assert.Equal($"Name {recordNumber}", byNumber.RecordLabel);
 
         ActWith(Holding(Permissions.NameRead));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RecordNamePrintCommand(recordNumber)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintNameReportCommand(nameId)));
         ActWith(Holding(Permissions.RecordsPrint));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new RecordNamePrintCommand(recordNumber)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new PrintNameReportCommand(nameId)));
         ActWith(null);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RecordNamePrintCommand(recordNumber + 1000)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintNameReportCommand(RecordNumber: recordNumber + 1000)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintNameReportCommand(Guid.NewGuid())));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new PrintNameReportCommand(nameId, recordNumber)));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new PrintNameReportCommand(nameId, Sections: [PrintSections.Narratives])));
+        await using (var check = CreateDb())
+            Assert.Equal(2, await check.RecordOutputs.IgnoreQueryFilters().CountAsync());
     }
+
+    [Fact]
+    public async Task A_name_print_of_a_juvenile_is_marked_and_a_business_prints_its_name_only()
+    {
+        // A fixed date of birth, ten years before any date these tests run on: a juvenile in every state.
+        var child = await CreateNameAsync("Younger", "Kit", new DateTime(2016, 1, 1));
+        var business = await CreateNameAsync("Corner Store", null, nameType: NameTypes.Business);
+
+        var childReport = await Send(new PrintNameReportCommand(child));
+        var businessReport = await Send(new PrintNameReportCommand(business));
+
+        Assert.True(childReport.Header.ContainsJuvenile);
+        Assert.Contains("juvenile", childReport.Header.Marking, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("Younger (JUVENILE)", Fields(childReport)["Last name"]);
+        Assert.False(businessReport.Header.ContainsJuvenile);
+        Assert.Equal([PrintSections.Front, PrintNameReportHandler.RecordInfo], businessReport.Sections.Select(s => s.Code));
+        Assert.Equal("Corner Store", Fields(businessReport)["Business name"]);
+    }
+
+    private static Dictionary<string, string?> Fields(RecordReport report) =>
+        report.Sections.SelectMany(s => s.Blocks).OfType<ReportFields>().SelectMany(b => b.Fields)
+            .GroupBy(f => f.Label).ToDictionary(g => g.Key, g => g.First().Value);
 
     [Fact]
     public async Task The_citation_form_print_is_logged_and_refused_outside_Texas()

@@ -7,8 +7,6 @@ public interface INameService
 {
     Task<NameDto?> GetByIdAsync(Guid id);
     Task<NameDto?> GetByRecordNumberAsync(long recordNumber);
-    /// <summary>Logs a print of the name record (1.7) and returns its output number and handling line.</summary>
-    Task<Modules.Records.Application.Printing.Reports.RecordedPrint> RecordPrintAsync(long recordNumber);
     Task<IReadOnlyList<NameDto>> SearchAsync(
         string? nameType             = null,
         string? nameContains         = null,

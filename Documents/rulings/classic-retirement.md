@@ -208,3 +208,12 @@ Source: #707
 - **Q2, the manual charge re-seed.** Losing the Test Data page's manual charge re-seed on an existing agency is accepted: the
   seeder and the nightly reset cover the demo. Carried out: no code change.
 
+
+## Owner decisions (18 December, about 15:14 UTC)
+
+Answered by: the owner
+Source: the B10 thread (before its PR was opened)
+
+- **B10, the name print's form.** The React name prints the name record as a PDF through Print report, as the incident,
+  arrest and case do, rather than a browser-printed page outside the app frame. Carried out in: classic retirement B10, as
+  built (`PrintNameReportCommand`, `POST /names/{id}/report`).

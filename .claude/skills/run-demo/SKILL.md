@@ -187,8 +187,8 @@ Routes: `/arrests/{n}`; `/arrests/{n}/relationships`, `/names/{n}/relationships`
 `/citations/{n}/relationships` redirect to the React screen `/app/{area}/by-number/{n}/relationships` (classic retirement B3); `/locations/{n}` redirects
 to the React location (`/app/locations/by-number/{n}`, A4), `/incidents/{n}` to the React incident
 (`/app/incidents/by-number/{n}`, B4), and `/citations/{n}` and `/citations/{n}/texas-print` to the React citation
-(`/app/citations/by-number/{n}`, B6), and `/names/{n}` to the React name (`/app/names/by-number/{n}`, B8);
-`/citations/{n}/texas-pdf`, `/names/{n}/print`. The incident,
+(`/app/citations/by-number/{n}`, B6), and `/names/{n}` and `/names/{n}/print` to the React name (`/app/names/by-number/{n}`, B8, B10);
+`/citations/{n}/texas-pdf`. The incident,
 arrest and citation lists and create forms are React screens (`/app/incidents`, `/app/incidents/new` and the same for
 arrests and citations), and so are the location list and create form, the case list, the name list and the name create form
 (`/app/locations`, `/app/locations/new`, `/app/cases`, `/app/names`, `/app/names/new`); `/incidents`, `/incidents/create`, `/locations`,

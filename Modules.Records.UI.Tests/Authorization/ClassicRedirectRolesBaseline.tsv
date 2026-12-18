@@ -31,4 +31,5 @@
 /names/duplicates	Admin,Records,RecordsSupervisor,Supervisor
 /names/merge	Admin,Records,RecordsSupervisor,Supervisor
 /names/{NameRecordNumber:long}	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Super,Supervisor
+/names/{NameRecordNumber:long}/print	Admin,Analyst,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Supervisor
 /names/{NameRecordNumber:long}/relationships	Admin,Analyst,Auditor,Command,Dispatcher,EvidenceTechnician,InternalAffairs,InvestigationsSupervisor,Investigator,Officer,Records,RecordsSupervisor,Super,Supervisor
