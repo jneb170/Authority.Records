@@ -186,7 +186,7 @@ export function RequestFields({ formId, control, timeZone, canPickIncidents }: P
               control={control}
               label="Postmark date"
               type="date"
-              help="Only when the day it was received cannot be established. The law then deems it received later, and the system counts each deadline from the safe date."
+              description="Only when the day it was received cannot be established. The law then deems it received later, and the system counts each deadline from the safe date."
             />
           )}
           <FormTextField
@@ -195,8 +195,7 @@ export function RequestFields({ formId, control, timeZone, canPickIncidents }: P
             control={control}
             label="Due date set by hand"
             type="date"
-            description="Optional."
-            help="Never later than the law's date: the earlier of the two applies."
+            description="Optional. Never later than the law's date: the earlier of the two applies."
           />
         </div>
       </fieldset>

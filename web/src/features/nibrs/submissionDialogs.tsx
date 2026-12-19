@@ -216,7 +216,7 @@ export function PrepareDialog({
         ) : null}
         <CheckboxField
           label="Send a zero report if nothing happened in the month"
-          help="Only for a month with no incident or arrest to report: the server refuses it otherwise."
+          description="Only for a month with no incident or arrest to report: the server refuses it otherwise."
           isSelected={zeroReport}
           onChange={setZeroReport}
         />

@@ -448,7 +448,7 @@ function MergePair({
           }}
           error={reasonError}
           placeholder="e.g. Same SID and date of birth; booking photo matches."
-          help="Kept with the merge, and shown in both records' merge history."
+          description="Kept with the merge, and shown in both records' merge history."
         />
         {merge.isError && !reasonMessage(merge.error) && (
           <ProblemMessage error={merge.error} action="Could not merge the names" onDismiss={() => merge.reset()} />

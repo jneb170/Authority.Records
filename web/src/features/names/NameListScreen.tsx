@@ -450,7 +450,7 @@ function LicenceSearchForm({
       >
         <TextField
           label="Driver’s license number"
-          help="The whole number. It is not kept in the page’s address or history."
+          description="The whole number. It is not kept in the page’s address or history."
           value={number}
           onChange={setNumber}
           error={error}

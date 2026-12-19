@@ -124,7 +124,7 @@ export function LicenceScanPanel({
       </p>
       <TextField
         label="Scanned barcode"
-        help="The scan is read once the scanner stops typing, or when you press Read scan, and then cleared. It is not stored."
+        description="The scan is read once the scanner stops typing, or when you press Read scan, and then cleared. It is not stored."
         multiline
         rows={2}
         mono
