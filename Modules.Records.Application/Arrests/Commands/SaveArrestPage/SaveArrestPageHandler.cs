@@ -321,9 +321,15 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             if (_officers is null)
                 throw new InvalidOperationException("Naming officers of record needs the officers service.");
             // What the juvenile rule reads (the arrest's day, its arrestee, the copy's date of birth, the linked reports'
-            // occurrences) can make the arrest Juvenile once saved, so the officers are checked as if it might be.
+            // occurrences) can make the arrest Juvenile once saved, so the officers are checked as if it might be. A copy
+            // made now of the same arrestee adds a date of birth only when it differs from the name's, which the rule reads
+            // already (an arrest with no copy yet, saved with officers alone, is not refused for it: round 2 review). Asked
+            // only for a user who may read the name, so the answer tells no one else what the name's date of birth is.
+            var copiedBirthChanged = createdSnapshot is { DateOfBirth: { } copied }
+                ? !canReadNames || copied != name.DateOfBirth
+                : birthBefore != snapshot?.DateOfBirth;
             var juvenileFactsChanged = arrestDayBefore != arrest.ArrestedAt.Date || nameChanged || linksChanged
-                                       || birthBefore != (snapshot ?? createdSnapshot)?.DateOfBirth;
+                                       || copiedBirthChanged;
             await _officers.SetAsync(_dbContext, arrest, officers, cancellationToken, mayBecomeJuvenile: juvenileFactsChanged);
         }
 

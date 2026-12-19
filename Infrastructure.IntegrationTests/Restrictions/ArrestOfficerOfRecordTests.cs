@@ -181,6 +181,47 @@ public sealed class ArrestOfficerOfRecordTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task An_arrest_with_no_copy_of_its_arrestee_yet_names_its_officers_and_gets_the_copy()
+    {
+        // An older or imported arrest: no copy of the arrestee. The save makes one from the same name, whose date of birth
+        // the juvenile rule reads already, so naming another arresting officer in it is no juvenile change.
+        var arrest = await ArrestAsync(await CreateNameAsync("ADULT", "ELLIS", YearsAgo(30)));
+        await using (var db = CreateDb())
+            await db.ArrestNameSnapshots.IgnoreQueryFilters().Where(s => s.ArrestId == arrest.Id).ExecuteDeleteAsync();
+
+        await SaveAsync(await StoredAsync(arrest.Id), [Arresting(Patrol)]);
+
+        Assert.Contains((Patrol, RecordAccessReason.OfficerOfRecord), await GrantsAsync(arrest.Id));
+        await using (var db = CreateDb())
+            Assert.True(await db.ArrestNameSnapshots.IgnoreQueryFilters().AnyAsync(s => s.ArrestId == arrest.Id));
+    }
+
+    [Fact]
+    public async Task The_rebuild_gives_the_arresting_officer_their_grant_back_and_takes_a_stale_one_away()
+    {
+        var arrest = await ArrestAsync(await CreateNameAsync("ADULT", "FINN", YearsAgo(30)));
+        await SaveAsync(arrest, [Arresting(Patrol), Transporting(Sergeant)]);
+        await using (var db = CreateDb())
+        {
+            // The arresting officer's grant lost, and one left behind for someone no longer named.
+            db.Set<RecordAccessGrant>().RemoveRange(await db.Set<RecordAccessGrant>().IgnoreQueryFilters()
+                .Where(g => g.RecordId == arrest.Id && g.Reason == RecordAccessReason.OfficerOfRecord).ToListAsync());
+            db.Set<RecordAccessGrant>().Add(new RecordAccessGrant(JurisdictionId, AgencyA, RestrictableRecordTypes.Arrest, arrest.Id, Analyst,
+                RecordAccessReason.OfficerOfRecord, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        var acting = Acting;
+        ActAs(Guid.Empty, Guid.Empty);
+        await using (var db = CreateDb())
+            await new Shared.Infrastructure.Persistence.RecordRestrictionMaintenance(db).RecomputeAsync(null, CancellationToken.None);
+        ActAs(acting.UserId, acting.AgencyId);
+
+        // The driver holds none; the arresting officer's is back, the stale one gone.
+        Assert.Equal([(UserA, RecordAccessReason.Author), (Patrol, RecordAccessReason.OfficerOfRecord)], await GrantsAsync(arrest.Id));
+    }
+
+    [Fact]
     public async Task Naming_an_officer_never_opens_a_restricted_arrest_to_them()
     {
         var arrest = await ArrestAsync(await CreateNameAsync("ADULT", "CASEY", YearsAgo(30)));

@@ -149,6 +149,7 @@ function OfficersEditor({
       return;
     }
     setOtherError(undefined);
+    setRepeated(undefined);
     onChange(as === 'transporting' ? setTransporting(officers, typed) : addAssisting(officers, typed));
     setOther({ name: '', agency: '', badge: '' });
   };

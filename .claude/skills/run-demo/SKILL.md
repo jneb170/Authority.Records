@@ -127,6 +127,11 @@ password for <name>" (the group labelled "Temporary password"), valid 7 days, un
 `/account/set-password` (fields `Input.CurrentPassword`, `Input.NewPassword`, `Input.ConfirmPassword`, button "Set password
 and continue"), then two-step enrolment. The API refuses such an account's sign-in with 403 `password-change-required`.
 
+**Officers of record:** three demo officers (Jordan Ramirez #214, Morgan Chen #231, Sgt. Leslie Thompson #108;
+accounts with no password, nameable but not sign-in-able) are the reporting and assisting officers of the seeded reports
+and the arresting and transporting officers of the seeded arrests (`Modules.Records.UI/Demo/DemoOfficers.cs`); the
+served warrant is linked to arrest `10000`.
+
 **Cases:** every opened incident has a case. Two demo investigators (Dana Whitfield, Samuel Okafor;
 accounts with no password, assignable but not sign-in-able) hold the scripted ones, with seeded
 activity-log entries and the reporting officer's solvability answers. Three new cases wait in the
