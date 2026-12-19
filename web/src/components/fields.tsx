@@ -253,7 +253,7 @@ export interface CheckboxFieldProps {
   label: ReactNode;
   /** A note beside the box that stays visible, tied to it with `aria-describedby`. */
   description?: ReactNode;
-  /** Help, from an (i) beside the box (`InfoTip`), and read with the box. Needs a text label, which names the (i). */
+  /** Help, from an (i) beside the box (`InfoTip`), and read with the box. A text label describes the (i); another is "this box". */
   help?: ReactNode;
   /** An error for this box: marks it invalid and is announced as its description. An error summary links here by `id`. */
   error?: string;
@@ -298,8 +298,8 @@ export function CheckboxField({ label, description, help, error, className, inpu
   );
   return (
     <div className={styles.checkboxField}>
-      {help && typeof label === 'string' ? (
-        <LabelRow label={label} help={help}>
+      {help ? (
+        <LabelRow label={typeof label === 'string' ? label : 'this box'} help={help}>
           {box}
         </LabelRow>
       ) : (

@@ -265,7 +265,7 @@ function MoveForm({
           }}
           error={errors.reason}
           placeholder="e.g. Wrong John Smith chosen; DOB on the report is 04/12/1988."
-          help="The record keeps what it recorded about the person at the time; only its link to the name index changes."
+          description="The record keeps what it recorded about the person at the time; only its link to the name index changes."
         />
         {problem !== undefined && (
           <ProblemMessage error={problem} action="Could not move the record" onDismiss={() => setProblem(undefined)} />

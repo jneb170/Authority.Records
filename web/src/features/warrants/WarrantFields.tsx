@@ -163,7 +163,8 @@ export function WarrantFields({
           {field('receivedOn', 'Received', { type: 'date', isRequired: true })}
           {field('expiresOn', 'Stated expiry', {
             type: 'date',
-            help: "Only when the warrant states one. It is shown, never applied: closing is a person's act.",
+            description: "Shown, never applied: closing is a person's act.",
+            help: 'Only when the warrant states one.',
           })}
           <FormSelect
             formId={formId}

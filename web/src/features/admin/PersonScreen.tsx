@@ -406,7 +406,7 @@ function AssignDialog({
             label="Unit"
             isRequired
             placeholder="Choose a unit"
-            help="Only active units take new assignments."
+            description="Only active units take new assignments."
             options={unitOptions}
             selectedKey={values.unit || undefined}
             onSelectionChange={set('unit')}

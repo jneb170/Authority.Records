@@ -139,11 +139,12 @@ export function VehicleSearch() {
           mono
           autoComplete="off"
           maxLength={by === 'plate' ? plateLimits.asTyped : vinLimits.asTyped}
-          help={
+          description={
             by === 'plate'
-              ? `At least ${minimumPlateKnown} letters and digits; ? for one unknown character, * for any run. Not kept in the address.`
+              ? `At least ${minimumPlateKnown} letters and digits. Not kept in the address.`
               : 'The whole VIN, or its last 6 to 8 characters. Not kept in the address.'
           }
+          help={by === 'plate' ? '? for one unknown character, * for any run.' : undefined}
           error={fieldError}
         />
         {by === 'plate' &&

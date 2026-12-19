@@ -74,7 +74,8 @@ function IncidentPicker({ formId, control }: { formId: string; control: Control<
       <SearchComboBox<IncidentResult>
         id={fieldId(formId, 'incidents')}
         label="Incidents the request names"
-        help="Search by incident number, description, CFS or local number. A copy can be prepared only of an incident the request names."
+        description="A copy can be prepared only of an incident the request names."
+        help="Search by incident number, description, CFS or local number."
         inputValue={text}
         onInputChange={setText}
         items={items}

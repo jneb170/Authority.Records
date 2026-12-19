@@ -258,7 +258,8 @@ export function IncidentSearch({
         id={id}
         label="Link an incident"
         description={blocked ? 'An SSN is never searched here.' : undefined}
-        placeholder="Incident number, ID, description, CFS or local number"
+        placeholder="Incident number or description"
+        help="Incident number, ID, description, CFS or local number."
         inputValue={text}
         onInputChange={(value) => {
           setText(value);

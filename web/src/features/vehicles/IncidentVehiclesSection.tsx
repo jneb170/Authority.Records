@@ -650,7 +650,7 @@ function FactsFields({
           options={options}
           selectedKey={values.plate}
           onSelectionChange={(plate) => onChange({ plate })}
-          help="A change of the plate seen replaces the report's copy of the plate."
+          description="A change of the plate seen replaces the report's copy of the plate."
         />
       ) : (
         <TextField

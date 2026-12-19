@@ -93,9 +93,7 @@ export function UnitDialog({
 
   // Only the fields this dialog shows: a refusal naming another goes to the messages under them, never nowhere.
   const shownFields = Object.fromEntries(
-    Object.entries(serverFields).filter(([, f]) =>
-      f === 'parent' ? mode.kind !== 'details' : mode.kind !== 'move',
-    ),
+    Object.entries(serverFields).filter(([, f]) => (f === 'parent' ? mode.kind !== 'details' : mode.kind !== 'move')),
   ) as Record<string, keyof UnitValues>;
   const server = serverErrors(problem, shownFields);
   const fieldError = (field: keyof UnitValues) => errors[field] ?? server?.fields[field];
@@ -205,9 +203,8 @@ export function UnitDialog({
                 ? base?.parentId
                   ? `Now under ${unitPath(units, base.parentId)}.`
                   : 'Now at the top of the structure.'
-                : undefined
+                : 'Inactive units cannot take new units beneath them.'
             }
-            help={mode.kind === 'move' ? undefined : 'Inactive units cannot take new units beneath them.'}
             options={parentOptions}
             selectedKey={values.parent}
             onSelectionChange={set('parent')}
