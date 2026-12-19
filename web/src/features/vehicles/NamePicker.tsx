@@ -111,12 +111,9 @@ export function NamePicker({
         label={value ? `Change the ${label.toLowerCase()}` : label}
         isRequired={isRequired && !value}
         description={
-          held
-            ? 'Search by name. A number is never searched here.'
-            : tooMany
-              ? tooManyNameWordsText
-              : 'A name or the start of one, such as "Doe" or "Doe, J", or a business name.'
+          held ? 'Search by name. A number is never searched here.' : tooMany ? tooManyNameWordsText : undefined
         }
+        placeholder="Doe, Doe, J or a business name"
         error={error}
         inputValue={text}
         onInputChange={setText}

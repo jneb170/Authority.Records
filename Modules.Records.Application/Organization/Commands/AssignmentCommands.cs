@@ -177,3 +177,72 @@ public sealed class CancelAssignmentHandler(
         }
     }
 }
+
+/// <summary>
+/// Sets one of the agency's users' badge or ID number in the agency (officers of record, post-MVP item 1); null or blank
+/// clears it. Each number belongs to one person in the agency. Nobody sets their own, as nobody changes their own
+/// assignments: it is printed on every report they are named on from now.
+/// </summary>
+[RequiresPermission(Permissions.AdminOrg)]
+[Audited(AuditKind.Admin)]
+public sealed record SetBadgeNumberCommand(Guid UserId, string? BadgeNumber) : IRequest;
+
+public sealed class SetBadgeNumberValidator : AbstractValidator<SetBadgeNumberCommand>
+{
+    public SetBadgeNumberValidator()
+    {
+        RuleFor(c => c.UserId).NotEmpty();
+        RuleFor(c => c.BadgeNumber).MaximumLength(Personnel.BadgeNumberMaxLength)
+            .WithMessage($"A badge or ID number is at most {Personnel.BadgeNumberMaxLength} characters.");
+    }
+}
+
+public sealed class SetBadgeNumberHandler(
+    IApplicationDbContext db,
+    ITenantProvider tenant,
+    IUserDirectory users,
+    IUserLookupService names) : IRequestHandler<SetBadgeNumberCommand>
+{
+    private const string ChangedMeanwhile = "Someone else changed this person's record at the same time. Reload and try again.";
+
+    public async Task Handle(SetBadgeNumberCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = OrgUnitRules.RequireAgency(tenant);
+        if (tenant.GetUserId() == request.UserId)
+            throw new UnauthorizedAccessException("Nobody sets their own badge or ID number; ask another administrator.");
+        if (!await users.BelongsToAgencyAsync(request.UserId, agencyId, cancellationToken))
+            throw new InvalidOperationException("User record not found.");
+
+        var badge = Personnel.NormalizeBadgeNumber(request.BadgeNumber);
+        if (badge is not null && await db.Personnel.AsNoTracking().AnyAsync(
+                p => p.AgencyId == agencyId && p.UserId != request.UserId && p.BadgeNumber == badge, cancellationToken))
+            throw new Modules.Records.Domain.Common.Exceptions.DomainException("personnel.badge.taken",
+                $"Badge or ID number {badge} is already another person's in this agency.");
+
+        var personnel = await db.Personnel.FirstOrDefaultAsync(p => p.AgencyId == agencyId && p.UserId == request.UserId, cancellationToken);
+        var created = personnel is null;
+        if (personnel is null)
+        {
+            if (badge is null)
+                return;
+            personnel = Personnel.Create(tenant.GetJurisdictionId(), agencyId, request.UserId);
+            db.Personnel.Add(personnel);
+        }
+
+        personnel.SetBadgeNumber(badge, await names.GetDisplayNameAsync(request.UserId, cancellationToken));
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new InvalidOperationException(ChangedMeanwhile, ex);
+        }
+        catch (DbUpdateException ex) when (created || badge is not null)
+        {
+            // A first assignment made at the same time creates the person's record too, or another administrator gave the
+            // same number to someone else at once: a unique index refuses one, and a reload shows which.
+            throw new InvalidOperationException(ChangedMeanwhile, ex);
+        }
+    }
+}

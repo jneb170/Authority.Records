@@ -159,6 +159,14 @@ public sealed record CreateIncidentRequest(
 /// The IANA zone the incident keeps for <see cref="OccurredOn"/>, such as <c>America/Chicago</c>. Left out, the
 /// agency's zone.
 /// </param>
+/// <param name="Officers">
+/// The report's officers of record (post-MVP item 1), all of them, in order: one <c>Reporting</c> officer and any
+/// <c>Assisting</c> officers. Left out (null), they stay as they are. An agency user by <c>userId</c> alone (from GET
+/// <c>/incidents/officer-choices</c>, or yourself); an officer of another agency, assisting only, by <c>name</c>,
+/// <c>otherAgency</c> and <c>badgeNumber</c>. Once named, a reporting officer can be replaced but not removed. Refusals are
+/// 422s: <c>officers.reporting.required</c>, <c>officers.reporting.cannot-act</c> (they may not work on this report),
+/// <c>officers.user.unknown</c>, <c>officers.repeated</c> and the others under <c>officers.</c>.
+/// </param>
 public sealed record UpdateIncidentRequest(
     string? IncidentNum,
     string? LocalNum,
@@ -169,10 +177,22 @@ public sealed record UpdateIncidentRequest(
     string? OccurredOnTimeZoneId = null,
     IReadOnlyList<Guid>? ChargeIdsToAdd = null,
     IReadOnlyList<Guid>? ChargeIdsToRemove = null,
-    Guid? ExpectedVersion = null)
+    Guid? ExpectedVersion = null,
+    IReadOnlyList<OfficerOfRecordRequest>? Officers = null)
 {
     public IncidentDetails ToDetails() => new CreateIncidentRequest(IncidentNum, LocalNum, Description, CfsNum).ToDetails();
+
+    /// <summary>The officers as the save command takes them; null when the request leaves them as they are.</summary>
+    public IReadOnlyList<OfficerChoice>? ToOfficerChoices() =>
+        Officers?.Select(o => new OfficerChoice(o.Role ?? string.Empty, o.UserId, o.Name, o.OtherAgency, o.BadgeNumber)).ToList();
 }
+
+/// <summary>
+/// One officer of record on a report (post-MVP item 1). <c>role</c> is <c>Reporting</c> or <c>Assisting</c>. An agency user
+/// is named by <c>userId</c> alone; an officer of another agency (assisting only) by <c>name</c> and <c>otherAgency</c>, with
+/// <c>badgeNumber</c> if known.
+/// </summary>
+public sealed record OfficerOfRecordRequest(string? Role, Guid? UserId = null, string? Name = null, string? OtherAgency = null, string? BadgeNumber = null);
 
 /// <summary>A narrative to add to the incident. A supplement is the kind still allowed once the report is closed.</summary>
 public sealed record CreateNarrativeRequest(string? Title, string? Content, bool AsSupplement = false);
@@ -712,6 +732,9 @@ public sealed record ShiftRequest(string? Name, string? StartsAt, string? EndsAt
 
 /// <summary>Body of <c>PUT /api/v1/shifts/{id}</c>.</summary>
 public sealed record UpdateShiftRequest(string? Name, string? StartsAt, string? EndsAt, long ExpectedVersion);
+
+/// <summary>Body of <c>PUT /api/v1/personnel/{userId}/badge</c>: a user's badge or ID number in the agency; null or blank clears it.</summary>
+public sealed record SetBadgeNumberRequest(string? BadgeNumber);
 
 /// <summary>Body of <c>POST /api/v1/personnel/{userId}/assignments</c>: agency-local dates; <c>endsOn</c> is the last day.</summary>
 public sealed record AssignUserRequest(

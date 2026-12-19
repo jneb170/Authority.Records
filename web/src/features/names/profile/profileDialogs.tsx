@@ -280,7 +280,7 @@ export function ItemDialog({
   const focusFirstInvalid = useFocusFirstInvalid(formRef);
   // The dialog opens to ask for the detail: its first field takes the focus (the dialog pattern, FormDialog).
   useEffect(() => {
-    formRef.current?.querySelector<HTMLElement>('input, textarea, button')?.focus();
+    formRef.current?.querySelector<HTMLElement>('input, textarea, button:not([data-info-tip])')?.focus();
   }, []);
   const kind = editing.kind;
   const correcting = editing.item !== undefined;

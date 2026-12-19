@@ -21,3 +21,22 @@ Source: usability item 7, "warn, don't block, on drafts" (the project thread's q
   citation is created and saved without one, issuing still needs one (a legal element), and an issued citation's save
   needs one where the setting requires it (`SaveCitationPageCommandValidator`); the web-citations spec, "As built:
   warn, don't block, on drafts".
+
+## Owner decisions (19 December, about 03:42 UTC)
+
+Answered by: the owner
+Source: usability item A, "InfoTip help text" (the project thread's question of 19 December, about 02:55 UTC)
+
+- Q1: the (i) that opens a field's help is a Tab stop, right after the field's label, so a keyboard user can open
+  every help popover (Enter or Space); long forms take a few more Tab presses. Carried out in `InfoTip.tsx`; the
+  frontend-shell spec, "As built: `InfoTip`".
+
+## Owner decisions (19 December, about 04:45 UTC)
+
+Answered by: the owner
+Source: usability item 6, "NIBRS add-from-people" (the project thread's question of 19 December, about 04:08 UTC)
+
+- Q1: the report's people are offered inside the NIBRS victim and offender editors, above the name index search, as
+  one-press choices; no separate "Add from people" button beside Add victim and Add offender. Carried out in
+  `NibrsFields.tsx` (`NameLink`) and `reportPeople.ts`; the web-incidents spec, "As built: NIBRS victims and offenders
+  from the report's people".

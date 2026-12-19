@@ -183,7 +183,7 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
         {canFilterAreas && report.takesAreas && (
           <TextField
             label="Areas"
-            description="ZIP codes or cities, separated by commas. Empty for the whole agency."
+            help="ZIP codes or cities, separated by commas. Empty for the whole agency."
             value={areas}
             onChange={setAreas}
             maxLength={500}
@@ -192,7 +192,7 @@ export function ReportFilters({ report, search, defaultCompare, onRun, canFilter
         {report.codesAre && (
           <TextField
             label="Codes"
-            description={`${report.codesAre}, separated by commas (13A, 220). Empty for every code.`}
+            help={`${report.codesAre}, separated by commas (13A, 220). Empty for every code.`}
             value={codes}
             onChange={setCodes}
             maxLength={500}

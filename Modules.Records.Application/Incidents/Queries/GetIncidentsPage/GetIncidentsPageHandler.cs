@@ -122,7 +122,11 @@ internal static class IncidentListReader
         var (items, totalCount, page) = await Sort(query, sortField, sortDescending, hidingText)
             .ReadPageAsync(pageNumber, pageSize, cancellationToken);
 
-        IReadOnlyList<IncidentDto> dtos = items.Select(rm => rm.ToDto(access)).ToList();
+        // Post-MVP item 1: each row's officers of record, for the list's reporting officer.
+        var officers = await OfficersOfRecordReader.ForIncidentsAsync(dbContext, items.Select(rm => rm.Id).ToList(), cancellationToken);
+        IReadOnlyList<IncidentDto> dtos = items
+            .Select(rm => rm.ToDto(access) with { Officers = officers.GetValueOrDefault(rm.Id) ?? [] })
+            .ToList();
         if (!asRecorded)
             dtos = await ScreenPseudonyms.IncidentsAsync(dbContext, currentUser, dtos, cancellationToken);
         return new IncidentsPage(new PagedResult<IncidentDto>(dtos, totalCount, page, pageSize), hiddenArchived);

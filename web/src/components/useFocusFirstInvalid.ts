@@ -3,7 +3,8 @@
 // on the next render, so the focus moves once it has happened.
 import { useEffect, useState, type RefObject } from 'react';
 
-const invalid = '[data-invalid] input, [data-invalid] button, [aria-invalid="true"]';
+// Never a field's help button (InfoTip), which comes before its control.
+const invalid = '[data-invalid] input, [data-invalid] button:not([data-info-tip]), [aria-invalid="true"]';
 
 /** Returns the call that, after the render the errors cause, focuses the first invalid field in the form. */
 export function useFocusFirstInvalid(form: RefObject<HTMLElement | null>): () => void {

@@ -74,7 +74,8 @@ function IncidentPicker({ formId, control }: { formId: string; control: Control<
       <SearchComboBox<IncidentResult>
         id={fieldId(formId, 'incidents')}
         label="Incidents the request names"
-        description="Search by incident number, description, CFS or local number. A copy can be prepared only of an incident the request names."
+        description="A copy can be prepared only of an incident the request names."
+        help="Search by incident number, description, CFS or local number."
         inputValue={text}
         onInputChange={setText}
         items={items}
@@ -150,7 +151,7 @@ export function RequestFields({ formId, control, timeZone, canPickIncidents }: P
             name="requesterContact"
             control={control}
             label="Contact details"
-            description="The address, e-mail or phone to answer to."
+            help="The address, e-mail or phone to answer to."
             multiline
             rows={2}
             maxLength={500}
@@ -176,7 +177,8 @@ export function RequestFields({ formId, control, timeZone, canPickIncidents }: P
             label="Received at"
             timeZone={timeZone}
             isRequired
-            description={`On the agency's clock (${timeZone}). Its date is the day the deadlines count from.`}
+            description={`On the agency's clock (${timeZone}).`}
+            help="Its date is the day the deadlines count from."
           />
           {via === 'Mail' && (
             <FormTextField

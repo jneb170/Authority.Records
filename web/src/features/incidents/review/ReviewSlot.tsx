@@ -27,6 +27,9 @@ import {
   type IncidentReview,
 } from '../api';
 import { focusAfterDialog } from '../../../components/focusAfterDialog';
+import { incidentNibrsQuery } from '../nibrs/api';
+import { readinessLabels, type ReadinessTargets } from '../ReadinessPanel';
+import { ReviewChecks } from './ReviewChecks';
 import styles from '../incidents.module.css';
 
 /** Why this user cannot submit from here right now, though the review read would let them. */
@@ -42,6 +45,8 @@ export interface ReviewSlotProps {
   hold?: SubmitHold;
   zone?: string;
   clock?: string;
+  /** Where each required item is supplied on the screen, for the reviewer's links to what is missing. */
+  readinessTargets?: Partial<ReadinessTargets>;
 }
 
 type ReviewStep = 'submit' | 'approveNow' | 'approve' | 'return' | 'withdraw';
@@ -119,14 +124,6 @@ export function withheldReason(review: IncidentReview, mayApprove: boolean, mayW
     : undefined;
 }
 
-const missingLabels: Record<string, string> = {
-  OccurredOn: 'the occurred date and time',
-  Location: 'a location',
-  Description: 'a description',
-  Narrative: 'a narrative',
-  Charge: 'an offense',
-};
-
 /**
  * Why submitting cannot work yet, when the readiness read already lists what the agency requires and the report lacks
  * (the readiness panel below says the same, with links, while the report is a Draft or Open and can be changed). The server still checks: this only keeps the button from a refusal the
@@ -134,7 +131,7 @@ const missingLabels: Record<string, string> = {
  */
 export function submitBlockedReason(readiness: IncidentReadiness | undefined): string | undefined {
   if (!readiness || readiness.isComplete || readiness.missing.length === 0) return undefined;
-  const list = readiness.missing.map((code) => missingLabels[code] ?? code);
+  const list = readiness.missing.map((code) => readinessLabels[code] ?? code);
   const joined = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
   return `Add ${joined} before submitting this report for review.`;
 }
@@ -147,7 +144,15 @@ const labels: Record<ReviewStep, string> = {
   withdraw: 'Withdraw submission',
 };
 
-export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
+/**
+ * Whether this user is deciding the waiting submission: Approve or Return is offered to them. The reviewer's checks
+ * (ReviewChecks) are shown, and their reads made, only then.
+ */
+export function decidesReview(review: IncidentReview | undefined): boolean {
+  return review?.reviewStatus === 'Pending' && (review.actions.canApprove || review.actions.canReturn);
+}
+
+export function ReviewSlot({ incident, hold, zone, clock, readinessTargets }: ReviewSlotProps) {
   const queryClient = useQueryClient();
   const user = useCurrentUser();
   // The same read, with the same options, as the editor's (IncidentScreen.tsx), so neither observer fetches what the
@@ -158,11 +163,25 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
     retry: false,
   });
   // The same read as the readiness panel's (shared cache), to hold Submit back while the panel lists what is missing.
-  const { data: readiness } = useQuery({
+  const { data: readiness, isPending: readinessPending } = useQuery({
     ...incidentReadinessQuery(incident.id),
     enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
     retry: false,
   });
+  // The NIBRS section's own read (shared cache), for the reviewer's error and warning counts.
+  const deciding = decidesReview(review);
+  const notDeleted = unlessDeleted(queryClient, incidentKeys.detail(incident.id));
+  const {
+    data: nibrs,
+    isPending: nibrsPending,
+    failureCount: nibrsFailures,
+  } = useQuery({
+    ...incidentNibrsQuery(incident.id),
+    enabled: () => deciding && notDeleted(),
+  });
+  // A reviewer's checks and actions appear together, once both reads have answered or failed (a NIBRS read being tried
+  // again is not waited for), so no line arrives late above Approve and Return and moves them under the pointer.
+  const checksSettled = !readinessPending && !(nibrsPending && nibrsFailures === 0);
   const [asking, setAsking] = useState<ReviewStep>();
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
@@ -289,7 +308,16 @@ export function ReviewSlot({ incident, hold, zone, clock }: ReviewSlotProps) {
           {blocked}
         </p>
       )}
-      {steps.length > 0 && (
+      {deciding && checksSettled && (
+        <ReviewChecks
+          readiness={readiness}
+          nibrs={nibrs}
+          targets={readinessTargets}
+          canApprove={review.actions.canApprove}
+          isDraft={incident.status === 'Draft'}
+        />
+      )}
+      {steps.length > 0 && (!deciding || checksSettled) && (
         <div role="group" aria-label="Review actions" className={styles.lifecycleActions}>
           {steps.map((step) => (
             <Button

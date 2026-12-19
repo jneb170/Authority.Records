@@ -1,6 +1,6 @@
 {
   "entries": [
-    { "rule": "R1", "route": "/app/incidents", "profile": ["desktop", "tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns are wider than its room and DataTable's wrapper hides what does not fit; at the laptop they fit on CI's runner (a local demo has measured them up to 2% too wide, by the day's rows)", "clearedBy": "1.23 PR 5" },
+    { "rule": "R1", "route": "/app/incidents", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns are wider than a tablet and DataTable's wrapper hides what does not fit; the description column gives up its room, so the list fits at the laptop and the desktop", "clearedBy": "1.23 PR 5" },
     { "rule": "R1", "route": "/app/warrants", "profile": ["desktop", "laptop", "tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns are wider than its room and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
     { "rule": "R1", "route": "/app/vehicles", "profile": "desktop", "target": "div.wrapper", "reason": "The list's columns are wider than its room beside the sidebar and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
     { "rule": "R1", "route": "/app/citations", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns are wider than its room and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },

@@ -11,6 +11,9 @@ export type CreateIncidentRequest = components['schemas']['CreateIncidentRequest
 
 /** A charge linked to an incident (GET /incidents/{id}/charges). */
 export type RecordCharge = components['schemas']['RecordChargeDto'];
+export type OfficerOfRecord = components['schemas']['OfficerOfRecordDto'];
+export type OfficerOfRecordRequest = components['schemas']['OfficerOfRecordRequest'];
+export type OfficerChoice = components['schemas']['OfficerChoiceDto'];
 // The shared lookups the incident screens use (locations, charges, picklists) live in api/lookups.ts.
 export type { Charge, Location, LocationRequest, PicklistItem } from '../../api/lookups';
 
@@ -48,7 +51,16 @@ export const incidentKeys = {
   arrests: (id: string) => ['incidents', 'detail', id, 'arrests'] as const,
   citations: (id: string) => ['incidents', 'detail', id, 'citations'] as const,
   deleted: (params: IncidentListParams) => ['incidents', 'deleted', params] as const,
+  officerChoices: ['incidents', 'officer-choices'] as const,
 };
+
+/** The agency's users a report can name as its officers (GET /incidents/officer-choices, needs incident.write). */
+export const officerChoicesQuery = () =>
+  queryOptions({
+    queryKey: incidentKeys.officerChoices,
+    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/incidents/officer-choices', { signal })),
+    staleTime: 5 * 60_000,
+  });
 
 export type IncidentReadiness = components['schemas']['IncidentReadinessDto'];
 export type IncidentReview = components['schemas']['IncidentReviewDto'];

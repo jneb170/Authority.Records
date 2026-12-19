@@ -1301,7 +1301,10 @@ describe('the arrest record', () => {
     mount();
     await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
     await screen.findByText(/You are editing/);
-    expect(screen.getByText(/A name or the start of one/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Change the arrestee' })).toHaveAttribute(
+      'placeholder',
+      'Doe or Doe, J',
+    );
     await userEvent.type(screen.getByRole('combobox', { name: 'Change the arrestee' }), '123-45-67');
     expect(screen.getByText(/never searched here/)).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 400));

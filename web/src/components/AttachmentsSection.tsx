@@ -504,7 +504,7 @@ function RemoveForm({
         }}
         error={error}
         maxLength={attachmentLimits.reasonMax}
-        description="For example: attached to the wrong report."
+        placeholder="Attached to the wrong report"
         // The dialog pattern: the one field takes the focus when the dialog opens.
         // eslint-disable-next-line jsx-a11y/no-autofocus
         autoFocus

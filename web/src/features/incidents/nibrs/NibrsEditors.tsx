@@ -10,6 +10,7 @@ import { Button } from '../../../components/Button';
 import { CheckboxField, SelectField, TextField } from '../../../components/fields';
 import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import { useContainHotkeys } from '../../../layout/containHotkeys';
+import type { ReportPersons } from '../people';
 import type { IncidentNibrs, NibrsCodeLists } from './api';
 import { BoxSet, CodeSelect, NameLink, PersonFields, SaveProblem, SlotColumn } from './NibrsFields';
 import {
@@ -30,6 +31,7 @@ import {
   type OffenseForm,
   type VictimForm,
 } from './forms';
+import { reportPersonChoices } from './reportPeople';
 import styles from './nibrs.module.css';
 
 export interface EditorProps<T> {
@@ -41,6 +43,8 @@ export interface EditorProps<T> {
   hotkeys: AgencySettings['hotkeys'] | undefined;
   canSearchNames: boolean;
   canCreateNames: boolean;
+  /** The people on the report (GET /incidents/{id}/persons), offered first where a person is linked; none until read. */
+  reportPeople?: ReportPersons | undefined;
   onSave: (form: T) => Promise<void>;
   onCancel: () => void;
   /** Input in the editor is activity on the report, renewing its lock. */
@@ -100,7 +104,8 @@ export function EditorFrame({
   }, [problem]);
   useEffect(() => {
     // The first control takes the focus when the editor opens.
-    if (focusOnOpen) focusWhenPresent(() => ref.current?.querySelector<HTMLElement>('input, textarea, button'));
+    if (focusOnOpen)
+      focusWhenPresent(() => ref.current?.querySelector<HTMLElement>('input, textarea, button:not([data-info-tip])'));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on opening only
   }, []);
   return (
@@ -350,7 +355,7 @@ export function WeaponColumn({
 // ---------------------------------------------------------------------------------------------------------------
 
 export function VictimEditor(props: EditorProps<VictimForm>) {
-  const { nibrs, lists, canSave, hotkeys, onCancel, canSearchNames, canCreateNames, onActivity } = props;
+  const { nibrs, lists, canSave, hotkeys, onCancel, canSearchNames, canCreateNames, onActivity, reportPeople } = props;
   const { form, update, problem, setProblem, saving, save } = useEditor(props);
   const id = form.id ? `nibrs-victim-${form.id}` : 'nibrs-victim-new';
   const f = victimFields(form, lists);
@@ -420,6 +425,10 @@ export function VictimEditor(props: EditorProps<VictimForm>) {
             form={form}
             canSearch={canSearchNames}
             canCreate={canCreateNames}
+            fromReport={reportPersonChoices(reportPeople, nibrs, 'victim', {
+              entryId: form.id,
+              linkedNameId: form.nameId,
+            })}
             onActivity={onActivity}
             onChange={(name) => update((v) => withName(v, name))}
           />
@@ -529,7 +538,7 @@ export function VictimEditor(props: EditorProps<VictimForm>) {
 // ---------------------------------------------------------------------------------------------------------------
 
 export function OffenderEditor(props: EditorProps<OffenderForm>) {
-  const { lists, canSave, hotkeys, onCancel, canSearchNames, canCreateNames, onActivity } = props;
+  const { nibrs, lists, canSave, hotkeys, onCancel, canSearchNames, canCreateNames, onActivity, reportPeople } = props;
   const { form, update, problem, setProblem, saving, save } = useEditor(props);
   const id = form.id ? `nibrs-offender-${form.id}` : 'nibrs-offender-new';
   return (
@@ -551,6 +560,10 @@ export function OffenderEditor(props: EditorProps<OffenderForm>) {
         form={form}
         canSearch={canSearchNames}
         canCreate={canCreateNames}
+        fromReport={reportPersonChoices(reportPeople, nibrs, 'offender', {
+          entryId: form.id,
+          linkedNameId: form.nameId,
+        })}
         onActivity={onActivity}
         onChange={(name) => update((o) => withName(o, name))}
       />

@@ -33,6 +33,8 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField } from '../../components/fields';
+import { OfficersSection } from './OfficersSection';
+import { fromRecord, toOfficersRequest, type StagedOfficer } from './officers';
 import { AmendmentReasonDialog } from '../../locks/AmendmentReasonDialog';
 import { LockBanner } from '../../locks/LockBanner';
 import { isTransient, useRecordLock } from '../../locks/useRecordLock';
@@ -75,7 +77,7 @@ import { incidentNibrsQuery } from './nibrs/api';
 import { PeopleSection } from './PeopleSection';
 import { hasOpenAmendment, peopleRules } from './people';
 import { incidentApproval, reviewGates } from './review/approval';
-import { ReadinessPanel } from './ReadinessPanel';
+import { ReadinessPanel, type ReadinessTargets } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
 import { ReopenRequestSlot } from './review/ReopenRequestSlot';
 import { StateBanners } from './StateBanners';
@@ -104,6 +106,15 @@ import {
 import styles from './incidents.module.css';
 
 const formId = 'incident';
+
+/** Where each required item is supplied: the readiness panel's links, and the reviewer's (ReviewChecks). */
+const readinessTargets: ReadinessTargets = {
+  OccurredOn: [fieldId(formId, 'occurredOn')],
+  Location: [fieldId(formId, 'locationId'), 'incident-location'],
+  Description: [fieldId(formId, 'description')],
+  Charge: [fieldId(formId, 'charge'), 'sec-offenses'],
+  Narrative: ['new-narrative-title', 'sec-narratives'],
+};
 
 const labels: Record<keyof IncidentFormValues, string> = {
   incidentNum: 'Incident number',
@@ -186,6 +197,8 @@ function IncidentEditor({
   const [correctingNumber, setCorrectingNumber] = useState(false);
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [staged, setStaged] = useState<StagedCharges>(noStagedCharges);
+  // The officers of record as changed on screen (post-MVP item 1); null while unchanged, so the save leaves them.
+  const [stagedOfficers, setStagedOfficers] = useState<StagedOfficer[] | null>(null);
   // An Add person or Add property form holding input: it is saved by itself, so Submit waits for it.
   const [personDraft, setPersonDraft] = useState(false);
   const [propertyDraft, setPropertyDraft] = useState(false);
@@ -261,7 +274,7 @@ function IncidentEditor({
     lock.noteActivity();
     setStaged(change);
   };
-  const pending = formState.isDirty || hasStagedCharges(staged);
+  const pending = formState.isDirty || hasStagedCharges(staged) || stagedOfficers !== null;
   // The version the edits on screen began from (#278), sent with the save: refused with `concurrency` if someone saved
   // meanwhile (after a lapse or a take-over).
   const baseVersion = useEditBaseVersion(incident.version, pending);
@@ -276,6 +289,7 @@ function IncidentEditor({
     const fresh = await queryClient.fetchQuery({ ...incidentQuery(incident.id), staleTime: 0 });
     reset(valuesOf(fresh, zone));
     setStaged(noStagedCharges);
+    setStagedOfficers(null);
     baseVersion.current = fresh.version;
     setSaveError(undefined);
   };
@@ -294,12 +308,14 @@ function IncidentEditor({
       const sent = withLatest(values, defaults, formState.dirtyFields);
       const updated = await saveIncident(incident.id, {
         ...toUpdateRequest(sent, incident, zone, settings, defaults, toChargeChanges(staged)),
+        officers: stagedOfficers ? toOfficersRequest(stagedOfficers) : null,
         expectedVersion: baseVersion.current,
       });
       if (updated) queryClient.setQueryData(incidentKeys.detail(incident.id), updated);
       await queryClient.invalidateQueries({ queryKey: incidentKeys.all });
       reset(updated ? valuesOf(updated, zone) : values);
       setStaged(noStagedCharges);
+      setStagedOfficers(null);
       setSaved(true);
       // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
       if (!keepLock) await lock.stopEditing().catch(() => undefined);
@@ -558,6 +574,7 @@ function IncidentEditor({
 
       <ReviewSlot
         incident={incident}
+        readinessTargets={readinessTargets}
         // Submitting freezes the report as saved: not while it is being edited or the lock taken, not with values
         // still unsaved on screen (after a lapsed or lost lock, or handed over from Create report), and not while
         // someone else holds it.
@@ -618,6 +635,7 @@ function IncidentEditor({
           const latest = queryClient.getQueryData<Incident>(incidentKeys.detail(incident.id)) ?? incident;
           reset(valuesOf(latest, zone));
           setStaged(noStagedCharges);
+          setStagedOfficers(null);
         }}
         onDone={(a) => {
           setSaved(false);
@@ -630,13 +648,7 @@ function IncidentEditor({
           ref={readinessRef}
           incidentId={incident.id}
           next={readinessStep(incident, gates, editing)}
-          targets={{
-            OccurredOn: [fieldId(formId, 'occurredOn')],
-            Location: [fieldId(formId, 'locationId'), 'incident-location'],
-            Description: [fieldId(formId, 'description')],
-            Charge: [fieldId(formId, 'charge'), 'sec-offenses'],
-            Narrative: ['new-narrative-title', 'sec-narratives'],
-          }}
+          targets={readinessTargets}
         />
       )}
 
@@ -763,6 +775,16 @@ function IncidentEditor({
                 )}
               </div>
             </section>
+
+            <OfficersSection
+              officers={stagedOfficers ?? fromRecord(incident.officers)}
+              editing={editing}
+              me={{ userId: user.userId ?? '', name: user.displayName ?? 'You' }}
+              onChange={(next) => {
+                lock.noteActivity();
+                setStagedOfficers(next);
+              }}
+            />
 
             {editing && incident.status === 'Draft' && (
               <DuplicateWarning
@@ -1025,6 +1047,7 @@ function IncidentEditor({
           setConfirmRelease(false);
           reset(defaults);
           setStaged(noStagedCharges);
+          setStagedOfficers(null);
           void lock.stopEditing();
         }}
       >

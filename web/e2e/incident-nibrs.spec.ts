@@ -1,7 +1,8 @@
 // The NIBRS section of the React incident (Documents/specs/web-incidents.md, PR 6): a report of the test's own, a draft
 // with a robbery charge, so no seeded incident is used up. While editing, "Add from charges" adds the offense the charge
 // maps to; a victim and the unknown offender are added; the check's findings name their source; and an entry is taken
-// off after a question. Every code and rule on screen is the server's (GET /api/v1/nibrs/code-lists).
+// off after a question. Every code and rule on screen is the server's (GET /api/v1/nibrs/code-lists). And a victim and
+// an offender linked from the report's own people (usability item 6), offered before any name index search.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
@@ -103,5 +104,94 @@ test('the NIBRS segments are added from the charges, given a victim and an offen
   await page.getByRole('button', { name: /^Release/ }).click();
   // Out of edit mode nothing changes here.
   await expect(nibrs.getByRole('button', { name: /Add offense|Add victim|Remove/ })).toHaveCount(0);
+  noErrors();
+});
+
+/**
+ * Adults of the seeded name index, put on the report in the given roles (the agency's NameInvolvementRole values);
+ * answers each as the report's copy names them ("LAST, First Middle") and as a NIBRS entry does ("LAST, First").
+ */
+async function putOnReport(page: Page, id: string, roles: string[]): Promise<{ copy: string; entry: string }[]> {
+  const h = await headers(page);
+  const items = (
+    (await ok(await page.request.get('/api/v1/names?NameType=Person&PageSize=50'))) as {
+      items: { id: string; isUnidentified: boolean; isRetired: boolean; dateOfBirth?: string | null }[];
+    }
+  ).items;
+  // Adults on any date, so no juvenile rule applies to the report.
+  const adults = items.filter(
+    (n) => !n.isUnidentified && !n.isRetired && n.dateOfBirth && new Date(n.dateOfBirth).getUTCFullYear() < 1990,
+  );
+  expect(adults.length, 'enough seeded adults').toBeGreaterThanOrEqual(roles.length);
+  const picklist = (await ok(await page.request.get('/api/v1/picklists/NameInvolvementRole'))) as {
+    id: string;
+    value: string;
+  }[];
+  for (const [i, role] of roles.entries()) {
+    const roleId = picklist.find((p) => p.value === role)?.id;
+    expect(roleId, `the ${role} role`).toBeTruthy();
+    await ok(
+      await page.request.post(`/api/v1/incidents/${id}/persons`, {
+        headers: h,
+        data: { nameId: adults[i]?.id, roleId },
+      }),
+    );
+  }
+  const persons = (await ok(await page.request.get(`/api/v1/incidents/${id}/persons`))) as {
+    people: {
+      roleValue: string;
+      snapshot: { displayName: string; lastOrBusinessName: string; firstName?: string | null };
+    }[];
+  };
+  return roles.map((role) => {
+    const s = persons.people.find((p) => p.roleValue === role)?.snapshot;
+    expect(s, `the ${role} on the report`).toBeTruthy();
+    return {
+      copy: s?.displayName ?? '',
+      entry: s?.firstName ? `${s.lastOrBusinessName}, ${s.firstName}` : (s?.lastOrBusinessName ?? ''),
+    };
+  });
+}
+
+test("a victim and an offender are linked from the report's own people, before any name search", async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const id = await draftWithRobbery(page);
+  const [victim0, suspect0] = await putOnReport(page, id, ['Victim', 'Suspect']);
+  const victimName = victim0?.copy ?? '';
+  const suspectName = suspect0?.copy ?? '';
+
+  await page.goto(`/app/incidents/${id}?edit=1`);
+  const nibrs = page.getByRole('region', { name: 'NIBRS', exact: true });
+  await nibrs.getByRole('button', { name: /Add from charges/ }).click();
+  await expect(nibrs.getByText('Added 120 Robbery.')).toBeVisible();
+
+  // The victim: the report's people are offered above the name search, the victim first.
+  await nibrs.getByRole('button', { name: /Add victim/ }).click();
+  const victim = nibrs.getByRole('region', { name: 'Add a victim' });
+  const offered = victim.getByRole('group', { name: 'Add from people on this report' });
+  await expect(offered.getByRole('button').first()).toHaveAccessibleName(`Link ${victimName} (Victim 1)`);
+  await offered.getByRole('button', { name: `Link ${victimName} (Victim 1)` }).click();
+  await expect(victim.getByRole('link', { name: victimName })).toBeVisible();
+  await victim.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(nibrs.getByText('Victim saved.')).toBeVisible();
+  const victims = nibrs.getByRole('region', { name: 'NIBRS victims' });
+  await expect(victims.getByRole('link', { name: victim0?.entry })).toBeVisible();
+
+  // The offender: the suspect is offered first and takes the focus; Enter links them.
+  await nibrs.getByRole('button', { name: /Add offender/ }).click();
+  const offender = nibrs.getByRole('region', { name: 'Add an offender' });
+  const suspect = offender.getByRole('button', { name: `Link ${suspectName} (Suspect 1)` });
+  await expect(suspect).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(offender.getByRole('link', { name: suspectName })).toBeVisible();
+  await offender.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(nibrs.getByText('Offender saved.')).toBeVisible();
+  // The server filled the offender's age, sex and race from the person's record.
+  const offenders = nibrs.getByRole('region', { name: 'NIBRS offenders' });
+  await expect(offenders.getByRole('link', { name: suspect0?.entry })).toBeVisible();
+  await expect(offenders.getByText(/^age \d+/)).toBeVisible();
+
+  await page.getByRole('button', { name: /^Release/ }).click();
   noErrors();
 });

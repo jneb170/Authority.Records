@@ -131,7 +131,7 @@ function PhotoForm({
       ) : (
         <CheckboxField
           label="Make it the primary photo"
-          description={`The primary photo is the one the ${owner.kind} list and the top of this card show.`}
+          help={`The primary photo is the one the ${owner.kind} list and the top of this card show.`}
           isSelected={makePrimary}
           onChange={(selected) => {
             onActivity();

@@ -531,6 +531,7 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel => throw new NotImplementedException();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
     public DbSet<IncidentContributor> IncidentContributors => throw new NotImplementedException();
+    public DbSet<OfficerOfRecord> OfficersOfRecord => throw new NotImplementedException();
     public DbSet<ArrestContributor> ArrestContributors => throw new NotImplementedException();
     public IQueryable<UserRecordChange> UserRecordChanges => Enumerable.Empty<UserRecordChange>().AsQueryable();
     public DbSet<PinnedRecord> PinnedRecords { get; set; } = null!;

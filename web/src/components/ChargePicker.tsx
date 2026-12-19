@@ -74,14 +74,15 @@ export function ChargePicker({
     <SearchComboBox<Charge>
       id={id}
       label={label}
+      placeholder="Words, a statute or a code"
       description={
         search.isError
           ? 'Could not search the charges. Try again.'
           : description
             ? description
             : effectiveOn
-              ? `Words, a statute or a code. Charges in effect on ${effectiveOn}.`
-              : 'Words, a statute or a code. Enter the occurred-on time to see the charges in effect then.'
+              ? `Charges in effect on ${effectiveOn}.`
+              : 'Enter the occurred-on time to see the charges in effect then.'
       }
       inputValue={text}
       onInputChange={setText}

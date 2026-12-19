@@ -40,6 +40,7 @@ internal static class ArrestReviewFreeze
         typeof(ArrestChargeLink), typeof(ArrestNameSnapshot), typeof(IncidentArrestLink), typeof(InvolvementLink),
         typeof(NarrativeLink), typeof(Narrative), typeof(MugshotLink),
         typeof(PropertyInvolvementDrug), typeof(PropertyReportItemNumber), typeof(ReportVehicleNumber), typeof(Attachment),
+        typeof(OfficerOfRecord),
     ];
 
     private static readonly HashSet<Type> ReviewTransitionEvents =
@@ -153,6 +154,11 @@ internal static class ArrestReviewFreeze
                 // A file on the arrest report (roadmap 1.8, A3): part of what it says, as a photo is.
                 case Attachment attachment when attachment.OwnerType == AttachmentOwnerTypes.Arrest:
                     content.Add(attachment.OwnerId);
+                    break;
+
+                // The arrest's officers of record (post-MVP item 1; an arrest's are named from its second PR).
+                case OfficerOfRecord officer when officer.OwnerType == RestrictableRecordTypes.Arrest:
+                    content.Add(officer.OwnerId);
                     break;
             }
         }

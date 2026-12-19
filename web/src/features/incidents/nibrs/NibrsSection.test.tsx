@@ -11,11 +11,15 @@ import type { AgencySettings } from '../../../api/agency';
 import { ApiProblem } from '../../../api/problems';
 import type { CurrentUser } from '../../../auth/session';
 import type { Incident } from '../api';
+import type { ReportPersons } from '../people';
 import type { IncidentNibrs, NibrsOffense } from './api';
 import { NibrsSection } from './NibrsSection';
 import { emptyNibrs, lists, noDrugPriority } from './testLists';
 
 let view: IncidentNibrs = emptyNibrs();
+/** The report's people (GET /incidents/{id}/persons), and each read of them. */
+let persons: ReportPersons | Error = { people: [], arrestees: [] };
+const personsRead = vi.fn();
 const calls = {
   addOffense: vi.fn(),
   updateOffense: vi.fn(),
@@ -23,6 +27,7 @@ const calls = {
   addOffensesFromCharges: vi.fn(),
   addVictim: vi.fn(),
   updateVictim: vi.fn(),
+  addOffender: vi.fn(),
   updateOffender: vi.fn(),
   addUnknownOffender: vi.fn(),
   setCargoTheft: vi.fn(),
@@ -50,6 +55,7 @@ vi.mock('./api', async (original) => ({
   addOffensesFromCharges: (...a: unknown[]) => calls.addOffensesFromCharges(...a),
   addVictim: (...a: unknown[]) => calls.addVictim(...a),
   updateVictim: (...a: unknown[]) => calls.updateVictim(...a),
+  addOffender: (...a: unknown[]) => calls.addOffender(...a),
   updateOffender: (...a: unknown[]) => calls.updateOffender(...a),
   addUnknownOffender: (...a: unknown[]) => calls.addUnknownOffender(...a),
   setCargoTheft: (...a: unknown[]) => calls.setCargoTheft(...a),
@@ -57,6 +63,16 @@ vi.mock('./api', async (original) => ({
   removeClearance: (...a: unknown[]) => calls.removeClearance(...a),
   setPropertyLoss: (...a: unknown[]) => calls.setPropertyLoss(...a),
   setDrugPriority: (...a: unknown[]) => calls.setDrugPriority(...a),
+}));
+vi.mock('../people', async (original) => ({
+  ...(await original<typeof import('../people')>()),
+  incidentPersonsQuery: (id: string) => ({
+    queryKey: ['incidents', 'detail', id, 'persons'],
+    queryFn: () => {
+      personsRead(id);
+      return persons instanceof Error ? Promise.reject(persons) : Promise.resolve(persons);
+    },
+  }),
 }));
 // The name index search is the Arrests track's (tested there): here a choice is one button.
 vi.mock('../../arrests/ArresteePicker', () => ({
@@ -161,6 +177,8 @@ async function editAssault() {
 
 beforeEach(() => {
   view = emptyNibrs();
+  persons = { people: [], arrestees: [] };
+  personsRead.mockReset();
   for (const fn of Object.values(calls)) fn.mockReset().mockResolvedValue(undefined);
 });
 
@@ -1071,5 +1089,147 @@ describe('a refusal', () => {
     await waitFor(() => expect(within(editor).getByRole('button', { name: 'Save' })).toBeEnabled());
     expect(screen.queryByText(/Lock lapsed/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Could not/)).not.toBeInTheDocument();
+  });
+});
+
+describe('add from people (usability item 6)', () => {
+  const reader = [...writer, 'records.read'];
+  const onReport = (nameId: string, name: string, role: string, sequenceNumber: number) =>
+    ({
+      involvementId: `inv-${nameId}-${role}`,
+      nameId,
+      nameRecordNumber: 7,
+      nameRecordDeleted: false,
+      roleId: `role-${role}`,
+      roleValue: role,
+      roleLabel: role,
+      sequenceNumber,
+      snapshot: { nameType: 'Person', displayName: name },
+      nameWithheld: false,
+    }) as ReportPersons['people'][number];
+
+  it("offers the report's people first in a new victim, links the one pressed, and sends them", async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    persons = {
+      people: [onReport('name-8', 'ROE, Bob', 'Witness', 1), onReport('name-7', 'LEE, Ann', 'Victim', 1)],
+      arrestees: [],
+    };
+    const { container } = show({ editing: true, permissions: reader });
+    await userEvent.click(await screen.findByRole('button', { name: /Add victim/ }));
+    const editor = screen.getByRole('region', { name: 'Add a victim' });
+    const group = await within(editor).findByRole('group', { name: 'Add from people on this report' });
+    const choices = within(group).getAllByRole('button');
+    // The victim first, the witness after: both are offered.
+    expect(choices.map((b) => b.textContent)).toEqual(['Link LEE, Ann (Victim 1)', 'Link ROE, Bob (Witness 1)']);
+    expect((await axe(container)).violations).toEqual([]);
+
+    await userEvent.click(within(group).getByRole('button', { name: 'Link LEE, Ann (Victim 1)' }));
+    expect(within(editor).getByRole('link', { name: 'LEE, Ann' })).toHaveAttribute('href', '/app/names/name-7');
+    // The one linked leaves the list; the focus goes on to the name search.
+    const rest = within(editor).getByRole('group', { name: 'Or link someone else on this report' });
+    expect(
+      within(rest)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Link ROE, Bob (Witness 1)']);
+    await waitFor(() => expect(document.activeElement).toBe(within(editor).getByRole('button', { name: /person$/ })));
+
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.addVictim).toHaveBeenCalled());
+    expect(calls.addVictim.mock.calls[0]?.[1]).toMatchObject({
+      victimType: 'I',
+      nameId: 'name-7',
+      offenseCodes: ['13A'],
+    });
+  });
+
+  it("offers a new offender the suspects and the linked arrests' people first, the first of them focused", async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    persons = {
+      people: [onReport('name-7', 'LEE, Ann', 'Victim', 1), onReport('name-5', 'KYLE, Sam', 'Suspect', 1)],
+      arrestees: [
+        {
+          recordType: 'Arrest',
+          recordId: 'arr-1',
+          recordNumber: 41,
+          recordNum: '2026-000041',
+          date: '2026-12-01T00:00:00Z',
+          nameId: 'name-6',
+          nameRecordNumber: 6,
+          displayName: 'MOSS, Tim',
+          nameType: 'Person',
+          nameWithheld: false,
+        } as ReportPersons['arrestees'][number],
+      ],
+    };
+    show({ editing: true, permissions: reader });
+    await userEvent.click(await screen.findByRole('button', { name: /Add offender/ }));
+    const editor = screen.getByRole('region', { name: 'Add an offender' });
+    const group = await within(editor).findByRole('group', { name: 'Add from people on this report' });
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Link KYLE, Sam (Suspect 1)', 'Link MOSS, Tim (Arrest 2026-000041)', 'Link LEE, Ann (Victim 1)']);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(group).getByRole('button', { name: 'Link KYLE, Sam (Suspect 1)' })),
+    );
+    await userEvent.keyboard('{Enter}');
+    expect(within(editor).getByRole('link', { name: 'KYLE, Sam' })).toBeInTheDocument();
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.addOffender).toHaveBeenCalled());
+    expect(calls.addOffender.mock.calls[0]?.[1]).toMatchObject({ nameId: 'name-5' });
+  });
+
+  it('leaves out a person already linked to another victim, and offers nothing once everyone is', async () => {
+    view = emptyNibrs({
+      offenses: [assault()],
+      victims: [
+        {
+          id: 'v-1',
+          sequenceNumber: 1,
+          sequenceLabel: '001',
+          nameDisplay: 'LEE, Ann',
+          nameRecordNumber: 7,
+          details: { victimType: 'I', nameId: 'name-7', offenseCodes: ['13A'] },
+        },
+      ],
+    });
+    persons = { people: [onReport('name-7', 'LEE, Ann', 'Victim', 1)], arrestees: [] };
+    show({ editing: true, permissions: reader });
+    await waitFor(() => expect(personsRead).toHaveBeenCalled());
+    await userEvent.click(await screen.findByRole('button', { name: /Add victim/ }));
+    const editor = screen.getByRole('region', { name: 'Add a victim' });
+    expect(within(editor).getByRole('button', { name: 'Link a person' })).toBeInTheDocument();
+    expect(within(editor).queryByRole('group', { name: /on this report/ })).not.toBeInTheDocument();
+  });
+
+  it('offers no one when the people cannot be read, and the name search still links', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    persons = forbidden();
+    show({ editing: true, permissions: reader });
+    await waitFor(() => expect(personsRead).toHaveBeenCalled());
+    await userEvent.click(await screen.findByRole('button', { name: /Add victim/ }));
+    const editor = screen.getByRole('region', { name: 'Add a victim' });
+    expect(within(editor).queryByRole('group', { name: /on this report/ })).not.toBeInTheDocument();
+    await userEvent.click(within(editor).getByRole('button', { name: 'Link a person' }));
+    expect(within(editor).getByRole('link', { name: 'Doe, John' })).toBeInTheDocument();
+  });
+
+  it("reads the report's people only while editing, for a user who may read them and link a name", async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    persons = { people: [onReport('name-7', 'LEE, Ann', 'Victim', 1)], arrestees: [] };
+    const first = show({ permissions: reader });
+    expect(await screen.findByRole('heading', { name: '13A Aggravated Assault' })).toBeInTheDocument();
+    first.unmount();
+    // Without records.read the People section is not theirs to read; without name.read no name can be linked.
+    for (const permissions of [writer, ['incident.read', 'incident.write', 'records.read']]) {
+      const shown = show({ editing: true, permissions });
+      await userEvent.click(await screen.findByRole('button', { name: /Add victim/ }));
+      const editor = screen.getByRole('region', { name: 'Add a victim' });
+      expect(within(editor).queryByRole('group', { name: /on this report/ })).not.toBeInTheDocument();
+      shown.unmount();
+    }
+    expect(personsRead).not.toHaveBeenCalled();
   });
 });

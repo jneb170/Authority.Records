@@ -683,9 +683,8 @@ function FactsFields({
         value={values.damage}
         onChange={(damage) => onChange({ damage })}
         isReadOnly={withheld?.text}
-        description={
-          withheld?.text ? textWithheldHint : 'What this report saw; what the vehicle is goes on the vehicle.'
-        }
+        description={withheld?.text ? textWithheldHint : undefined}
+        help={withheld?.text ? undefined : 'What this report saw; what the vehicle is goes on the vehicle.'}
       />
       <CheckboxField
         label="Commercial vehicle"

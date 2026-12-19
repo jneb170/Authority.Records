@@ -406,7 +406,7 @@ function ModuleUnitsDialog({
     setProblem(undefined);
     setError(undefined);
     // The button goes with the notice: the first control takes the focus, to start again.
-    formRef.current?.querySelector<HTMLElement>('button')?.focus();
+    formRef.current?.querySelector<HTMLElement>('button:not([data-info-tip])')?.focus();
   };
 
   return (
@@ -426,7 +426,7 @@ function ModuleUnitsDialog({
         <SelectField
           label="Who uses it"
           isRequired
-          description="Members of a unit chosen, and of the units beneath it, use the module as far as their roles allow."
+          help="Members of a unit chosen, and of the units beneath it, use the module as far as their roles allow."
           options={whoOptions}
           selectedKey={who}
           onSelectionChange={(key) => {

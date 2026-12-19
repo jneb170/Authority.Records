@@ -55,6 +55,13 @@ public sealed record IncidentDto(
     /// </summary>
     public string? PreviousIncidentNum { get; init; }
 
+    /// <summary>
+    /// The report's officers of record (post-MVP item 1): its reporting officer first, then its assisting officers in order.
+    /// Read by the single-report reads (by id, by record number) and the incident list page; empty for a report from before
+    /// officers were named, and in the other lists and searches, which do not read them.
+    /// </summary>
+    public IReadOnlyList<OfficerOfRecordDto> Officers { get; init; } = [];
+
     /// <summary>Why the number was last corrected, as typed (screened as the void and reopen reasons are).</summary>
     public string? NumberCorrectionReason { get; init; }
 

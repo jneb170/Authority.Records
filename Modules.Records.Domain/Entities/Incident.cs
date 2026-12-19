@@ -252,6 +252,16 @@ public sealed partial class Incident
         OccurredOnOffsetMinutes = OccurredOn is { } occurred ? AgencyLocalTime.FromUtc(occurred, zone).OffsetMinutes : null;
     }
 
+    /// <summary>
+    /// Records that the save changed the report's officers of record (post-MVP item 1), whose rows are kept beside it: the
+    /// report gets a new content version, as for its charges, and an audit row saying who was named and taken off.
+    /// </summary>
+    public void NoteOfficersChanged(string description)
+    {
+        MarkContentChanged();
+        AddDomainEvent(new OfficersOfRecordChangedDomainEvent(RestrictableRecordTypes.Incident, Id, JurisdictionId, AgencyId, description));
+    }
+
     /// <summary>Sets or clears the linked Master Location Index record for this incident.</summary>
     public void SetLocation(Guid? locationId, IModificationContext context)
     {

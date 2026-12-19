@@ -141,9 +141,10 @@ export function VehicleSearch() {
           maxLength={by === 'plate' ? plateLimits.asTyped : vinLimits.asTyped}
           description={
             by === 'plate'
-              ? `At least ${minimumPlateKnown} letters and digits; ? for one unknown character, * for any run. Not kept in the address.`
+              ? `At least ${minimumPlateKnown} letters and digits. Not kept in the address.`
               : 'The whole VIN, or its last 6 to 8 characters. Not kept in the address.'
           }
+          help={by === 'plate' ? '? for one unknown character, * for any run.' : undefined}
           error={fieldError}
         />
         {by === 'plate' &&
@@ -154,7 +155,7 @@ export function VehicleSearch() {
               onChange={(v) => setState(v.toUpperCase())}
               maxLength={10}
               autoComplete="off"
-              description="The US postal code (TX). A plate recorded with its state unknown still fits."
+              help="The US postal code (TX). A plate recorded with its state unknown still fits."
             />
           ) : (
             <SelectField
@@ -165,7 +166,7 @@ export function VehicleSearch() {
               ]}
               selectedKey={state}
               onSelectionChange={setState}
-              description="A plate recorded with its state unknown still fits."
+              help="A plate recorded with its state unknown still fits."
             />
           ))}
         <div className={styles.filterActions}>

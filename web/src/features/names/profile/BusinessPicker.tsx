@@ -54,12 +54,9 @@ export function BusinessPicker({
       id={id}
       label={label}
       description={
-        held
-          ? 'Search by name. A number is never searched here.'
-          : tooMany
-            ? tooManyNameWordsText
-            : 'A business in the name index, by the start of its name.'
+        held ? 'Search by name. A number is never searched here.' : tooMany ? tooManyNameWordsText : undefined
       }
+      placeholder="The start of the business's name"
       inputValue={text}
       onInputChange={setText}
       items={items}

@@ -409,6 +409,105 @@ everywhere else.
   server refused a change there like any other save), was removed in classic retirement B4; `/incidents/{n}` redirects
   to this screen.
 
+## As built: unidentified person from Add person
+
+Usability item 5 (`Documents/backlog-react-usability.md`): "unknown suspect, male, 20 to 30, red hoodie" is entered
+from the People card's Add a person, not by a trip to the Names screen first. As the master-indices plan has it, an
+unknown person is a name marked unidentified, with the estimated age and the description on the report.
+
+- **Where.** Add a person has a "Not identified (an unknown person)" box, shown only to a user with `name.write` (the
+  person is a new name record); everyone else is told it is done on the Names screen. Ticked, it replaces the name
+  search with the role, how the person looked (sex, race, ethnicity, the one height box, weight, hair, eyes: the name
+  record's fields), the estimated age from and to, and the description and clothing at the time.
+- **What is sent** (`features/incidents/unidentified.ts`): the three requests a writer could send one at a time, so
+  every permission, validation, audit and demo-quota rule applies as it does to them, and no endpoint was added.
+  `POST /names` creates a person marked unidentified whose last name is "Unknown" (the server requires one; an
+  unidentified name is matched on nothing and found by its record number), with no search before create, since an
+  unidentified name matches no other; `POST /incidents/{id}/persons` puts it on the report in the role; and, only
+  when an age or a description was given, `PUT .../persons/{involvementId}` saves the row in the same role.
+- **When one is refused.** Checked first in the validators' words (height, weight 1 to 1000 lb, ages 0 to 120 with the
+  lower not above the higher, the description at most 2,000), listed in the error summary; the name create's own
+  field errors go on their fields. If the report refuses the person after their name record was created, the form
+  keeps that record (No. shown), fixes how they looked and its box, and the next press puts the same record on the
+  report rather than creating another (Cancel then leaves that record in the index, on no report, and says so). If
+  the row's save is refused after the person is on the report, the card says they were added but the age and
+  description were not saved, with the server's reason and what was typed, to give them again on the row.
+- **Tests.** `unidentified.test.ts`; `PeopleSection.test.tsx`, "someone not identified (usability item 5)";
+  `web/e2e/incident-people.spec.ts`, the unidentified person read back from the server.
+
+## As built: NIBRS victims and offenders from the report's people
+
+Usability item 6 (`Documents/backlog-react-usability.md`): a NIBRS victim or offender who is already on the report is
+linked from its People, not found again in the name index. Where the people are offered is the owner's ruling
+(`Documents/rulings/usability.md`, 19 December). No rule or permission changed; the persons read gained two fields
+on a linked arrest's or citation's person (below).
+
+- **Where.** In the victim and offender editors' name link (`NibrsFields.tsx`, `NameLink`), above the name index
+  search, a group "Add from people on this report" ("Or link someone else on this report" once someone is linked)
+  holds one button per person, named "Link {name} ({entries})", for example "Link LEE, Ann (Victim 1)". Pressing one
+  links that person, as choosing them in the search would: the server fills the blank age, sex, race and ethnicity
+  from their record on save. The person pressed leaves the list, and the focus goes on to the search below it. A new
+  offender's editor focuses its first control, so the first person offered takes the focus and Enter links them. A
+  victim shows the name link only for a person victim type, so a business or society victim is offered no one.
+- **Who is offered** (`reportPeople.ts`, `reportPersonChoices`): the report's People entries, and for an offender also
+  the people its linked arrests and citations name (an arrestee or a cited person is an offender, not a victim). Each
+  person once, with all their entries ("Witness 2, Victim 1"), and "pseudonym on file" where a victim pseudonym is in
+  force. Left out: whom the server would not link (a victim whose pseudonym hides their name from the user, whose
+  entry carries no name id; a People entry whose name record was deleted, `nameRecordDeleted`; an arrest's or a
+  citation's person whose name record the user's index does not find, deleted or hidden from them, which the persons
+  read now says with `LinkedArresteeDto.NameNotInIndex`, never set for a reader without `name.read` or on a row the
+  pseudonym withholds; a business, by the copy's name type, `LinkedArresteeDto.NameType` for a linked record's person;
+  a People entry with no copy, whose type is unknown), whoever another victim (for a victim) or another
+  offender (for an offender) already links, as the server refuses a second link (`nibrs.victim.duplicate-name`,
+  `nibrs.offender.duplicate-name`), and the person this form links now. A victim may also be an offender, so the two
+  lists are independent.
+- **Order.** People in the entry's own role first: the `Victim` role for a victim; the `Suspect` and `Arrestee` roles
+  and the linked arrests' and citations' people for an offender. These are the NameInvolvementRole picklist's default
+  values; an agency's own roles follow in the report's order. The order is a convenience, not a rule: everyone
+  eligible is offered.
+- **When.** The section reads `GET /api/v1/incidents/{id}/persons` (the People section's own query and cache, so a
+  person added there is offered here at once) only while the report is edited and the segments can change, and only
+  for a user with `records.read` (the People read) and `name.read` (linking a name needs it, `EnsureMayLinkAsync`);
+  otherwise the editors are as before. If the read fails, nothing is offered and the search still works.
+- **Tests.** `reportPeople.test.ts`; `NibrsSection.test.tsx`, "add from people (usability item 6)";
+  `web/e2e/incident-nibrs.spec.ts`, a victim and an offender linked from the report's people.
+
+## As built: the reviewer's checks beside Approve and Return
+
+Usability item 11 (`Documents/backlog-react-usability.md`): a reviewer deciding a report sees, beside Approve and
+Return, what the report lacks and what the NIBRS check finds, without scrolling to the NIBRS card. Front end only: no
+rule, permission or API changed.
+
+- **Where.** In the review slot (`review/ReviewSlot.tsx`), above the review actions, a region "Before you decide"
+  (`review/ReviewChecks.tsx`) with two lines.
+- **Who.** Only while the report waits for review and Approve or Return is offered to this user (`decidesReview`): not
+  to its author, who sees the readiness panel and the NIBRS card's summary before submitting, and not to a reader. The
+  slot observes the NIBRS view only then (the card reads it anyway, so it usually comes from the cache). The region and
+  the review actions appear together, once both reads have answered or failed (a NIBRS read being tried again is not
+  waited for), so no line arrives late above Approve and Return and moves them under the pointer.
+- **What the agency requires.** From the readiness read the slot already makes (`GET /incidents/{id}/readiness`, the
+  agency's `IncidentRequiredFields`): "Everything your agency requires is on the report", or "Missing, though your
+  agency requires it:" with each item a link to the field that supplies it (the readiness panel's targets, one
+  constant in `IncidentScreen.tsx`; an item with no field on the screen is text). Submitting already needs them, so a
+  waiting report lacks one only when the setting changed after it was submitted. On a draft, where approving opens the
+  report and the approve command refuses one that lacks a required item, the line adds that approving is refused until
+  it is added and the report should be returned. Approve is not held back on the client: the server decides.
+- **NIBRS.** The counts of the NIBRS view (`GET /incidents/{id}/nibrs`, the NIBRS card's own read and cache, so they
+  match the findings listed there): "The NIBRS check finds 2 errors and 1 warning", with a link to the card's "NIBRS
+  check" findings, "finds nothing to fix", or "has no Group A offense to check". Where Approve is offered and there are
+  errors, it says approving records them with the approval (the agency's `ReportApprovalNibrsErrors` is `Warn`); under
+  `Block` Approve is withheld and the slot already gives the server's reason. The counts are the view's, as this reader
+  sees it: its extra RMS checks (RMS-008, the same-person check) are warnings, so its errors are the approval's, except
+  that the findings about an arrestee the reader may not open are one finding (`NibrsArresteeViews.Redact`), so they
+  can count fewer. A line whose read failed is left out.
+- **Tests.** `review/ReviewSlot.test.tsx`, "the reviewer's checks (usability item 11)";
+  `web/e2e/incident-review.spec.ts`, the approve test.
+
+## As built: officers of record
+
+Post-MVP item 1: the editor's "Officers" card (reporting and assisting officers) and the list's "Officer" column (the
+reporting officer; the description column shrinks, with an ellipsis, so the list fits). The rules, access and print are in `Documents/specs/officers-of-record.md`.
+
 ## Room for report approval
 
 The conductor's brief says the Incidents track (1.1) builds its approval screens in React; `1.1-report-approval.md`

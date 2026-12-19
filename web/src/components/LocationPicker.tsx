@@ -69,11 +69,8 @@ function LocationSearch({
       <SearchComboBox<Location>
         id={id}
         label={value ? `Change the ${label.toLowerCase()}` : label}
-        description={
-          search.isError
-            ? 'Could not search the locations. Try again.'
-            : "Type part of the address or the place's name."
-        }
+        placeholder="Part of the address or the place's name"
+        description={search.isError ? 'Could not search the locations. Try again.' : undefined}
         error={error}
         inputValue={text}
         onInputChange={setText}

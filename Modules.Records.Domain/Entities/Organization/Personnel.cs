@@ -38,6 +38,16 @@ public sealed class Personnel : AggregateRoot, IMultiTenant, IAgencyOwned
     public Guid AgencyId { get; private set; }
     public Guid UserId { get; private set; }
 
+    /// <summary>The longest badge or ID number kept.</summary>
+    public const int BadgeNumberMaxLength = 20;
+
+    /// <summary>
+    /// The person's badge or ID number in this agency (officers of record, post-MVP item 1), or null. Per agency, since a user
+    /// in several agencies carries a different number in each. Copied onto a report when they are named one of its officers,
+    /// so a later change here does not rewrite what an earlier report says.
+    /// </summary>
+    public string? BadgeNumber { get; private set; }
+
     private readonly List<UnitAssignment> _assignments = [];
     public IReadOnlyList<UnitAssignment> Assignments => _assignments.AsReadOnly();
 
@@ -51,6 +61,44 @@ public sealed class Personnel : AggregateRoot, IMultiTenant, IAgencyOwned
             throw new DomainException("assignment.user", "Assignments belong to a user.");
 
         return new Personnel { Id = Guid.NewGuid(), JurisdictionId = jurisdictionId, AgencyId = agencyId, UserId = userId };
+    }
+
+    /// <summary>
+    /// Sets the person's badge or ID number in this agency (null or blank clears it). Letters, digits, spaces and
+    /// <c>- / . #</c> only, at most <see cref="BadgeNumberMaxLength"/> characters. Unchanged, it raises nothing.
+    /// </summary>
+    public void SetBadgeNumber(string? badgeNumber, string? personName = null)
+    {
+        var normalized = NormalizeBadgeNumber(badgeNumber);
+        if (string.Equals(normalized, BadgeNumber, StringComparison.Ordinal))
+            return;
+        var previous = BadgeNumber;
+        BadgeNumber = normalized;
+        var description = (previous, normalized) switch
+        {
+            (null, { } added) => $"Badge or ID number set to {added}",
+            ({ } removed, null) => $"Badge or ID number {removed} cleared",
+            _ => $"Badge or ID number changed from {previous} to {normalized}",
+        };
+        AddDomainEvent(new PersonnelBadgeChangedDomainEvent(Id, JurisdictionId, AgencyId, UserId, previous, normalized,
+            string.IsNullOrWhiteSpace(personName) ? description : $"{personName}: {description}"));
+    }
+
+    /// <summary>
+    /// A badge or ID number as kept: trimmed, inner runs of spaces made one, letters in capitals (so two spellings of one
+    /// number are one number to the agency's uniqueness check), null when blank. Refuses one that is too long or
+    /// holds anything but letters, digits, spaces and <c>- / . #</c>.
+    /// </summary>
+    public static string? NormalizeBadgeNumber(string? badgeNumber)
+    {
+        if (string.IsNullOrWhiteSpace(badgeNumber))
+            return null;
+        var collapsed = string.Join(' ', badgeNumber.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        if (collapsed.Length > BadgeNumberMaxLength)
+            throw new DomainException("personnel.badge.length", $"A badge or ID number is at most {BadgeNumberMaxLength} characters.");
+        if (collapsed.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is ' ' or '-' or '/' or '.' or '#')))
+            throw new DomainException("personnel.badge.characters", "A badge or ID number holds letters, digits, spaces and - / . # only.");
+        return collapsed.ToUpperInvariant();
     }
 
     /// <summary>

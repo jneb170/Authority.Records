@@ -154,6 +154,9 @@ public interface IApplicationDbContext
 
     /// <summary>Who changed each incident report (roadmap 1.1), written at save time; read to find a report's authors.</summary>
     DbSet<IncidentContributor> IncidentContributors { get; }
+
+    /// <summary>The officers named on incidents (post-MVP item 1): reporting and assisting officers.</summary>
+    DbSet<OfficerOfRecord> OfficersOfRecord { get; }
     DbSet<ArrestContributor> ArrestContributors { get; }
 
     /// <summary>

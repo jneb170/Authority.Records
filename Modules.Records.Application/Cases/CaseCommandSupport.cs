@@ -312,8 +312,9 @@ internal static class CaseCommandSupport
 
     /// <summary>
     /// Opens a case on <paramref name="incident"/> and adds it to the context (not saved). In
-    /// "ReportingOfficer" intake the case starts assigned to the report's author when that user
-    /// can hold cases, so a small agency needs no second person; otherwise it waits in the queue.
+    /// "ReportingOfficer" intake the case starts assigned to the report's reporting officer (post-MVP item 1; its creator
+    /// on a report from before officers were named) when that user can hold cases, so a small agency needs no second
+    /// person; otherwise it waits in the queue.
     /// </summary>
     public static async Task<Case> OpenAsync(
         IApplicationDbContext db,
@@ -326,11 +327,16 @@ internal static class CaseCommandSupport
     {
         var opened = CaseFactory.Open(incident, byUserId, nowUtc);
 
-        if (intakeMode == CaseIntakeModes.ReportingOfficer &&
-            incident.CreatedBy != Guid.Empty &&
-            await directory.CanHoldCasesAsync(incident.CreatedBy, incident.AgencyId, cancellationToken))
+        if (intakeMode == CaseIntakeModes.ReportingOfficer)
         {
-            opened.Assign(incident.CreatedBy, unitId: null, "Reporting officer keeps the case.", byUserId, nowUtc);
+            var reportingOfficer = await db.OfficersOfRecord.AsNoTracking()
+                .Where(o => o.OwnerType == RestrictableRecordTypes.Incident && o.OwnerId == incident.Id
+                            && o.Role == OfficerOfRecordRoles.Reporting && o.UserId != null)
+                .Select(o => o.UserId)
+                .FirstOrDefaultAsync(cancellationToken) ?? incident.CreatedBy;
+            if (reportingOfficer != Guid.Empty
+                && await directory.CanHoldCasesAsync(reportingOfficer, incident.AgencyId, cancellationToken))
+                opened.Assign(reportingOfficer, unitId: null, "Reporting officer keeps the case.", byUserId, nowUtc);
         }
 
         db.Cases.Add(opened);

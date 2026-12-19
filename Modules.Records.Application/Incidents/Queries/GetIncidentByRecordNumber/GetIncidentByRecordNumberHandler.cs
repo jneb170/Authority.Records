@@ -29,6 +29,8 @@ public sealed class GetIncidentByRecordNumberHandler : IRequestHandler<GetIncide
             .FirstOrDefaultAsync(i => i.RecordNumber == request.RecordNumber, cancellationToken);
 
         var incident = rm?.ToDto(_dbContext.Access);
+        if (incident is not null)
+            incident = incident with { Officers = await OfficersOfRecordReader.ForIncidentAsync(_dbContext, incident.Id, cancellationToken) };
         // Victim pseudonyms (roadmap 1.27): the description and reasons as the caller may see them, and for one who sees the
         // true name, the description as corrected.
         return request.AsRecorded

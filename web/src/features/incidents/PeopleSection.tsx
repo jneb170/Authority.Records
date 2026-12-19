@@ -1,8 +1,9 @@
 // The People section of the incident screen (spec web-incidents, PR 5b), as the classic ReportPersonsSection lists
 // them: everyone on the report in a role ("Victim 1", "Witness 2"), each described as the report recorded them when
 // they were added, and below, the people the linked arrests and citations name. A writer adds a person from the name
-// index (found, or created there and then) in one of the agency's roles, saves a person's row (role, statement,
-// estimated age, description at the time), refreshes the report's copy from the name record, and takes a person off.
+// index (found, or created there and then) or, for someone not identified, describes them (unidentified.ts), in one of
+// the agency's roles; saves a person's row (role, statement, estimated age, description at the time), refreshes the
+// report's copy from the name record, and takes a person off.
 // Each change is saved at once and takes no lock on the report (the involvement commands take none, as for property);
 // what is offered is decided by peopleRules (people.ts), which follows the server, and a refusal is shown as it comes.
 import { PseudonymNote, textWithheldHint } from '../../components/PseudonymNote';
@@ -13,12 +14,14 @@ import { ChevronDown, ChevronUp, Pencil, Plus, RefreshCw, Trash2, UserPlus } fro
 import type { AgencySettings } from '../../api/agency';
 import { unlessDeleted } from '../../api/deletedRecords';
 import { picklistQuery } from '../../api/lookups';
+import { createName } from '../../api/names';
 import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { SelectField, TextField } from '../../components/fields';
+import { CheckboxField, SelectField, TextField } from '../../components/fields';
+import { HeightField } from '../../components/HeightField';
 import { focusAfterDialog, focusWhenPresent } from '../../components/focusAfterDialog';
 import { ErrorSummary, Form, fieldId } from '../../components/form';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -28,6 +31,7 @@ import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { NameSearch } from '../arrests/ArresteePicker';
 import { NewNameDialog } from '../arrests/NewNameDialog';
 import { picklistOptions } from '../arrests/PicklistField';
+import { NamePicklists } from '../names/api';
 import { incidentKeys, type Incident } from './api';
 import {
   ageText,
@@ -60,6 +64,17 @@ import {
   type ReportPersons,
 } from './people';
 import styles from './people.module.css';
+import {
+  emptyUnidentified,
+  rowDetailsText,
+  unidentifiedFieldFor,
+  unidentifiedIssues,
+  unidentifiedLastName,
+  unidentifiedNameRequest,
+  unidentifiedRowRequest,
+  type UnidentifiedField,
+  type UnidentifiedValues,
+} from './unidentified';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
 export interface PeopleSectionProps {
@@ -80,8 +95,26 @@ export interface PeopleSectionProps {
   onEditDraft?: ((hasInput: boolean) => void) | undefined;
 }
 
-type Done = { kind: 'success' | 'info'; text: string };
+type Done = { kind: 'success' | 'info' | 'warning'; text: string };
 type Hotkeys = AgencySettings['hotkeys'];
+/**
+ * Why the server refused, in its own words: a validation refusal's messages (its detail is generic), a server error's
+ * reference for support, or the detail; undefined when the server could not be reached.
+ */
+function refusalText(err: unknown): string | undefined {
+  if (!(err instanceof ApiProblem)) return undefined;
+  const { problem } = err;
+  if (err.code === ProblemCodes.validation) {
+    const messages = Object.values(problem.errors ?? {}).flat();
+    if (messages.length > 0) return messages.join(' ');
+  }
+  if (err.code === ProblemCodes.serverError && problem.traceId)
+    return [problem.detail, `Reference: ${problem.traceId}.`].filter(Boolean).join(' ');
+  return problem.detail;
+}
+
+/** The row's save refused after an unidentified person was added: why, if the server said, and what was typed. */
+type DetailsNotSaved = { reason: string | undefined; typed: string };
 
 export function PeopleSection({
   incident,
@@ -216,17 +249,23 @@ export function PeopleSection({
               // Back to Add once it is rendered; to the section heading only where the rules no longer offer Add.
               focusWhenPresent(() => addButton.current ?? (rules.canAdd ? null : document.getElementById(headingId)));
             }}
-            onAdded={async (label, involvementId, linkedToExisting) => {
+            onAdded={async (label, involvementId, linkedToExisting, detailsNotSaved) => {
               const fresh = await reread();
               const entry = fresh?.people.find((p) => p.involvementId === involvementId);
+              const as = entry ? ` as ${roleText(entry)}` : '';
               setAdding(false);
               setDone(
                 linkedToExisting
                   ? {
                       kind: 'info',
-                      text: `${label} is already on this report${entry ? ` as ${roleText(entry)}` : ' in that role'}. Nothing was changed.`,
+                      text: `${label} is already on this report${entry ? as : ' in that role'}. Nothing was changed.`,
                     }
-                  : { kind: 'success', text: `${label} added to the report${entry ? ` as ${roleText(entry)}` : ''}.` },
+                  : detailsNotSaved !== undefined
+                    ? {
+                        kind: 'warning',
+                        text: `${label} added to the report${as}, but the estimated age and description were not saved.${detailsNotSaved.reason ? ` ${detailsNotSaved.reason}` : ''} Edit the person to give them again (${detailsNotSaved.typed}).`,
+                      }
+                    : { kind: 'success', text: `${label} added to the report${as}.` },
               );
               if (entry) setFocusEntry(entry.involvementId);
               else focusWhenPresent(() => addButton.current);
@@ -639,7 +678,7 @@ function PersonRowForm({
               selectedKey={values.roleId}
               onSelectionChange={set('roleId')}
               error={issues.roleId}
-              description="A new role gives the person the next number in it."
+              help="A new role gives the person the next number in it."
             />
           ) : (
             <TextField
@@ -667,7 +706,7 @@ function PersonRowForm({
                 onChange={set('ageLow')}
                 error={issues.ageLow}
                 maxLength={3}
-                description="For someone whose date of birth is not known. One number for an exact estimate."
+                help="For someone whose date of birth is not known. One number for an exact estimate."
               />
               <TextField
                 id={fieldId(formId, 'ageHigh')}
@@ -707,7 +746,11 @@ function PersonRowForm({
   );
 }
 
-/** Choosing a person from the name index (or creating one there) and a role, then putting them on the report. */
+/**
+ * Choosing a person from the name index (or creating one there) and a role, then putting them on the report; or, for
+ * someone not identified, describing them (unidentified.ts): their name record is created marked unidentified, put on the
+ * report in the role, and their row given the estimated age and description.
+ */
 function AddPersonForm({
   canAdd,
   onHasInput,
@@ -726,20 +769,39 @@ function AddPersonForm({
   hotkeys: Hotkeys;
   onActivity: (() => void) | undefined;
   onCancel: () => void;
-  onAdded: (label: string, involvementId: string, linkedToExisting: boolean) => Promise<void>;
+  /** `detailsNotSaved` when the person was added but the row's age and description were refused. */
+  onAdded: (
+    label: string,
+    involvementId: string,
+    linkedToExisting: boolean,
+    detailsNotSaved?: DetailsNotSaved,
+  ) => Promise<void>;
 }) {
   const formId = 'add-person';
+  const queryClient = useQueryClient();
   const roles = useQuery(picklistQuery(personRolePicklist));
+  // Someone not identified is a new name record, so only a user who may create one is offered it.
+  const mayDescribe = hasPermission(user, Permissions.nameWrite);
+  const [unknown, setUnknown] = useState(false);
+  const [described, setDescribed] = useState<UnidentifiedValues>(emptyUnidentified);
+  // The unidentified person's name record once created: a later press (after the report refused the add) puts this one
+  // on the report rather than creating another, and how they looked is no longer changed here.
+  const created = useRef<{ id: string; recordNumber: number }>(undefined);
+  const [createdNumber, setCreatedNumber] = useState<number>();
   const [chosen, setChosen] = useState<{ id: string; label: string }>();
   const [roleId, setRoleId] = useState('');
   const [typed, setTyped] = useState('');
-  const hasInput = Boolean(chosen || roleId || typed);
+  // Ticked, the box counts as input; unticked, what was described is hidden and sends nothing, so it does not count.
+  const hasInput = Boolean(chosen || roleId || typed || unknown);
   useEffect(() => {
     onHasInput(hasInput);
     return () => onHasInput(false);
   }, [hasInput, onHasInput]);
   const [creating, setCreating] = useState(false);
   const [issues, setIssues] = useState<{ nameId?: string | undefined; roleId?: string | undefined }>({});
+  const [describedIssues, setDescribedIssues] = useState<Partial<Record<UnidentifiedField, string>>>({});
+  // Each refused press in the unidentified form moves focus to its error summary (frontend-conventions, "Forms").
+  const [failedAdds, setFailedAdds] = useState(0);
   const [problem, setProblem] = useState<unknown>();
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
@@ -751,10 +813,13 @@ function AddPersonForm({
     setChosen(name);
     setIssues((i) => ({ ...i, nameId: undefined }));
   };
+  const describe = (field: UnidentifiedField) => (value: string) => {
+    onActivity?.();
+    setDescribed((v) => ({ ...v, [field]: value }));
+    setDescribedIssues((i) => ({ ...i, [field]: undefined }));
+  };
 
-  const runAdd = async () => {
-    // The Save hotkey comes here too: the server would refuse it, so it is not sent.
-    if (sendingRef.current || !canAdd) return;
+  const addIdentified = async () => {
     const found = {
       nameId: chosen ? undefined : 'Choose the person from the name index.',
       roleId: roleId ? undefined : 'Role is required.',
@@ -764,12 +829,70 @@ function AddPersonForm({
       document.getElementById(fieldId(formId, found.nameId ? 'nameId' : 'roleId'))?.focus();
       return;
     }
+    const linked = await linkPerson(incidentId, chosen.id, roleId);
+    await onAdded(chosen.label, linked.involvementId, linked.linkedToExisting);
+  };
+
+  const addUnidentified = async () => {
+    const found = unidentifiedIssues(described);
+    const roleIssue = roleId ? undefined : 'Role is required.';
+    setIssues({ roleId: roleIssue });
+    setDescribedIssues(found);
+    if (roleIssue || Object.values(found).some(Boolean)) {
+      setFailedAdds((n) => n + 1);
+      return;
+    }
+    try {
+      if (!created.current) {
+        const answer = await createName(unidentifiedNameRequest(described));
+        void queryClient.invalidateQueries({ queryKey: ['names'] });
+        const id = (answer as { name?: { id?: string } } | undefined)?.name?.id;
+        if (!id) throw new Error('The name record was created, but its answer could not be read.');
+        created.current = { id, recordNumber: answer.recordNumber };
+        setCreatedNumber(answer.recordNumber);
+      }
+    } catch (err) {
+      // The name's own validation errors on their fields; anything else above the form.
+      if (err instanceof ApiProblem && err.code === ProblemCodes.validation) {
+        const placed: Partial<Record<UnidentifiedField, string>> = {};
+        for (const [name, messages] of Object.entries(err.problem.errors ?? {})) {
+          const field = unidentifiedFieldFor(name);
+          if (field) placed[field] = messages.join(' ');
+        }
+        if (Object.keys(placed).length > 0) {
+          setDescribedIssues(placed);
+          setFailedAdds((n) => n + 1);
+          return;
+        }
+      }
+      throw err;
+    }
+    const linked = await linkPerson(incidentId, created.current.id, roleId);
+    // The person is on the report now: a refusal of the row's age and description is said once they are listed.
+    const row = linked.linkedToExisting ? undefined : unidentifiedRowRequest(described, roleId);
+    let entryId = linked.involvementId;
+    let detailsNotSaved: DetailsNotSaved | undefined;
+    if (row) {
+      try {
+        entryId = (await updatePerson(incidentId, linked.involvementId, row)).involvementId;
+      } catch (err) {
+        detailsNotSaved = {
+          reason: refusalText(err),
+          typed: rowDetailsText(described),
+        };
+      }
+    }
+    await onAdded('Unidentified person', entryId, linked.linkedToExisting, detailsNotSaved);
+  };
+
+  const runAdd = async () => {
+    // The Save hotkey comes here too: the server would refuse it, so it is not sent.
+    if (sendingRef.current || !canAdd) return;
     sendingRef.current = true;
     setProblem(undefined);
     setSending(true);
     try {
-      const linked = await linkPerson(incidentId, chosen.id, roleId);
-      await onAdded(chosen.label, linked.involvementId, linked.linkedToExisting);
+      await (unknown ? addUnidentified() : addIdentified());
     } catch (err) {
       setProblem(err);
     } finally {
@@ -785,6 +908,22 @@ function AddPersonForm({
 
   useContainHotkeys(section, hotkeys, () => void runAdd());
 
+  const roleField = (
+    <SelectField
+      id={fieldId(formId, 'roleId')}
+      label="Role"
+      isRequired
+      placeholder="Choose a role"
+      options={(roles.data ?? []).map((r) => ({ id: r.id, label: r.label }))}
+      selectedKey={roleId}
+      onSelectionChange={(k) => {
+        onActivity?.();
+        setRoleId(k);
+        setIssues((i) => ({ ...i, roleId: undefined }));
+      }}
+      error={issues.roleId}
+    />
+  );
   return (
     <section ref={section} className={styles.subform} aria-labelledby={`${formId}-title`}>
       <h3 id={`${formId}-title`}>Add a person</h3>
@@ -795,51 +934,84 @@ function AddPersonForm({
         </StatusMessage>
       )}
       <p className={styles.muted}>
-        The report keeps a copy of how the name record describes the person now. For someone not identified, add them on
-        the Names screen as an unidentified person, then give an estimated age here once they are on the report.
+        The report keeps a copy of how the name record describes the person now.
+        {mayDescribe
+          ? ' For someone not identified, tick "Not identified" and describe them.'
+          : ' Someone not identified is added on the Names screen as an unidentified person, by a user who may create names.'}
       </p>
       {problem !== undefined && (
         <ProblemMessage error={problem} action="Could not add the person" onDismiss={() => setProblem(undefined)} />
       )}
-      <Form id={formId} label="Add a person" onSubmit={submit} className={styles.stack}>
-        {chosen && (
-          <p className={styles.chosen}>
-            Person: <strong>{chosen.label}</strong>
-          </p>
-        )}
-        <NameSearch
-          id={searchId}
-          label={chosen ? 'Choose another person' : 'Person (required)'}
-          fieldError={issues.nameId}
-          onActivity={onActivity}
-          onTyped={setTyped}
-          onChoose={choose}
+      {unknown && (
+        <ErrorSummary
+          formId={formId}
+          errors={Object.fromEntries(
+            Object.entries({ ...describedIssues, roleId: issues.roleId })
+              .filter(([, message]) => message)
+              .map(([field, message]) => [field, { type: 'check', message }]),
+          )}
+          labels={unidentifiedLabels}
+          submitCount={failedAdds}
         />
-        {/* A person not in the index: added there and then, search first (NewNameDialog), and chosen. */}
-        {hasPermission(user, Permissions.nameWrite) && (
-          <div className={styles.formActions}>
-            <Button variant="quiet" onPress={() => setCreating(true)} isDisabled={sending}>
-              <UserPlus aria-hidden="true" />
-              New name…
-            </Button>
-          </div>
-        )}
-        <div className={styles.fieldGrid}>
-          <SelectField
-            id={fieldId(formId, 'roleId')}
-            label="Role"
-            isRequired
-            placeholder="Choose a role"
-            options={(roles.data ?? []).map((r) => ({ id: r.id, label: r.label }))}
-            selectedKey={roleId}
-            onSelectionChange={(k) => {
+      )}
+      <Form id={formId} label="Add a person" onSubmit={submit} className={styles.stack}>
+        {mayDescribe && (
+          <CheckboxField
+            id={fieldId(formId, 'unknown')}
+            label="Not identified (an unknown person)"
+            isSelected={unknown}
+            // Fixed once their name record exists: it is the one put on the report.
+            isReadOnly={createdNumber !== undefined || sending}
+            onChange={(selected) => {
               onActivity?.();
-              setRoleId(k);
-              setIssues((i) => ({ ...i, roleId: undefined }));
+              setUnknown(selected);
+              setIssues({});
+              setDescribedIssues({});
             }}
-            error={issues.roleId}
+            description={
+              unknown
+                ? `A name record marked unidentified is created ("${unidentifiedLastName}"), and the report keeps the age and description.`
+                : undefined
+            }
           />
-        </div>
+        )}
+        {unknown ? (
+          <UnidentifiedFields
+            formId={formId}
+            values={described}
+            issues={describedIssues}
+            onChange={describe}
+            createdNumber={createdNumber}
+            isReadOnly={sending}
+            roleField={roleField}
+          />
+        ) : (
+          <>
+            {chosen && (
+              <p className={styles.chosen}>
+                Person: <strong>{chosen.label}</strong>
+              </p>
+            )}
+            <NameSearch
+              id={searchId}
+              label={chosen ? 'Choose another person' : 'Person (required)'}
+              fieldError={issues.nameId}
+              onActivity={onActivity}
+              onTyped={setTyped}
+              onChoose={choose}
+            />
+            {/* A person not in the index: added there and then, search first (NewNameDialog), and chosen. */}
+            {mayDescribe && (
+              <div className={styles.formActions}>
+                <Button variant="quiet" onPress={() => setCreating(true)} isDisabled={sending}>
+                  <UserPlus aria-hidden="true" />
+                  New name…
+                </Button>
+              </div>
+            )}
+            <div className={styles.fieldGrid}>{roleField}</div>
+          </>
+        )}
         {roles.error ? <ProblemMessage error={roles.error} action="Could not load the roles" /> : null}
         <div className={styles.formActions}>
           <Button variant="primary" type="submit" isDisabled={sending || !canAdd}>
@@ -865,6 +1037,132 @@ function AddPersonForm({
         />
       )}
     </section>
+  );
+}
+
+const unidentifiedLabels: Record<UnidentifiedField | 'roleId', string> = {
+  roleId: 'Role',
+  sexId: 'Sex',
+  raceId: 'Race',
+  ethnicityId: 'Ethnicity',
+  height: 'Height',
+  weightLbs: 'Weight (lb)',
+  hairColorId: 'Hair',
+  eyeColorId: 'Eyes',
+  ageLow: 'Estimated age, from',
+  ageHigh: 'Estimated age, to',
+  description: 'Description and clothing at the time',
+};
+
+/**
+ * How someone not identified looked (their name record) and what the report says of them (estimated age, description),
+ * with the role between them. Once their name record exists its fields are fixed: it is the one put on the report.
+ */
+function UnidentifiedFields({
+  formId,
+  values,
+  issues,
+  onChange,
+  createdNumber,
+  isReadOnly,
+  roleField,
+}: {
+  formId: string;
+  values: UnidentifiedValues;
+  issues: Partial<Record<UnidentifiedField, string>>;
+  onChange: (field: UnidentifiedField) => (value: string) => void;
+  createdNumber: number | undefined;
+  isReadOnly: boolean;
+  roleField: React.ReactNode;
+}) {
+  const sexes = useQuery(picklistQuery(NamePicklists.sex));
+  const races = useQuery(picklistQuery(NamePicklists.race));
+  const ethnicities = useQuery(picklistQuery(NamePicklists.ethnicity));
+  const hair = useQuery(picklistQuery(NamePicklists.hairColor));
+  const eyes = useQuery(picklistQuery(NamePicklists.eyeColor));
+  const fixed = createdNumber !== undefined || isReadOnly;
+  const select = (field: UnidentifiedField, label: string, items: { id: string; label: string }[] | undefined) => (
+    <SelectField
+      id={fieldId(formId, field)}
+      label={label}
+      options={picklistOptions(items, values[field], undefined)}
+      selectedKey={values[field]}
+      onSelectionChange={(k) => {
+        if (!fixed) onChange(field)(String(k ?? ''));
+      }}
+      isDisabled={createdNumber !== undefined}
+      error={issues[field]}
+    />
+  );
+  const failed = [sexes, races, ethnicities, hair, eyes].find((q) => q.error)?.error;
+  return (
+    <>
+      {createdNumber !== undefined && (
+        <p className={styles.muted}>
+          Their name record (No. {createdNumber}) was created; press Add to the report to put it on the report. Cancel
+          leaves it in the name index, on no report.
+        </p>
+      )}
+      <div className={styles.fieldGrid}>
+        {roleField}
+        <TextField
+          id={fieldId(formId, 'ageLow')}
+          label="Estimated age, from"
+          value={values.ageLow}
+          onChange={onChange('ageLow')}
+          error={issues.ageLow}
+          inputMode="numeric"
+          maxLength={3}
+          isReadOnly={isReadOnly}
+          help="One number for an exact estimate."
+        />
+        <TextField
+          id={fieldId(formId, 'ageHigh')}
+          label="Estimated age, to"
+          value={values.ageHigh}
+          onChange={onChange('ageHigh')}
+          error={issues.ageHigh}
+          inputMode="numeric"
+          maxLength={3}
+          isReadOnly={isReadOnly}
+        />
+        {select('sexId', 'Sex', sexes.data)}
+        {select('raceId', 'Race', races.data)}
+        {select('ethnicityId', 'Ethnicity', ethnicities.data)}
+        <HeightField
+          id={fieldId(formId, 'height')}
+          value={values.height}
+          onChange={onChange('height')}
+          error={issues.height}
+          isReadOnly={fixed}
+        />
+        <TextField
+          id={fieldId(formId, 'weightLbs')}
+          label="Weight (lb)"
+          value={values.weightLbs}
+          onChange={onChange('weightLbs')}
+          error={issues.weightLbs}
+          inputMode="numeric"
+          maxLength={4}
+          isReadOnly={fixed}
+        />
+        {select('hairColorId', 'Hair', hair.data)}
+        {select('eyeColorId', 'Eyes', eyes.data)}
+      </div>
+      {failed ? <ProblemMessage error={failed} action="Could not load the descriptions to choose from" /> : null}
+      <TextField
+        id={fieldId(formId, 'description')}
+        label="Description and clothing at the time"
+        multiline
+        rows={3}
+        value={values.description}
+        onChange={onChange('description')}
+        error={issues.description}
+        maxLength={personLimits.description}
+        isReadOnly={isReadOnly}
+        placeholder="For example: red hooded sweatshirt, dark jeans, white sneakers; fled north on foot."
+      />
+    </>
   );
 }
 
