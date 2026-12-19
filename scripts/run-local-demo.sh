@@ -264,7 +264,7 @@ echo "Starting on $BASE (log: $WORK/app.log)"
   export Logging__LogLevel__Default="${DEMO_LOG_LEVEL:-Warning}"
   # The year of history (demo sprint S-c): written in the background after the app listens. Not in CI by default.
   DEMO_HISTORY="${DEMO_HISTORY:-$([[ -n "${CI:-}" ]] && echo 0 || echo 1)}"
-  if [[ "$DEMO_HISTORY" == "1" ]]; then export Demo__History__Enabled=true; fi
+  if [[ "$DEMO_HISTORY" == "1" ]]; then export Demo__History__Enabled=true Demo__History__DelaySeconds=0; fi
   # Plain HTTP on 127.0.0.1: the session cookies keep their pre-1.5 names and are Secure only over HTTPS. Honoured only
   # for a request to localhost or a loopback address (roadmap 1.5, D3); any other host gets the __Host- cookies.
   export Authentication__AllowInsecureCookies=true

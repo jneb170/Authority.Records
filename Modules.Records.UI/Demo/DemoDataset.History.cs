@@ -128,9 +128,12 @@ internal static partial class DemoDataset
             await Step("find the seeded places", FindPlacesAsync);
 
             await CreateHistoryAsync(limit);
+            // The history's numbers are written, not generated: the year's counter must pass them, or a visitor's next report (a reset in January
+            // after history dated that month) would draw a number the history holds.
+            await Step("continue the incident numbers", () => EnsureIncidentCounterAsync(db, jurisdictionId, agencyId));
 
             // The NIBRS segments go in while the reports are drafts, as the seeded weeks' do; then the arrests, the approval and closing.
-            await DemoNibrs.EnsureHistorySafelyAsync(sp, db, jurisdictionId, logger, HistoryNibrs, Arrests.Values.ToList());
+            await DemoNibrs.EnsureHistorySafelyAsync(sp, db, jurisdictionId, logger, HistoryNibrs, Arrests.Values.ToList(), stop);
             await ApplyLifecycleAsync();
             await ApplyIncidentReviewAsync();
             await Step("backdate the history", () => BackdateRecordsAsync(_now - Days(DemoHistory.OldestDaysAgo + 5) + Hours(13 * People.Length)));
@@ -304,7 +307,7 @@ internal static partial class DemoDataset
                 victimType, kind.OffenseCodes,
                 Injuries: kind.Injuries,
                 Circumstances: kind.Circumstances,
-                Relationship: person && offender is not null && kind.Injuries is not null ? "ST" : null,
+                Relationship: person && offender is not null ? "ST" : null,
                 Resident: person ? "R" : null);
 
             return new DemoNibrs.Script(

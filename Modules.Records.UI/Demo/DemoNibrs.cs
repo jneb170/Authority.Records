@@ -158,7 +158,8 @@ internal static class DemoNibrs
     /// reports are drafts, as <see cref="EnsureSafelyAsync"/> writes the seeded weeks'. Only the scripts and arrests it is given.
     /// </summary>
     public static async Task EnsureHistorySafelyAsync(
-        IServiceProvider sp, AppDbContext db, Guid jurisdictionId, ILogger logger, IEnumerable<Script> scripts, IEnumerable<Guid> arrestIds)
+        IServiceProvider sp, AppDbContext db, Guid jurisdictionId, ILogger logger, IEnumerable<Script> scripts, IEnumerable<Guid> arrestIds,
+        CancellationToken stop = default)
     {
         Guid userId;
         try
@@ -173,6 +174,8 @@ internal static class DemoNibrs
 
         foreach (var script in scripts)
         {
+            if (stop.IsCancellationRequested)
+                return;
             try
             {
                 await ApplyAsync(db, jurisdictionId, userId, script);
@@ -189,6 +192,8 @@ internal static class DemoNibrs
 
         foreach (var arrestId in arrestIds)
         {
+            if (stop.IsCancellationRequested)
+                return;
             try
             {
                 await ApplyArresteeAsync(db, arrestId, userId);

@@ -172,7 +172,7 @@ migrations and `DemoSeeder` rebuild the dataset as on a first start. `authority_
 Data Protection keys are untouched. With `Demo__History__Enabled=true` in `app.env` the app also writes the demo's year of
 history (130 incidents with their arrests and cases, `DemoDataset.History.cs`) once it answers, in the background and only on a
 database it has just filled: it takes minutes, longer than the wait below, which is why it does not run before the app listens.
-The visitor check runs while it is written. If `/health` does not answer within the usual wait, it
+It starts `Demo__History__DelaySeconds` (300) after the app answers, so the visitor check has run before the lists are rebuilt under it; until it finishes (about four minutes) the lists show the seeded weeks only, then the year appears. If `/health` does not answer within the usual wait, it
 puts the data back and exits 1. If the app comes up but the visitor check then fails (for
 example, the seeder did not fill the database), the workflow runs `deploy.sh undo-reset`,
 which puts the set-aside data back. `undo-reset` acts only on a finished set-aside

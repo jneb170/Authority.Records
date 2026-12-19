@@ -81,7 +81,8 @@ internal static partial class DemoDataset
         ApplicationUser actor,
         Guid jurisdictionId,
         Guid agencyId,
-        ILogger logger)
+        ILogger logger,
+        bool withHistory = false)
     {
         await ActAsAsync(sp, actor);
 
@@ -217,7 +218,7 @@ internal static partial class DemoDataset
         // The hidden modules are switched off even if a seeding step throws, so the public demo never shows them.
         try
         {
-            var seeder = new Seeder(sp, db, logger);
+            var seeder = new Seeder(sp, db, logger) { WithHistory = withHistory };
             await seeder.RunAsync();
 
             // On a fresh database the configuration step above ran before any incidents existed.
@@ -861,6 +862,9 @@ internal static partial class DemoDataset
         // The year of history is seeded after the host started, so it stops when the host does (DemoDataset.History.cs).
         private CancellationToken _stop;
 
+        /// <summary>Whether the year of history follows: the seeded places and names are then dated before it.</summary>
+        public bool WithHistory { get; init; }
+
         private async Task Step(string what, Func<Task> action)
         {
             if (_stop.IsCancellationRequested)
@@ -1299,12 +1303,12 @@ internal static partial class DemoDataset
             var places = Places.Where(p => Locations.ContainsKey(p.Key)).ToList();
             for (var i = 0; i < places.Count; i++)
             {
-                // Before the year of history the demo agency wrote (DemoHistory), whose reports are at these places.
-                var created = _now - Days(DemoHistory.OldestDaysAgo + 15) + Hours(9 * i);
+                // With the year of history on, before the history (DemoHistory), whose reports are at these places.
+                var created = _now - Days(WithHistory ? DemoHistory.OldestDaysAgo + 15 : 60) + Hours(9 * i);
                 await Stamp(db.Locations, Locations[places[i].Key], created, modified: null);
             }
 
-            await BackdateRecordsAsync(_now - Days(DemoHistory.OldestDaysAgo + 5));
+            await BackdateRecordsAsync(_now - Days(WithHistory ? DemoHistory.OldestDaysAgo + 5 : 45));
 
             // The rebuild doesn't cover locations and narratives: align their projections directly.
             foreach (var id in Locations.Values)

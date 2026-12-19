@@ -3,6 +3,7 @@ using Modules.Records.Application.Configurations.Setup;
 using Modules.Records.Domain.Common;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Identity.BannedPasswords;
@@ -160,7 +161,8 @@ public static class DemoSeeder
             // failures here must not block sign-in.
             try
             {
-                seededNow = await DemoDataset.SeedAsync(sp, adminUser, jurisdiction.Id, agency.Id, logger);
+                seededNow = await DemoDataset.SeedAsync(sp, adminUser, jurisdiction.Id, agency.Id, logger,
+                    withHistory: sp.GetService<IConfiguration>()?.GetValue(HistoryEnabledConfigKey, false) ?? false);
             }
             catch (Exception ex)
             {

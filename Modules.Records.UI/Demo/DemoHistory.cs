@@ -99,7 +99,7 @@ internal static class DemoHistory
     internal sealed record Kind(
         string Name, int Weight, string[] OffenseCodes, string? Location, string Victim, string[] Charges, string[] Places,
         (int From, int Spread) Hours, double ArrestChance, string[] ArrestTypes, string CaseTeam, string[] Summaries, string[] Narratives,
-        string[] Items, string[] QuietReasons, string? Weapon = null, string[]? Injuries = null, string[]? Circumstances = null);
+        string[] Items, string[] QuietReasons, string[]? Injuries = null, string[]? Circumstances = null);
 
     private static string[] P(params string[] keys) => keys;
 
@@ -172,7 +172,7 @@ internal static class DemoHistory
              "Aggravated assault reported at {P}: the victim was threatened with {I}."],
             ["I ({O}) responded to {P}. The victim reported being threatened and attacked with {I}, and was seen by EMS.\n\nThe scene was photographed and statements were taken. The offender left before officers arrived. The report went to investigations."],
             ["a handgun", "a knife", "a bottle", "a pipe"],
-            ["NoSolvabilityFactors"], Weapon: "12", Injuries: ["L"], Circumstances: ["01"]),
+            ["NoSolvabilityFactors"], Injuries: ["L"], Circumstances: ["01"]),
 
         new("harassment", 3, ["13C"], "20", "I", ["dps:13160012|Harassment"], Apartments, (10, 10), 0.08, ["Warrant"], "Persons",
             ["Harassment complaint at {P}: repeated unwanted {I}.",
@@ -214,7 +214,7 @@ internal static class DemoHistory
              "Robbery reported at {P}: {I}."],
             ["I ({O}) responded to a robbery at {P}. The victim reported that {I}, and the offender left on foot.\n\nUnits searched the area. Video was requested, and the report went to investigations."],
             ["a male demanded cash and displayed a knife", "a male demanded the register and said he had a gun", "two males took a phone and wallet"],
-            ["NoSolvabilityFactors"], Weapon: "20", Injuries: null),
+            ["NoSolvabilityFactors"], Injuries: null),
 
         // Incidents that are no offense: they count as incidents and as nothing else, and their cases close at intake.
         new("collision", 7, [], null, "", [], ["5th-main", "oak-center", "mall", "quickstop"], (7, 14), 0.0, ["OnView"], "Property",
