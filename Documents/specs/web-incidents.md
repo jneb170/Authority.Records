@@ -32,7 +32,7 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
 - [x] **Print and Export** (#332, merged 2026-11-27, with the form refresh fixes). `PrintReportButton` and `ExportCsvButton` in `components/DownloadButtons.tsx`
       on the incident list and record; `unlessDeleted` in `api/deletedRecords.ts`; "Add arrest" on the record.
 - [x] **Open and Close from the review's gates** (#349, merged 2026-11-27), with Add arrest off on voided and archived reports.
-- [x] **The charge warning from the server** (#353, merged 2026-11-27): "Not in effect on the occurred-on date" from `GET /charges/in-effect` (#329).
+- [x] **The charge warning from the server** (#353, merged 2026-11-27): "Not in effect on the date it occurred" (the wording since post-MVP item 2; "the occurred-on date" before) from `GET /charges/in-effect` (#329).
 - [x] **PR 5. People, arrests and citations on the report.** Report persons (find or create a name, role, the
       details at the time, refresh, remove); the linked arrests and citations with "Add arrest" and "Add citation".
   - [x] **5a. Arrests and citations** (#383, merged 2026-11-27): the report's linked arrests and citations

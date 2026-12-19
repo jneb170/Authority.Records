@@ -55,7 +55,7 @@ export function OffensesSection({
         <p className={styles.muted}>No offenses on this report yet.</p>
       ) : (
         <>
-          {checkFailed && <p className={styles.muted}>Could not check the charges against the occurred-on date.</p>}
+          {checkFailed && <p className={styles.muted}>Could not check the charges against the date it occurred.</p>}
           <ul className={styles.offenseList} aria-label="Offenses">
             {rows.map((row) => {
               const effective = inEffect(row.chargeId);
@@ -70,7 +70,7 @@ export function OffensesSection({
                     </p>
                     <p className={styles.offenseSub}>{chargeSummary(row)}</p>
                     {effective === false && (
-                      <p className={styles.fieldWarning}>Not in effect on the occurred-on date. Check the charge.</p>
+                      <p className={styles.fieldWarning}>Not in effect on the date it occurred. Check the charge.</p>
                     )}
                   </div>
                   {isEditing &&

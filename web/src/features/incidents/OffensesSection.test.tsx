@@ -66,10 +66,10 @@ it('does not flag a first-list charge staged on a 2024 report when the server sa
   expect(screen.queryByText(/Not in effect/)).not.toBeInTheDocument();
 });
 
-it('warns where the server says the charge was not in effect on the occurred-on date', async () => {
+it('warns where the server says the charge was not in effect on the date it occurred', async () => {
   server.answer = (ids) => ids.map((chargeId) => ({ chargeId, inEffect: false }));
   show('2026-11-20');
-  expect(await screen.findByText(/Not in effect on the occurred-on date/)).toBeInTheDocument();
+  expect(await screen.findByText(/Not in effect on the date it occurred/)).toBeInTheDocument();
 });
 
 it('asks nothing and warns nothing without a date or without charge.read', async () => {
@@ -89,5 +89,5 @@ it('asks about more than 100 charges in requests of at most 100', async () => {
 it('says so when the check could not be made, rather than nothing', async () => {
   server.fail = true;
   show('2026-11-20');
-  expect(await screen.findByText('Could not check the charges against the occurred-on date.')).toBeInTheDocument();
+  expect(await screen.findByText('Could not check the charges against the date it occurred.')).toBeInTheDocument();
 });
