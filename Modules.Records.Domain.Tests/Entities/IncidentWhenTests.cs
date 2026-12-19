@@ -149,6 +149,23 @@ public sealed class IncidentWhenTests
     }
 
     [Fact]
+    public void The_order_is_kept_to_the_minute_as_the_times_are_entered()
+    {
+        // Reported on taken as the minute the report was started (12:40), then a start sent with seconds in that minute.
+        var incident = NewIncident(Chicago, Utc(1, 15, 12, 40));
+
+        incident.UpdateDetails(incident.Details, Utc(1, 15, 12, 40).AddSeconds(30), User, Chicago);
+        incident.UpdateDetails(incident.Details, Utc(1, 15, 12, 40).AddSeconds(30), User, Chicago,
+            new IncidentWhen(Utc(1, 15, 12, 40).AddSeconds(5), Utc(1, 15, 12, 40)));
+        Assert.Equal(Utc(1, 15, 12, 40).AddSeconds(5), incident.OccurredToUtc);
+
+        // The next minute is after it.
+        var ex = Assert.Throws<DomainException>(() => incident.UpdateDetails(incident.Details, Utc(1, 15, 12, 41), User, Chicago,
+            new IncidentWhen(null, Utc(1, 15, 12, 40).AddSeconds(59))));
+        Assert.Equal(Incident.ReportedBeforeStartCode, ex.Code);
+    }
+
+    [Fact]
     public void Moving_the_start_past_the_stored_times_is_refused_on_a_save_without_when()
     {
         var incident = NewIncident(Chicago, reportedOn: Utc(1, 15, 12, 40));

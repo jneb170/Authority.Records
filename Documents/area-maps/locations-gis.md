@@ -17,7 +17,7 @@ Under `Modules.Records.Domain/`:
 | `Entities/Location.cs` | 14-89 | `Location`, `JurisdictionId` (17), `RecordNumber` (20), `StreetAddress` (31), `Coordinates` (54), `CommonPlaceName` (57), `Address` (62), `LockedByAgencyId` (77) | Lockable aggregate of a jurisdiction, not an agency. Directions, street type, state, country: picklist ids. `Coordinates`: free text. |
 | `Entities/Location.cs` | 91-210 | `Location` (91), `UpdateDetails` (129), `AcquireLock` (173), `SoftDelete` (195), `Restore` (203) | **No factory**: a public constructor. It and `UpdateDetails` set every field (the latter under the lock) and raise `LocationCreatedDomainEvent` or `LocationDetailsUpdatedDomainEvent` (every field). |
 | `Common/HundredBlock.cs` | 19-146 | `Mask` (30), `WithoutUnit` (86), `BlockOf` (134) | "1200 block of N Main St"; no number: the street alone. |
-| `Entities/Incident.cs` | 46-361 | `LocationId` (47), `SetLocation` (353) | A report points at a location by id, no copy; `Arrest.cs` and `Citation.cs` have the same pair. A place's role on a report: `LocationInvolvement.cs`. |
+| `Entities/Incident.cs` | 46-371 | `LocationId` (47), `SetLocation` (363) | A report points at a location by id, no copy; `Arrest.cs` and `Citation.cs` have the same pair. A place's role on a report: `LocationInvolvement.cs`. |
 | `Entities/Name.cs` | 94-351 | `PrimaryLocationId` (94), `SecondaryLocationId` (97), `SetLocations` (346) | A person's addresses; dated ones in `NameAddress.cs`. |
 
 Under `Modules.Records.Application/`:

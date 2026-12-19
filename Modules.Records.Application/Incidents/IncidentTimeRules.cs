@@ -1,3 +1,5 @@
+using Modules.Records.Domain.Entities;
+
 namespace Modules.Records.Application.Incidents;
 
 /// <summary>
@@ -11,8 +13,8 @@ internal static class IncidentTimeRules
     /// <summary>Whether <paramref name="value"/> is after now.</summary>
     public static bool InFuture(DateTime value, TimeProvider clock) => Utc(value) > clock.GetUtcNow().UtcDateTime;
 
-    /// <summary>Whether <paramref name="value"/> is at or after <paramref name="start"/>.</summary>
-    public static bool NotBefore(DateTime value, DateTime start) => Utc(value) >= Utc(start);
+    /// <summary>Whether <paramref name="value"/> is at or after <paramref name="start"/>, to the minute, as the domain compares them.</summary>
+    public static bool NotBefore(DateTime value, DateTime start) => Incident.Minute(value) >= Incident.Minute(start);
 
     private static DateTime Utc(DateTime value) => value.Kind == DateTimeKind.Local
         ? value.ToUniversalTime()

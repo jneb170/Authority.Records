@@ -32,7 +32,8 @@ recommendations stand under the project's rule, and the owner can change them:
 
 - **Incident.** `Incident.OccurredToUtc` and `Incident.ReportedOnUtc` (UTC instants), each with its #134 offset column
   (`OccurredToOffsetMinutes`, `ReportedOnOffsetMinutes`), in the zone the incident keeps (`TimeZoneId`). The order is
-  `Incident.EnsureTimesInOrder` (domain), checked on every `UpdateDetails`: `incident.occurred-to.needs-start`,
+  `Incident.EnsureTimesInOrder` (domain), checked on every `UpdateDetails` and compared to the minute, as the times are
+  entered (so a start sent with seconds in the minute a report was started is not after it): `incident.occurred-to.needs-start`,
   `incident.occurred-to.before-start`, `incident.reported-on.before-start` (a `DomainException`, 422 over HTTP). So a save
   that leaves the two out but moves Occurred from past a stored end or report time, or clears the start of a span, is
   refused rather than leaving them out of order.

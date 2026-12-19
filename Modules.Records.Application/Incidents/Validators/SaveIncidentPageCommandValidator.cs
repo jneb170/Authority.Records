@@ -31,7 +31,7 @@ public sealed class SaveIncidentPageCommandValidator : AbstractValidator<SaveInc
             .WithMessage(EntryTimeZone.InvalidMessage);
 
         // Post-MVP item 2: the order the incident keeps (Incident.EnsureTimesInOrder, which refuses the same on any other
-        // path), here so the screen can show each on its field. Instants, compared as such (#134).
+        // path), here so the screen can show each on its field. Instants, compared to the minute as the domain compares them.
         When(x => x.When?.OccurredTo is not null, () =>
             RuleFor(x => x.When!.OccurredTo!.Value)
                 .Must((cmd, _) => cmd.OccurredOn is not null)

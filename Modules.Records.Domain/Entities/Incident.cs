@@ -276,8 +276,9 @@ public sealed partial class Incident
 
     /// <summary>
     /// The order the times of an incident keep (post-MVP item 2): an end only with a start and not before it, and a report
-    /// not before the start. Comparisons are between UTC instants. A report taken while the incident was still going on is
-    /// allowed (it may end after it was reported).
+    /// not before the start. Comparisons are between UTC instants to the minute, as the times are entered: a report whose
+    /// time was taken as the minute it was started is not before a start typed with seconds later in that minute. A report
+    /// taken while the incident was still going on is allowed (it may end after it was reported).
     /// </summary>
     public static void EnsureTimesInOrder(DateTime? occurredOn, DateTime? occurredTo, DateTime? reportedOn)
     {
@@ -285,17 +286,24 @@ public sealed partial class Incident
         {
             if (occurredOn is not { } from)
                 throw new DomainException(OccurredToNeedsStartCode, "Enter when it occurred from before when it occurred to.");
-            if (Utc(to) < Utc(from))
+            if (Minute(to) < Minute(from))
                 throw new DomainException(OccurredToBeforeStartCode, "Occurred to can't be before occurred from.");
         }
 
-        if (reportedOn is { } reported && occurredOn is { } start && Utc(reported) < Utc(start))
+        if (reportedOn is { } reported && occurredOn is { } start && Minute(reported) < Minute(start))
             throw new DomainException(ReportedBeforeStartCode, "Reported on can't be before occurred from.");
     }
 
     public const string OccurredToNeedsStartCode = "incident.occurred-to.needs-start";
     public const string OccurredToBeforeStartCode = "incident.occurred-to.before-start";
     public const string ReportedBeforeStartCode = "incident.reported-on.before-start";
+
+    /// <summary>The UTC instant to the minute, seconds dropped: the order of the incident's times compares these.</summary>
+    public static DateTime Minute(DateTime value)
+    {
+        var utc = Utc(value);
+        return utc.AddTicks(-(utc.Ticks % TimeSpan.TicksPerMinute));
+    }
 
     private static DateTime Utc(DateTime value) => value.Kind == DateTimeKind.Local
         ? value.ToUniversalTime()

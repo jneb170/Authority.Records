@@ -39,6 +39,15 @@ public sealed class IncidentWhenValidatorTests
     }
 
     [Fact]
+    public void The_order_is_checked_to_the_minute()
+    {
+        // A report taken as the minute it was started, and a start with seconds in that minute: in order.
+        Assert.Empty(Errors(Command(Utc(15, 12, 40).AddSeconds(30), new IncidentWhen(Utc(15, 12, 40).AddSeconds(10), Utc(15, 12, 40)))));
+        Assert.Equal([("When.ReportedOn", "Reported on can't be before occurred from.")],
+            Errors(Command(Utc(15, 12, 41), new IncidentWhen(null, Utc(15, 12, 40).AddSeconds(59)))));
+    }
+
+    [Fact]
     public void A_save_without_when_checks_nothing_new()
     {
         Assert.Empty(Errors(Command(Utc(25, 8, 47), when: null)));
