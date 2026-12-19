@@ -149,9 +149,9 @@ public static class ArrestApiEndpoints
                 + "Use it wherever the review's actions.modifyNeedsAmendment is set: a plain POST /lock on an approved arrest report is refused (422 arrest.amendment.required).");
         arrests.MapGet("/reviews/awaiting", AwaitingReviewAsync).Produces<PagedResult<ArrestReviewQueueItemDto>>()
             .WithSummary("Arrest reports waiting for review that you may decide, oldest first")
-            .WithDescription("Needs arrest.approve. Leaves out arrests you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.");
+            .WithDescription("Needs arrest.approve. Leaves out arrests you wrote, changed or submitted or are the arresting officer of, unless the agency allows self-approval and you wrote them or are their arresting officer.");
         arrests.MapGet("/reviews/returned", ReturnedToMeAsync).Produces<PagedResult<ArrestReviewQueueItemDto>>()
-            .WithSummary("Arrest reports returned to you (as creator or submitter of the returned round), newest return first, with the comments");
+            .WithSummary("Arrest reports returned to you (as creator, arresting officer or submitter of the returned round), newest return first, with the comments");
 
         arrests.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
             .WithSummary("The arrest's edit lock as it stands, without taking it")

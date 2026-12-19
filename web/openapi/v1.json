@@ -41301,7 +41301,7 @@
     },
     "/api/v1/arrests/reviews/awaiting": {
       "get": {
-        "description": "Needs arrest.approve. Leaves out arrests you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.",
+        "description": "Needs arrest.approve. Leaves out arrests you wrote, changed or submitted or are the arresting officer of, unless the agency allows self-approval and you wrote them or are their arresting officer.",
         "parameters": [
           {
             "in": "query",
@@ -41370,7 +41370,7 @@
             "description": "OK"
           }
         },
-        "summary": "Arrest reports returned to you (as creator or submitter of the returned round), newest return first, with the comments",
+        "summary": "Arrest reports returned to you (as creator, arresting officer or submitter of the returned round), newest return first, with the comments",
         "tags": [
           "Arrests"
         ]
@@ -49427,7 +49427,7 @@
     },
     "/api/v1/incidents/reviews/awaiting": {
       "get": {
-        "description": "Needs incident.approve. Leaves out reports you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.",
+        "description": "Needs incident.approve. Leaves out reports you wrote, changed or submitted or are the reporting officer of, unless the agency allows self-approval and you wrote them or are their reporting officer.",
         "parameters": [
           {
             "in": "query",
@@ -49496,7 +49496,7 @@
             "description": "OK"
           }
         },
-        "summary": "Reports returned to you (as creator or last submitter), newest return first, with the comments",
+        "summary": "Reports returned to you (as creator, reporting officer or last submitter), newest return first, with the comments",
         "tags": [
           "Incidents"
         ]

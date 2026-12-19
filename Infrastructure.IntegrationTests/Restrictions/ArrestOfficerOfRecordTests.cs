@@ -69,10 +69,11 @@ public sealed class ArrestOfficerOfRecordTests : MasterIndexHarness
 
     private Task SaveAsync(
         Arrest arrest, IReadOnlyList<OfficerChoice>? officers, DateTime? arrestedAt = null, Guid? nameId = null,
-        IReadOnlyCollection<Guid>? linkIncidents = null, NameSnapshotInput? atTimeOfName = null) =>
+        IReadOnlyCollection<Guid>? linkIncidents = null, NameSnapshotInput? atTimeOfName = null,
+        IReadOnlyCollection<Guid>? unlinkIncidents = null) =>
         Send(Versioned(new SaveArrestPageCommand(arrest.Id, nameId ?? arrest.NameId!.Value, arrestedAt ?? arrest.ArrestedAt,
-            arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty, IncidentIdsToAdd: linkIncidents, AtTimeOfName: atTimeOfName,
-            Officers: officers)));
+            arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty, IncidentIdsToAdd: linkIncidents, IncidentIdsToRemove: unlinkIncidents,
+            AtTimeOfName: atTimeOfName, Officers: officers)));
 
     private async Task<List<(Guid UserId, RecordAccessReason Reason)>> GrantsAsync(Guid arrestId)
     {
@@ -194,6 +195,39 @@ public sealed class ArrestOfficerOfRecordTests : MasterIndexHarness
         Assert.Contains((Patrol, RecordAccessReason.OfficerOfRecord), await GrantsAsync(arrest.Id));
         await using (var db = CreateDb())
             Assert.True(await db.ArrestNameSnapshots.IgnoreQueryFilters().AnyAsync(s => s.ArrestId == arrest.Id));
+    }
+
+    [Fact]
+    public async Task A_first_copy_typed_by_a_user_who_may_not_read_the_name_counts_as_a_change_whatever_it_holds()
+    {
+        // Compared with the name's own date of birth, the answer would tell a user without name.read whether they guessed it.
+        var arrest = await ArrestAsync(await CreateNameAsync("ADULT", "GRAY", YearsAgo(30)));
+        await using (var db = CreateDb())
+            await db.ArrestNameSnapshots.IgnoreQueryFilters().Where(s => s.ArrestId == arrest.Id).ExecuteDeleteAsync();
+        var sameAsTheName = new NameSnapshotInput(NameTypes.Person, "ADULT", "GRAY", DateOfBirth: YearsAgo(30));
+
+        ActWith(RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.NameRead).ToHashSet(StringComparer.Ordinal));
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            SaveAsync(arrest, [Arresting(Patrol)], atTimeOfName: sameAsTheName));
+        Assert.Equal("officers.arresting.date-changed", refused.Code);
+
+        // The same save by a user who may read the name: its date of birth is the name's, so no change.
+        ActWith(null);
+        await SaveAsync(arrest, [Arresting(Patrol)], atTimeOfName: sameAsTheName);
+        Assert.Contains((Patrol, RecordAccessReason.OfficerOfRecord), await GrantsAsync(arrest.Id));
+    }
+
+    [Fact]
+    public async Task Taking_a_report_off_the_arrest_names_no_other_arresting_officer_in_the_same_save()
+    {
+        var arrest = await ArrestAsync(await CreateNameAsync("ADULT", "HALE", YearsAgo(30)));
+        var report = await CreateIncidentAsync();
+        await SaveAsync(arrest, null, linkIncidents: [report]);
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            SaveAsync(arrest, [Arresting(Patrol)], unlinkIncidents: [report]));
+        Assert.Equal("officers.arresting.date-changed", refused.Code);
+        Assert.DoesNotContain(await GrantsAsync(arrest.Id), g => g.UserId == Patrol);
     }
 
     [Fact]
