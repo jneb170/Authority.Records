@@ -97,6 +97,22 @@ export interface PeopleSectionProps {
 
 type Done = { kind: 'success' | 'info' | 'warning'; text: string };
 type Hotkeys = AgencySettings['hotkeys'];
+/**
+ * Why the server refused, in its own words: a validation refusal's messages (its detail is generic), a server error's
+ * reference for support, or the detail; undefined when the server could not be reached.
+ */
+function refusalText(err: unknown): string | undefined {
+  if (!(err instanceof ApiProblem)) return undefined;
+  const { problem } = err;
+  if (err.code === ProblemCodes.validation) {
+    const messages = Object.values(problem.errors ?? {}).flat();
+    if (messages.length > 0) return messages.join(' ');
+  }
+  if (err.code === ProblemCodes.serverError && problem.traceId)
+    return [problem.detail, `Reference: ${problem.traceId}.`].filter(Boolean).join(' ');
+  return problem.detail;
+}
+
 /** The row's save refused after an unidentified person was added: why, if the server said, and what was typed. */
 type DetailsNotSaved = { reason: string | undefined; typed: string };
 
@@ -861,7 +877,7 @@ function AddPersonForm({
         entryId = (await updatePerson(incidentId, linked.involvementId, row)).involvementId;
       } catch (err) {
         detailsNotSaved = {
-          reason: err instanceof ApiProblem ? err.problem.detail : undefined,
+          reason: refusalText(err),
           typed: rowDetailsText(described),
         };
       }

@@ -876,6 +876,40 @@ describe('someone not identified (usability item 5)', () => {
     expect(linkPerson).not.toHaveBeenCalled();
   });
 
+  it('counts the ticked box as input, and what is described behind an unticked one as none', async () => {
+    const onDraft = vi.fn();
+    show(all, writer, onDraft);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    const box = screen.getByRole('checkbox', { name: 'Not identified (an unknown person)' });
+    await userEvent.click(box);
+    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith(true));
+    await userEvent.type(screen.getByRole('textbox', { name: /Description and clothing/ }), 'Red hoodie');
+    await userEvent.click(box);
+    await waitFor(() => expect(onDraft).toHaveBeenLastCalledWith(false));
+    // Ticked again, what was described is back.
+    await userEvent.click(box);
+    expect(screen.getByRole('textbox', { name: /Description and clothing/ })).toHaveValue('Red hoodie');
+  });
+
+  it('gives a validation refusal of the row its messages, not the generic detail', async () => {
+    createName.mockResolvedValue(created);
+    linkPerson.mockResolvedValue({ involvementId: 'inv-u', linkedToExisting: false });
+    updatePerson.mockRejectedValue(
+      new ApiProblem(400, {
+        code: 'validation',
+        status: 400,
+        detail: 'One or more fields are not valid.',
+        errors: { EstimatedAgeLow: ['An estimated age must be between 0 and 120.'] },
+      }),
+    );
+    show(all, writer);
+    await describeSomeone();
+    await userEvent.click(screen.getByRole('button', { name: 'Add to the report' }));
+    expect(
+      await screen.findByText(/were not saved\. An estimated age must be between 0 and 120\. Edit the person/),
+    ).toBeInTheDocument();
+  });
+
   it('says when the person was added but their age and description were not saved', async () => {
     createName.mockResolvedValue(created);
     linkPerson.mockImplementation(async () => {
