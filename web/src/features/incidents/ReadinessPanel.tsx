@@ -16,7 +16,8 @@ export interface ReadinessTargets {
   Charge: string[];
 }
 
-const labels: Record<string, string> = {
+/** What each requirement code (IncidentReportRequirements) is called, as a phrase after "add". */
+export const readinessLabels: Record<string, string> = {
   OccurredOn: 'the occurred date and time',
   Location: 'a location',
   Description: 'a description',
@@ -40,7 +41,7 @@ export const ReadinessPanel = forwardRef<
     ? []
     : data.missing.map((code) => ({
         code,
-        label: labels[code] ?? code,
+        label: readinessLabels[code] ?? code,
         targets: targets[code as keyof ReadinessTargets] ?? [],
       }));
   return (

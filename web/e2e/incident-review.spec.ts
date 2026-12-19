@@ -153,6 +153,11 @@ test('a reviewer approves a submitted report, which opens it', async ({ page, br
     // The status beside the page's heading.
     const status = reviewer.locator('[data-page-heading] + div');
     await expect(status.getByText('Draft', { exact: true })).toBeVisible();
+    // Beside Approve and Return, what the reviewer checks first (usability item 11): the draft holds what the agency
+    // requires, and has no Group A offense for the NIBRS check.
+    const checks = review.getByRole('region', { name: 'Before you decide' });
+    await expect(checks.getByText('Everything your agency requires is on the report.')).toBeVisible();
+    await expect(checks.getByText('The NIBRS check has no Group A offense to check.')).toBeVisible();
 
     await review
       .getByRole('group', { name: 'Review actions' })

@@ -66,9 +66,9 @@ Locks, theme and the reference screen, under `web/src/`:
 | `locks/useRecordLock.ts` | 21-146 | `LockRoutes` (21), `LockMode` (46), `RecordLockState` (51), `isTransient` (105), `isRefusal` (114), `useRecordLock` (146) | Acquire, renew, release, lapse; a request that cannot reach the server, or is answered `session-locked` (roadmap 1.5 PR 3b), leaves edit mode as it is. |
 | `theme/preferences.ts` | 5-76 | `ThemeChoice` (5), `DensityChoice` (11), `direction` (14), `applyPreferences` (42), `setDensity` (61), `usePreferences` (72) | Theme and density in `localStorage`, written to `data-theme` and `data-density` on the root; Automatic (the default, and the fallback for an unknown stored value) removes `data-density`, every other choice, Standard included, writes it. |
 | `theme/tokens.test.ts` | 6-109 | `block` (9), `luminance` (21), `contrast` (30) | Reads the token file and checks contrast pairs. **Checks no size.** |
-| `features/incidents/IncidentScreen.tsx` | 131-155 | `IncidentScreen` (131), `IncidentEditor` (153) | The reference screen. |
-| `features/incidents/IncidentScreen.tsx` | 449-666 | `saveBlocked` (453), `useShortcuts` (459), `LockBanner` (581), `ErrorSummary` (643), `layout` (651), `Form` (653) | Save held while a subform holds input it would strand (1.23 PR 6a); hotkeys offered by state; banner, summary, then a two-column layout: the form's sections and an aside. |
-| `features/incidents/IncidentScreen.tsx` | 663-989 | `card` (663), `cardTitle` (664), `anchorTarget` (780), `aside` (979) | Fourteen `h2` sections (Attachments since 1.8 PR 6) as cards; some headings take focus (`tabIndex={-1}`) for the readiness links. No section navigation. |
+| `features/incidents/IncidentScreen.tsx` | 140-164 | `IncidentScreen` (140), `IncidentEditor` (162) | The reference screen. |
+| `features/incidents/IncidentScreen.tsx` | 458-670 | `saveBlocked` (462), `useShortcuts` (468), `LockBanner` (591), `ErrorSummary` (647), `layout` (655), `Form` (657) | Save held while a subform holds input it would strand (1.23 PR 6a); hotkeys offered by state; banner, summary, then a two-column layout: the form's sections and an aside. |
+| `features/incidents/IncidentScreen.tsx` | 667-993 | `card` (667), `cardTitle` (668), `anchorTarget` (784), `aside` (983) | Fourteen `h2` sections (Attachments since 1.8 PR 6) as cards; some headings take focus (`tabIndex={-1}`) for the readiness links. No section navigation. |
 
 Stylesheets (ranges by hand):
 
