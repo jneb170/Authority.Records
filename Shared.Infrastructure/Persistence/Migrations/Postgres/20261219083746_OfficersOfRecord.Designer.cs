@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261219072532_OfficersOfRecord")]
+    [Migration("20261219083746_OfficersOfRecord")]
     partial class OfficersOfRecord
     {
         /// <inheritdoc />
@@ -8807,6 +8807,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId", "AgencyId", "BadgeNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Personnel_OneBadge")
+                        .HasFilter("\"BadgeNumber\" IS NOT NULL");
 
                     b.HasIndex("JurisdictionId", "AgencyId", "UserId")
                         .IsUnique();

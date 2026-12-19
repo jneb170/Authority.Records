@@ -65,28 +65,52 @@ public sealed class IncidentPrintOfficersTests : MasterIndexHarness
         Assert.False(front.ContainsKey("Assisting officers"));
     }
 
-    [Fact]
-    public async Task An_approved_report_names_its_approver_and_when()
+    /// <summary>A report <see cref="Sergeant"/> approved, then (when <paramref name="amended"/>) changed after approval.</summary>
+    private async Task<Guid> ApprovedReportAsync(string number, bool amended = false)
     {
-        UserNames[Sergeant] = "Sam Sergeant";
         var incident = new IncidentFactory().Create(new CreateIncidentRequest
         {
             JurisdictionId = JurisdictionId,
             AgencyId = AgencyA,
-            Details = new IncidentDetails { IncidentNum = "26-PRINTOFF3", LocalNum = "", Description = "Approved report" },
+            Details = new IncidentDetails { IncidentNum = number, LocalNum = "", Description = "Approved report" },
         });
         var review = incident.SubmitForReview(new UserModificationContext(UserA), 0, 0, TimeSpan.FromMinutes(10));
         incident.ApproveReport(review.Id, new UserModificationContext(Sergeant), ReportReviewPolicy.Defaults,
             new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()), [UserA], 0, null);
-        await using (var db = CreateDb())
+        if (amended)
         {
-            db.Incidents.Add(incident);
-            await db.SaveChangesAsync();
+            incident.StartAmendment(new UserModificationContext(UserA), "Corrected the description", TimeSpan.FromMinutes(10));
+            incident.NoteAmendmentChange(UserA, requiresReapproval: true);
         }
+        await using var db = CreateDb();
+        db.Incidents.Add(incident);
+        await db.SaveChangesAsync();
+        return incident.Id;
+    }
 
-        var front = Front(await PrintFrontAsync(incident.Id));
+    [Fact]
+    public async Task An_approved_report_names_its_approver_and_when()
+    {
+        UserNames[Sergeant] = "Sam Sergeant";
+        var incidentId = await ApprovedReportAsync("26-PRINTOFF3");
+
+        var front = Front(await PrintFrontAsync(incidentId));
 
         Assert.StartsWith("Sam Sergeant, ", front["Approved by"]);
+        Assert.False(front.ContainsKey("Last approved by"));
+    }
+
+    [Fact]
+    public async Task A_report_changed_since_its_approval_never_prints_as_approved()
+    {
+        UserNames[Sergeant] = "Sam Sergeant";
+        var incidentId = await ApprovedReportAsync("26-PRINTOFF6", amended: true);
+
+        var front = Front(await PrintFrontAsync(incidentId));
+
+        Assert.False(front.ContainsKey("Approved by"));
+        Assert.StartsWith("Sam Sergeant, ", front["Last approved by"]);
+        Assert.EndsWith(" (changed since)", front["Last approved by"]);
     }
 
     [Fact]
@@ -106,6 +130,21 @@ public sealed class IncidentPrintOfficersTests : MasterIndexHarness
         ActWith(RolePermissions.For(RoleNames.Supervisor).Where(p => p != Permissions.ArrestRead).ToHashSet());
         Assert.Equal("Not shown", Front(await PrintFrontAsync(incidentId))["Clearance"]);
         ActWith(null);
+
+        // An arrest a restriction hides from the printer neither clears the report nor leaves it "Not cleared" on the print.
+        await using (var db = CreateDb())
+        {
+            db.Set<RestrictedRecord>().Add(new RestrictedRecord(arrest.Id, JurisdictionId, AgencyA, RestrictableRecordTypes.Arrest,
+                RecordRestrictions.Sensitive, new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc)));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal("Cleared by arrest", Front(await PrintFrontAsync(incidentId))["Clearance"]);
+        var before = Acting;
+        ActAs(UserB, AgencyA);
+        ActWith(RolePermissions.For(RoleNames.Officer).ToHashSet());
+        Assert.Equal("Not shown", Front(await PrintFrontAsync(incidentId))["Clearance"]);
+        ActAs(before.UserId, before.AgencyId);
+        ActWith(before.Permissions);
 
         var cleared = await CreateIncidentAsync(number: "26-PRINTOFF5");
         await using (var db = CreateDb())

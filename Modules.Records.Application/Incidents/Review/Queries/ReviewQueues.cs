@@ -97,10 +97,14 @@ public sealed class GetReportsAwaitingReviewHandler(
 
         if (!policy.AllowsSelfApproval)
         {
+            // The report's authors may not decide it (IncidentReviewSupport.GetContributorsAsync): its creator, who changed
+            // it since its last approval, and its reporting officer (post-MVP item 1) whatever they changed.
             pending = pending.Where(i =>
                 i.CreatedBy != me &&
                 !db.IncidentContributors.Any(c => c.IncidentId == i.Id && c.UserId == me &&
-                                                  (i.ApprovedAtUtc == null || c.LastChangedAtUtc > i.ApprovedAtUtc)));
+                                                  (i.ApprovedAtUtc == null || c.LastChangedAtUtc > i.ApprovedAtUtc)) &&
+                !db.OfficersOfRecord.Any(o => o.OwnerType == RestrictableRecordTypes.Incident && o.OwnerId == i.Id &&
+                                              o.Role == Domain.Entities.OfficerOfRecordRoles.Reporting && o.UserId == me));
         }
 
         // Only the reports the approver's incident.approve reaches (roadmap 1.3, PR 5): the queue offers nothing the
@@ -121,8 +125,16 @@ public sealed class GetReportsAwaitingReviewHandler(
                   .Select(c => new { c.IncidentId, c.LastChangedAtUtc })
                   .ToListAsync(cancellationToken))
             : [];
+        var reporting = policy.AllowsSelfApproval
+            ? (await db.OfficersOfRecord.AsNoTracking()
+                  .Where(o => o.OwnerType == RestrictableRecordTypes.Incident && ids.Contains(o.OwnerId) &&
+                              o.Role == Domain.Entities.OfficerOfRecordRoles.Reporting && o.UserId == me)
+                  .Select(o => o.OwnerId)
+                  .ToListAsync(cancellationToken)).ToHashSet()
+            : [];
         bool Wrote(Domain.Entities.Incident i) =>
-            i.CreatedBy == me || mine.Any(c => c.IncidentId == i.Id && (i.ApprovedAtUtc == null || c.LastChangedAtUtc > i.ApprovedAtUtc));
+            i.CreatedBy == me || reporting.Contains(i.Id) ||
+            mine.Any(c => c.IncidentId == i.Id && (i.ApprovedAtUtc == null || c.LastChangedAtUtc > i.ApprovedAtUtc));
 
         var rows = candidates
             .Select(i => (Incident: i, Review: i.PendingReview))

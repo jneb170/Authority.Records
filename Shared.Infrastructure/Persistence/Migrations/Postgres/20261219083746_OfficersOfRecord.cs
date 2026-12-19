@@ -42,6 +42,13 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                 });
 
             migrationBuilder.CreateIndex(
+                name: "IX_Personnel_OneBadge",
+                table: "Personnel",
+                columns: new[] { "JurisdictionId", "AgencyId", "BadgeNumber" },
+                unique: true,
+                filter: "\"BadgeNumber\" IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_OfficersOfRecord_JurisdictionId_AgencyId",
                 table: "OfficersOfRecord",
                 columns: new[] { "JurisdictionId", "AgencyId" });
@@ -69,6 +76,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
         {
             migrationBuilder.DropTable(
                 name: "OfficersOfRecord");
+
+            migrationBuilder.DropIndex(
+                name: "IX_Personnel_OneBadge",
+                table: "Personnel");
 
             migrationBuilder.DropColumn(
                 name: "BadgeNumber",

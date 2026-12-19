@@ -277,6 +277,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Names/Merging/ActiveNames.cs"] = 1,
         // Closing an incident counts linked arrests and citations hidden from the closer, and names neither (WithheldLinkedRecords).
         ["Incidents/Commands/CloseIncident/CloseIncidentHandler.cs"] = 2,
+        // The incident print's clearance says "Not shown" rather than "Not cleared" when an arrest hidden from the printer is
+        // linked as the arrestee, as CloseIncidentHandler words its refusal, and names nothing of it (post-MVP item 1).
+        ["Printing/Reports/PrintIncidentReportCommand.cs"] = 1,
         // A name merge moves the person's links on every record (D44); what the reviewer is told is counted as they see it.
         ["Names/Merging/NameMergeLinkView.cs"] = 1,
         // A court order's record is found to apply the order to it, whatever the clerk may see (roadmap 1.20).

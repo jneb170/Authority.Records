@@ -238,9 +238,10 @@ public sealed class SetBadgeNumberHandler(
         {
             throw new InvalidOperationException(ChangedMeanwhile, ex);
         }
-        catch (DbUpdateException ex) when (created)
+        catch (DbUpdateException ex) when (created || badge is not null)
         {
-            // A first assignment made at the same time creates the person's record too; the unique index refuses one.
+            // A first assignment made at the same time creates the person's record too, or another administrator gave the
+            // same number to someone else at once: a unique index refuses one, and a reload shows which.
             throw new InvalidOperationException(ChangedMeanwhile, ex);
         }
     }

@@ -123,9 +123,14 @@ public sealed class PrintIncidentReportHandler(
         var reportingOfficer = incident.Officers.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting);
         var assisting = incident.Officers.Where(o => o.Role == OfficerOfRecordRoles.Assisting)
             .Select(o => OfficerOfRecord.Describe(o.Name, o.BadgeNumber, o.OtherAgency)).ToList();
-        var approval = incident.ReviewStatus == ReviewStatuses.NotRequired || standing?.ApprovedAtUtc is not { } approvedAt
+        // An approval names the version it approved: once the report has changed since (amended, reopened, returned or
+        // waiting on another review), the print says it was the last approval, never that this copy is approved.
+        ReportField? approval = incident.ReviewStatus == ReviewStatuses.NotRequired || standing?.ApprovedAtUtc is not { } approvedAt
             ? null
-            : $"{names.GetValueOrDefault(standing.ApprovedByUserId ?? Guid.Empty, "Unknown")}, {p.Time(approvedAt)}";
+            : incident.ReviewStatus == ReviewStatuses.Approved
+                ? new ReportField("Approved by", $"{names.GetValueOrDefault(standing.ApprovedByUserId ?? Guid.Empty, "Unknown")}, {p.Time(approvedAt)}")
+                : new ReportField("Last approved by",
+                    $"{names.GetValueOrDefault(standing.ApprovedByUserId ?? Guid.Empty, "Unknown")}, {p.Time(approvedAt)} (changed since)");
         var clearance = await ClearanceAsync(incident.Id, standing?.ExceptionalClearance, standing?.ExceptionalClearanceDate, p, cancellationToken);
         built.Add(new ReportSection(PrintSections.Front, "Incident", [
             new ReportFields([
@@ -141,7 +146,7 @@ public sealed class PrintIncidentReportHandler(
                 new("Reporting officer", reportingOfficer is null
                     ? "Not named" : OfficerOfRecord.Describe(reportingOfficer.Name, reportingOfficer.BadgeNumber, reportingOfficer.OtherAgency)),
                 .. assisting.Count > 0 ? [new ReportField("Assisting officers", string.Join("; ", assisting))] : Array.Empty<ReportField>(),
-                .. approval is not null ? [new ReportField("Approved by", approval)] : Array.Empty<ReportField>(),
+                .. approval is not null ? [approval] : Array.Empty<ReportField>(),
                 new("Clearance", clearance),
                 new("Entered by", names.GetValueOrDefault(incident.CreatedBy, "Unknown")),
                 new("Report created", p.Time(incident.CreatedAtUtc)),
@@ -421,8 +426,14 @@ public sealed class PrintIncidentReportHandler(
                    + (exceptionalOn is { } on ? $", {on.ToString("MM/dd/yyyy", System.Globalization.CultureInfo.InvariantCulture)}" : "");
         if (!db.Access.CanReadArrests || !p.Can(Permissions.ArrestRead))
             return "Not shown";
-        return await LiveIncidentLinks.Arrests(db).AnyAsync(l => l.IncidentId == incidentId && l.ReportAsArrestee, cancellationToken)
-            ? "Cleared by arrest"
+        if (await LiveIncidentLinks.Arrests(db).AnyAsync(l => l.IncidentId == incidentId && l.ReportAsArrestee, cancellationToken))
+            return "Cleared by arrest";
+        // An arrest a restriction hides from the printer (roadmap 1.3) may clear it: the print says neither that it is
+        // cleared nor that it is not, as CloseIncidentHandler words its refusal.
+        var arrestee = db.IncidentArrestLinks.AsNoTracking().Where(l => l.IncidentId == incidentId && l.ReportAsArrestee).Select(l => l.ArrestId);
+        return await db.Arrests.IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.Visibility]).AsNoTracking()
+                .AnyAsync(a => arrestee.Contains(a.Id), cancellationToken)
+            ? "Not shown"
             : "Not cleared";
     }
 }

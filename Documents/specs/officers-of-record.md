@@ -37,7 +37,9 @@ recommendations stand under the project's rule, and the owner can change them:
 - **Badge.** `Personnel.BadgeNumber` (at most 20, letters, digits, spaces and `- / . #`; kept trimmed, inner spaces made
   one, letters in capitals so two spellings are one number). `SetBadgeNumberCommand` (`PUT /api/v1/personnel/{userId}/badge`,
   `admin.org`): refuses one's own (403), a user of another agency (not found) and a number another person of the agency
-  has (422 `personnel.badge.taken`); creates the personnel row when there is none and a number is given; audited as
+  has (422 `personnel.badge.taken`; a unique filtered index, `IX_Personnel_OneBadge`, refuses two administrators giving
+  one number to two people at once, answered as a change made meanwhile). A number stays taken by a person who has left
+  the agency, so old reports never share it with a new officer; creates the personnel row when there is none and a number is given; audited as
   `BadgeChanged` (Warning, as an assignment change is). `GET /api/v1/personnel` answers `badgeNumber`. The person page
   (`web/src/features/admin/PersonScreen.tsx`) has a "Badge or ID number" section, read-only on one's own page.
 - **Officers.** One table, `OfficersOfRecord` (`OfficerOfRecord`: owner type and id, role, user or typed name, badge,
@@ -49,8 +51,9 @@ recommendations stand under the project's rule, and the owner can change them:
   "Officers of record changed: reporting officer A (#1) named; assisting officer B taken off.").
 - **Writes.** `IncidentOfficersWriter` (application): `CreateIncidentHandler` names the creator the reporting officer;
   `SaveIncidentPageCommand.Officers` (the API's `UpdateIncidentRequest.officers`; null leaves them as they are) replaces
-  the list under the page's lock and version. A newly named user must be an active user of the agency (the user saving may
-  always name themselves); a reporting officer must hold `incident.write` and, on a restricted report, already qualify
+  the list under the page's lock and version. A newly named user must be an active user of the agency whose account has a
+  name (`officers.user.unnamed`: the email such an account shows for one would be printed; the user saving may always
+  name themselves, by their account's name or "Unnamed user"); a reporting officer must hold `incident.write` and, on a restricted report, already qualify
   for it. The juvenile restriction is decided after the write, from the people's ages on the incident's date, so a save
   that also moves that date names a reporting officer only if they qualify for Juvenile or already hold a grant on the
   report (`officers.reporting.juvenile`: save the time first). `GET /api/v1/incidents/officer-choices` (`incident.write`) lists the agency's named, active users with their
@@ -60,7 +63,9 @@ recommendations stand under the project's rule, and the owner can change them:
   `ReadScopeExtensions`) reads it beside `Author`. Assisting officers get none.
 - **Review.** The officers are part of what approval fixes: `IncidentReviewFreeze` covers `OfficerOfRecord` (refused
   while waiting for review; an amendment once approved), and `IncidentReviewSupport` counts the reporting officer among
-  the report's authors, so they cannot approve it. `ArrestReviewFreeze` already covers an arrest's rows for PR 2.
+  the report's authors, so they cannot approve it (and, under self-approval, may as its writer); the approval queue
+  (`GetReportsAwaitingReviewQuery`) leaves out, and offers, the same reports. `ArrestReviewFreeze` already covers an
+  arrest's rows for PR 2.
 - **Case intake.** "Assigned to the reporting officer" gives the case to the named reporting officer (the creator on a
   report from before), when that user can hold cases; otherwise it waits in the queue. As with assigning a case to a
   colleague (the owner's ruling of 7 December 2026, `CaseVisibility.EnsureNotSelfGrantedAsync`), the investigator's
@@ -69,16 +74,19 @@ recommendations stand under the project's rule, and the owner can change them:
 - **Audit.** The officers' change notes hold what a writer typed for an officer of another agency, so the row scrubs them
   as typed text (`ChangeNotes`). The table is classed `PartOf` in `CourtOrderStoreCatalog`: its rows go with their record.
 - **Print.** The incident print's front page adds "Reporting officer" ("Not named" when none), "Assisting officers"
-  (when any), "Approved by" (name and time, when approved and review applies) and "Clearance" ("Cleared exceptionally:
-  reason, date", "Cleared by arrest", "Not cleared", or "Not shown" to a printer who cannot read arrests), before
-  "Entered by".
+  (when any), "Approved by" (name and time, when approved and review applies; "Last approved by … (changed since)" once
+  the report has changed after that approval) and "Clearance" ("Cleared exceptionally: reason, date", "Cleared by
+  arrest", "Not cleared", or "Not shown" to a printer who cannot read arrests or when an arrest a restriction hides from
+  them is linked as the arrestee), before "Entered by".
 - **Screen.** The incident editor has an "Officers" card after "When and where": read mode lists them; edit mode stages a
   reporting officer (from those who may report), assisting officers from the agency, or an officer of another agency by
   name, agency and badge, sent whole with the save (`officers.ts`, `OfficersSection.tsx`). The incident list has a
   "Reporting officer" column.
 - **Tests.** Domain: `IncidentOfficersTests`, `PersonnelBadgeTests`. Integration: `Organization/OfficersOfRecordTests`
-  (creation, naming and replacing, the grant at own scope, who may not be named, D21, the choices, badges),
-  `Review/IncidentReviewFlowTests.Officers` (approval, case intake, the freeze), `Printing/IncidentPrintOfficersTests`.
+  (creation, naming and replacing, the grant at own scope and on rebuild, who may not be named, D21, the choices,
+  badges), `Review/IncidentReviewFlowTests.Officers` (approval and the queue, case intake, the freeze),
+  `Printing/IncidentPrintOfficersTests`, `Restrictions/OfficerOfRecordRestrictionTests`, and the two partial indexes in
+  `Postgres/PostgresBehaviorTests`.
   API: `OfficersOfRecordApiTests`. Web: `officers.test.ts`, `OfficersSection.test.tsx`, the person screen's badge tests.
 
 ## PR 2

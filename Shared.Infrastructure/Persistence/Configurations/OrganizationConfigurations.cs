@@ -53,6 +53,12 @@ internal sealed class PersonnelConfiguration : IEntityTypeConfiguration<Personne
 
         // One per user per agency.
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.UserId }).IsUnique();
+        // A badge or ID number is one person's in the agency (post-MVP item 1): SetBadgeNumberHandler checks first, and
+        // this refuses two administrators giving it to two people at once.
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.BadgeNumber })
+            .IsUnique()
+            .HasFilter("\"BadgeNumber\" IS NOT NULL")
+            .HasDatabaseName("IX_Personnel_OneBadge");
 
         builder.OwnsMany(x => x.Assignments, a =>
         {

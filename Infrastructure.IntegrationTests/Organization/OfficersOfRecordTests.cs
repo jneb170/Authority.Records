@@ -122,6 +122,28 @@ public sealed class OfficersOfRecordTests : OrganizationHarness
     }
 
     [Fact]
+    public async Task The_rebuild_gives_the_reporting_officer_their_grant_back_and_takes_a_stale_one_away()
+    {
+        var incident = await IncidentByOfficerAAsync();
+        await SaveOfficersAsync(incident, Reporting(OfficerA2));
+        await using (var db = CreateDb())
+        {
+            // The reporting officer's grant lost, and one left behind for someone no longer named.
+            db.Set<RecordAccessGrant>().RemoveRange(await db.Set<RecordAccessGrant>().IgnoreQueryFilters()
+                .Where(g => g.RecordId == incident.Id && g.Reason == RecordAccessReason.OfficerOfRecord).ToListAsync());
+            db.Set<RecordAccessGrant>().Add(new RecordAccessGrant(JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, incident.Id, OfficerA3,
+                RecordAccessReason.OfficerOfRecord, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(Guid.Empty, Guid.Empty);
+        await using (var db = CreateDb())
+            await new Shared.Infrastructure.Persistence.RecordRestrictionMaintenance(db).RecomputeAsync(null, CancellationToken.None);
+
+        Assert.Equal([(OfficerA, RecordAccessReason.Author), (OfficerA2, RecordAccessReason.OfficerOfRecord)], await GrantsAsync(incident.Id));
+    }
+
+    [Fact]
     public async Task At_own_scope_the_reporting_officer_works_on_the_report_until_replaced()
     {
         AsAdminA();
@@ -154,6 +176,10 @@ public sealed class OfficersOfRecordTests : OrganizationHarness
         // A user of another agency, or no user at all.
         Assert.Equal("officers.user.unknown", (await Assert.ThrowsAsync<DomainException>(() => SaveOfficersAsync(incident, Reporting(OfficerA), Assisting(OfficerB)))).Code);
         Assert.Equal("officers.user.unknown", (await Assert.ThrowsAsync<DomainException>(() => SaveOfficersAsync(incident, Reporting(Guid.NewGuid())))).Code);
+        // An account with no name, which would show its email or sign-in name on the report and its print.
+        var nameless = Guid.NewGuid();
+        Directory.AddNameless(nameless, AgencyA, "nameless.signin", RoleNames.Officer);
+        Assert.Equal("officers.user.unnamed", (await Assert.ThrowsAsync<DomainException>(() => SaveOfficersAsync(incident, Reporting(OfficerA), Assisting(nameless)))).Code);
         // A user who may not write reports is not the reporting officer, but may assist.
         var cannot = await Assert.ThrowsAsync<DomainException>(() => SaveOfficersAsync(incident, Reporting(_analystA)));
         Assert.Equal(("officers.reporting.cannot-act", "Ann Analyst cannot be the reporting officer: they may not work on this report."), (cannot.Code, cannot.Message));
@@ -242,6 +268,17 @@ public sealed class OfficersOfRecordTests : OrganizationHarness
             var names = new Dictionary<Guid, string>();
             foreach (var agency in agencies)
                 foreach (var user in (await directory.GetAgencyUsersAsync(agency, cancellationToken)).Where(u => ids.Contains(u.UserId)))
+                    names[user.UserId] = user.DisplayName;
+            return names;
+        }
+
+        /// <summary>Names only, as the accounts service gives them: a user with no name is left out (the harness has one jurisdiction).</summary>
+        public async Task<Dictionary<Guid, string>> GetNamesInJurisdictionAsync(IEnumerable<Guid> userIds, Guid jurisdictionId, CancellationToken cancellationToken = default)
+        {
+            var ids = userIds.ToHashSet();
+            var names = new Dictionary<Guid, string>();
+            foreach (var agency in agencies)
+                foreach (var user in (await directory.GetAgencyUsersAsync(agency, cancellationToken)).Where(u => ids.Contains(u.UserId) && u.HasName))
                     names[user.UserId] = user.DisplayName;
             return names;
         }

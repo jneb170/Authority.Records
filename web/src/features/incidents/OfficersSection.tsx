@@ -129,7 +129,7 @@ function OfficersEditor({ officers, me, onChange }: Omit<OfficersSectionProps, '
         ) : (
           <ul className={styles.offenseList} aria-label="Assisting officers">
             {assisting.map((o, i) => (
-              <li key={`${o.userId ?? `${o.name}|${o.otherAgency}`}`}>
+              <li key={o.userId ?? `${o.name}|${o.otherAgency}|${i}`}>
                 <div className={styles.grow}>
                   <p className={styles.offenseName}>{describeOfficer(o)}</p>
                 </div>

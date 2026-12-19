@@ -30,8 +30,7 @@ export type SetModuleUnitsRequest = components['schemas']['SetModuleUnitsRequest
 export const adminKeys = {
   all: ['admin'] as const,
   units: ['admin', 'units'] as const,
-  members: (unitId: string, on: string, beneath: boolean) =>
-    ['admin', 'units', unitId, 'members', on, beneath] as const,
+  members: (unitId: string, on: string, beneath: boolean) => ['admin', 'units', unitId, 'members', on, beneath] as const,
   shifts: ['admin', 'shifts'] as const,
   personnel: ['admin', 'personnel'] as const,
   // Under personnel: a change of assignments refreshes the list's primary units with the same invalidation.
@@ -44,8 +43,7 @@ export const adminKeys = {
 /** Every unit, inactive ones included: the administrator sees the whole structure, inactive units marked. */
 export const unitsQuery = queryOptions({
   queryKey: adminKeys.units,
-  queryFn: ({ signal }) =>
-    unwrap(() => api.GET('/api/v1/units', { params: { query: { includeInactive: true } }, signal })),
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/units', { params: { query: { includeInactive: true } }, signal })),
 });
 
 /** Who is assigned to the unit on an agency-local date, with the units beneath it when asked. */
@@ -64,8 +62,7 @@ export const unitMembersQuery = (unitId: string, on: string, includeUnitsBeneath
 /** Every shift, inactive ones included. */
 export const shiftsQuery = queryOptions({
   queryKey: adminKeys.shifts,
-  queryFn: ({ signal }) =>
-    unwrap(() => api.GET('/api/v1/shifts', { params: { query: { includeInactive: true } }, signal })),
+  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/shifts', { params: { query: { includeInactive: true } }, signal })),
 });
 
 /** The agency's users with their primary unit today, unassigned ones included (admin.org). */

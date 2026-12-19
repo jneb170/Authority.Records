@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents.Review.Commands;
+using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -35,13 +36,35 @@ public sealed partial class IncidentReviewFlowTests
         var reviewId = await Send(new SubmitIncidentForReviewCommand(incident.Id));
 
         ActAsSergeant();
+        // Not in their queue either: the queue offers nothing the approval would refuse.
+        Assert.DoesNotContain(incident.Id, (await Send(new GetReportsAwaitingReviewQuery())).Items.Select(i => i.IncidentId));
         var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new ApproveIncidentReportCommand(incident.Id, reviewId)));
         Assert.Equal("incident.review.self-approval", refused.Code);
 
         // Another supervisor can.
         ActAs(OtherSergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
+        Assert.Contains(incident.Id, (await Send(new GetReportsAwaitingReviewQuery())).Items.Select(i => i.IncidentId));
         await Send(new ApproveIncidentReportCommand(incident.Id, reviewId));
         Assert.Equal(RecordStatus.Open, await StatusAsync(incident.Id));
+    }
+
+    [Fact]
+    public async Task Under_self_approval_the_reporting_officer_who_submitted_the_report_finds_it_in_their_queue_and_approves_it()
+    {
+        await SetAsync(ConfigurationKeys.ReportApprovalMode, ReportApprovalModes.SelfApproval);
+        var incident = await CreateDraftAsync(Officer);
+        await NameReportingOfficerAsync(incident, Sergeant, "Sam Sergeant");
+
+        // The sergeant submits the officer's report they answer for: a writer of it, so theirs to decide.
+        ActAsSergeant();
+        var reviewId = await Send(new SubmitIncidentForReviewCommand(incident.Id));
+        Assert.Contains(incident.Id, (await Send(new GetReportsAwaitingReviewQuery())).Items.Select(i => i.IncidentId));
+        await Send(new ApproveIncidentReportCommand(incident.Id, reviewId));
+
+        await using var db = CreateDb();
+        var stored = await db.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident.Id);
+        Assert.Equal(RecordStatus.Open, stored.Status);
+        Assert.True(stored.ApprovalWasSelf);
     }
 
     [Fact]

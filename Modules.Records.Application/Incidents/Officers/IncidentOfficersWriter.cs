@@ -90,6 +90,10 @@ public sealed class IncidentOfficersWriter(
                 }
                 if (!agencyUsers.TryGetValue(userId, out var user) || !user.IsActive)
                     throw new DomainException("officers.user.unknown", "Officers of record are active users of the agency, or an officer of another agency named by hand.");
+                // An account with no first or last name has its email for a display name, which the report would show to
+                // every reader and print; the choices leave such users out (GetOfficerChoicesQuery), and so does this.
+                if (!user.HasName)
+                    throw new DomainException("officers.user.unnamed", "That user's account has no name yet: an administrator adds it before they can be named an officer of record.");
                 if (newlyNamed.Any(n => n.UserId == userId && n.Role == OfficerOfRecordRoles.Reporting))
                     await EnsureMayReportAsync(db, incident, user, mayBecomeJuvenile, cancellationToken);
                 identities[userId] = new OfficerIdentity(user.DisplayName, badges.GetValueOrDefault(userId));
@@ -151,10 +155,14 @@ public sealed class IncidentOfficersWriter(
         .WithRestrictionSources(db.RestrictedRecords, db.RecordAccessGrants, db.RecordAccessListEntries,
             recordUnits: new RecordUnitSources(db.IncidentReadModels, db.ArrestReadModels, db.CitationReadModels));
 
-    /// <summary>The user saving, by their account's name (a demo visitor's too) and their badge in the agency.</summary>
+    /// <summary>
+    /// The user saving, by their account's first and last name (a demo visitor's too; never the email an account with no
+    /// name shows for one, which the report would print) and their badge in the agency.
+    /// </summary>
     private async Task<OfficerIdentity> SelfAsync(IApplicationDbContext db, Guid agencyId, Guid me, CancellationToken cancellationToken)
     {
-        var name = users is null ? null : await users.GetDisplayNameAsync(me, cancellationToken);
+        var name = users is null ? null
+            : (await users.GetNamesInJurisdictionAsync([me], tenant.GetJurisdictionId(), cancellationToken)).GetValueOrDefault(me);
         var badges = await BadgesAsync(db, agencyId, [me], cancellationToken);
         return new OfficerIdentity(string.IsNullOrWhiteSpace(name) ? "Unnamed user" : name, badges.GetValueOrDefault(me));
     }

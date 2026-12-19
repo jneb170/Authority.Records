@@ -8805,6 +8805,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasKey("Id");
 
+                    b.HasIndex("JurisdictionId", "AgencyId", "BadgeNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Personnel_OneBadge")
+                        .HasFilter("\"BadgeNumber\" IS NOT NULL");
+
                     b.HasIndex("JurisdictionId", "AgencyId", "UserId")
                         .IsUnique();
 
