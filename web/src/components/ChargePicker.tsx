@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { chargeSearchQuery, type Charge } from '../api/lookups';
 import { SearchComboBox } from './SearchComboBox';
+import { formatWallDate } from '../time/wallClock';
 import { useDebounced } from './useDebounced';
 import styles from './pickers.module.css';
 
@@ -81,7 +82,7 @@ export function ChargePicker({
           : description
             ? description
             : effectiveOn
-              ? `Charges in effect on ${effectiveOn}.`
+              ? `Charges in effect on ${formatWallDate(effectiveOn)}.`
               : 'Enter when it occurred to see the charges in effect then.'
       }
       inputValue={text}

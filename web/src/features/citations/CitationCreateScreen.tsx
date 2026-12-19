@@ -424,7 +424,7 @@ function CitationCreateForm({ settings, incidentId }: { settings: AgencySettings
                 }}
               />
               <p className={styles.muted}>
-                The date and time of the offence is something a citation must carry. Use this only when the time is
+                The date and time of the offense is something a citation must carry. Use this only when the time is
                 truly unknown.
               </p>
             </div>

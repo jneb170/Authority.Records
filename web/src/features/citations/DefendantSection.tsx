@@ -389,7 +389,7 @@ export function DefendantSection({
                 <FormTextField
                   {...common}
                   name="sDriversLicenseNumber"
-                  label="Licence number"
+                  label="License number"
                   upperCase
                   maxLength={50}
                   mono
@@ -398,7 +398,7 @@ export function DefendantSection({
                 <PicklistField
                   {...common}
                   name="sDriversLicenseStateId"
-                  label="Licence state"
+                  label="License state"
                   picklist={CitationPicklists.state}
                   loadedId={loaded.sDriversLicenseStateId}
                 />

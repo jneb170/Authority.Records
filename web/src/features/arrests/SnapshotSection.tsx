@@ -238,14 +238,14 @@ export function SnapshotSection({
             <PicklistField
               {...common}
               name="sHairColorId"
-              label="Hair colour"
+              label="Hair color"
               picklist={ArrestPicklists.hairColor}
               loadedId={loaded.sHairColorId}
             />
             <PicklistField
               {...common}
               name="sEyeColorId"
-              label="Eye colour"
+              label="Eye color"
               picklist={ArrestPicklists.eyeColor}
               loadedId={loaded.sEyeColorId}
             />
@@ -266,7 +266,7 @@ export function SnapshotSection({
             <FormTextField
               {...common}
               name="sDriversLicenseNumber"
-              label="Licence number"
+              label="License number"
               upperCase
               maxLength={50}
               mono
@@ -275,7 +275,7 @@ export function SnapshotSection({
             <PicklistField
               {...common}
               name="sDriversLicenseStateId"
-              label="Licence state"
+              label="License state"
               picklist={ArrestPicklists.state}
               loadedId={loaded.sDriversLicenseStateId}
             />

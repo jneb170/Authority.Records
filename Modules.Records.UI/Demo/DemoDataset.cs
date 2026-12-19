@@ -758,8 +758,8 @@ internal static partial class DemoDataset
         new("lost-wallet", "26-004593", "CFS-26-019131",
             "Found property: a wallet with identification turned in at Harrington Library and returned to its owner.",
             "library", Hours(20), [],
-            "Library staff turned in a brown leather wallet found in the reading room. It held a Texas driver licence, two bank cards and $23 in cash. " +
-            "I (Ofc. J. Ramirez #214) contacted the owner by phone using the address on the licence; she collected the wallet at the front desk and confirmed nothing was missing.",
+            "Library staff turned in a brown leather wallet found in the reading room. It held a Texas driver license, two bank cards and $23 in cash. " +
+            "I (Ofc. J. Ramirez #214) contacted the owner by phone using the address on the license; she collected the wallet at the front desk and confirmed nothing was missing.",
             RecordStatus.Draft, SubmitForReview: true),
     ];
 

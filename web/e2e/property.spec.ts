@@ -96,7 +96,7 @@ test('editing an item under its lock: a client error in the summary, then a save
   });
   await page.goto(`/app/property/${id}`);
   await expect(page.getByRole('heading', { level: 1, name: /Trek FX 2/ })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Colour' })).toHaveAttribute('readonly', '');
+  await expect(page.getByRole('textbox', { name: 'Color' })).toHaveAttribute('readonly', '');
 
   await page.getByRole('button', { name: /^Modify/ }).click();
   await expect(page.getByText('You are editing')).toBeVisible();
@@ -108,11 +108,11 @@ test('editing an item under its lock: a client error in the summary, then a save
   await expect(summary).toContainText('Enter the serial number');
 
   await choose(page, /Serial number/, /^Unknown/);
-  await page.getByRole('textbox', { name: 'Colour' }).fill('RED');
+  await page.getByRole('textbox', { name: 'Color' }).fill('RED');
   await page.getByRole('button', { name: /^Save/ }).click();
   await expect(page.getByText('Saved.')).toBeVisible();
   await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Colour' })).toHaveValue('RED');
+  await expect(page.getByRole('textbox', { name: 'Color' })).toHaveValue('RED');
   await expect(page.getByRole('textbox', { name: /Serial number as marked/ })).toHaveCount(0);
   noErrors();
 });

@@ -452,10 +452,10 @@ public sealed class Vehicle : LockableAggregateRoot<Vehicle>, IMultiTenant
         if (modelCode is not null && !modelCode.All(char.IsAsciiLetterOrDigit))
             throw new DomainException("vehicle.model-code", "The NCIC model code is letters and digits only.");
 
-        var primary = Code(d.PrimaryColorCode, CodeMaxLength, "vehicle.color", "colour");
-        var secondary = Code(d.SecondaryColorCode, CodeMaxLength, "vehicle.color", "colour");
+        var primary = Code(d.PrimaryColorCode, CodeMaxLength, "vehicle.color", "color");
+        var secondary = Code(d.SecondaryColorCode, CodeMaxLength, "vehicle.color", "color");
         if (secondary is not null && primary is null)
-            throw new DomainException("vehicle.color", "A second colour needs a first colour.");
+            throw new DomainException("vehicle.color", "A second color needs a first color.");
 
         var oanAsMarked = Text(d.OwnerAppliedNumber, OwnerAppliedNumberAsMarkedMaxLength, "vehicle.owner-applied-number", "owner-applied number");
         var oan = PropertyNumbers.Normalize(oanAsMarked);

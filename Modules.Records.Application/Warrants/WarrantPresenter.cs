@@ -162,16 +162,16 @@ internal sealed class WarrantPresenter
     /// </summary>
     private static IReadOnlyList<string> PackCheck(
         Guid? sex, Guid? race, int? height, int? weight, Guid? hair, Guid? eyes, DateTime? dateOfBirth,
-        string? fbi, string? ssn, string? licence)
+        string? fbi, string? ssn, string? license)
     {
         var missing = new List<string>();
         if (sex is null) missing.Add("Sex");
         if (race is null) missing.Add("Race");
         if (height is null) missing.Add("Height");
         if (weight is null) missing.Add("Weight");
-        if (hair is null) missing.Add("Hair colour");
-        if (eyes is null) missing.Add("Eye colour");
-        if (dateOfBirth is null && string.IsNullOrWhiteSpace(fbi) && string.IsNullOrWhiteSpace(ssn) && string.IsNullOrWhiteSpace(licence))
+        if (hair is null) missing.Add("Hair color");
+        if (eyes is null) missing.Add("Eye color");
+        if (dateOfBirth is null && string.IsNullOrWhiteSpace(fbi) && string.IsNullOrWhiteSpace(ssn) && string.IsNullOrWhiteSpace(license))
             missing.Add("Date of birth or a numeric identifier");
         return missing;
     }

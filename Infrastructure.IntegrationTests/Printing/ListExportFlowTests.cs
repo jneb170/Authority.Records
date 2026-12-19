@@ -85,7 +85,7 @@ public sealed class ListExportFlowTests : MasterIndexHarness
 
         await using var db = CreateDb();
         var output = await db.RecordOutputs.IgnoreQueryFilters().SingleAsync();
-        Assert.Contains("driver licence search", output.FilterDescription);
+        Assert.Contains("driver license search", output.FilterDescription);
         Assert.DoesNotContain("99887766", output.FilterDescription);
         var audit = await db.AuditLogReadModels.IgnoreQueryFilters().SingleAsync(a => a.ActionType == "Exported");
         Assert.DoesNotContain("99887766", audit.Message);
