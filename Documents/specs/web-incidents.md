@@ -472,6 +472,35 @@ on a linked arrest's or citation's person (below).
 - **Tests.** `reportPeople.test.ts`; `NibrsSection.test.tsx`, "add from people (usability item 6)";
   `web/e2e/incident-nibrs.spec.ts`, a victim and an offender linked from the report's people.
 
+## As built: the reviewer's checks beside Approve and Return
+
+Usability item 11 (`Documents/backlog-react-usability.md`): a reviewer deciding a report sees, beside Approve and
+Return, what the report lacks and what the NIBRS check finds, without scrolling to the NIBRS card. Front end only: no
+rule, permission or API changed.
+
+- **Where.** In the review slot (`review/ReviewSlot.tsx`), above the review actions, a region "Before you decide"
+  (`review/ReviewChecks.tsx`) with two lines.
+- **Who.** Only while the report waits for review and Approve or Return is offered to this user (`decidesReview`): not
+  to its author, who sees the readiness panel and the NIBRS card's summary before submitting, and not to a reader. The
+  NIBRS view is read for it only then.
+- **What the agency requires.** From the readiness read the slot already makes (`GET /incidents/{id}/readiness`, the
+  agency's `IncidentRequiredFields`): "Everything your agency requires is on the report", or "Missing, though your
+  agency requires it:" with each item a link to the field that supplies it (the readiness panel's targets, one
+  constant in `IncidentScreen.tsx`; an item with no field on the screen is text). Submitting already needs them, so a
+  waiting report lacks one only when the setting changed after it was submitted. On a draft, where approving opens the
+  report and the approve command refuses one that lacks a required item, the line adds that approving is refused until
+  it is added and the report should be returned. Approve is not held back on the client: the server decides.
+- **NIBRS.** The counts of the NIBRS view (`GET /incidents/{id}/nibrs`, the NIBRS card's own read and cache, so they
+  match the findings listed there): "The NIBRS check finds 2 errors and 1 warning", with a link to the card's "NIBRS
+  check" findings, "finds nothing to fix", or "has no Group A offense to check". Where Approve is offered and there are
+  errors, it says approving records them with the approval (the agency's `ReportApprovalNibrsErrors` is `Warn`); under
+  `Block` Approve is withheld and the slot already gives the server's reason. The counts are the view's, as this reader
+  sees it: its extra RMS checks (RMS-008, the same-person check) are warnings, so its errors are the approval's, except
+  that the findings about an arrestee the reader may not open are one finding (`NibrsArresteeViews.Redact`), so they
+  can count fewer. A line whose read fails or has not answered is left out.
+- **Tests.** `review/ReviewSlot.test.tsx`, "the reviewer's checks (usability item 11)";
+  `web/e2e/incident-review.spec.ts`, the approve test.
+
 ## Room for report approval
 
 The conductor's brief says the Incidents track (1.1) builds its approval screens in React; `1.1-report-approval.md`

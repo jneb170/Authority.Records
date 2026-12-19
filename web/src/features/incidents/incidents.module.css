@@ -452,6 +452,55 @@
   overflow-wrap: anywhere;
 }
 
+/* The reviewer's checks beside Approve and Return (usability item 11): review/ReviewChecks.tsx */
+.reviewChecks {
+  font-size: var(--font-size-200);
+}
+
+.reviewChecks ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reviewChecks li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+.reviewChecks li > svg {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+  margin-top: 0.15em;
+}
+
+.reviewChecksHeading {
+  margin: 0;
+  font-size: var(--font-size-200);
+  font-weight: 600;
+}
+
+.reviewCheckSuccess {
+  color: var(--color-success);
+}
+
+.reviewCheckWarning {
+  color: var(--color-warning);
+}
+
+.reviewCheckDanger {
+  color: var(--color-danger);
+}
+
+.reviewCheckMuted {
+  color: var(--color-text-muted);
+}
+
 .reviewAmendments {
   margin: var(--space-2) 0 0;
   padding-left: var(--space-4);

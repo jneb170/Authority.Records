@@ -1,15 +1,19 @@
 // The review slot as the page shows it: Submit waits, with its reason beside it, while the readiness read lists what
 // is missing; the approval's confirm button has a name of its own (not a second "Approve"). The reads are replaced.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { CurrentUser } from '../../../auth/session';
 import type { Incident, IncidentReadiness, IncidentReview } from '../api';
+import type { IncidentNibrs } from '../nibrs/api';
 import { ReviewSlot } from './ReviewSlot';
+import { findingCounts } from './ReviewChecks';
 
 let review: IncidentReview;
 let readiness: IncidentReadiness;
+let nibrs: IncidentNibrs | 'fails';
+const nibrsRead = vi.fn();
 const post = vi.fn();
 
 vi.mock('../../../auth/session', async (original) => ({
@@ -28,6 +32,16 @@ vi.mock('../api', async (original) => ({
     queryFn: () => Promise.resolve(readiness),
   }),
 }));
+vi.mock('../nibrs/api', async (original) => ({
+  ...(await original<typeof import('../nibrs/api')>()),
+  incidentNibrsQuery: (id: string) => ({
+    queryKey: ['incidents', 'detail', id, 'nibrs'],
+    queryFn: () => {
+      nibrsRead();
+      return nibrs === 'fails' ? Promise.reject(new Error('down')) : Promise.resolve(nibrs);
+    },
+  }),
+}));
 vi.mock('../../../api/client', async (original) => ({
   ...(await original<typeof import('../../../api/client')>()),
   api: { POST: (...a: unknown[]) => post(...a) },
@@ -37,7 +51,7 @@ vi.mock('../../../api/client', async (original) => ({
   },
 }));
 
-const incident = { id: 'inc-1', isDeleted: false } as Incident;
+let incident = { id: 'inc-1', isDeleted: false } as Incident;
 const baseReview = (actions: Record<string, boolean>, over: Partial<IncidentReview> = {}) =>
   ({
     approvalRequired: true,
@@ -64,9 +78,21 @@ function show() {
       <ReviewSlot incident={incident} />
     </QueryClientProvider>,
   );
+  return client;
 }
 
-beforeEach(() => post.mockReset().mockResolvedValue({}));
+const nibrsView = (errorCount: number, warningCount: number, offenses = 1) =>
+  ({ errorCount, warningCount, offenses: Array.from({ length: offenses }, () => ({})) }) as unknown as IncidentNibrs;
+const pending = (actions: Record<string, boolean>) =>
+  baseReview(actions, { reviewStatus: 'Pending', reviewStatusLabel: 'Pending' });
+const complete = { isComplete: true, missing: [] } as unknown as IncidentReadiness;
+
+beforeEach(() => {
+  post.mockReset().mockResolvedValue({});
+  nibrsRead.mockReset();
+  nibrs = nibrsView(0, 0);
+  incident = { id: 'inc-1', isDeleted: false } as Incident;
+});
 
 describe('Submit for review', () => {
   it('is disabled, with the reason beside it, while the report lacks what the agency requires', async () => {
@@ -111,5 +137,102 @@ describe('Approve', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Approve' }));
     expect(await screen.findByRole('button', { name: 'Confirm approval' })).toBeInTheDocument();
     expect(screen.queryAllByRole('button', { name: 'Approve' })).toHaveLength(0);
+  });
+});
+
+describe("the reviewer's checks (usability item 11)", () => {
+  const checks = () => screen.findByRole('region', { name: 'Before you decide' });
+
+  it('says the report holds what the agency requires, and the NIBRS counts, beside Approve and Return', async () => {
+    review = pending({ canApprove: true, canReturn: true });
+    readiness = complete;
+    nibrs = nibrsView(2, 1);
+    show();
+    const region = await checks();
+    expect(within(region).getByText('Everything your agency requires is on the report.')).toBeInTheDocument();
+    expect(await within(region).findByText('2 errors and 1 warning')).toBeInTheDocument();
+    expect(region).toHaveTextContent('Approving records the errors with the approval.');
+    expect(within(region).getByRole('link', { name: 'Read the findings' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Return to author' })).toBeEnabled();
+  });
+
+  it('links each missing item to its field, and says a draft cannot be approved without it', async () => {
+    incident = { id: 'inc-1', isDeleted: false, status: 'Draft' } as Incident;
+    review = pending({ canApprove: true, canReturn: true });
+    readiness = { isComplete: false, missing: ['Narrative', 'Location'] } as IncidentReadiness;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ReviewSlot incident={incident} readinessTargets={{ Narrative: ['sec-narratives'], Location: [] }} />
+      </QueryClientProvider>,
+    );
+    const region = await checks();
+    expect(within(region).getByRole('link', { name: 'a narrative' })).toHaveAttribute('href', '#sec-narratives');
+    // No field on the screen supplies it: text, not a link that goes nowhere.
+    expect(within(region).queryByRole('link', { name: 'a location' })).not.toBeInTheDocument();
+    expect(region).toHaveTextContent(
+      'Missing, though your agency requires it: a narrative and a location. Approving is refused until it is added',
+    );
+    expect(await within(region).findByText('The NIBRS check finds nothing to fix.')).toBeInTheDocument();
+  });
+
+  it('says nothing of approving to a reviewer who may only return it, and warnings alone are not errors', async () => {
+    incident = { id: 'inc-1', isDeleted: false, status: 'Draft' } as Incident;
+    review = pending({ canReturn: true });
+    readiness = { isComplete: false, missing: ['Narrative'] } as IncidentReadiness;
+    nibrs = nibrsView(0, 3);
+    show();
+    const region = await checks();
+    expect(await within(region).findByText('3 warnings')).toBeInTheDocument();
+    expect(region).not.toHaveTextContent('Approving');
+  });
+
+  it('says when the report has no Group A offense to check', async () => {
+    review = pending({ canApprove: true });
+    readiness = complete;
+    nibrs = nibrsView(0, 0, 0);
+    show();
+    expect(
+      await within(await checks()).findByText('The NIBRS check has no Group A offense to check.'),
+    ).toBeInTheDocument();
+  });
+
+  it('leaves the NIBRS line out when its read fails, and keeps the rest', async () => {
+    review = pending({ canApprove: true });
+    readiness = complete;
+    nibrs = 'fails';
+    const client = show();
+    const region = await checks();
+    await waitFor(() => expect(client.getQueryState(['incidents', 'detail', 'inc-1', 'nibrs'])?.status).toBe('error'));
+    expect(within(region).getByText('Everything your agency requires is on the report.')).toBeInTheDocument();
+    expect(within(region).queryByText(/NIBRS/)).not.toBeInTheDocument();
+  });
+
+  it('is not shown, nor the NIBRS view read, to someone who is not deciding the report', async () => {
+    review = pending({ canWithdraw: true });
+    readiness = complete;
+    show();
+    expect(await screen.findByRole('button', { name: 'Withdraw submission' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Before you decide' })).not.toBeInTheDocument();
+    expect(nibrsRead).not.toHaveBeenCalled();
+  });
+
+  it('is not shown to an author about to submit', async () => {
+    review = baseReview({ canSubmit: true });
+    readiness = complete;
+    show();
+    expect(await screen.findByRole('button', { name: 'Submit for review' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Before you decide' })).not.toBeInTheDocument();
+    expect(nibrsRead).not.toHaveBeenCalled();
+  });
+});
+
+describe('findingCounts', () => {
+  it('names errors before warnings, singular and plural', () => {
+    expect(findingCounts(1, 0)).toBe('1 error');
+    expect(findingCounts(0, 1)).toBe('1 warning');
+    expect(findingCounts(2, 3)).toBe('2 errors and 3 warnings');
+    expect(findingCounts(0, 0)).toBe('');
   });
 });

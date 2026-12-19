@@ -75,7 +75,7 @@ import { incidentNibrsQuery } from './nibrs/api';
 import { PeopleSection } from './PeopleSection';
 import { hasOpenAmendment, peopleRules } from './people';
 import { incidentApproval, reviewGates } from './review/approval';
-import { ReadinessPanel } from './ReadinessPanel';
+import { ReadinessPanel, type ReadinessTargets } from './ReadinessPanel';
 import { ReviewSlot } from './review/ReviewSlot';
 import { ReopenRequestSlot } from './review/ReopenRequestSlot';
 import { StateBanners } from './StateBanners';
@@ -104,6 +104,15 @@ import {
 import styles from './incidents.module.css';
 
 const formId = 'incident';
+
+/** Where each required item is supplied: the readiness panel's links, and the reviewer's (ReviewChecks). */
+const readinessTargets: ReadinessTargets = {
+  OccurredOn: [fieldId(formId, 'occurredOn')],
+  Location: [fieldId(formId, 'locationId'), 'incident-location'],
+  Description: [fieldId(formId, 'description')],
+  Charge: [fieldId(formId, 'charge'), 'sec-offenses'],
+  Narrative: ['new-narrative-title', 'sec-narratives'],
+};
 
 const labels: Record<keyof IncidentFormValues, string> = {
   incidentNum: 'Incident number',
@@ -558,6 +567,7 @@ function IncidentEditor({
 
       <ReviewSlot
         incident={incident}
+        readinessTargets={readinessTargets}
         // Submitting freezes the report as saved: not while it is being edited or the lock taken, not with values
         // still unsaved on screen (after a lapsed or lost lock, or handed over from Create report), and not while
         // someone else holds it.
@@ -630,13 +640,7 @@ function IncidentEditor({
           ref={readinessRef}
           incidentId={incident.id}
           next={readinessStep(incident, gates, editing)}
-          targets={{
-            OccurredOn: [fieldId(formId, 'occurredOn')],
-            Location: [fieldId(formId, 'locationId'), 'incident-location'],
-            Description: [fieldId(formId, 'description')],
-            Charge: [fieldId(formId, 'charge'), 'sec-offenses'],
-            Narrative: ['new-narrative-title', 'sec-narratives'],
-          }}
+          targets={readinessTargets}
         />
       )}
 
