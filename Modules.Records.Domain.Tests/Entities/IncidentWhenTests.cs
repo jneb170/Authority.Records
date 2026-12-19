@@ -1,5 +1,6 @@
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.ValueObjects;
@@ -68,6 +69,18 @@ public sealed class IncidentWhenTests
         Assert.Equal(((short?)-300, (short?)-300, (short?)-360),
             (incident.OccurredOnOffsetMinutes, incident.OccurredToOffsetMinutes, incident.ReportedOnOffsetMinutes));
         Assert.Equal("America/Chicago", incident.TimeZoneId);
+    }
+
+    [Fact]
+    public void The_change_event_carries_the_end_and_the_report_time_for_the_audit_row()
+    {
+        var incident = NewIncident(Chicago);
+
+        incident.UpdateDetails(incident.Details, Utc(1, 15, 8, 47), User, Chicago, new IncidentWhen(Utc(1, 15, 8, 58), Utc(1, 15, 12, 40)));
+
+        var evt = Assert.Single(incident.DomainEvents.OfType<IncidentDetailsUpdatedDomainEvent>());
+        Assert.Equal((Utc(1, 15, 8, 58), (short?)-360), (evt.OccurredToUtc, evt.OccurredToOffsetMinutes));
+        Assert.Equal((Utc(1, 15, 12, 40), (short?)-360), (evt.ReportedOnUtc, evt.ReportedOnOffsetMinutes));
     }
 
     [Fact]

@@ -58,6 +58,8 @@ recommendations stand under the project's rule, and the owner can change them:
   its creation date as before. The submission's window (`NibrsDueReports.DatedBetween`, `DatedBefore`) reads
   `OccurredOn ?? ReportedOnUtc ?? CreatedAt` to match. Changing Reported on raises the same
   `IncidentDetailsUpdatedDomainEvent`, so `NibrsReportTracker` re-checks an accepted report as for any detail change.
+- **Audit.** The event carries the two new times and their offsets (`OccurredToUtc`, `ReportedOnUtc`, ...), so the
+  save's change row shows them as it shows `OccurredOn`; older payloads read them as null.
 - **Screens.** `web/src/features/incidents/WhenFields.tsx` draws the three times, one under the other in the "When and
   where" card of Start a report and of the editor, each with the zone as its description, an (i) help in edit mode, and
   its own "that time happens twice" choice when the agency asks. Start a report fills Reported on with the minute it

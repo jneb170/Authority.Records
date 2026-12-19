@@ -269,7 +269,9 @@ public sealed partial class Incident
         ReportedOnUtc = reportedOn;
         RecordTimeOffsets(agencyTimeZone, entered);
 
-        AddDomainEvent(new IncidentDetailsUpdatedDomainEvent(Id, Details, OccurredOn, LocationId, context.UserId, OccurredOnOffsetMinutes, TimeZoneId, CarriesRecordTime: true));
+        AddDomainEvent(new IncidentDetailsUpdatedDomainEvent(
+            Id, Details, OccurredOn, LocationId, context.UserId, OccurredOnOffsetMinutes, TimeZoneId, CarriesRecordTime: true,
+            OccurredToUtc, OccurredToOffsetMinutes, ReportedOnUtc, ReportedOnOffsetMinutes));
     }
 
     /// <summary>
