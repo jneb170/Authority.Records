@@ -47,6 +47,7 @@ import {
 import { itemTitle, serialText } from './display';
 import { ItemPicker, type ChosenItem } from './ItemPicker';
 import { incidentPropertyRules, type IncidentPropertyRules } from './incidentRules';
+import type { ApprovalState } from '../vehicles/reportRules';
 import { looksLikeNumber } from './propertyForm';
 import { tooManyNameWords, tooManyNameWordsText } from '../names/nameDisplay';
 import {
@@ -87,13 +88,21 @@ export interface IncidentPropertySectionProps {
   headingId: string;
   /** Whether the Add form holds input: Submit for review waits for it, so the report never freezes without it. */
   onDraft?: ((hasInput: boolean) => void) | undefined;
+  /** On an approved report: whether the user's amendment is open, and whether they may open one. */
+  approval?: ApprovalState | undefined;
 }
 
-export function IncidentPropertySection({ incident, settings, headingId, onDraft }: IncidentPropertySectionProps) {
+export function IncidentPropertySection({
+  incident,
+  settings,
+  headingId,
+  onDraft,
+  approval,
+}: IncidentPropertySectionProps) {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
   const { data: entries, error } = useQuery(incidentPropertyQuery(incident.id));
-  const rules = incidentPropertyRules(incident, user);
+  const rules = incidentPropertyRules(incident, user, approval);
   const [adding, setAdding] = useState(false);
   const [addHasInput, setAddHasInput] = useState(false);
   useEffect(() => {

@@ -902,6 +902,7 @@ function IncidentEditor({
                 settings={settings}
                 headingId="sec-property"
                 onDraft={setPropertyDraft}
+                approval={{ amendmentOpen: editing || hasOpenAmendment(review, user), canModify: canEdit }}
               />
             </section>
           )}
