@@ -409,6 +409,32 @@ everywhere else.
   server refused a change there like any other save), was removed in classic retirement B4; `/incidents/{n}` redirects
   to this screen.
 
+## As built: unidentified person from Add person
+
+Usability item 5 (`Documents/backlog-react-usability.md`): "unknown suspect, male, 20 to 30, red hoodie" is entered
+from the People card's Add a person, not by a trip to the Names screen first. As the master-indices plan has it, an
+unknown person is a name marked unidentified, with the estimated age and the description on the report.
+
+- **Where.** Add a person has a "Not identified (an unknown person)" box, shown only to a user with `name.write` (the
+  person is a new name record); everyone else is told it is done on the Names screen. Ticked, it replaces the name
+  search with the role, how the person looked (sex, race, ethnicity, the one height box, weight, hair, eyes: the name
+  record's fields), the estimated age from and to, and the description and clothing at the time.
+- **What is sent** (`features/incidents/unidentified.ts`): the three requests a writer could send one at a time, so
+  every permission, validation, audit and demo-quota rule applies as it does to them, and no endpoint was added.
+  `POST /names` creates a person marked unidentified whose last name is "Unknown" (the server requires one; an
+  unidentified name is matched on nothing and found by its record number), with no search before create, since an
+  unidentified name matches no other; `POST /incidents/{id}/persons` puts it on the report in the role; and, only
+  when an age or a description was given, `PUT .../persons/{involvementId}` saves the row in the same role.
+- **When one is refused.** Checked first in the validators' words (height, weight 1 to 1000 lb, ages 0 to 120 with the
+  lower not above the higher, the description at most 2,000), listed in the error summary; the name create's own
+  field errors go on their fields. If the report refuses the person after their name record was created, the form
+  keeps that record (No. shown), fixes how they looked and its box, and the next press puts the same record on the
+  report rather than creating another (Cancel then leaves that record in the index, on no report, and says so). If
+  the row's save is refused after the person is on the report, the card says they were added but the age and
+  description were not saved, with the server's reason and what was typed, to give them again on the row.
+- **Tests.** `unidentified.test.ts`; `PeopleSection.test.tsx`, "someone not identified (usability item 5)";
+  `web/e2e/incident-people.spec.ts`, the unidentified person read back from the server.
+
 ## Room for report approval
 
 The conductor's brief says the Incidents track (1.1) builds its approval screens in React; `1.1-report-approval.md`
