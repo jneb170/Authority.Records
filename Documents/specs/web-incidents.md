@@ -482,7 +482,8 @@ rule, permission or API changed.
   (`review/ReviewChecks.tsx`) with two lines.
 - **Who.** Only while the report waits for review and Approve or Return is offered to this user (`decidesReview`): not
   to its author, who sees the readiness panel and the NIBRS card's summary before submitting, and not to a reader. The
-  NIBRS view is read for it only then.
+  slot observes the NIBRS view only then (the card reads it anyway, so it usually comes from the cache), and shows the
+  region once both reads have answered or failed, so no line arrives late and moves Approve and Return.
 - **What the agency requires.** From the readiness read the slot already makes (`GET /incidents/{id}/readiness`, the
   agency's `IncidentRequiredFields`): "Everything your agency requires is on the report", or "Missing, though your
   agency requires it:" with each item a link to the field that supplies it (the readiness panel's targets, one

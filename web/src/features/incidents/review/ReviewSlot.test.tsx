@@ -188,6 +188,26 @@ describe("the reviewer's checks (usability item 11)", () => {
     expect(region).not.toHaveTextContent('Approving');
   });
 
+  it('says nothing of approving with errors to a reviewer who may only return it (Block)', async () => {
+    review = pending({ canReturn: true });
+    readiness = complete;
+    nibrs = nibrsView(2, 0);
+    show();
+    const region = await checks();
+    expect(within(region).getByText('2 errors')).toBeInTheDocument();
+    expect(region).not.toHaveTextContent('Approving');
+  });
+
+  it('does not say approving is refused on an open report, which approving does not open', async () => {
+    incident = { id: 'inc-1', isDeleted: false, status: 'Open' } as Incident;
+    review = pending({ canApprove: true, canReturn: true });
+    readiness = { isComplete: false, missing: ['Narrative'] } as IncidentReadiness;
+    show();
+    const region = await checks();
+    expect(region).toHaveTextContent('Missing, though your agency requires it: a narrative.');
+    expect(region).not.toHaveTextContent('refused');
+  });
+
   it('says when the report has no Group A offense to check', async () => {
     review = pending({ canApprove: true });
     readiness = complete;

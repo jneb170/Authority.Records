@@ -163,7 +163,7 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets }: Re
     retry: false,
   });
   // The same read as the readiness panel's (shared cache), to hold Submit back while the panel lists what is missing.
-  const { data: readiness } = useQuery({
+  const { data: readiness, isPending: readinessPending } = useQuery({
     ...incidentReadinessQuery(incident.id),
     enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
     retry: false,
@@ -171,7 +171,7 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets }: Re
   // The NIBRS section's own read (shared cache), for the reviewer's error and warning counts.
   const deciding = decidesReview(review);
   const notDeleted = unlessDeleted(queryClient, incidentKeys.detail(incident.id));
-  const { data: nibrs } = useQuery({
+  const { data: nibrs, isPending: nibrsPending } = useQuery({
     ...incidentNibrsQuery(incident.id),
     enabled: () => deciding && notDeleted(),
   });
@@ -301,7 +301,8 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets }: Re
           {blocked}
         </p>
       )}
-      {deciding && (
+      {/* Once both reads have answered or failed, so no line arrives late and moves the actions under the pointer. */}
+      {deciding && !readinessPending && !nibrsPending && (
         <ReviewChecks
           readiness={readiness}
           nibrs={nibrs}
