@@ -37,14 +37,16 @@ recommendations stand under the project's rule, and the owner can change them:
   `incident.occurred-to.before-start`, `incident.reported-on.before-start` (a `DomainException`, 422 over HTTP). So a save
   that leaves the two out but moves Occurred from past a stored end or report time, or clears the start of a span, is
   refused rather than leaving them out of order.
-- **Offsets.** A time entered or changed takes its offset in the zone the screen showed, which becomes the incident's
-  (`RecordTimeZone.ForWrite`, as before); a time not touched keeps the offset it was entered with. Occurred from is taken
-  in the record's zone on every save as before, except when the zone just moved because only another time was entered.
-  The #134 backfill (`RecordTimeBackfill`) fills only the occurrence's offset; a reader of the new times with no offset
-  converts in the agency's zone (`RecordTimes.Incident`), as for any time stored before #134.
+- **Offsets.** Every time's offset is taken in the zone the incident keeps, on every save. The zone moves only when
+  Occurred from is entered or changed, as before (`RecordTimeZone.ForWrite`: it was typed on a screen showing the
+  agency's current zone); a save that enters only the end or the report time, or nothing, leaves Occurred from's offset,
+  which NIBRS DE 3 and the juvenile restriction read, as it was. The #134 backfill (`RecordTimeBackfill`) fills only the
+  occurrence's offset; a reader of the new times with no offset converts in the agency's zone (`RecordTimes.Incident`),
+  as for any time stored before #134.
 - **Create.** `CreateIncidentCommand.ReportedOn` (the API's `CreateIncidentRequest.reportedOn`, not in the future):
   left out, `CreateIncidentHandler` takes the minute the report is created. `IncidentFactory` stores it through
-  `CreateIncidentRequest.ReportedOnUtc` with its offset.
+  `CreateIncidentRequest.ReportedOnUtc` with its offset, and `IncidentCreatedDomainEvent` carries it for the create's
+  audit row.
 - **Save.** `SaveIncidentPageCommand.When` (`IncidentWhen(OccurredTo, ReportedOn)`; the API's `UpdateIncidentRequest.when`,
   `IncidentWhenRequest`). Left out (null), both stay as they are, as a client written before them expects (the officers'
   precedent); given, both are replaced and either left out of it is cleared. `SaveIncidentPageCommandValidator` refuses
@@ -57,14 +59,17 @@ recommendations stand under the project's rule, and the owner can change them:
 - **NIBRS DE 3.** With no Occurred from, DE 3 is the date of Reported on in the zone it was entered in, with Report Date
   Indicator R (`IncidentNibrsSupport.ReportDate`, read by `IncidentNibrsContext`); a report with neither falls back to
   its creation date as before. The submission's window (`NibrsDueReports.DatedBetween`, `DatedBefore`) reads
-  `OccurredOn ?? ReportedOnUtc ?? CreatedAt` to match. Changing Reported on raises the same
+  `OccurredOn ?? ReportedOnUtc ?? CreatedAt` to match, and so does the arrestee loader's date of a linked incident
+  (`NibrsArresteeLoader`, which picks the counted incident). Changing Reported on raises the same
   `IncidentDetailsUpdatedDomainEvent`, so `NibrsReportTracker` re-checks an accepted report as for any detail change.
 - **Audit.** The event carries the two new times and their offsets (`OccurredToUtc`, `ReportedOnUtc`, ...), so the
   save's change row shows them as it shows `OccurredOn`; older payloads read them as null.
 - **Screens.** `web/src/features/incidents/WhenFields.tsx` draws the three times, one under the other in the "When and
   where" card of Start a report and of the editor, each with the zone as its description, an (i) help in edit mode, and
   its own "that time happens twice" choice when the agency asks. Start a report fills Reported on with the minute it
-  opened (`nowLocal`), sends it with the POST and the span with the follow-up save (`createIncident.ts`); the editor
+  opened, and which of a repeated hour it is (`nowValues`); it sends Reported on with the POST only when the officer
+  changed it (untouched, the server takes the minute it creates the report by its own clock, so a device clock ahead of
+  the server's is not refused), and the span with the follow-up save (`createIncident.ts`); the editor
   sends untouched times back exactly as stored (`toUpdateRequest`). The form's checks (`incidentFormSchema`) mirror the
   server's order and future rules in its words (`timeOrderMessages`); the error summary and the server's field names
   map through `whenLabels` and `whenServerFields`. A partly saved create hands the span to the editor (`handover.ts`).

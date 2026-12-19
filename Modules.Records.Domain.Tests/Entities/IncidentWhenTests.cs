@@ -37,6 +37,9 @@ public sealed class IncidentWhenTests
         Assert.Equal(DateTimeKind.Utc, incident.ReportedOnUtc!.Value.Kind);
         Assert.Equal((short?)-360, incident.ReportedOnOffsetMinutes);
         Assert.Null(incident.OccurredToUtc);
+        // The create's audit row (the event's payload) shows it.
+        var created = Assert.Single(incident.DomainEvents.OfType<IncidentCreatedDomainEvent>());
+        Assert.Equal((Utc(1, 15, 12, 40), (short?)-360), (created.ReportedOnUtc, created.ReportedOnOffsetMinutes));
     }
 
     [Fact]
@@ -191,22 +194,32 @@ public sealed class IncidentWhenTests
     }
 
     [Fact]
-    public void A_time_entered_after_the_agency_moved_takes_the_new_zone_and_the_others_keep_their_offsets()
+    public void After_the_agency_moved_only_a_new_start_moves_the_incident_and_its_times_to_the_new_zone()
     {
         var incident = NewIncident(Chicago, reportedOn: Utc(1, 15, 12, 40));
         incident.UpdateDetails(incident.Details, Utc(1, 15, 8, 47), User, Chicago, new IncidentWhen(Utc(1, 15, 8, 58), Utc(1, 15, 12, 40)));
+        var chicago = ((short?)-360, (short?)-360, (short?)-360);
 
         // Saved again unchanged after the agency moved to Denver: everything stays as entered.
         incident.UpdateDetails(incident.Details, Utc(1, 15, 8, 47), User, Denver, new IncidentWhen(Utc(1, 15, 8, 58), Utc(1, 15, 12, 40)));
         Assert.Equal("America/Chicago", incident.TimeZoneId);
-        Assert.Equal(((short?)-360, (short?)-360, (short?)-360),
-            (incident.OccurredOnOffsetMinutes, incident.OccurredToOffsetMinutes, incident.ReportedOnOffsetMinutes));
+        Assert.Equal(chicago, (incident.OccurredOnOffsetMinutes, incident.OccurredToOffsetMinutes, incident.ReportedOnOffsetMinutes));
 
-        // Only the report time re-entered, on a screen showing Denver: it takes Denver's offset, the others keep Chicago's.
+        // Only the report time re-entered: the incident stays in Chicago, and so does the report time's offset, so the
+        // start's date and hour (NIBRS DE 3, the juvenile restriction) do not move, on this save or the next.
         incident.UpdateDetails(incident.Details, Utc(1, 15, 8, 47), User, Denver, new IncidentWhen(Utc(1, 15, 8, 58), Utc(1, 15, 13, 40)));
+        Assert.Equal("America/Chicago", incident.TimeZoneId);
+        Assert.Equal(chicago, (incident.OccurredOnOffsetMinutes, incident.OccurredToOffsetMinutes, incident.ReportedOnOffsetMinutes));
+        incident.UpdateDetails(incident.Details, Utc(1, 15, 8, 47), User, Denver);
+        Assert.Equal(chicago, (incident.OccurredOnOffsetMinutes, incident.OccurredToOffsetMinutes, incident.ReportedOnOffsetMinutes));
+
+        // A new start, typed on a screen showing Denver: the incident and all its times move to Denver, and stay there.
+        incident.UpdateDetails(incident.Details, Utc(1, 15, 8, 30), User, Denver);
         Assert.Equal("America/Denver", incident.TimeZoneId);
-        Assert.Equal(((short?)-360, (short?)-360, (short?)-420),
-            (incident.OccurredOnOffsetMinutes, incident.OccurredToOffsetMinutes, incident.ReportedOnOffsetMinutes));
+        var denver = ((short?)-420, (short?)-420, (short?)-420);
+        Assert.Equal(denver, (incident.OccurredOnOffsetMinutes, incident.OccurredToOffsetMinutes, incident.ReportedOnOffsetMinutes));
+        incident.UpdateDetails(incident.Details, Utc(1, 15, 8, 30), User, Chicago);
+        Assert.Equal(denver, (incident.OccurredOnOffsetMinutes, incident.OccurredToOffsetMinutes, incident.ReportedOnOffsetMinutes));
     }
 
     [Fact]

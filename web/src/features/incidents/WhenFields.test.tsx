@@ -46,9 +46,9 @@ describe('when it happened', () => {
         values={{ occurredOn: '2026-11-26T02:00', occurredTo: '2026-11-26T06:30', reportedOn: '2026-11-26T06:40' }}
       />,
     );
-    const [from, to, reported] = ['Occurred from', 'Occurred to', 'Reported on'].map((name) =>
-      screen.getByRole('group', { name }),
-    );
+    const from = screen.getByRole('group', { name: 'Occurred from' });
+    const to = screen.getByRole('group', { name: 'Occurred to' });
+    const reported = screen.getByRole('group', { name: 'Reported on' });
     expect(from.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(to.compareDocumentPosition(reported) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Help' })).toHaveLength(3);

@@ -189,6 +189,15 @@ export function nowLocal(zone: string, now = Date.now()): string {
 }
 
 /**
+ * Now as a new report's Reported on: the minute on the zone's clock and, in an hour the clocks repeat, which of the two
+ * it is, so the officer is never asked about a time they did not type.
+ */
+export function nowValues(zone: string, now = Date.now()): { reportedOn: string; reportedOnChoice: Choice } {
+  const { local, choice } = localValue(new Date(Math.floor(now / 60_000) * 60_000).toISOString(), zone);
+  return { reportedOn: local, reportedOnChoice: choice };
+}
+
+/**
  * What a save sends: the fields the user edited (React Hook Form's dirty fields) as typed, every other field as the
  * newest read of the record has it (`latest`). Without this, a field another user changed while this user's lock had
  * lapsed with edits on screen would be sent back as this screen first loaded it, silently reverting their change.

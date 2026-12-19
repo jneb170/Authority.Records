@@ -23,7 +23,7 @@ import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { createIncident, fetchIncidentList, incidentKeys, saveIncident, type Charge } from './api';
 import { startReport, type StartReportOutcome } from './createIncident';
 import { handOver } from './handover';
-import { incidentFormSchema, incidentLimits, nowLocal, occurredOnIso, type IncidentFormValues } from './incidentForm';
+import { incidentFormSchema, incidentLimits, nowValues, occurredOnIso, type IncidentFormValues } from './incidentForm';
 import { WhenFields, whenLabels, whenServerFields } from './WhenFields';
 import { DuplicateWarning } from './DuplicateWarning';
 import type { PossibleDuplicate } from './api';
@@ -66,8 +66,7 @@ const startingValues = (zone: string): IncidentFormValues => ({
   occurredOnChoice: undefined,
   occurredTo: '',
   occurredToChoice: undefined,
-  reportedOn: nowLocal(zone),
-  reportedOnChoice: undefined,
+  ...nowValues(zone),
   locationId: null,
 });
 
@@ -180,7 +179,12 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
       setProblem(undefined);
       setUnplaced([]);
       try {
-        const outcome = await startReport({ ...values, charges: staged.add }, zone, settings, {
+        // Reported on left as it started is not sent: the server takes the minute it creates the report, by its own
+        // clock, so a device clock ahead of the server's is never refused as a time in the future.
+        const untouched =
+          values.reportedOn === initialValues.reportedOn && values.reportedOnChoice === initialValues.reportedOnChoice;
+        const sent = untouched ? { ...values, reportedOn: '', reportedOnChoice: undefined } : values;
+        const outcome = await startReport({ ...sent, charges: staged.add }, zone, settings, {
           create: createIncident,
           save: saveIncident,
         });

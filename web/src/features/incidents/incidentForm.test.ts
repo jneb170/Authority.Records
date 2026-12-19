@@ -1,6 +1,7 @@
 import {
   incidentFormSchema,
   nowLocal,
+  nowValues,
   occurredOnIso,
   timeOrderMessages,
   timeValues,
@@ -111,6 +112,18 @@ describe('when it happened (post-MVP item 2)', () => {
   it("starts a new report's Reported on at the minute on the agency's clock", () => {
     // 26 November 2026, 20:05:42 UTC is 14:05 in Chicago (standard time).
     expect(nowLocal(zone, Date.UTC(2026, 10, 26, 20, 5, 42))).toBe('2026-11-26T14:05');
+  });
+
+  it('starts Reported on in a repeated hour as the one it is, so the officer is not asked about it', () => {
+    // 1 November 2026, 07:30:20 UTC is 01:30 in Chicago the second time (standard time).
+    expect(nowValues(zone, Date.UTC(2026, 10, 1, 7, 30, 20))).toEqual({
+      reportedOn: '2026-11-01T01:30',
+      reportedOnChoice: 'later',
+    });
+    expect(nowValues(zone, Date.UTC(2026, 10, 26, 20, 5, 42))).toEqual({
+      reportedOn: '2026-11-26T14:05',
+      reportedOnChoice: undefined,
+    });
   });
 
   it('opens the stored times on the agency clock, with which of a repeated hour each one is', () => {
