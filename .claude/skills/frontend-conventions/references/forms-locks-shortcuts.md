@@ -86,7 +86,9 @@ unchanged, so "Forms", "Record locks" and "Keyboard shortcuts" still name these 
   to the summary. Any other problem is a `ProblemMessage`, never a field error.
 - **Fields** are `FormTextField` (bound to the form, `web/src/components/form.tsx`) or the plain `TextField`,
   `SelectField` and `CheckboxField` (`web/src/components/fields.tsx`; a checkbox takes `error` and `description`): label bound, required spelled out "(required)" for screen readers,
-  description and error tied by `aria-describedby`, `aria-invalid`. Read mode is `isReadOnly`, not `isDisabled`, so
+  description and error tied by `aria-describedby`, `aria-invalid`. A `SelectField` over more than 200 options
+  becomes a combobox that lists the best 50 matches for what is typed (the NCIC makes run to 10,000), so a test
+  drives it as `getByRole('combobox')`, not a button. Read mode is `isReadOnly`, not `isDisabled`, so
   values stay in the tab order and selectable.
 - **The error summary** (`ErrorSummary`, `form.tsx`) lists every error as a link to its field and takes focus on a
   failed submit; `useForm({ shouldFocusError: false })` so focus goes to the summary, not the first field.
