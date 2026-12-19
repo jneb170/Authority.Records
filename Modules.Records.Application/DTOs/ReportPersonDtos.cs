@@ -108,4 +108,11 @@ public sealed record LinkedArresteeDto(
 
     /// <summary>The caller may not see this victim's name: as <see cref="ReportPersonDto.NameWithheld"/>.</summary>
     public bool NameWithheld { get; init; }
+
+    /// <summary>
+    /// The name record the arrest or citation holds is not in the name index as the caller finds it (deleted, or hidden
+    /// from them): the row is the record's own copy, and <see cref="NameId"/> cannot be linked to anything else, as a
+    /// NIBRS victim or offender for one (usability item 6). False for a caller without name.read, who links no name.
+    /// </summary>
+    public bool NameNotInIndex { get; init; }
 }

@@ -438,7 +438,8 @@ unknown person is a name marked unidentified, with the estimated age and the des
 ## As built: NIBRS victims and offenders from the report's people
 
 Usability item 6 (`Documents/backlog-react-usability.md`): a NIBRS victim or offender who is already on the report is
-linked from its People, not found again in the name index. Front end only: no endpoint, rule or permission changed.
+linked from its People, not found again in the name index. No rule or permission changed; the API gained one field
+(below).
 
 - **Where.** In the victim and offender editors' name link (`NibrsFields.tsx`, `NameLink`), above the name index
   search, a group "Add from people on this report" ("Or link someone else on this report" once someone is linked)
@@ -451,7 +452,9 @@ linked from its People, not found again in the name index. Front end only: no en
   the people its linked arrests and citations name (an arrestee or a cited person is an offender, not a victim). Each
   person once, with all their entries ("Witness 2, Victim 1"), and "pseudonym on file" where a victim pseudonym is in
   force. Left out: whom the server would not link (a victim whose pseudonym hides their name from the user, whose
-  entry carries no name id; a deleted name record; a business), whoever another victim (for a victim) or another
+  entry carries no name id; a People entry whose name record was deleted, `nameRecordDeleted`; an arrest's or a
+  citation's person whose name record the user's index does not find, deleted or hidden from them, which the persons
+  read now says with `LinkedArresteeDto.NameNotInIndex`; a business), whoever another victim (for a victim) or another
   offender (for an offender) already links, as the server refuses a second link (`nibrs.victim.duplicate-name`,
   `nibrs.offender.duplicate-name`), and the person this form links now. A victim may also be an offender, so the two
   lists are independent.

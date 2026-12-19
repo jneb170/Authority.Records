@@ -274,10 +274,27 @@ public sealed class ReportPersonFlowTests : MasterIndexHarness
         var citationRow = persons.Arrestees.Single(a => a.RecordType == "Citation");
         Assert.Equal("Evans, Tom", citationRow.DisplayName);
         Assert.Equal(26, citationRow.AgeAtTime);
+        Assert.All(persons.Arrestees, a => Assert.False(a.NameNotInIndex));
 
         // Nothing was copied onto the incident: the arrest and citation stay the only source.
         await using var check = CreateDb();
         Assert.False(await check.NameInvolvements.AnyAsync(x => x.OwnerId == incidentId));
+    }
+
+    [Fact]
+    public async Task ALinkedArrestWhoseNameRecordIsDeleted_ShowsItsCopy_AndSaysTheNameIsNotInTheIndex()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-007002");
+        var arrested = await CreateNameAsync("Diaz", "Rosa", Dob);
+        await Send(new CreateArrestCommand(arrested, new DateTime(2026, 6, 1, 10, 0, 0), [await RecordNumberOfIncidentAsync(incidentId)], "AR-26-002"));
+
+        await Send(new SoftDeleteNameCommand(arrested));
+
+        // The arrest's own copy still names the person, but the name cannot be linked as a NIBRS offender (usability item 6).
+        var arrest = Assert.Single((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId))).Arrestees);
+        Assert.Equal("Diaz, Rosa", arrest.DisplayName);
+        Assert.Equal(arrested, arrest.NameId);
+        Assert.True(arrest.NameNotInIndex);
     }
 
     [Fact]

@@ -1,9 +1,10 @@
 // The report's own people, offered first where a NIBRS victim or offender is linked to a person (usability backlog item
 // 6, "Add from people"): the People section's entries, and for an offender the people the linked arrests and citations
 // name, each a one-press choice above the name index search. Only someone the server would link is offered: a person
-// whose name the user may see (a victim with a pseudonym hidden from them has no name id), whose name record still
-// exists, and who is a person, not a business (only a person victim type, or an offender, is linked to a name). Someone
-// already linked to another victim (or offender) is left out, as the server refuses a second link (duplicate-name).
+// whose name the user may see (a victim with a pseudonym hidden from them has no name id), whose name record their
+// index still finds (not deleted; for an arrest's or a citation's person, `nameNotInIndex`), and who is a person, not a
+// business (only a person victim type, or an offender, is linked to a name). Someone already linked to another victim
+// (or offender) is left out, as the server refuses a second link (duplicate-name).
 import { personName, roleText, type ReportPersons } from '../people';
 import type { IncidentNibrs } from './api';
 
@@ -65,7 +66,7 @@ export function reportPersonChoices(
   // The people a linked arrest or citation names were arrested or cited for the incident: offenders, not victims.
   if (kind === 'offender')
     for (const a of persons.arrestees) {
-      if (a.nameWithheld || !a.nameId || a.nameId === noName) continue;
+      if (a.nameWithheld || a.nameNotInIndex || !a.nameId || a.nameId === noName) continue;
       const number = a.recordNum ?? `No. ${a.recordNumber}`;
       const detail = a.recordType === 'Citation' ? `Cited, citation ${number}` : `Arrest ${number}`;
       offer(a.nameId, a.displayName, detail, true, Boolean(a.pseudonym));

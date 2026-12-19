@@ -92,7 +92,7 @@ describe('reportPersonChoices', () => {
     ]);
   });
 
-  it('leaves out whom the server would not link: a withheld name, a deleted record, a business', () => {
+  it('leaves out whom the server would not link: a withheld name, a record not in the index, a business', () => {
     const report = persons(
       [
         person('00000000-0000-0000-0000-000000000000', 'Victim', 1, { nameWithheld: true }),
@@ -102,7 +102,12 @@ describe('reportPersonChoices', () => {
         }),
         person('ok', 'Victim', 4),
       ],
-      [arrestee(null, { nameWithheld: true }), arrestee('hidden', { nameWithheld: true })],
+      [
+        arrestee(null, { nameWithheld: true }),
+        arrestee('hidden', { nameWithheld: true }),
+        // The arrest's copy names someone whose record the user's index no longer finds (deleted, or hidden from them).
+        arrestee('deleted', { nameNotInIndex: true }),
+      ],
     );
     expect(reportPersonChoices(report, emptyNibrs(), 'offender', newEntry).map((c) => c.nameId)).toEqual(['ok']);
   });

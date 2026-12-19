@@ -14945,6 +14945,9 @@
               "string"
             ]
           },
+          "nameNotInIndex": {
+            "type": "boolean"
+          },
           "nameRecordNumber": {
             "format": "int64",
             "type": [

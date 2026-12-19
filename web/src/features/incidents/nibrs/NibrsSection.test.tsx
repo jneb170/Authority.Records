@@ -18,7 +18,7 @@ import { emptyNibrs, lists, noDrugPriority } from './testLists';
 
 let view: IncidentNibrs = emptyNibrs();
 /** The report's people (GET /incidents/{id}/persons), and each read of them. */
-let persons: ReportPersons = { people: [], arrestees: [] };
+let persons: ReportPersons | Error = { people: [], arrestees: [] };
 const personsRead = vi.fn();
 const calls = {
   addOffense: vi.fn(),
@@ -70,7 +70,7 @@ vi.mock('../people', async (original) => ({
     queryKey: ['incidents', 'detail', id, 'persons'],
     queryFn: () => {
       personsRead(id);
-      return Promise.resolve(persons);
+      return persons instanceof Error ? Promise.reject(persons) : Promise.resolve(persons);
     },
   }),
 }));
@@ -1201,6 +1201,18 @@ describe('add from people (usability item 6)', () => {
     const editor = screen.getByRole('region', { name: 'Add a victim' });
     expect(within(editor).getByRole('button', { name: 'Link a person' })).toBeInTheDocument();
     expect(within(editor).queryByRole('group', { name: /on this report/ })).not.toBeInTheDocument();
+  });
+
+  it('offers no one when the people cannot be read, and the name search still links', async () => {
+    view = emptyNibrs({ offenses: [assault()] });
+    persons = forbidden();
+    show({ editing: true, permissions: reader });
+    await waitFor(() => expect(personsRead).toHaveBeenCalled());
+    await userEvent.click(await screen.findByRole('button', { name: /Add victim/ }));
+    const editor = screen.getByRole('region', { name: 'Add a victim' });
+    expect(within(editor).queryByRole('group', { name: /on this report/ })).not.toBeInTheDocument();
+    await userEvent.click(within(editor).getByRole('button', { name: 'Link a person' }));
+    expect(within(editor).getByRole('link', { name: 'Doe, John' })).toBeInTheDocument();
   });
 
   it("reads the report's people only while editing, for a user who may read them and link a name", async () => {
