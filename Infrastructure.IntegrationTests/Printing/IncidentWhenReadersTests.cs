@@ -25,13 +25,13 @@ public sealed class IncidentWhenReadersTests : MasterIndexHarness
     private static readonly DateTime To = new(2026, 11, 10, 8, 58, 0, DateTimeKind.Utc);
     private static readonly DateTime Reported = new(2026, 11, 10, 12, 40, 0, DateTimeKind.Utc);
 
-    private async Task SetTimesAsync(Guid incidentId, DateTime? from, DateTime? to, DateTime? reported)
+    private async Task SetTimesAsync(Guid incidentId, DateTime? from, DateTime? to, DateTime? reported, TimeZoneInfo? zone = null)
     {
         await using var db = CreateDb();
         var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
         var context = new UserModificationContext(UserA);
         incident.AcquireLock(context, TimeSpan.FromMinutes(5));
-        incident.UpdateDetails(incident.Details, from, context, Central, new IncidentWhen(to, reported));
+        incident.UpdateDetails(incident.Details, from, context, zone ?? Central, new IncidentWhen(to, reported));
         incident.ReleaseLock(context);
         await db.SaveChangesAsync();
     }
@@ -69,24 +69,53 @@ public sealed class IncidentWhenReadersTests : MasterIndexHarness
         Assert.Equal(("Not recorded", "Not recorded"), (none["Occurred"], none["Reported on"]));
     }
 
-    [Fact]
-    public async Task The_incident_export_has_the_three_times_in_the_incidents_zone()
+    /// <summary>The export's header and the cells under its three time columns for each incident number asked for.</summary>
+    private async Task<(string[] Header, Dictionary<string, string[]> Times)> ExportTimesAsync(params string[] numbers)
+    {
+        var export = await Send(new ExportIncidentListCommand(new GetIncidentsPageQuery()));
+        var bytes = export.Content;
+        var lines = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        var header = lines[0].Split(',');
+        var at = Array.IndexOf(header, "Occurred from");
+        return (header, numbers.ToDictionary(n => n,
+            n => lines.Single(l => l.Contains(n, StringComparison.Ordinal)).Split(',')[at..(at + 3)]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_incident_export_has_the_three_times_in_the_incidents_zone(bool readsArrests)
     {
         var incidentId = await CreateIncidentAsync(number: "26-WHENEXP1");
         await SetTimesAsync(incidentId, From, To, Reported);
         await CreateIncidentAsync(number: "26-WHENEXP2");
+        if (!readsArrests)
+            ActWith(Modules.Records.Application.Abstractions.RolePermissions.For(Modules.Records.Application.Abstractions.RoleNames.Supervisor)
+                .Where(p => p != Modules.Records.Application.Abstractions.Permissions.ArrestRead).ToHashSet());
 
-        var export = await Send(new ExportIncidentListCommand(new GetIncidentsPageQuery()));
-        var bytes = export.Content;
-        var lines = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        var (header, times) = await ExportTimesAsync("26-WHENEXP1", "26-WHENEXP2");
 
-        var header = lines[0].Split(',');
-        var timed = lines.Single(l => l.Contains("26-WHENEXP1", StringComparison.Ordinal)).Split(',');
-        var untimed = lines.Single(l => l.Contains("26-WHENEXP2", StringComparison.Ordinal)).Split(',');
-        var at = Array.IndexOf(header, "Occurred from");
-        Assert.Equal(["Occurred from", "Occurred to", "Reported on"], header[at..(at + 3)]);
-        Assert.Equal(["2026-11-10 02:47", "2026-11-10 02:58", "2026-11-10 06:40"], timed[at..(at + 3)]);
-        Assert.Equal(["", "", ""], untimed[at..(at + 3)]);
+        Assert.Equal(readsArrests, header.Contains("Arrests"));
+        Assert.Equal(["Occurred from", "Occurred to", "Reported on", readsArrests ? "Arrests" : "Created"],
+            header[Array.IndexOf(header, "Occurred from")..(Array.IndexOf(header, "Occurred from") + 4)]);
+        Assert.Equal(["2026-11-10 02:47", "2026-11-10 02:58", "2026-11-10 06:40"], times["26-WHENEXP1"]);
+        Assert.Equal(["", "", ""], times["26-WHENEXP2"]);
+    }
+
+    [Fact]
+    public async Task An_incident_entered_in_another_zone_reads_in_that_zone_with_its_label()
+    {
+        // Entered while the agency was on Mountain time: 01:47 to 01:58 MST, reported at 05:40 MST. The agency is on
+        // Central now, and the times stay where they were entered (#134).
+        var incidentId = await CreateIncidentAsync(number: "26-WHENZONE1");
+        await SetTimesAsync(incidentId, From, To, Reported, TimeZoneInfo.FindSystemTimeZoneById("America/Denver"));
+
+        var front = await FrontAsync(incidentId);
+        var (_, times) = await ExportTimesAsync("26-WHENZONE1");
+
+        Assert.Equal("11/10/2026 01:47 MST to 11/10/2026 01:58 MST", front["Occurred"]);
+        Assert.Equal("11/10/2026 05:40 MST", front["Reported on"]);
+        Assert.Equal(["2026-11-10 01:47", "2026-11-10 01:58", "2026-11-10 05:40"], times["26-WHENZONE1"]);
     }
 
     [Fact]

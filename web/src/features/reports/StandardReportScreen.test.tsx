@@ -206,7 +206,7 @@ it('says what it leaves out and how it counts', async () => {
   expect(screen.getByText('Counts include only the records you may open.')).toBeInTheDocument();
   expect(screen.getByText(/Provisional/)).toBeInTheDocument();
   expect(screen.getByText(/1 counted report is waiting for review again/)).toBeInTheDocument();
-  expect(screen.getByText(/2 counted records are dated by when entered/)).toBeInTheDocument();
+  expect(screen.getByText(/2 counted records are dated by when reported \(else entered\)/)).toBeInTheDocument();
   // The notes the printed report carries about reading its figures.
   expect(screen.getByText(/A rate is its first count as a share of its second/)).toBeInTheDocument();
   expect(

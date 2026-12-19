@@ -55,7 +55,7 @@ internal sealed class BuilderJuveniles
         decided._records.UnionWith(await ExportJuveniles.CitationsAsync(db, citations, restricted, adultCriminalAge, cancellationToken));
 
         // D12: a victim against the larger of the adult age and the child victim age, dated by the incident's occurrence
-        // (the facts' occurred date: the entered date where the occurrence is unknown, as DE 3).
+        // (the facts' occurred date: the reported date, else the entered date, where the occurrence is unknown, as DE 3).
         var victims = facts.OfType<VictimFact>().Select(f => (f.VictimId, f.IncidentId, f.OccurredDate)).Distinct().ToList();
         decided._victims.UnionWith(await ExportJuveniles.ChildVictimsAsync(
             db, victims, agencyZone, Math.Max(adultCriminalAge, childVictimAge), cancellationToken));

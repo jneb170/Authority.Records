@@ -33,7 +33,7 @@ internal sealed class BuilderRecord
     public Guid? LocationId { get; init; }
     public Guid? ChargeId { get; init; }
 
-    /// <summary>Dated by the entered date because the occurrence is unknown (D3), where the date is the occurrence.</summary>
+    /// <summary>Dated by the reported (else entered) date because the occurrence is unknown (D3), where the date is the occurrence.</summary>
     public bool DateEstimated { get; init; }
 
     public bool AwaitingReview { get; init; }

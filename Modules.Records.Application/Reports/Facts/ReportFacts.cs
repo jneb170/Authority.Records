@@ -38,7 +38,7 @@ public abstract record IncidentFactColumns : IReportFact
 
     /// <summary>
     /// When the offense occurred, in the incident's own zone (the agency's for one with no zone recorded), or the
-    /// entered date when the occurrence is unknown, as NIBRS DE 3 reads it (<see cref="OccurredEstimated"/>).
+    /// reported date (else the entered date) when the occurrence is unknown, as NIBRS DE 3 reads it (<see cref="OccurredEstimated"/>).
     /// </summary>
     public DateOnly OccurredDate { get; init; }
     public int OccurredYear { get; init; }
@@ -50,7 +50,7 @@ public abstract record IncidentFactColumns : IReportFact
     /// <summary>The hour of day it occurred, 0 to 23; null when the occurrence is unknown.</summary>
     public int? OccurredHour { get; init; }
 
-    /// <summary>The occurrence was unknown and the entered date stands for it (D3: "date estimated").</summary>
+    /// <summary>The occurrence was unknown and the reported date (else the entered date) stands for it (D3: "date estimated").</summary>
     public bool OccurredEstimated { get; init; }
 
     /// <summary>The instant it occurred; null when unknown.</summary>

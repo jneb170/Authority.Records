@@ -336,7 +336,7 @@ export function ReportStatus({
           {dateEstimated > 0 && (
             <li>
               {dateEstimated.toLocaleString()} counted {dateEstimated === 1 ? 'record is' : 'records are'} dated by when
-              entered, since when it occurred is unknown.
+              reported (else entered), since when it occurred is unknown.
             </li>
           )}
           {notes.map((n) => (

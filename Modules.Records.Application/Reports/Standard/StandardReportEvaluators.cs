@@ -563,8 +563,8 @@ internal static class StandardReportEvaluators
                 Add(M.ClearancesCohort, o.Date, "occurred " + Day(o.Date) + ", cleared " + Day(on));
         }
 
-        // D2, D3: of the incidents whose offenses occurring in the period are counted, those dated by their entered date
-        // and those waiting for review again.
+        // D2, D3: of the incidents whose offenses occurring in the period are counted, those dated by their reported (else
+        // entered) date and those waiting for review again.
         var occurredNow = rowsRead.Where(o => run.Period.Current.Contains(o.Date)).ToList();
         var estimatedIncidents = occurredNow.Where(o => o.OccurredEstimated).Select(o => o.IncidentId).ToHashSet();
         var waitingIncidents = occurredNow.Where(o => o.AwaitingReview).Select(o => o.IncidentId).ToHashSet();

@@ -461,6 +461,19 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
         Assert.True(fact.OccurredEstimated);
         Assert.Null(fact.OccurredHour);
         Assert.Equal((new DateOnly(2026, 2, 28), new DateOnly(2026, 3, 5)), (fact.OccurredDate, fact.EnteredDate));
+
+        // Once it has an occurred time (22:00 CST on 26 February), that decides the date, not the report time.
+        await using (var db = CreateDb())
+        {
+            await db.Incidents.Where(i => i.Id == incidentId).ExecuteUpdateAsync(s => s
+                .SetProperty(i => i.OccurredOn, (DateTime?)new DateTime(2026, 2, 27, 4, 0, 0, DateTimeKind.Utc))
+                .SetProperty(i => i.OccurredOnOffsetMinutes, (short?)-360));
+        }
+        await BuildAsync(ReportFactRecordTypes.Incident, incidentId);
+        await using var recheck = CreateDb();
+        var occurred = await recheck.IncidentFacts.SingleAsync(f => f.IncidentId == incidentId);
+        Assert.False(occurred.OccurredEstimated);
+        Assert.Equal((new DateOnly(2026, 2, 26), 22), (occurred.OccurredDate, occurred.OccurredHour));
     }
 
     [Fact]

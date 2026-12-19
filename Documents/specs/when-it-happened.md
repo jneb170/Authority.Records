@@ -94,11 +94,15 @@ Every reader shows a time in the incident's own zone, with its stored offset (#1
   (optional, so a stored packet from before still reads); the PDF's "Occurred" row gives the span and a "Reported on" row
   follows. The OpenAPI snapshot gains the two fields.
 - **Export.** The incident list's export gains "Occurred from", "Occurred to" and "Reported on" columns after "Status",
-  each as "2026-12-13 02:47" in the incident's zone, empty when not recorded. The screen's list keeps its columns.
+  each as "2026-12-13 02:47" in the incident's own zone, empty when not recorded. The cells carry no zone label, so a
+  spreadsheet reads them as dates and times; the print and the packet label each time. The screen's list keeps its
+  columns.
 - **Search.** The date the search gives an incident is the day it occurred in its own zone, else the day it was reported.
   It was the UTC date, so an evening incident showed the next day.
 - **Reports.** An incident with no occurred time counts on the day it was reported, in its zone, before the day it was
-  entered (`ReportFactBuilder`, 1.21 D3). It is still "date estimated" with no hour. `ReportFactBuilder.Version` is 4, so
+  entered (`ReportFactBuilder`, 1.21 D3). It is still "date estimated" with no hour, and the reports' note on such
+  records says "dated by when it was reported, else entered" (the standard reports, their exports and prints, and the
+  screen). `ReportFactBuilder.Version` is 4, so
   every agency's facts rebuild once after the deploy. Old reports have no Reported on and count as before. The public
   tables' check for drafts that would count in a period reads the same date (`PublicPeriods`).
 - **Wording.** The offense picker's hint and its two charge warnings said "the occurred-on date", a label the screen no

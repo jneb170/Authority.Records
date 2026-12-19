@@ -85,7 +85,7 @@ public sealed class GetAnalyticsHotSpotsHandler(
 {
     public const string UnitText = "Records, one each";
 
-    public const string DateFieldText = "Each record's own date: when an incident occurred (else was entered), an arrest was made or a citation was issued";
+    public const string DateFieldText = "Each record's own date: when an incident occurred (else was reported, else entered), an arrest was made or a citation was issued";
 
     /// <summary>Shown whenever arrests or citations are counted: they are police-initiated, so they show where officers acted.</summary>
     public const string PoliceInitiatedCaveat =

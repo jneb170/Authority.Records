@@ -1337,6 +1337,16 @@ public sealed class PublicOutputTests : MasterIndexHarness
             .SetProperty(i => i.ReportedOnUtc, (DateTime?)TimeZoneInfo.ConvertTimeToUtc(occurred.AddMonths(-1), Zone)));
         await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
         await StampAsync(reported, u => u.SetProperty(i => i.IsDeleted, true));
+        // The database's first cut reads the same date: one reported three months ago and entered last month, weeks past
+        // the margin around that earlier period, still holds it.
+        var earlier = start.AddMonths(-2);
+        var lateEntry = await CreateIncidentAsync(open: false, number: "26-962006");
+        await StampAsync(lateEntry, u => u
+            .SetProperty(i => i.CreatedAt, TimeZoneInfo.ConvertTimeToUtc(occurred, Zone))
+            .SetProperty(i => i.ReportedOnUtc, (DateTime?)TimeZoneInfo.ConvertTimeToUtc(earlier.ToDateTime(new TimeOnly(14, 0)).AddDays(9), Zone)));
+        Assert.Contains("has not left draft", (await PeriodOpenAsync(PublicTables.OffensesByMonth, earlier)).Message);
+        await StampAsync(lateEntry, u => u.SetProperty(i => i.IsDeleted, true));
+        await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, earlier, closeTodaysBlotter: false);
 
         // A draft of the month before, cleared exceptionally in the period: the clearance table waits for it, the offenses
         // table does not.
