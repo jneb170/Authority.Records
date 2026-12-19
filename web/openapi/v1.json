@@ -1378,6 +1378,12 @@
           "nameWithheld": {
             "type": "boolean"
           },
+          "officers": {
+            "items": {
+              "$ref": "#/components/schemas/OfficerOfRecordDto"
+            },
+            "type": "array"
+          },
           "primaryIncidentId": {
             "format": "uuid",
             "type": [
@@ -34699,6 +34705,15 @@
             "format": "uuid",
             "type": "string"
           },
+          "officers": {
+            "items": {
+              "$ref": "#/components/schemas/OfficerOfRecordRequest"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "primaryIncidentId": {
             "format": "uuid",
             "type": [
@@ -40939,7 +40954,7 @@
         ]
       },
       "post": {
-        "description": "arrestedAt is the time on the clock in entryTimeZoneId (else the agency's zone), with no offset. 201 with the record; or with only { recordNumber } when your roles may create but not read it.",
+        "description": "arrestedAt is the time on the clock in entryTimeZoneId (else the agency's zone), with no offset. You are named its arresting officer (officers of record; PUT /arrests/{id} names another). 201 with the record; or with only { recordNumber } when your roles may create but not read it.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -41257,6 +41272,30 @@
         "summary": "The NIBRS code lists of an arrest's arrestee fields (DE 43 to 52)",
         "tags": [
           "NIBRS"
+        ]
+      }
+    },
+    "/api/v1/arrests/officer-choices": {
+      "get": {
+        "description": "For the officers of record (post-MVP item 1, PR 2): active users of the agency, demo visitor accounts left out. canReport is true for one who may be the arresting officer (they hold arrest.write); anyone listed may transport or assist. You may always name yourself. Needs arrest.write.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OfficerChoiceDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's users an arrest can name as its officers, by name, with their badge or ID number",
+        "tags": [
+          "Arrests"
         ]
       }
     },
@@ -45360,7 +45399,7 @@
         ]
       },
       "post": {
-        "description": "issueDate is the time on the clock in entryTimeZoneId (else the agency's zone), with no offset. 201 with the record; or with only { recordNumber } when your roles may create but not read it.",
+        "description": "issueDate is the time on the clock in entryTimeZoneId (else the agency's zone), with no offset. Its officer (officerProfile) starts as you: your account's name and your badge or ID number in the agency, when your account has a name; PUT /citations/{id} changes it. 201 with the record; or with only { recordNumber } when your roles may create but not read it.",
         "requestBody": {
           "content": {
             "application/json": {

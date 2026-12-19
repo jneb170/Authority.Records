@@ -76,6 +76,8 @@ public static class CitationApiEndpoints
         citations.MapPost("/", CreateAsync).Produces<CitationDto>(StatusCodes.Status201Created)
             .WithSummary("Create a citation, not yet issued")
             .WithDescription("issueDate is the time on the clock in entryTimeZoneId (else the agency's zone), with no offset. "
+                + "Its officer (officerProfile) starts as you: your account's name and your badge or ID number in the agency, "
+                + "when your account has a name; PUT /citations/{id} changes it. "
                 + "201 with the record; or with only { recordNumber } when your roles may create but not read it.");
         citations.MapPut("/{id:guid}", SaveAsync).Produces<CitationDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the citation's fields, its defendant snapshot, officer, vehicle and offense, and its incident and charge links (requires the lock)")

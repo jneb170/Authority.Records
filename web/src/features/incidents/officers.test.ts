@@ -8,8 +8,11 @@ import {
   maxAssisting,
   removeAssisting,
   reportingOf,
+  setAnswering,
   setReporting,
+  setTransporting,
   toOfficersRequest,
+  transportingOf,
   type StagedOfficer,
 } from './officers';
 
@@ -78,6 +81,53 @@ describe('officers of record', () => {
     expect(toOfficersRequest(list)).toEqual([
       { role: 'Reporting', userId: 'u-oscar' },
       { role: 'Assisting', name: 'Tom Trooper', otherAgency: 'Texas DPS', badgeNumber: 'T-5' },
+    ]);
+  });
+});
+
+describe('an arrest’s officers of record', () => {
+  const arresting = (list: StagedOfficer[] = []) => setAnswering(list, oscar, 'Arresting');
+
+  it('reads the arrest’s officers in their parts’ order: arresting, transporting, assisting', () => {
+    const list = fromRecord([
+      kept({ role: 'Assisting', name: 'Tom Trooper', otherAgency: 'Texas DPS' }),
+      kept({ role: 'Transporting', userId: 'u-olga', name: 'Olga Officer' }),
+      kept({ role: 'Arresting', userId: 'u-oscar', name: 'Oscar Officer' }),
+    ]);
+    expect(list.map((o) => o.role)).toEqual(['Arresting', 'Transporting', 'Assisting']);
+  });
+
+  it('lets the arresting officer drive the arrestee in too, and keeps the driver when the arresting officer changes', () => {
+    let list = setTransporting(arresting(), oscar);
+    expect(list.map((o) => `${o.role}:${o.name}`)).toEqual(['Arresting:Oscar Officer', 'Transporting:Oscar Officer']);
+    list = setAnswering(list, olga, 'Arresting');
+    expect(list.map((o) => `${o.role}:${o.name}`)).toEqual(['Arresting:Olga Officer', 'Transporting:Oscar Officer']);
+  });
+
+  it('moves an assisting officer named as the driver rather than naming them twice, typed or from the agency', () => {
+    let list = addAssisting(addAssisting(arresting(), olga), trooper);
+    list = setTransporting(list, { ...trooper, name: 'TOM  trooper' });
+    expect(transportingOf(list)?.name).toBe('TOM  trooper');
+    expect(assistingOf(list).map((o) => o.name)).toEqual(['Olga Officer']);
+    list = setTransporting(list, olga);
+    expect(transportingOf(list)?.userId).toBe('u-olga');
+    expect(assistingOf(list)).toEqual([]);
+  });
+
+  it('adds no assisting officer already named as the driver, takes the driver off, and keeps them when one assisting goes', () => {
+    let list = addAssisting(setTransporting(arresting(), olga), trooper);
+    expect(addAssisting(list, olga)).toEqual(list);
+    expect(removeAssisting(list, 0).map((o) => o.role)).toEqual(['Arresting', 'Transporting']);
+    list = setTransporting(list, null);
+    expect(list.map((o) => o.role)).toEqual(['Arresting', 'Assisting']);
+  });
+
+  it('sends each part by its role', () => {
+    const list = addAssisting(setTransporting(arresting(), trooper), olga);
+    expect(toOfficersRequest(list)).toEqual([
+      { role: 'Arresting', userId: 'u-oscar' },
+      { role: 'Transporting', name: 'Tom Trooper', otherAgency: 'Texas DPS', badgeNumber: 'T-5' },
+      { role: 'Assisting', userId: 'u-olga' },
     ]);
   });
 });

@@ -29,15 +29,30 @@ public static class ArrestReviewSupport
 
     /// <summary>
     /// Everyone who changed the arrest since its last approval (or ever, if it was never approved), as the save-time freeze
-    /// records them. The arrest adds its creator and pending submitter to make its authors (<see cref="Arrest.AuthorsOf"/>).
+    /// records them, and its arresting officer (post-MVP item 1, PR 2), who answers for it whoever typed it, whatever they
+    /// changed. The arrest adds its creator and pending submitter to make its authors (<see cref="Arrest.AuthorsOf"/>).
     /// </summary>
     public static async Task<IReadOnlyCollection<Guid>> GetContributorsAsync(IApplicationDbContext db, Arrest arrest, CancellationToken cancellationToken)
     {
         var since = arrest.ApprovedAtUtc;
-        return await db.ArrestContributors.AsNoTracking()
+        var contributors = await db.ArrestContributors.AsNoTracking()
             .Where(c => c.ArrestId == arrest.Id && (since == null || c.LastChangedAtUtc > since))
             .Select(c => c.UserId)
             .ToListAsync(cancellationToken);
+        return [.. contributors.Union((await ArrestingOfficersAsync(db, [arrest.Id], cancellationToken)).Select(o => o.UserId))];
+    }
+
+    /// <summary>The arresting officer of each of <paramref name="arrestIds"/> that names one (post-MVP item 1, PR 2).</summary>
+    internal static async Task<List<(Guid ArrestId, Guid UserId)>> ArrestingOfficersAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> arrestIds, CancellationToken cancellationToken)
+    {
+        var ids = arrestIds.ToList();
+        var rows = await db.OfficersOfRecord.AsNoTracking()
+            .Where(o => o.OwnerType == RestrictableRecordTypes.Arrest && ids.Contains(o.OwnerId)
+                        && o.Role == OfficerOfRecordRoles.Arresting && o.UserId != null)
+            .Select(o => new { o.OwnerId, UserId = o.UserId!.Value })
+            .ToListAsync(cancellationToken);
+        return [.. rows.Select(o => (o.OwnerId, o.UserId))];
     }
 
     /// <summary>
@@ -522,7 +537,7 @@ public sealed record ArrestReviewQueueItemDto(
 [Audited(AuditKind.List)]
 public sealed record GetArrestsAwaitingReviewQuery(int PageNumber = 1, int PageSize = 25) : IRequest<PagedResult<ArrestReviewQueueItemDto>>;
 
-/// <summary>Arrest reports returned to the current user (as creator or the submitter of the returned round), newest return first.</summary>
+/// <summary>Arrest reports returned to the current user (as creator, the submitter of the returned round or arresting officer), newest return first.</summary>
 [ScopeCheckedInHandler("Lists only the arrests the user's arrest.write scope covers.")]
 [RequiresPermission(Permissions.ArrestWrite)]
 [Audited(AuditKind.List)]
@@ -568,6 +583,8 @@ public sealed class GetArrestsAwaitingReviewHandler(
             .Where(c => ids.Contains(c.ArrestId))
             .Select(c => new { c.ArrestId, c.UserId, c.LastChangedAtUtc })
             .ToListAsync(cancellationToken);
+        // Each arrest's arresting officer counts among its contributors, as GetContributorsAsync reads them.
+        var arresting = (await ArrestReviewSupport.ArrestingOfficersAsync(db, ids, cancellationToken)).ToLookup(o => o.ArrestId, o => o.UserId);
 
         var rows = new List<(Arrest Arrest, ArrestReview Review)>();
         foreach (var arrest in candidates)
@@ -576,7 +593,7 @@ public sealed class GetArrestsAwaitingReviewHandler(
                 continue;
             var contributors = contributions
                 .Where(c => c.ArrestId == arrest.Id && (arrest.ApprovedAtUtc == null || c.LastChangedAtUtc > arrest.ApprovedAtUtc))
-                .Select(c => c.UserId).ToList();
+                .Select(c => c.UserId).Union(arresting[arrest.Id]).ToList();
             var authors = arrest.AuthorsOf(contributors);
             // As the approve command decides: an author only under self-approval, and then only one who wrote it.
             if (authors.Contains(me) && (!policy.AllowsSelfApproval || !arrest.WritersOf(contributors).Contains(me)))
@@ -601,6 +618,10 @@ public sealed class GetArrestsReturnedToMeHandler(
     public async Task<PagedResult<ArrestReviewQueueItemDto>> Handle(GetArrestsReturnedToMeQuery request, CancellationToken cancellationToken)
     {
         var me = modificationContext.UserId;
+        // The arrests the user is the arresting officer of (post-MVP item 1, PR 2), who answers for the arrest as its writer does.
+        var arrestingOf = db.OfficersOfRecord.AsNoTracking()
+            .Where(o => o.OwnerType == RestrictableRecordTypes.Arrest && o.Role == OfficerOfRecordRoles.Arresting && o.UserId == me)
+            .Select(o => o.OwnerId);
         // Only the arrests the user's arrest.write reaches (roadmap 1.3, PR 5): one they could not resubmit is not theirs to fix.
         var returned = await db.Arrests.AsNoTracking()
             .WhereVisibleTo(db.Access)
@@ -608,13 +629,16 @@ public sealed class GetArrestsReturnedToMeHandler(
             .Where(a => a.JurisdictionId == tenantProvider.GetJurisdictionId() && a.AgencyId == tenantProvider.GetAgencyId())
             // Only arrests that can still be resubmitted.
             .Where(a => a.ReviewStatus == ReviewStatuses.Returned && (a.Status == RecordStatus.Draft || a.Status == RecordStatus.Open))
-            .Where(a => a.CreatedBy == me || a.Reviews.Any(r => r.SubmittedByUserId == me))
+            .Where(a => a.CreatedBy == me || a.Reviews.Any(r => r.SubmittedByUserId == me) || arrestingOf.Contains(a.Id))
             .ToListAsync(cancellationToken);
+        var returnedIds = returned.Select(a => a.Id).ToList();
+        var arrestingIds = (await arrestingOf.Where(id => returnedIds.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
 
         // The latest returned submission is the one being answered.
         var rows = returned
             .Select(a => (Arrest: a, Review: a.Reviews.Where(r => r.Outcome == ReviewOutcomes.Returned).MaxBy(r => r.SubmittedAtUtc)))
-            .Where(x => x.Review is not null && (x.Arrest.CreatedBy == me || x.Review.SubmittedByUserId == me))
+            .Where(x => x.Review is not null
+                        && (x.Arrest.CreatedBy == me || x.Review.SubmittedByUserId == me || arrestingIds.Contains(x.Arrest.Id)))
             .Select(x => (x.Arrest, x.Review!))
             .OrderByDescending(x => x.Item2.DecidedAtUtc).ThenBy(x => x.Arrest.RecordNumber)
             .ToList();

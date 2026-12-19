@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents.Officers;
 using System.Security.Claims;
 using MediatR;
 using Modules.Records.Application.Common.Locks;
@@ -76,6 +77,12 @@ public static class ArrestApiEndpoints
             .WithSummary("The deleted arrests, with the filters in the body: what to send when a filter holds what a person typed")
             .WithDescription("The same filters, limits and answer as GET /arrests/deleted. A POST so that a suspect's name never travels in a URL, "
                 + "which proxy logs and browser history keep. Nothing is changed.");
+        arrests.MapGet("/officer-choices", (ISender sender, CancellationToken ct) => sender.Send(new GetArrestOfficerChoicesQuery(), ct))
+            .Produces<IReadOnlyList<OfficerChoiceDto>>()
+            .WithSummary("The agency's users an arrest can name as its officers, by name, with their badge or ID number")
+            .WithDescription("For the officers of record (post-MVP item 1, PR 2): active users of the agency, demo visitor accounts left out. "
+                + "canReport is true for one who may be the arresting officer (they hold arrest.write); anyone listed may transport or assist. "
+                + "You may always name yourself. Needs arrest.write.");
         arrests.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<ArrestDto>()
             .WithSummary("One arrest");
         arrests.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<ArrestDto>()
@@ -83,6 +90,7 @@ public static class ArrestApiEndpoints
         arrests.MapPost("/", CreateAsync).Produces<ArrestDto>(StatusCodes.Status201Created)
             .WithSummary("Create a draft arrest")
             .WithDescription("arrestedAt is the time on the clock in entryTimeZoneId (else the agency's zone), with no offset. "
+                + "You are named its arresting officer (officers of record; PUT /arrests/{id} names another). "
                 + "201 with the record; or with only { recordNumber } when your roles may create but not read it.");
         arrests.MapPut("/{id:guid}", SaveAsync).Produces<ArrestDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Save the arrest's fields, its arrestee snapshot, and its incident and charge links (requires the lock)")

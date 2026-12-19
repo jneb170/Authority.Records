@@ -262,6 +262,19 @@ vi.mock('./arrestNibrs', async (original) => ({
   }),
 }));
 
+// The agency's officers an arrest can name (post-MVP item 1), as GET /arrests/officer-choices answers.
+vi.mock('../incidents/api', async (original) => ({
+  ...(await original<typeof import('../incidents/api')>()),
+  officerChoicesQuery: (record: string) => ({
+    queryKey: [record, 'officer-choices'],
+    queryFn: () =>
+      Promise.resolve([
+        { userId: 'me', name: 'Mia Me', badgeNumber: '1001', canReport: true },
+        { userId: 'u-olga', name: 'Olga Officer', badgeNumber: '2002', canReport: true },
+      ]),
+  }),
+}));
+
 const { ArrestScreen } = await import('./ArrestScreen');
 const { arrestTypeDraftWarning } = await import('./arrestForm');
 const { handOver } = await import('./handover');
@@ -547,6 +560,33 @@ describe('the arrest record', () => {
       arrestedAtChoice: null,
       atTimeOfName: null,
       nameId: base.nameId,
+      // Nothing staged: the arrest keeps its officers.
+      officers: null,
+    });
+  });
+
+  it('shows the arrest’s officers and sends the ones staged in Modify whole with the save (post-MVP item 1)', async () => {
+    saved.length = 0;
+    record = {
+      ...base,
+      officers: [{ id: 'o1', role: 'Arresting', userId: 'me', name: 'Mia Me', badgeNumber: '1001', otherAgency: null }],
+    };
+    mount();
+    const officers = await screen.findByRole('region', { name: 'Officers' });
+    expect(within(officers).getByText('Mia Me (#1001)')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    await screen.findByText(/You are editing/);
+    await userEvent.click(
+      within(officers).getByRole('button', { name: /Name the transporting officer from the agency/ }),
+    );
+    await userEvent.click(await screen.findByRole('option', { name: 'Olga Officer (#2002)' }));
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      officers: [
+        { role: 'Arresting', userId: 'me' },
+        { role: 'Transporting', userId: 'u-olga' },
+      ],
     });
   });
 

@@ -286,7 +286,8 @@ internal static class RecordRestrictionStamper
                 await grants.EnsureAsync(type, id, user, RecordAccessReason.Contributor, cancellationToken);
         }
         await grants.SyncCaseGrantsAsync(touched.CaseIncidents, touched.Arrests, touched.Citations, cancellationToken);
-        await grants.SyncOfficerGrantsAsync(touched.Incidents, cancellationToken);
+        await grants.SyncOfficerGrantsAsync(RestrictableRecordTypes.Incident, touched.Incidents, cancellationToken);
+        await grants.SyncOfficerGrantsAsync(RestrictableRecordTypes.Arrest, touched.Arrests, cancellationToken);
         await SyncAccessListGrantsAsync(db,
             touched.EveryAccessList ? [.. touched.Incidents, .. touched.Arrests, .. touched.Citations] : touched.AccessLists, now, cancellationToken);
 
@@ -332,7 +333,7 @@ internal static class RecordRestrictionStamper
         foreach (var (grant, given) in changed)
         {
             var type = grant.RecordType.ToLowerInvariant();
-            var part = GrantPart(grant.Reason);
+            var part = GrantPart(grant.Reason, grant.RecordType);
             db.AuditLogReadModels.Add(GrantRow(
                 grant.JurisdictionId, grant.AgencyId, userId, now,
                 given ? "RecordAccessGranted" : "RecordAccessGrantEnded",
@@ -367,14 +368,15 @@ internal static class RecordRestrictionStamper
                 subjects: [new AuditSubject(grant.RecordType, grant.RecordId, null)]));
     }
 
-    private static string GrantPart(RecordAccessReason reason) => reason switch
+    private static string GrantPart(RecordAccessReason reason, string recordType) => reason switch
     {
         RecordAccessReason.Author => "author",
         RecordAccessReason.Contributor => "contributor",
         RecordAccessReason.Investigator => "case's investigator",
         RecordAccessReason.TaskAssignee => "case's task assignee",
         RecordAccessReason.AccessList => "access list's member",
-        RecordAccessReason.OfficerOfRecord => "reporting officer",
+        // The incident's reporting officer, the arrest's arresting officer (post-MVP item 1).
+        RecordAccessReason.OfficerOfRecord => OfficerOfRecordRoles.Part(OfficerOfRecordRoles.Answering(recordType)),
         _ => reason.ToString().ToLowerInvariant(),
     };
 
@@ -1220,19 +1222,21 @@ internal static class RecordRestrictionStamper
         }
 
         /// <summary>
-        /// Sets the <see cref="RecordAccessReason.OfficerOfRecord"/> grant of each incident to its reporting officer now (post-MVP
-        /// item 1): one named gets it, one replaced loses it. Read as this save wrote the officers, past every filter: it
-        /// decides, it never shows. Whoever names a reporting officer was refused if that officer could not see the report
-        /// already (D21: a grant is never a way to come to see a record), so this only keeps the named officer's sight of it.
+        /// Sets the <see cref="RecordAccessReason.OfficerOfRecord"/> grant of each incident to its reporting officer, and of each
+        /// arrest to its arresting officer (PR 2), now (post-MVP item 1): one named gets it, one replaced loses it. Read as this
+        /// save wrote the officers, past every filter: it decides, it never shows. Whoever names such an officer was refused if
+        /// that officer could not see the record already (D21: a grant is never a way to come to see a record), so this only
+        /// keeps the named officer's sight of it.
         /// </summary>
-        public async Task SyncOfficerGrantsAsync(IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+        public async Task SyncOfficerGrantsAsync(string recordType, IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken)
         {
-            if (incidentIds.Count == 0)
+            if (recordIds.Count == 0)
                 return;
-            var ids = incidentIds.ToList();
+            var ids = recordIds.ToList();
+            var answering = OfficerOfRecordRoles.Answering(recordType);
             var named = (await db.Set<OfficerOfRecord>().IgnoreQueryFilters().AsNoTracking()
-                    .Where(o => ids.Contains(o.OwnerId) && o.OwnerType == RestrictableRecordTypes.Incident
-                                && o.Role == OfficerOfRecordRoles.Reporting && o.UserId != null)
+                    .Where(o => ids.Contains(o.OwnerId) && o.OwnerType == recordType
+                                && o.Role == answering && o.UserId != null)
                     .Select(o => new { o.OwnerId, UserId = o.UserId!.Value })
                     .ToListAsync(cancellationToken))
                 .ToLookup(o => o.OwnerId, o => o.UserId);
@@ -1257,7 +1261,7 @@ internal static class RecordRestrictionStamper
                     }
                 }
                 foreach (var userId in wanted)
-                    await EnsureAsync(RestrictableRecordTypes.Incident, id, userId, RecordAccessReason.OfficerOfRecord, cancellationToken);
+                    await EnsureAsync(recordType, id, userId, RecordAccessReason.OfficerOfRecord, cancellationToken);
             }
         }
 

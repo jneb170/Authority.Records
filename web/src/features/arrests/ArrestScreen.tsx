@@ -83,6 +83,8 @@ import { ArrestActions } from './ArrestActions';
 import { ArrestReadiness } from './ArrestReadiness';
 import { ArrestReviewPanel } from './ArrestReview';
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
+import { OfficersSection } from '../incidents/OfficersSection';
+import { arrestOfficerParts, fromRecord, toOfficersRequest, type StagedOfficer } from '../incidents/officers';
 import { ArrestCharges } from './ArrestCharges';
 import { ArrestLocation } from './ArrestLocation';
 import { NarrativesSection } from '../../components/NarrativesSection';
@@ -258,6 +260,8 @@ function ArrestEditor({
   const [links, setLinks] = useState<StagedLinks>(noLinks);
   const [linkConflicts, setLinkConflicts] = useState<string[]>([]);
   const [linkRefusal, setLinkRefusal] = useState<unknown>();
+  // The officers of record as changed on screen (post-MVP item 1); null while unchanged, so the save leaves them.
+  const [stagedOfficers, setStagedOfficers] = useState<StagedOfficer[] | null>(null);
   // The linked incidents as last read, which the staged links are reconciled with (the section reads the same query).
   const linkedIncidents = useQuery({
     ...arrestIncidentsQuery(arrest.id),
@@ -330,7 +334,7 @@ function ArrestEditor({
   // comes after.
   const editBase = useEditBaseVersion(
     resetStands ? (resetTo.version ?? undefined) : (arrest.version ?? undefined),
-    formState.isDirty || hasLinkChanges(links),
+    formState.isDirty || hasLinkChanges(links) || stagedOfficers !== null,
   );
   // The arrestee follows each read only while nothing is typed: a snapshot edited for one person never lands on
   // another.
@@ -481,7 +485,10 @@ function ArrestEditor({
       return;
     }
     try {
-      const updated = await saveArrest(arrest.id, built.body);
+      const updated = await saveArrest(arrest.id, {
+        ...built.body,
+        officers: stagedOfficers ? toOfficersRequest(stagedOfficers) : null,
+      });
       if (updated) queryClient.setQueryData(arrestKeys.detail(arrest.id), updated);
       await queryClient.invalidateQueries({ queryKey: arrestKeys.all });
       // The version this save made, for the next save under the same lock: from the answer, or a 204's read after it.
@@ -509,6 +516,7 @@ function ArrestEditor({
       // The arrestee just saved (a 204 has no arrest to read it from, and `arrest` is the read before the save).
       setStartedNameId(updated?.nameId ?? built.body.nameId);
       setLinks(noLinks);
+      setStagedOfficers(null);
       // Only now: a save that failed or stopped sent nothing, so no unlink was "not sent".
       setLinkConflicts(reconciled.primaryConflicts);
       setSaved(true);
@@ -578,6 +586,7 @@ function ArrestEditor({
   const [nibrsDraft, setNibrsDraft] = useState<NibrsDraft>({ fields: false, any: false });
   const dirty =
     formState.isDirty ||
+    stagedOfficers !== null ||
     hasLinkChanges(
       links,
       linkedIncidents.data?.map((l) => l.incidentId),
@@ -594,6 +603,7 @@ function ArrestEditor({
     setLinks(noLinks);
     setLinkConflicts([]);
     setLinkRefusal(undefined);
+    setStagedOfficers(null);
     await lock.stopEditing();
   };
   const showNewest = () => {
@@ -603,6 +613,7 @@ function ArrestEditor({
     setLinks(noLinks);
     setLinkConflicts([]);
     setLinkRefusal(undefined);
+    setStagedOfficers(null);
   };
 
   // Another arrestee: their snapshot is copied by the server on save, so edits to the current one are discarded
@@ -1104,6 +1115,17 @@ function ArrestEditor({
                 </p>
               )}
             </section>
+
+            <OfficersSection
+              parts={arrestOfficerParts}
+              officers={stagedOfficers ?? fromRecord(arrest.officers)}
+              editing={changeable}
+              me={{ userId: user.userId ?? '', name: user.displayName ?? 'You' }}
+              onChange={(next) => {
+                lock.noteActivity();
+                setStagedOfficers(next);
+              }}
+            />
 
             <SnapshotSection
               formId={formId}

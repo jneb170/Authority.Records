@@ -24,6 +24,7 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
     private readonly IModificationContext _modificationContext;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
+    private readonly Officers.OfficersOfRecordWriter? _officers;
 
     public CreateArrestHandler(
         IApplicationDbContext dbContext,
@@ -31,8 +32,12 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         ArrestFactory factory,
         IModificationContext modificationContext,
         IAgencyTimeZoneProvider? agencyTimeZones = null,
-        ILocalTimeEntryPolicyProvider? entryPolicies = null)
+        ILocalTimeEntryPolicyProvider? entryPolicies = null,
+        Officers.OfficersOfRecordWriter? officers = null)
     {
+        // Post-MVP item 1, PR 2: the creator is the new arrest's arresting officer. Hosts register it; a test that builds
+        // the handler by hand without it creates an arrest with no officer named, as arrests from before were.
+        _officers = officers;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _factory = factory;
@@ -161,6 +166,8 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         foreach (var chargeId in chargeIds)
             _dbContext.ArrestChargeLinks.Add(new ArrestChargeLink(jurisdictionId, arrest.Id, chargeId, userId));
 
+        if (_officers is not null)
+            await _officers.NameCreatorAsync(_dbContext, arrest, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return arrest.RecordNumber;

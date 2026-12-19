@@ -23,14 +23,17 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
     private readonly IModificationContext _modificationContext;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
+    private readonly Officers.OfficersOfRecordWriter? _officers;
 
     public SaveArrestPageHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IModificationContext modificationContext,
         IAgencyTimeZoneProvider? agencyTimeZones = null,
-        ILocalTimeEntryPolicyProvider? entryPolicies = null)
+        ILocalTimeEntryPolicyProvider? entryPolicies = null,
+        Officers.OfficersOfRecordWriter? officers = null)
     {
+        _officers = officers;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
@@ -109,6 +112,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
         arrest.SetLocation(request.LocationId, _modificationContext);
         var nameChanged = arrest.NameId != name.Id;
+        // The day the juvenile rule measures the arrestee's age on (post-MVP item 1, PR 2: a save that moves it names no
+        // other arresting officer).
+        var arrestDayBefore = arrest.ArrestedAt.Date;
         // #134: a time typed in this save is read in the zone the screen showed, under the agency's policy.
         var entryZone = EntryTimeZone.Resolve(request.EntryTimeZoneId, () => _agencyTimeZones?.GetTimeZone(arrest.AgencyId));
         // 1.25 PR 8: a date with no time of day is midnight in the zone, as on create.
@@ -141,6 +147,9 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
         var snapshot = await _dbContext.ArrestNameSnapshots
             .FirstOrDefaultAsync(s => s.ArrestId == arrest.Id && s.JurisdictionId == jurisdictionId, cancellationToken);
+        var birthBefore = snapshot?.DateOfBirth;
+        ArrestNameSnapshot? createdSnapshot = null;
+        var linksChanged = false;
 
         // What the save keeps beside the arrest, in other tables: a change to any of it is a change to the arrest.
         var besideChanged = false;
@@ -153,7 +162,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
             if (snapshot is null)
             {
-                _dbContext.ArrestNameSnapshots.Add(
+                _dbContext.ArrestNameSnapshots.Add(createdSnapshot =
                     ArrestNameSnapshotBuilder.CreateFromInput(
                         arrest,
                         name.Id,
@@ -180,7 +189,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
             var snapshotLocations = await ArrestNameSnapshotBuilder.LoadSnapshotLocationsAsync(_dbContext, name, cancellationToken);
             if (snapshot is null)
             {
-                _dbContext.ArrestNameSnapshots.Add(
+                _dbContext.ArrestNameSnapshots.Add(createdSnapshot =
                     ArrestNameSnapshotBuilder.CreateFromName(
                         arrest,
                         name,
@@ -217,6 +226,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
 
             _dbContext.IncidentArrestLinks.RemoveRange(linksToRemove);
             besideChanged |= linksToRemove.Count > 0;
+            linksChanged |= linksToRemove.Count > 0;
         }
 
         if (incidentIdsToAdd.Count > 0)
@@ -246,6 +256,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 _dbContext.IncidentArrestLinks.Add(
                     new IncidentArrestLink(jurisdictionId, incidentId, request.ArrestId, userId));
                 besideChanged = true;
+                linksChanged = true;
             }
         }
 
@@ -303,6 +314,18 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         }
 
         await nibrsRefill.ApplyAsync(_dbContext, arrest, _modificationContext, cancellationToken, chargeIdsToAdd, chargeIdsToRemove);
+
+        // Post-MVP item 1, PR 2: the officers of record, under the same lock and version as the rest of the page.
+        if (request.Officers is { } officers)
+        {
+            if (_officers is null)
+                throw new InvalidOperationException("Naming officers of record needs the officers service.");
+            // What the juvenile rule reads (the arrest's day, its arrestee, the copy's date of birth, the linked reports'
+            // occurrences) can make the arrest Juvenile once saved, so the officers are checked as if it might be.
+            var juvenileFactsChanged = arrestDayBefore != arrest.ArrestedAt.Date || nameChanged || linksChanged
+                                       || birthBefore != (snapshot ?? createdSnapshot)?.DateOfBirth;
+            await _officers.SetAsync(_dbContext, arrest, officers, cancellationToken, mayBecomeJuvenile: juvenileFactsChanged);
+        }
 
         // The snapshot and the incident and charge links are saved with the arrest, in their own tables: a change to
         // them is a change to the arrest (a link-only save changes no column of the arrest's row). A save that

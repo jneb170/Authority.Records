@@ -84,8 +84,8 @@ internal static class DemoWarrants
                     .Select(a => (Guid?)a.Id)
                     .FirstOrDefaultAsync();
                 w.RecordService(arrestId is { } id
-                    ? new(WarrantServiceMethod.Arrested, DaysAgoUtc(5, 14), ArrestId: id, ByText: "Ofc. Rivera", Place: "Link at Plano Apartments")
-                    : new(WarrantServiceMethod.ServedInCustody, DaysAgoUtc(5, 14), ByText: "Ofc. Rivera", Note: "Served at the county jail."),
+                    ? new(WarrantServiceMethod.Arrested, DaysAgoUtc(5, 14), ArrestId: id, ByText: DemoOfficers.WarrantServedBy, Place: "Link at Plano Apartments")
+                    : new(WarrantServiceMethod.ServedInCustody, DaysAgoUtc(5, 14), ByText: DemoOfficers.WarrantServedBy, Note: "Served at the county jail."),
                     userId, DateTime.UtcNow);
                 return w;
             });

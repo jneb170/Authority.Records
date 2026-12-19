@@ -1,5 +1,6 @@
-// The officers of record on an incident (post-MVP item 1): who answers for the report and who assisted. Read mode lists
-// them; edit mode stages a change the save sends whole, as the charges are staged.
+// The officers of record (post-MVP item 1): who answers for a report or an arrest, who took the arrestee in, and who
+// assisted. Read mode lists them; edit mode stages a change the save sends whole, as the charges are staged. The incident
+// and arrest screens share it (`parts`).
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { Button } from '../../components/Button';
@@ -9,13 +10,17 @@ import { officerChoicesQuery } from './api';
 import styles from './incidents.module.css';
 import {
   addAssisting,
+  answeringOf,
   assistingOf,
   describeOfficer,
+  incidentOfficerParts,
   maxAssisting,
   officerLimits,
   removeAssisting,
-  reportingOf,
-  setReporting,
+  setAnswering,
+  setTransporting,
+  transportingOf,
+  type OfficerParts,
   type StagedOfficer,
 } from './officers';
 
@@ -26,10 +31,19 @@ export interface OfficersSectionProps {
   /** The signed-in user, who may always name themselves (a demo visitor is not in the agency's list). */
   me: { userId: string; name: string };
   onChange: (next: StagedOfficer[]) => void;
+  /** What the record calls its officers: a report's (the default) or an arrest's. */
+  parts?: OfficerParts;
 }
 
-export function OfficersSection({ officers, editing, me, onChange }: OfficersSectionProps) {
-  const reporting = reportingOf(officers);
+export function OfficersSection({
+  officers,
+  editing,
+  me,
+  onChange,
+  parts = incidentOfficerParts,
+}: OfficersSectionProps) {
+  const answering = answeringOf(officers);
+  const transporting = transportingOf(officers);
   const assisting = assistingOf(officers);
   return (
     <section className={styles.card} aria-labelledby="sec-officers">
@@ -37,11 +51,17 @@ export function OfficersSection({ officers, editing, me, onChange }: OfficersSec
         Officers
       </h2>
       {editing ? (
-        <OfficersEditor officers={officers} me={me} onChange={onChange} />
+        <OfficersEditor officers={officers} me={me} onChange={onChange} parts={parts} />
       ) : (
         <dl className={styles.facts}>
-          <dt>Reporting officer</dt>
-          <dd>{reporting ? describeOfficer(reporting) : <span className={styles.muted}>Not named</span>}</dd>
+          <dt>{parts.answeringLabel}</dt>
+          <dd>{answering ? describeOfficer(answering) : <span className={styles.muted}>Not named</span>}</dd>
+          {parts.transporting && (
+            <>
+              <dt>Transporting officer</dt>
+              <dd>{transporting ? describeOfficer(transporting) : <span className={styles.muted}>None</span>}</dd>
+            </>
+          )}
           <dt>Assisting officers</dt>
           <dd>
             {assisting.length === 0 ? (
@@ -56,17 +76,23 @@ export function OfficersSection({ officers, editing, me, onChange }: OfficersSec
   );
 }
 
-function OfficersEditor({ officers, me, onChange }: Omit<OfficersSectionProps, 'editing'>) {
+function OfficersEditor({
+  officers,
+  me,
+  onChange,
+  parts,
+}: Omit<OfficersSectionProps, 'editing' | 'parts'> & { parts: OfficerParts }) {
   const id = useId();
-  const choices = useQuery(officerChoicesQuery());
-  const reporting = reportingOf(officers);
+  const choices = useQuery(officerChoicesQuery(parts.record));
+  const reporting = answeringOf(officers);
+  const transporting = transportingOf(officers);
   const assisting = assistingOf(officers);
   const [other, setOther] = useState({ name: '', agency: '', badge: '' });
   const [otherError, setOtherError] = useState<string>();
 
   const list = choices.data ?? [];
   const named = new Set(officers.map((o) => o.userId).filter(Boolean));
-  // Who may report: those the server says may, plus whoever the report names now and the user themselves.
+  // Who may answer for the record: those the server says may, plus whoever it names now and the user themselves.
   const reportingOptions = [
     ...(reporting?.userId ? [{ id: reporting.userId, label: describeOfficer(reporting) }] : []),
     ...(reporting?.userId === me.userId || list.some((c) => c.userId === me.userId)
@@ -74,6 +100,15 @@ function OfficersEditor({ officers, me, onChange }: Omit<OfficersSectionProps, '
       : [{ id: me.userId, label: `${me.name} (you)` }]),
     ...list
       .filter((c) => c.canReport && c.userId !== reporting?.userId)
+      .map((c) => ({ id: c.userId, label: describeOfficer({ name: c.name, badgeNumber: c.badgeNumber }) })),
+  ];
+  // Anyone in the agency may drive the arrestee in, the arresting officer too; naming an assisting officer moves them.
+  const transportingOptions = [
+    ...(transporting?.userId === me.userId || list.some((c) => c.userId === me.userId)
+      ? []
+      : [{ id: me.userId, label: `${me.name} (you)` }]),
+    ...list
+      .filter((c) => c.userId !== transporting?.userId)
       .map((c) => ({ id: c.userId, label: describeOfficer({ name: c.name, badgeNumber: c.badgeNumber }) })),
   ];
   const assistingOptions = [
@@ -93,7 +128,7 @@ function OfficersEditor({ officers, me, onChange }: Omit<OfficersSectionProps, '
     return c ? { userId, name: c.name, badgeNumber: c.badgeNumber } : undefined;
   };
 
-  const addOther = () => {
+  const addOther = (as: 'assisting' | 'transporting') => {
     const name = other.name.trim();
     const agency = other.agency.trim();
     if (!name || !agency) {
@@ -101,9 +136,8 @@ function OfficersEditor({ officers, me, onChange }: Omit<OfficersSectionProps, '
       return;
     }
     setOtherError(undefined);
-    onChange(
-      addAssisting(officers, { userId: null, name, otherAgency: agency, badgeNumber: other.badge.trim() || null }),
-    );
+    const typed = { userId: null, name, otherAgency: agency, badgeNumber: other.badge.trim() || null };
+    onChange(as === 'transporting' ? setTransporting(officers, typed) : addAssisting(officers, typed));
     setOther({ name: '', agency: '', badge: '' });
   };
 
@@ -112,16 +146,49 @@ function OfficersEditor({ officers, me, onChange }: Omit<OfficersSectionProps, '
       {choices.error && <ProblemMessage error={choices.error} action="Could not load the agency’s officers" />}
       <SelectField
         id={`${id}-reporting`}
-        label="Reporting officer"
-        description="Answers for the report and works on it as its writer does. Defaults to whoever created it."
+        label={parts.answeringLabel}
+        description={parts.answeringDescription}
         options={reportingOptions}
         selectedKey={reporting?.userId ?? ''}
-        placeholder="Choose the reporting officer"
+        placeholder={`Choose the ${parts.answeringLabel.toLowerCase()}`}
         onSelectionChange={(key) => {
           const chosen = key === reporting?.userId ? undefined : pick(key);
-          if (chosen) onChange(setReporting(officers, chosen));
+          if (chosen) onChange(setAnswering(officers, chosen, parts.answering));
         }}
       />
+      {parts.transporting && (
+        <div>
+          <h3 className={styles.subTitle} id={`${id}-transporting-heading`}>
+            Transporting officer
+          </h3>
+          {transporting ? (
+            <ul className={styles.offenseList} aria-labelledby={`${id}-transporting-heading`}>
+              <li>
+                <div className={styles.grow}>
+                  <p className={styles.offenseName}>{describeOfficer(transporting)}</p>
+                </div>
+                <Button variant="quiet" onPress={() => onChange(setTransporting(officers, null))}>
+                  Take {transporting.name} off as transporting officer
+                </Button>
+              </li>
+            </ul>
+          ) : (
+            <p className={styles.muted}>None named.</p>
+          )}
+          <SelectField
+            id={`${id}-transporting`}
+            label="Name the transporting officer from the agency"
+            description="Who took the arrestee in. The arresting officer may be named here too."
+            options={transportingOptions}
+            selectedKey=""
+            placeholder="Choose an officer"
+            onSelectionChange={(key) => {
+              const chosen = pick(key);
+              if (chosen) onChange(setTransporting(officers, chosen));
+            }}
+          />
+        </div>
+      )}
       <div>
         <h3 className={styles.subTitle} id={`${id}-assisting-heading`}>
           Assisting officers
@@ -143,54 +210,65 @@ function OfficersEditor({ officers, me, onChange }: Omit<OfficersSectionProps, '
           </ul>
         )}
         {full ? (
-          <p className={styles.muted}>A report lists at most {maxAssisting} assisting officers.</p>
+          <p className={styles.muted}>
+            {parts.noun === 'arrest' ? 'An arrest' : 'A report'} lists at most {maxAssisting} assisting officers.
+          </p>
         ) : (
-          <>
-            <SelectField
-              id={`${id}-assisting`}
-              label="Add an assisting officer from the agency"
-              options={assistingOptions}
-              selectedKey=""
-              placeholder="Choose an officer"
-              onSelectionChange={(key) => {
-                const chosen = pick(key);
-                if (chosen) onChange(addAssisting(officers, chosen));
-              }}
-            />
-            <fieldset className={styles.column}>
-              <legend className={styles.subTitle}>Or an officer of another agency</legend>
-              <div className={styles.grid2}>
-                <TextField
-                  label="Name"
-                  value={other.name}
-                  onChange={(v) => setOther((o) => ({ ...o, name: v }))}
-                  maxLength={officerLimits.name}
-                  autoCapitalize="words"
-                  spellCheck={false}
-                  error={otherError && !other.name.trim() ? otherError : undefined}
-                />
-                <TextField
-                  label="Agency"
-                  value={other.agency}
-                  onChange={(v) => setOther((o) => ({ ...o, agency: v }))}
-                  maxLength={officerLimits.agency}
-                  autoCapitalize="words"
-                  error={otherError && !other.agency.trim() ? otherError : undefined}
-                />
-                <TextField
-                  label="Badge or ID number"
-                  value={other.badge}
-                  onChange={(v) => setOther((o) => ({ ...o, badge: v }))}
-                  maxLength={officerLimits.badge}
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                />
-              </div>
-              <div className={styles.formActions}>
-                <Button onPress={addOther}>Add officer of another agency</Button>
-              </div>
-            </fieldset>
-          </>
+          <SelectField
+            id={`${id}-assisting`}
+            label="Add an assisting officer from the agency"
+            options={assistingOptions}
+            selectedKey=""
+            placeholder="Choose an officer"
+            onSelectionChange={(key) => {
+              const chosen = pick(key);
+              if (chosen) onChange(addAssisting(officers, chosen));
+            }}
+          />
+        )}
+        {(!full || parts.transporting) && (
+          <fieldset className={styles.column}>
+            <legend className={styles.subTitle}>
+              {parts.transporting ? 'An officer of another agency' : 'Or an officer of another agency'}
+            </legend>
+            <div className={styles.grid2}>
+              <TextField
+                label="Name"
+                value={other.name}
+                onChange={(v) => setOther((o) => ({ ...o, name: v }))}
+                maxLength={officerLimits.name}
+                autoCapitalize="words"
+                spellCheck={false}
+                error={otherError && !other.name.trim() ? otherError : undefined}
+              />
+              <TextField
+                label="Agency"
+                value={other.agency}
+                onChange={(v) => setOther((o) => ({ ...o, agency: v }))}
+                maxLength={officerLimits.agency}
+                autoCapitalize="words"
+                error={otherError && !other.agency.trim() ? otherError : undefined}
+              />
+              <TextField
+                label="Badge or ID number"
+                value={other.badge}
+                onChange={(v) => setOther((o) => ({ ...o, badge: v }))}
+                maxLength={officerLimits.badge}
+                autoCapitalize="characters"
+                spellCheck={false}
+              />
+            </div>
+            <div className={styles.formActions}>
+              {parts.transporting ? (
+                <>
+                  {!full && <Button onPress={() => addOther('assisting')}>Add as assisting officer</Button>}
+                  <Button onPress={() => addOther('transporting')}>Name as transporting officer</Button>
+                </>
+              ) : (
+                <Button onPress={() => addOther('assisting')}>Add officer of another agency</Button>
+              )}
+            </div>
+          </fieldset>
         )}
       </div>
     </div>

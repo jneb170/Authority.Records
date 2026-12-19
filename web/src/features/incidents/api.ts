@@ -54,11 +54,19 @@ export const incidentKeys = {
   officerChoices: ['incidents', 'officer-choices'] as const,
 };
 
-/** The agency's users a report can name as its officers (GET /incidents/officer-choices, needs incident.write). */
-export const officerChoicesQuery = () =>
+/**
+ * The agency's users a report (GET /incidents/officer-choices, needs incident.write) or an arrest (GET
+ * /arrests/officer-choices, needs arrest.write) can name as its officers; `canReport` says who may answer for that record.
+ */
+export const officerChoicesQuery = (record: 'incident' | 'arrest' = 'incident') =>
   queryOptions({
-    queryKey: incidentKeys.officerChoices,
-    queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/incidents/officer-choices', { signal })),
+    queryKey: record === 'arrest' ? (['arrests', 'officer-choices'] as const) : incidentKeys.officerChoices,
+    queryFn: ({ signal }) =>
+      unwrap(() =>
+        record === 'arrest'
+          ? api.GET('/api/v1/arrests/officer-choices', { signal })
+          : api.GET('/api/v1/incidents/officer-choices', { signal }),
+      ),
     staleTime: 5 * 60_000,
   });
 

@@ -28,6 +28,8 @@ public sealed class GetArrestByRecordNumberHandler : IRequestHandler<GetArrestBy
         if (rm is null)
             return null;
 
-        return (await ArrestDtoMapper.ToDtosAsync([rm], _dbContext, cancellationToken)).Single();
+        var arrest = (await ArrestDtoMapper.ToDtosAsync([rm], _dbContext, cancellationToken)).Single();
+        // Post-MVP item 1, PR 2: the arrest's officers of record.
+        return arrest with { Officers = await OfficersOfRecordReader.ForArrestAsync(_dbContext, arrest.Id, cancellationToken) };
     }
 }

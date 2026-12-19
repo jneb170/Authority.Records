@@ -172,6 +172,8 @@ export function toFollowUpRequest(
     // afresh from the name. The create itself now takes arrestTypeId and chargeIds, which can replace this follow-up.
     arrestedAtTimeUnknown: null,
     refreshAtTimeOfName: false,
+    // Post-MVP item 1: null keeps the officers the create named (the creator as arresting officer).
+    officers: null,
   } satisfies Required<UpdateArrestRequest>;
 }
 

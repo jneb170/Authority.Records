@@ -331,6 +331,16 @@ namespace Modules.Records.Domain.Entities
             AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.Arrest, Id, fromNameId, toNameId, mergeId, reason, userId));
         }
 
+        /// <summary>
+        /// Records that the save changed the arrest's officers of record (post-MVP item 1, PR 2), whose rows are kept beside
+        /// it: the arrest gets a new content version, as for its charges, and an audit row saying who was named and taken off.
+        /// </summary>
+        public void NoteOfficersChanged(string description)
+        {
+            MarkContentChanged();
+            AddDomainEvent(new OfficersOfRecordChangedDomainEvent(RestrictableRecordTypes.Arrest, Id, JurisdictionId, AgencyId, description));
+        }
+
         /// <summary>Sets or clears the linked Master Location Index record for this arrest.</summary>
         public void SetLocation(Guid? locationId, IModificationContext context)
         {

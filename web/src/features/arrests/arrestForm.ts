@@ -474,6 +474,8 @@ export function toUpdateRequest(
       // screen offers no "time unknown" box.
       arrestedAtTimeUnknown: null,
       refreshAtTimeOfName: refresh,
+      // Post-MVP item 1: null keeps the arrest's officers; the screen sends its staged officers in their place.
+      officers: null,
     } satisfies Required<UpdateArrestRequest>,
   };
 }

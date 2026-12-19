@@ -150,6 +150,9 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("((\"Status\")::text <> 'Disposed'::text)", predicates["IX_EvidenceItems_AgencyId_PropertyItemId_Active"]);
         // One reporting officer per record; assisting officers are any number beside it (post-MVP item 1).
         Assert.Equal("((\"Role\")::text = 'Reporting'::text)", predicates["IX_OfficersOfRecord_OneReporting"]);
+        // One arresting and one transporting officer per arrest; assisting officers are any number beside them (PR 2).
+        Assert.Equal("((\"Role\")::text = ANY ((ARRAY['Arresting'::character varying, 'Transporting'::character varying])::text[]))",
+            predicates["IX_OfficersOfRecord_OneArrestingOneTransporting"]);
         // A badge or ID number is one person's in the agency; people with none are any number (post-MVP item 1).
         Assert.Equal("(\"BadgeNumber\" IS NOT NULL)", predicates["IX_Personnel_OneBadge"]);
 
@@ -173,6 +176,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"RemovedAtUtc\" IS NULL)",
             "((\"Status\")::text <> 'Disposed'::text)",
             "((\"Role\")::text = 'Reporting'::text)",
+            "((\"Role\")::text = ANY ((ARRAY['Arresting'::character varying, 'Transporting'::character varying])::text[]))",
             "(\"BadgeNumber\" IS NOT NULL)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();

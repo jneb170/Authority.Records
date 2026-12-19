@@ -8673,6 +8673,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.HasIndex("JurisdictionId", "AgencyId");
 
+                    b.HasIndex("OwnerId", "Role")
+                        .IsUnique()
+                        .HasDatabaseName("IX_OfficersOfRecord_OneArrestingOneTransporting")
+                        .HasFilter("\"Role\" IN ('Arresting', 'Transporting')");
+
                     b.HasIndex("UserId", "OwnerType");
 
                     b.HasIndex("OwnerId", "Role", "Position");

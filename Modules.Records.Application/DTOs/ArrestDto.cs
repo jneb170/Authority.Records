@@ -67,4 +67,11 @@ public sealed record ArrestDto(
     /// Modify of theirs would use; null when no live lock is held. Worked out at read time with the holder.
     /// </summary>
     public DateTime? LockExpiresAtUtc { get; init; }
+
+    /// <summary>
+    /// The arrest's officers of record (post-MVP item 1, PR 2): its arresting officer first, then its transporting officer,
+    /// then its assisting officers in order. Read by the single-arrest reads (by id, by record number) and the arrest list
+    /// page; empty for an arrest from before officers were named, and in the other lists and searches, which do not read them.
+    /// </summary>
+    public IReadOnlyList<OfficerOfRecordDto> Officers { get; init; } = [];
 }

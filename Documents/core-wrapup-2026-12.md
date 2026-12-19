@@ -48,11 +48,14 @@
 > - [classic-retirement.md](rulings/classic-retirement.md): retiring the classic Blazor pages
 > - [process.md](rulings/process.md): the conductor, CI, tests, review and documentation
 
-## Core progress (as of 15 December 2026, after 1.25 cleanup B)
+## Core progress (as of 19 December 2026, after the MVP)
 
-**Weighted core progress: about 42%** (all of tiers 0, 1 and 1G; 42.4%). Without 1G, which waits on outside parties, about 57% (57.1%).
-1.25 is built since #725's figure: PR 14 (#732) and cleanup B, +0.3 point (+0.4 without 1G).
-Since 12 December (41% and 55%) the table gained 1.3 permissions (done), 1.3R PRs 2 and 3a, 1.23 PRs 2 and 3, 1.25 PRs 8 and 13 and 1.5 PR 6a. Range 37 to 55% on 12 December; the assumptions that move it are listed below. This replaces the "+0.8 point per merged PR" running figure.
+**Weighted core progress: about 47%** (all of tiers 0, 1 and 1G; 46.9%). Without 1G, which waits on outside parties, about 63% (63.1%).
+Since 15 December (42.4% and 57.1%): 1.9 PR 7 (#722) and `web-citations` PRs 5, 7 and 8 finished those items, 1.14 built
+7 of its 8 PRs, 1.8 built 7 of 14, and 1.23 now counts PR 6a (#720), which the 15 December table missed. Post-MVP work
+(officers of record and the rest of the post-MVP build queue) is not a core item and does not move the figure. Some running figures between 15 and 19 December read
+46.2% (62.5%): they left out 1.9 PR 7 and 1.23 PR 6a and counted 1.14 by packet; #780 reported this table's stale 42.4%.
+Range 37 to 55% on 12 December; the assumptions that move it are listed below. This replaces the "+0.8 point per merged PR" running figure.
 
 **Method.** Core is tiers 0, 1 and 1G of the roadmap. Each item has a **size weight** (S=1, M=2, L=4, XL=8; the sizes are
 the roadmap's, doubling because an L carries about twice an M's build PRs in practice) and a **fraction built**: build PRs
@@ -68,25 +71,25 @@ classic-page retirement and tiers 2 and up.
 | 0.1 always-on demo | M | 2 | 4/7 scope bullets | 57% |
 | 1.1, 1.4, 1.6D, 1.7, 1.18 | M | 2 each | done | 100% |
 | 1.2, 1.3, 1.10, 1.15, 1.16, 1.19, 1.21, 1.26, 1.27, 1.28 | L | 4 each | done (1.3 since PR 7) | 100% |
-| 1.9 vehicles | L | 4 | 6/7 (PR 7, #722, open) | 86% |
+| 1.9 vehicles | L | 4 | 7/7 | 100% |
 | 1.25 HTTP API | L | 4 | built | 100% |
-| React citations (`web-citations`) | M | 2 | 5/8 | 62% |
+| React citations (`web-citations`) | M | 2 | 8/8 | 100% |
 | 1.5 session and passwords | M | 2 | 4/11 | 36% |
 | 1.20 sealing and expunction | L | 4 | 3/12 | 25% |
 | 1.11 evidence custody | XL | 8 | 4/13 | 31% |
 | 1.3R roles and units | L | 4 | 3/14 | 21% |
 | 1.6 production readiness | L | 4 | 0/12 | 0% |
 | 1.6I AWS platform | L | 4 | 0/7 | 0% |
-| 1.8 attachments | L | 4 | 0/8 | 0% |
+| 1.8 attachments | L | 4 | 7/14 (Progress lines) | 50% |
 | 1.12 location index | L | 4 | 0/10 | 0% |
 | 1.13 organization index | L | 4 | 0/6 | 0% |
-| 1.14 search across indices | L | 4 | 0/6 | 0% |
+| 1.14 search across indices | L | 4 | 7/8 | 88% |
 | 1.17 field interviews | L | 4 | 0/9 | 0% |
 | 1.20R retention | L | 4 | 0/8 | 0% |
-| 1.23 field-usable layout | M | 2 | 2/8 | 25% |
+| 1.23 field-usable layout | M | 2 | 3/9 | 33% |
 | 1G.1, 1G.3, 1G.4, 1G.5 | XL | 8 each | not built (gated) | 0% |
 | 1G.2, 1G.6 | L | 4 each | not built (gated) | 0% |
-| **Total** | | 156 | | **42.4%** (57.1% without 1G, weight 116) |
+| **Total** | | 156 | | **46.9%** (63.1% without 1G, weight 116) |
 
 **Update rule (one minute per merge).** When a build PR merges: add 1 to that item's "built" (the packet is deleted
 in the same PR, so `ls Documents/build-packets/<item>-pr*.md` gives the remaining count; total stays the same unless a
@@ -96,12 +99,13 @@ When an item finishes it becomes 100%; when a split or new PR changes a total, r
 files against the table every ten merges or so.
 
 **Assumptions that move the figure most.**
-- 1G at 0% (40 of 156 weight): the largest swing. A "port and fake" credit of 10% for 1G would give about 45%; leaving 1G out gives about 57%.
+- 1G at 0% (40 of 156 weight): the largest swing. A "port and fake" credit of 10% for 1G would give about 49.5%; leaving 1G out gives about 63%.
 - Size weights (these two figures are the 12 December ones, not recomputed): S/M/L/XL = 1/2/3/5 gives 43%; weighting by PR count instead of size gives 37%.
 - A built PR is one unit whatever its size: an early 1.11 PR (picklists) counts the same as a late one (disposition).
   Packets are not equal; 1.11 PR 3b was larger than most. This tends to overstate early progress by a few points.
-- Splits: 1.3R, 1.5, 1.11 and 1.23 are counted by packet, not by the spec's own item count; 1.5 and 1.23 are M but carry 11 and 8 PRs.
-- `web-citations` is not a roadmap ID (a React screens item the conductor tracks); without it the figure is 41.9%.
+- Splits: 1.3R, 1.5, 1.11 and 1.23 are counted by packet, not by the spec's own item count; 1.5 and 1.23 are M but carry 11 and 9 PRs.
+  1.8 is counted by its specification's Progress lines, because a part-built packet (PR 2, PR 3, PR 4) stays until its second half merges.
+- `web-citations` is not a roadmap ID (a React screens item the conductor tracks); without it the figure is 46.2%.
 - Not counted as progress: owner steps (1.6, 1.6I), the AWS bill report, and anything with no spec yet.
 
 The owner set the demo date aside on 4 December. The aim now is to finish the tier 1 features in

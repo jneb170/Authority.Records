@@ -37,10 +37,12 @@ using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.ReleaseNameLock;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Organization.Commands;
 using Modules.Records.Application.Picklists.Commands.ConvertLegacyDescriptorCodes;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.ValueObjects;
+using OfficerOfRecordRoles = Modules.Records.Domain.Entities.OfficerOfRecordRoles;
 using Modules.Records.UI.Helpers;
 using Modules.Records.UI.Services;
 using Shared.Infrastructure.Identity;
@@ -438,9 +440,10 @@ internal static partial class DemoDataset
         string Key, string Num, string Cfs, string Summary, string PlaceKey, TimeSpan Ago,
         string[] Charges, string Narrative, RecordStatus Status, bool SubmitForReview = false);
 
+    /// <param name="Finalize">Finalized and left open (post-MVP item 1, PR 2): the arrest a served warrant is linked to (<see cref="DemoWarrants"/>).</param>
     private sealed record ArrestSeed(
         string Key, string PersonKey, string IncidentKey, string PlaceKey, string ArrestType,
-        TimeSpan Ago, string[] Charges, string? Narrative, bool Close);
+        TimeSpan Ago, string[] Charges, string? Narrative, bool Close, bool Finalize = false);
 
     /// <summary>The seeded citation's description, by which the demo's later steps find it (<see cref="DemoNibrsSubmissions"/>).</summary>
     internal static string CitationDescription(string key) => CitationSeeds.Single(s => s.Key == key).Description;
@@ -759,7 +762,7 @@ internal static partial class DemoDataset
         new("carter-warrant", "carter", "burglary", "willow1450", "Warrant", Days(5) + Hours(2), [BurglaryOfBuilding],
             "Served the burglary warrant at the arrestee's residence, Link at Plano Apartments, 1045 15th Pl #208. Marcus Carter answered the door and was taken into custody without incident. " +
             "A black duffel bag matching the one in the store footage was in plain view in the living room and was seized as evidence.",
-            Close: false),
+            Close: false, Finalize: true),
         new("reyes-robbery", "reyes", "robbery", "quickstop", "OnView", Hours(6), [Robbery, EvadingArrest],
             "Arrestee fled on foot when ordered to stop and was detained after a two-block foot pursuit. He was positively identified by the victim in a field show-up. " +
             "$180 in mixed bills was recovered from his jacket pocket. He was transported to the county jail.",
@@ -772,14 +775,14 @@ internal static partial class DemoDataset
     [
         new("brooks-insurance", "brooks", "collision", "5th-main", Days(12) + Hours(6),
             "No proof of financial responsibility after a collision at 15th St & K Ave.", ["No Insurance (FMFR)"],
-            "TC 601.191", "ramirez"),
+            "TC 601.191", "chen"),
         // Not public intoxication: CCP 14.06(b) does not allow a citation in place of arrest for PC 49.02.
         new("simmons-dc", "simmons", "taproom", "taproom", Days(4),
             "Disorderly conduct: subject shouted profanities at patrons in the parking lot of The Fillmore Pub after a fight, tending to incite another.", ["Disorderly Conduct"],
             "PC 42.01(a)(1)", "chen"),
         new("foster-theft", "foster", "shoplift", "mall", Days(1) + Hours(1),
             "Theft of merchandise valued at $64.18 from Walmart Neighborhood Market.", ["Theft Under $100"],
-            "PC 31.03(e)(1)", "ramirez"),
+            "PC 31.03(e)(1)", "chen"),
         new("morales-stop", "morales", null, "oak-center", Days(5) + Hours(9),
             "Traffic stop for a stop sign violation at 14th St & H Ave. Driver unlicensed and uninsured.", ["Driving Without License", "No Insurance (FMFR)"],
             "TC 544.010; TC 521.021; TC 601.191", "chen"),
@@ -810,12 +813,15 @@ internal static partial class DemoDataset
         public Dictionary<string, Guid> Arrests { get; } = new();
         public Dictionary<string, Guid> Citations { get; } = new();
         public int Failures { get; private set; }
+        /// <summary>The demo officers' accounts by key (<see cref="DemoOfficers"/>); empty when none could be made.</summary>
+        private IReadOnlyDictionary<string, Guid> _officers = new Dictionary<string, Guid>();
 
         public async Task RunAsync()
         {
             await Step("seed picklists", SeedPicklistsAsync);
             await Step("seed charges", SeedChargesAsync);
             await LoadLookupsAsync();
+            await Step("give the demo officers their badges", SeedOfficerBadgesAsync);
 
             foreach (var place in Places)
                 await Step($"location {place.Key}", () => CreateLocationAsync(place));
@@ -1075,6 +1081,39 @@ internal static partial class DemoDataset
                 ExpectedVersion: created.ContentVersion));
 
             await _sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, id, "Initial report", s.Narrative));
+            await Step($"name the officers of incident {s.Key}", () => NameIncidentOfficersAsync(s, id, details));
+        }
+
+        /// <summary>
+        /// The demo officers' accounts, and their badges in the agency, so the reports name them with the number they
+        /// carry (post-MVP item 1, PR 2). Before the reports, which copy the badge when they name an officer.
+        /// </summary>
+        private async Task SeedOfficerBadgesAsync()
+        {
+            _officers = await DemoOfficers.FindAsync(sp.GetRequiredService<UserManager<ApplicationUser>>());
+            foreach (var officer in DemoOfficers.All.Where(o => _officers.ContainsKey(o.Key)))
+                await _sender.Send(new SetBadgeNumberCommand(_officers[officer.Key], officer.Badge));
+        }
+
+        /// <summary>
+        /// Names the report's reporting and assisting officers, as its narrative tells it, in a save of its own: the first
+        /// save moved the report's date, and naming another user the reporting officer waits for a save that keeps it.
+        /// </summary>
+        private async Task NameIncidentOfficersAsync(IncidentSeed s, Guid id, IncidentDetails details)
+        {
+            if (!DemoOfficers.ForIncidents.TryGetValue(s.Key, out var named))
+                return;
+            var officers = DemoOfficers.Choices(_officers,
+                [(OfficerOfRecordRoles.Reporting, named.Reporting), .. named.Assisting.Select(a => (OfficerOfRecordRoles.Assisting, (string?)a))]);
+            if (officers is null)
+                return;
+            var version = await db.Incidents.AsNoTracking().Where(i => i.Id == id).Select(i => i.ContentVersion).SingleAsync();
+            await _sender.Send(new SaveIncidentPageCommand(
+                id, details,
+                LocationId: Locations[s.PlaceKey],
+                OccurredOn: Ago(s.Ago),
+                ExpectedVersion: version,
+                Officers: officers));
         }
 
         private async Task CreateArrestAsync(ArrestSeed s)
@@ -1111,6 +1150,23 @@ internal static partial class DemoDataset
 
             if (s.Narrative is not null)
                 await _sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrest.Id, "Arrest narrative", s.Narrative));
+
+            // The arresting and transporting officers, in a save that changes nothing else (as on the incident above).
+            if (DemoOfficers.ForArrests.TryGetValue(s.Key, out var named)
+                && DemoOfficers.Choices(_officers,
+                    (OfficerOfRecordRoles.Arresting, named.Arresting), (OfficerOfRecordRoles.Transporting, named.Transporting)) is { } officers)
+                await Step($"name the officers of arrest {s.Key}", async () =>
+                {
+                    var version = await db.Arrests.AsNoTracking().Where(a => a.Id == arrest.Id).Select(a => a.ContentVersion).SingleAsync();
+                    await _sender.Send(new SaveArrestPageCommand(
+                        arrest.Id, nameId, arrestedAt,
+                        ArrestTypeId: Pick(PicklistTypes.ArrestType, s.ArrestType),
+                        ArrestNum: arrest.ArrestNum ?? string.Empty,
+                        LocationId: locationId,
+                        PrimaryIncidentId: incident.Id,
+                        ExpectedVersion: version,
+                        Officers: officers));
+                });
         }
 
         private async Task CreateCitationAsync(CitationSeed s)
@@ -1167,9 +1223,10 @@ internal static partial class DemoDataset
             {
                 var id = Arrests[s.Key];
                 await Step($"open arrest {s.Key}", () => _sender.Send(new OpenArrestCommand(id)));
-                if (!s.Close) continue;
-                await Step($"finalize arrest {s.Key}", () => _sender.Send(new FinalizeArrestCommand(id)));
-                await Step($"close arrest {s.Key}", () => _sender.Send(new CloseArrestCommand(id)));
+                if (s.Close || s.Finalize)
+                    await Step($"finalize arrest {s.Key}", () => _sender.Send(new FinalizeArrestCommand(id)));
+                if (s.Close)
+                    await Step($"close arrest {s.Key}", () => _sender.Send(new CloseArrestCommand(id)));
             }
         }
 
