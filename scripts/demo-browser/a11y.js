@@ -113,6 +113,7 @@ const DEFAULT_PAGES = [
   // loaded once and checked in both themes without re-navigating or re-taking locks).
   ...[
     { route: '/app/sign-in', who: 'anon' },
+    { route: '/app/about', who: 'anon' },
     { route: '/app/', as: 'home' },
     { route: '/app/', clicks: ['button:has-text("Go to")'], waitFor: '[role="combobox"]', as: 'command palette' },
     { route: '/app/incidents' },

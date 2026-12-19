@@ -1,7 +1,7 @@
 // Signing in with the web app's accounts and second factor (POST /api/v1/auth/sign-in, /sign-in/mfa), and the public
 // demo's visitor sign-in through the existing Razor handler (Documents/specs/frontend-shell.md, "Sign-in").
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LogIn, PlayCircle } from 'lucide-react';
 import { antiforgeryToken } from '../../api/client';
@@ -218,6 +218,9 @@ function DemoSignIn({ returnTo }: { returnTo: string }) {
         <PlayCircle aria-hidden="true" />
         Explore the live demo
       </Button>
+      <Link className={styles.aboutLink} to="/about">
+        What this demo shows
+      </Link>
     </form>
   );
 }
