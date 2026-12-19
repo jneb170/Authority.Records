@@ -310,6 +310,8 @@ function LongSelectField({
   const empty = options.find((o) => o.id === '');
   const prepared = useMemo(() => prepareOptions(options.filter((o) => o.id !== '')), [options]);
   const chosen = current === null ? undefined : options.find((o) => o.id === current);
+  // What the box shows while nothing is typed: the choice's name, or a code not in the list as it is.
+  const shownText = chosen?.label ?? current ?? '';
   const { shown, total } = useMemo(() => filterOptions(prepared, query ?? ''), [prepared, query]);
 
   const entries: LongEntry[] = [];
@@ -345,14 +347,14 @@ function LongSelectField({
   return (
     <ComboBox
       items={entries}
-      inputValue={query ?? chosen?.label ?? ''}
+      inputValue={query ?? shownText}
       onInputChange={(text) => {
-        const shown = chosen?.label ?? '';
-        if (text === shown || text === justChosen.current) setQuery(null);
+        if (text === shownText || text === justChosen.current) setQuery(null);
         // Typed into the choice shown in the box (a click put the caret inside it): the typed letters are a new
         // search, not an edit of the name.
-        else if (query === null && shown) setQuery(insertedInto(shown, text) ?? text);
+        else if (query === null && shownText) setQuery(insertedInto(shownText, text) ?? text);
         else setQuery(text);
+        justChosen.current = null;
       }}
       selectedKey={current}
       onSelectionChange={(key) => {
@@ -382,9 +384,11 @@ function LongSelectField({
           onFocus={(e) => {
             if (query === null) e.currentTarget.select();
           }}
-          // On Tab as well as on blur: React Aria puts the choice back in the box on Tab, before the blur.
+          // On Tab and Enter as well as on blur: React Aria puts the choice back in the box on those keys, before
+          // the blur. Not when an option is highlighted: React Aria has just chosen it.
           onKeyDown={(e) => {
-            if (e.key === 'Tab') leave();
+            if ((e.key === 'Tab' || e.key === 'Enter') && !e.currentTarget.getAttribute('aria-activedescendant'))
+              leave();
           }}
           onBlur={leave}
         />

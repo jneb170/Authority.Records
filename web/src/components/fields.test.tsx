@@ -212,6 +212,39 @@ describe('SelectField with a very long list', () => {
     expect(within(list).getByRole('option', { name: 'FORD · FORD' })).toBeInTheDocument();
   });
 
+  it('chooses a code typed in full on Enter', async () => {
+    const chosen = vi.fn();
+    render(<Harness onChange={chosen} />);
+    const user = userEvent.setup();
+    const box = screen.getByRole('combobox', { name: 'Make' });
+    await user.click(box);
+    await user.keyboard('ford{Enter}');
+    expect(chosen).toHaveBeenLastCalledWith('FORD');
+    expect(box).toHaveValue('FORD · FORD');
+  });
+
+  it('keeps the option highlighted with the arrow keys over a code typed in full', async () => {
+    const chosen = vi.fn();
+    render(<Harness onChange={chosen} />);
+    const user = userEvent.setup();
+    const box = screen.getByRole('combobox', { name: 'Make' });
+    await user.click(box);
+    await user.keyboard('ford');
+    await screen.findByRole('listbox');
+    // Not set, FORD, then MBH: the third option down.
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+    expect(box.getAttribute('aria-activedescendant')).toBeTruthy();
+    await user.tab();
+    expect(chosen).toHaveBeenLastCalledWith('MBH');
+    expect(chosen).toHaveBeenCalledTimes(1);
+    expect(box).toHaveValue('MBH · MOBILE HOMES BY FORD-STYLE');
+  });
+
+  it('shows a saved code that is not in the list as it is', () => {
+    render(<SelectField label="Make" options={makes} selectedKey="GONE" />);
+    expect(screen.getByRole('combobox', { name: 'Make' })).toHaveValue('GONE');
+  });
+
   it('can be cleared with Not set', async () => {
     const chosen = vi.fn();
     render(<Harness onChange={chosen} />);
