@@ -472,7 +472,7 @@ export function personSummary(
   return parts.length === 0 ? 'No description' : parts.join(' · ');
 }
 
-/** The hint under an age field: the forms the save reads, from the lists. */
+/** The help (InfoTip) of an age field: the forms the save reads, from the lists. */
 export function ageHint(lists: NibrsCodeLists, victim: boolean): string {
   const codes = lists.rules.ageCodes.codes
     .filter((c) => victim || !lists.rules.victimOnlyAgeCodes.includes(c.code))

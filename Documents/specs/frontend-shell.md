@@ -346,7 +346,9 @@ no longer stands under the field on every visit. Every shared field takes it as 
 - **The (i).** A React Aria `DialogTrigger`: a button named "Help", with the field's label as its description (a name
   holding the label would also answer a search for the field's own control by its label), at least `--link-target`
   (24 px at a desk, the touch target with a touch screen; layout rule R2) with negative block margins so a label with
-  help is no taller than its neighbours. A press, a tap, or Enter or Space opens a popover dialog named "Help: <label>";
+  help is no taller than its neighbours. With a touch screen the lower 8 to 10 px of its box lie under the top of the
+  control, which is painted over it and takes a tap there, so about 34 px of it answers a tap (24 px is WCAG 2.5.8's
+  minimum). A press, a tap, or Enter or Space opens a popover dialog named "Help: <label>";
   Escape, a press outside or the button again closes it, and focus returns to the button. It is a Tab stop after the
   label (the owner's question 1, recommended answer taken). It carries `data-info-tip`, and every "focus the field's
   first button" selector skips it (`useFocusFirstInvalid`, the dialogs that focus their first field), since it comes
@@ -356,8 +358,8 @@ no longer stands under the field on every visit. Every shared field takes it as 
   it. A field with no help renders as it did, with no (i).
 - **Which note goes where.** `description` stays visible for what the user must see while entering: an error or a load
   failure, a refusal or what the user's role cannot do, a warning or caution (legal, privacy, the audit trail, a record
-  that cannot be changed afterwards, what a change overwrites, officer safety), the record's state or a live preview or count, the time zone a
-  time is entered in, and a short limit ("Optional.", "Up to 50 characters.", "8 digits, if any."). Anything else that
+  that cannot be changed afterwards, what a change overwrites, officer safety), the record's state or a live preview or
+  count, the time zone a time is entered in, and a short limit ("Optional.", "Up to 50 characters.", "8 digits, if any."). Anything else that
   explains what a field is for or how it is used is `help`. A note that held both was split (a zone kept visible, the
   explanation moved; "Optional." kept, the rest moved). An example moved into the `placeholder` where the box is always
   editable (a search box, a dialog, the agency setup): the name pickers ("Doe or Doe, J"), the location, incident,

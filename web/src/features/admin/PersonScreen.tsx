@@ -435,8 +435,7 @@ function AssignDialog({
         ) : (
           <SelectField
             label="Shift"
-            description="Optional."
-            help="Only active shifts are offered."
+            description="Optional. Only active shifts are offered."
             options={shiftOptions}
             selectedKey={values.shift}
             onSelectionChange={set('shift')}
