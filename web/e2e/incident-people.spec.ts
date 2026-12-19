@@ -117,6 +117,49 @@ test('a person is added from the name index in a role, their row saved and read 
   noErrors();
 });
 
+test('someone not identified is added from Add person with how they looked, an estimated age and a description', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const id = await createIncident(page);
+  await page.goto(`/app/incidents/${id}`);
+  const people = page.getByRole('region', { name: 'People' });
+  await people.getByRole('button', { name: 'Add person' }).click();
+  // A React Aria checkbox: Space on the box, as from the keyboard.
+  const notIdentified = people.getByRole('checkbox', { name: 'Not identified (an unknown person)' });
+  await notIdentified.focus();
+  await page.keyboard.press('Space');
+  await expect(notIdentified).toBeChecked();
+  // No name search: the person is described instead.
+  await expect(people.getByRole('combobox', { name: /Person \(required\)/ })).toHaveCount(0);
+  await people.getByRole('button', { name: /Role/ }).click();
+  const role = page.getByRole('option').first();
+  const roleLabel = ((await role.textContent()) ?? '').trim();
+  await role.click();
+  await people.getByRole('button', { name: /Sex$/ }).click();
+  await page.getByRole('option', { name: 'Male', exact: true }).click();
+  await people.getByRole('textbox', { name: 'Height' }).fill('510');
+  await people.getByRole('textbox', { name: /Estimated age, from/ }).fill('20');
+  await people.getByRole('textbox', { name: /Estimated age, to/ }).fill('30');
+  const description = `Red hooded sweatshirt, fled north ${Date.now()}`;
+  await people.getByRole('textbox', { name: /Description and clothing/ }).fill(description);
+  await people.getByRole('button', { name: 'Add to the report' }).click();
+
+  await expect(people.getByText(`Unidentified person added to the report as ${roleLabel} 1.`)).toBeVisible();
+  const heading = people.getByRole('heading', { name: `${roleLabel} 1: Unknown` });
+  await expect(heading).toBeFocused();
+
+  // Read back from the server: the report's copy marked unidentified, the estimate and the description.
+  await page.reload();
+  const card = page.getByRole('listitem', { name: `${roleLabel} 1: Unknown` });
+  await expect(card.getByText('Unidentified', { exact: true })).toBeVisible();
+  await expect(card).toContainText('About 20 to 30');
+  await expect(card).toContainText('Male');
+  await expect(card).toContainText(description);
+  noErrors();
+});
+
 test('on an approved report a person is added only in an amendment, which Modify opens with a reason', async ({
   page,
 }) => {

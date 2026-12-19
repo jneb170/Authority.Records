@@ -18,6 +18,7 @@ const linkPerson = vi.fn();
 const updatePerson = vi.fn();
 const refreshPerson = vi.fn();
 const removePerson = vi.fn();
+const createName = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to, params }: { children: ReactNode; to: string; params?: Record<string, string> }) => (
@@ -41,12 +42,27 @@ let loadRoles: () => Promise<{ id: string; label: string; value: string }[]> = (
     { id: 'role-witness', label: 'Witness', value: 'W' },
   ]);
 
+// The name's own picklists, for someone not identified; every other list is the roles.
+const namePicklists: Record<string, { id: string; label: string; value: string }[]> = {
+  Sex: [
+    { id: 'sex-m', label: 'Male', value: 'M' },
+    { id: 'sex-f', label: 'Female', value: 'F' },
+  ],
+  Race: [{ id: 'race-w', label: 'White', value: 'W' }],
+  Ethnicity: [],
+  HairColor: [{ id: 'hair-brn', label: 'Brown', value: 'BRO' }],
+  EyeColor: [],
+};
 vi.mock('../../api/lookups', async (original) => ({
   ...(await original<typeof import('../../api/lookups')>()),
   picklistQuery: (type: string) => ({
     queryKey: ['picklists', type],
-    queryFn: () => loadRoles(),
+    queryFn: () => namePicklists[type] ?? loadRoles(),
   }),
+}));
+vi.mock('../../api/names', async (original) => ({
+  ...(await original<typeof import('../../api/names')>()),
+  createName: (...args: unknown[]) => createName(...args),
 }));
 // The name index search is the Arrests track's (tested there): here a choice is one button.
 vi.mock('../arrests/ArresteePicker', () => ({
@@ -172,7 +188,7 @@ beforeEach(() => {
       { id: 'role-victim', label: 'Victim', value: 'V' },
       { id: 'role-witness', label: 'Witness', value: 'W' },
     ]);
-  for (const f of [linkPerson, updatePerson, refreshPerson, removePerson]) f.mockReset();
+  for (const f of [linkPerson, updatePerson, refreshPerson, removePerson, createName]) f.mockReset();
 });
 
 describe('a half-filled Add form when the rules stop offering Add (Save released the lock)', () => {
@@ -718,5 +734,160 @@ describe('changing the people', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the roles');
     expect(screen.getByRole('button', { name: /Role/ })).toHaveTextContent('Victim');
     expect(screen.getByRole('button', { name: /Role/ })).not.toHaveTextContent("not in your agency's list");
+  });
+});
+
+describe('someone not identified (usability item 5)', () => {
+  const writer = ['records.read', 'records.write', 'name.read', 'name.write', 'picklist.read'];
+  const unknownPerson = (over: Partial<ReportPerson> = {}) =>
+    person({
+      involvementId: 'inv-u',
+      nameId: 'name-u',
+      nameRecordNumber: 5001,
+      roleId: 'role-witness',
+      roleLabel: 'Witness',
+      sequenceNumber: 1,
+      statementTaken: null,
+      estimatedAgeLow: 20,
+      estimatedAgeHigh: 30,
+      descriptionAtTime: 'Red hoodie',
+      ageAtTime: null,
+      snapshot: {
+        ...(person().snapshot as ReportPersonSnapshot),
+        displayName: 'Unknown',
+        lastOrBusinessName: 'Unknown',
+        firstName: null,
+        dateOfBirth: null,
+        isUnidentified: true,
+      },
+      ...over,
+    });
+  const created = { recordNumber: 5001, linkedToExisting: false, detailsProposed: false, name: { id: 'name-u' } };
+
+  async function describeSomeone() {
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Not identified (an unknown person)' }));
+    await userEvent.click(screen.getByRole('button', { name: /Role/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Witness' }));
+    await userEvent.click(screen.getByRole('button', { name: /Sex/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Male' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Height' }), '510');
+    await userEvent.type(screen.getByRole('textbox', { name: /Estimated age, from/ }), '20');
+    await userEvent.type(screen.getByRole('textbox', { name: /Estimated age, to/ }), '30');
+    await userEvent.type(screen.getByRole('textbox', { name: /Description and clothing/ }), 'Red hoodie');
+  }
+
+  it('is not offered to a user who may not create names, and the form says where it is done', async () => {
+    show(all);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    expect(screen.queryByRole('checkbox', { name: /Not identified/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/added on the Names screen as an unidentified person/)).toBeInTheDocument();
+  });
+
+  it('creates an unidentified name, puts it on the report in the role and saves its age and description', async () => {
+    createName.mockResolvedValue(created);
+    linkPerson.mockResolvedValue({ involvementId: 'inv-u', linkedToExisting: false });
+    updatePerson.mockImplementation(async () => {
+      persons = { people: [unknownPerson()], arrestees: [] };
+      return { involvementId: 'inv-u' };
+    });
+    const { onActivity } = show(all, writer);
+    await describeSomeone();
+    expect(onActivity).toHaveBeenCalled();
+    // The name search is not asked for.
+    expect(screen.queryByRole('button', { name: 'Person (required)' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add to the report' }));
+
+    expect(createName).toHaveBeenCalledWith(
+      expect.objectContaining({
+        nameType: 'Person',
+        isUnidentified: true,
+        lastOrBusinessName: 'Unknown',
+        sexId: 'sex-m',
+        heightInches: 70,
+      }),
+    );
+    expect(linkPerson).toHaveBeenCalledWith('inc-1', 'name-u', 'role-witness');
+    expect(updatePerson).toHaveBeenCalledWith('inc-1', 'inv-u', {
+      roleId: 'role-witness',
+      statementTaken: null,
+      estimatedAgeLow: 20,
+      estimatedAgeHigh: 30,
+      descriptionAtTime: 'Red hoodie',
+    });
+    expect(await screen.findByText('Unidentified person added to the report as Witness 1.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Witness 1: Unknown' })).toHaveFocus());
+  });
+
+  it('sends nothing while the role or an age is wrong, and lists what to fix', async () => {
+    show(all, writer);
+    await userEvent.click(await screen.findByRole('button', { name: /Add person/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Not identified (an unknown person)' }));
+    await userEvent.type(screen.getByRole('textbox', { name: /Estimated age, from/ }), '40');
+    await userEvent.type(screen.getByRole('textbox', { name: /Estimated age, to/ }), '30');
+    await userEvent.click(screen.getByRole('button', { name: 'Add to the report' }));
+    const summary = await screen.findByRole('alert', { name: '2 fields need attention' });
+    expect(within(summary).getByText(/Role is required/)).toBeInTheDocument();
+    expect(within(summary).getByText(/The lower estimated age cannot be above the higher one/)).toBeInTheDocument();
+    expect(createName).not.toHaveBeenCalled();
+    expect(linkPerson).not.toHaveBeenCalled();
+  });
+
+  it('puts the name already created on the report when the first add was refused, and fixes how they looked', async () => {
+    createName.mockResolvedValue(created);
+    linkPerson
+      .mockRejectedValueOnce(
+        new ApiProblem(422, { code: 'incident.amendment.required', status: 422, detail: 'This report is approved.' }),
+      )
+      .mockResolvedValue({ involvementId: 'inv-u', linkedToExisting: false });
+    updatePerson.mockResolvedValue({ involvementId: 'inv-u' });
+    show(all, writer);
+    await describeSomeone();
+    await userEvent.click(screen.getByRole('button', { name: 'Add to the report' }));
+    expect(await screen.findByText('Could not add the person')).toBeInTheDocument();
+    expect(screen.getByText(/Their name record \(No\. 5001\) was created/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Height' })).toHaveAttribute('readonly');
+    expect(screen.getByRole('checkbox', { name: /Not identified/ })).toHaveAttribute('aria-readonly', 'true');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add to the report' }));
+    await screen.findByText('Unidentified person added to the report.');
+    expect(createName).toHaveBeenCalledTimes(1);
+    expect(linkPerson).toHaveBeenLastCalledWith('inc-1', 'name-u', 'role-witness');
+  });
+
+  it('places the name’s validation errors on their fields and creates nothing', async () => {
+    createName.mockRejectedValue(
+      new ApiProblem(422, {
+        code: 'validation',
+        status: 422,
+        errors: { WeightLbs: ['Weight must be between 1 and 1000 lbs.'] },
+      }),
+    );
+    show(all, writer);
+    await describeSomeone();
+    await userEvent.click(screen.getByRole('button', { name: 'Add to the report' }));
+    const summary = await screen.findByRole('alert', { name: '1 field needs attention' });
+    expect(within(summary).getByText(/Weight must be between 1 and 1000 lbs/)).toBeInTheDocument();
+    expect(linkPerson).not.toHaveBeenCalled();
+  });
+
+  it('says when the person was added but their age and description were not saved', async () => {
+    createName.mockResolvedValue(created);
+    linkPerson.mockImplementation(async () => {
+      persons = {
+        people: [unknownPerson({ estimatedAgeLow: null, estimatedAgeHigh: null, descriptionAtTime: null })],
+        arrestees: [],
+      };
+      return { involvementId: 'inv-u', linkedToExisting: false };
+    });
+    updatePerson.mockRejectedValue(new ApiProblem(409, { code: 'concurrency', status: 409 }));
+    show(all, writer);
+    await describeSomeone();
+    await userEvent.click(screen.getByRole('button', { name: 'Add to the report' }));
+    expect(
+      await screen.findByText(
+        'Unidentified person added to the report as Witness 1, but the estimated age and description were not saved. Edit the person to give them again.',
+      ),
+    ).toBeInTheDocument();
   });
 });
