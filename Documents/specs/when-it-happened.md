@@ -71,7 +71,8 @@ recommendations stand under the project's rule, and the owner can change them:
   changed it (untouched, the server takes the minute it creates the report by its own clock, so a device clock ahead of
   the server's is not refused), and the span with the follow-up save (`createIncident.ts`); the editor
   sends untouched times back exactly as stored (`toUpdateRequest`). The form's checks (`incidentFormSchema`) mirror the
-  server's order and future rules in its words (`timeOrderMessages`); the error summary and the server's field names
+  server's order and future rules in its words (`timeOrderMessages`), the future with five minutes for a device clock
+  behind the server's (a stored Reported on is the server's minute); the error summary and the server's field names
   map through `whenLabels` and `whenServerFields`. A partly saved create hands the span to the editor (`handover.ts`).
 - **Demo.** Seeded incidents get a Reported on twenty minutes after they occurred; the burglary at Walgreens
   (26-004512) occurred from 02:47 to 02:58 and was reported at 06:40, on its seeded day (`DemoDataset.SeedTimes`).

@@ -111,7 +111,9 @@ export const incidentFormSchema = (
       const from = instantOf(v.occurredOn, v.occurredOnChoice, zone, modes);
       const to = instantOf(v.occurredTo, v.occurredToChoice, zone, modes);
       const reported = instantOf(v.reportedOn, v.reportedOnChoice, zone, modes);
-      const now = Date.now();
+      // The server refuses a time after its own clock; this device's may be behind it, and a stored Reported on is the
+      // server's minute, so the screen allows five minutes and leaves anything nearer to the server.
+      const now = Date.now() + 5 * 60_000;
       const issue = (path: TimeField, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
       if (v.occurredTo && !v.occurredOn) issue('occurredTo', timeOrderMessages.toNeedsStart);
       else if (from !== null && to !== null && to < from) issue('occurredTo', timeOrderMessages.toBeforeStart);

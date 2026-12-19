@@ -93,6 +93,18 @@ describe('when it happened (post-MVP item 2)', () => {
     ]);
   });
 
+  it("leaves a time just ahead of this device's clock to the server, whose clock a stored time came from", () => {
+    // This device reads 26 November 2026, 14:00 in Chicago (20:00 UTC).
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.UTC(2026, 10, 26, 20, 0));
+    try {
+      expect(issues({ reportedOn: '2026-11-26T14:02' })).toEqual([]);
+      expect(issues({ reportedOn: '2026-11-26T14:10' })).toEqual([['reportedOn', timeOrderMessages.reportedInFuture]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('refuses an end or a report time in the future', () => {
     expect(issues({ occurredOn: '2026-11-26T02:00', occurredTo: '2099-01-01T00:00' })).toEqual([
       ['occurredTo', timeOrderMessages.toInFuture],
