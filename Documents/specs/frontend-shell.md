@@ -348,11 +348,11 @@ no longer stands under the field on every visit. Every shared field takes it as 
   (24 px at a desk, the touch target with a touch screen; layout rule R2) with negative block margins so a label with
   help is no taller than its neighbours. With a touch screen the lower 8 to 10 px of its box lie under the top of the
   control, which is painted over it and takes a tap there, so about 34 px of it answers a tap (24 px is WCAG 2.5.8's
-  minimum). A press, a tap, or Enter or Space opens a popover dialog named "Help: <label>";
-  Escape, a press outside or the button again closes it, and focus returns to the button. It is a Tab stop after the
-  label (the owner's question 1, recommended answer taken). It carries `data-info-tip`, and every "focus the field's
-  first button" selector skips it (`useFocusFirstInvalid`, the dialogs that focus their first field), since it comes
-  before the control.
+  minimum). A press, a tap, or Enter or Space opens a popover dialog named "Help: <label>"; Escape, a press outside or
+  the button again closes it, and focus returns to the button. It is a Tab stop after the label (the owner's ruling,
+  `rulings/usability.md`, 19 December). It carries `data-info-tip`, and every "focus the field's first button"
+  selector skips it (`useFocusFirstInvalid`, the dialogs that focus their first field), since it comes before the
+  control.
 - **Read with the field.** The help is also the field's description, visually hidden after the visible description
   (`FieldDescription`, `FieldHelpText`), so a screen reader reads it with the field as before; the popover only shows
   it. A field with no help renders as it did, with no (i).
