@@ -13,12 +13,23 @@ test('a signed-out visit goes to sign-in and comes back to the page asked for', 
 });
 
 test('the public About page is reached from sign-in without a session', async ({ page }) => {
+  const noErrors = watchForErrors(page);
   await page.goto('/app/sign-in');
   await page.getByRole('link', { name: 'What this demo shows' }).click();
   await expect(page).toHaveURL(/\/app\/about$/);
   await expect(page.getByRole('heading', { level: 1, name: 'About this demo' })).toBeVisible();
   await page.getByRole('link', { name: 'Go to sign-in' }).click();
   await expect(page).toHaveURL(/\/app\/sign-in/);
+  // A direct load works too, and asks the server for nothing but the demo switch.
+  const apiCalls: string[] = [];
+  page.on('request', (r) => {
+    const path = new URL(r.url()).pathname;
+    if (path.startsWith('/api/') && path !== '/api/v1/auth/options') apiCalls.push(path);
+  });
+  await page.goto('/app/about');
+  await expect(page.getByRole('heading', { level: 1, name: 'About this demo' })).toBeVisible();
+  expect(apiCalls).toEqual([]);
+  noErrors();
 });
 
 test('a wrong password stays on the form with one message for every failure', async ({ page }) => {

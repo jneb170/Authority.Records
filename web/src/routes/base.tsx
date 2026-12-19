@@ -1,11 +1,11 @@
 // The routes every area hangs its screens from: the root (focus after navigation) and `signedInRoute`, which checks
 // the session and wraps screens in the layout. An area's routes.tsx imports `signedInRoute` from here.
 import { QueryClient } from '@tanstack/react-query';
-import { createRootRouteWithContext, createRoute, Outlet, redirect } from '@tanstack/react-router';
+import { createRootRouteWithContext, createRoute, notFound, Outlet, redirect } from '@tanstack/react-router';
 import { createContext, useContext } from 'react';
 import { z } from 'zod';
 import { currentReturnPath } from '../auth/returnPath';
-import { sessionQuery } from '../auth/session';
+import { sessionQuery, signInOptionsQuery } from '../auth/session';
 import { AboutDemoScreen } from '../features/auth/AboutDemoScreen';
 import { SignInScreen } from '../features/auth/SignInScreen';
 import { AppShell } from '../layout/AppShell';
@@ -40,10 +40,17 @@ export const signInRoute = createRoute({
   },
 });
 
-/** The public "About this demo" page (roadmap 0.1): no session needed, and it calls no API. */
+/**
+ * The public "About this demo" page (roadmap 0.1): no session needed. It says the data is fictional, so it exists only
+ * where the demo sign-in is on (the anonymous GET /api/v1/auth/options); anywhere else the address is not found.
+ */
 export const aboutRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/about',
+  beforeLoad: async ({ context }) => {
+    const options = await context.queryClient.ensureQueryData(signInOptionsQuery);
+    if (!options.demoSignIn) throw notFound();
+  },
   component: AboutDemoScreen,
 });
 

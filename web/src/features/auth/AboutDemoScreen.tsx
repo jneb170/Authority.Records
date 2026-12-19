@@ -1,5 +1,6 @@
 // The public "About this demo" page (roadmap 0.1, landing page): what the demo shows, that all of it is fictional, how
-// to explore it, and where to read how it is built. Public like the sign-in page; it calls no API.
+// to explore it, and where to read how it is built. Public like the sign-in page, and shown only where the demo
+// sign-in is on (routes/base.tsx); the page itself calls no API.
 import { useEffect, useRef } from 'react';
 import { Link } from '@tanstack/react-router';
 import styles from './AboutDemoScreen.module.css';
@@ -41,21 +42,21 @@ export function AboutDemoScreen() {
           <li>Incident reports from draft to supervisor approval, with narratives, people, vehicles and property.</li>
           <li>Arrests and citations linked to incidents, with charges from a code catalog.</li>
           <li>Case management: assignment, screening, tasks and filing with the prosecutor.</li>
-          <li>The master name, vehicle, property and location indexes, with duplicate review and merge.</li>
+          <li>The master name, vehicle, property and location indexes, with duplicate checks, and duplicate review and merge for names.</li>
           <li>Search across records, standard reports and an analytics page.</li>
           <li>NIBRS segments checked in the report, and warrants and protection orders.</li>
           <li>Roles and permissions checked on the server, record locks, and an audit trail of who viewed what.</li>
         </ul>
         <p className={styles.muted}>
-          Not everything on the roadmap is built. The submission file to the state is not, and neither is a custom
-          report builder.
+          Not everything on the roadmap is built. For example, only juvenile records are withheld by rule today; the
+          sensitive and internal restriction kinds are planned.
         </p>
 
         <h2>How to explore it</h2>
         <ul>
           <li>
-            Press <strong>Explore the live demo</strong> on the sign-in page. Each press creates a new visitor who is a
-            supervisor at a fictional agency, so you can approve reports and open every screen.
+            Press <strong>Explore the live demo</strong> on the sign-in page. Each press starts a visitor who is a
+            supervisor at a fictional agency, so you can approve reports and open the supervisor's screens.
           </li>
           <li>Create or change anything you like. Visitors have an hourly limit on new records.</li>
           <li>The demo is reset to its starting data each night, so what you add will not last.</li>
@@ -71,16 +72,16 @@ export function AboutDemoScreen() {
         </p>
         <ul>
           <li>
-            <a href={`${repo}/blob/master/ARCHITECTURE.md`}>Architecture</a>
+            <a className="standaloneLink" href={`${repo}/blob/master/ARCHITECTURE.md`}>Architecture</a>
           </li>
           <li>
-            <a href={`${repo}/blob/master/Documents/rms-feature-roadmap.md`}>Roadmap</a>
+            <a className="standaloneLink" href={`${repo}/blob/master/Documents/rms-feature-roadmap.md`}>Roadmap</a>
           </li>
           <li>
-            <a href={`${repo}/tree/master/deploy/aws`}>Deployment code</a>
+            <a className="standaloneLink" href={`${repo}/tree/master/deploy/aws`}>Deployment code</a>
           </li>
           <li>
-            <a href={repo}>Source code</a>
+            <a className="standaloneLink" href={repo}>Source code</a>
           </li>
         </ul>
       </main>

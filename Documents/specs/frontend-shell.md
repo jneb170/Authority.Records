@@ -187,7 +187,7 @@ All of it goes through the existing API and pages; the shell adds no authenticat
   `Documents/ui-demo-plan-2026-11.md`, the classic sign-in page's own demo button lands in
   the app too: on `/app/`, or on the page its `returnUrl` names when that is a local,
   percent-encoded address other than the site root (`LoginModel.DemoLandingUrl`).
-- **About this demo** (roadmap 0.1): `/app/about` is a public page, like sign-in, that says the data is fictional, lists what the demo shows and how to explore it, and links the architecture, roadmap and deployment code. Sign-in links to it beside the demo button. It calls no API.
+- **About this demo** (roadmap 0.1): `/app/about` is a public page, like sign-in, that says the data is fictional, lists what the demo shows and how to explore it, and links the architecture, roadmap and deployment code. Sign-in links to it beside the demo button. Shown only where the demo sign-in is on (anonymous `GET /api/v1/auth/options`); elsewhere the address is not found.
 - **Token handling**: the antiforgery token is held in memory only, fetched again after
   sign-in, sign-out and any `antiforgery` 400. Before replaying a request after such a
   400, the client re-reads `/me`: it retries once only if the `userId` is unchanged;
