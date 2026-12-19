@@ -185,9 +185,9 @@ public sealed class ListExportFlowTests : MasterIndexHarness
         var lines = Lines(await Send(new ExportIncidentListCommand(query)));
         ActWith(null);
 
-        Assert.Equal(["Record", "Incident number", "Description", "Status", "Created"], lines[0].Split(','));
+        Assert.Equal(["Record", "Incident number", "Description", "Status", "Occurred from", "Occurred to", "Reported on", "Created"], lines[0].Split(','));
         var row = lines.Single(l => l.Contains("26-EXPNOARR")).Split(',');
-        Assert.Equal(5, row.Length);
+        Assert.Equal(8, row.Length);
     }
 
     [Fact]

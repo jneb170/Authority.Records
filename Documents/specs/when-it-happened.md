@@ -8,7 +8,7 @@ crime analysis work reads as the report date.
 
 Two PRs. PR 1 ("As built: PR 1") adds the times to the incident, the API, the create and edit screens, NIBRS DE 3 and
 the demo. PR 2 ("As built: PR 2") shows them where a report is read: the print, the release copy, the filing packet,
-the incident list, the exports, search and the reports.
+the incident list's export, search and the reports.
 
 ## Decisions
 
@@ -83,10 +83,34 @@ recommendations stand under the project's rule, and the owner can change them:
 
 ## As built: PR 2
 
-Not built yet.
+Every reader shows a time in the incident's own zone, with its stored offset (#134), as the print already showed the start.
+
+- **Print.** The front page's "Occurred" row gives "start to end" when an end was entered (each with its zone label,
+  `ReportPrinter.OccurredSpan`), and a new "Reported on" row follows it (`ReportPrinter.ReportedOn`); either says
+  "Not recorded" when empty.
+- **Release copy.** `incident.occurred` gives the same span, and a new basic-information element `incident.reported-on`
+  ("Reported on") follows it (the 1.19 spec's element catalog). Both are included in a basic copy from the start.
+- **Filing packet.** `FilingPacketOffense` keeps `OccurredOn` as the start and gains `OccurredTo` and `ReportedOn`
+  (optional, so a stored packet from before still reads); the PDF's "Occurred" row gives the span and a "Reported on" row
+  follows. The OpenAPI snapshot gains the two fields.
+- **Export.** The incident list's export gains "Occurred from", "Occurred to" and "Reported on" columns after "Status",
+  each as "2026-12-13 02:47" in the incident's zone, empty when not recorded. The screen's list keeps its columns.
+- **Search.** The date the search gives an incident is the day it occurred in its own zone, else the day it was reported.
+  It was the UTC date, so an evening incident showed the next day.
+- **Reports.** An incident with no occurred time counts on the day it was reported, in its zone, before the day it was
+  entered (`ReportFactBuilder`, 1.21 D3). It is still "date estimated" with no hour. `ReportFactBuilder.Version` is 4, so
+  every agency's facts rebuild once after the deploy. Old reports have no Reported on and count as before. The public
+  tables' check for drafts that would count in a period reads the same date (`PublicPeriods`).
+- **Wording.** The offense picker's hint and its two charge warnings said "the occurred-on date", a label the screen no
+  longer shows; they say "the date it occurred" (PR 1's last commit, found in the demo check).
 
 ## Not in either PR
 
 - A "time of day unknown" flag for incidents (1.2 Open questions, 1): an exact local midnight is still reported to
   NIBRS as an unknown hour.
 - Reported on for old reports (no backfill, decision 2).
+- The juvenile restriction still dates an incident with no occurred time by its creation, not its report time
+  (`RecordRestrictionStamper`). The two are minutes apart for a report started when the call came in. Moving it is an
+  access-control change, so it is left for queue item 6 (juvenile custody) or its own PR.
+- The incident list on the screen, the case list and the case search still show the start only. The duplicate check
+  still compares the start.

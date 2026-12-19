@@ -93,18 +93,19 @@ internal static class PublicPeriods
 
         if (table.Reads.Contains(Permissions.IncidentRead))
         {
-            // Incidents not yet out of Draft whose facts would count them in the period. OccurredOn and CreatedAt are UTC
-            // instants; each one's own date is worked out below as its facts will work it out.
+            // Incidents not yet out of Draft whose facts would count them in the period. OccurredOn, ReportedOnUtc and
+            // CreatedAt are UTC instants; each one's own date is worked out below as its facts will work it out.
             var low = from.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddDays(-MarginDays);
             var high = to.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddDays(1 + MarginDays);
             var drafts = await db.Incidents.AsNoTracking().ReadToDecide(access)
                 .Where(i => !i.IsDeleted && i.Status == RecordStatus.Draft
                             && ((i.OccurredOn != null && i.OccurredOn >= low && i.OccurredOn < high)
-                                || (i.OccurredOn == null && i.CreatedAt >= low && i.CreatedAt < high)))
-                .Select(i => new { i.Id, i.OccurredOn, i.OccurredOnOffsetMinutes, i.TimeZoneId, i.CreatedAt })
+                                || (i.OccurredOn == null && (i.ReportedOnUtc ?? i.CreatedAt) >= low && (i.ReportedOnUtc ?? i.CreatedAt) < high)))
+                .Select(i => new { i.Id, i.OccurredOn, i.OccurredOnOffsetMinutes, i.ReportedOnUtc, i.ReportedOnOffsetMinutes, i.TimeZoneId, i.CreatedAt })
                 .ToListAsync(cancellationToken);
             var inPeriod = drafts
-                .Where(d => InPeriod(ReportFactBuilder.OccurredDateOf(d.OccurredOn, d.OccurredOnOffsetMinutes, d.TimeZoneId, d.CreatedAt, zone)))
+                .Where(d => InPeriod(ReportFactBuilder.OccurredDateOf(
+                    d.OccurredOn, d.OccurredOnOffsetMinutes, d.ReportedOnUtc, d.ReportedOnOffsetMinutes, d.TimeZoneId, d.CreatedAt, zone)))
                 .Select(d => d.Id).ToList();
             Holds(await SplitAsync(openableIncidents, inPeriod, cancellationToken),
                 "a report of it has not left draft or is waiting for its first review", FinishReports);

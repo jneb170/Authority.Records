@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Printing.Commands;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -107,6 +108,20 @@ internal sealed class ReportPrinter(
         var local = RecordTimes.Incident(DateTime.SpecifyKind(utc, DateTimeKind.Utc), offsetMinutes, timeZoneId, Zone);
         return $"{local.Local.ToString(_dateTimePattern, CultureInfo.InvariantCulture)} {local.ZoneLabel}";
     }
+
+    /// <summary>
+    /// An incident's occurred time (post-MVP item 2): its start, or "start to end" when an end was entered, each as
+    /// <see cref="RecordTime"/> gives it; <paramref name="none"/> with no start.
+    /// </summary>
+    public string OccurredSpan(IncidentDto incident, string none = "Not recorded") =>
+        incident.OccurredOn is not { } from ? none
+        : incident.OccurredTo is { } to
+            ? $"{RecordTime(from, incident.OccurredOnOffsetMinutes, incident.OccurredOnTimeZoneId)} to {RecordTime(to, incident.OccurredToOffsetMinutes, incident.OccurredOnTimeZoneId)}"
+            : RecordTime(from, incident.OccurredOnOffsetMinutes, incident.OccurredOnTimeZoneId);
+
+    /// <summary>When an incident was reported to the agency (post-MVP item 2), as <see cref="RecordTime"/> gives it.</summary>
+    public string ReportedOn(IncidentDto incident, string none = "Not recorded") =>
+        incident.ReportedOn is { } on ? RecordTime(on, incident.ReportedOnOffsetMinutes, incident.OccurredOnTimeZoneId) : none;
 
     /// <summary>The calendar date of a record's own local time (an incident's occurred date, in its zone).</summary>
     public DateTime LocalDate(DateTime utc, short? offsetMinutes, string? timeZoneId) =>

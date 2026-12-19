@@ -181,7 +181,9 @@ public sealed class FilingPacketPdfDocument : IDocument
         col.Item().Element(x => Section(x, "Offense"));
         col.Item().Element(x => Fields(x,
         [
-            ("Occurred", _p.Offense.OccurredOn ?? "—"),
+            ("Occurred", _p.Offense.OccurredOn is null ? "—"
+                : _p.Offense.OccurredTo is { } to ? $"{_p.Offense.OccurredOn} to {to}" : _p.Offense.OccurredOn),
+            ("Reported on", _p.Offense.ReportedOn ?? "—"),
             ("Location", _p.Offense.Location ?? "—"),
             ("Summary", _p.Offense.Summary),
         ]));

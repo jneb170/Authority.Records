@@ -3,7 +3,10 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases.Commands.ExportFilingPacket;
 using Modules.Records.Application.Cases.Commands.LogCaseActivity;
 using Modules.Records.Domain.Common;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.ValueObjects;
 
 namespace Infrastructure.IntegrationTests.Cases;
 
@@ -57,5 +60,29 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal("07/15/2026 12:00 CDT", Assert.Single(preview.Activities, a => a.Summary == "Summer canvass.").PerformedAt);
         Assert.Equal("01/15/2026 12:00 CST", Assert.Single(preview.Activities, a => a.Summary == "Winter canvass.").PerformedAt);
         Assert.All(preview.Activities, a => Assert.Matches(new Regex(@" C[DS]T$"), a.PerformedAt));
+    }
+
+    [Fact]
+    public async Task The_filing_packet_gives_the_offense_span_and_when_it_was_reported_in_the_incidents_zone()
+    {
+        var s = await FilingSetupAsync();
+        await using (var db = CreateDb())
+        {
+            // Post-MVP item 2: from 02:47 to 02:58 CST, reported at 06:40 CST.
+            var incident = await db.Incidents.SingleAsync(i => i.Id == s.Incident.Id);
+            var context = new UserModificationContext(Sergeant);
+            incident.AcquireLock(context, TimeSpan.FromMinutes(5));
+            incident.UpdateDetails(incident.Details, new DateTime(2026, 11, 10, 8, 47, 0, DateTimeKind.Utc),
+                context, TimeZoneInfo.FindSystemTimeZoneById("America/Chicago"),
+                new IncidentWhen(new DateTime(2026, 11, 10, 8, 58, 0, DateTimeKind.Utc), new DateTime(2026, 11, 10, 12, 40, 0, DateTimeKind.Utc)));
+            incident.ReleaseLock(context);
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(DetectiveA, AgencyA, RoleNames.Investigator);
+        var preview = await Send(new ExportFilingPacketCommand(await StartFilingAsync(s), null));
+
+        Assert.Equal(("11/10/2026 02:47 CST", "11/10/2026 02:58 CST", "11/10/2026 06:40 CST"),
+            (preview.Offense.OccurredOn, preview.Offense.OccurredTo, preview.Offense.ReportedOn));
     }
 }

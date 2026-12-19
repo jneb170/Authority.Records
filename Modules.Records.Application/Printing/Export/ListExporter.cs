@@ -1,6 +1,7 @@
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Domain.Abstractions;
@@ -67,6 +68,15 @@ internal sealed record ExportContext(TimeZoneInfo Zone, DateTime TodayInAgency, 
     public string Date(DateTime value) => value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     public string AgencyDate(DateTime utc) => Date(AgencyTimeZone.ToAgencyTime(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Zone));
+
+    /// <summary>
+    /// A record's own wall-clock time, as "2026-12-13 02:47" in the zone it was entered in (#134): an incident's
+    /// occurred and reported times (post-MVP item 2). Empty when not recorded.
+    /// </summary>
+    public string? RecordTime(DateTime? utc, short? offsetMinutes, string? timeZoneId) => utc is { } at
+        ? RecordTimes.Incident(DateTime.SpecifyKind(at, DateTimeKind.Utc), offsetMinutes, timeZoneId, Zone).Local
+            .ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+        : null;
 }
 
 /// <summary>

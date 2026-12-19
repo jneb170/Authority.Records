@@ -442,6 +442,28 @@ public sealed class ReportFactsFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task An_unknown_occurrence_with_a_report_time_is_dated_by_the_day_it_was_reported_in_its_own_zone()
+    {
+        // Post-MVP item 2: reported at 23:30 CST on 28 February (already 1 March in UTC), entered four days later.
+        var incidentId = await CreateIncidentAsync(open: true);
+        await using (var db = CreateDb())
+        {
+            await db.Incidents.Where(i => i.Id == incidentId).ExecuteUpdateAsync(s => s
+                .SetProperty(i => i.CreatedAt, new DateTime(2026, 3, 5, 15, 0, 0, DateTimeKind.Utc))
+                .SetProperty(i => i.ReportedOnUtc, (DateTime?)new DateTime(2026, 3, 1, 5, 30, 0, DateTimeKind.Utc))
+                .SetProperty(i => i.ReportedOnOffsetMinutes, (short?)-360)
+                .SetProperty(i => i.TimeZoneId, "America/Chicago"));
+        }
+        await BuildAsync(ReportFactRecordTypes.Incident, incidentId);
+
+        await using var check = CreateDb();
+        var fact = await check.IncidentFacts.SingleAsync(f => f.IncidentId == incidentId);
+        Assert.True(fact.OccurredEstimated);
+        Assert.Null(fact.OccurredHour);
+        Assert.Equal((new DateOnly(2026, 2, 28), new DateOnly(2026, 3, 5)), (fact.OccurredDate, fact.EnteredDate));
+    }
+
+    [Fact]
     public async Task An_incident_opened_before_the_column_existed_is_approved_on_its_first_approval()
     {
         var incidentId = await CreateIncidentAsync(open: false);
