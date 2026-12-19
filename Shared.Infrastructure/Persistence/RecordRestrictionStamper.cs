@@ -224,7 +224,7 @@ internal static class RecordRestrictionStamper
                 case Case @case:
                     touched.CaseIncidents.Add(@case.IncidentId);
                     break;
-                // Naming a report's officers is taking part in it; the reporting officer's grant follows (post-MVP item 1).
+                // Naming a record's officers is taking part in it; the reporting or arresting officer's grant follows (post-MVP item 1).
                 case OfficerOfRecord officer:
                     touched.Add(officer.OwnerType, officer.OwnerId, hasUser);
                     break;

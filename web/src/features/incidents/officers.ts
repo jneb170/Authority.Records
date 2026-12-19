@@ -117,6 +117,10 @@ const typedKey = (o: Pick<StagedOfficer, 'name' | 'badgeNumber' | 'otherAgency'>
 const sameOfficer = (a: Omit<StagedOfficer, 'role'>, b: Omit<StagedOfficer, 'role'>) =>
   a.userId ? a.userId === b.userId : !b.userId && typedKey(a) === typedKey(b);
 
+/** Whether `officer` is already named in any part (the same agency user, or the same officer of another agency). */
+export const isNamed = (list: readonly StagedOfficer[], officer: Omit<StagedOfficer, 'role'>) =>
+  list.some((o) => sameOfficer(o, officer));
+
 /**
  * Makes `officer` the arrest's transporting officer, or names none (null); one who was assisting moves over rather than
  * being named twice (RecordOfficers.Validated refuses an assisting officer named in another part as `officers.repeated`).
@@ -135,7 +139,7 @@ export function setTransporting(
  */
 export function addAssisting(list: readonly StagedOfficer[], officer: Omit<StagedOfficer, 'role'>): StagedOfficer[] {
   if (assistingOf(list).length >= maxAssisting) return [...list];
-  if (list.some((o) => sameOfficer(o, officer))) return [...list];
+  if (isNamed(list, officer)) return [...list];
   return [...list, { ...officer, role: OfficerRoles.assisting }];
 }
 

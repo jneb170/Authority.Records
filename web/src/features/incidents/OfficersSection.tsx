@@ -14,6 +14,7 @@ import {
   assistingOf,
   describeOfficer,
   incidentOfficerParts,
+  isNamed,
   maxAssisting,
   officerLimits,
   removeAssisting,
@@ -89,6 +90,11 @@ function OfficersEditor({
   const assisting = assistingOf(officers);
   const [other, setOther] = useState({ name: '', agency: '', badge: '' });
   const [otherError, setOtherError] = useState<string>();
+  const [repeated, setRepeated] = useState<string>();
+  const editOther = (patch: Partial<typeof other>) => {
+    setRepeated(undefined);
+    setOther((o) => ({ ...o, ...patch }));
+  };
 
   const list = choices.data ?? [];
   const named = new Set(officers.map((o) => o.userId).filter(Boolean));
@@ -135,8 +141,14 @@ function OfficersEditor({
       setOtherError('Give the officer’s name and their agency.');
       return;
     }
-    setOtherError(undefined);
     const typed = { userId: null, name, otherAgency: agency, badgeNumber: other.badge.trim() || null };
+    // The transporting officer moves over from assisting; an assisting officer named already would be refused.
+    if (as === 'assisting' && isNamed(officers, typed)) {
+      setOtherError(undefined);
+      setRepeated(`${name} of ${agency} is already named on this ${parts.noun}.`);
+      return;
+    }
+    setOtherError(undefined);
     onChange(as === 'transporting' ? setTransporting(officers, typed) : addAssisting(officers, typed));
     setOther({ name: '', agency: '', badge: '' });
   };
@@ -235,16 +247,16 @@ function OfficersEditor({
               <TextField
                 label="Name"
                 value={other.name}
-                onChange={(v) => setOther((o) => ({ ...o, name: v }))}
+                onChange={(v) => editOther({ name: v })}
                 maxLength={officerLimits.name}
                 autoCapitalize="words"
                 spellCheck={false}
-                error={otherError && !other.name.trim() ? otherError : undefined}
+                error={otherError && !other.name.trim() ? otherError : repeated}
               />
               <TextField
                 label="Agency"
                 value={other.agency}
-                onChange={(v) => setOther((o) => ({ ...o, agency: v }))}
+                onChange={(v) => editOther({ agency: v })}
                 maxLength={officerLimits.agency}
                 autoCapitalize="words"
                 error={otherError && !other.agency.trim() ? otherError : undefined}
@@ -252,7 +264,7 @@ function OfficersEditor({
               <TextField
                 label="Badge or ID number"
                 value={other.badge}
-                onChange={(v) => setOther((o) => ({ ...o, badge: v }))}
+                onChange={(v) => editOther({ badge: v })}
                 maxLength={officerLimits.badge}
                 autoCapitalize="characters"
                 spellCheck={false}

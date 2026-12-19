@@ -191,4 +191,27 @@ describe('the officers section on an arrest', () => {
     await u.click(screen.getByRole('button', { name: 'Take Olga Officer off as transporting officer' }));
     expect(onChange).toHaveBeenLastCalledWith([arresting]);
   });
+
+  it('says so, and keeps what was typed, when the officer of another agency is already named', async () => {
+    const u = userEvent.setup();
+    const trooper: StagedOfficer = {
+      role: 'Transporting',
+      userId: null,
+      name: 'Tom Trooper',
+      otherAgency: 'Texas DPS',
+      badgeNumber: null,
+    };
+    const { onChange } = show([arresting, trooper], true, vi.fn(), true);
+
+    await u.type(screen.getByRole('textbox', { name: 'Name' }), 'tom  trooper');
+    await u.type(screen.getByRole('textbox', { name: 'Agency' }), 'TEXAS DPS');
+    await u.click(screen.getByRole('button', { name: 'Add as assisting officer' }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByText(/tom +trooper of TEXAS DPS is already named on this arrest\./)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('tom  trooper');
+
+    // Changing what was typed clears the message.
+    await u.type(screen.getByRole('textbox', { name: 'Badge or ID number' }), '7');
+    expect(screen.queryByText(/is already named on this arrest/)).toBeNull();
+  });
 });

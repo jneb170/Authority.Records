@@ -12,7 +12,7 @@ namespace Modules.Records.Application.Abstractions;
 /// </remarks>
 public enum PermissionScope
 {
-    /// <summary>The records the user wrote (their author grant), or answers for as an incident's reporting officer (post-MVP item 1).</summary>
+    /// <summary>The records the user wrote (their author grant), or answers for as an incident's reporting or an arrest's arresting officer (post-MVP item 1).</summary>
     Own = 1,
 
     /// <summary>Own, and the records the user is assigned to: the case's investigator or an open task's assignee.</summary>

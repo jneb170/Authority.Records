@@ -310,7 +310,7 @@ internal static class ReadScopeExtensions
 
     /// <summary>
     /// The grants that bring a record within <paramref name="scope"/> whatever its unit: the author and officer-of-record
-    /// grants for own (post-MVP item 1: the reporting officer answers for the report as its writer does); those and the
+    /// grants for own (post-MVP item 1: a report's reporting or an arrest's arresting officer answers for it as its writer does); those and the
     /// investigator and task assignee grants for the wider scopes (D21: not a contributor). Matches nothing for a context
     /// without grants or a user with no id.
     /// </summary>

@@ -8,6 +8,7 @@ using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Citations.Commands.CreateCitation;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Officers;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Restrictions;
@@ -66,9 +67,12 @@ public sealed class ArrestOfficerOfRecordTests : MasterIndexHarness
         return arrest;
     }
 
-    private Task SaveAsync(Arrest arrest, IReadOnlyList<OfficerChoice>? officers, DateTime? arrestedAt = null, Guid? nameId = null) =>
+    private Task SaveAsync(
+        Arrest arrest, IReadOnlyList<OfficerChoice>? officers, DateTime? arrestedAt = null, Guid? nameId = null,
+        IReadOnlyCollection<Guid>? linkIncidents = null, NameSnapshotInput? atTimeOfName = null) =>
         Send(Versioned(new SaveArrestPageCommand(arrest.Id, nameId ?? arrest.NameId!.Value, arrestedAt ?? arrest.ArrestedAt,
-            arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty, Officers: officers)));
+            arrest.ArrestTypeId, arrest.ArrestNum ?? string.Empty, IncidentIdsToAdd: linkIncidents, AtTimeOfName: atTimeOfName,
+            Officers: officers)));
 
     private async Task<List<(Guid UserId, RecordAccessReason Reason)>> GrantsAsync(Guid arrestId)
     {
@@ -140,15 +144,20 @@ public sealed class ArrestOfficerOfRecordTests : MasterIndexHarness
         Assert.Equal(RecordRestrictions.None, await FlagsAsync(arrest.Id));
         var fiveYearsAgo = DateTime.SpecifyKind(YearsAgo(5).AddDays(20).AddHours(14), DateTimeKind.Unspecified);
         var juvenile = await CreateNameAsync("YOUNG", "JUVENILE", YearsAgo(15));
+        var report = await CreateIncidentAsync();
+        var youngerCopy = new NameSnapshotInput(NameTypes.Person, "YOUNG", "ADULT", DateOfBirth: YearsAgo(15));
 
-        // Moving the date, or choosing another arrestee, and naming another arresting officer in one save: refused alike for
-        // an officer who lacks the juvenile category and a supervisor who holds it. Nothing saved.
+        // Moving the date, choosing another arrestee, linking a report or changing the copy's date of birth, and naming
+        // another arresting officer in one save: refused alike for an officer who lacks the juvenile category and a
+        // supervisor who holds it. Nothing saved.
         foreach (var officer in new[] { Patrol, Sergeant })
         {
             foreach (var save in new Func<Task>[]
                      {
                          () => SaveAsync(arrest, [Arresting(officer)], arrestedAt: fiveYearsAgo),
                          () => SaveAsync(arrest, [Arresting(officer)], nameId: juvenile),
+                         () => SaveAsync(arrest, [Arresting(officer)], linkIncidents: [report]),
+                         () => SaveAsync(arrest, [Arresting(officer)], atTimeOfName: youngerCopy),
                      })
             {
                 var refused = await Assert.ThrowsAsync<DomainException>(save);
@@ -185,7 +194,7 @@ public sealed class ArrestOfficerOfRecordTests : MasterIndexHarness
         Assert.Equal("officers.arresting.cannot-act", refused.Code);
         Assert.DoesNotContain("restrict", refused.Message, StringComparison.OrdinalIgnoreCase);
 
-        // As the driver he is named, and the arrest stays closed to him.
+        // As the driver they are named, and the arrest stays closed to them.
         await SaveAsync(arrest, [Arresting(UserA), Transporting(Patrol)]);
         Assert.DoesNotContain(await GrantsAsync(arrest.Id), g => g.UserId == Patrol);
     }
