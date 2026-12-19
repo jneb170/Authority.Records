@@ -435,6 +435,37 @@ unknown person is a name marked unidentified, with the estimated age and the des
 - **Tests.** `unidentified.test.ts`; `PeopleSection.test.tsx`, "someone not identified (usability item 5)";
   `web/e2e/incident-people.spec.ts`, the unidentified person read back from the server.
 
+## As built: NIBRS victims and offenders from the report's people
+
+Usability item 6 (`Documents/backlog-react-usability.md`): a NIBRS victim or offender who is already on the report is
+linked from its People, not found again in the name index. Front end only: no endpoint, rule or permission changed.
+
+- **Where.** In the victim and offender editors' name link (`NibrsFields.tsx`, `NameLink`), above the name index
+  search, a group "Add from people on this report" ("Or link someone else on this report" once someone is linked)
+  holds one button per person, named "Link {name} ({entries})", for example "Link LEE, Ann (Victim 1)". Pressing one
+  links that person, as choosing them in the search would: the server fills the blank age, sex, race and ethnicity
+  from their record on save. The person pressed leaves the list, and the focus goes on to the search below it. A new
+  offender's editor focuses its first control, so the first person offered takes the focus and Enter links them. A
+  victim shows the name link only for a person victim type, so a business or society victim is offered no one.
+- **Who is offered** (`reportPeople.ts`, `reportPersonChoices`): the report's People entries, and for an offender also
+  the people its linked arrests and citations name (an arrestee or a cited person is an offender, not a victim). Each
+  person once, with all their entries ("Witness 2, Victim 1"), and "pseudonym on file" where a victim pseudonym is in
+  force. Left out: whom the server would not link (a victim whose pseudonym hides their name from the user, whose
+  entry carries no name id; a deleted name record; a business), whoever another victim (for a victim) or another
+  offender (for an offender) already links, as the server refuses a second link (`nibrs.victim.duplicate-name`,
+  `nibrs.offender.duplicate-name`), and the person this form links now. A victim may also be an offender, so the two
+  lists are independent.
+- **Order.** People in the entry's own role first: the `Victim` role for a victim; the `Suspect` and `Arrestee` roles
+  and the linked arrests' and citations' people for an offender. These are the NameInvolvementRole picklist's default
+  values; an agency's own roles follow in the report's order. The order is a convenience, not a rule: everyone
+  eligible is offered.
+- **When.** The section reads `GET /api/v1/incidents/{id}/persons` (the People section's own query and cache, so a
+  person added there is offered here at once) only while the report is edited and the segments can change, and only
+  for a user with `records.read` (the People read) and `name.read` (linking a name needs it, `EnsureMayLinkAsync`);
+  otherwise the editors are as before. If the read fails, nothing is offered and the search still works.
+- **Tests.** `reportPeople.test.ts`; `NibrsSection.test.tsx`, "add from people (usability item 6)";
+  `web/e2e/incident-nibrs.spec.ts`, a victim and an offender linked from the report's people.
+
 ## Room for report approval
 
 The conductor's brief says the Incidents track (1.1) builds its approval screens in React; `1.1-report-approval.md`

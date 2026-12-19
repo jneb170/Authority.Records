@@ -3,11 +3,11 @@
 // or the element's maximum), a set of boxes, and the person fields a victim and an offender share with the name link.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { UserPlus, X } from 'lucide-react';
+import { UserCheck, UserPlus, X } from 'lucide-react';
 import { ApiProblem, ProblemCodes } from '../../../api/problems';
 import { Button } from '../../../components/Button';
 import { CheckboxField, SelectField, TextField } from '../../../components/fields';
-import { focusAfterDialog } from '../../../components/focusAfterDialog';
+import { focusAfterDialog, focusWhenPresent } from '../../../components/focusAfterDialog';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
 import { NameSearch } from '../../arrests/ArresteePicker';
@@ -23,6 +23,7 @@ import {
   toggleValue,
   type PersonForm,
 } from './forms';
+import type { ReportPersonChoice } from './reportPeople';
 import styles from './nibrs.module.css';
 
 /** A save the screen refuses itself: the entry changed or went since the editor opened (NibrsSection's check). */
@@ -211,6 +212,7 @@ export function NameLink({
   form,
   canSearch,
   canCreate,
+  fromReport = [],
   onChange,
   onActivity,
 }: {
@@ -218,6 +220,8 @@ export function NameLink({
   form: PersonForm;
   canSearch: boolean;
   canCreate: boolean;
+  /** The report's own people who can be linked here (reportPersonChoices), offered before the name index search. */
+  fromReport?: readonly ReportPersonChoice[];
   onChange: (name: { id: string; label: string } | null) => void;
   onActivity: () => void;
 }) {
@@ -264,6 +268,27 @@ export function NameLink({
       </p>
       {canSearch ? (
         <>
+          {/* Usability item 6, "Add from people": someone already on the report is one press away, before any search.
+              The choice pressed leaves the list once linked, so the focus goes on to the search below it. */}
+          {fromReport.length > 0 && (
+            <fieldset className={styles.fieldset} id={`${idPrefix}-from-report`}>
+              <legend>{form.nameId ? 'Or link someone else on this report' : 'Add from people on this report'}</legend>
+              <div className={styles.actions}>
+                {fromReport.map((p) => (
+                  <Button
+                    key={p.nameId}
+                    onPress={() => {
+                      onChange({ id: p.nameId, label: p.label });
+                      focusWhenPresent(() => document.getElementById(searchId));
+                    }}
+                  >
+                    <UserCheck aria-hidden="true" />
+                    <span className="sr-only">Link</span> {p.label} ({p.detail})
+                  </Button>
+                ))}
+              </div>
+            </fieldset>
+          )}
           <NameSearch
             id={searchId}
             label={form.nameId ? 'Link another person' : 'Link a person'}

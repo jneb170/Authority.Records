@@ -27,6 +27,7 @@ import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
 import { todayIn } from '../../names/nameDisplay';
 import { incidentKeys, type Incident } from '../api';
+import { incidentPersonsQuery } from '../people';
 import { AdministrativePanel } from './AdministrativePanel';
 import {
   addOffender,
@@ -165,6 +166,14 @@ export function NibrsSection({
   const notDeleted = unlessDeleted(queryClient, incidentKeys.detail(incident.id));
   const view = useQuery({ ...incidentNibrsQuery(incident.id), enabled: () => notDeleted() });
   const lists = useQuery(nibrsCodeListsQuery());
+  // The report's people, offered first where a victim or offender is linked to a person (usability item 6): read while
+  // the segments can change, by a user who may read the report's people (records.read) and link a name (name.read).
+  const offersReportPeople =
+    editing && canChange && hasPermission(user, Permissions.recordsRead) && hasPermission(user, Permissions.nameRead);
+  const persons = useQuery({
+    ...incidentPersonsQuery(incident.id),
+    enabled: () => offersReportPeople && notDeleted(),
+  });
   const [open, setOpen] = useState<Open>();
   // Each message is a new one (`n`), so it takes the focus again when it says the same as the last.
   const [done, setDone] = useState<{ text: string; n: number }>();
@@ -351,6 +360,7 @@ export function NibrsSection({
     hotkeys: settings.hotkeys,
     canSearchNames: hasPermission(user, Permissions.nameRead),
     canCreateNames: hasPermission(user, Permissions.nameRead) && hasPermission(user, Permissions.nameWrite),
+    reportPeople: offersReportPeople ? persons.data : undefined,
     onActivity,
     onForm: (typed: unknown) => setOpen((o) => (o === undefined || o.typed === typed ? o : ({ ...o, typed } as Open))),
     onCancel: () => {
