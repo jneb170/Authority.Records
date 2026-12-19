@@ -4,6 +4,7 @@
 // every other field is left as it is.
 import type { Name } from '../api';
 import { NamePicklists } from '../api';
+import { heightText } from '../../../components/typedHeight';
 import { calendarDate, formatDate, formatHeight } from '../nameDisplay';
 import { phone } from '../nameCards';
 import type { NameFormValues } from '../nameForm';
@@ -149,10 +150,7 @@ export function proposalFormValues(proposal: NameProposedUpdate): Partial<NameFo
   if (has(v.ethnicityId)) out.ethnicityId = v.ethnicityId;
   if (has(v.dateOfBirth)) out.dateOfBirth = calendarDate(v.dateOfBirth) ?? '';
   if (has(v.placeOfBirth)) out.placeOfBirth = v.placeOfBirth;
-  if (has(v.heightInches)) {
-    out.heightFeet = String(Math.floor(v.heightInches / 12));
-    out.heightInches = String(v.heightInches % 12);
-  }
+  if (has(v.heightInches)) out.height = heightText(v.heightInches);
   if (has(v.weightLbs)) out.weightLbs = String(v.weightLbs);
   if (has(v.hairColorId)) out.hairColorId = v.hairColorId;
   if (has(v.eyeColorId)) out.eyeColorId = v.eyeColorId;

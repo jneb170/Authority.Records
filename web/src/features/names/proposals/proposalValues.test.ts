@@ -78,8 +78,7 @@ describe('proposalFormValues', () => {
       ),
     ).toEqual({
       firstName: 'Mark',
-      heightFeet: '5',
-      heightInches: '4',
+      height: '5\'4"',
       weightLbs: '150',
       dateOfBirth: '1994-03-13',
       ssnProposalId: 'p1',

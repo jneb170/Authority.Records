@@ -304,8 +304,8 @@ test('the name index detail: add, correct and remove entries while editing, and 
 
   await detail.getByRole('button', { name: 'Record a description' }).click();
   const description = page.getByRole('dialog', { name: 'Record a description' });
-  await description.getByRole('textbox', { name: 'Height, feet' }).fill('5');
-  await description.getByRole('textbox', { name: 'Height, inches' }).fill('9');
+  // Typed the NCIC way: 509 is 5 feet 9 inches.
+  await description.getByRole('textbox', { name: 'Height' }).fill('509');
   await description.getByRole('button', { name: 'Record description' }).click();
   await expect(detail.getByText('Description recorded.')).toBeVisible();
   await expect(detail.getByRole('region', { name: 'Description history' }).getByText('5′ 9″')).toBeVisible();

@@ -352,8 +352,7 @@ function hasPersonDetails(v: NameFormValues) {
     v.sexId ||
     v.raceId ||
     v.ethnicityId ||
-    v.heightFeet ||
-    v.heightInches ||
+    v.height ||
     v.weightLbs ||
     v.hairColorId ||
     v.eyeColorId ||

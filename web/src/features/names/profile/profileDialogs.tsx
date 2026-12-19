@@ -12,8 +12,10 @@ import { Button } from '../../../components/Button';
 import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from '../../../components/DuplicateReview';
 import { SelectField, TextField } from '../../../components/fields';
 import { FormDialog } from '../../../components/FormDialog';
+import { HeightField } from '../../../components/HeightField';
 import { LocationPicker } from '../../../components/LocationPicker';
 import { ProblemMessage } from '../../../components/ProblemMessage';
+import { heightError, heightInches } from '../../../components/typedHeight';
 import { useFocusFirstInvalid } from '../../../components/useFocusFirstInvalid';
 import { NamePicklists, picklistQuery, type Name } from '../api';
 import { calendarDate } from '../nameDisplay';
@@ -601,7 +603,6 @@ export function DescriptionDialog({
       setSending(false);
     }
   };
-  // The height as a whole (the server's HeightInches) is the feet field's error: a field, so the focus goes there.
   const number = (field: string, label: string, error = errors[field]) => (
     <TextField
       label={label}
@@ -637,10 +638,11 @@ export function DescriptionDialog({
           // eslint-disable-next-line jsx-a11y/no-autofocus
           autoFocus
         />
-        <div className={styles.pair}>
-          {number('feet', 'Height, feet', errors.feet ?? errors.heightInches)}
-          {number('inches', 'Height, inches')}
-        </div>
+        <HeightField
+          value={values.height ?? ''}
+          onChange={(height) => set({ height })}
+          error={errors.height ?? errors.heightInches}
+        />
         {number('weightLbs', 'Weight (lb)')}
         <DescriptorSelect
           label="Hair"
@@ -693,14 +695,10 @@ export function checkDescription(v: Values, today: string) {
   const found: Errors = {};
   if (!v.effectiveDate) found.effectiveDate = 'Enter the date of the description.';
   else if (v.effectiveDate > today) found.effectiveDate = 'A description cannot take effect after today.';
-  for (const field of ['feet', 'inches', 'weightLbs'])
-    if (v[field]?.trim() && wholeNumber(v[field]) === undefined) found[field] = 'Enter a whole number.';
-  const feet = wholeNumber(v.feet);
-  const inches = wholeNumber(v.inches);
-  if (inches !== undefined && inches > 11 && feet !== undefined) found.inches = 'Inches go up to 11 beside the feet.';
-  const height = feet !== undefined || inches !== undefined ? (feet ?? 0) * 12 + (inches ?? 0) : undefined;
-  if (height !== undefined && !found.feet && !found.inches && (height < 1 || height > 120))
-    found.heightInches = 'Height must be between 1 inch and 10 feet.';
+  if (v.weightLbs?.trim() && wholeNumber(v.weightLbs) === undefined) found.weightLbs = 'Enter a whole number.';
+  const heightProblem = heightError(v.height ?? '');
+  if (heightProblem) found.height = heightProblem;
+  const height = heightInches(v.height ?? '') ?? undefined;
   const weight = wholeNumber(v.weightLbs);
   if (weight !== undefined && (weight < 1 || weight > 1000)) found.weightLbs = 'Weight must be between 1 and 1000 lb.';
   const any = height !== undefined || weight !== undefined || v.hairColorId || v.eyeColorId || v.skinToneId;

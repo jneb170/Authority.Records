@@ -44,6 +44,7 @@ Shared components, under `web/src/components/` (each with its `.module.css` besi
 | `fields.tsx` | 145-256 | `SelectFieldProps` (145), `SelectField` (154), `CheckboxFieldProps` (200), `CheckboxField` (221) | React Aria select (with its hidden native select, clipped to 1 px) and checkbox. |
 | `form.tsx` | 20-195 | `fieldId` (20), `applyServerErrors` (27), `ErrorSummary` (60), `focusTarget` (102), `FormTextField` (125), `FormDateTimeField` (165), `Form` (194) | Server errors onto fields; the summary that links to each field and focuses it. |
 | `DateTimeField.tsx` | 16-120 | `DateTimeFieldProps` (16), `DateTimeField` (39), `emit` (76), `leaveDate` (91), `now` (106) | The one date-and-time field: the date part (it carries the field's id), the time typed as 1430, 14:30 or 2:30p (`time/typedTime.ts`), Now on the field's zone; a half-entered value kept as typed. |
+| `HeightField.tsx` | 13-131 | `typedHeightHint` (13), `HeightField` (34), `leave` (53), `FormHeightField` (118) | The one height box: typed as 510, 5-10, 5'10" or 70 (`typedHeight.ts`, `parseHeight`), shown back as 5'10" on leaving, its own message as it is left. |
 | `Button.tsx` | 5-23 | `ButtonVariant` (5), `ButtonProps` (7), `Button` (14) | The one button. Height from `--control-height`. |
 | `PageHeader.tsx` | 7-43 | `PageHeaderProps` (7), `eyebrow` (10), `PageHeader` (23) | The one `h1`, the breadcrumb above it (`eyebrow`), actions. |
 | `Pager.tsx` | 6-47 | `pageSizes` (6), `PagerProps` (8), `Pager` (19) | Previous, next, rows per page, a polite range. |

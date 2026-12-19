@@ -121,7 +121,7 @@ All Current kind, dated, with the latest shown and history available.
 
 | Field | Coding | Notes |
 |---|---|---|
-| Height | Stored as total inches | Entered as feet and inches; converted to NCIC HGT only at an interface |
+| Height | Stored as total inches | Entered as feet and inches, in one box (510, 5-10, 5'10" or 70; `HeightField` in the React app); converted to NCIC HGT only at an interface |
 | Weight | Stored as pounds | |
 | Hair colour, eye colour | NCIC HAI, EYE | |
 | Skin tone | NCIC SKN | |

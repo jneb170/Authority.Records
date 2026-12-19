@@ -20,6 +20,8 @@ import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
+import { HeightField } from '../../components/HeightField';
+import { heightError, heightInches, heightText } from '../../components/typedHeight';
 import { claimFocus } from '../../layout/focusHeading';
 import { typedSearchState } from '../../components/typedSearch';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
@@ -534,21 +536,6 @@ function inRange(value: string, min: number, max: number) {
   return n !== undefined && n >= min && n <= max;
 }
 
-/** Feet and inches as typed, to inches (the API's unit). */
-function toInches(feet: string, inches: string): number | undefined {
-  const f = wholeNumber(feet);
-  const i = wholeNumber(inches);
-  if (f === undefined && i === undefined) return undefined;
-  return (f ?? 0) * 12 + (i ?? 0);
-}
-
-function feetPart(total: number | undefined) {
-  return total === undefined ? '' : String(Math.floor(total / 12));
-}
-function inchPart(total: number | undefined) {
-  return total === undefined ? '' : String(total % 12);
-}
-
 /**
  * The search. It applies on Search (or Enter), not on every keystroke, so a slow in-car connection is not flooded.
  * The name box comes first; the refine filters are one disclosure away and open by themselves when one is set.
@@ -564,10 +551,8 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
   const [dobTo, setDobTo] = useState(params.dobTo ?? '');
   const [ageMin, setAgeMin] = useState(params.ageMin?.toString() ?? '');
   const [ageMax, setAgeMax] = useState(params.ageMax?.toString() ?? '');
-  const [hMinFt, setHMinFt] = useState(feetPart(params.heightMin));
-  const [hMinIn, setHMinIn] = useState(inchPart(params.heightMin));
-  const [hMaxFt, setHMaxFt] = useState(feetPart(params.heightMax));
-  const [hMaxIn, setHMaxIn] = useState(inchPart(params.heightMax));
+  const [hMin, setHMin] = useState(heightText(params.heightMin));
+  const [hMax, setHMax] = useState(heightText(params.heightMax));
   const [wMin, setWMin] = useState(params.weightMin?.toString() ?? '');
   const [wMax, setWMax] = useState(params.weightMax?.toString() ?? '');
   const refineSet = refineKeys.some((k) => params[k] !== undefined);
@@ -582,23 +567,9 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
     const n = wholeNumber(v);
     return n !== undefined && n <= 120 ? n : undefined;
   };
-  const typedRefine = [
-    type,
-    sex,
-    race,
-    hair,
-    eye,
-    dobFrom,
-    dobTo,
-    ageMin,
-    ageMax,
-    hMinFt,
-    hMinIn,
-    hMaxFt,
-    hMaxIn,
-    wMin,
-    wMax,
-  ].some((v) => v !== '');
+  const typedRefine = [type, sex, race, hair, eye, dobFrom, dobTo, ageMin, ageMax, hMin, hMax, wMin, wMax].some(
+    (v) => v !== '',
+  );
   const picklistFailed = [sexes, races, hairs, eyes].some((p) => p.error);
   const minAge = age(ageMin);
   const maxAge = age(ageMax);
@@ -622,20 +593,11 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
     const weightError = 'A whole number of pounds, 1 to 1000.';
     if (wMin.trim() && !inRange(wMin, 1, 1000)) found.wMin = weightError;
     if (wMax.trim() && !inRange(wMax, 1, 1000)) found.wMax = weightError;
-    for (const [key, value, max] of [
-      ['hMinFt', hMinFt, 9],
-      ['hMaxFt', hMaxFt, 9],
-      ['hMinIn', hMinIn, 11],
-      ['hMaxIn', hMaxIn, 11],
-    ] as const)
-      if (value.trim() && !inRange(value, 0, max)) found[key] = `A whole number from 0 to ${max}.`;
-    // A height is 1 to 120 inches, as the validators.
-    for (const [key, total] of [
-      ['hMinFt', toInches(hMinFt, hMinIn)],
-      ['hMaxFt', toInches(hMaxFt, hMaxIn)],
-    ] as const)
-      if (!found[key] && total !== undefined && (total < 1 || total > 120))
-        found[key] = 'A height from 1 to 120 inches.';
+    // A height is 1 to 120 inches, as the validators, typed as 510, 5-10, 5'10" or 70.
+    const minHeightError = heightError(hMin);
+    const maxHeightError = heightError(hMax);
+    if (minHeightError) found.hMin = minHeightError;
+    if (maxHeightError) found.hMax = maxHeightError;
     setErrors(found);
     if (Object.keys(found).length > 0) {
       if (Object.keys(found).some((k) => k !== 'q')) setRefineOpen(true);
@@ -652,8 +614,8 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
       dobTo: dobTo || undefined,
       ageMin: minAge,
       ageMax: maxAge,
-      heightMin: toInches(hMinFt, hMinIn),
-      heightMax: toInches(hMaxFt, hMaxIn),
+      heightMin: heightInches(hMin) ?? undefined,
+      heightMax: heightInches(hMax) ?? undefined,
       weightMin: wholeNumber(wMin),
       weightMax: wholeNumber(wMax),
     });
@@ -661,7 +623,7 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
   const clear = () => {
     for (const set of [setQ, setType, setSex, setRace, setHair, setEye, setDobFrom, setDobTo, setAgeMin, setAgeMax])
       set('');
-    for (const set of [setHMinFt, setHMinIn, setHMaxFt, setHMaxIn, setWMin, setWMax]) set('');
+    for (const set of [setHMin, setHMax, setWMin, setWMax]) set('');
     // Every key set to undefined: the route merges the change into the current search, so a missing key would keep it.
     const empty: FilterValues = { q: undefined };
     for (const k of refineKeys) (empty as Record<string, unknown>)[k] = undefined;
@@ -763,38 +725,8 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
             maxLength={4}
             error={errors.wMax}
           />
-          <TextField
-            label="Height from (ft)"
-            value={hMinFt}
-            onChange={setHMinFt}
-            inputMode="numeric"
-            maxLength={1}
-            error={errors.hMinFt}
-          />
-          <TextField
-            label="Height from (in)"
-            value={hMinIn}
-            onChange={setHMinIn}
-            inputMode="numeric"
-            maxLength={2}
-            error={errors.hMinIn}
-          />
-          <TextField
-            label="Height to (ft)"
-            value={hMaxFt}
-            onChange={setHMaxFt}
-            inputMode="numeric"
-            maxLength={1}
-            error={errors.hMaxFt}
-          />
-          <TextField
-            label="Height to (in)"
-            value={hMaxIn}
-            onChange={setHMaxIn}
-            inputMode="numeric"
-            maxLength={2}
-            error={errors.hMaxIn}
-          />
+          <HeightField label="Height from" value={hMin} onChange={setHMin} error={errors.hMin} />
+          <HeightField label="Height to" value={hMax} onChange={setHMax} error={errors.hMax} />
         </div>
       </fieldset>
     </form>

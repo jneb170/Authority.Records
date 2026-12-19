@@ -20,7 +20,7 @@ Ranked, most important first:
 6. NIBRS victims/offenders: offer the report's own people first ("Add from people").
 7. Warn, don't block, on drafts: citation court on save, arrest type on create; block at issue/finalize. BUILT (usability item 7 PR; `rulings/usability.md`, the web-arrests and web-citations specs' "As built: warn, don't block, on drafts").
 8. New citation opens in Modify at Vehicle; reorder record cards to the Texas form.
-9. One height parser (510, 5-10, 5'10", 70) for names, arrests, citations.
+9. One height parser (510, 5-10, 5'10", 70) for names, arrests, citations. BUILT (the frontend-shell spec's "As built: `HeightField`"): every height entered in the React app.
 10. Default plate/licence state to the agency's state; show codes in state lists.
 11. Reviewer sees missing items and NIBRS error counts beside Approve/Return.
 12. "Me" button for the citation officer; arrests have no officer field (API gap).

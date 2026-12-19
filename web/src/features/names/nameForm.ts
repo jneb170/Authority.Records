@@ -9,6 +9,7 @@ import type { components } from '../../api/schema.gen';
 import type { Name } from './api';
 import { calendarDate } from './nameDisplay';
 import type { DuplicateReview } from '../../components/DuplicateReview';
+import { heightError, heightInches, heightText } from '../../components/typedHeight';
 
 export type UpdateNameRequest = components['schemas']['UpdateNameRequest'];
 export type CreateNameRequest = components['schemas']['CreateNameRequest'];
@@ -53,9 +54,11 @@ export function nameFormSchema(today: string) {
       sexId: z.string(),
       raceId: z.string(),
       ethnicityId: z.string(),
-      // Height 1 to 120 inches, weight 1 to 1000 lb (the validators), entered as feet and inches.
-      heightFeet: whole(0, 10, 'Feet must be a whole number from 0 to 10.'),
-      heightInches: whole(0, 11, 'Inches must be a whole number from 0 to 11.'),
+      // Height 1 to 120 inches, weight 1 to 1000 lb (the validators); height typed as 510, 5-10, 5'10" or 70.
+      height: z.string().superRefine((v, ctx) => {
+        const message = heightError(v);
+        if (message) ctx.addIssue({ code: 'custom', message });
+      }),
       weightLbs: whole(1, 1000, 'Weight must be between 1 and 1000 lbs.'),
       hairColorId: z.string(),
       eyeColorId: z.string(),
@@ -99,9 +102,6 @@ export function nameFormSchema(today: string) {
           path: ['deceasedDate'],
           message: 'Date of death must not be before the date of birth.',
         });
-      const inches = toInches(v.heightFeet, v.heightInches);
-      if (v.nameType === 'Person' && inches !== null && (inches < 1 || inches > 120))
-        ctx.addIssue({ code: 'custom', path: ['heightFeet'], message: 'Height must be between 1 and 120 inches.' });
     });
 }
 
@@ -162,8 +162,7 @@ export const nameFormLabels: Record<keyof NameFormValues, string> = {
   sexId: 'Sex',
   raceId: 'Race',
   ethnicityId: 'Ethnicity',
-  heightFeet: 'Height (ft)',
-  heightInches: 'Height (in)',
+  height: 'Height',
   weightLbs: 'Weight (lb)',
   hairColorId: 'Hair',
   eyeColorId: 'Eyes',
@@ -203,7 +202,7 @@ export const serverFields: Record<string, keyof NameFormValues> = {
   sexid: 'sexId',
   raceid: 'raceId',
   ethnicityid: 'ethnicityId',
-  heightinches: 'heightFeet',
+  heightinches: 'height',
   weightlbs: 'weightLbs',
   haircolorid: 'hairColorId',
   eyecolorid: 'eyeColorId',
@@ -223,7 +222,6 @@ const str = (v: string | null | undefined) => v ?? '';
 
 /** The form's values for a stored name. */
 export function valuesOf(name: Name): NameFormValues {
-  const h = name.heightInches;
   return {
     nameType: name.nameType === 'Business' ? 'Business' : 'Person',
     lastOrBusinessName: name.lastOrBusinessName,
@@ -244,8 +242,7 @@ export function valuesOf(name: Name): NameFormValues {
     sexId: str(name.sexId),
     raceId: str(name.raceId),
     ethnicityId: str(name.ethnicityId),
-    heightFeet: h === null || h === undefined ? '' : String(Math.floor(h / 12)),
-    heightInches: h === null || h === undefined ? '' : String(h % 12),
+    height: heightText(name.heightInches),
     weightLbs: name.weightLbs === null || name.weightLbs === undefined ? '' : String(name.weightLbs),
     hairColorId: str(name.hairColorId),
     eyeColorId: str(name.eyeColorId),
@@ -272,13 +269,6 @@ export function emptyValues(): NameFormValues {
     lastOrBusinessName: '',
     ssnReplace: true,
   };
-}
-
-function toInches(feet: string, inches: string): number | null {
-  const f = feet.trim();
-  const i = inches.trim();
-  if (f === '' && i === '') return null;
-  return Number(f || 0) * 12 + Number(i || 0);
 }
 
 const orNull = (v: string) => (v.trim() === '' ? null : v.trim());
@@ -318,7 +308,7 @@ function details(values: NameFormValues, storedMaskedSsn: string | null | undefi
     sexId: p(orNull(values.sexId)),
     raceId: p(orNull(values.raceId)),
     ethnicityId: p(orNull(values.ethnicityId)),
-    heightInches: p(toInches(values.heightFeet, values.heightInches)),
+    heightInches: p(heightInches(values.height)),
     weightLbs: p(values.weightLbs.trim() === '' ? null : Number(values.weightLbs)),
     hairColorId: p(orNull(values.hairColorId)),
     eyeColorId: p(orNull(values.eyeColorId)),
@@ -343,8 +333,8 @@ const ssnParts: (keyof NameFormValues)[] = ['ssn', 'ssnReplace', 'ssnProposalId'
  *
  * `changed` says which fields the user edited (React Hook Form's dirty fields). Every other field goes back exactly as
  * `latest` (the newest read of the name) has it, so a field someone else changed while this user's lock had lapsed is
- * kept, not reverted to what this screen loaded earlier. Height is one value in two boxes, and the SSN one value with
- * its "replace" switch and a proposed update's SSN: any part edited counts for all.
+ * kept, not reverted to what this screen loaded earlier. The SSN is one value with its "replace" switch and a proposed
+ * update's SSN: any part edited counts for all.
  */
 export function toUpdateRequest(
   values: NameFormValues,
@@ -353,10 +343,7 @@ export function toUpdateRequest(
   changed: (field: keyof NameFormValues) => boolean = () => true,
 ) {
   const stored = valuesOf(latest);
-  const edited = (f: keyof NameFormValues) =>
-    changed(f) ||
-    ((f === 'heightFeet' || f === 'heightInches') && (changed('heightFeet') || changed('heightInches'))) ||
-    (ssnParts.includes(f) && ssnParts.some(changed));
+  const edited = (f: keyof NameFormValues) => changed(f) || (ssnParts.includes(f) && ssnParts.some(changed));
   const effective = Object.fromEntries(
     (Object.keys(stored) as (keyof NameFormValues)[]).map((f) => [f, edited(f) ? values[f] : stored[f]]),
   ) as NameFormValues;
