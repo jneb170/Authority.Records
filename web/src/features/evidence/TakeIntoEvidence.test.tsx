@@ -116,6 +116,13 @@ describe('Take into evidence on the Property card', () => {
     expect(within(stolen).queryByRole('button', { name: /Take into evidence/ })).not.toBeInTheDocument();
   });
 
+  it('is still offered when the report’s evidence could not be read (the server refuses an item already held)', async () => {
+    answers.set('GET /api/v1/evidence', () => new ApiProblem(500, { code: 'server-error', status: 500 }));
+    show();
+    const seized = await screen.findByRole('listitem', { name: /Item 1/ });
+    expect(await within(seized).findByRole('button', { name: /Take into evidence/ })).toBeInTheDocument();
+  });
+
   it('sends what the officer chose, and then shows the item’s tag in place of the button', async () => {
     const u = userEvent.setup();
     answers.set('POST /api/v1/evidence', () => {

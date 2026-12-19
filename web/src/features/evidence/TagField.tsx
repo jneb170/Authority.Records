@@ -92,6 +92,8 @@ export function TagScanField({
 export interface TagFieldProps {
   label: string;
   description?: ReactNode;
+  /** What the field is for, behind the (i) beside the label. */
+  help?: ReactNode;
   value: string;
   onChange: (value: string) => void;
   error?: string | undefined;
@@ -104,7 +106,17 @@ export interface TagFieldProps {
  * One tag (the number on a pre-numbered bag at intake): Enter reads it as a tag, upper-cased, and keeps it in the box; it
  * never submits the form. A label or a value that is no tag is said at once, so the scan can be repeated.
  */
-export function TagField({ label, description, value, onChange, error, isRequired, id, inputRef }: TagFieldProps) {
+export function TagField({
+  label,
+  description,
+  help,
+  value,
+  onChange,
+  error,
+  isRequired,
+  id,
+  inputRef,
+}: TagFieldProps) {
   const [unread, setUnread] = useState<string>();
   const read = () => {
     const scan = readScan(value);
@@ -119,6 +131,7 @@ export function TagField({ label, description, value, onChange, error, isRequire
     <TextField
       label={label}
       description={description}
+      help={help}
       id={id}
       inputRef={inputRef}
       isRequired={isRequired}

@@ -17,7 +17,7 @@ import { StatusMessage } from '../../components/StatusMessage';
 import { byTagQuery, maxPageSize, type BatchRefusal, type EvidenceListItem } from './api';
 import { CustodyActForm, actDone, actLabels, actPermission, type BatchKind } from './CustodyActForm';
 import { whereText } from './display';
-import { StatusBadge, useEvidenceLabels } from './EvidenceParts';
+import { EvidencePrintPointer, StatusBadge, useEvidenceLabels } from './EvidenceParts';
 import { TagScanField } from './TagField';
 import { addTags } from './tagInput';
 import styles from './evidence.module.css';
@@ -48,6 +48,7 @@ export function ScanStationScreen() {
   const [tags, setTags] = useState<string[]>([]);
   const [refusals, setRefusals] = useState<BatchRefusal[]>([]);
   const [scannedLocation, setScannedLocation] = useState<{ code: string; at: number }>();
+  const [lastScanned, setLastScanned] = useState<string[]>([]);
   const [done, setDone] = useState<string>();
   const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const kinds = scanKinds.filter((k) => hasPermission(user, actPermission[k]));
@@ -58,6 +59,15 @@ export function ScanStationScreen() {
   }, []);
 
   const lookups = useQueries({ queries: tags.map((t) => byTagQuery(t)) });
+  const notFound = lookups.filter(
+    (l) => l.error !== undefined && l.error !== null && isProblem(l.error, ProblemCodes.notFound),
+  ).length;
+  // Said after each scan, and again as the lookups find tags nobody may open, so a user who cannot see the list hears it.
+  const scanNote =
+    lastScanned.length === 0
+      ? undefined
+      : `${lastScanned.length === 1 ? `Tag ${lastScanned[0]}` : `${lastScanned.length} tags`} scanned; ${tags.length} in the list` +
+        (notFound > 0 ? `, ${notFound} not found.` : '.');
   const refusalOf = (tag: string) => refusals.find((r) => r.item.toUpperCase() === tag);
   const tooMany = tags.length > maxPageSize;
   const targetError =
@@ -75,6 +85,7 @@ export function ScanStationScreen() {
 
   return (
     <>
+      <EvidencePrintPointer />
       <PageHeader
         eyebrow="Evidence"
         title="Scan station"
@@ -109,15 +120,17 @@ export function ScanStationScreen() {
             inputRef={field}
             onTags={(read) => {
               setTags((list) => addTags(list, read));
+              setLastScanned(read);
+              // A changed list is a new batch: the last attempt's refusals no longer describe it.
+              setRefusals([]);
               setDone(undefined);
             }}
             onLocation={(code) => setScannedLocation({ code, at: Date.now() })}
           />
-          {scannedLocation && (
-            <p className={styles.muted} role="status">
-              Location label scanned: {scannedLocation.code}.
-            </p>
-          )}
+          <p className={styles.muted} role="status">
+            {scanNote}
+            {scannedLocation && ` Location label scanned: ${scannedLocation.code}.`}
+          </p>
           {tags.length === 0 ? (
             <p className={styles.muted}>No tag scanned yet.</p>
           ) : (
@@ -139,6 +152,7 @@ export function ScanStationScreen() {
                   variant="quiet"
                   onPress={() => {
                     setTags([]);
+                    setLastScanned([]);
                     setRefusals([]);
                     field.current?.focus();
                   }}
@@ -177,6 +191,7 @@ export function ScanStationScreen() {
                     .join(', ')}.`,
                 );
                 setTags([]);
+                setLastScanned([]);
                 setRefusals([]);
                 setScannedLocation(undefined);
                 field.current?.focus();

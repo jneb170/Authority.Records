@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { picklistQuery } from '../../api/lookups';
+import { PrintPointer } from '../../components/PrintPointer';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { EvidencePicklists } from './api';
@@ -92,4 +93,17 @@ export function useEvidenceLabels() {
     party: codeLabel(parties.data),
     purpose: codeLabel(purposes.data),
   };
+}
+
+/**
+ * What a browser print of an evidence screen prints: only a pointer (spec, "React screens"). Labels and the chain of custody
+ * for court are logged prints of their own (PRs 7a and 7b), never a print of a page.
+ */
+export function EvidencePrintPointer() {
+  return (
+    <PrintPointer recordName="evidence">
+      Evidence labels and the chain of custody for court are printed as logged documents of their own, never from this
+      page.
+    </PrintPointer>
+  );
 }

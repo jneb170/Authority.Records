@@ -46,12 +46,11 @@ export function itemOffers(item: EvidenceItem, chain: EvidenceChain | undefined,
       break;
     case 'CheckedOut':
       if (!missingReported) {
+        // A custodian checks it in from whoever has it, an outside party too; an agency user records it back from a party.
+        if (custody) kinds.push('CheckedIn');
         if (item.holderPartyCode) {
           if (intake) kinds.push('ReturnedFromParty');
-        } else {
-          if (custody) kinds.push('CheckedIn');
-          if (intake && item.holderUserId === me) kinds.push('HandedOver');
-        }
+        } else if (intake && item.holderUserId === me) kinds.push('HandedOver');
         if (custody && item.dueOn) kinds.push('CheckoutExtended');
       }
       break;
@@ -68,8 +67,16 @@ export function itemOffers(item: EvidenceItem, chain: EvidenceChain | undefined,
   }
   if (custody && !missingReported && ['InStorage', 'InTransit', 'CheckedOut'].includes(item.status))
     kinds.push('ReportedMissing');
-  // Someone other than the person who reported it confirms it missing.
-  if (approve && item.pendingMissingEventId && recordedBy(item.pendingMissingEventId) !== me && chain)
+  // Someone other than the person who reported it confirms it missing, and never the person who has it or to whom it is
+  // on its way.
+  if (
+    approve &&
+    item.pendingMissingEventId &&
+    chain &&
+    recordedBy(item.pendingMissingEventId) !== me &&
+    item.holderUserId !== me &&
+    item.pendingReceiverUserId !== me
+  )
     kinds.push('MissingConfirmed');
   if (custody && (item.status === 'Missing' || (missingReported && item.status !== 'InTransit'))) kinds.push('Found');
 
@@ -78,7 +85,8 @@ export function itemOffers(item: EvidenceItem, chain: EvidenceChain | undefined,
   return {
     kinds,
     receive:
-      intake && item.status === 'InTransit'
+      // An item reported missing is not received until the report is answered.
+      intake && item.status === 'InTransit' && !missingReported
         ? waitingOnMe(item.pendingHandOffEventId, item.pendingReceiverUserId)
         : undefined,
     witness: intake ? waitingOnMe(item.pendingWitnessEventId, item.pendingWitnessUserId) : undefined,

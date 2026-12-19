@@ -48,14 +48,15 @@ import styles from './evidence.module.css';
 export function useReportEvidence(ownerType: string, ownerId: string) {
   const user = useCurrentUser();
   const canRead = hasPermission(user, Permissions.evidenceRead);
-  const { data } = useQuery({ ...reportEvidenceQuery(ownerType, ownerId), enabled: canRead });
+  const { data, isPending } = useQuery({ ...reportEvidenceQuery(ownerType, ownerId), enabled: canRead });
   const byNumber = new Map<number, EvidenceListItem>();
   for (const item of data?.items ?? []) {
     if (item.reportItemNumber == null) continue;
     const seen = byNumber.get(item.reportItemNumber);
     if (!seen || (seen.status === 'Disposed' && item.status !== 'Disposed')) byNumber.set(item.reportItemNumber, item);
   }
-  return { byNumber, isLoading: canRead && data === undefined };
+  // A failed read is not loading: the action is offered, and the server refuses an item already held, in its words.
+  return { byNumber, isLoading: canRead && isPending };
 }
 
 /** The entry's evidence tag, with its state and a link to the item's page. */
@@ -282,7 +283,7 @@ export function TakeIntoEvidenceForm({
           id={id('category')}
           label="Category"
           isRequired
-          description="Decides how long it is kept and who must witness it."
+          help="Decides how long it is kept and who must witness it."
           options={pick(categories.data)}
           selectedKey={v.category}
           onSelectionChange={(key) => set('category', key)}
@@ -294,7 +295,7 @@ export function TakeIntoEvidenceForm({
           id={id('into')}
           label="Submit it into"
           isRequired
-          description="A custodian accepts it into storage from there."
+          help="A custodian accepts it into storage from there."
           options={[
             { id: 'locker', label: 'A drop locker' },
             { id: 'custodian', label: 'The hands of a custodian' },
@@ -321,7 +322,7 @@ export function TakeIntoEvidenceForm({
             id={id('custodian')}
             label="Custodian"
             isRequired
-            description="They record accepting it in their own session."
+            help="They record accepting it in their own session."
             options={custodians}
             selectedKey={v.custodian}
             onSelectionChange={(key) => set('custodian', key)}
@@ -332,7 +333,7 @@ export function TakeIntoEvidenceForm({
         <SelectField
           id={id('witness')}
           label="Witness"
-          description="A second person present, who confirms it in their own session. Your agency has some classes witnessed (by default drugs and currency)."
+          help="A second person present, who confirms it in their own session. Your agency has some classes witnessed (by default drugs and currency)."
           options={[{ id: '', label: 'No witness' }, ...witnesses]}
           selectedKey={v.witness ?? ''}
           onSelectionChange={(key) => set('witness', key)}
@@ -342,7 +343,7 @@ export function TakeIntoEvidenceForm({
           <SelectField
             id={id('seizureBasis')}
             label="Seized under"
-            description="For a firearm or other weapon: the lawful basis it was seized under."
+            help="For a firearm or other weapon: the lawful basis it was seized under."
             options={[
               { id: '', label: 'Not a firearm or other weapon' },
               ...bases.map((b) => ({ id: b, label: seizureBasisLabels[b] ?? b })),
@@ -356,7 +357,7 @@ export function TakeIntoEvidenceForm({
           <SelectField
             id={id('pawnshop')}
             label="From a pawnshop"
-            description="For an item your agency has recorded as stolen: whether it was recovered from a pawnshop."
+            help="For an item your agency has recorded as stolen: whether it was recovered from a pawnshop."
             options={[
               { id: '', label: 'Not recorded as stolen' },
               { id: 'yes', label: 'Yes, from a pawnshop' },
@@ -371,7 +372,7 @@ export function TakeIntoEvidenceForm({
           <TagField
             id={id('tag')}
             label="Tag number"
-            description="The number printed on the bag: type it or scan it."
+            help="The number printed on the bag: type it or scan it."
             isRequired
             value={v.tag ?? ''}
             onChange={(x) => set('tag', x)}
@@ -419,7 +420,7 @@ export function TakeIntoEvidenceForm({
         <TextField
           id={id('notes')}
           label="Notes"
-          description="For the custodians: where it was found, how it is packed."
+          help="For the custodians: where it was found, how it is packed."
           multiline
           rows={3}
           value={v.notes ?? ''}

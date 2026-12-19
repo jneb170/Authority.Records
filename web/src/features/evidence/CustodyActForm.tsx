@@ -151,8 +151,11 @@ export function CustodyActForm({
   const zone = settings.timeZoneId;
   const [kind, setKind] = useState<BatchKind | undefined>(kinds[0]);
   // A resubmission starts from the item's values, which the submitter confirms or corrects.
+  // An acceptance of one item confirms or corrects its values (D4), so it starts from them, as a resubmission does.
+  const countsValues = (k: BatchKind | undefined) =>
+    k === 'Resubmitted' || (k === 'Accepted' && Boolean(item) && 'itemIds' in target && target.itemIds.length === 1);
   const startValues = (k: BatchKind | undefined): Record<string, string> =>
-    k === 'Resubmitted' && item ? valuesOf(item) : {};
+    countsValues(k) && item ? valuesOf(item) : {};
   const [v, setV] = useState<Record<string, string>>(() => startValues(kinds[0]));
   const [occurrence, setOccurrence] = useState<Occurrence>('');
   const [errors, setErrors] = useState<Errors>({});
@@ -183,7 +186,7 @@ export function CustodyActForm({
   });
   const packaging = useQuery({
     ...picklistQuery(EvidencePicklists.packaging),
-    enabled: canReadPicklists && kind === 'Resubmitted',
+    enabled: canReadPicklists && countsValues(kind),
   });
 
   // A location label scanned at the scan station chooses the location, when it is one of the agency's: each scan once, by
@@ -230,7 +233,15 @@ export function CustodyActForm({
       if ((k === 'CheckedOut' || v.goesTo === 'party') && blank(v.due)) e.due = 'Give the date it is due back.';
     }
     if (k === 'CheckoutExtended' && blank(v.due)) e.due = 'Give the new due date.';
-    if (!blank(v.due) && (v.due ?? '') < todayIn(zone)) e.due = 'The due date cannot be in the past.';
+    if (k === 'Accepted' && countsValues(k)) checkValues(v, e);
+    // Only an act that sends a due date checks it, against the day it went out (the entered time's day, or today), as the
+    // server does: a late entry may be due back before today.
+    const takesDue =
+      k === 'CheckoutExtended' ||
+      ((k === 'CheckedOut' || k === 'HandedOver') && (k === 'CheckedOut' || v.goesTo === 'party'));
+    const wentOut = /^\d{4}-\d{2}-\d{2}/.test(v.when ?? '') ? (v.when ?? '').slice(0, 10) : todayIn(zone);
+    if (takesDue && !blank(v.due) && (v.due ?? '') < wentOut)
+      e.due = 'The due date cannot be before the day it went out.';
     if (reasonRequired.includes(k) && blank(v.reason))
       e.reason = k === 'Rejected' ? 'Say why it is sent back.' : 'Say where it was expected.';
     if (k === 'Resubmitted') {
@@ -253,6 +264,11 @@ export function CustodyActForm({
     };
     if (intoStorage.includes(k)) b.locationId = v.location;
     if (withSeal.includes(k)) b.sealIntact = v.sealIntact === 'intact';
+    // Sent only when the custodian found them different: otherwise the server keeps the values as submitted.
+    if (k === 'Accepted' && countsValues(k) && item) {
+      const found = valuesBody(v);
+      if (JSON.stringify(found) !== JSON.stringify(valuesBody(valuesOf(item)))) b.values = found;
+    }
     if (k === 'CheckedOut' || k === 'HandedOver') {
       if (v.goesTo === 'me') b.userId = user.userId;
       if (v.goesTo === 'user') b.userId = v.user;
@@ -309,6 +325,8 @@ export function CustodyActForm({
     if (!kind) return;
     setProblem(undefined);
     setOther([]);
+    // The marks of an earlier refusal go with the attempt they belonged to.
+    onRefused?.([]);
     const found = check(kind);
     setErrors(found);
     setOther(targetError ? [targetError] : []);
@@ -404,7 +422,8 @@ export function CustodyActForm({
         other={other}
         submitCount={submitCount}
       />
-      {problem !== undefined && !(onRefused && batchRefusals(problem)) && (
+      {/* Announced (an alert) and naming every refused tag, also when the list marks them. */}
+      {problem !== undefined && (
         <ProblemMessage error={problem} action="Nothing was recorded" onDismiss={() => setProblem(undefined)} />
       )}
       <div key={round} className={styles.actFields}>
@@ -427,7 +446,7 @@ export function CustodyActForm({
             id={id('location')}
             label="Storage location"
             isRequired
-            description="Choose it, or scan its label (LOC: and its code) into the tag field."
+            help="Choose it, or scan its label (LOC: and its code) into the tag field."
             options={locationOptions(storage)}
             selectedKey={v.location}
             onSelectionChange={(key) => set('location', key)}
@@ -448,6 +467,17 @@ export function CustodyActForm({
             onSelectionChange={(key) => set('sealIntact', key)}
             placeholder="Say whether it was intact"
             error={errors.sealIntact}
+          />
+        )}
+        {k === 'Accepted' && countsValues(k) && (
+          <ValuesFields
+            id={id}
+            v={v}
+            set={set}
+            errors={errors}
+            packaging={pick(packaging.data)}
+            canReadPicklists={canReadPicklists}
+            legend="What you find (as submitted: correct what differs)"
           />
         )}
         {(k === 'CheckedOut' || k === 'HandedOver') && (
@@ -471,7 +501,7 @@ export function CustodyActForm({
                 id={id('user')}
                 label="Person it goes to"
                 isRequired
-                description="They record receiving it in their own session."
+                help="They record receiving it in their own session."
                 options={peopleOptions(false)}
                 selectedKey={v.user}
                 onSelectionChange={(key) => set('user', key)}
@@ -513,7 +543,7 @@ export function CustodyActForm({
                 <TextField
                   id={id('reference')}
                   label="Their reference"
-                  description="The laboratory's or court's own number for it, if any."
+                  help="The laboratory's or court's own number for it, if any."
                   value={v.reference ?? ''}
                   onChange={(x) => set('reference', x)}
                   maxLength={50}
@@ -611,7 +641,7 @@ export function CustodyActForm({
             <SelectField
               id={id('witness')}
               label="Witness"
-              description="A second person present, who confirms it in their own session. Your agency has some classes witnessed (by default drugs and currency)."
+              help="A second person present, who confirms it in their own session. Your agency has some classes witnessed (by default drugs and currency)."
               options={[{ id: '', label: 'No witness' }, ...peopleOptions(false)]}
               selectedKey={v.witness ?? ''}
               onSelectionChange={(key) => set('witness', key)}
@@ -738,6 +768,7 @@ export function ValuesFields({
   errors,
   packaging,
   canReadPicklists,
+  legend = 'What it is packaged as',
 }: {
   id: (name: string) => string;
   v: Record<string, string>;
@@ -745,10 +776,11 @@ export function ValuesFields({
   errors: Errors;
   packaging: { id: string; label: string }[];
   canReadPicklists: boolean;
+  legend?: string;
 }) {
   return (
     <fieldset className={styles.fieldset}>
-      <legend>What it is packaged as</legend>
+      <legend>{legend}</legend>
       <TextField
         id={id('quantity')}
         label="Pieces"
@@ -782,7 +814,7 @@ export function ValuesFields({
       <TextField
         id={id('amount')}
         label="Amount counted"
-        description="Currency only: the amount counted, in dollars."
+        help="Currency only: the amount counted, in dollars."
         inputMode="decimal"
         value={v.amount ?? ''}
         onChange={(x) => set('amount', x)}
@@ -792,7 +824,7 @@ export function ValuesFields({
       <TextField
         id={id('weight')}
         label="Gross weight"
-        description="Drugs only: the weight with the packaging."
+        help="Drugs only: the weight with the packaging."
         inputMode="decimal"
         value={v.weight ?? ''}
         onChange={(x) => set('weight', x)}

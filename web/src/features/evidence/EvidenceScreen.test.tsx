@@ -170,6 +170,46 @@ describe('EvidenceScreen', () => {
     expect(await screen.findByText('Tag E26-00042 moved.')).toBeInTheDocument();
   });
 
+  it('accepts a submission with the values as submitted, or sends what the custodian found different', async () => {
+    const u = userEvent.setup();
+    const waiting = anItem({
+      status: 'Submitted',
+      locationId: 'loc-drop',
+      locationPath: 'Main property room / Drop lockers',
+      submittedByUserId: 'officer',
+    });
+    answers.set('GET /api/v1/evidence/{id}', waiting);
+    answers.set('POST /api/v1/evidence/custody-events', {
+      items: [
+        { itemId: item.id, tagNumber: item.tagNumber, eventId: 'ev-9', kind: 'Accepted', sequence: 2, version: 2 },
+      ],
+    });
+    show();
+    await screen.findByRole('heading', { name: 'Record an act' });
+    const pieces = screen.getByRole('textbox', { name: /Pieces/ });
+    expect(pieces).toHaveValue('1');
+    await choose(u, /Storage location/, 'Main property room / General shelving (MAIN-GEN)');
+    await choose(u, /\bSeal\b/, 'Intact');
+    await u.click(screen.getByRole('button', { name: 'Accept into storage' }));
+    await waitFor(() => expect(sent.some((s) => s.method === 'POST')).toBe(true));
+    const asSubmitted = sent.find((s) => s.method === 'POST')?.init.body as Record<string, unknown>;
+    expect(asSubmitted).toMatchObject({ kind: 'Accepted', locationId: 'loc-gen', sealIntact: true });
+    expect(asSubmitted.values).toBeUndefined();
+
+    // Found two pieces in the bag: the corrected values go with the acceptance.
+    sent.length = 0;
+    await u.clear(screen.getByRole('textbox', { name: /Pieces/ }));
+    await u.type(screen.getByRole('textbox', { name: /Pieces/ }), '2');
+    await choose(u, /Storage location/, 'Main property room / General shelving (MAIN-GEN)');
+    await choose(u, /\bSeal\b/, 'Intact');
+    await u.click(screen.getByRole('button', { name: 'Accept into storage' }));
+    await waitFor(() => expect(sent.some((s) => s.method === 'POST')).toBe(true));
+    expect(sent.find((s) => s.method === 'POST')?.init.body).toMatchObject({
+      kind: 'Accepted',
+      values: { quantity: 2, packagingCode: 'PaperBag', sealNumber: 'S-100' },
+    });
+  });
+
   it('says what the screen checks first: a checkout needs who, a purpose and a due date', async () => {
     const u = userEvent.setup();
     show();

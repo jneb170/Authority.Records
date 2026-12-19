@@ -16,7 +16,7 @@ import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { maxPageSize, myEvidenceQuery, type EvidenceListItem, type MyEvidence } from './api';
 import { todayIn } from './actTime';
 import { listColumns } from './EvidenceListScreen';
-import { useEvidenceLabels } from './EvidenceParts';
+import { EvidencePrintPointer, useEvidenceLabels } from './EvidenceParts';
 import styles from './evidence.module.css';
 
 interface Group {
@@ -81,6 +81,7 @@ export function MyEvidenceScreen() {
 
   return (
     <>
+      <EvidencePrintPointer />
       <PageHeader
         eyebrow="Evidence"
         title="My evidence"

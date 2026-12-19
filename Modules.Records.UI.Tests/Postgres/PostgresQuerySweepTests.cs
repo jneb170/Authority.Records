@@ -745,8 +745,8 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
     /// <summary>
     /// Evidence items (roadmap 1.11 PR 3b): an item taken in on a draft of the test's own, accepted and checked out to a laboratory
     /// through the API, then the list with every sort both ways and each filter, the tag search, "my evidence", the item and its
-    /// chain. The demo agency has the evidence module off until its screens (<see cref="DemoModules"/>), so it is switched on for
-    /// this test and back after it; the item stays, as evidence is never deleted.
+    /// chain. The demo agency's evidence module is on since its screens (<see cref="DemoModules"/>), but a configuration may switch
+    /// it off, so it is switched on for this test and back after it; the item stays, as evidence is never deleted.
     /// </summary>
     [PostgresFact]
     public async Task TheEvidenceQueries_RunEverySortBothWays_AndEachFilter_OnAnItemTakenInAndCheckedOut()

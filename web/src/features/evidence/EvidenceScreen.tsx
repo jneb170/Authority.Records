@@ -16,7 +16,6 @@ import { DateTimeField } from '../../components/DateTimeField';
 import { ErrorSummary, Form, fieldId } from '../../components/form';
 import { SelectField, TextField } from '../../components/fields';
 import { PageHeader } from '../../components/PageHeader';
-import { PrintPointer } from '../../components/PrintPointer';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
@@ -36,7 +35,7 @@ import {
 import { checkActTime, needsOccurrence, occurredAtIso, todayIn, type Occurrence } from './actTime';
 import { CustodyActForm, actDone, type BatchKind } from './CustodyActForm';
 import { endpointText, personText, valuesText, whereText, formatDate } from './display';
-import { DueText, ReportLink, StatusBadge, useEvidenceLabels } from './EvidenceParts';
+import { DueText, EvidencePrintPointer, ReportLink, StatusBadge, useEvidenceLabels } from './EvidenceParts';
 import { asFieldErrors, placeServerErrors, type Errors } from './formErrors';
 import { itemOffers } from './itemActs';
 import { classLabel, kindLabels, reasonLabels, seizureBasisLabels } from './labels';
@@ -125,10 +124,7 @@ function EvidenceItemView({
 
   return (
     <>
-      <PrintPointer recordName="evidence item">
-        An evidence label or chain of custody is printed from its own print action, which is logged and carries your
-        agency’s handling marking and its output number on every page.
-      </PrintPointer>
+      <EvidencePrintPointer />
       <PageHeader
         eyebrow="Evidence"
         title={`Tag ${item.tagNumber}`}
@@ -169,7 +165,9 @@ function EvidenceItemView({
                 Record an act
               </h2>
               <CustodyActForm
-                key={`${item.version}`}
+                // Starts afresh when what it may offer changes, not on every new version (a note saved, a refetch),
+                // which would drop what the user is typing; it clears itself after an act it records.
+                key={`${item.status}|${offers.kinds.join(',')}`}
                 kinds={offers.kinds}
                 target={{ itemIds: [item.id] }}
                 item={item}

@@ -43,6 +43,13 @@ describe('itemOffers', () => {
     expect(itemOffers(mine, undefined, custodian).kinds).toEqual(['CheckedIn', 'CheckoutExtended', 'ReportedMissing']);
     const atLab = anItem({ status: 'CheckedOut', holderPartyCode: 'LAB', dueOn: '2026-12-30' });
     expect(itemOffers(atLab, undefined, officer).kinds).toEqual(['ReturnedFromParty']);
+    // A custodian checks it in from the party in one step, as the server allows.
+    expect(itemOffers(atLab, undefined, custodian).kinds).toEqual([
+      'CheckedIn',
+      'ReturnedFromParty',
+      'CheckoutExtended',
+      'ReportedMissing',
+    ]);
   });
 
   it('lets only the giver withdraw a hand-off, and the receiver record receiving it', () => {
@@ -58,6 +65,10 @@ describe('itemOffers', () => {
     const offers = itemOffers(item, chain(handOff), receiver);
     expect(offers.kinds).not.toContain('Withdrawn');
     expect(offers.receive).toBe('ev-out');
+    // Reported missing on its way: nobody receives or withdraws it until the report is answered.
+    const reported = { ...item, pendingMissingEventId: 'ev-miss' };
+    expect(itemOffers(reported, chain(handOff), receiver).receive).toBeUndefined();
+    expect(itemOffers(reported, chain(handOff), officer).kinds).not.toContain('Withdrawn');
   });
 
   it('asks a second person to confirm a missing report, and offers its finding', () => {
@@ -67,6 +78,11 @@ describe('itemOffers', () => {
     const reporter = user('tech', 'evidence.read', 'evidence.custody', 'evidence.approve-disposition');
     expect(itemOffers(item, chain(report), reporter).kinds).toEqual(['Found']);
     expect(itemOffers(anItem({ status: 'Missing', locationId: null }), undefined, custodian).kinds).toEqual(['Found']);
+    // The person who has it, or to whom it is on its way, does not confirm it missing.
+    const held = anItem({ status: 'CheckedOut', holderUserId: 'boss', pendingMissingEventId: 'ev-miss' });
+    expect(itemOffers(held, chain(report), approver).kinds).not.toContain('MissingConfirmed');
+    const coming = anItem({ status: 'InTransit', pendingReceiverUserId: 'boss', pendingMissingEventId: 'ev-miss' });
+    expect(itemOffers(coming, chain(report), approver).kinds).not.toContain('MissingConfirmed');
   });
 
   it('asks the named witness to confirm, and lets the submitter edit the notes only while it waits', () => {

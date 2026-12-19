@@ -81,6 +81,8 @@ describe('ScanStationScreen', () => {
     expect(scanned()).toHaveLength(3);
     expect(await screen.findAllByText('Main property room / Drop lockers, waiting to be accepted')).toHaveLength(2);
     expect(await screen.findByText('No item you can open has this tag.')).toBeInTheDocument();
+    // Said for whoever cannot see the list: the last scan, the count, and the tags nobody may open.
+    expect(screen.getByRole('status')).toHaveTextContent('Tag NOPE-9 scanned; 3 in the list, 1 not found.');
     expect(tagField()).toHaveValue('');
     expect((await axe(container)).violations).toEqual([]);
   });
@@ -101,7 +103,7 @@ describe('ScanStationScreen', () => {
     });
     show();
     await u.keyboard('E26-1001{Enter}E26-1002{Enter}LOC:MAIN-GEN{Enter}');
-    expect(await screen.findByText('Location label scanned: MAIN-GEN.')).toBeInTheDocument();
+    expect(await screen.findByText(/Location label scanned: MAIN-GEN\./)).toBeInTheDocument();
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /Storage location/ })).toHaveTextContent('General shelving'),
     );
@@ -148,6 +150,12 @@ describe('ScanStationScreen', () => {
     await u.click(screen.getByRole('button', { name: 'Accept into storage (2 items)' }));
     expect(await screen.findByText('Refused: A custodian does not accept their own submission.')).toBeInTheDocument();
     expect(scanned()).toHaveLength(2);
+    // Announced, naming the refused tag, not only marked in the list.
+    expect(screen.getByRole('alert')).toHaveTextContent('Nothing was recorded: E26-1002 was refused.');
+    // A changed list is a new batch: the marks go.
+    await u.click(tagField());
+    await u.keyboard('E26-1003{Enter}');
+    await waitFor(() => expect(screen.queryByText(/^Refused:/)).not.toBeInTheDocument());
   });
 
   it('says a tag is needed before anything is sent', async () => {

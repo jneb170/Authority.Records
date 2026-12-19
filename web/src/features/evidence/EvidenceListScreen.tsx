@@ -27,7 +27,7 @@ import {
 } from './api';
 import { todayIn } from './actTime';
 import { locationLabel, whereText, type PartyLabel } from './display';
-import { DueText, StatusBadge, useEvidenceLabels } from './EvidenceParts';
+import { DueText, EvidencePrintPointer, StatusBadge, useEvidenceLabels } from './EvidenceParts';
 import { hasFilters, noFilters, type EvidenceFilters, type EvidenceListSearch } from './listSearch';
 import { reasonLabels, reasons, statusLabels, statuses, type CustodyReason, type EvidenceStatus } from './labels';
 import styles from './evidence.module.css';
@@ -79,6 +79,7 @@ export function EvidenceListScreen({ params }: { params: EvidenceListParams }) {
 
   return (
     <>
+      <EvidencePrintPointer />
       <PageHeader
         eyebrow="Property and evidence"
         title="Evidence"
