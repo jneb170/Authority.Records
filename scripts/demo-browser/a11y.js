@@ -217,13 +217,13 @@ const DEFAULT_PAGES = [
     { route: '/app/search' },
     { route: '/app/search', fills: [['input[type="search"]', 'Venn']], clicks: ['form[role="search"] button[type="submit"]'], waitFor: 'section h2', as: 'search results' },
     // The property index (roadmap 1.10): the list, an item, an item in Modify, the new-item form, and the Property
-    // section of a seeded incident with its link form open (DemoProperty.cs puts the laptop on 26-004583).
+    // section of a seeded incident with its link form open (DemoProperty.cs puts the laptop on 26-004583, which is approved; its link form opens on the draft 26-004595).
     { route: '/app/property' },
     { route: '/app/property', clicks: [APP_FREE_ROW], as: 'property item' },
     { route: '/app/property', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'property item editing' },
     { route: '/app/property/new' },
     { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Item 1")', as: 'incident property' },
-    { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]', 'button:has-text("Add property")'], as: 'incident property link' },
+    { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add property")'], as: 'incident property link' },
     // The NIBRS section's Property (Segment 3) panel (roadmap 1.10N PR 7) on the seeded shoplifting, with stolen and
     // recovered property.
     { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Property (Segment 3)")', as: 'incident nibrs property' },

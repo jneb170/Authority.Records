@@ -5,6 +5,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, type CurrentUser } from '../../auth/session';
 import type { components } from '../../api/schema.gen';
 import { isRecoveredValue } from './reportFacts';
+import type { ApprovalState } from '../vehicles/reportRules';
 
 type Incident = Pick<components['schemas']['IncidentDto'], 'status' | 'isDeleted' | 'isVoided' | 'reviewStatus'>;
 
@@ -25,8 +26,12 @@ export interface IncidentPropertyRules {
   reason: string | undefined;
 }
 
-export function incidentPropertyRules(incident: Incident, user: CurrentUser): IncidentPropertyRules {
-  const byStatus = rulesByStatus(incident, user);
+export function incidentPropertyRules(
+  incident: Incident,
+  user: CurrentUser,
+  approval: ApprovalState = { amendmentOpen: false, canModify: false },
+): IncidentPropertyRules {
+  const byStatus = rulesByStatus(incident, user, approval);
   // A role is chosen from the agency's PropertyInvolvementRole picklist: without picklist.read none can be listed, so
   // nothing that needs one (a link, a change of role or date) is offered.
   if (hasPermission(user, Permissions.picklistRead) || !(byStatus.canLink || byStatus.canChangeRole('5')))
@@ -44,7 +49,7 @@ export function incidentPropertyRules(incident: Incident, user: CurrentUser): In
   };
 }
 
-function rulesByStatus(incident: Incident, user: CurrentUser): IncidentPropertyRules {
+function rulesByStatus(incident: Incident, user: CurrentUser, approval: ApprovalState): IncidentPropertyRules {
   // Every write to a report's property needs records.write and property.read (PropertyReportRules.EnsureCanReadProperty);
   // the section is shown only with property.read.
   const mayWrite = hasPermission(user, Permissions.recordsWrite) && hasPermission(user, Permissions.propertyRead);
@@ -64,6 +69,15 @@ function rulesByStatus(incident: Incident, user: CurrentUser): IncidentPropertyR
     return {
       ...none,
       reason: 'This report is waiting for review, so its property cannot change until it is returned or approved.',
+    };
+  // An approved report changes only under the user's open amendment, its property included: the review freeze
+  // exempts neither (the same rule the vehicles follow).
+  if (incident.reviewStatus === 'Approved' && !approval.amendmentOpen)
+    return {
+      ...none,
+      reason: approval.canModify
+        ? 'This report is approved. To change its property, press Modify and say why: the change is an amendment.'
+        : 'This report is approved, so its property cannot change.',
     };
   switch (incident.status) {
     case 'Draft':
