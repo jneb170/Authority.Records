@@ -566,7 +566,7 @@ function FactsFields({
             label={factsLabels.value}
             maxLength={11}
             isReadOnly={unknown.value}
-            description="The total for this entry. On a recovery, the value recovered."
+            help="The total for this entry. On a recovery, the value recovered."
           />
           <CheckboxField
             label="The value is unknown"
@@ -808,12 +808,9 @@ function OwnerPicker({
         id={id}
         label={value ? 'Change the owner' : factsLabels.ownerNameId}
         description={
-          held
-            ? 'Search by name. A number is never searched here.'
-            : tooMany
-              ? tooManyNameWordsText
-              : 'A name or the start of one, such as "Doe" or "Doe, J", or a business name.'
+          held ? 'Search by name. A number is never searched here.' : tooMany ? tooManyNameWordsText : undefined
         }
+        placeholder="Doe, Doe, J or a business name"
         error={error}
         inputValue={text}
         onInputChange={setText}

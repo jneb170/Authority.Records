@@ -234,7 +234,7 @@ function Filters({ params, onApply }: { params: LocationListParams; onApply: (f:
       <TextField
         label="Address or place"
         type="search"
-        description="Street, number and street, or common place name"
+        placeholder="Street, number and street, or place name"
         value={values.q ?? ''}
         onChange={(q) => set({ q })}
         maxLength={200}

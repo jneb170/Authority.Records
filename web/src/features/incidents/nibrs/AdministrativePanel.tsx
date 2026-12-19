@@ -86,7 +86,7 @@ export function AdministrativePanel(props: AdministrativePanelProps) {
     setForm(next);
     focusWhenPresent(() =>
       document.querySelector<HTMLElement>(
-        '#nibrs-clearance-form input, #nibrs-clearance-form textarea, #nibrs-clearance-form button',
+        '#nibrs-clearance-form input, #nibrs-clearance-form textarea, #nibrs-clearance-form button:not([data-info-tip])',
       ),
     );
   };

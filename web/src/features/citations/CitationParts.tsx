@@ -152,7 +152,7 @@ export function ViolationFields(props: PartsProps) {
             name="fOccurredAt"
             label="Occurred at"
             maxLength={partWidths.fOccurredAt}
-            description="Where the violation happened, as written on the citation."
+            help="Where the violation happened, as written on the citation."
           />
         </div>
       </div>

@@ -100,7 +100,8 @@ export function EditorFrame({
   }, [problem]);
   useEffect(() => {
     // The first control takes the focus when the editor opens.
-    if (focusOnOpen) focusWhenPresent(() => ref.current?.querySelector<HTMLElement>('input, textarea, button'));
+    if (focusOnOpen)
+      focusWhenPresent(() => ref.current?.querySelector<HTMLElement>('input, textarea, button:not([data-info-tip])'));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on opening only
   }, []);
   return (

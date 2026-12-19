@@ -335,6 +335,44 @@ and the "Height (inches)" box are gone.
 - The phone keyboard is the number pad: digits type every height (`510`, `70`). A hardware keyboard can type the rest.
 - A read view shows a height with `formatHeight` (`5′ 10″`), the citation's copy of the person included.
 
+### As built: `InfoTip` (usability backlog item A)
+
+`web/src/components/InfoTip.tsx` puts a field's help behind an (i) beside its label, so an explanation a user needs once
+no longer stands under the field on every visit. Every shared field takes it as `help`, beside `description`:
+`TextField`, `SelectField`, `CheckboxField` and `FileField` (`fields.tsx`), `DateTimeField`, `SearchComboBox` (and so
+`ChargePicker` and `LocationPicker`), and the form wrappers that pass their props on (`FormTextField`,
+`FormDateTimeField`, and a screen's own wrappers that take `help`).
+
+- **The (i).** A React Aria `DialogTrigger`: a button named "Help", with the field's label as its description (a name
+  holding the label would also answer a search for the field's own control by its label), at least `--link-target`
+  (24 px at a desk, the touch target with a touch screen; layout rule R2) with negative block margins so a label with
+  help is no taller than its neighbours. With a touch screen the lower 8 to 10 px of its box lie under the top of the
+  control, which is painted over it and takes a tap there, so about 34 px of it answers a tap (24 px is WCAG 2.5.8's
+  minimum). A press, a tap, or Enter or Space opens a popover dialog named "Help: <label>"; Escape, a press outside or
+  the button again closes it, and focus returns to the button. It is a Tab stop after the label (the owner's ruling,
+  `rulings/usability.md`, 19 December). It carries `data-info-tip`, and every "focus the field's first button"
+  selector skips it (`useFocusFirstInvalid`, the dialogs that focus their first field), since it comes before the
+  control.
+- **Read with the field.** The help is also the field's description, visually hidden after the visible description
+  (`FieldDescription`, `FieldHelpText`), so a screen reader reads it with the field as before; the popover only shows
+  it. A field with no help renders as it did, with no (i).
+- **Which note goes where.** `description` stays visible for what the user must see while entering: an error or a load
+  failure, a refusal or what the user's role cannot do, a warning or caution (legal, privacy, the audit trail, a record
+  that cannot be changed afterwards, what a change overwrites, officer safety), the record's state or a live preview or
+  count, the time zone a time is entered in, and a short limit ("Optional.", "Up to 50 characters.", "8 digits, if any."). Anything else that
+  explains what a field is for or how it is used is `help`. A note that held both was split (a zone kept visible, the
+  explanation moved; "Optional." kept, the rest moved). An example moved into the `placeholder` where the box is always
+  editable (a search box, a dialog, the agency setup): the name pickers ("Doe or Doe, J"), the location, incident,
+  business and picklist searches, the charge picker ("Words, a statute or a code"), the time zone id, the agency name.
+  On a record form, which is also its read view, an example stays in the help, so an empty read-only box shows no
+  grey text.
+- **Left as they were.** The sign-in screen (outside this item's risk), the prototypes, and every note the rule above
+  keeps visible. The amendment note was already said once, in the review slot, so the item's "once in the mode bar"
+  needed no change.
+- Tests: `InfoTip.test.tsx` (read with the field, opened by a press and by the keyboard, Escape returns focus, a
+  select's and a combo box's list untouched, the checkbox, date-time and file fields, axe, never the focused invalid
+  field).
+
 ## Server data and record locks
 
 - One query key factory per area (`['incidents', 'list', params]`,

@@ -287,6 +287,7 @@ function FormSelect({
   label,
   options,
   description,
+  help,
   isRequired,
 }: {
   name: SetupFieldName;
@@ -294,6 +295,7 @@ function FormSelect({
   label: string;
   options: { id: string; label: string }[];
   description?: ReactNode;
+  help?: ReactNode;
   isRequired?: boolean;
 }) {
   const { field, fieldState } = useController({ name, control });
@@ -308,6 +310,7 @@ function FormSelect({
         field.onBlur();
       }}
       description={description}
+      help={help}
       isRequired={isRequired}
       error={fieldState.error?.message}
     />
@@ -326,7 +329,8 @@ function AgencyStep({ defaults, control, labels }: StepProps) {
         isRequired
         maxLength={200}
         autoComplete="off"
-        description="As it appears on reports, for example Plano Police Department."
+        help="As it appears on reports."
+        placeholder="Plano Police Department"
       />
       <FormTextField
         formId={formId}
@@ -337,7 +341,7 @@ function AgencyStep({ defaults, control, labels }: StepProps) {
         maxLength={20}
         mono
         autoComplete="off"
-        description="A short code, unique in your jurisdiction: letters, digits and hyphens, stored in capitals."
+        help="A short code, unique in your jurisdiction: letters, digits and hyphens, stored in capitals."
       />
       <FormSelect
         name="state"
@@ -345,7 +349,7 @@ function AgencyStep({ defaults, control, labels }: StepProps) {
         label={labels.state}
         isRequired
         options={(state?.allowedValues ?? []).map((s) => ({ id: s.code, label: `${s.label} (${s.code})` }))}
-        description="Decides the state's legal minimums and forms, checked against every value that follows. Your jurisdiction's state is chosen to start."
+        help="Decides the state's legal minimums and forms, checked against every value that follows. Your jurisdiction's state is chosen to start."
       />
     </div>
   );
@@ -400,7 +404,9 @@ function TimeStep({ defaults, control, labels }: StepProps) {
           isRequired
           mono
           autoComplete="off"
-          description={zonePreview ?? 'An IANA time zone id, for example America/Chicago.'}
+          description={zonePreview}
+          help="An IANA time zone id."
+          placeholder="America/Chicago"
         />
       )}
       <FormSelect
@@ -409,7 +415,7 @@ function TimeStep({ defaults, control, labels }: StepProps) {
         label={labels.timeDisplayFormat}
         isRequired
         options={(clockField?.allowedValues ?? []).map((c) => ({ id: c.code, label: c.label }))}
-        description="How times are shown and entered on every screen and report."
+        help="How times are shown and entered on every screen and report."
       />
 
       <fieldset className={styles.group}>

@@ -424,7 +424,7 @@ function AssignDialog({
         <SelectField
           label="Kind"
           isRequired
-          description="A person has one primary assignment on any day; temporary ones go beside it."
+          help="A person has one primary assignment on any day; temporary ones go beside it."
           options={kindOptions}
           selectedKey={values.kind}
           onSelectionChange={set('kind')}
@@ -454,7 +454,7 @@ function AssignDialog({
         <TextField
           label="Ends on"
           type="date"
-          description="Its last day. Leave it empty for an assignment with no end."
+          help="Its last day. Leave it empty for an assignment with no end."
           value={values.endsOn}
           onChange={set('endsOn')}
           error={fieldError('endsOn')}

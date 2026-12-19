@@ -198,7 +198,7 @@ function PicklistItems({ list }: { list: PicklistList }) {
         setting.data && (
           <CheckboxField
             label="Required on the record pages"
-            description="When on, a record page that uses this list asks for a value before it saves."
+            help="When on, a record page that uses this list asks for a value before it saves."
             isSelected={setting.data.isRequired}
             onChange={(on) => void setRequired(on)}
             isDisabled={!canManage || (busy && pending !== 'required')}
@@ -251,7 +251,7 @@ function PicklistItems({ list }: { list: PicklistList }) {
               <TextField
                 label="Find an item"
                 type="search"
-                description="By its code or part of its label."
+                placeholder="Its code or part of its label"
                 value={filter}
                 onChange={setFilter}
                 enterKeyHint="search"
@@ -525,7 +525,7 @@ function ItemDialog({
         <TextField
           id={fieldId('sortOrder')}
           label="Order"
-          description="Its place in the list: lower numbers come first."
+          help="Its place in the list: lower numbers come first."
           isRequired
           inputMode="numeric"
           value={fields.sortOrder}

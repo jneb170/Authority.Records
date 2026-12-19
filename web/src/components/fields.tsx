@@ -19,11 +19,19 @@ import {
   type TextFieldProps as AriaTextFieldProps,
 } from 'react-aria-components';
 import { Check, ChevronDown, Paperclip } from 'lucide-react';
+import { FieldHelpText, InfoTip } from './InfoTip';
+import infoTipStyles from './InfoTip.module.css';
 import styles from './fields.module.css';
 
 interface FieldChrome {
   label: string;
+  /** What stays visible under the field: an error-like note, a warning, a caution, a time zone, a count, a preview. */
   description?: ReactNode;
+  /**
+   * Help a user needs once (what the field is for, how it is used): shown from the (i) beside the label (`InfoTip`)
+   * and read with the field by a screen reader, as a description is.
+   */
+  help?: ReactNode;
   /** A server or client error for this field. Marks the control invalid and is announced with it. */
   error?: string;
   isRequired?: boolean;
@@ -33,19 +41,66 @@ interface FieldChrome {
 }
 
 /** The label with its required marker: hidden from screen readers and spelled out for them instead. */
-export function FieldLabel({ label, isRequired }: { label: string; isRequired?: boolean | undefined }) {
-  return (
+export function FieldLabel({
+  label,
+  isRequired,
+  help,
+}: {
+  label: string;
+  isRequired?: boolean | undefined;
+  /** The field's help: an (i) beside the label opens it (`InfoTip`). */
+  help?: ReactNode;
+}) {
+  const text = (
     <Label className={styles.label}>
       {label}
-      {isRequired && (
-        <>
-          <span aria-hidden="true" className={styles.required}>
-            *
-          </span>
-          <span className="sr-only">&nbsp;(required)</span>
-        </>
-      )}
+      <RequiredMarker isRequired={isRequired} />
     </Label>
+  );
+  return help ? (
+    <LabelRow label={label} help={help}>
+      {text}
+    </LabelRow>
+  ) : (
+    text
+  );
+}
+
+/** The required marker after a label: hidden from screen readers and spelled out for them instead. */
+export function RequiredMarker({ isRequired }: { isRequired?: boolean | undefined }) {
+  if (!isRequired) return null;
+  return (
+    <>
+      <span aria-hidden="true" className={styles.required}>
+        *
+      </span>
+      <span className="sr-only">&nbsp;(required)</span>
+    </>
+  );
+}
+
+/** A label and, beside it, the (i) that opens the field's help; just the label when there is no help. */
+export function LabelRow({ label, help, children }: { label: string; help?: ReactNode; children: ReactNode }) {
+  if (!help) return <>{children}</>;
+  return (
+    <div className={infoTipStyles.labelRow}>
+      {children}
+      <InfoTip label={label}>{help}</InfoTip>
+    </div>
+  );
+}
+
+/**
+ * A React Aria field's description slot: the visible description, and the help visually hidden after it, so a screen
+ * reader reads both with the field. Nothing when there is neither.
+ */
+export function FieldDescription({ description, help }: { description?: ReactNode; help?: ReactNode }) {
+  if (!description && !help) return null;
+  return (
+    <Text slot="description" className={description ? styles.description : 'sr-only'}>
+      {description}
+      {help && (description ? <FieldHelpText help={help} /> : help)}
+    </Text>
   );
 }
 
@@ -88,6 +143,7 @@ export interface TextFieldProps extends FieldChrome {
 export function TextField({
   label,
   description,
+  help,
   error,
   isRequired,
   className,
@@ -116,7 +172,7 @@ export function TextField({
       validationBehavior="aria"
       className={[styles.field, className].filter(Boolean).join(' ')}
     >
-      <FieldLabel label={label} isRequired={isRequired} />
+      <FieldLabel label={label} isRequired={isRequired} help={help} />
       {multiline ? (
         <TextArea
           ref={inputRef}
@@ -135,11 +191,7 @@ export function TextField({
           {...keyboard}
         />
       )}
-      {description && (
-        <Text slot="description" className={styles.description}>
-          {description}
-        </Text>
-      )}
+      <FieldDescription description={description} help={help} />
       <FieldError className={styles.error}>{error}</FieldError>
     </AriaTextField>
   );
@@ -157,6 +209,7 @@ export interface SelectFieldProps extends FieldChrome {
 export function SelectField({
   label,
   description,
+  help,
   error,
   isRequired,
   className,
@@ -176,16 +229,12 @@ export function SelectField({
       onSelectionChange={(key) => onSelectionChange?.(String(key))}
       className={[styles.field, className].filter(Boolean).join(' ')}
     >
-      <FieldLabel label={label} isRequired={isRequired} />
+      <FieldLabel label={label} isRequired={isRequired} help={help} />
       <AriaButton id={id} className={`${styles.control} ${styles.selectButton}`}>
         <SelectValue />
         <ChevronDown aria-hidden="true" className={styles.chevron} />
       </AriaButton>
-      {description && (
-        <Text slot="description" className={styles.description}>
-          {description}
-        </Text>
-      )}
+      <FieldDescription description={description} help={help} />
       <FieldError className={styles.error}>{error}</FieldError>
       <Popover className={styles.popover}>
         <ListBox className={styles.listbox}>
@@ -202,8 +251,10 @@ export function SelectField({
 
 export interface CheckboxFieldProps {
   label: ReactNode;
-  /** A hint beside the box, tied to it with `aria-describedby`. */
+  /** A note beside the box that stays visible, tied to it with `aria-describedby`. */
   description?: ReactNode;
+  /** Help, from an (i) beside the box (`InfoTip`), and read with the box. Shown from an (i) only with a text label, which describes it; with another label it is only read with the box. */
+  help?: ReactNode;
   /** An error for this box: marks it invalid and is announced as its description. An error summary links here by `id`. */
   error?: string;
   isSelected?: boolean;
@@ -221,29 +272,44 @@ export interface CheckboxFieldProps {
  * A checkbox with its label as the hit area (at least the touch target), keyboard-operable with Space. A plain React
  * Aria Checkbox has no description slot, so the hint and the error are tied to the input here, as the text fields do.
  */
-export function CheckboxField({ label, description, error, className, inputRef, ...props }: CheckboxFieldProps) {
+export function CheckboxField({ label, description, help, error, className, inputRef, ...props }: CheckboxFieldProps) {
   const baseId = useId();
   const descriptionId = description ? `${baseId}-description` : undefined;
+  const helpId = help ? `${baseId}-help` : undefined;
   const errorId = error ? `${baseId}-error` : undefined;
-  const describedBy = [descriptionId, errorId].filter(Boolean).join(' ') || undefined;
+  const describedBy = [descriptionId, helpId, errorId].filter(Boolean).join(' ') || undefined;
+  const box = (
+    <AriaCheckbox
+      ref={inputRef}
+      {...props}
+      isInvalid={Boolean(error)}
+      aria-describedby={describedBy}
+      className={[styles.checkbox, className].filter(Boolean).join(' ')}
+    >
+      {({ isSelected }) => (
+        <>
+          <span className={styles.checkboxBox} aria-hidden="true">
+            {isSelected && <Check />}
+          </span>
+          <span>{label}</span>
+        </>
+      )}
+    </AriaCheckbox>
+  );
   return (
     <div className={styles.checkboxField}>
-      <AriaCheckbox
-        ref={inputRef}
-        {...props}
-        isInvalid={Boolean(error)}
-        aria-describedby={describedBy}
-        className={[styles.checkbox, className].filter(Boolean).join(' ')}
-      >
-        {({ isSelected }) => (
-          <>
-            <span className={styles.checkboxBox} aria-hidden="true">
-              {isSelected && <Check />}
-            </span>
-            <span>{label}</span>
-          </>
-        )}
-      </AriaCheckbox>
+      {help && typeof label === 'string' ? (
+        <LabelRow label={label} help={help}>
+          {box}
+        </LabelRow>
+      ) : (
+        box
+      )}
+      {help && (
+        <span id={helpId} className="sr-only">
+          {help}
+        </span>
+      )}
       {description && (
         <p id={descriptionId} className={`${styles.description} ${styles.checkboxNote}`}>
           {description}
@@ -261,6 +327,8 @@ export function CheckboxField({ label, description, error, className, inputRef, 
 export interface FileFieldProps {
   label: string;
   description?: ReactNode;
+  /** Help, from an (i) beside the label (`InfoTip`), and read with the button. */
+  help?: ReactNode;
   /** A server or client error for the file: announced, and tied to the button that chooses it. */
   error?: string;
   isRequired?: boolean;
@@ -286,6 +354,7 @@ export interface FileFieldProps {
 export function FileField({
   label,
   description,
+  help,
   error,
   isRequired,
   acceptedFileTypes,
@@ -301,21 +370,17 @@ export function FileField({
   const labelId = `${baseId}-label`;
   const chosenId = `${baseId}-chosen`;
   const descriptionId = description ? `${baseId}-description` : undefined;
+  const helpId = help ? `${baseId}-help` : undefined;
   const errorId = error ? `${baseId}-error` : undefined;
-  const describedBy = [chosenId, descriptionId, errorId].filter(Boolean).join(' ');
+  const describedBy = [chosenId, descriptionId, helpId, errorId].filter(Boolean).join(' ');
   return (
     <div className={styles.field} role="group" aria-labelledby={labelId} data-invalid={error ? true : undefined}>
-      <span id={labelId} className={styles.label}>
-        {label}
-        {isRequired && (
-          <>
-            <span aria-hidden="true" className={styles.required}>
-              *
-            </span>
-            <span className="sr-only">&nbsp;(required)</span>
-          </>
-        )}
-      </span>
+      <LabelRow label={label} help={help}>
+        <span id={labelId} className={styles.label}>
+          {label}
+          <RequiredMarker isRequired={isRequired} />
+        </span>
+      </LabelRow>
       <DropZone
         className={styles.dropZone}
         isDisabled={isDisabled}
@@ -359,6 +424,11 @@ export function FileField({
         <p id={descriptionId} className={styles.description}>
           {description}
         </p>
+      )}
+      {help && (
+        <span id={helpId} className="sr-only">
+          {help}
+        </span>
       )}
       {error && (
         <p id={errorId} role="alert" className={styles.error}>

@@ -134,6 +134,7 @@ function ChoiceField({
   isReadOnly,
   isRequired,
   description,
+  help,
 }: {
   formId: string;
   control: Control<PropertyFormValues>;
@@ -142,6 +143,7 @@ function ChoiceField({
   isReadOnly: boolean;
   isRequired?: boolean;
   description?: string;
+  help?: string;
 }) {
   const { field, fieldState } = useController({ name, control });
   const id = fieldId(formId, name);
@@ -152,6 +154,7 @@ function ChoiceField({
         id={id}
         label={propertyLabels[name]}
         value={options.find((o) => o.id === value)?.label ?? '—'}
+        help={help}
         isReadOnly
       />
     );
@@ -162,6 +165,7 @@ function ChoiceField({
       isRequired={isRequired}
       placeholder="Choose…"
       description={description}
+      help={help}
       options={options}
       selectedKey={value}
       onSelectionChange={(key) => {
@@ -264,7 +268,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
           control={control}
           name="description"
           label={propertyLabels.description}
-          description="What the item is and its distinguishing marks. What happened to it goes on the report."
+          help="What the item is and its distinguishing marks. What happened to it goes on the report."
           multiline
           rows={3}
           isReadOnly={isReadOnly}
@@ -291,7 +295,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
               control={control}
               name="serialNumber"
               label={propertyLabels.serialNumber}
-              description="As it is marked on the item. The index compares letters and digits only."
+              help="As it is marked on the item. The index compares letters and digits only."
               mono
               autoComplete="off"
               isReadOnly={isReadOnly}
@@ -303,7 +307,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
             control={control}
             name="ownerAppliedNumber"
             label={propertyLabels.ownerAppliedNumber}
-            description="A number the owner engraved or marked on it, if any."
+            help="A number the owner engraved or marked on it, if any."
             mono
             autoComplete="off"
             isReadOnly={isReadOnly}
@@ -345,7 +349,7 @@ export function PropertyFields({ formId, control, isReadOnly, loaded, labels = {
               control={control}
               name="caliber"
               label={propertyLabels.caliber}
-              description="Digits only, as NCIC writes it: 9 for 9 mm, 12 for 12 gauge."
+              help="Digits only, as NCIC writes it: 9 for 9 mm, 12 for 12 gauge."
               mono
               isReadOnly={isReadOnly}
               maxLength={propertyLimits.caliber}

@@ -144,7 +144,8 @@ function DetailFields({
           set('occurrence')('');
         }}
         error={errors.takenAt}
-        description={`When the photo was taken or the paper signed, if known, in ${zone} time.`}
+        description={`In ${zone} time.`}
+        help="When the photo was taken or the paper signed, if known."
         isReadOnly={isDisabled}
       />
       {asks && (
@@ -178,7 +179,7 @@ function focusFirstError(formId: string) {
     if (!first || first.matches('[aria-invalid="true"]')) return first;
     return (
       first.querySelector<HTMLElement>('[aria-invalid="true"], [data-error-focus]') ??
-      first.querySelector<HTMLElement>('button')
+      first.querySelector<HTMLElement>('button:not([data-info-tip])')
     );
   });
 }

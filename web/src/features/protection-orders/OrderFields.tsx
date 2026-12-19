@@ -146,7 +146,7 @@ export function OrderFields({
           {field('issuedOn', 'Issued', { type: 'date', isRequired: true })}
           {field('effectiveOn', 'In effect from', {
             type: 'date',
-            description: 'Leave blank when it takes effect on issue, as most orders do.',
+            help: 'Leave blank when it takes effect on issue, as most orders do.',
           })}
           {field('receivedOn', 'Received', { type: 'date', isRequired: true })}
           <FormSelect

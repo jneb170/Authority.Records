@@ -231,7 +231,7 @@ export function extendedLineText(e: TexasSexOffenseDetails, lists: NibrsCodeList
   return parts.join('; ');
 }
 
-/** The hint under a line's age field: the forms the save reads, from the lists, and what a blank takes. */
+/** The help (InfoTip) of a line's age field: the forms the save reads, from the lists, and what a blank takes. */
 export function segmentAgeHint(lists: NibrsCodeLists, victim: boolean): string {
   const codes = lists.rules.ageCodes.codes
     .filter((c) => victim || !lists.rules.victimOnlyAgeCodes.includes(c.code))

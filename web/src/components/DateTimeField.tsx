@@ -8,6 +8,7 @@ import { Input, TextField as AriaTextField } from 'react-aria-components';
 import { toLocalInput } from '../time/zonedTime';
 import { joinDateTime, parseTypedTime, splitDateTime } from '../time/typedTime';
 import { Button } from './Button';
+import { LabelRow, RequiredMarker } from './fields';
 import styles from './fields.module.css';
 
 export const typedTimeHint = 'Type the time as 1430, 14:30 or 2:30p.';
@@ -16,6 +17,8 @@ const timeNotUnderstood = 'Type a time such as 1430, 14:30 or 2:30p.';
 export interface DateTimeFieldProps {
   label: string;
   description?: ReactNode;
+  /** Help, from an (i) beside the label (`InfoTip`), and read with both parts. */
+  help?: ReactNode;
   /** A server or client error for this field. Marks both parts invalid and is announced with them. */
   error?: string | undefined;
   isRequired?: boolean;
@@ -39,6 +42,7 @@ export interface DateTimeFieldProps {
 export function DateTimeField({
   label,
   description,
+  help,
   error,
   isRequired,
   className,
@@ -56,6 +60,7 @@ export function DateTimeField({
   const labelId = `${baseId}-label`;
   const descriptionId = `${baseId}-description`;
   const hintId = `${baseId}-hint`;
+  const helpId = `${baseId}-help`;
   const errorId = `${baseId}-error`;
   const dateInput = useRef<HTMLInputElement | null>(null);
   const { date } = splitDateTime(value);
@@ -112,7 +117,11 @@ export function DateTimeField({
   };
 
   const shownError = timeLeft && timeText.trim() && !parseTypedTime(timeText) ? timeNotUnderstood : error;
-  const describedBy = [description ? descriptionId : undefined, shownError ? errorId : undefined]
+  const describedBy = [
+    description ? descriptionId : undefined,
+    help ? helpId : undefined,
+    shownError ? errorId : undefined,
+  ]
     .filter(Boolean)
     .join(' ');
   const setDateInput = (el: HTMLInputElement | null) => {
@@ -127,17 +136,12 @@ export function DateTimeField({
       className={[styles.field, className].filter(Boolean).join(' ')}
       data-invalid={shownError ? true : undefined}
     >
-      <span id={labelId} className={styles.label}>
-        {label}
-        {isRequired && (
-          <>
-            <span aria-hidden="true" className={styles.required}>
-              *
-            </span>
-            <span className="sr-only">&nbsp;(required)</span>
-          </>
-        )}
-      </span>
+      <LabelRow label={label} help={help}>
+        <span id={labelId} className={styles.label}>
+          {label}
+          <RequiredMarker isRequired={isRequired} />
+        </span>
+      </LabelRow>
       <div className={styles.dateTimeRow}>
         <AriaTextField
           type="date"
@@ -190,6 +194,11 @@ export function DateTimeField({
         <p id={descriptionId} className={styles.description}>
           {description}
         </p>
+      )}
+      {help && (
+        <span id={helpId} className="sr-only">
+          {help}
+        </span>
       )}
       {shownError && (
         // The field's own "not understood" appears as the time is left, so it is announced; a form's error is announced

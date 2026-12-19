@@ -678,7 +678,7 @@ function PersonRowForm({
               selectedKey={values.roleId}
               onSelectionChange={set('roleId')}
               error={issues.roleId}
-              description="A new role gives the person the next number in it."
+              help="A new role gives the person the next number in it."
             />
           ) : (
             <TextField
@@ -706,7 +706,7 @@ function PersonRowForm({
                 onChange={set('ageLow')}
                 error={issues.ageLow}
                 maxLength={3}
-                description="For someone whose date of birth is not known. One number for an exact estimate."
+                help="For someone whose date of birth is not known. One number for an exact estimate."
               />
               <TextField
                 id={fieldId(formId, 'ageHigh')}
@@ -1114,7 +1114,7 @@ function UnidentifiedFields({
           inputMode="numeric"
           maxLength={3}
           isReadOnly={isReadOnly}
-          description="One number for an exact estimate."
+          help="One number for an exact estimate."
         />
         <TextField
           id={fieldId(formId, 'ageHigh')}

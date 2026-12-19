@@ -173,7 +173,7 @@ function SeizureEditor({
             list={texas.marijuanaFieldType}
             value={form.fieldType}
             onChange={(fieldType) => update({ fieldType })}
-            description="Where several types were seized, give the type the largest amount came from."
+            help="Where several types were seized, give the type the largest amount came from."
           />
           <TextField
             id={`${id}-field-count`}

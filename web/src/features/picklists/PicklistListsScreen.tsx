@@ -43,7 +43,7 @@ export function PicklistListsScreen() {
             <TextField
               label="Find a picklist"
               type="search"
-              description="By its name, its type key, what it is for or its group, such as name, location or court."
+              help="By its name, its type key, what it is for or its group, such as name, location or court."
               inputRef={box}
               value={find}
               onChange={setFind}

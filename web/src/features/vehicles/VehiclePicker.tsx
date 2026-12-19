@@ -158,7 +158,7 @@ export function VehiclePicker({
                 setText(v);
                 setNumberError(undefined);
               }}
-              description="The vehicle’s record number. Press Find (or Enter) to open it."
+              help="The vehicle’s record number. Press Find (or Enter) to open it."
               error={numberError ?? error}
               // Enter finds the number here; it must not send the dialog's form.
               onKeyDown={(e) => {
@@ -182,9 +182,10 @@ export function VehiclePicker({
             isRequired
             description={
               by === 'plate'
-                ? 'At least 4 letters and digits of the plate; ? for one unknown character, * for any run.'
+                ? 'At least 4 letters and digits of the plate.'
                 : 'The whole VIN, or its last 6 to 8 characters.'
             }
+            help={by === 'plate' ? '? for one unknown character, * for any run.' : undefined}
             error={error}
             inputValue={text}
             onInputChange={setText}
