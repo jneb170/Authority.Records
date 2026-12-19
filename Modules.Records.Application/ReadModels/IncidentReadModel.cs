@@ -46,6 +46,13 @@ public sealed class IncidentReadModel : IStampedReadModel
     public short?  OccurredOnOffsetMinutes { get; private set; }
     public string? TimeZoneId              { get; private set; }
 
+    // Post-MVP item 2, copied from the incident: the end of the time it occurred over and when it was reported, each
+    // with its offset when entered (#134).
+    public DateTime? OccurredToUtc           { get; private set; }
+    public short?    OccurredToOffsetMinutes { get; private set; }
+    public DateTime? ReportedOnUtc           { get; private set; }
+    public short?    ReportedOnOffsetMinutes { get; private set; }
+
     // Set when the incident is voided (issue #122); the status column then reads "Voided".
     public string?   VoidReason     { get; private set; }
     public DateTime? VoidedAtUtc    { get; private set; }
@@ -109,6 +116,10 @@ public sealed class IncidentReadModel : IStampedReadModel
         OccurredOn     = incident.OccurredOn;
         OccurredOnOffsetMinutes = incident.OccurredOnOffsetMinutes;
         TimeZoneId     = incident.TimeZoneId;
+        OccurredToUtc  = incident.OccurredToUtc;
+        OccurredToOffsetMinutes = incident.OccurredToOffsetMinutes;
+        ReportedOnUtc  = incident.ReportedOnUtc;
+        ReportedOnOffsetMinutes = incident.ReportedOnOffsetMinutes;
         ReviewStatus   = incident.ReviewStatus;
 
         // A voided incident from before the void columns were all written still reads as voided (#122).
@@ -157,6 +168,10 @@ public sealed class IncidentReadModel : IStampedReadModel
         OccurredOnOffsetMinutes, TimeZoneId, ReviewStatus)
     {
         Version = ContentVersion,
+        OccurredTo = OccurredToUtc,
+        OccurredToOffsetMinutes = OccurredToOffsetMinutes,
+        ReportedOn = ReportedOnUtc,
+        ReportedOnOffsetMinutes = ReportedOnOffsetMinutes,
         PreviousIncidentNum = PreviousIncidentNum,
         NumberCorrectionReason = NumberCorrectionReason,
         NumberCorrectedAtUtc = NumberCorrectedAtUtc,

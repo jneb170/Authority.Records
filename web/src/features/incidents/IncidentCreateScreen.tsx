@@ -14,31 +14,17 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import {
-  ErrorSummary,
-  Form,
-  FormDateTimeField,
-  FormTextField,
-  applyServerErrors,
-  fieldId,
-  serverFieldKey,
-} from '../../components/form';
+import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
-import { SelectField } from '../../components/fields';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
-import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
+import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { createIncident, fetchIncidentList, incidentKeys, saveIncident, type Charge } from './api';
 import { startReport, type StartReportOutcome } from './createIncident';
 import { handOver } from './handover';
-import {
-  incidentFormSchema,
-  incidentLimits,
-  occurredOnChoices,
-  occurredOnIso,
-  type IncidentFormValues,
-} from './incidentForm';
+import { incidentFormSchema, incidentLimits, nowValues, occurredOnIso, type IncidentFormValues } from './incidentForm';
+import { WhenFields, whenLabels, whenServerFields } from './WhenFields';
 import { DuplicateWarning } from './DuplicateWarning';
 import type { PossibleDuplicate } from './api';
 import { LocationPicker } from '../../components/LocationPicker';
@@ -53,28 +39,36 @@ const labels: Record<keyof IncidentFormValues, string> = {
   cfsNum: 'CFS number',
   localNum: 'Local number',
   description: 'Description',
-  occurredOn: 'Occurred on',
-  occurredOnChoice: 'Which occurrence',
+  ...whenLabels,
   locationId: 'Location',
 };
 
-/** CreateIncidentCommandValidator's property names (`Details.IncidentNum`) → the form's fields. */
+/**
+ * The validators' property names (`Details.IncidentNum`, `ReportedOn`; the follow-up save's `When.OccurredTo`) → the
+ * form's fields.
+ */
 const serverFields: Record<string, keyof IncidentFormValues> = {
   incidentnum: 'incidentNum',
   cfsnum: 'cfsNum',
   localnum: 'localNum',
   description: 'description',
+  ...whenServerFields,
+  locationid: 'locationId',
 };
 
-const empty: IncidentFormValues = {
+/** A new report's values: Reported on starts as now, to the minute, on the agency's clock. */
+const startingValues = (zone: string): IncidentFormValues => ({
   incidentNum: '',
   cfsNum: '',
   localNum: '',
   description: '',
   occurredOn: '',
   occurredOnChoice: undefined,
+  occurredTo: '',
+  occurredToChoice: undefined,
+  ...nowValues(zone),
   locationId: null,
-};
+});
 
 export function IncidentCreateScreen() {
   const user = useCurrentUser();
@@ -107,10 +101,12 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
   const navigate = useNavigate();
   const zone = settings.timeZoneId;
 
+  // Once, when the form opens: a re-render must not move Reported on.
+  const [initialValues] = useState(() => startingValues(zone));
   const form = useForm<IncidentFormValues>({
     resolver: zodResolver(incidentFormSchema(zone, settings, { mode: 'create' })),
     shouldFocusError: false,
-    defaultValues: empty,
+    defaultValues: initialValues,
   });
   const { control, handleSubmit, formState, watch, setValue } = form;
   // The location is a form value without a text input: bind it, so choosing one re-renders and marks the form dirty.
@@ -128,11 +124,7 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
   const entered = formState.isDirty || staged.add.length > 0;
   const blocker = useUnsavedGuard(entered && !leaving);
 
-  const occurredOn = watch('occurredOn');
-  const date = occurredOnDate(occurredOn);
-  const ambiguous =
-    watch('occurredOnChoice') !== undefined ||
-    (settings.ambiguousLocalTime === 'Ask' && resolveLocal(occurredOn, zone)?.kind === 'ambiguous');
+  const date = occurredOnDate(watch('occurredOn'));
 
   const finish = (outcome: StartReportOutcome) => {
     void queryClient.invalidateQueries({ queryKey: incidentKeys.all });
@@ -145,7 +137,13 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
     if (outcome.kind === 'partly-saved') {
       const v = form.getValues();
       handOver(queryClient, outcome.incident.id, {
-        values: { occurredOn: v.occurredOn, occurredOnChoice: v.occurredOnChoice, locationId: v.locationId },
+        values: {
+          occurredOn: v.occurredOn,
+          occurredOnChoice: v.occurredOnChoice,
+          occurredTo: v.occurredTo,
+          occurredToChoice: v.occurredToChoice,
+          locationId: v.locationId,
+        },
         charges: staged.add,
         problem: outcome.problem,
       });
@@ -181,7 +179,12 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
       setProblem(undefined);
       setUnplaced([]);
       try {
-        const outcome = await startReport({ ...values, charges: staged.add }, zone, settings, {
+        // Reported on left as it started is not sent: the server takes the minute it creates the report, by its own
+        // clock, so a device clock ahead of the server's is never refused as a time in the future.
+        const untouched =
+          values.reportedOn === initialValues.reportedOn && values.reportedOnChoice === initialValues.reportedOnChoice;
+        const sent = untouched ? { ...values, reportedOn: '', reportedOnChoice: undefined } : values;
+        const outcome = await startReport({ ...sent, charges: staged.add }, zone, settings, {
           create: createIncident,
           save: saveIncident,
         });
@@ -301,29 +304,16 @@ function StartReportForm({ settings }: { settings: AgencySettings }) {
             When and where
           </h2>
           <div className={styles.grid2}>
-            <div>
-              <FormDateTimeField
+            <div className={styles.times}>
+              <WhenFields
                 formId={formId}
                 control={control}
-                name="occurredOn"
-                label={labels.occurredOn}
-                timeZone={zone}
-                description={`In ${zone}`}
+                values={watch()}
+                errors={formState.errors}
+                setValue={setValue}
+                zone={zone}
+                ambiguousLocalTime={settings.ambiguousLocalTime}
               />
-              {ambiguous && (
-                <SelectField
-                  id={fieldId(formId, 'occurredOnChoice')}
-                  label="That time happens twice (the clocks went back). Which one?"
-                  options={occurredOnChoices}
-                  selectedKey={watch('occurredOnChoice') ?? ''}
-                  onSelectionChange={(k) =>
-                    setValue('occurredOnChoice', (k || undefined) as IncidentFormValues['occurredOnChoice'], {
-                      shouldDirty: true,
-                    })
-                  }
-                  error={formState.errors.occurredOnChoice?.message}
-                />
-              )}
             </div>
             <LocationPicker
               id={fieldId(formId, 'locationId')}

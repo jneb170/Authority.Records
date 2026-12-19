@@ -128,11 +128,16 @@ public sealed record SwitchedOffModuleResponse(string Key, string Name, string? 
 /// The incident's editable report fields. Every field is optional: a blank incident number is generated from the
 /// agency's numbering format, as on the create page.
 /// </summary>
+/// <param name="ReportedOn">
+/// When the incident was reported to the agency (post-MVP item 2), with its UTC offset (ISO 8601). Left out, the minute
+/// the report is created. Not in the future (400 <c>validation</c>).
+/// </param>
 public sealed record CreateIncidentRequest(
     string? IncidentNum,
     string? LocalNum,
     string? Description,
-    string? CfsNum)
+    string? CfsNum,
+    DateTimeOffset? ReportedOn = null)
 {
     public IncidentDetails ToDetails() => new()
     {
@@ -159,6 +164,15 @@ public sealed record CreateIncidentRequest(
 /// The IANA zone the incident keeps for <see cref="OccurredOn"/>, such as <c>America/Chicago</c>. Left out, the
 /// agency's zone.
 /// </param>
+/// <param name="When">
+/// The end of the time the incident occurred over and when it was reported (post-MVP item 2). Left out (null), both stay
+/// as they are, as for a client written before they existed; given, both are replaced, and either left out of it is
+/// cleared. Both are read in <see cref="OccurredOnTimeZoneId"/>'s zone, as <see cref="OccurredOn"/> is. Refusals are 400
+/// <c>validation</c> naming <c>When.OccurredTo</c> or <c>When.ReportedOn</c>: an end without <see cref="OccurredOn"/> or
+/// before it, a report before it, or either in the future. A save that leaves <c>when</c> out but moves
+/// <see cref="OccurredOn"/> past the stored end or report time is a 422 (<c>incident.occurred-to.before-start</c>,
+/// <c>incident.reported-on.before-start</c>; <c>incident.occurred-to.needs-start</c> when it clears the start of a span).
+/// </param>
 /// <param name="Officers">
 /// The report's officers of record (post-MVP item 1), all of them, in order: one <c>Reporting</c> officer and any
 /// <c>Assisting</c> officers. Left out (null), they stay as they are. An agency user by <c>userId</c> alone (from GET
@@ -178,14 +192,25 @@ public sealed record UpdateIncidentRequest(
     IReadOnlyList<Guid>? ChargeIdsToAdd = null,
     IReadOnlyList<Guid>? ChargeIdsToRemove = null,
     Guid? ExpectedVersion = null,
-    IReadOnlyList<OfficerOfRecordRequest>? Officers = null)
+    IReadOnlyList<OfficerOfRecordRequest>? Officers = null,
+    IncidentWhenRequest? When = null)
 {
     public IncidentDetails ToDetails() => new CreateIncidentRequest(IncidentNum, LocalNum, Description, CfsNum).ToDetails();
+
+    /// <summary>The end of the occurrence and when it was reported, as the save command takes them; null leaves both as they are.</summary>
+    public IncidentWhen? ToWhen() => When is null ? null : new IncidentWhen(When.OccurredTo?.UtcDateTime, When.ReportedOn?.UtcDateTime);
 
     /// <summary>The officers as the save command takes them; null when the request leaves them as they are.</summary>
     public IReadOnlyList<OfficerChoice>? ToOfficerChoices() =>
         Officers?.Select(o => new OfficerChoice(o.Role ?? string.Empty, o.UserId, o.Name, o.OtherAgency, o.BadgeNumber)).ToList();
 }
+
+/// <summary>
+/// The times an incident keeps beside its <c>occurredOn</c> (post-MVP item 2), each with its UTC offset (ISO 8601):
+/// <c>occurredTo</c>, the end of the time it occurred over (null when it happened at one time or the end is not known), and
+/// <c>reportedOn</c>, when it was reported to the agency.
+/// </summary>
+public sealed record IncidentWhenRequest(DateTimeOffset? OccurredTo = null, DateTimeOffset? ReportedOn = null);
 
 /// <summary>
 /// One officer of record on a report (post-MVP item 1). <c>role</c> is <c>Reporting</c> or <c>Assisting</c> on an incident;

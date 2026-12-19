@@ -9,7 +9,10 @@ import type { IncidentFormValues } from './incidentForm';
 
 export interface IncidentHandover {
   /** The form values the server did not take: shown in the editor as unsaved changes. */
-  values: Pick<IncidentFormValues, 'occurredOn' | 'occurredOnChoice' | 'locationId'>;
+  values: Pick<
+    IncidentFormValues,
+    'occurredOn' | 'occurredOnChoice' | 'occurredTo' | 'occurredToChoice' | 'locationId'
+  >;
   /** Charges to add with the next save. */
   charges: Charge[];
   /** Why they were not saved. */

@@ -209,8 +209,9 @@ public static class NibrsArresteeLoader
         var incidents = new Dictionary<Guid, NibrsLinkedIncident>();
         foreach (var incident in incidentRows)
         {
+            // DE 3 as the incident's report gives it: the occurrence date, else the date it was reported (post-MVP item 2).
             var occurred = await IncidentNibrsSupport.IncidentLocalDateAsync(db, incident, cancellationToken)
-                           ?? IncidentNibrsSupport.ToAgencyDate(incident.CreatedAt, settings.TimeZone);
+                           ?? IncidentNibrsSupport.ReportDate(incident, settings.TimeZone);
             var groupA = incident.Status != RecordStatus.Voided && incident.Offenses.Any(o => o.Offense?.Group == NibrsOffenseGroup.GroupA);
             incidents[incident.Id] = new NibrsLinkedIncident(incident.Id, incident.RecordNumber, incident.IncidentNum, groupA, DateOnly.FromDateTime(occurred));
         }

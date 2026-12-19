@@ -22,6 +22,7 @@ using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Policies;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.ValueObjects;
 using Shared.Infrastructure.Outbox;
 
 namespace Infrastructure.IntegrationTests.Nibrs;
@@ -354,6 +355,37 @@ public sealed class NibrsReportStatusFlowTests : MasterIndexHarness
         ActWith(Holding(Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetNibrsWorkQueueQuery()));
         ActWith(null);
+    }
+
+    [Fact]
+    public async Task With_no_start_moving_the_reported_date_marks_the_accepted_report_and_a_time_on_the_same_day_does_not()
+    {
+        // Post-MVP item 2: with the start cleared, DE 3 is the date it was reported, with Report Date Indicator R.
+        var incidentId = await OpenRobberyAsync();
+        await SetTimesAsync(incidentId, new IncidentWhen(null, new DateTime(2026, 6, 16, 14, 0, 0, DateTimeKind.Utc)));
+        Assert.Equal(NibrsReportStatus.Accepted, (await AcceptIncidentAsync(incidentId)).Status);
+
+        // Two hours later the same day: the report the state holds is unchanged.
+        await SetTimesAsync(incidentId, new IncidentWhen(null, new DateTime(2026, 6, 16, 16, 0, 0, DateTimeKind.Utc)));
+        Assert.Equal(NibrsReportStatus.Accepted, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+
+        // The next day: DE 3 moved, so the accepted report needs replacing.
+        await SetTimesAsync(incidentId, new IncidentWhen(null, new DateTime(2026, 6, 17, 16, 0, 0, DateTimeKind.Utc)));
+        Assert.Equal(NibrsReportStatus.ChangedSinceAcceptance, (await StoredAsync(NibrsReportSourceKind.Incident, incidentId))!.Status);
+    }
+
+    private async Task SetTimesAsync(Guid incidentId, IncidentWhen when)
+    {
+        Modules.Records.Domain.ValueObjects.IncidentDetails details;
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
+            incident.UpdateDetails(incident.Details, occurredOn: null, new UserModificationContext(UserA), when: when);
+            details = incident.Details;
+            await db.SaveChangesAsync();
+        }
+        // As the request's own dispatch delivers it to the tracker.
+        await Publish(new IncidentDetailsUpdatedDomainEvent(incidentId, details));
     }
 
     [Fact]

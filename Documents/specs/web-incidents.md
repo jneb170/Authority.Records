@@ -32,7 +32,7 @@ with the rule book's changes, and re-checks `web/openapi/v1.json` after every me
 - [x] **Print and Export** (#332, merged 2026-11-27, with the form refresh fixes). `PrintReportButton` and `ExportCsvButton` in `components/DownloadButtons.tsx`
       on the incident list and record; `unlessDeleted` in `api/deletedRecords.ts`; "Add arrest" on the record.
 - [x] **Open and Close from the review's gates** (#349, merged 2026-11-27), with Add arrest off on voided and archived reports.
-- [x] **The charge warning from the server** (#353, merged 2026-11-27): "Not in effect on the occurred-on date" from `GET /charges/in-effect` (#329).
+- [x] **The charge warning from the server** (#353, merged 2026-11-27): "Not in effect on the date it occurred" (the wording since post-MVP item 2; "the occurred-on date" before) from `GET /charges/in-effect` (#329).
 - [x] **PR 5. People, arrests and citations on the report.** Report persons (find or create a name, role, the
       details at the time, refresh, remove); the linked arrests and citations with "Add arrest" and "Add citation".
   - [x] **5a. Arrests and citations** (#383, merged 2026-11-27): the report's linked arrests and citations
@@ -96,7 +96,8 @@ Here the officer enters the whole first page of the report once, in the order of
 
 1. **Report numbers**: incident number (blank takes the agency's next number, which `CreateIncidentHandler`
    generates; the field's description says so), CFS number, local number.
-2. **When and where**: occurred on (agency zone, the editor's clock-change handling) and the location picker.
+2. **When and where**: occurred from, occurred to and reported on (agency zone, the editor's clock-change handling;
+   post-MVP item 2) and the location picker.
 3. **What happened**: description, and the offenses as charges (the charge picker).
 
 **Create report** (button and the agency's Save hotkey):
@@ -148,7 +149,7 @@ Modify, so a report the server says needs a reason (an approved one) asks why fi
 | Header and banners | Status, lock, and a banner per state: deleted (read only, Restore), voided (when, why, and who once display names land), closed, archived, reopened (when, why, who) | 3 |
 | Lifecycle bar | See [Lifecycle](#lifecycle-pr-3) | 3 |
 | Readiness | What the agency requires before Open and Close (`GET /readiness`), each missing item a link that moves focus to the field that supplies it | 3 |
-| Details | Numbers, occurred on, location (picker in edit mode), description (as in the shell) | 2 for the location |
+| Details | Numbers, occurred from, occurred to, reported on, location (picker in edit mode), description (as in the shell) | 2 for the location |
 | Offenses | Linked charges (`RecordChargeDto`): offense, level, statute, the codes the charge carries, "Retired" in text for an inactive one; add and remove in edit mode, staged and sent with Save, as the page does | 2 |
 | People | Report persons with role and sequence ("Victim 1"), the snapshot at the time, arrestees from linked arrests and citations | 5 |
 | Arrests and citations | Linked records with status and lock, links to their pages (classic until those move); "Add arrest" and "Add citation" in edit mode for `arrest.write` and `citation.write`, opening the classic create page that pre-links the incident | 5 (count and link before) |
@@ -507,6 +508,12 @@ rule, permission or API changed.
 
 Post-MVP item 1: the editor's "Officers" card (reporting and assisting officers) and the list's "Officer" column (the
 reporting officer; the description column shrinks, with an ellipsis, so the list fits). The rules, access and print are in `Documents/specs/officers-of-record.md`.
+
+## As built: when it happened
+
+Post-MVP item 2: the "When and where" card's three times, Occurred from (the stored `occurredOn`), Occurred to and
+Reported on, drawn by `WhenFields.tsx` on both screens; Start a report fills Reported on with the minute it opened. The
+rules, the API's `when` and NIBRS DE 3 are in `Documents/specs/when-it-happened.md`.
 
 ## Room for report approval
 

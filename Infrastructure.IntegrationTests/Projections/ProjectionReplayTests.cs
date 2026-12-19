@@ -357,7 +357,11 @@ public sealed class ProjectionReplayTests : IDisposable
         var citation = new Citation(_jurisdictionId, _agencyId, "Rebuilt", IssuedAt, "CT-REBUILT");
         await SaveAsync(db => { db.Incidents.Add(incident); db.Names.Add(name); db.Arrests.Add(arrest); db.Citations.Add(citation); });
         await SaveAsync(db => db.IncidentArrestLinks.Add(new IncidentArrestLink(_jurisdictionId, incident.Id, arrest.Id, _userId)));
-        await SaveAsync(async db => (await db.Incidents.SingleAsync(i => i.Id == incident.Id)).UpdateDetails(Details("Rebuilt, then saved"), null, Context));
+        // With a span and a report time (post-MVP item 2), so their columns and offsets are compared too.
+        var chicago = TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");
+        var from = new DateTime(2025, 1, 15, 8, 47, 0, DateTimeKind.Utc);
+        await SaveAsync(async db => (await db.Incidents.SingleAsync(i => i.Id == incident.Id)).UpdateDetails(
+            Details("Rebuilt, then saved"), from, Context, chicago, new IncidentWhen(from.AddMinutes(11), from.AddHours(4))));
         await SaveAsync(async db => (await db.Names.SingleAsync(n => n.Id == name.Id)).AcquireLock(Context, LockTimeout));
         await SaveAsync(async db => (await db.Citations.SingleAsync(c => c.Id == citation.Id)).AcquireLock(Context, LockTimeout));
 
@@ -368,6 +372,8 @@ public sealed class ProjectionReplayTests : IDisposable
 
         Assert.Equivalent(projected, rebuilt, strict: true);
         Assert.Equal(1, rebuilt.Incident.ArrestCount);
+        Assert.Equal((from.AddMinutes(11), (short?)-360), (rebuilt.Incident.OccurredToUtc, rebuilt.Incident.OccurredToOffsetMinutes));
+        Assert.Equal((from.AddHours(4), (short?)-360), (rebuilt.Incident.ReportedOnUtc, rebuilt.Incident.ReportedOnOffsetMinutes));
         Assert.True(rebuilt.Name.IsLocked);
         Assert.True(rebuilt.Citation.IsLocked);
 

@@ -63,7 +63,8 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
             details,
             request.OccurredOn,
             _modificationContext,
-            EntryTimeZone.Resolve(request.OccurredOnTimeZoneId, () => _agencyTimeZones?.GetTimeZone(incident.AgencyId)));
+            EntryTimeZone.Resolve(request.OccurredOnTimeZoneId, () => _agencyTimeZones?.GetTimeZone(incident.AgencyId)),
+            request.When);
 
         // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
         incident.EnsureVersion(request.ExpectedVersion, "incident");

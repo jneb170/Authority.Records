@@ -811,6 +811,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<short?>("OccurredOnOffsetMinutes")
                         .HasColumnType("smallint");
 
+                    b.Property<short?>("OccurredToOffsetMinutes")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("OccurredToUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid?>("OwningUnitId")
                         .HasColumnType("uuid");
 
@@ -829,6 +835,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("ReopenedByUserId")
                         .HasColumnType("uuid");
+
+                    b.Property<short?>("ReportedOnOffsetMinutes")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("ReportedOnUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ReviewStatus")
                         .IsRequired()
@@ -6038,6 +6050,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<short?>("OccurredOnOffsetMinutes")
                         .HasColumnType("smallint");
 
+                    b.Property<short?>("OccurredToOffsetMinutes")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("OccurredToUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid?>("OwningUnitId")
                         .HasColumnType("uuid");
 
@@ -6060,6 +6078,12 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<Guid?>("ReopenedByUserId")
                         .HasColumnType("uuid");
+
+                    b.Property<short?>("ReportedOnOffsetMinutes")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("ReportedOnUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ReviewStatus")
                         .IsRequired()

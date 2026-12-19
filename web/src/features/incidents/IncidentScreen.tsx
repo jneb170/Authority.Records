@@ -16,15 +16,7 @@ import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import {
-  ErrorSummary,
-  Form,
-  FormDateTimeField,
-  FormTextField,
-  applyServerErrors,
-  fieldId,
-  serverFieldKey,
-} from '../../components/form';
+import { ErrorSummary, Form, FormTextField, applyServerErrors, fieldId, serverFieldKey } from '../../components/form';
 import { PrintReportButton } from '../../components/DownloadButtons';
 import { PseudonymCorrection, textWithheldHint } from '../../components/PseudonymNote';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
@@ -32,14 +24,13 @@ import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
-import { SelectField } from '../../components/fields';
 import { OfficersSection } from './OfficersSection';
 import { fromRecord, toOfficersRequest, type StagedOfficer } from './officers';
 import { AmendmentReasonDialog } from '../../locks/AmendmentReasonDialog';
 import { LockBanner } from '../../locks/LockBanner';
 import { isTransient, useRecordLock } from '../../locks/useRecordLock';
 import { showBinding, useShortcuts } from '../../layout/shortcuts';
-import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
+import { formatInstant, utcInstant } from '../../time/zonedTime';
 import { NotFoundScreen, OtherAgencyHint } from '../../layout/NotFoundScreen';
 import { unlessDeleted } from '../../api/deletedRecords';
 import { locationQuery } from '../../api/lookups';
@@ -96,13 +87,13 @@ import {
 import {
   incidentFormSchema,
   incidentLimits,
-  occurredOnValues,
   occurredOnIso,
+  timeValues,
   toUpdateRequest,
   withLatest,
   type IncidentFormValues,
-  occurredOnChoices,
 } from './incidentForm';
+import { WhenFields, whenLabels, whenServerFields } from './WhenFields';
 import styles from './incidents.module.css';
 
 const formId = 'incident';
@@ -121,19 +112,17 @@ const labels: Record<keyof IncidentFormValues, string> = {
   cfsNum: 'CFS number',
   localNum: 'Local number',
   description: 'Description',
-  occurredOn: 'Occurred on',
-  occurredOnChoice: 'Which occurrence',
+  ...whenLabels,
   locationId: 'Location',
 };
 
-/** The validator's property names (`Details.IncidentNum`, `OccurredOnTimeZoneId`) → the form's fields. */
+/** The validator's property names (`Details.IncidentNum`, `When.OccurredTo`) → the form's fields. */
 const serverFields: Record<string, keyof IncidentFormValues> = {
   incidentnum: 'incidentNum',
   cfsnum: 'cfsNum',
   localnum: 'localNum',
   description: 'description',
-  occurredon: 'occurredOn',
-  occurredontimezoneid: 'occurredOn',
+  ...whenServerFields,
   locationid: 'locationId',
 };
 
@@ -255,6 +244,8 @@ function IncidentEditor({
       setHandedOver(true);
       form.setValue('occurredOn', handover.values.occurredOn, { shouldDirty: true });
       form.setValue('occurredOnChoice', handover.values.occurredOnChoice, { shouldDirty: true });
+      form.setValue('occurredTo', handover.values.occurredTo, { shouldDirty: true });
+      form.setValue('occurredToChoice', handover.values.occurredToChoice, { shouldDirty: true });
       form.setValue('locationId', handover.values.locationId, { shouldDirty: true });
       setStaged({ add: handover.charges, remove: [] });
       setSaveError(handover.problem);
@@ -492,8 +483,6 @@ function IncidentEditor({
   const unsaved = pending && (editing || handedOver || lock.mode === 'lapsed' || lock.mode === 'lost');
   const blocker = useUnsavedGuard(unsaved || nibrsDraft);
 
-  const ambiguous =
-    watch('occurredOnChoice') !== undefined || needsChoice(watch('occurredOn'), zone, settings.ambiguousLocalTime);
   const title = incident.details.incidentNum || `Incident ${incident.recordNumber}`;
   useEffect(() => {
     document.title = `${title} — Authority Records`;
@@ -732,30 +721,17 @@ function IncidentEditor({
                 When and where
               </h2>
               <div className={styles.grid2}>
-                <div>
-                  <FormDateTimeField
+                <div className={styles.times}>
+                  <WhenFields
                     formId={formId}
                     control={control}
-                    name="occurredOn"
-                    label={labels.occurredOn}
-                    timeZone={zone}
+                    values={watch()}
+                    errors={formState.errors}
+                    setValue={form.setValue}
+                    zone={zone}
+                    ambiguousLocalTime={settings.ambiguousLocalTime}
                     isReadOnly={!editing}
-                    description={`In ${zone}`}
                   />
-                  {editing && ambiguous && (
-                    <SelectField
-                      id={`${formId}-occurredOnChoice`}
-                      label="That time happens twice (the clocks went back). Which one?"
-                      options={occurredOnChoices}
-                      selectedKey={watch('occurredOnChoice') ?? ''}
-                      onSelectionChange={(k) =>
-                        form.setValue('occurredOnChoice', (k || undefined) as IncidentFormValues['occurredOnChoice'], {
-                          shouldDirty: true,
-                        })
-                      }
-                      error={formState.errors.occurredOnChoice?.message}
-                    />
-                  )}
                 </div>
                 {editing ? (
                   <LocationPicker
@@ -1102,19 +1078,11 @@ function Location({ id }: { id: string | null | undefined }) {
 
 function valuesOf(incident: Incident, zone: string): IncidentFormValues {
   return {
-    ...occurredOnValues(incident, zone),
+    ...timeValues(incident, zone),
     incidentNum: incident.details.incidentNum ?? '',
     cfsNum: incident.details.cfsNum ?? '',
     localNum: incident.details.localNum ?? '',
     description: incident.details.description ?? '',
     locationId: incident.locationId ?? null,
   };
-}
-
-function needsChoice(local: string, zone: string, mode: string | undefined) {
-  return mode === 'Ask' && occurredOnIsAmbiguous(local, zone);
-}
-
-function occurredOnIsAmbiguous(local: string, zone: string) {
-  return resolveLocal(local, zone)?.kind === 'ambiguous';
 }

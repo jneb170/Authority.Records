@@ -61,7 +61,8 @@ public static class NibrsDueReports
 
     /// <summary>
     /// Incidents whose DE 3 may fall from <paramref name="from"/> to <paramref name="to"/>: DE 3 is the occurrence date in
-    /// the incident's own zone, else the date it was created in the agency's (<c>IncidentNibrsContext</c>), so the UTC
+    /// the incident's own zone, else the date it was reported (post-MVP item 2), else the date it was created in the
+    /// agency's (<c>IncidentNibrsContext</c>), so the UTC
     /// instant is compared with the agency's days widened by <paramref name="marginDays"/> either side. The preparation reads
     /// a day wider and lets each built report's DE 3 decide; the due counts read the agency's days, so an incident recorded
     /// in another zone near midnight may count in the month beside its DE 3's.
@@ -70,14 +71,14 @@ public static class NibrsDueReports
     {
         var fromUtc = DayStartUtc(from.AddDays(-marginDays), zone);
         var toUtc = DayStartUtc(to.AddDays(1 + marginDays), zone);
-        return query.Where(i => (i.OccurredOn ?? i.CreatedAt) >= fromUtc && (i.OccurredOn ?? i.CreatedAt) < toUtc);
+        return query.Where(i => (i.OccurredOn ?? i.ReportedOnUtc ?? i.CreatedAt) >= fromUtc && (i.OccurredOn ?? i.ReportedOnUtc ?? i.CreatedAt) < toUtc);
     }
 
     /// <summary>Incidents whose DE 3 may fall before <paramref name="before"/>, read as <see cref="DatedBetween"/> reads.</summary>
     public static IQueryable<Incident> DatedBefore(this IQueryable<Incident> query, DateOnly before, TimeZoneInfo zone)
     {
         var beforeUtc = DayStartUtc(before, zone);
-        return query.Where(i => (i.OccurredOn ?? i.CreatedAt) < beforeUtc);
+        return query.Where(i => (i.OccurredOn ?? i.ReportedOnUtc ?? i.CreatedAt) < beforeUtc);
     }
 
     /// <summary>

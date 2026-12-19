@@ -70,7 +70,11 @@ test('a report started with its time, place and an offense lands in the editor, 
   const when = new Date(Date.UTC(2020, 0, 1) + ((step * 7919) % (5 * 365 * 24 * 60)) * 60_000)
     .toISOString()
     .slice(0, 16);
-  await fillDateTime(page, 'Occurred on', when);
+  await fillDateTime(page, 'Occurred from', when);
+  // A span (post-MVP item 2): it ended 45 minutes later. Reported on starts as now and is left as it is.
+  const until = new Date(Date.parse(`${when}Z`) + 45 * 60_000).toISOString().slice(0, 16);
+  await fillDateTime(page, 'Occurred to', until);
+  await expect(page.getByLabel('Reported on, date', { exact: true })).not.toHaveValue('');
   await chooseFirst(page, 'Location', 'Ave');
   await expect(page.getByRole('button', { name: 'Clear the location' })).toBeVisible();
   // One charge only matches, so the test does not rely on the order of results (the search returns substring matches).
@@ -85,6 +89,10 @@ test('a report started with its time, place and an offense lands in the editor, 
   await expect(page.getByText('You are editing')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Description' })).toHaveValue(description);
   await expect(page.getByRole('textbox', { name: /Incident number/ })).not.toHaveValue('');
+  await expect(page.getByLabel('Occurred from, date', { exact: true })).toHaveValue(when.slice(0, 10));
+  await expect(page.getByLabel('Occurred to, date', { exact: true })).toHaveValue(until.slice(0, 10));
+  await expect(page.getByRole('textbox', { name: 'Occurred to, time', exact: true })).toHaveValue(until.slice(11));
+  await expect(page.getByLabel('Reported on, date', { exact: true })).not.toHaveValue('');
   await expect(page.getByRole('list', { name: 'Offenses' }).getByRole('listitem')).toHaveCount(1);
   await expect(page.getByRole('list', { name: 'Offenses' })).not.toContainText('To be added');
   noErrors();

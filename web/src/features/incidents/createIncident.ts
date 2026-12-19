@@ -1,13 +1,14 @@
 // Start a report (Documents/specs/web-incidents.md): one press creates the draft and saves its first page.
-//  1. POST /incidents with the numbers and the description (all CreateIncidentRequest takes).
-//  2. Only when a time, a place or charges were entered, PUT them. A Draft saves without the lock
+//  1. POST /incidents with the numbers, the description and when it was reported (all CreateIncidentRequest takes).
+//  2. Only when another time, a place or charges were entered, PUT them. A Draft saves without the lock
 //     (Incident.UpdateDetails checks lock ownership only past Draft), so none is taken here; the editor takes it.
 //     The PUT replaces every field and refuses a blank number, so its details come from the POST's answer, which
 //     carries the number the agency generated for a blank one.
 // The POST is never repeated: whatever happens after it, the report exists.
 import type { AgencySettings } from '../../api/agency';
 import type { Charge, CreateIncidentRequest, Incident, UpdateIncidentRequest } from './api';
-import { occurredOnIso, type IncidentFormValues } from './incidentForm';
+import { utcInstant } from '../../time/zonedTime';
+import { instantIso, occurredOnIso, type IncidentFormValues } from './incidentForm';
 
 export interface StartReportValues extends IncidentFormValues {
   charges: Charge[];
@@ -28,16 +29,18 @@ export interface StartReportApi {
 
 type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'>;
 
-export const toCreateRequest = (v: StartReportValues): CreateIncidentRequest => ({
+/** The POST body. Reported on left blank is the minute the server creates the report (post-MVP item 2). */
+export const toCreateRequest = (v: StartReportValues, zone: string, modes: TimeModes): CreateIncidentRequest => ({
   incidentNum: v.incidentNum.trim() || null,
   cfsNum: v.cfsNum,
   localNum: v.localNum,
   description: v.description,
+  reportedOn: instantIso(v.reportedOn, v.reportedOnChoice, zone, modes),
 });
 
 /** Whether anything beyond what the POST takes was entered. */
 export const needsFollowUpSave = (v: StartReportValues) =>
-  Boolean(v.occurredOn) || Boolean(v.locationId) || v.charges.length > 0;
+  Boolean(v.occurredOn) || Boolean(v.occurredTo) || Boolean(v.locationId) || v.charges.length > 0;
 
 /** The follow-up PUT: the created record's details, plus the time, place and charges entered. */
 export function toFollowUpRequest(
@@ -60,6 +63,11 @@ export function toFollowUpRequest(
     expectedVersion: created.version ?? null,
     // The officers the create named (its creator as reporting officer) stay as they are.
     officers: null,
+    // The span's end as entered, and the report time as the POST stored it (post-MVP item 2).
+    when: {
+      occurredTo: instantIso(v.occurredTo, v.occurredToChoice, zone, modes),
+      reportedOn: created.reportedOn ? new Date(utcInstant(created.reportedOn)).toISOString() : null,
+    },
   } satisfies Required<UpdateIncidentRequest>;
 }
 
@@ -70,7 +78,7 @@ export async function startReport(
   modes: TimeModes,
   client: StartReportApi,
 ): Promise<StartReportOutcome> {
-  const created = await client.create(toCreateRequest(values));
+  const created = await client.create(toCreateRequest(values, zone, modes));
   if (!('id' in created)) return { kind: 'no-id', recordNumber: created.recordNumber };
   if (!needsFollowUpSave(values)) return { kind: 'created', incident: created };
   try {

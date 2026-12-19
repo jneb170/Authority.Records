@@ -50,6 +50,24 @@ public sealed record IncidentDto(
     public Guid Version { get; init; }
 
     /// <summary>
+    /// The end of the time the incident occurred over (post-MVP item 2), a UTC instant; null when it happened at one time
+    /// (<see cref="OccurredOn"/>) or the end is not known. Shown in the zone <see cref="OccurredOnTimeZoneId"/> names.
+    /// </summary>
+    public DateTime? OccurredTo { get; init; }
+
+    /// <summary><see cref="OccurredTo"/>'s offset when it was entered (#134); null when it is.</summary>
+    public short? OccurredToOffsetMinutes { get; init; }
+
+    /// <summary>
+    /// When the incident was reported to the agency (post-MVP item 2), a UTC instant: by default the minute the report was
+    /// started. Null on a report from before the field existed.
+    /// </summary>
+    public DateTime? ReportedOn { get; init; }
+
+    /// <summary><see cref="ReportedOn"/>'s offset when it was entered (#134); null when it is.</summary>
+    public short? ReportedOnOffsetMinutes { get; init; }
+
+    /// <summary>
     /// The incident number before its latest correction (the owner's ruling of 14 December 2026, "Correct incident
     /// number"); null if it was never corrected. The reason, when and who are the three properties after it.
     /// </summary>

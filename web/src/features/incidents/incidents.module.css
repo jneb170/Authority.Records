@@ -127,6 +127,13 @@
   gap: var(--space-4);
 }
 
+/* Occurred from, occurred to and reported on, one under the other (WhenFields). */
+.times {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 .facts {
   display: grid;
   grid-template-columns: auto 1fr;
