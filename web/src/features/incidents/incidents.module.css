@@ -9,9 +9,15 @@
   white-space: nowrap;
 }
 
+/* A grid whose one track may shrink to nothing: the description is as wide as its text up to 28rem when there is
+   room, and narrower (its line cut with an ellipsis) when the table's other columns need the room. */
 .description {
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, max-content);
   max-width: 28rem;
+}
+
+.description > * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

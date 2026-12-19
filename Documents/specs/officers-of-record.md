@@ -84,8 +84,9 @@ recommendations stand under the project's rule, and the owner can change them:
   them is linked as the arrestee), before "Entered by".
 - **Screen.** The incident editor has an "Officers" card after "When and where": read mode lists them; edit mode stages a
   reporting officer (from those who may report), assisting officers from the agency, or an officer of another agency by
-  name, agency and badge, sent whole with the save (`officers.ts`, `OfficersSection.tsx`). The incident list has a
-  "Reporting officer" column.
+  name, agency and badge, sent whole with the save (`officers.ts`, `OfficersSection.tsx`). The incident list has an
+  "Officer" column (the reporting officer; "Reporting officer" on the phone card), and its description column gives up
+  room so the list fits a laptop and the deleted list a tablet.
 - **Tests.** Domain: `IncidentOfficersTests`, `PersonnelBadgeTests`. Integration: `Organization/OfficersOfRecordTests`
   (creation, naming and replacing, the grant at own scope and on rebuild, who may not be named, D21, the choices,
   badges), `Review/IncidentReviewFlowTests.Officers` (approval and the queue, case intake, the freeze),

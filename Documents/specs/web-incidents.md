@@ -505,8 +505,8 @@ rule, permission or API changed.
 
 ## As built: officers of record
 
-Post-MVP item 1: the editor's "Officers" card (reporting and assisting officers) and the list's "Reporting officer"
-column. The rules, access and print are in `Documents/specs/officers-of-record.md`.
+Post-MVP item 1: the editor's "Officers" card (reporting and assisting officers) and the list's "Officer" column (the
+reporting officer; the description column shrinks, with an ellipsis, so the list fits). The rules, access and print are in `Documents/specs/officers-of-record.md`.
 
 ## Room for report approval
 

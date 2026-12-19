@@ -94,9 +94,13 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       id: 'description',
       header: 'Description',
       sortKey: IncidentSort.description,
+      // The outer box lets the column give up room to the others (the inner line ends in an ellipsis), so the list
+      // fits its wrapper rather than having its last columns cut off.
       cell: (i) =>
         i.details.description?.trim() ? (
-          <span className={styles.description}>{i.details.description}</span>
+          <span className={styles.description}>
+            <span>{i.details.description}</span>
+          </span>
         ) : (
           // A draft made by pressing Create on an empty form: kept, but not a blank cell.
           <span className={styles.description}>
@@ -137,9 +141,11 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
         ),
     },
     {
-      // Post-MVP item 1: the officer who answers for the report, not who typed it in.
+      // Post-MVP item 1: the officer who answers for the report, not who typed it in. "Officer" in the table, so the
+      // list still fits a tablet; the phone card has room for the whole name.
       id: 'reportingOfficer',
-      header: 'Reporting officer',
+      header: 'Officer',
+      phoneLabel: 'Reporting officer',
       cell: (i) => {
         const reporting = reportingOf(fromRecord(i.officers));
         return reporting ? describeOfficer(reporting) : <span className={styles.muted}>Not named</span>;
