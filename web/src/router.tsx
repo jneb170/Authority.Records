@@ -31,7 +31,7 @@ import { releaseRoutes } from './features/release/routes';
 import { searchRoutes } from './features/search/routes';
 import { userRoutes } from './features/users/routes';
 import { warrantRoutes } from './features/warrants/routes';
-import { rootRoute, signInRoute, signedInRoute } from './routes/base';
+import { aboutRoute, rootRoute, signInRoute, signedInRoute } from './routes/base';
 
 const homeRoute = createRoute({
   getParentRoute: () => signedInRoute,
@@ -48,6 +48,7 @@ const homeRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   signInRoute,
+  aboutRoute,
   signedInRoute.addChildren([
     homeRoute,
     ...incidentRoutes,
