@@ -76,13 +76,13 @@ test('a draft is submitted for review, read only while it waits, and withdrawn',
     await actions.getByRole('button', { name: 'Submit for review' }).click();
     // The outcome takes the focus, as the lifecycle bar's does.
     await expect(page.locator(':focus')).toContainText('Report submitted for review');
-    await expect(review.getByRole('heading')).toContainText('Waiting for review');
+    await expect(review.getByRole('heading').first()).toContainText('Waiting for review');
     // Nothing on the report changes while it waits.
     await expect(page.getByRole('button', { name: /^Modify/ })).toHaveCount(0);
 
     await actions.getByRole('button', { name: 'Withdraw submission' }).click();
     await expect(review.getByText(/Submission withdrawn/)).toBeVisible();
-    await expect(review.getByRole('heading')).not.toContainText('Waiting for review');
+    await expect(review.getByRole('heading').first()).not.toContainText('Waiting for review');
     await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
     await expect(review.getByText(/^Review history \(\d+\)$/)).toBeVisible();
     noErrors();
@@ -108,7 +108,7 @@ test('a reviewer returns a submitted report with what to fix, which the report t
     await signInAsVisitor(reviewer);
     await reviewer.goto(`/app/incidents/${id}`);
     const review = reviewer.getByRole('region', { name: /Supervisor review/ });
-    await expect(review.getByRole('heading')).toContainText('Waiting for review');
+    await expect(review.getByRole('heading').first()).toContainText('Waiting for review');
 
     await review.getByRole('button', { name: 'Return to author' }).click();
     const dialog = reviewer.getByRole('alertdialog', { name: 'Return this report?' });
@@ -123,7 +123,7 @@ test('a reviewer returns a submitted report with what to fix, which the report t
     await dialog.getByRole('button', { name: 'Return' }).click();
 
     await expect(reviewer.locator(':focus')).toContainText('Report returned to its author.');
-    await expect(review.getByRole('heading')).toContainText('Returned');
+    await expect(review.getByRole('heading').first()).toContainText('Returned');
     // The reviewer reads the comments back: in the returned note, and in the history.
     await expect(review.getByText(comments).first()).toBeVisible();
     await review.getByText(/^Review history/).click();
@@ -149,7 +149,7 @@ test('a reviewer approves a submitted report, which opens it', async ({ page, br
     await signInAsVisitor(reviewer);
     await reviewer.goto(`/app/incidents/${id}`);
     const review = reviewer.getByRole('region', { name: /Supervisor review/ });
-    await expect(review.getByRole('heading')).toContainText('Waiting for review');
+    await expect(review.getByRole('heading').first()).toContainText('Waiting for review');
     // The status beside the page's heading.
     const status = reviewer.locator('[data-page-heading] + div');
     await expect(status.getByText('Draft', { exact: true })).toBeVisible();
@@ -169,8 +169,8 @@ test('a reviewer approves a submitted report, which opens it', async ({ page, br
 
     // The outcome takes the focus; the slot says who approved it, and the draft is now open.
     await expect(reviewer.locator(':focus')).toContainText('Report approved.');
-    await expect(review.getByRole('heading')).toContainText('Approved');
-    await expect(review.getByRole('heading')).not.toContainText('self-approved');
+    await expect(review.getByRole('heading').first()).toContainText('Approved');
+    await expect(review.getByRole('heading').first()).not.toContainText('self-approved');
     await expect(review.getByText(/^Approved by .+ on /)).toBeVisible();
     await expect(status.getByText('Open', { exact: true })).toBeVisible();
     // The server agrees: the report is open.
@@ -204,7 +204,7 @@ test('Modify on an approved report asks why, opens an amendment and edits, and t
     .first()
     .click();
   const review = page.getByRole('region', { name: /Supervisor review/ });
-  await expect(review.getByRole('heading')).toContainText('Approved');
+  await expect(review.getByRole('heading').first()).toContainText('Approved');
 
   const modify = page.getByRole('button', { name: /^Modify/ });
   await modify.click();

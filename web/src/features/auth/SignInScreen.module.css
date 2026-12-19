@@ -86,3 +86,10 @@
   font-size: var(--font-size-300);
   color: var(--color-text-muted);
 }
+
+.aboutLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
+  color: var(--color-accent-text);
+}
