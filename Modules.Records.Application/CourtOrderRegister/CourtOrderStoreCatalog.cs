@@ -118,6 +118,10 @@ public static class CourtOrderStoreCatalog
         // The restrictions people applied and the access lists (1.3 PR 4c): the same, and a ledger reason can name people.
         new("RecordRestrictionLedger", CourtOrderStoreClass.PartOf, null, "Reason", "LiftReason"),
         new("RecordAccessListEntries", CourtOrderStoreClass.PartOf),
+        // A record's officers of record (post-MVP item 1): each row is one incident's (an arrest's in the item's second PR),
+        // by OwnerType and OwnerId, and goes with it. The names are officers', typed for one of another agency, never the
+        // subject's, and short.
+        new("OfficersOfRecord", CourtOrderStoreClass.PartOf),
         // A name that is only a juvenile subject, beside each record it is on (1.3 PR 4c, fourth part, D15): a row joins one
         // name record to one incident, arrest or citation, and goes when either goes, so none is left saying that a removed
         // name or record was a juvenile's.

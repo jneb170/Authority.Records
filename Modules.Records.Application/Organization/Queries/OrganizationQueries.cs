@@ -46,7 +46,8 @@ public sealed record UnitAssignmentDto(
 /// <summary>
 /// One of the agency's users with the unit of their primary assignment today, if any. <see cref="Email"/> and
 /// <see cref="Roles"/> are given only to a reader who also holds <c>admin.users</c>, as on the Users page: managing the
-/// structure does not need to know who holds which role.
+/// structure does not need to know who holds which role. <see cref="BadgeNumber"/> is their badge or ID number in the
+/// agency (officers of record, post-MVP item 1), or null.
 /// </summary>
 public sealed record PersonnelDto(
     Guid UserId,
@@ -55,7 +56,8 @@ public sealed record PersonnelDto(
     bool IsActive,
     IReadOnlyList<string> Roles,
     Guid? PrimaryUnitId,
-    string? PrimaryUnitName);
+    string? PrimaryUnitName,
+    string? BadgeNumber = null);
 
 /// <summary>A member of a unit on a date.</summary>
 public sealed record UnitMemberDto(Guid UserId, string DisplayName, UnitAssignmentDto Assignment);
@@ -123,13 +125,16 @@ public sealed class GetPersonnelHandler(
         var unitNames = await db.OrgUnits.AsNoTracking().Where(u => u.AgencyId == agencyId)
             .ToDictionaryAsync(u => u.Id, u => u.Name, cancellationToken);
 
+        var badges = await db.Personnel.AsNoTracking().Where(p => p.AgencyId == agencyId && p.BadgeNumber != null)
+            .ToDictionaryAsync(p => p.UserId, p => p.BadgeNumber, cancellationToken);
+
         var managesUsers = currentUser.HasPermission(Permissions.AdminUsers);
         return people.Select(p =>
         {
             var primary = organization.For(agencyId, p.UserId).PrimaryUnitId;
             var name = OrganizationDtos.ShownName(p, managesUsers);
             return new PersonnelDto(p.UserId, name, managesUsers ? p.Email : null, p.IsActive, managesUsers ? p.Roles : [],
-                primary, primary is { } id ? unitNames.GetValueOrDefault(id) : null);
+                primary, primary is { } id ? unitNames.GetValueOrDefault(id) : null, badges.GetValueOrDefault(p.UserId));
         }).ToList();
     }
 }

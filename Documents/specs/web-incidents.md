@@ -503,6 +503,11 @@ rule, permission or API changed.
 - **Tests.** `review/ReviewSlot.test.tsx`, "the reviewer's checks (usability item 11)";
   `web/e2e/incident-review.spec.ts`, the approve test.
 
+## As built: officers of record
+
+Post-MVP item 1: the editor's "Officers" card (reporting and assisting officers) and the list's "Officer" column (the
+reporting officer; the description column shrinks, with an ellipsis, so the list fits). The rules, access and print are in `Documents/specs/officers-of-record.md`.
+
 ## Room for report approval
 
 The conductor's brief says the Incidents track (1.1) builds its approval screens in React; `1.1-report-approval.md`

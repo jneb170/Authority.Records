@@ -12842,6 +12842,12 @@
               "string"
             ]
           },
+          "officers": {
+            "items": {
+              "$ref": "#/components/schemas/OfficerOfRecordDto"
+            },
+            "type": "array"
+          },
           "previousIncidentNum": {
             "type": [
               "null",
@@ -21573,6 +21579,114 @@
         ],
         "type": "object"
       },
+      "OfficerChoiceDto": {
+        "properties": {
+          "badgeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "canReport": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "badgeNumber",
+          "canReport"
+        ],
+        "type": "object"
+      },
+      "OfficerOfRecordDto": {
+        "properties": {
+          "badgeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "otherAgency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "userId",
+          "name",
+          "badgeNumber",
+          "otherAgency"
+        ],
+        "type": "object"
+      },
+      "OfficerOfRecordRequest": {
+        "properties": {
+          "badgeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherAgency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "userId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "type": "object"
+      },
       "OrgUnitDto": {
         "properties": {
           "code": {
@@ -22961,6 +23075,12 @@
       },
       "PersonnelDto": {
         "properties": {
+          "badgeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "displayName": {
             "type": "string"
           },
@@ -32763,6 +32883,20 @@
         },
         "type": "object"
       },
+      "SetBadgeNumberRequest": {
+        "properties": {
+          "badgeNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "badgeNumber"
+        ],
+        "type": "object"
+      },
       "SetCargoTheftRequest": {
         "properties": {
           "cargoTheft": {
@@ -35149,6 +35283,15 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "officers": {
+            "items": {
+              "$ref": "#/components/schemas/OfficerOfRecordRequest"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           }
         },
@@ -49146,6 +49289,30 @@
         ]
       }
     },
+    "/api/v1/incidents/officer-choices": {
+      "get": {
+        "description": "For the officers of record (post-MVP item 1): active users of the agency, demo visitor accounts left out. canReport is true for one who may be the reporting officer (they hold incident.write); anyone listed may assist. You may always name yourself. Needs incident.write.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OfficerChoiceDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's users a report can name as its officers, by name, with their badge or ID number",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
     "/api/v1/incidents/possible-duplicates": {
       "post": {
         "description": "The check the incident pages run while a report is written (roadmap 2.7). Nothing is saved. At most 10 incidents, the closest first.",
@@ -57434,6 +57601,41 @@
           }
         },
         "summary": "Assign a user to a unit from a date (nobody changes their own assignments)",
+        "tags": [
+          "Organization"
+        ]
+      }
+    },
+    "/api/v1/personnel/{userId}/badge": {
+      "put": {
+        "description": "Printed with their name on every report they are named an officer of from now; reports already written keep the number they were named with. Letters, digits, spaces and - / . # only, at most 20 characters; null or blank clears it. A number another person of the agency has is refused (422 personnel.badge.taken). Needs admin.org.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "userId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetBadgeNumberRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Set or clear a user's badge or ID number in the agency (nobody sets their own)",
         "tags": [
           "Organization"
         ]

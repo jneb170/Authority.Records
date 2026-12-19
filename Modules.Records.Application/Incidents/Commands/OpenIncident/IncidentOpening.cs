@@ -14,8 +14,8 @@ internal static class IncidentOpening
 {
     /// <summary>
     /// Opens the incident's case per the agency's <see cref="ConfigurationKeys.CaseIntakeMode"/>, unless it has
-    /// one. In <see cref="CaseIntakeModes.ReportingOfficer"/> mode the case goes to the report's creator, never
-    /// to whoever opened or approved it. The caller saves.
+    /// one. In <see cref="CaseIntakeModes.ReportingOfficer"/> mode the case goes to the report's named reporting officer
+    /// (its creator on a report from before officers were named), never to whoever opened or approved it. The caller saves.
     /// </summary>
     public static async Task StartCaseIntakeAsync(
         IApplicationDbContext db,

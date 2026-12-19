@@ -309,9 +309,10 @@ internal static class ReadScopeExtensions
     }
 
     /// <summary>
-    /// The grants that bring a record within <paramref name="scope"/> whatever its unit: the author grant for own; the
-    /// author, investigator and task assignee grants for the wider scopes (D21: not a contributor). Matches nothing for a
-    /// context without grants or a user with no id.
+    /// The grants that bring a record within <paramref name="scope"/> whatever its unit: the author and officer-of-record
+    /// grants for own (post-MVP item 1: the reporting officer answers for the report as its writer does); those and the
+    /// investigator and task assignee grants for the wider scopes (D21: not a contributor). Matches nothing for a context
+    /// without grants or a user with no id.
     /// </summary>
     private static Expression<Func<Guid, bool>> GrantTest(RecordAccess access, PermissionScope scope)
     {
@@ -320,9 +321,11 @@ internal static class ReadScopeExtensions
         if (grants is null || userId == Guid.Empty)
             return _ => false;
         return scope == PermissionScope.Own
-            ? id => grants.Any(g => g.RecordId == id && g.UserId == userId && g.Reason == RecordAccessReason.Author)
+            ? id => grants.Any(g => g.RecordId == id && g.UserId == userId
+                                    && (g.Reason == RecordAccessReason.Author || g.Reason == RecordAccessReason.OfficerOfRecord))
             : id => grants.Any(g => g.RecordId == id && g.UserId == userId
                                     && (g.Reason == RecordAccessReason.Author
+                                        || g.Reason == RecordAccessReason.OfficerOfRecord
                                         || g.Reason == RecordAccessReason.Investigator
                                         || g.Reason == RecordAccessReason.TaskAssignee));
     }

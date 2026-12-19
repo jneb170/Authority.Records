@@ -62,6 +62,8 @@ describe('start a report', () => {
       occurredOnTimeZoneId: zone,
       chargeIdsToAdd: [charge.id],
       chargeIdsToRemove: [],
+      // The create named the writer the reporting officer; the follow-up save leaves the officers as they are.
+      officers: null,
       // The version the create answered, so the follow-up save is not refused (1.25 cleanup B).
       expectedVersion: created.version,
     });

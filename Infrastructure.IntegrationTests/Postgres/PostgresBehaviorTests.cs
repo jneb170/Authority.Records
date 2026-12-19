@@ -148,6 +148,10 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("(\"RemovedAtUtc\" IS NULL)", predicates["IX_NibrsSubmissionResponses_SubmissionId_Sequence_Live"]);
         // At most one active evidence item of an agency per property item; disposed ones are kept beside it (roadmap 1.11, D1).
         Assert.Equal("((\"Status\")::text <> 'Disposed'::text)", predicates["IX_EvidenceItems_AgencyId_PropertyItemId_Active"]);
+        // One reporting officer per record; assisting officers are any number beside it (post-MVP item 1).
+        Assert.Equal("((\"Role\")::text = 'Reporting'::text)", predicates["IX_OfficersOfRecord_OneReporting"]);
+        // A badge or ID number is one person's in the agency; people with none are any number (post-MVP item 1).
+        Assert.Equal("(\"BadgeNumber\" IS NOT NULL)", predicates["IX_Personnel_OneBadge"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -168,6 +172,8 @@ public sealed class PostgresBehaviorTests : IDisposable
             UnsentNibrsSubmission,
             "(\"RemovedAtUtc\" IS NULL)",
             "((\"Status\")::text <> 'Disposed'::text)",
+            "((\"Role\")::text = 'Reporting'::text)",
+            "(\"BadgeNumber\" IS NOT NULL)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(

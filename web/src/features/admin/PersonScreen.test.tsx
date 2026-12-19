@@ -22,6 +22,7 @@ const mock = vi.hoisted(() => ({
   assign: vi.fn(),
   end: vi.fn(),
   cancel: vi.fn(),
+  badge: vi.fn(),
   permissions: [] as string[],
   me: '',
 }));
@@ -56,6 +57,7 @@ vi.mock('./api', async (original) => ({
   assignUser: (...args: unknown[]) => mock.assign(...args) as unknown,
   endAssignment: (...args: unknown[]) => mock.end(...args) as unknown,
   cancelAssignment: (...args: unknown[]) => mock.cancel(...args) as unknown,
+  setBadgeNumber: (...args: unknown[]) => mock.badge(...args) as unknown,
 }));
 
 const { PersonScreen } = await import('./PersonScreen');
@@ -166,6 +168,7 @@ beforeEach(() => {
   mock.assign.mockReset().mockResolvedValue({ id: 'new' });
   mock.end.mockReset().mockResolvedValue(undefined);
   mock.cancel.mockReset().mockResolvedValue(undefined);
+  mock.badge.mockReset().mockResolvedValue(undefined);
 });
 
 describe('the person screen', () => {
@@ -464,5 +467,45 @@ describe('the person screen', () => {
     expect(screen.getByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
     expect(mock.personnel).not.toHaveBeenCalled();
     expect(mock.assignments).not.toHaveBeenCalled();
+  });
+
+  // Post-MVP item 1: the badge a report copies when it names the person as an officer.
+  it('saves and clears the badge or ID number, and shows the server’s refusal', async () => {
+    const u = userEvent.setup();
+    mock.personnel.mockResolvedValue([person(P2, 'Zoe Hart', { badgeNumber: 'B-12' }), person(ME, 'Ada Admin')]);
+    show();
+    const badge = await screen.findByRole('textbox', { name: 'Badge or ID number' });
+    expect(badge).toHaveValue('B-12');
+    const save = screen.getByRole('button', { name: 'Save badge or ID number' });
+    expect(save).toBeDisabled();
+
+    await u.clear(badge);
+    await u.type(badge, '4471');
+    await u.click(save);
+    expect(mock.badge).toHaveBeenCalledWith(P2, '4471');
+    expect(await screen.findByText("Zoe Hart's badge or ID number is saved.")).toBeInTheDocument();
+
+    await u.clear(badge);
+    await u.click(screen.getByRole('button', { name: 'Save badge or ID number' }));
+    expect(mock.badge).toHaveBeenLastCalledWith(P2, null);
+
+    mock.badge.mockRejectedValueOnce(
+      new ApiProblem(422, {
+        code: 'personnel.badge.taken',
+        detail: 'Badge or ID number 7 is already another person’s in this agency.',
+      }),
+    );
+    await u.type(badge, '7');
+    await u.click(screen.getByRole('button', { name: 'Save badge or ID number' }));
+    expect(await screen.findByText(/already another person’s in this agency/)).toBeInTheDocument();
+  });
+
+  it('shows one’s own badge without a way to change it', async () => {
+    mock.personnel.mockResolvedValue([person(P2, 'Zoe Hart'), person(ME, 'Ada Admin', { badgeNumber: '1001' })]);
+    show(ME);
+    expect(
+      await screen.findByText(/Yours is 1001\. Nobody sets their own: another administrator does\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Badge or ID number' })).not.toBeInTheDocument();
   });
 });

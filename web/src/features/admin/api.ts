@@ -128,6 +128,13 @@ export const reactivateShift = (id: string) =>
 export const assignUser = (userId: string, body: AssignUserRequest) =>
   unwrap(() => api.POST('/api/v1/personnel/{userId}/assignments', { params: { path: { userId } }, body }));
 
+/**
+ * Sets or clears a person's badge or ID number in the agency (post-MVP item 1): it is copied onto a report that names them
+ * as an officer. Nobody sets their own, and a number another person of the agency has is refused.
+ */
+export const setBadgeNumber = (userId: string, badgeNumber: string | null) =>
+  unwrap(() => api.PUT('/api/v1/personnel/{userId}/badge', { params: { path: { userId } }, body: { badgeNumber } }));
+
 /** Ends an assignment on a date, its last day (a past date too, while the assignment has not ended before today). */
 export const endAssignment = (id: string, body: EndAssignmentRequest) =>
   unwrap(() => api.POST('/api/v1/assignments/{id}/end', { params: { path: { id } }, body }));

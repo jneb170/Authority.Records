@@ -93,16 +93,19 @@ public partial class AppDbContext
         || ScopeGrant(recordId, scope);
 
     /// <summary>
-    /// The grants that bring a record within a scope narrower than agency whatever its unit: the author grant for own; the
-    /// author, investigator and task assignee grants for assigned, unit and division (D21: not a contributor). False at agency
-    /// scope, which the callers let through before asking.
+    /// The grants that bring a record within a scope narrower than agency whatever its unit: the author and officer-of-record
+    /// grants for own (post-MVP item 1: the reporting officer answers for the report as its writer does); those and the
+    /// investigator and task assignee grants for assigned, unit and division (D21: not a contributor). False at agency scope,
+    /// which the callers let through before asking.
     /// </summary>
     private Expression<Func<Guid, int, bool>> ScopeGrantTemplate => (recordId, scope) =>
         (scope != (int)PermissionScope.Own && scope != (int)PermissionScope.Agency
             && Set<RecordAccessGrant>().Any(g => g.RecordId == recordId && g.UserId == VisibilityUserId
-                && (g.Reason == RecordAccessReason.Author || g.Reason == RecordAccessReason.Investigator || g.Reason == RecordAccessReason.TaskAssignee)))
+                && (g.Reason == RecordAccessReason.Author || g.Reason == RecordAccessReason.OfficerOfRecord
+                    || g.Reason == RecordAccessReason.Investigator || g.Reason == RecordAccessReason.TaskAssignee)))
         || (scope == (int)PermissionScope.Own
-            && Set<RecordAccessGrant>().Any(g => g.RecordId == recordId && g.UserId == VisibilityUserId && g.Reason == RecordAccessReason.Author));
+            && Set<RecordAccessGrant>().Any(g => g.RecordId == recordId && g.UserId == VisibilityUserId
+                && (g.Reason == RecordAccessReason.Author || g.Reason == RecordAccessReason.OfficerOfRecord)));
 
     /// <summary>The read scope's test on an incident's id, its owning unit looked up in its read model (a missing row covers nothing).</summary>
     private Expression<Func<Guid, bool>> IncidentInReadScopeTemplate => recordId =>

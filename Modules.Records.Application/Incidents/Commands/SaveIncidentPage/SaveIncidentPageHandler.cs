@@ -17,14 +17,17 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
     private readonly IModificationContext _modificationContext;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ICurrentUserContext _currentUser;
+    private readonly Officers.IncidentOfficersWriter? _officers;
 
     public SaveIncidentPageHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IModificationContext modificationContext,
         ICurrentUserContext currentUser,
-        IAgencyTimeZoneProvider? agencyTimeZones = null)
+        IAgencyTimeZoneProvider? agencyTimeZones = null,
+        Officers.IncidentOfficersWriter? officers = null)
     {
+        _officers = officers;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
@@ -54,6 +57,7 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
                 $"{nameof(request.Details)}.{nameof(IncidentDetails.Description)}", cancellationToken) ?? string.Empty,
         };
 
+        var conductBefore = ConductDates(incident.OccurredOn, incident.OccurredOnOffsetMinutes);
         incident.SetLocation(request.LocationId, _modificationContext);
         incident.UpdateDetails(
             details,
@@ -63,6 +67,18 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
 
         // 1.25 PR 5: a save made against an older version is refused, once the lock has been checked.
         incident.EnsureVersion(request.ExpectedVersion, "incident");
+
+        // Post-MVP item 1: the officers of record, under the same lock and version as the rest of the page.
+        if (request.Officers is { } officers)
+        {
+            if (_officers is null)
+                throw new InvalidOperationException("Naming officers of record needs the officers service.");
+            // A new conduct date can make the report Juvenile once saved, so the officers are checked as if it might be. A
+            // time the form sends back at its own precision (minutes) is no new date.
+            await _officers.SetAsync(_dbContext, incident, officers, cancellationToken,
+                mayBecomeJuvenile: !conductBefore.SequenceEqual(ConductDates(incident.OccurredOn, incident.OccurredOnOffsetMinutes)));
+        }
+
         var chargesChanged = false;
 
         if (chargeIdsToRemove.Count > 0)
@@ -143,5 +159,19 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
 
         removes.ExceptWith(idsToAdd.Where(id => id != Guid.Empty));
         return removes;
+    }
+
+    /// <summary>
+    /// The dates the juvenile rule measures ages on, as <c>RecordRestrictionStamper.OccurrenceDates</c> takes them: the
+    /// occurrence's date in the zone it was entered in when its offset is recorded, else its UTC date and the day before.
+    /// </summary>
+    private static DateTime[] ConductDates(DateTime? occurredUtc, short? offsetMinutes)
+    {
+        if (occurredUtc is not { } utc)
+            return [];
+        if (offsetMinutes is not { } offset)
+            return [utc.Date, utc.Date.AddDays(-1)];
+        var ticks = utc.Ticks + offset * TimeSpan.TicksPerMinute;
+        return ticks < DateTime.MinValue.Ticks || ticks > DateTime.MaxValue.Ticks ? [utc.Date] : [new DateTime(ticks).Date];
     }
 }

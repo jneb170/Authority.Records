@@ -29,6 +29,7 @@ import {
   cancelAssignment,
   endAssignment,
   personnelQuery,
+  setBadgeNumber,
   shiftsQuery,
   unitsQuery,
   userAssignmentsQuery,
@@ -107,6 +108,7 @@ export function PersonScreen({ userId }: { userId: string }) {
           All personnel
         </Link>
       </p>
+      <BadgeNumber person={person} self={person.userId === user.userId} />
       <UnitAssignments person={person} self={person.userId === user.userId} />
     </>
   );
@@ -115,6 +117,83 @@ export function PersonScreen({ userId }: { userId: string }) {
 function personLine(p: Personnel): string {
   const account = p.isActive ? 'Active account' : 'Inactive account';
   return `${account} · ${p.primaryUnitName ? `Primary unit today: ${p.primaryUnitName}` : 'No primary unit today'}`;
+}
+
+/**
+ * The person's badge or ID number in the agency (admin.org, post-MVP item 1): a report that names them as an officer
+ * copies it. Read-only on one's own screen; the server refuses it anyway, and words a number someone else has.
+ */
+function BadgeNumber({ person, self }: { person: Personnel; self: boolean }) {
+  const queryClient = useQueryClient();
+  const headingId = 'badge-number-heading';
+  const current = person.badgeNumber ?? '';
+  // What is typed, or null while nothing is: the box then shows the number as stored, refreshed after a save or a change
+  // made elsewhere.
+  const [typed, setTyped] = useState<string | null>(null);
+  const value = typed ?? current;
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<string>();
+  const [problem, setProblem] = useState<unknown>();
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setNotice(undefined);
+    setProblem(undefined);
+    const next = value.trim() === '' ? null : value;
+    try {
+      await setBadgeNumber(person.userId, next);
+      await queryClient.invalidateQueries({ queryKey: adminKeys.personnel });
+      setTyped(null);
+      setNotice(
+        next
+          ? `${person.displayName}'s badge or ID number is saved.`
+          : `${person.displayName}'s badge or ID number is cleared.`,
+      );
+    } catch (error) {
+      setProblem(error);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className={styles.section} aria-labelledby={headingId}>
+      <h2 id={headingId} className={styles.panelTitle}>
+        Badge or ID number
+      </h2>
+      {self ? (
+        <p className={styles.note}>
+          {current ? `Yours is ${current}. ` : 'You have none yet. '}Nobody sets their own: another administrator does.
+        </p>
+      ) : (
+        <form onSubmit={(e) => void save(e)} className={styles.actions} aria-labelledby={headingId}>
+          <TextField
+            label="Badge or ID number"
+            help="Copied onto a report that names this person as an officer. Leave it empty to clear it."
+            mono
+            maxLength={20}
+            autoCapitalize="characters"
+            spellCheck={false}
+            value={value}
+            onChange={setTyped}
+          />
+          <Button type="submit" isDisabled={saving || value.trim() === current}>
+            {saving ? 'Saving…' : 'Save badge or ID number'}
+          </Button>
+        </form>
+      )}
+      {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
+      {problem !== undefined && (
+        <ProblemMessage
+          error={problem}
+          action="Could not save the badge or ID number"
+          onDismiss={() => setProblem(undefined)}
+        />
+      )}
+    </section>
+  );
 }
 
 /** The unit assignments section (admin.org): the history newest first, and the changes for someone else's. */
