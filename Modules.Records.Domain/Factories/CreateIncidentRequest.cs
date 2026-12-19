@@ -17,4 +17,10 @@ public sealed class CreateIncidentRequest
     /// incident created without it gets its zone from its first details save or the startup backfill.
     /// </summary>
     public TimeZoneInfo? TimeZone { get; init; }
+
+    /// <summary>
+    /// When the incident was reported (post-MVP item 2), in UTC: the time its writer gave, else the minute the report was
+    /// started, which the creating handler works out. Null leaves it empty (a test that does not need it).
+    /// </summary>
+    public DateTime? ReportedOnUtc { get; init; }
 }

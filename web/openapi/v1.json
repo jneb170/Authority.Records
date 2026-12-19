@@ -8105,6 +8105,13 @@
               "null",
               "string"
             ]
+          },
+          "reportedOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -12848,6 +12855,20 @@
               "string"
             ]
           },
+          "occurredTo": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredToOffsetMinutes": {
+            "format": "int16",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "officers": {
             "items": {
               "$ref": "#/components/schemas/OfficerOfRecordDto"
@@ -12882,6 +12903,20 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "reportedOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportedOnOffsetMinutes": {
+            "format": "int16",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "reviewStatus": {
@@ -14198,6 +14233,25 @@
           "nameRecordNumber",
           "details"
         ],
+        "type": "object"
+      },
+      "IncidentWhenRequest": {
+        "properties": {
+          "occurredTo": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportedOn": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "IncidentsPage": {
@@ -35307,6 +35361,16 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "when": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncidentWhenRequest"
+              }
             ]
           }
         },

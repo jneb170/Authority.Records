@@ -436,9 +436,16 @@ internal static partial class DemoDataset
         string? HomeKey, string? Phone);
 
     /// <param name="SubmitForReview">A draft submitted for supervisor review (roadmap 1.1), waiting for a visitor to approve or return it.</param>
+    /// <param name="Times">
+    /// When it occurred and was reported, as times of day in the demo agency's zone on the date <paramref name="Ago"/> falls
+    /// on (post-MVP item 2). Left out, it occurred at <paramref name="Ago"/> and was reported twenty minutes later.
+    /// </param>
     private sealed record IncidentSeed(
         string Key, string Num, string Cfs, string Summary, string PlaceKey, TimeSpan Ago,
-        string[] Charges, string Narrative, RecordStatus Status, bool SubmitForReview = false);
+        string[] Charges, string Narrative, RecordStatus Status, bool SubmitForReview = false, SeedTimes? Times = null);
+
+    /// <summary>A seeded incident's times of day (<see cref="IncidentSeed.Times"/>): occurred from, to, and reported.</summary>
+    private sealed record SeedTimes(TimeOnly From, TimeOnly? To, TimeOnly Reported);
 
     /// <param name="Finalize">Finalized and left open (post-MVP item 1, PR 2): the arrest a served warrant is linked to (<see cref="DemoWarrants"/>).</param>
     private sealed record ArrestSeed(
@@ -645,7 +652,9 @@ internal static partial class DemoDataset
             "Exterior camera footage shows a male in a dark hooded sweatshirt entering at 0247 hrs and leaving at 0258 hrs carrying a black duffel bag.\n\n" +
             "Latent prints were lifted from the register and submitted to the lab. A still from the footage was distributed to patrol. " +
             "Follow-up: see linked arrest. A warrant was obtained after the lab matched the prints to Marcus Carter.",
-            RecordStatus.Open),
+            RecordStatus.Open,
+            // Found at opening: in at 0247, out at 0258, reported at 0640 (the Records Administrator review's H2).
+            Times: new(new TimeOnly(2, 47), new TimeOnly(2, 58), new TimeOnly(6, 40))),
 
         new("collision", "26-004377", "CFS-26-018290",
             "Two-vehicle collision at 15th St & K Ave. Minor damage, no injuries. One driver unable to provide proof of insurance.",
@@ -1066,7 +1075,8 @@ internal static partial class DemoDataset
                 CFSNum = s.Cfs,
             };
 
-            var recordNumber = await _sender.Send(new CreateIncidentCommand(details));
+            var when = WhenOf(s);
+            var recordNumber = await _sender.Send(new CreateIncidentCommand(details, when.Reported));
             var created = await db.Incidents.AsNoTracking()
                 .Where(i => i.RecordNumber == recordNumber).Select(i => new { i.Id, i.ContentVersion }).SingleAsync();
             var id = created.Id;
@@ -1076,9 +1086,10 @@ internal static partial class DemoDataset
             await _sender.Send(new SaveIncidentPageCommand(
                 id, details,
                 LocationId: Locations[s.PlaceKey],
-                OccurredOn: Ago(s.Ago),
+                OccurredOn: when.From,
                 ChargeIdsToAdd: ChargeIds(s.Charges),
-                ExpectedVersion: created.ContentVersion));
+                ExpectedVersion: created.ContentVersion,
+                When: new IncidentWhen(when.To, when.Reported)));
 
             await _sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, id, "Initial report", s.Narrative));
             await Step($"name the officers of incident {s.Key}", () => NameIncidentOfficersAsync(s, id, details));
@@ -1111,9 +1122,24 @@ internal static partial class DemoDataset
             await _sender.Send(new SaveIncidentPageCommand(
                 id, details,
                 LocationId: Locations[s.PlaceKey],
-                OccurredOn: Ago(s.Ago),
+                OccurredOn: WhenOf(s).From,
                 ExpectedVersion: version,
                 Officers: officers));
+        }
+
+        /// <summary>
+        /// When a seeded incident occurred and was reported (post-MVP item 2), as UTC instants: its <see cref="IncidentSeed.Times"/>
+        /// on the date its <see cref="IncidentSeed.Ago"/> falls on in the demo agency's zone, or that instant and twenty
+        /// minutes later.
+        /// </summary>
+        private (DateTime From, DateTime? To, DateTime Reported) WhenOf(IncidentSeed s)
+        {
+            var at = Ago(s.Ago);
+            if (s.Times is not { } times)
+                return (at, null, at + TimeSpan.FromMinutes(20));
+            var day = AgencyLocalTime.FromUtc(at, DemoZone).Local.Date;
+            DateTime Utc(TimeOnly time) => AgencyLocalTime.FromLocal(day + time.ToTimeSpan(), DemoZone).Utc;
+            return (Utc(times.From), times.To is { } to ? Utc(to) : null, Utc(times.Reported));
         }
 
         private async Task CreateArrestAsync(ArrestSeed s)
@@ -1279,7 +1305,8 @@ internal static partial class DemoDataset
 
             foreach (var s in IncidentSeeds.Where(s => Incidents.ContainsKey(s.Key)))
             {
-                var created = Ago(s.Ago) + TimeSpan.FromMinutes(50);
+                // Half an hour after it was reported (post-MVP item 2): for most, fifty minutes after it occurred.
+                var created = WhenOf(s).Reported + TimeSpan.FromMinutes(30);
                 DateTime? modified = s.Status switch
                 {
                     RecordStatus.Closed => Earliest(created + Days(2) + Hours(3)),

@@ -52,12 +52,16 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
             details = details with { IncidentNum = generated };
         }
 
+        // Post-MVP item 2: reported when the writer says, else the minute the report is started. To the minute, as the
+        // screen enters and sends back times, so a report saved again unchanged does not seem to change it.
+        var now = _time.GetUtcNow().UtcDateTime;
         var incident = _factory.Create(new CreateIncidentRequest
         {
             JurisdictionId = _tenantProvider.GetJurisdictionId(),
             AgencyId       = agencyId,
             Details        = details,
             TimeZone       = _agencyTimeZones?.GetTimeZone(agencyId),
+            ReportedOnUtc  = request.ReportedOn ?? new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerMinute, DateTimeKind.Utc),
         });
 
         _dbContext.Incidents.Add(incident);

@@ -32,10 +32,10 @@ public static class IncidentNibrsContext
             throw new ArgumentException("The settings are another agency's.", nameof(settings));
 
         // DE 3: when the occurrence date is unknown, the date the report was taken is reported with
-        // Report Date Indicator R. The incident has no separate "reported on" date, so the date the
-        // record was created stands for it (specification, section 1).
+        // Report Date Indicator R: its Reported on date (post-MVP item 2), or for a report from before that field the
+        // date the record was created (specification, section 1).
         var local = await IncidentNibrsSupport.IncidentLocalTimeAsync(db, incident, cancellationToken);
-        var occurred = local?.Date ?? IncidentNibrsSupport.ToAgencyDate(incident.CreatedAt, settings.TimeZone);
+        var occurred = local?.Date ?? IncidentNibrsSupport.ReportDate(incident, settings.TimeZone);
 
         var arrests = await NibrsArresteeLoader.ForIncidentAsync(db, incident, settings, cancellationToken);
         var waiting = arrests.WaitingOn(incident.Id).Select(a => a.Apprehension.Label).ToList();

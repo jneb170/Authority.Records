@@ -17,7 +17,7 @@ Under `Modules.Records.Domain/`:
 | `Entities/Location.cs` | 14-89 | `Location`, `JurisdictionId` (17), `RecordNumber` (20), `StreetAddress` (31), `Coordinates` (54), `CommonPlaceName` (57), `Address` (62), `LockedByAgencyId` (77) | Lockable aggregate of a jurisdiction, not an agency. Directions, street type, state, country: picklist ids. `Coordinates`: free text. |
 | `Entities/Location.cs` | 91-210 | `Location` (91), `UpdateDetails` (129), `AcquireLock` (173), `SoftDelete` (195), `Restore` (203) | **No factory**: a public constructor. It and `UpdateDetails` set every field (the latter under the lock) and raise `LocationCreatedDomainEvent` or `LocationDetailsUpdatedDomainEvent` (every field). |
 | `Common/HundredBlock.cs` | 19-146 | `Mask` (30), `WithoutUnit` (86), `BlockOf` (134) | "1200 block of N Main St"; no number: the street alone. |
-| `Entities/Incident.cs` | 46-274 | `LocationId` (47), `SetLocation` (266) | A report points at a location by id, no copy; `Arrest.cs` and `Citation.cs` have the same pair. A place's role on a report: `LocationInvolvement.cs`. |
+| `Entities/Incident.cs` | 46-354 | `LocationId` (47), `SetLocation` (346) | A report points at a location by id, no copy; `Arrest.cs` and `Citation.cs` have the same pair. A place's role on a report: `LocationInvolvement.cs`. |
 | `Entities/Name.cs` | 94-351 | `PrimaryLocationId` (94), `SecondaryLocationId` (97), `SetLocations` (346) | A person's addresses; dated ones in `NameAddress.cs`. |
 
 Under `Modules.Records.Application/`:
@@ -45,8 +45,8 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 |---|---|---|---|
 | `Persistence/Configurations/LocationConfiguration.cs` | 9-42 | `Configure` (9), `HasIdentityOptions` (16), `Coordinates` (31), `HasIndex` (37) | Numbers from 20000; five indexes led by `JurisdictionId`. `LocationReadModelConfiguration.cs`: the same columns, and for 1.14's search `(JurisdictionId, RecordNumber)` and `text_pattern_ops` on `Zip` and `StreetNumber` (with trigram indexes on `lower()` of the address, city and place name in the `AddSearchIndexes` migration). |
 | `Api/LocationApiEndpoints.cs` | 28-162 | `MapLocationApi` (28), `ListAsync` (76), `CreateAsync` (98), `SaveAsync` (109), `Locked` (137), `LocationListParameters` (153) | Routes to 72; then thin handlers, writes under the lock. |
-| `Api/ApiContracts.cs` | 382-433 | `LocationRequest` (382), `UpdateLocationRequest` (411), `ToCommand` (398) | The bodies. |
-| `Demo/DemoDataset.cs` | 456-547 | `Places` (460), `RelocateLegacyPlacesAsync` (532) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (979). |
+| `Api/ApiContracts.cs` | 407-458 | `LocationRequest` (407), `UpdateLocationRequest` (436), `ToCommand` (423) | The bodies. |
+| `Demo/DemoDataset.cs` | 463-554 | `Places` (467), `RelocateLegacyPlacesAsync` (539) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (988). |
 
 The server makes no call to Google (the Places client went with the test-data page, classic retirement A3).
 

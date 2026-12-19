@@ -82,7 +82,7 @@ export function ChargePicker({
             ? description
             : effectiveOn
               ? `Charges in effect on ${effectiveOn}.`
-              : 'Enter the occurred-on time to see the charges in effect then.'
+              : 'Enter when it occurred to see the charges in effect then.'
       }
       inputValue={text}
       onInputChange={setText}
