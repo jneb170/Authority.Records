@@ -96,6 +96,7 @@ internal sealed class RecordPageSaveTestDbContext(DbContextOptions<RecordPageSav
     public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel { get; set; } = null!;
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();
     public DbSet<IncidentContributor> IncidentContributors { get; set; } = null!;
+    public DbSet<OfficerOfRecord> OfficersOfRecord { get; set; } = null!;
     public DbSet<ArrestContributor> ArrestContributors { get; set; } = null!;
     public IQueryable<UserRecordChange> UserRecordChanges => Enumerable.Empty<UserRecordChange>().AsQueryable();
     public DbSet<PinnedRecord> PinnedRecords { get; set; } = null!;

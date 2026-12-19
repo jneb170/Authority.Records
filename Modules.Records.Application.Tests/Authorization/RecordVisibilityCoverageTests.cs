@@ -195,6 +195,10 @@ public sealed class RecordVisibilityCoverageTests
         // a record's unit up in, as AppDbContext.Access hands its own: that test decides whether a person an act names may see the
         // item (D24), and nothing of those rows is shown.
         ["Evidence/Items/EvidencePeople.cs"] = 3,
+        // The same for a reporting officer an incident's save names (post-MVP item 1, D21): the read models are the sources
+        // another user's restriction test looks the report's unit up in; it decides whether naming them is refused, and nothing
+        // of those rows is shown.
+        ["Incidents/Officers/IncidentOfficersWriter.cs"] = 3,
         // The demo quota counts the user's own creates of evidence items; nothing is shown.
         ["Common/Behaviors/DemoRateLimitBehavior.cs"] = 2,
     };

@@ -7,7 +7,7 @@ Detail moved from `ARCHITECTURE.md` on 12 December 2026, its text unchanged exce
 - The investigative file opened on one incident (unique `IncidentId`): primary investigator, unit, status, disposition, and append-only assignment and status history (owned tables `CaseAssignments`, `CaseStatusChanges`).
 - Own lifecycle `CaseStatus` (`Unassigned → Active ⇄ Pending lab/warrant/prosecution → Suspended / Closed`, reopen back to Active or Unassigned), deliberately not the report's `RecordStatus`.
 - Inherits `AggregateRoot` (not `LockableAggregateRoot`): assignment and status changes are single-step commands guarded by `RowVersion`, so a supervisor never waits on an edit lock.
-- Agency-owned (`IAgencyOwned`), so the Agency query filter applies. Created by `CaseFactory.Open`; `OpenIncidentHandler` opens it in the same save as the incident, according to the agency's `CaseIntakeMode` setting (`Queue`, `ReportingOfficer`, `Manual`).
+- Agency-owned (`IAgencyOwned`), so the Agency query filter applies. Created by `CaseFactory.Open`; `OpenIncidentHandler` opens it in the same save as the incident, according to the agency's `CaseIntakeMode` setting (`Queue`, `ReportingOfficer`, `Manual`); `ReportingOfficer` assigns the incident's named reporting officer (post-MVP item 1, `Documents/specs/officers-of-record.md`; its creator on a report from before officers were named) when they can hold cases.
 - Disposition is the agency's record, not a NIBRS clearance, except "Cleared by exceptional means": closing with it (directly or by approving the request, which carries the DE 4 reason and DE 5 date) clears the incident exceptionally in the same save, and needs `incident.clear`. See `.claude/skills/investigations-case-management`.
 
 ## `CaseActivity`

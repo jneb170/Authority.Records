@@ -101,6 +101,15 @@ public static class OrganizationApiEndpoints
                 return TypedResults.Created((string?)null, new CreatedIdResponse(id));
             })
             .WithSummary("Assign a user to a unit from a date (nobody changes their own assignments)");
+        personnel.MapPut("/{userId:guid}/badge", async (Guid userId, SetBadgeNumberRequest body, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new SetBadgeNumberCommand(userId, body.BadgeNumber), ct);
+                return TypedResults.NoContent();
+            })
+            .WithSummary("Set or clear a user's badge or ID number in the agency (nobody sets their own)")
+            .WithDescription("Printed with their name on every report they are named an officer of from now; reports already written keep "
+                + "the number they were named with. Letters, digits, spaces and - / . # only, at most 20 characters; null or blank clears it. "
+                + "A number another person of the agency has is refused (422 personnel.badge.taken). Needs admin.org.");
 
         var assignments = api.MapGroup("/assignments").WithTags("Organization");
         assignments.MapPost("/{id:guid}/end", async (Guid id, EndAssignmentRequest body, ISender sender, CancellationToken ct) =>

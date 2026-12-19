@@ -224,6 +224,10 @@ internal static class RecordRestrictionStamper
                 case Case @case:
                     touched.CaseIncidents.Add(@case.IncidentId);
                     break;
+                // Naming a report's officers is taking part in it; the reporting officer's grant follows (post-MVP item 1).
+                case OfficerOfRecord officer:
+                    touched.Add(officer.OwnerType, officer.OwnerId, hasUser);
+                    break;
                 case CaseTask task:
                     touched.CaseIncidents.Add(task.IncidentId);
                     break;
@@ -282,6 +286,7 @@ internal static class RecordRestrictionStamper
                 await grants.EnsureAsync(type, id, user, RecordAccessReason.Contributor, cancellationToken);
         }
         await grants.SyncCaseGrantsAsync(touched.CaseIncidents, touched.Arrests, touched.Citations, cancellationToken);
+        await grants.SyncOfficerGrantsAsync(touched.Incidents, cancellationToken);
         await SyncAccessListGrantsAsync(db,
             touched.EveryAccessList ? [.. touched.Incidents, .. touched.Arrests, .. touched.Citations] : touched.AccessLists, now, cancellationToken);
 
@@ -369,6 +374,7 @@ internal static class RecordRestrictionStamper
         RecordAccessReason.Investigator => "case's investigator",
         RecordAccessReason.TaskAssignee => "case's task assignee",
         RecordAccessReason.AccessList => "access list's member",
+        RecordAccessReason.OfficerOfRecord => "reporting officer",
         _ => reason.ToString().ToLowerInvariant(),
     };
 
@@ -1210,6 +1216,48 @@ internal static class RecordRestrictionStamper
                 }
                 foreach (var (userId, reason) in wanted)
                     await EnsureAsync(type, id, userId, reason, cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// Sets the <see cref="RecordAccessReason.OfficerOfRecord"/> grant of each incident to its reporting officer now (post-MVP
+        /// item 1): one named gets it, one replaced loses it. Read as this save wrote the officers, past every filter: it
+        /// decides, it never shows. Whoever names a reporting officer was refused if that officer could not see the report
+        /// already (D21: a grant is never a way to come to see a record), so this only keeps the named officer's sight of it.
+        /// </summary>
+        public async Task SyncOfficerGrantsAsync(IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+        {
+            if (incidentIds.Count == 0)
+                return;
+            var ids = incidentIds.ToList();
+            var named = (await db.Set<OfficerOfRecord>().IgnoreQueryFilters().AsNoTracking()
+                    .Where(o => ids.Contains(o.OwnerId) && o.OwnerType == RestrictableRecordTypes.Incident
+                                && o.Role == OfficerOfRecordRoles.Reporting && o.UserId != null)
+                    .Select(o => new { o.OwnerId, UserId = o.UserId!.Value })
+                    .ToListAsync(cancellationToken))
+                .ToLookup(o => o.OwnerId, o => o.UserId);
+            var stored = (await db.Set<RecordAccessGrant>()
+                    .Where(g => ids.Contains(g.RecordId) && g.Reason == RecordAccessReason.OfficerOfRecord)
+                    .ToListAsync(cancellationToken))
+                .ToLookup(g => g.RecordId);
+
+            foreach (var id in ids)
+            {
+                var wanted = named[id].ToHashSet();
+                foreach (var row in stored[id])
+                {
+                    if (!wanted.Remove(row.UserId))
+                    {
+                        db.Set<RecordAccessGrant>().Remove(row);
+                        _known.Remove((row.RecordId, row.UserId, row.Reason));
+                    }
+                    else
+                    {
+                        _known.Add((row.RecordId, row.UserId, row.Reason));
+                    }
+                }
+                foreach (var userId in wanted)
+                    await EnsureAsync(RestrictableRecordTypes.Incident, id, userId, RecordAccessReason.OfficerOfRecord, cancellationToken);
             }
         }
 

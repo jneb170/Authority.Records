@@ -39,6 +39,13 @@ public enum RecordAccessReason
 
     /// <summary>Named on the record's access list (PR 4c).</summary>
     AccessList = 5,
+
+    /// <summary>
+    /// Named the record's officer of record who answers for it (post-MVP item 1): an incident's reporting officer. Counts as
+    /// <see cref="Author"/> does, at own scope and wider, so an officer can finish a report someone else started for them;
+    /// ends when someone else is named in their place.
+    /// </summary>
+    OfficerOfRecord = 6,
 }
 
 /// <summary>The record types a restriction or an access grant can be about.</summary>

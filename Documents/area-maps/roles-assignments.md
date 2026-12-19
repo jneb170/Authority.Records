@@ -52,7 +52,7 @@ Under `Modules.Records.Domain/Entities/`:
 |---|---|---|---|
 | `AgencyRole.cs` | 22-374 | `Permissions` (93), `Basis` (101), `Kind` (62), `RetiredAtUtc` (81), `DefaultsSeen` (87), `Create` (114), `CreateCustom` (135), `Rename` (188), `Retire` (207), `Reinstate` (222), `KeepOnLegacyBasis` (245), `SetPermissions` (289) | A row per changed, legacy or retired default role (none means the default), and one per custom role (`AgencyRoleKind`, 1.3R PR 3a), which always stores its grants. |
 | `Organization/OrgUnit.cs` | 10-281 | `OrgUnitKind` (10), `Path` (45), `MoveTo` (129), `Deactivate` (169) | The unit tree, a materialised path. |
-| `Organization/Personnel.cs` | 9-217 | `Assign` (60), `End` (97), `Cancel` (122), `UnitAssignment` (158), `IsCurrentOn` (199) | One per user and agency; dated assignments, one primary a day. |
+| `Organization/Personnel.cs` | 9-217 | `Assign` (60), `End` (97), `Cancel` (122), `UnitAssignment` (158), `IsCurrentOn` (199) | One per user and agency; dated assignments, one primary a day; the badge or ID number a report copies (`SetBadgeNumber`, post-MVP item 1). |
 | `Organization/Shift.cs` | Shifts. Scope values: `Modules.Records.Domain/Common/OrganizationScopes.cs`. |
 | `PermissionConflict.cs` | 15-101 | `Create` (48), `Ordered` (62), `SetMode` (72) | An agency's pair of permissions kept apart (1.3 PR 7c), in ordinal order, with its mode (`Modules.Records.Domain/Common/SeparationModes.cs`); its events in `DomainEvents/PermissionConflictDomainEvents.cs`. |
 

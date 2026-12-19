@@ -22,3 +22,17 @@ public sealed record PersonnelAssignmentChangedDomainEvent(
     string Change,
     string Description)
     : DomainEvent;
+
+/// <summary>
+/// A person's badge or ID number in the agency was set, changed or cleared (officers of record, post-MVP item 1).
+/// <see cref="PersonUserId"/> is the person, not the one who changed it (the audit row names the acting user).
+/// </summary>
+public sealed record PersonnelBadgeChangedDomainEvent(
+    Guid PersonnelId,
+    Guid JurisdictionId,
+    Guid AgencyId,
+    Guid PersonUserId,
+    string? PreviousBadgeNumber,
+    string? BadgeNumber,
+    string Description)
+    : DomainEvent;

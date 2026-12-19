@@ -27,6 +27,7 @@ import {
   type IncidentListParams,
 } from './api';
 import type { IncidentListSearch } from './listSearch';
+import { describeOfficer, fromRecord, reportingOf } from './officers';
 import styles from './incidents.module.css';
 
 const statuses = ['Draft', 'Open', 'Closed', 'Archived', 'Voided'];
@@ -134,6 +135,15 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
         ) : (
           <span className={styles.muted}>Not locked</span>
         ),
+    },
+    {
+      // Post-MVP item 1: the officer who answers for the report, not who typed it in.
+      id: 'reportingOfficer',
+      header: 'Reporting officer',
+      cell: (i) => {
+        const reporting = reportingOf(fromRecord(i.officers));
+        return reporting ? describeOfficer(reporting) : <span className={styles.muted}>Not named</span>;
+      },
     },
     {
       id: 'created',

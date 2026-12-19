@@ -1,3 +1,6 @@
+using Modules.Records.Application.Incidents;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Abstractions.Audit;
 using FluentValidation;
 using MediatR;
@@ -110,7 +113,20 @@ public sealed class PrintIncidentReportHandler(
         if (incident.LocationId is { } locationId && p.Can(Permissions.LocationRead)
             && await sender.Send(new GetLocationByIdQuery(locationId), cancellationToken) is { } loc)
             location = $"{LocationAddressFormatter.StreetLine(loc)}, {loc.City}";
-        var names = await p.NamesAsync([incident.CreatedBy], cancellationToken);
+        // Post-MVP item 1 (the Records Administrator review's L2): who answers for the report, who approved it, and whether it
+        // is cleared. Read past the printer's own reach only for what the report itself says.
+        var standing = await db.Incidents.AsNoTracking().Where(i => i.Id == incident.Id)
+            .Select(i => new { i.ApprovedAtUtc, i.ApprovedByUserId, i.ExceptionalClearance, i.ExceptionalClearanceDate })
+            .FirstOrDefaultAsync(cancellationToken);
+        var names = await p.NamesAsync(
+            standing?.ApprovedByUserId is { } approver ? [incident.CreatedBy, approver] : [incident.CreatedBy], cancellationToken);
+        var reportingOfficer = incident.Officers.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting);
+        var assisting = incident.Officers.Where(o => o.Role == OfficerOfRecordRoles.Assisting)
+            .Select(o => OfficerOfRecord.Describe(o.Name, o.BadgeNumber, o.OtherAgency)).ToList();
+        var approval = incident.ReviewStatus == ReviewStatuses.NotRequired || standing?.ApprovedAtUtc is not { } approvedAt
+            ? null
+            : $"{names.GetValueOrDefault(standing.ApprovedByUserId ?? Guid.Empty, "Unknown")}, {p.Time(approvedAt)}";
+        var clearance = await ClearanceAsync(incident.Id, standing?.ExceptionalClearance, standing?.ExceptionalClearanceDate, p, cancellationToken);
         built.Add(new ReportSection(PrintSections.Front, "Incident", [
             new ReportFields([
                 new("Incident number", number),
@@ -122,6 +138,11 @@ public sealed class PrintIncidentReportHandler(
                 // A victim's home, where the incident happened there, is withheld with the rest of their address (D26).
                 new("Location", pseudonyms.IsVictimAddress(incident.LocationId, location) ? PseudonymSubstitution.WithheldCell
                     : location ?? (incident.LocationId is null ? "Not recorded" : "Not shown")),
+                new("Reporting officer", reportingOfficer is null
+                    ? "Not named" : OfficerOfRecord.Describe(reportingOfficer.Name, reportingOfficer.BadgeNumber, reportingOfficer.OtherAgency)),
+                .. assisting.Count > 0 ? [new ReportField("Assisting officers", string.Join("; ", assisting))] : Array.Empty<ReportField>(),
+                .. approval is not null ? [new ReportField("Approved by", approval)] : Array.Empty<ReportField>(),
+                new("Clearance", clearance),
                 new("Entered by", names.GetValueOrDefault(incident.CreatedBy, "Unknown")),
                 new("Report created", p.Time(incident.CreatedAtUtc)),
                 new("CFS number", incident.Details.CFSNum),
@@ -387,4 +408,21 @@ public sealed class PrintIncidentReportHandler(
             ? x.EstimatedAgeHigh is { } high && high != low ? $"{low}-{high} (est.)" : $"{low} (est.)"
         : x.EstimatedAgeHigh is { } onlyHigh ? $"up to {onlyHigh} (est.)"
         : null;
+
+    /// <summary>
+    /// The report's clearance for its front page: exceptionally (DE 4's reason and DE 5's date), by arrest (a live arrest
+    /// linked and reported as its arrestee), or not cleared. Whether an arrest clears it is said only to a printer who can
+    /// read arrests (roadmap 1.3); for anyone else it is "Not shown" unless it is cleared exceptionally.
+    /// </summary>
+    private async Task<string> ClearanceAsync(Guid incidentId, string? exceptional, DateOnly? exceptionalOn, ReportPrinter p, CancellationToken cancellationToken)
+    {
+        if (exceptional is not null)
+            return $"Cleared exceptionally: {NibrsCodes.ClearedExceptionally.Describe(exceptional)}"
+                   + (exceptionalOn is { } on ? $", {on.ToString("MM/dd/yyyy", System.Globalization.CultureInfo.InvariantCulture)}" : "");
+        if (!db.Access.CanReadArrests || !p.Can(Permissions.ArrestRead))
+            return "Not shown";
+        return await LiveIncidentLinks.Arrests(db).AnyAsync(l => l.IncidentId == incidentId && l.ReportAsArrestee, cancellationToken)
+            ? "Cleared by arrest"
+            : "Not cleared";
+    }
 }

@@ -58,6 +58,8 @@ export function toFollowUpRequest(
     chargeIdsToRemove: [],
     // The version the create answered: a record save names the version it began from (1.25 cleanup B).
     expectedVersion: created.version ?? null,
+    // The officers the create named (its creator as reporting officer) stay as they are.
+    officers: null,
   } satisfies Required<UpdateIncidentRequest>;
 }
 

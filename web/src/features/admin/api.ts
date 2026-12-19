@@ -30,7 +30,8 @@ export type SetModuleUnitsRequest = components['schemas']['SetModuleUnitsRequest
 export const adminKeys = {
   all: ['admin'] as const,
   units: ['admin', 'units'] as const,
-  members: (unitId: string, on: string, beneath: boolean) => ['admin', 'units', unitId, 'members', on, beneath] as const,
+  members: (unitId: string, on: string, beneath: boolean) =>
+    ['admin', 'units', unitId, 'members', on, beneath] as const,
   shifts: ['admin', 'shifts'] as const,
   personnel: ['admin', 'personnel'] as const,
   // Under personnel: a change of assignments refreshes the list's primary units with the same invalidation.
@@ -43,7 +44,8 @@ export const adminKeys = {
 /** Every unit, inactive ones included: the administrator sees the whole structure, inactive units marked. */
 export const unitsQuery = queryOptions({
   queryKey: adminKeys.units,
-  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/units', { params: { query: { includeInactive: true } }, signal })),
+  queryFn: ({ signal }) =>
+    unwrap(() => api.GET('/api/v1/units', { params: { query: { includeInactive: true } }, signal })),
 });
 
 /** Who is assigned to the unit on an agency-local date, with the units beneath it when asked. */
@@ -62,7 +64,8 @@ export const unitMembersQuery = (unitId: string, on: string, includeUnitsBeneath
 /** Every shift, inactive ones included. */
 export const shiftsQuery = queryOptions({
   queryKey: adminKeys.shifts,
-  queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/shifts', { params: { query: { includeInactive: true } }, signal })),
+  queryFn: ({ signal }) =>
+    unwrap(() => api.GET('/api/v1/shifts', { params: { query: { includeInactive: true } }, signal })),
 });
 
 /** The agency's users with their primary unit today, unassigned ones included (admin.org). */
@@ -127,6 +130,13 @@ export const reactivateShift = (id: string) =>
 /** Assigns a user to a unit from a date (nobody changes their own assignments); answers the assignment's id. */
 export const assignUser = (userId: string, body: AssignUserRequest) =>
   unwrap(() => api.POST('/api/v1/personnel/{userId}/assignments', { params: { path: { userId } }, body }));
+
+/**
+ * Sets or clears a person's badge or ID number in the agency (post-MVP item 1): it is copied onto a report that names them
+ * as an officer. Nobody sets their own, and a number another person of the agency has is refused.
+ */
+export const setBadgeNumber = (userId: string, badgeNumber: string | null) =>
+  unwrap(() => api.PUT('/api/v1/personnel/{userId}/badge', { params: { path: { userId } }, body: { badgeNumber } }));
 
 /** Ends an assignment on a date, its last day (a past date too, while the assignment has not ended before today). */
 export const endAssignment = (id: string, body: EndAssignmentRequest) =>

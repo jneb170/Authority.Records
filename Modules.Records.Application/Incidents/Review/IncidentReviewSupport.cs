@@ -40,12 +40,24 @@ public static class IncidentReviewSupport
         IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
     {
         var since = incident.ApprovedAtUtc;
-        return await db.IncidentContributors
+        var contributors = await db.IncidentContributors
             .AsNoTracking()
             .Where(c => c.IncidentId == incident.Id && (since == null || c.LastChangedAtUtc > since))
             .Select(c => c.UserId)
             .ToListAsync(cancellationToken);
+        return [.. contributors.Union(await ReportingOfficersAsync(db, incident, cancellationToken))];
     }
+
+    /// <summary>
+    /// The report's reporting officer (post-MVP item 1), who answers for it whoever typed it: one of its authors whatever
+    /// they changed, so they may not decide its review and may ask for it to be reopened.
+    /// </summary>
+    private static Task<List<Guid>> ReportingOfficersAsync(IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
+        => db.OfficersOfRecord.AsNoTracking()
+            .Where(o => o.OwnerType == RestrictableRecordTypes.Incident && o.OwnerId == incident.Id
+                        && o.Role == OfficerOfRecordRoles.Reporting && o.UserId != null)
+            .Select(o => o.UserId!.Value)
+            .ToListAsync(cancellationToken);
 
     /// <summary>
     /// Everyone who ever changed the report, whatever its approvals since: with its creator, the people who may ask for
@@ -53,11 +65,12 @@ public static class IncidentReviewSupport
     /// </summary>
     public static async Task<IReadOnlyCollection<Guid>> GetAllContributorsAsync(
         IApplicationDbContext db, Incident incident, CancellationToken cancellationToken)
-        => await db.IncidentContributors
-            .AsNoTracking()
-            .Where(c => c.IncidentId == incident.Id)
-            .Select(c => c.UserId)
-            .ToListAsync(cancellationToken);
+        => [.. (await db.IncidentContributors
+                .AsNoTracking()
+                .Where(c => c.IncidentId == incident.Id)
+                .Select(c => c.UserId)
+                .ToListAsync(cancellationToken))
+            .Union(await ReportingOfficersAsync(db, incident, cancellationToken))];
 
     /// <summary>
     /// The FBI edits of the NIBRS check (#181) on the incident's segments, run against the agency's NIBRS context

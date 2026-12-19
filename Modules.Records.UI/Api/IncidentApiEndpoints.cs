@@ -1,3 +1,4 @@
+using Modules.Records.Application.Incidents.Officers;
 using System.Security.Claims;
 using MediatR;
 using Modules.Records.Application.Common.Locks;
@@ -75,6 +76,12 @@ public static class IncidentApiEndpoints
             .WithSummary("Incidents that may be a report of the same call: the same CFS number, or the same location close in time")
             .WithDescription($"The check the incident pages run while a report is written (roadmap 2.7). Nothing is saved. "
                 + $"At most {FindPossibleDuplicateIncidentsQuery.MaxResults} incidents, the closest first.");
+        incidents.MapGet("/officer-choices", (ISender sender, CancellationToken ct) => sender.Send(new GetOfficerChoicesQuery(), ct))
+            .Produces<IReadOnlyList<OfficerChoiceDto>>()
+            .WithSummary("The agency's users a report can name as its officers, by name, with their badge or ID number")
+            .WithDescription("For the officers of record (post-MVP item 1): active users of the agency, demo visitor accounts left out. "
+                + "canReport is true for one who may be the reporting officer (they hold incident.write); anyone listed may assist. "
+                + "You may always name yourself. Needs incident.write.");
         incidents.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<IncidentDto>()
             .WithSummary("One incident. A deleted incident opens, read-only with isDeleted set, only for those who may restore it");
         incidents.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<IncidentDto>()
@@ -280,7 +287,8 @@ public static class IncidentApiEndpoints
             request.ChargeIdsToAdd,
             request.ChargeIdsToRemove,
             request.OccurredOnTimeZoneId,
-            request.ExpectedVersion), id, sender, users, user, ct);
+            request.ExpectedVersion,
+            request.ToOfficerChoices()), id, sender, users, user, ct);
 
     private static Task<IResult> OpenAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChangeAsync(new OpenIncidentCommand(id), id, sender, users, user, ct);

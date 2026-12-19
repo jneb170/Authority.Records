@@ -739,6 +739,21 @@ internal static partial class AuditLogEntryFactory
                 Truncate($"{assignment.Description}.", AuditMessageMaxLength));
         }
 
+        // A badge number is printed on every report the person is named on from now (officers of record), so its change is
+        // logged as an assignment's is.
+        if (domainEvent is PersonnelBadgeChangedDomainEvent badge)
+        {
+            return new AuditLogMetadata("Warning", "Personnel", "BadgeChanged",
+                Truncate($"{badge.Description}.", AuditMessageMaxLength));
+        }
+
+        // The officers of record of an incident or arrest (post-MVP item 1): who was named or taken off, by name and part.
+        if (domainEvent is OfficersOfRecordChangedDomainEvent officers)
+        {
+            return new AuditLogMetadata("Information", officers.RecordType, "OfficersChanged",
+                Truncate($"Officers of record changed: {officers.Description}.", AuditMessageMaxLength));
+        }
+
         // Logged against the record itself, so its history shows which unit it was moved to and when.
         if (domainEvent is RecordOwningUnitChangedDomainEvent owning)
         {

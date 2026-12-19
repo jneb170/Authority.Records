@@ -49,6 +49,7 @@ internal sealed class PersonnelConfiguration : IEntityTypeConfiguration<Personne
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.RowVersion).IsConcurrencyToken();
+        builder.Property(x => x.BadgeNumber).HasMaxLength(Personnel.BadgeNumberMaxLength);
 
         // One per user per agency.
         builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.UserId }).IsUnique();

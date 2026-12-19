@@ -176,6 +176,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
 
     public DbSet<IncidentContributor> IncidentContributors => Set<IncidentContributor>();
+    public DbSet<OfficerOfRecord> OfficersOfRecord => Set<OfficerOfRecord>();
     public DbSet<ArrestContributor> ArrestContributors => Set<ArrestContributor>();
 
     /// <inheritdoc />
@@ -1482,6 +1483,12 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<IncidentContributor>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<IncidentContributor>()
+            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
+
+        // The officers named on a report (post-MVP item 1): the same filters by hand, as for its contributors.
+        modelBuilder.Entity<OfficerOfRecord>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<OfficerOfRecord>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // Who changed each arrest report (roadmap 1.1 PR 7): the same filters by hand, as for incidents.
