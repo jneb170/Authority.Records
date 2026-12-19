@@ -198,6 +198,16 @@ describe("the reviewer's checks (usability item 11)", () => {
     ).toBeInTheDocument();
   });
 
+  it('gives the counts when there is no Group A offense but the check finds something', async () => {
+    review = pending({ canApprove: true });
+    readiness = complete;
+    nibrs = nibrsView(1, 0, 0);
+    show();
+    const region = await checks();
+    expect(await within(region).findByText('1 error')).toBeInTheDocument();
+    expect(within(region).queryByText(/no Group A offense/)).not.toBeInTheDocument();
+  });
+
   it('leaves the NIBRS line out when its read fails, and keeps the rest', async () => {
     review = pending({ canApprove: true });
     readiness = complete;

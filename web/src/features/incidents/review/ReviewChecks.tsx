@@ -71,7 +71,8 @@ export function ReviewChecks({ readiness, nibrs, targets, canApprove, isDraft }:
             </li>
           ))}
         {nibrs &&
-          (nibrs.offenses.length === 0 ? (
+          // A finding counts even with no Group A offense: a standalone Texas Segment 9 is checked without one.
+          (errors + warnings === 0 && nibrs.offenses.length === 0 ? (
             <li>
               <CheckCircle2 aria-hidden="true" className={styles.reviewCheckMuted} />
               <span>The NIBRS check has no Group A offense to check.</span>
