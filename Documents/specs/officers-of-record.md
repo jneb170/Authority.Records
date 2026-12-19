@@ -57,7 +57,8 @@ recommendations stand under the project's rule, and the owner can change them:
   list users, `AgencyUsers`), whose account has a name (`officers.user.unnamed`: the email such an account shows for one would be printed; the user saving may always
   name themselves, by their account's name or "Unnamed user"); a reporting officer must hold `incident.write` and, on a restricted report, already qualify
   for it. The juvenile restriction is decided after the write, from the people's ages on the incident's date, so a save
-  that also moves that date names no other user the reporting officer (`officers.reporting.date-changed`: save the time
+  that also moves that date (its day, as the juvenile rule reads it, not only its time: the form sends the time back at
+  minute precision) names no other user the reporting officer (`officers.reporting.date-changed`: save the time
   first), whoever they are, so the refusal tells the writer nothing of a colleague's access. `GET /api/v1/incidents/officer-choices` (`incident.write`) lists the agency's named, active users with their
   badges and whether each may report.
 - **Access.** `RecordRestrictionStamper` keeps an `OfficerOfRecord` grant for each incident's reporting officer, ending

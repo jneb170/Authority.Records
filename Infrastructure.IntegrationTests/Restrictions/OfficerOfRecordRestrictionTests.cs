@@ -107,6 +107,20 @@ public sealed class OfficerOfRecordRestrictionTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task A_new_time_on_the_same_day_is_no_new_date_and_names_the_officer()
+    {
+        var incident = await ReportWithYoungAdultSuspectAsync();
+        var occurred = new DateTime(DateTime.UtcNow.Date.AddDays(-10).Ticks + TimeSpan.FromHours(15).Ticks, DateTimeKind.Utc);
+        await Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details, OccurredOn: occurred)));
+
+        // Some seconds later on the same day (the form sends the time back at its own precision): no age can change.
+        await Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details, OccurredOn: occurred.AddSeconds(40),
+            Officers: [new(OfficerOfRecordRoles.Reporting, Patrol)])));
+
+        Assert.True(await HasOfficerGrantAsync(incident.Id, Patrol));
+    }
+
+    [Fact]
     public async Task What_a_writer_types_for_an_officer_of_another_agency_is_scrubbed_in_the_audit_row()
     {
         var incident = await ReportWithYoungAdultSuspectAsync();

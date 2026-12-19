@@ -57,7 +57,7 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
                 $"{nameof(request.Details)}.{nameof(IncidentDetails.Description)}", cancellationToken) ?? string.Empty,
         };
 
-        var occurredBefore = incident.OccurredOn;
+        var conductBefore = ConductDates(incident.OccurredOn, incident.OccurredOnOffsetMinutes);
         incident.SetLocation(request.LocationId, _modificationContext);
         incident.UpdateDetails(
             details,
@@ -73,9 +73,10 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
         {
             if (_officers is null)
                 throw new InvalidOperationException("Naming officers of record needs the officers service.");
-            // A new time can make the report Juvenile once saved, so the officers are checked as if it might be.
+            // A new conduct date can make the report Juvenile once saved, so the officers are checked as if it might be. A
+            // time the form sends back at its own precision (minutes) is no new date.
             await _officers.SetAsync(_dbContext, incident, officers, cancellationToken,
-                mayBecomeJuvenile: incident.OccurredOn != occurredBefore);
+                mayBecomeJuvenile: !conductBefore.SequenceEqual(ConductDates(incident.OccurredOn, incident.OccurredOnOffsetMinutes)));
         }
 
         var chargesChanged = false;
@@ -158,5 +159,19 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
 
         removes.ExceptWith(idsToAdd.Where(id => id != Guid.Empty));
         return removes;
+    }
+
+    /// <summary>
+    /// The dates the juvenile rule measures ages on, as <c>RecordRestrictionStamper.OccurrenceDates</c> takes them: the
+    /// occurrence's date in the zone it was entered in when its offset is recorded, else its UTC date and the day before.
+    /// </summary>
+    private static DateTime[] ConductDates(DateTime? occurredUtc, short? offsetMinutes)
+    {
+        if (occurredUtc is not { } utc)
+            return [];
+        if (offsetMinutes is not { } offset)
+            return [utc.Date, utc.Date.AddDays(-1)];
+        var ticks = utc.Ticks + offset * TimeSpan.TicksPerMinute;
+        return ticks < DateTime.MinValue.Ticks || ticks > DateTime.MaxValue.Ticks ? [utc.Date] : [new DateTime(ticks).Date];
     }
 }
