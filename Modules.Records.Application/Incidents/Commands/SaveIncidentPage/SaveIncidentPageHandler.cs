@@ -57,6 +57,7 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
                 $"{nameof(request.Details)}.{nameof(IncidentDetails.Description)}", cancellationToken) ?? string.Empty,
         };
 
+        var occurredBefore = incident.OccurredOn;
         incident.SetLocation(request.LocationId, _modificationContext);
         incident.UpdateDetails(
             details,
@@ -72,7 +73,9 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
         {
             if (_officers is null)
                 throw new InvalidOperationException("Naming officers of record needs the officers service.");
-            await _officers.SetAsync(_dbContext, incident, officers, cancellationToken);
+            // A new time can make the report Juvenile once saved, so the officers are checked as if it might be.
+            await _officers.SetAsync(_dbContext, incident, officers, cancellationToken,
+                mayBecomeJuvenile: incident.OccurredOn != occurredBefore);
         }
 
         var chargesChanged = false;

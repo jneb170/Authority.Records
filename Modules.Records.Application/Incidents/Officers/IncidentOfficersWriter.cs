@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
@@ -18,6 +19,9 @@ namespace Modules.Records.Application.Incidents.Officers;
 /// <item>and, on a restricted report, a reporting officer who could not see it already is refused: a grant is never a way to
 /// come to see a record (D21), so naming someone does not open a restricted report to them. The refusal reads as the one for
 /// a user who cannot write reports, so it does not say the report is restricted.</item>
+/// <item>A save that also moves when the incident happened can make the report Juvenile (the restriction stamper decides it
+/// after the write, from the people's ages on the new date), so there a reporting officer must also qualify for Juvenile,
+/// or already have a grant on the report.</item>
 /// </list>
 /// Assisting officers are named only (no grant), so any active user of the agency may be one, or an officer of another agency
 /// by hand. An officer kept from before is not checked again.
@@ -50,7 +54,9 @@ public sealed class IncidentOfficersWriter(
     /// Makes <paramref name="incident"/>'s officers <paramref name="desired"/>, in its order, and notes the change on the
     /// incident (a new content version and an audit row). Nothing to do when they are already those.
     /// </summary>
-    public async Task SetAsync(IApplicationDbContext db, Incident incident, IReadOnlyList<OfficerChoice> desired, CancellationToken cancellationToken)
+    /// <param name="mayBecomeJuvenile">The same save moves when the incident happened.</param>
+    public async Task SetAsync(IApplicationDbContext db, Incident incident, IReadOnlyList<OfficerChoice> desired, CancellationToken cancellationToken,
+        bool mayBecomeJuvenile = false)
     {
         var me = tenant.GetUserId();
         var current = await db.OfficersOfRecord
@@ -85,7 +91,7 @@ public sealed class IncidentOfficersWriter(
                 if (!agencyUsers.TryGetValue(userId, out var user) || !user.IsActive)
                     throw new DomainException("officers.user.unknown", "Officers of record are active users of the agency, or an officer of another agency named by hand.");
                 if (newlyNamed.Any(n => n.UserId == userId && n.Role == OfficerOfRecordRoles.Reporting))
-                    await EnsureMayReportAsync(db, incident, user, cancellationToken);
+                    await EnsureMayReportAsync(db, incident, user, mayBecomeJuvenile, cancellationToken);
                 identities[userId] = new OfficerIdentity(user.DisplayName, badges.GetValueOrDefault(userId));
             }
         }
@@ -100,16 +106,21 @@ public sealed class IncidentOfficersWriter(
 
     /// <summary>
     /// A reporting officer works on the report as its writer does: they hold <c>incident.write</c> in the agency, and on a
-    /// restricted report they already qualify for what it carries (D21). One refusal for both, naming no restriction.
+    /// restricted report they already qualify for what it carries (D21). One refusal for both, naming no restriction. When
+    /// the save may make the report Juvenile, they must also qualify for that, or already hold a grant on the report.
     /// </summary>
-    private async Task EnsureMayReportAsync(IApplicationDbContext db, Incident incident, AgencyUserDto user, CancellationToken cancellationToken)
+    private async Task EnsureMayReportAsync(IApplicationDbContext db, Incident incident, AgencyUserDto user, bool mayBecomeJuvenile,
+        CancellationToken cancellationToken)
     {
         bool IsInRole(string role) => user.Roles.Contains(role, StringComparer.Ordinal);
-        if (roles!.IsGranted(incident.AgencyId, user.UserId, Permissions.IncidentWrite, IsInRole)
-            && await SeesRestrictionsAsync(db, incident, user.UserId, cancellationToken))
-            return;
-        throw new DomainException("officers.reporting.cannot-act",
-            $"{user.DisplayName} cannot be the reporting officer: they may not work on this report.");
+        if (!roles!.IsGranted(incident.AgencyId, user.UserId, Permissions.IncidentWrite, IsInRole)
+            || !await SeesRestrictionsAsync(db, incident, user.UserId, cancellationToken))
+            throw new DomainException("officers.reporting.cannot-act",
+                $"{user.DisplayName} cannot be the reporting officer: they may not work on this report.");
+        if (mayBecomeJuvenile && !await MaySeeIfJuvenileAsync(db, incident, user.UserId, cancellationToken))
+            throw new DomainException("officers.reporting.juvenile",
+                $"{user.DisplayName} cannot be named the reporting officer in the save that changes when it happened: the new "
+                + "time may make the report a juvenile record, which they may not see. Save the time first, then name them.");
     }
 
     /// <summary>True when the report carries no restriction, or <paramref name="userId"/> qualifies for those it does.</summary>
@@ -117,13 +128,28 @@ public sealed class IncidentOfficersWriter(
     {
         if (!await db.RestrictedRecords.AnyAsync(r => r.RecordId == incident.Id && r.Restrictions != 0, cancellationToken))
             return true;
-        var access = (await userAccess!.ForAsync(incident.AgencyId, userId, cancellationToken))
-            .WithRestrictionSources(db.RestrictedRecords, db.RecordAccessGrants, db.RecordAccessListEntries,
-                recordUnits: new RecordUnitSources(db.IncidentReadModels, db.ArrestReadModels, db.CitationReadModels));
+        var access = await AccessOfAsync(db, incident, userId, cancellationToken);
         return await db.IncidentReadModels.Where(i => i.Id == incident.Id)
             .WhereRestrictionsAllow(access, i => i.Id, i => i.OwningUnitId)
             .AnyAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// True when <paramref name="userId"/> would still see the report if this save made it Juvenile: they qualify for the
+    /// category by permission where the report is owned, or already hold a grant on it (as its writer, a contributor, an
+    /// investigator or on its access list), which lets them past every restriction.
+    /// </summary>
+    private async Task<bool> MaySeeIfJuvenileAsync(IApplicationDbContext db, Incident incident, Guid userId, CancellationToken cancellationToken)
+    {
+        var access = await AccessOfAsync(db, incident, userId, cancellationToken);
+        return access.UnqualifiedOn((int)RecordRestrictions.Juvenile, incident.OwningUnitId) == 0
+               || await db.RecordAccessGrants.AnyAsync(g => g.RecordId == incident.Id && g.UserId == userId, cancellationToken);
+    }
+
+    private async Task<RecordAccess> AccessOfAsync(IApplicationDbContext db, Incident incident, Guid userId, CancellationToken cancellationToken) =>
+        (await userAccess!.ForAsync(incident.AgencyId, userId, cancellationToken))
+        .WithRestrictionSources(db.RestrictedRecords, db.RecordAccessGrants, db.RecordAccessListEntries,
+            recordUnits: new RecordUnitSources(db.IncidentReadModels, db.ArrestReadModels, db.CitationReadModels));
 
     /// <summary>The user saving, by their account's name (a demo visitor's too) and their badge in the agency.</summary>
     private async Task<OfficerIdentity> SelfAsync(IApplicationDbContext db, Guid agencyId, Guid me, CancellationToken cancellationToken)

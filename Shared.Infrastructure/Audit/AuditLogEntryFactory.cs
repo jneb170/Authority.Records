@@ -747,11 +747,12 @@ internal static partial class AuditLogEntryFactory
                 Truncate($"{badge.Description}.", AuditMessageMaxLength));
         }
 
-        // The officers of record of an incident or arrest (post-MVP item 1): who was named or taken off, by name and part.
+        // The officers of record of an incident or arrest (post-MVP item 1): who was named or taken off, by name and part. An
+        // officer of another agency is typed in, so the wording is scrubbed as typed text is (and the payload's ChangeNotes).
         if (domainEvent is OfficersOfRecordChangedDomainEvent officers)
         {
             return new AuditLogMetadata("Information", officers.RecordType, "OfficersChanged",
-                Truncate($"Officers of record changed: {officers.Description}.", AuditMessageMaxLength));
+                Truncate($"Officers of record changed: {Scrubbed(officers.ChangeNotes, tokenizer)}.", AuditMessageMaxLength));
         }
 
         // Logged against the record itself, so its history shows which unit it was moved to and when.

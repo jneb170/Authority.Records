@@ -51,7 +51,9 @@ recommendations stand under the project's rule, and the owner can change them:
   `SaveIncidentPageCommand.Officers` (the API's `UpdateIncidentRequest.officers`; null leaves them as they are) replaces
   the list under the page's lock and version. A newly named user must be an active user of the agency (the user saving may
   always name themselves); a reporting officer must hold `incident.write` and, on a restricted report, already qualify
-  for it. `GET /api/v1/incidents/officer-choices` (`incident.write`) lists the agency's named, active users with their
+  for it. The juvenile restriction is decided after the write, from the people's ages on the incident's date, so a save
+  that also moves that date names a reporting officer only if they qualify for Juvenile or already hold a grant on the
+  report (`officers.reporting.juvenile`: save the time first). `GET /api/v1/incidents/officer-choices` (`incident.write`) lists the agency's named, active users with their
   badges and whether each may report.
 - **Access.** `RecordRestrictionStamper` keeps an `OfficerOfRecord` grant for each incident's reporting officer, ending
   it when they are replaced (the read-model rebuild recomputes it with the rest). Own scope (`ScopeGrantTemplate`,
@@ -60,7 +62,12 @@ recommendations stand under the project's rule, and the owner can change them:
   while waiting for review; an amendment once approved), and `IncidentReviewSupport` counts the reporting officer among
   the report's authors, so they cannot approve it. `ArrestReviewFreeze` already covers an arrest's rows for PR 2.
 - **Case intake.** "Assigned to the reporting officer" gives the case to the named reporting officer (the creator on a
-  report from before), when that user can hold cases; otherwise it waits in the queue.
+  report from before), when that user can hold cases; otherwise it waits in the queue. As with assigning a case to a
+  colleague (the owner's ruling of 7 December 2026, `CaseVisibility.EnsureNotSelfGrantedAsync`), the investigator's
+  grants then reach the report's linked arrests and citations; the writer who names the officer could already see the
+  report.
+- **Audit.** The officers' change notes hold what a writer typed for an officer of another agency, so the row scrubs them
+  as typed text (`ChangeNotes`). The table is classed `PartOf` in `CourtOrderStoreCatalog`: its rows go with their record.
 - **Print.** The incident print's front page adds "Reporting officer" ("Not named" when none), "Assisting officers"
   (when any), "Approved by" (name and time, when approved and review applies) and "Clearance" ("Cleared exceptionally:
   reason, date", "Cleared by arrest", "Not cleared", or "Not shown" to a printer who cannot read arrests), before

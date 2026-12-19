@@ -190,6 +190,6 @@ public sealed class IncidentOfficersTests
 
         var raised = Assert.IsType<OfficersOfRecordChangedDomainEvent>(Assert.Single(_incident.DomainEvents));
         Assert.Equal((RestrictableRecordTypes.Incident, _incident.Id, _incident.AgencyId, "assisting officer Olga Officer named"),
-            (raised.RecordType, raised.RecordId, raised.AgencyId, raised.Description));
+            (raised.RecordType, raised.RecordId, raised.AgencyId, raised.ChangeNotes));
     }
 }
