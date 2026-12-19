@@ -318,12 +318,12 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
         if (Text("Place of birth", r.PlaceOfBirth, m.PlaceOfBirth, Plain)) v = v with { PlaceOfBirth = r.PlaceOfBirth!.Trim() };
         if (Value("Height", r.HeightInches, m.HeightInches)) v = v with { HeightInches = r.HeightInches };
         if (Value("Weight", r.WeightLbs, m.WeightLbs)) v = v with { WeightLbs = r.WeightLbs };
-        if (Value("Hair colour", r.HairColorId, m.HairColorId)) v = v with { HairColorId = r.HairColorId };
-        if (Value("Eye colour", r.EyeColorId, m.EyeColorId)) v = v with { EyeColorId = r.EyeColorId };
+        if (Value("Hair color", r.HairColorId, m.HairColorId)) v = v with { HairColorId = r.HairColorId };
+        if (Value("Eye color", r.EyeColorId, m.EyeColorId)) v = v with { EyeColorId = r.EyeColorId };
         if (Value("Skin tone", r.SkinToneId, m.SkinToneId)) v = v with { SkinToneId = r.SkinToneId };
-        if (Text("Driver's licence number", r.DriversLicenseNumber, m.DriversLicenseNumber, MatchNormalizer.Identifier))
+        if (Text("Driver's license number", r.DriversLicenseNumber, m.DriversLicenseNumber, MatchNormalizer.Identifier))
             v = v with { DriversLicenseNumber = r.DriversLicenseNumber!.Trim() };
-        if (Value("Driver's licence state", r.DriversLicenseStateId, m.DriversLicenseStateId)) v = v with { DriversLicenseStateId = r.DriversLicenseStateId };
+        if (Value("Driver's license state", r.DriversLicenseStateId, m.DriversLicenseStateId)) v = v with { DriversLicenseStateId = r.DriversLicenseStateId };
         if (Text("Social Security number", r.SocialSecurityNumber, m.SocialSecurityNumber, MatchNormalizer.Digits))
             v = v with { SocialSecurityNumber = r.SocialSecurityNumber!.Trim() };
         if (Text("Local number", r.LocalNumber, m.LocalNumber, MatchNormalizer.Identifier)) v = v with { LocalNumber = r.LocalNumber!.Trim() };

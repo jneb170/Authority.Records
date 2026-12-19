@@ -1173,7 +1173,7 @@ function ArresteeCard({ arrestee: a }: { arrestee: LinkedArrestee }) {
   return (
     <li className={styles.entry}>
       <p>
-        <strong>{cited ? 'Arrestee (cited)' : 'Arrestee'}: </strong>
+        <strong>{cited ? 'Cited' : 'Arrestee'}: </strong>
         {a.nameId && a.nameRecordNumber != null ? (
           <Link to="/names/$nameId" params={{ nameId: a.nameId }}>
             {a.displayName}
@@ -1183,6 +1183,7 @@ function ArresteeCard({ arrestee: a }: { arrestee: LinkedArrestee }) {
         )}
       </p>
       <PseudonymNote pseudonym={a.pseudonym} withheld={a.nameWithheld} className={styles.muted} />
+      {cited && <p className={styles.muted}>Reported to NIBRS as an arrestee.</p>}
       <dl className={styles.facts}>
         <Fact label="Date of birth (age)">{dateAndAge(a.dateOfBirth, a.ageAtTime)}</Fact>
         <Fact label="Sex / race">{joinParts(a.sex, a.race)}</Fact>

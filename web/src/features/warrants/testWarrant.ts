@@ -102,7 +102,7 @@ export function aWarrant(overrides: Partial<Warrant> = {}): Warrant {
       relinks: [],
     },
     validationDueOn: '2027-02-01',
-    packCheckMissing: ['Height', 'Eye colour'],
+    packCheckMissing: ['Height', 'Eye color'],
     attention: ['check-pending'],
     advisories: [],
     isLocked: false,

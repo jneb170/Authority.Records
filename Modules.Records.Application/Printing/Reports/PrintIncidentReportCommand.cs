@@ -216,7 +216,7 @@ public sealed class PrintIncidentReportHandler(
                         juvenile |= isJuvenile;
                         var pseudonym = pseudonyms.NameCell(a.NameId, a.DisplayName, a.DateOfBirth);
                         return (IReadOnlyList<string?>)[
-                            a.RecordType == "Citation" ? "Arrestee (cited)" : "Arrestee",
+                            a.RecordType == "Citation" ? "Cited (reported to NIBRS as an arrestee)" : "Arrestee",
                             (pseudonym ?? a.DisplayName) + (isJuvenile ? " (JUVENILE)" : ""),
                             pseudonym is null ? ReportPrinter.Date(a.DateOfBirth) : PseudonymSubstitution.WithheldCell,
                             a.AgeAtTime?.ToString(System.Globalization.CultureInfo.InvariantCulture),

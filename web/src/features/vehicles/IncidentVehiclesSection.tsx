@@ -409,7 +409,7 @@ function CopyFacts({ entry, zone, clock }: { entry: ReportVehicle; zone: string;
       )}
       {entry.styleLabel || entry.styleCode ? <Fact label="Style">{entry.styleLabel || entry.styleCode}</Fact> : null}
       {entry.primaryColorCode && (
-        <Fact label="Colour">
+        <Fact label="Color">
           {colourText(
             entry.primaryColorLabel || entry.primaryColorCode,
             entry.secondaryColorLabel || entry.secondaryColorCode,

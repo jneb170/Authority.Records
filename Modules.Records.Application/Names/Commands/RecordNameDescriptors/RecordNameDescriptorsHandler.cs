@@ -28,9 +28,9 @@ public sealed class RecordNameDescriptorsHandler : IRequestHandler<RecordNameDes
         var name = await NameProfileRules.LoadAsync(_dbContext, _tenantProvider, request.NameId, kind: null, cancellationToken);
 
         await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.HairColor,
-            request.HairColorId, name.HairColorId, "hair colour", cancellationToken);
+            request.HairColorId, name.HairColorId, "hair color", cancellationToken);
         await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.EyeColor,
-            request.EyeColorId, name.EyeColorId, "eye colour", cancellationToken);
+            request.EyeColorId, name.EyeColorId, "eye color", cancellationToken);
         await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.SkinTone,
             request.SkinToneId, name.SkinToneId, "skin tone", cancellationToken);
         var source = await NameProfileRules.ResolveSourceAsync(_dbContext, request.SourceOwnerType, request.SourceOwnerId, cancellationToken);

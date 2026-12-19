@@ -56,7 +56,7 @@ describe('vehicleFormSchema', () => {
     expect(issues({ vinState: 'Unknown', vin: '' }).vin).toBeUndefined();
   });
 
-  it('checks the model year, the model code, a second colour and an owner-applied number as the validator does', () => {
+  it('checks the model year, the model code, a second color and an owner-applied number as the validator does', () => {
     const found = issues({
       vin: '1HGCM82633A004352',
       modelYear: '1899',
@@ -66,7 +66,7 @@ describe('vehicleFormSchema', () => {
     });
     expect(found.modelYear).toMatch(/from 1900/);
     expect(found.modelCode).toMatch(/3 letters and digits/);
-    expect(found.secondaryColorCode).toMatch(/needs a first colour/);
+    expect(found.secondaryColorCode).toMatch(/needs a first color/);
     expect(found.ownerAppliedNumber).toMatch(/at least one letter or digit/);
   });
 

@@ -556,7 +556,7 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.NameDuplicateIdentifierMatch,
             Area = SettingAreas.Names,
             Title = "New person with a matching identifier",
-            Description = "What creating a person does when an existing person holds the same FBI number, SID, or driver licence number " +
+            Description = "What creating a person does when an existing person holds the same FBI number, SID, or driver license number " +
                           "and state, and the name matches too. Block refuses and offers the existing record; RequireReason lets the user " +
                           "create anyway with a reason, which is audited.",
             Kind = SettingKind.Choice,
@@ -1952,7 +1952,7 @@ public static class SettingsCatalog
             Key = ConfigurationKeys.AuditIdentifierLookupsPerHour,
             Area = SettingAreas.Audit,
             Title = "Identifier lookups per hour",
-            Description = "How many different identifiers (an SSN, a licence, a phone number, a date of birth...) each user may look " +
+            Description = "How many different identifiers (an SSN, a license, a phone number, a date of birth...) each user may look " +
                           "up in the audit log in an hour, to find who searched for or recorded it. Each lookup tests the value " +
                           "against the whole log, so the limit keeps anyone from trying guesses at a number with few possible " +
                           "values. Looking up the same identifier again within the hour (the next page, another filter) does not " +

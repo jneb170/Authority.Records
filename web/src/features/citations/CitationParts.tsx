@@ -94,7 +94,7 @@ export function VehicleFields({ formId, form, editing, loaded }: PartsProps) {
       <FormTextField {...common} name="vModelYear" label="Model year" maxLength={4} inputMode="numeric" mono />
       <FormTextField {...common} name="vMake" label="Make" maxLength={partWidths.vMake} />
       <FormTextField {...common} name="vStyle" label="Style" maxLength={partWidths.vStyle} />
-      <FormTextField {...common} name="vColor" label="Colour" maxLength={partWidths.vColor} />
+      <FormTextField {...common} name="vColor" label="Color" maxLength={partWidths.vColor} />
       <div className={styles.wide}>
         <FormCheckbox {...common} name="vCommercial" label="Commercial vehicle" />
         <FormCheckbox {...common} name="vHazmat" label="Hazardous material" />

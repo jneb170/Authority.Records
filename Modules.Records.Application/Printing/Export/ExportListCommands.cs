@@ -424,8 +424,8 @@ public sealed class ExportNameListHandler(ISender sender, IApplicationDbContext 
             ("sex", c?.SexId), ("race", c?.RaceId),
             ("height from", c?.HeightInchesMin), ("height to", c?.HeightInchesMax),
             ("weight from", c?.WeightLbsMin), ("weight to", c?.WeightLbsMax),
-            ("hair", c?.HairColorId), ("eyes", c?.EyeColorId), ("licence state", c?.DriversLicenseStateId),
-            ("driver licence search", string.IsNullOrWhiteSpace(c?.DriversLicenseNumber) ? null : true))
+            ("hair", c?.HairColorId), ("eyes", c?.EyeColorId), ("license state", c?.DriversLicenseStateId),
+            ("driver license search", string.IsNullOrWhiteSpace(c?.DriversLicenseNumber) ? null : true))
             + "; " + ExportShapes.Sort(q.SortField, q.SortDescending);
 
         return await Exporter.ExportAsync(ExportShapes.Names(Context),

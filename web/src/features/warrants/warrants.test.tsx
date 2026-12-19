@@ -124,7 +124,7 @@ describe('the warrant page', () => {
     expect(
       within(screen.getByRole('region', { name: 'Caution' })).getByText('Armed and dangerous (CMC 00)'),
     ).toBeInTheDocument();
-    expect(screen.getByText(/lacks what a wanted person entry needs: height, eye colour/)).toBeInTheDocument();
+    expect(screen.getByText(/lacks what a wanted person entry needs: height, eye color/)).toBeInTheDocument();
     // The history in date order: the attempt of the 18th before the confirmation of the 20th.
     const history = within(screen.getByRole('region', { name: 'History' })).getAllByRole('listitem');
     expect(history.map((li) => li.textContent?.split(',')[0])).toEqual([
