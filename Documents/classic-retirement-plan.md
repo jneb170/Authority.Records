@@ -174,7 +174,7 @@ Dead when the last page goes (a service stays if `Api/` or a `.cshtml` page stil
 | 1.5-pr3a, 3b, 7a | `SessionLockHandler.razor`, `SessionWarning.razor`, `SignInSettingsBanner.razor`, `MainLayout.razor` | React shell parts only; the server lock page stays a Razor Page |
 | 1.5-pr6b (1.5-pr6a built; packet deleted, the hint left for 6b's page) | `ChangePassword.razor` hint; `Users.razor` typed password | Razor Page `/account/set-password` (server-kept); Users part re-aimed to React |
 | ~~1.5-pr7b, 1.5-pr8~~ | ~~Blazor dialog on Users; Users table columns~~ | Done: React `ReauthenticatePrompt` only; the React Users table (B1b, #703) |
-| 1.11-pr9, 1.14-pr5, 1.17-pr8 | NavMenu links, `PrintUseReportNotice.razor`, `smoke.js` | Delete the NavMenu lines; smoke entry only for `/app/...` |
+| 1.11-pr9 (built React only; packet deleted), 1.14-pr5, 1.17-pr8 | NavMenu links, `PrintUseReportNotice.razor`, `smoke.js` | Delete the NavMenu lines; smoke entry only for `/app/...` |
 | 1.12-pr2, 1.12-pr10 | `LocationDetails.razor`, `LocationCreate.razor`, `LocationSearchModal.razor`, `CreateLocationViewModel` | Drop the Modify-link edit and the classic coordinate paths once locations are removed (A2); keep `LocationSearchModal` edits only while other classic pages use it |
 | 1.15-pr8 (built; packet deleted) | `NibrsReportStatusPanel.razor` read-only line | Dropped: React only (`LastSubmissionBlock`) |
 | 1.25-pr13 (built API-only, #698; packet deleted) | `navigationUrl` is the classic address | Done in B3: `navigationUrl` is the React `by-number` address |

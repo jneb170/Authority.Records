@@ -38,10 +38,10 @@ namespace Modules.Records.UI.Demo;
 /// role stays), and an item someone else took in is never taken further. While a chain is unfinished, a start also gives the
 /// Supervisor role its evidence permissions again, as
 /// <see cref="DemoRelease"/> does while its own seeding is unfinished. An item's chain that is a step short (a start that failed part way) is finished by the next start; one someone
-/// else has added to is left alone. The evidence module is off for visitors until its screens (PR 9, <see cref="DemoModules"/>),
-/// and switched off only after the seeding steps, so a fresh database gets its evidence; on a database that was not reset the
-/// module is off already, so the grants are written and the evidence waits for the next reset (the nightly deploy is followed by
-/// one), with a warning.
+/// else has added to is left alone. The evidence module is on for visitors since its screens (PR 9, <see cref="DemoModules"/>), and
+/// switched back on before the seeding steps, so a database that was not reset gets its evidence at its next start; only where
+/// <c>Demo:DisabledModules</c> lists it is the module off while they run, and then the grants are written and the evidence waits,
+/// with a warning.
 /// </summary>
 internal static class DemoEvidence
 {
@@ -122,7 +122,7 @@ internal static class DemoEvidence
             if (!sp.GetRequiredService<IAgencyModules>().IsEnabled(agencyId, ModuleCatalog.Evidence))
             {
                 logger.LogWarning(
-                    "Demo dataset: the evidence module is switched off on this database, so the seeded evidence waits for the next reset.");
+                    "Demo dataset: the evidence module is switched off on this database, so the seeded evidence waits until it is on.");
                 return;
             }
 

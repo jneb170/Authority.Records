@@ -429,7 +429,6 @@ Spec `Documents/specs/1.11-evidence-custody.md`. After PR 3c, PRs 4, 6, 7a, 8 an
 | [1.11-pr7a](1.11-pr7a.md) | labels and receipts | M | Opus `xhigh` |  | 1.11 PR 3c (5b for the conditional return lines) |
 | [1.11-pr7b](1.11-pr7b.md) | the chain of custody for court and its verification | L | Opus `xhigh` | proposed | 1.11 PR 5b, 6 and 7a |
 | [1.11-pr8](1.11-pr8.md) | digital evidence references | M | Opus `xhigh` |  | 1.11 PR 3c |
-| [1.11-pr9](1.11-pr9.md) | React screens, part 1 | L | Opus `high` | optional | 1.11 PR 3c |
 | [1.11-pr10](1.11-pr10.md) | React screens, part 2 | L | Opus `high` | proposed | 1.11 PR 4, 5b, 6, 7a, 7b, 8 and 9 |
 
 Attacked before PR 3a (9 December): [1.11-attack-notes](1.11-attack-notes.md), with what changed in these packets and the spec, and the questions open for the owner. It goes when the last 1.11 packet does.

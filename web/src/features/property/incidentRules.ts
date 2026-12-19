@@ -24,13 +24,39 @@ export interface IncidentPropertyRules {
   canUnlink: boolean;
   /** Why nothing (or only a recovery) can change, for the user, when that is so. */
   reason: string | undefined;
+  /**
+   * Whether this entry's item may be taken into evidence (roadmap 1.11, D2): evidence.intake (which a switched-off module
+   * leaves out of the session), on a report that is not voided or deleted, through an entry that says the agency has the item
+   * (not a stolen or lost one). The form chooses a category from the agency's picklist, so picklist.read too. It needs
+   * neither records.write nor an open report: an approved or archived report still takes in what it seized. The server also
+   * refuses an item it already holds, which the section shows by the item's tag instead.
+   */
+  canTakeIntoEvidence: (roleValue: string) => boolean;
 }
+
+/** PropertyInvolvementRoles.DescribesItemNotHeld: a stolen (DE 14 code 7) or lost entry names an item the agency lacks. */
+export const describesItemNotHeld = (roleValue: string) => roleValue === '7' || roleValue === 'LOST';
 
 export function incidentPropertyRules(
   incident: Incident,
   user: CurrentUser,
   approval: ApprovalState = { amendmentOpen: false, canModify: false },
 ): IncidentPropertyRules {
+  const intake =
+    hasPermission(user, Permissions.evidenceIntake) &&
+    hasPermission(user, Permissions.picklistRead) &&
+    !incident.isDeleted &&
+    !incident.isVoided
+      ? (roleValue: string) => !describesItemNotHeld(roleValue)
+      : () => false;
+  return { ...writeRules(incident, user, approval), canTakeIntoEvidence: intake };
+}
+
+function writeRules(
+  incident: Incident,
+  user: CurrentUser,
+  approval: ApprovalState,
+): Omit<IncidentPropertyRules, 'canTakeIntoEvidence'> {
   const byStatus = rulesByStatus(incident, user, approval);
   // A role is chosen from the agency's PropertyInvolvementRole picklist: without picklist.read none can be listed, so
   // nothing that needs one (a link, a change of role or date) is offered.
@@ -49,11 +75,15 @@ export function incidentPropertyRules(
   };
 }
 
-function rulesByStatus(incident: Incident, user: CurrentUser, approval: ApprovalState): IncidentPropertyRules {
+function rulesByStatus(
+  incident: Incident,
+  user: CurrentUser,
+  approval: ApprovalState,
+): Omit<IncidentPropertyRules, 'canTakeIntoEvidence'> {
   // Every write to a report's property needs records.write and property.read (PropertyReportRules.EnsureCanReadProperty);
   // the section is shown only with property.read.
   const mayWrite = hasPermission(user, Permissions.recordsWrite) && hasPermission(user, Permissions.propertyRead);
-  const none: IncidentPropertyRules = {
+  const none: Omit<IncidentPropertyRules, 'canTakeIntoEvidence'> = {
     canLink: false,
     recoveredOnly: false,
     canEditFacts: () => false,

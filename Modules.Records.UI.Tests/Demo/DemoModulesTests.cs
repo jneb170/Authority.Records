@@ -55,6 +55,17 @@ public sealed class DemoModulesTests
         Assert.Contains(ModuleCatalog.Reports, DemoModules.Disabled("reports"));
     }
 
+    /// <summary>
+    /// Property and evidence has its React screens (roadmap 1.11, PR 9), so the demo shows it, with its seeded items, unless
+    /// configured off.
+    /// </summary>
+    [Fact]
+    public void Evidence_is_on_for_the_demo_unless_configured_off()
+    {
+        Assert.DoesNotContain(ModuleCatalog.Evidence, DemoModules.Disabled(null));
+        Assert.Contains(ModuleCatalog.Evidence, DemoModules.Disabled("evidence"));
+    }
+
     [Fact]
     public void Every_module_without_screens_is_a_switchable_module()
         => Assert.All(DemoModules.WithoutScreens, key => Assert.True(ModuleCatalog.Find(key)?.Switchable));

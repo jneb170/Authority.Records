@@ -1,0 +1,95 @@
+// Words for the evidence module's codes (roadmap 1.11). The server sends its enumerations as strings
+// (EvidenceApiEndpoints.AddJsonConverters) and its fixed retention classes as codes (EvidenceRetentionClasses); the agency's
+// picklist codes (category, packaging, purpose, party) are labelled from the picklists, never here.
+import type { components } from '../../api/schema.gen';
+
+export type EvidenceStatus = components['schemas']['EvidenceStatus'];
+export type CustodyKind = components['schemas']['EvidenceCustodyKind'];
+export type CustodyReason = components['schemas']['EvidenceCustodyReason'];
+export type SeizureBasis = NonNullable<components['schemas']['EvidenceSeizureBasis']>;
+
+export const statusLabels: Record<EvidenceStatus, string> = {
+  Submitted: 'Submitted',
+  InStorage: 'In storage',
+  InTransit: 'On its way',
+  CheckedOut: 'Checked out',
+  Missing: 'Missing',
+  Disposed: 'Disposed of',
+};
+
+export const statuses = Object.keys(statusLabels) as EvidenceStatus[];
+
+export const reasonLabels: Record<CustodyReason, string> = {
+  Evidence: 'Evidence',
+  FoundProperty: 'Found property',
+  Safekeeping: 'Safekeeping',
+  ForDestruction: 'For destruction',
+};
+
+export const reasons = Object.keys(reasonLabels) as CustodyReason[];
+
+/** EvidenceRetentionClasses.Label: the fixed classes, in the server's words. */
+const classLabels: Record<string, string> = {
+  General: 'General evidence',
+  Firearm: 'Firearms',
+  Weapon: 'Other weapons',
+  Contraband: 'Contraband (prohibited items)',
+  Drugs: 'Drugs',
+  Currency: 'Currency',
+  Biological: 'Biological evidence',
+  SexualAssaultKit: 'Sexual assault kits',
+  DigitalMedia: 'Digital media',
+};
+
+export const classLabel = (code: string) => classLabels[code] ?? code;
+
+/**
+ * The seizure bases, offered only where the agency's state records them (`evidenceSeizureBases` in the agency's settings, from
+ * its state profile): no statute is cited here, so the words fit any state that comes to record them.
+ */
+export const seizureBasisLabels: Record<SeizureBasis, string> = {
+  WeaponOffense: 'An offense involving a weapon',
+  EmergencyDetention: 'An emergency mental-health detention',
+  Other: 'Another lawful basis',
+};
+
+/** How each custody act reads in the chain. */
+export const kindLabels: Record<CustodyKind, string> = {
+  Submitted: 'Submitted',
+  WitnessConfirmed: 'Witness confirmed',
+  Accepted: 'Accepted into storage',
+  Rejected: 'Rejected',
+  Resubmitted: 'Submitted again',
+  Moved: 'Moved',
+  CheckedOut: 'Checked out',
+  HandedOver: 'Handed over',
+  Received: 'Received',
+  Withdrawn: 'Hand-off withdrawn',
+  ReturnedFromParty: 'Returned from an outside party',
+  CheckedIn: 'Checked in',
+  CheckoutExtended: 'Checkout extended',
+  Recounted: 'Recounted',
+  Resealed: 'Repackaged or resealed',
+  ReclassifyRequested: 'Reclassification asked',
+  ReclassifyConfirmed: 'Reclassification confirmed',
+  ReclassifyRefused: 'Reclassification declined',
+  ReportedMissing: 'Reported missing',
+  MissingConfirmed: 'Missing confirmed',
+  Found: 'Found',
+  Corrected: 'Correction',
+};
+
+/** The units a gross weight is given in (EvidenceWeightUnits). */
+export const weightUnits = [
+  { id: 'g', label: 'grams (g)' },
+  { id: 'kg', label: 'kilograms (kg)' },
+  { id: 'oz', label: 'ounces (oz)' },
+  { id: 'lb', label: 'pounds (lb)' },
+];
+
+/** The report types an item is taken in from. */
+export const ownerTypeLabels: Record<string, string> = {
+  Incident: 'Incident',
+  Arrest: 'Arrest',
+  Citation: 'Citation',
+};

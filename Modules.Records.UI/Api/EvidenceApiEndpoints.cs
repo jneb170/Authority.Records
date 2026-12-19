@@ -135,6 +135,11 @@ public static class EvidenceApiEndpoints
             .WithSummary("What waits on you: items you hold, hand-offs to receive, submissions to accept, acts to witness, your submissions not yet accepted")
             .WithDescription("toReceive are received through /evidence/confirmations; toAccept, submissions handed to you as custodian, are accepted or "
                 + "rejected through /evidence/custody-events.");
+        items.MapGet("/people", (ISender sender, CancellationToken ct) => sender.Send(new GetEvidencePeopleQuery(), ct))
+            .WithSummary("The agency's users an act may name: a witness, the person an item goes to, or a custodian")
+            .WithDescription("Active users of the agency who hold evidence.intake and evidence.read, by name, isCustodian for those who hold "
+                + "evidence.custody too (a submission may be handed only to them). You are not listed: a custodian checks an item out to "
+                + "themselves with their own userId. Whether a person may see a given item is still checked when the act is recorded.");
         items.MapPut("/{id:guid}/notes", async (Guid id, UpdateEvidenceNotesRequest body, ISender sender, CancellationToken ct) =>
                 new VersionResponse(await sender.Send(new UpdateEvidenceNotesCommand(id, body.Notes, body.ExpectedVersion), ct)))
             .WithSummary("Change an evidence item's notes")

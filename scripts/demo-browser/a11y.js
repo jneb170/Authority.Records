@@ -225,6 +225,15 @@ const DEFAULT_PAGES = [
     { route: '/app/property/new' },
     { route: '/app/incidents?q=26-004583', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Item 1")', as: 'incident property' },
     { route: '/app/incidents?q=26-004595', clicks: ['[role="row"][data-href]', 'button:has-text("Add property")'], as: 'incident property link' },
+    // Evidence custody (roadmap 1.11 PR 9): the list, an item with its chain (DemoEvidence.cs records three, the newest the
+    // robbery cash), My evidence, the scan station, the scan station's act submitted with no tag (its error), and the
+    // Property section's "Take into evidence" form on the seeded pipe of 26-004102, which nobody has taken in.
+    { route: '/app/evidence' },
+    { route: '/app/evidence', clicks: ['[role="row"][data-href]'], waitFor: 'h2:has-text("Chain of custody")', as: 'evidence item' },
+    { route: '/app/evidence/mine' },
+    { route: '/app/evidence/scan' },
+    { route: '/app/evidence/scan', clicks: ['section[aria-labelledby="scan-act-title"] button[type="submit"]'], waitFor: '[role="alert"]', as: 'scan station error' },
+    { route: '/app/incidents?q=26-004102', clicks: ['[role="row"][data-href]', 'button:has-text("Take into evidence")'], waitFor: 'h4:has-text("into evidence")', as: 'incident take into evidence' },
     // The NIBRS section's Property (Segment 3) panel (roadmap 1.10N PR 7) on the seeded shoplifting, with stolen and
     // recovered property.
     { route: '/app/incidents?q=26-004571', clicks: ['[role="row"][data-href]'], waitFor: 'h3:has-text("Property (Segment 3)")', as: 'incident nibrs property' },

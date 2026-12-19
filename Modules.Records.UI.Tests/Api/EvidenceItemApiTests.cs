@@ -347,6 +347,49 @@ public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTe
         Assert.Equal(("Currency", 42.50m), (item.GetProperty("retentionClass").GetString(), item.GetProperty("currencyAmount").GetDecimal()));
     }
 
+    [Fact]
+    public async Task The_people_an_act_may_name_are_the_agencys_others_who_may_act_and_the_screens_read_the_evidence_settings()
+    {
+        using var agency = await NewAgencyAsync();
+        var dispatcher = await host.CreateUserAsync(RoleNames.Dispatcher, agency.Id);
+        var elsewhere = await host.CreateUserAsync(RoleNames.EvidenceTechnician, Guid.NewGuid());
+
+        // Each sees the other, never themselves, nor a user who may not act on evidence, nor another agency's custodian; the
+        // technician is a custodian a submission may be handed to, the investigator is not.
+        async Task<Dictionary<Guid, (string Name, bool IsCustodian)>> PeopleAsync(ApiClient client) =>
+            (await JsonAsync(await client.GetAsync("/api/v1/evidence/people"))).EnumerateArray().ToDictionary(
+                p => p.GetProperty("userId").GetGuid(), p => (p.GetProperty("name").GetString()!, p.GetProperty("isCustodian").GetBoolean()));
+        var seenByInvestigator = await PeopleAsync(agency.Investigator);
+        Assert.Equal((agency.TechAccount.DisplayName, true), seenByInvestigator[agency.TechAccount.UserId]);
+        var seenByTech = await PeopleAsync(agency.Tech);
+        Assert.Equal((agency.InvestigatorAccount.DisplayName, false), seenByTech[agency.InvestigatorAccount.UserId]);
+        foreach (var seen in new[] { seenByInvestigator, seenByTech })
+            Assert.DoesNotContain(seen.Keys, id => id == dispatcher.UserId || id == elsewhere.UserId);
+        Assert.DoesNotContain(agency.InvestigatorAccount.UserId, seenByInvestigator.Keys);
+        Assert.DoesNotContain(agency.TechAccount.UserId, seenByTech.Keys);
+
+        // The custodian listed is one a submission may be handed to.
+        var (incident, entry) = await EntryAsync(agency);
+        await JsonAsync(await agency.Investigator.PostAsync("/api/v1/evidence", new
+        {
+            ownerId = incident,
+            entryId = entry,
+            custodyReason = "Evidence",
+            categoryCode = "GeneralEvidence",
+            values = new { quantity = 1 },
+            custodianUserId = agency.TechAccount.UserId,
+        }), HttpStatusCode.Created);
+
+        // The settings the intake form reads: generated tags, and in Texas the seizure bases and the pawnshop flag.
+        var settings = await JsonAsync(await agency.Investigator.GetAsync("/api/v1/agency/settings"));
+        Assert.False(settings.GetProperty("evidenceTagsPrePrinted").GetBoolean());
+        Assert.Equal(["WeaponOffense", "EmergencyDetention", "Other"],
+            settings.GetProperty("evidenceSeizureBases").EnumerateArray().Select(b => b.GetString()));
+        Assert.True(settings.GetProperty("evidenceRecordsPawnshop").GetBoolean());
+        await host.SetAgencySettingAsync(agency.Id, ConfigurationKeys.EvidenceTagSource, "PrePrinted");
+        Assert.True((await JsonAsync(await agency.Investigator.GetAsync("/api/v1/agency/settings"))).GetProperty("evidenceTagsPrePrinted").GetBoolean());
+    }
+
     [Theory]
     [InlineData(RoleNames.Dispatcher)]
     [InlineData(RoleNames.Analyst)]
@@ -525,6 +568,7 @@ public sealed class EvidenceItemApiTests(ApiTestHost host) : IClassFixture<ApiTe
         await client.GetAsync($"/api/v1/evidence/{id}/chain"),
         await client.GetAsync($"/api/v1/evidence/by-tag/{tag}"),
         await client.GetAsync("/api/v1/evidence/mine"),
+        await client.GetAsync("/api/v1/evidence/people"),
         await client.PutAsync($"/api/v1/evidence/{id}/notes", new { notes = "x", expectedVersion = 1 }),
         await client.PostAsync("/api/v1/evidence/custody-events", new { kind = "Moved", itemIds = new[] { id }, locationId = dropLocker }),
         await client.PostAsync("/api/v1/evidence/confirmations", new { itemId = id, eventId }),

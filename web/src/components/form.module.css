@@ -34,4 +34,8 @@
 .summary a {
   color: var(--color-danger);
   font-weight: 600;
+  /* Each link is a target of its own on its line (roadmap 1.23, R2). */
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
 }
