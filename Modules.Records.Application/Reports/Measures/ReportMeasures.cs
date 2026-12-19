@@ -122,7 +122,7 @@ public static class ReportMeasures
         "Incidents that have left Draft and are neither voided nor deleted; one reopened or amended and waiting for review again is still counted, and the output says how many.";
     private const string GroupA = "NIBRS Group A offenses; unfounded offenses are left out.";
     private const string Occurred =
-        "when the offense occurred, in the incident's own time zone (the entered date when that is unknown, as NIBRS data element 3)";
+        "when the offense occurred, in the incident's own time zone (the reported date, else the entered date, when that is unknown, as NIBRS data element 3)";
 
     /// <summary>The date basis of a measure dated by occurrence, which a run may change to the entered or approval date.</summary>
     internal const string OccurredBasis = Occurred;

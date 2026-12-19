@@ -73,6 +73,30 @@ public class FilingPacketPdfDocumentTests
     }
 
     [Fact]
+    public void The_offense_gives_the_span_and_the_report_time_and_an_older_packet_reads_as_before()
+    {
+        // Post-MVP item 2. A disclosure is rendered again from its stored packet at each download, so one stored before
+        // the two fields existed must not gain a row that reads as "no report time recorded".
+        static string Text(FilingPacket packet)
+        {
+            using var document = UglyToad.PdfPig.PdfDocument.Open(new FilingPacketPdfDocument(packet).GeneratePdf());
+            return string.Join("\n", document.GetPages().Select(p => string.Join(" ", p.GetWords().Select(w => w.Text))));
+        }
+        var packet = Packet(preview: false);
+        var older = packet with { Offense = packet.Offense with { OccurredTo = null, ReportedOn = null } };
+
+        var text = Text(packet);
+        var old = Text(older);
+
+        Assert.Contains("11/16/2026 02:47 to 11/16/2026 02:58", text);
+        Assert.Contains("Reported on", text);
+        Assert.Contains("11/16/2026 06:40", text);
+        Assert.Contains("11/16/2026 02:47", old);
+        Assert.DoesNotContain("02:58", old);
+        Assert.DoesNotContain("Reported on", old);
+    }
+
+    [Fact]
     public void An_empty_packet_still_renders()
     {
         var packet = Packet(preview: true) with { Persons = [], Narratives = [], Activities = [], Checklist = [], Notices = [], Arrest = null };

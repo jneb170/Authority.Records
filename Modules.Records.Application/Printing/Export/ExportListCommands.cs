@@ -104,7 +104,8 @@ internal static class ExportShapes
     /// <summary>
     /// The incidents list. Its Arrests column only for a reader who can read arrests (roadmap 1.3): the count is
     /// withheld from anyone else, so the file leaves the column out rather than print 0 for every row. When it
-    /// occurred and when it was reported (post-MVP item 2) are each in the incident's own zone.
+    /// occurred and when it was reported (post-MVP item 2) are each in the incident's own zone; the day it was created
+    /// is the agency's (it was the UTC date, a day late for an evening report beside its local report time).
     /// </summary>
     public static ExportShape<IncidentDto> Incidents(ExportContextHolder c, bool withArrests, ExportPseudonyms ps) => new(
         RecordOutputs.IncidentList, "Incident", "incidents",
@@ -113,9 +114,9 @@ internal static class ExportShapes
             : ["Record", "Incident number", "Description", "Status", "Occurred from", "Occurred to", "Reported on", "Created"],
         i => withArrests
             ? [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), ps.For(i.Id).Text(i.Details.Description), i.Status,
-               .. Times(c, i), i.ArrestCount?.ToString(CultureInfo.InvariantCulture), c.Value.Date(i.CreatedAtUtc)]
+               .. Times(c, i), i.ArrestCount?.ToString(CultureInfo.InvariantCulture), c.Value.AgencyDate(i.CreatedAtUtc)]
             : [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), ps.For(i.Id).Text(i.Details.Description), i.Status,
-               .. Times(c, i), c.Value.Date(i.CreatedAtUtc)],
+               .. Times(c, i), c.Value.AgencyDate(i.CreatedAtUtc)],
         i => new ExportedRecord("Incident", i.Id, i.RecordNumber),
         BeforeWrite: (rows, ct) => ps.LoadAsync(rows.Select(i => (i.Id, i.Id)), ct));
 

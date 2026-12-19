@@ -183,7 +183,8 @@ public sealed class FilingPacketPdfDocument : IDocument
         [
             ("Occurred", _p.Offense.OccurredOn is null ? "—"
                 : _p.Offense.OccurredTo is { } to ? $"{_p.Offense.OccurredOn} to {to}" : _p.Offense.OccurredOn),
-            ("Reported on", _p.Offense.ReportedOn ?? "—"),
+            // Post-MVP item 2. A packet stored before the field existed has none, and its PDF reads as it did.
+            .. _p.Offense.ReportedOn is { } reported ? [("Reported on", reported)] : Array.Empty<(string, string)>(),
             ("Location", _p.Offense.Location ?? "—"),
             ("Summary", _p.Offense.Summary),
         ]));
