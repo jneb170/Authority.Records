@@ -143,12 +143,14 @@ public sealed class OfficersOfRecordTests : OrganizationHarness
         Assert.Equal([(OfficerA, RecordAccessReason.Author), (OfficerA2, RecordAccessReason.OfficerOfRecord)], await GrantsAsync(incident.Id));
     }
 
-    [Fact]
-    public async Task At_own_scope_the_reporting_officer_works_on_the_report_until_replaced()
+    [Theory]
+    [InlineData(PermissionScope.Own)]
+    [InlineData(PermissionScope.Assigned)]
+    public async Task At_own_or_assigned_scope_the_reporting_officer_works_on_the_report_until_replaced(PermissionScope scope)
     {
         AsAdminA();
         await SetRolePermissionsAsync(AgencyA, RoleNames.Officer, RolePermissions.For(RoleNames.Officer).Union(RolePermissions.Legacy(RoleNames.Officer))
-            .Select(p => p == Permissions.IncidentWrite ? PermissionScopes.Grant(p, PermissionScope.Own) : p).ToList());
+            .Select(p => p == Permissions.IncidentWrite ? PermissionScopes.Grant(p, scope) : p).ToList());
         var incident = await IncidentByOfficerAAsync();
 
         ActAs(OfficerA2, AgencyA, RoleNames.Officer);
@@ -180,6 +182,11 @@ public sealed class OfficersOfRecordTests : OrganizationHarness
         var nameless = Guid.NewGuid();
         Directory.AddNameless(nameless, AgencyA, "nameless.signin", RoleNames.Officer);
         Assert.Equal("officers.user.unnamed", (await Assert.ThrowsAsync<DomainException>(() => SaveOfficersAsync(incident, Reporting(OfficerA), Assisting(nameless)))).Code);
+        // A member of the agency whose account is of another jurisdiction cannot work in it, so is not named either.
+        var outsider = Guid.NewGuid();
+        Directory.AddFromAnotherJurisdiction(outsider, AgencyA, "Xavier Elsewhere", RoleNames.Officer);
+        Assert.Equal("officers.user.unknown", (await Assert.ThrowsAsync<DomainException>(() => SaveOfficersAsync(incident, Reporting(OfficerA), Assisting(outsider)))).Code);
+        Assert.DoesNotContain(outsider, (await Send(new GetOfficerChoicesQuery())).Select(c => c.UserId));
         // A user who may not write reports is not the reporting officer, but may assist.
         var cannot = await Assert.ThrowsAsync<DomainException>(() => SaveOfficersAsync(incident, Reporting(_analystA)));
         Assert.Equal(("officers.reporting.cannot-act", "Ann Analyst cannot be the reporting officer: they may not work on this report."), (cannot.Code, cannot.Message));

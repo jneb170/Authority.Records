@@ -327,7 +327,8 @@ have held the name on are one restricted item on its warrant section, marker and
 unit, division or agency; stored as `permission@scope`, the permission alone being agency, so every role stored before is
 agency-wide): `ICurrentUserContext.ScopeOf` answers the widest among the user's roles, and the read of incidents, arrests,
 citations and cases at a narrower scope narrows the `Visibility` filter and `WhereVisibleTo` record by record (own: an author
-grant; assigned: an author, investigator or task assignee grant; unit and division: those, or an owning unit in the user's
+or officer-of-record grant, the latter an incident's reporting officer's since post-MVP item 1; assigned: those, or an
+investigator or task assignee grant; unit and division: those, or an owning unit in the user's
 unit or division subtree, or none, and only once `OrganizationScope` is `Units`). Since its second part `restricted.juvenile`,
 `restricted.sensitive` and `restricted.internal` take unit, division or agency scope (not own or assigned, which a part in the
 record covers already): held at unit or division scope, a category qualifies the user only on the records owned within their

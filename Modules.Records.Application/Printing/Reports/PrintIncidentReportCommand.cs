@@ -116,18 +116,26 @@ public sealed class PrintIncidentReportHandler(
         // Post-MVP item 1 (the Records Administrator review's L2): who answers for the report, who approved it, and whether it
         // is cleared. Read past the printer's own reach only for what the report itself says.
         var standing = await db.Incidents.AsNoTracking().Where(i => i.Id == incident.Id)
-            .Select(i => new { i.ApprovedAtUtc, i.ApprovedByUserId, i.ExceptionalClearance, i.ExceptionalClearanceDate })
+            .Select(i => new
+            {
+                i.ApprovedAtUtc, i.ApprovedByUserId, i.ExceptionalClearance, i.ExceptionalClearanceDate,
+                // Incident.ChangedAfterApproval: a change saved in an amendment since the last approval, which leaves the
+                // report Approved where the agency audits amendments rather than asking for re-approval.
+                ChangedAfterApproval = i.ApprovedAtUtc != null
+                    && i.Amendments.Any(a => a.FirstChangedAtUtc != null && a.FirstChangedAtUtc >= i.ApprovedAtUtc),
+            })
             .FirstOrDefaultAsync(cancellationToken);
         var names = await p.NamesAsync(
             standing?.ApprovedByUserId is { } approver ? [incident.CreatedBy, approver] : [incident.CreatedBy], cancellationToken);
         var reportingOfficer = incident.Officers.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting);
         var assisting = incident.Officers.Where(o => o.Role == OfficerOfRecordRoles.Assisting)
             .Select(o => OfficerOfRecord.Describe(o.Name, o.BadgeNumber, o.OtherAgency)).ToList();
-        // An approval names the version it approved: once the report has changed since (amended, reopened, returned or
-        // waiting on another review), the print says it was the last approval, never that this copy is approved.
+        // An approval names the version it approved: once the report has changed since (amended, whether or not that asks
+        // for re-approval, reopened, returned or waiting on another review), the print says it was the last approval, never
+        // that this copy is approved.
         ReportField? approval = incident.ReviewStatus == ReviewStatuses.NotRequired || standing?.ApprovedAtUtc is not { } approvedAt
             ? null
-            : incident.ReviewStatus == ReviewStatuses.Approved
+            : incident.ReviewStatus == ReviewStatuses.Approved && !standing.ChangedAfterApproval
                 ? new ReportField("Approved by", $"{names.GetValueOrDefault(standing.ApprovedByUserId ?? Guid.Empty, "Unknown")}, {p.Time(approvedAt)}")
                 : new ReportField("Last approved by",
                     $"{names.GetValueOrDefault(standing.ApprovedByUserId ?? Guid.Empty, "Unknown")}, {p.Time(approvedAt)} (changed since)");

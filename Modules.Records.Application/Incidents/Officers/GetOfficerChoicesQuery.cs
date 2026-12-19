@@ -32,7 +32,8 @@ public sealed class GetOfficerChoicesHandler(
         var agencyId = tenant.GetAgencyId();
         if (agencyId == Guid.Empty)
             return [];
-        var users = (await directory.GetAgencyUsersAsync(agencyId, cancellationToken)).Where(u => u.IsActive && u.HasName).ToList();
+        // The agency's users of its jurisdiction (AgencyUsers, as the access reads list them), active and named.
+        var users = (await Modules.Records.Application.Roles.Queries.AgencyUsers.ListAsync(directory, tenant, cancellationToken)).Where(u => u.IsActive && u.HasName).ToList();
         var badges = await db.Personnel.AsNoTracking().Where(p => p.AgencyId == agencyId && p.BadgeNumber != null)
             .ToDictionaryAsync(p => p.UserId, p => p.BadgeNumber, cancellationToken);
         return users

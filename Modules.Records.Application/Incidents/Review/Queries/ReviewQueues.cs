@@ -45,7 +45,7 @@ public sealed record ReviewQueueItemDto(
 [Audited(AuditKind.List)]
 public sealed record GetReportsAwaitingReviewQuery(int PageNumber = 1, int PageSize = 25) : IRequest<PagedResult<ReviewQueueItemDto>>;
 
-/// <summary>Incident reports returned to the current user (as creator or last submitter), in their agency, newest return first.</summary>
+/// <summary>Incident reports returned to the current user (as creator, last submitter or reporting officer), in their agency, newest return first.</summary>
 [ScopeCheckedInHandler("Lists only the reports the user's incident.write scope covers.")]
 [RequiresPermission(Permissions.IncidentWrite)]
 [Audited(AuditKind.List)]
@@ -174,7 +174,7 @@ public sealed class GetReportsReturnedToMeHandler(
 /// <summary>
 /// The incident reports returned to a user, as the "returned to me" queue and the home page's recent work
 /// (<c>GetMyRecentWorkQuery</c>) both list them: in the agency, visible to the user, returned and still able to be
-/// resubmitted, where the user created the report or made the submission that was returned.
+/// resubmitted, where the user created the report, made the submission that was returned, or is its reporting officer.
 /// </summary>
 internal static class ReturnedReports
 {
@@ -186,6 +186,10 @@ internal static class ReturnedReports
         IApplicationDbContext db, RecordAccess access, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken,
         string? scopedBy = null)
     {
+        // The reports the user is the reporting officer of (post-MVP item 1), who answers for the report as its writer does.
+        var reporting = db.OfficersOfRecord.AsNoTracking()
+            .Where(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == Domain.Entities.OfficerOfRecordRoles.Reporting && o.UserId == userId)
+            .Select(o => o.OwnerId);
         var incidents = db.Incidents.AsNoTracking().WhereVisibleTo(access);
         if (scopedBy is not null)
             incidents = incidents.WhereInScope(access, access.ScopeFor(scopedBy), i => i.Id, i => i.OwningUnitId);
@@ -194,13 +198,16 @@ internal static class ReturnedReports
             // Only reports that can still be resubmitted: one closed after approval was turned off cannot be.
             .Where(i => i.ReviewStatus == ReviewStatuses.Returned && (i.Status == RecordStatus.Draft || i.Status == RecordStatus.Open))
             // Narrows what is read to the user's reports; the check below decides.
-            .Where(i => i.CreatedBy == userId || i.Reviews.Any(r => r.SubmittedByUserId == userId))
+            .Where(i => i.CreatedBy == userId || i.Reviews.Any(r => r.SubmittedByUserId == userId) || reporting.Contains(i.Id))
             .ToListAsync(cancellationToken);
+        var returnedIds = returned.Select(i => i.Id).ToList();
+        var reportingIds = (await reporting.Where(id => returnedIds.Contains(id)).ToListAsync(cancellationToken)).ToHashSet();
 
         // The latest submission of a returned report is the returned one.
         return returned
             .Select(i => (Incident: i, Review: i.Reviews.Where(r => r.Outcome == ReviewOutcomes.Returned).MaxBy(r => r.SubmittedAtUtc)))
-            .Where(x => x.Review is not null && (x.Incident.CreatedBy == userId || x.Review.SubmittedByUserId == userId))
+            .Where(x => x.Review is not null
+                        && (x.Incident.CreatedBy == userId || x.Review.SubmittedByUserId == userId || reportingIds.Contains(x.Incident.Id)))
             .Select(x => (x.Incident, x.Review!))
             .ToList();
     }

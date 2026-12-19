@@ -23,7 +23,7 @@ public sealed class OfficerOfRecordRestrictionTests : MasterIndexHarness
     private static readonly Guid Sergeant = Guid.NewGuid();
 
     protected override void ConfigureServices(IServiceCollection services) =>
-        services.AddSingleton<IUserDirectory>(new RoleMapDirectory(UserRoles, UserNames, UserAgencies));
+        services.AddSingleton<IUserDirectory>(new RoleMapDirectory(UserRoles, UserNames, UserAgencies, JurisdictionId));
 
     public OfficerOfRecordRestrictionTests()
     {
@@ -62,30 +62,37 @@ public sealed class OfficerOfRecordRestrictionTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_save_that_can_make_the_report_juvenile_names_only_an_officer_who_could_still_see_it()
+    public async Task A_save_that_moves_the_date_names_no_other_reporting_officer_whoever_they_are()
     {
         var incident = await ReportWithYoungAdultSuspectAsync();
         Assert.Equal(RecordRestrictions.None, await FlagsAsync(incident.Id));
-        OfficerChoice[] patrol = [new(OfficerOfRecordRoles.Reporting, Patrol)];
 
-        // Moving the date and naming an officer who lacks the juvenile category, in one save: refused, nothing saved.
-        var refused = await Assert.ThrowsAsync<DomainException>(() =>
-            Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details, OccurredOn: FiveYearsAgo, Officers: patrol))));
-        Assert.Equal("officers.reporting.juvenile", refused.Code);
-        Assert.Equal(RecordRestrictions.None, await FlagsAsync(incident.Id));
-        Assert.False(await HasOfficerGrantAsync(incident.Id, Patrol));
+        // Moving the date and naming another reporting officer in one save: refused alike for an officer who lacks the
+        // juvenile category and a supervisor who holds it, so the refusal says nothing of either's access. Nothing saved.
+        foreach (var officer in new[] { Patrol, Sergeant })
+        {
+            var refused = await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details,
+                OccurredOn: FiveYearsAgo, Officers: [new(OfficerOfRecordRoles.Reporting, officer)]))));
+            Assert.Equal("officers.reporting.date-changed", refused.Code);
+            Assert.DoesNotContain("juvenile", refused.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(RecordRestrictions.None, await FlagsAsync(incident.Id));
+            Assert.False(await HasOfficerGrantAsync(incident.Id, officer));
+        }
 
-        // A supervisor, who holds the category, may be named in that save; the report becomes Juvenile.
+        // The writer may keep themselves in that save; the report becomes Juvenile.
         await Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details, OccurredOn: FiveYearsAgo,
-            Officers: [new(OfficerOfRecordRoles.Reporting, Sergeant)])));
+            Officers: [new(OfficerOfRecordRoles.Reporting, UserA)])));
         Assert.Equal(RecordRestrictions.Juvenile, await FlagsAsync(incident.Id));
-        Assert.True(await HasOfficerGrantAsync(incident.Id, Sergeant));
 
-        // Once it is Juvenile, the officer is refused as one who may not work on it, saying nothing of why.
-        var after = await Assert.ThrowsAsync<DomainException>(() =>
-            Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details, OccurredOn: FiveYearsAgo, Officers: patrol))));
+        // Once it is Juvenile, an officer who lacks the category is refused as one who may not work on it, saying nothing of
+        // why; a supervisor who holds it is named.
+        var after = await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details,
+            OccurredOn: FiveYearsAgo, Officers: [new(OfficerOfRecordRoles.Reporting, Patrol)]))));
         Assert.Equal("officers.reporting.cannot-act", after.Code);
         Assert.False(await HasOfficerGrantAsync(incident.Id, Patrol));
+        await Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details, OccurredOn: FiveYearsAgo,
+            Officers: [new(OfficerOfRecordRoles.Reporting, Sergeant)])));
+        Assert.True(await HasOfficerGrantAsync(incident.Id, Sergeant));
     }
 
     [Fact]
@@ -110,17 +117,19 @@ public sealed class OfficerOfRecordRestrictionTests : MasterIndexHarness
         await using var db = CreateDb();
         var row = await db.AuditLogReadModels.AsNoTracking().SingleAsync(a => a.AggregateId == incident.Id && a.ActionType == "OfficersChanged");
         Assert.Contains("assisting officer Tom ", row.Message);
-        Assert.DoesNotContain("123-45-6789", row.Message);
-        Assert.DoesNotContain("123-45-6789", row.Payload ?? "");
+        Authority.Records.Testing.IdentifierLeakAssert.NotInText(row.Message, Authority.Records.Testing.IdentifierLeakAssert.SsnFragments("123-45-6789"));
+        Authority.Records.Testing.IdentifierLeakAssert.NotInJson(row.Payload ?? "{}", Authority.Records.Testing.IdentifierLeakAssert.SsnFragments("123-45-6789"));
     }
 
     /// <summary>The agency's users, each with the role and name the test gives them.</summary>
     private sealed class RoleMapDirectory(
-        IReadOnlyDictionary<Guid, string> roles, IReadOnlyDictionary<Guid, string> names, IReadOnlyDictionary<Guid, Guid> agencies) : IUserDirectory
+        IReadOnlyDictionary<Guid, string> roles, IReadOnlyDictionary<Guid, string> names, IReadOnlyDictionary<Guid, Guid> agencies,
+        Guid jurisdictionId) : IUserDirectory
     {
         public Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<AgencyUserDto>>(agencies.Where(a => a.Value == agencyId)
-                .Select(a => new AgencyUserDto(a.Key, names.GetValueOrDefault(a.Key, "User"), null, true, [roles.GetValueOrDefault(a.Key, "")]))
+                .Select(a => new AgencyUserDto(a.Key, names.GetValueOrDefault(a.Key, "User"), null, true, [roles.GetValueOrDefault(a.Key, "")],
+                    JurisdictionId: jurisdictionId))
                 .ToList());
 
         public Task<bool> BelongsToAgencyAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) =>

@@ -68,6 +68,24 @@ public sealed partial class IncidentReviewFlowTests
     }
 
     [Fact]
+    public async Task A_report_returned_for_changes_is_in_its_reporting_officers_queue()
+    {
+        var incident = await CreateDraftAsync(Officer);
+        await NameReportingOfficerAsync(incident, NamedOfficer, "Nora Named");
+        ActAsOfficer();
+        var reviewId = await Send(new SubmitIncidentForReviewCommand(incident.Id));
+        ActAsSergeant();
+        await Send(new ReturnIncidentReportCommand(incident.Id, reviewId, "Add the victim's statement."));
+
+        // Neither typed nor submitted it, and answers for it.
+        ActAs(NamedOfficer, AgencyA, RoleNames.Officer);
+        Assert.Contains(incident.Id, (await Send(new GetReportsReturnedToMeQuery())).Items.Select(i => i.IncidentId));
+        // Another officer of the agency does not find it there.
+        ActAs(Guid.NewGuid(), AgencyA, RoleNames.Officer);
+        Assert.DoesNotContain(incident.Id, (await Send(new GetReportsReturnedToMeQuery())).Items.Select(i => i.IncidentId));
+    }
+
+    [Fact]
     public async Task Reporting_officer_intake_gives_the_case_to_the_officer_named_not_the_writer()
     {
         _directory.Add(NamedOfficer, AgencyA);

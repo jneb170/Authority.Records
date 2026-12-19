@@ -306,11 +306,15 @@ public abstract class OrganizationHarness : IDisposable
         private readonly List<(Guid UserId, Guid AgencyId, AgencyUserDto User)> _users = [];
 
         public void Add(Guid userId, Guid agencyId, string name, string role)
-            => _users.Add((userId, agencyId, new AgencyUserDto(userId, name, $"{userId:N}@example.test", true, [role])));
+            => _users.Add((userId, agencyId, new AgencyUserDto(userId, name, $"{userId:N}@example.test", true, [role], JurisdictionId: JurisdictionId)));
 
         /// <summary>An account with no name and no email, which the directory lists by its sign-in name.</summary>
         public void AddNameless(Guid userId, Guid agencyId, string signInName, string role)
-            => _users.Add((userId, agencyId, new AgencyUserDto(userId, signInName, null, true, [role], HasName: false)));
+            => _users.Add((userId, agencyId, new AgencyUserDto(userId, signInName, null, true, [role], HasName: false, JurisdictionId: JurisdictionId)));
+
+        /// <summary>A member of the agency whose account is of another jurisdiction, which cannot work in it.</summary>
+        public void AddFromAnotherJurisdiction(Guid userId, Guid agencyId, string name, string role)
+            => _users.Add((userId, agencyId, new AgencyUserDto(userId, name, null, true, [role], JurisdictionId: Guid.NewGuid())));
 
         public Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<AgencyUserDto>>(_users.Where(u => u.AgencyId == agencyId)

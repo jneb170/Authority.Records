@@ -66,7 +66,7 @@ public sealed class IncidentPrintOfficersTests : MasterIndexHarness
     }
 
     /// <summary>A report <see cref="Sergeant"/> approved, then (when <paramref name="amended"/>) changed after approval.</summary>
-    private async Task<Guid> ApprovedReportAsync(string number, bool amended = false)
+    private async Task<Guid> ApprovedReportAsync(string number, bool amended = false, bool reapprovalRequired = true)
     {
         var incident = new IncidentFactory().Create(new CreateIncidentRequest
         {
@@ -80,7 +80,7 @@ public sealed class IncidentPrintOfficersTests : MasterIndexHarness
         if (amended)
         {
             incident.StartAmendment(new UserModificationContext(UserA), "Corrected the description", TimeSpan.FromMinutes(10));
-            incident.NoteAmendmentChange(UserA, requiresReapproval: true);
+            incident.NoteAmendmentChange(UserA, requiresReapproval: reapprovalRequired);
         }
         await using var db = CreateDb();
         db.Incidents.Add(incident);
@@ -100,11 +100,13 @@ public sealed class IncidentPrintOfficersTests : MasterIndexHarness
         Assert.False(front.ContainsKey("Last approved by"));
     }
 
-    [Fact]
-    public async Task A_report_changed_since_its_approval_never_prints_as_approved()
+    [Theory]
+    [InlineData(true, "26-PRINTOFF6")]
+    [InlineData(false, "26-PRINTOFF7")] // the default amendment mode: audited, the report stays Approved
+    public async Task A_report_changed_since_its_approval_never_prints_as_approved(bool reapprovalRequired, string number)
     {
         UserNames[Sergeant] = "Sam Sergeant";
-        var incidentId = await ApprovedReportAsync("26-PRINTOFF6", amended: true);
+        var incidentId = await ApprovedReportAsync(number, amended: true, reapprovalRequired);
 
         var front = Front(await PrintFrontAsync(incidentId));
 

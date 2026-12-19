@@ -51,12 +51,12 @@ recommendations stand under the project's rule, and the owner can change them:
   "Officers of record changed: reporting officer A (#1) named; assisting officer B taken off.").
 - **Writes.** `IncidentOfficersWriter` (application): `CreateIncidentHandler` names the creator the reporting officer;
   `SaveIncidentPageCommand.Officers` (the API's `UpdateIncidentRequest.officers`; null leaves them as they are) replaces
-  the list under the page's lock and version. A newly named user must be an active user of the agency whose account has a
-  name (`officers.user.unnamed`: the email such an account shows for one would be printed; the user saving may always
+  the list under the page's lock and version. A newly named user must be an active user of the agency, of its jurisdiction (as the access reads
+  list users, `AgencyUsers`), whose account has a name (`officers.user.unnamed`: the email such an account shows for one would be printed; the user saving may always
   name themselves, by their account's name or "Unnamed user"); a reporting officer must hold `incident.write` and, on a restricted report, already qualify
   for it. The juvenile restriction is decided after the write, from the people's ages on the incident's date, so a save
-  that also moves that date names a reporting officer only if they qualify for Juvenile or already hold a grant on the
-  report (`officers.reporting.juvenile`: save the time first). `GET /api/v1/incidents/officer-choices` (`incident.write`) lists the agency's named, active users with their
+  that also moves that date names no other user the reporting officer (`officers.reporting.date-changed`: save the time
+  first), whoever they are, so the refusal tells the writer nothing of a colleague's access. `GET /api/v1/incidents/officer-choices` (`incident.write`) lists the agency's named, active users with their
   badges and whether each may report.
 - **Access.** `RecordRestrictionStamper` keeps an `OfficerOfRecord` grant for each incident's reporting officer, ending
   it when they are replaced (the read-model rebuild recomputes it with the rest). Own scope (`ScopeGrantTemplate`,
@@ -64,7 +64,8 @@ recommendations stand under the project's rule, and the owner can change them:
 - **Review.** The officers are part of what approval fixes: `IncidentReviewFreeze` covers `OfficerOfRecord` (refused
   while waiting for review; an amendment once approved), and `IncidentReviewSupport` counts the reporting officer among
   the report's authors, so they cannot approve it (and, under self-approval, may as its writer); the approval queue
-  (`GetReportsAwaitingReviewQuery`) leaves out, and offers, the same reports. `ArrestReviewFreeze` already covers an
+  (`GetReportsAwaitingReviewQuery`) leaves out, and offers, the same reports, and a report returned for changes is in its
+  reporting officer's "Returned to me" queue as in its writer's. `ArrestReviewFreeze` already covers an
   arrest's rows for PR 2.
 - **Case intake.** "Assigned to the reporting officer" gives the case to the named reporting officer (the creator on a
   report from before), when that user can hold cases; otherwise it waits in the queue. As with assigning a case to a

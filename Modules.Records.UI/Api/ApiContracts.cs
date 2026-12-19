@@ -733,10 +733,10 @@ public sealed record ShiftRequest(string? Name, string? StartsAt, string? EndsAt
 /// <summary>Body of <c>PUT /api/v1/shifts/{id}</c>.</summary>
 public sealed record UpdateShiftRequest(string? Name, string? StartsAt, string? EndsAt, long ExpectedVersion);
 
-/// <summary>Body of <c>POST /api/v1/personnel/{userId}/assignments</c>: agency-local dates; <c>endsOn</c> is the last day.</summary>
-/// <summary>A user's badge or ID number in the agency; null or blank clears it.</summary>
+/// <summary>Body of <c>PUT /api/v1/personnel/{userId}/badge</c>: a user's badge or ID number in the agency; null or blank clears it.</summary>
 public sealed record SetBadgeNumberRequest(string? BadgeNumber);
 
+/// <summary>Body of <c>POST /api/v1/personnel/{userId}/assignments</c>: agency-local dates; <c>endsOn</c> is the last day.</summary>
 public sealed record AssignUserRequest(
     Guid UnitId,
     Modules.Records.Domain.Entities.Organization.AssignmentPosition? Position,
