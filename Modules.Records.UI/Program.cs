@@ -359,8 +359,17 @@ if (app.Configuration.GetValue("Demo:Enabled", true))
     // A mistyped module key must stop the demo, not leave an unfinished module showing (roadmap 1.3).
     Modules.Records.UI.Demo.DemoModules.Parse(app.Configuration[Modules.Records.UI.Demo.DemoModules.ConfigKey]);
     // The seeder builds records across restrictions, as the system (roadmap 1.3, D19); the scope ends before the host starts.
+    bool seededNow;
     using (Modules.Records.Application.Abstractions.SystemAccess.Begin())
-        await DemoSeeder.SeedAsync(app.Services, demoLogger);
+        seededNow = await DemoSeeder.SeedAsync(app.Services, demoLogger);
+
+    // The year of history takes minutes, longer than the deploy waits for the app to answer: it is written once the host is listening,
+    // and only on a database just filled (a nightly reset's). Off unless Demo:History:Enabled is true (app.env on the demo host).
+    if (seededNow && app.Configuration.GetValue(DemoSeeder.HistoryEnabledConfigKey, false))
+    {
+        app.Lifetime.ApplicationStarted.Register(() =>
+            _ = Task.Run(() => DemoSeeder.SeedHistoryAsync(app.Services, demoLogger, stop: app.Lifetime.ApplicationStopping)));
+    }
 }
 
 app.Run();

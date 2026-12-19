@@ -31,6 +31,9 @@
 #                       per demo visitor account; raise it for heavy create testing)
 #   Demo__Visitors__MaxNewAccountsPerHour  the cap on new visitor accounts an hour (default: production
 #                       default, 120; past it every sign-in shares one account). 0 lifts it, as CI (CI set) does.
+#   DEMO_HISTORY        1 writes the demo's year of history (Demo__History__Enabled) in the background once the app
+#                       listens, minutes after "Ready", on a fresh database; 0 skips it. Default 1, but 0 when CI is
+#                       set, so the end-to-end tests see the same records on every run.
 #   DEMO_LOG_LEVEL      Logging__LogLevel__Default (default Warning, as in production)
 #   DEMO_POSTGRES       an Npgsql connection string with no database, for a
 #                       role that may create databases (CI sets it from .github/actions/test-postgres).
@@ -259,6 +262,9 @@ echo "Starting on $BASE (log: $WORK/app.log)"
   export Bootstrap__SuperUserEmail="super@demo.authorityrecords.dev"
   export Bootstrap__SuperUserPassword="${DEMO_SUPER_PASSWORD:-Granite-Meadow-Lantern-5}"
   export Logging__LogLevel__Default="${DEMO_LOG_LEVEL:-Warning}"
+  # The year of history (demo sprint S-c): written in the background after the app listens. Not in CI by default.
+  DEMO_HISTORY="${DEMO_HISTORY:-$([[ -n "${CI:-}" ]] && echo 0 || echo 1)}"
+  if [[ "$DEMO_HISTORY" == "1" ]]; then export Demo__History__Enabled=true; fi
   # Plain HTTP on 127.0.0.1: the session cookies keep their pre-1.5 names and are Secure only over HTTPS. Honoured only
   # for a request to localhost or a loopback address (roadmap 1.5, D3); any other host gets the __Host- cookies.
   export Authentication__AllowInsecureCookies=true

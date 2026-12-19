@@ -359,6 +359,94 @@ internal static class DemoCases
         }
     }
 
+    /// <summary>How a history incident's case ended (<see cref="DemoHistory"/>): played on the case its report's approval opened.</summary>
+    /// <param name="Team">"Property" or "Persons": the detective and unit a case that is worked goes to.</param>
+    internal sealed record HistoryCase(string IncidentNum, string Team, DemoHistory.Outcome Outcome, string? Code, string Explanation);
+
+    /// <summary>
+    /// Finishes the year of history's cases (demo sprint S-c), each one only while untouched, as the seeded stories are: screened
+    /// out at intake, or screened in and cleared, suspended or closed, then spread over the days since the report so no case of
+    /// the history is dated the seeding day. A failure is logged and the rest go on.
+    /// </summary>
+    public static async Task PlayHistorySafelyAsync(
+        IServiceProvider sp, AppDbContext db, Guid agencyId, IReadOnlyList<HistoryCase> cases, ILogger logger, CancellationToken stop = default)
+    {
+        if (cases.Count == 0)
+            return;
+
+        try
+        {
+            var sender = sp.GetRequiredService<ISender>();
+            var userMgr = sp.GetRequiredService<UserManager<ApplicationUser>>();
+            var detectives = new Dictionary<Who, Guid>();
+            foreach (var (who, person) in new[] { (Who.Property, PropertyDetective), (Who.Persons, PersonsDetective) })
+            {
+                if (await userMgr.FindByEmailAsync(person.Email) is { } user)
+                    detectives[who] = Guid.Parse(user.Id);
+            }
+
+            var units = await db.OrgUnits.AsNoTracking()
+                .Where(u => u.AgencyId == agencyId && u.Code != null)
+                .ToDictionaryAsync(u => u.Code!, u => u.Id);
+
+            foreach (var history in cases)
+            {
+                if (stop.IsCancellationRequested)
+                    break;
+
+                try
+                {
+                    await PlayHistoryCaseAsync(sender, db, agencyId, history, detectives, units);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Demo dataset: could not finish the history case on incident {IncidentNum}.", history.IncidentNum);
+                }
+                finally
+                {
+                    db.ChangeTracker.Clear();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not finish the history cases.");
+        }
+    }
+
+    private static async Task PlayHistoryCaseAsync(
+        ISender sender, AppDbContext db, Guid agencyId, HistoryCase history,
+        IReadOnlyDictionary<Who, Guid> detectives, IReadOnlyDictionary<string, Guid> units)
+    {
+        var incident = await db.Incidents.AsNoTracking()
+            .Where(i => i.AgencyId == agencyId && i.IncidentNum == history.IncidentNum)
+            .Select(i => new { i.Id, i.CreatedAt })
+            .FirstOrDefaultAsync();
+        if (incident is null)
+            return;
+
+        var caseRecord = await db.Cases.AsNoTracking().FirstOrDefaultAsync(c => c.IncidentId == incident.Id);
+        if (caseRecord is null || caseRecord.Status != CaseStatus.Unassigned ||
+            caseRecord.StatusChanges.Count != 1 || caseRecord.Assignments.Count != 0)
+            return;
+
+        var team = history.Team == "Persons" ? Who.Persons : Who.Property;
+        var unit = team == Who.Persons ? "CrimesAgainstPersons" : "PropertyCrimes";
+        var story = history.Outcome switch
+        {
+            DemoHistory.Outcome.ScreenedOut => new Story(history.IncidentNum, null, null, null, null, null, null, null,
+                history.Explanation, ScreenOutCode: history.Code),
+            DemoHistory.Outcome.ClearedByArrest => new Story(history.IncidentNum, team, unit, null, null, null, null,
+                CaseDispositions.ClearedByArrest, history.Explanation),
+            DemoHistory.Outcome.Suspended => new Story(history.IncidentNum, team, unit, null, null, null, history.Code,
+                null, history.Explanation),
+            _ => new Story(history.IncidentNum, team, unit, null, null, null, null, CaseDispositions.Unfounded, history.Explanation),
+        };
+
+        await PlayAsync(sender, db, caseRecord.Id, story, detectives, units);
+        await SpreadHistoryAsync(db, caseRecord.Id, incident.CreatedAt);
+    }
+
     /// <summary>
     /// Opens a case on every opened incident that has none (databases seeded before case
     /// management), then plays the story for untouched seeded cases and spreads their history

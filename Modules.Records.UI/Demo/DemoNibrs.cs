@@ -24,14 +24,14 @@ namespace Modules.Records.UI.Demo;
 /// </summary>
 internal static class DemoNibrs
 {
-    private sealed record Person(string Last, string First);
+    internal sealed record Person(string Last, string First);
 
-    private sealed record VictimSeed(string Type, string[] Offenses, Person? Name = null, string[]? Injuries = null,
+    internal sealed record VictimSeed(string Type, string[] Offenses, Person? Name = null, string[]? Injuries = null,
         string[]? Circumstances = null, string? Relationship = null, string? Resident = null);
 
-    private sealed record Script(string IncidentNum, (string Code, IncidentOffenseDetails Details)[] Offenses, VictimSeed[] Victims, Person[] Offenders);
+    internal sealed record Script(string IncidentNum, (string Code, IncidentOffenseDetails Details)[] Offenses, VictimSeed[] Victims, Person[] Offenders);
 
-    private static IncidentOffenseDetails Offense(string location, string[]? weapons = null, string[]? activities = null,
+    internal static IncidentOffenseDetails Offense(string location, string[]? weapons = null, string[]? activities = null,
         string? entry = null, string[]? usingCodes = null) => new()
     {
         AttemptedCompleted = "C",
@@ -145,6 +145,57 @@ internal static class DemoNibrs
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Demo dataset: could not add the NIBRS arrestee fields to citation {CitationId}.", citationId);
+            }
+            finally
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+    }
+
+    /// <summary>
+    /// The year of history's NIBRS segments and its arrests' Arrestee Segments (<c>DemoDataset.History.cs</c>), written while its
+    /// reports are drafts, as <see cref="EnsureSafelyAsync"/> writes the seeded weeks'. Only the scripts and arrests it is given.
+    /// </summary>
+    public static async Task EnsureHistorySafelyAsync(
+        IServiceProvider sp, AppDbContext db, Guid jurisdictionId, ILogger logger, IEnumerable<Script> scripts, IEnumerable<Guid> arrestIds)
+    {
+        Guid userId;
+        try
+        {
+            userId = sp.GetRequiredService<ITenantProvider>().GetUserId();
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: no acting user for the history's NIBRS segments.");
+            return;
+        }
+
+        foreach (var script in scripts)
+        {
+            try
+            {
+                await ApplyAsync(db, jurisdictionId, userId, script);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: could not add the NIBRS segments to incident {IncidentNum}.", script.IncidentNum);
+            }
+            finally
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+
+        foreach (var arrestId in arrestIds)
+        {
+            try
+            {
+                await ApplyArresteeAsync(db, arrestId, userId);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: could not add the NIBRS arrestee fields to arrest {ArrestId}.", arrestId);
             }
             finally
             {

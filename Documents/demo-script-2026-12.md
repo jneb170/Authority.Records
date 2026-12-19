@@ -228,9 +228,16 @@ Q&A cheat sheet (six likely questions):
   and `10013` until the next reset, so do them only after the morning's reset. If they are already submitted or
   approved, use `10012` (26-004590, waiting for review) for the approve step and skip the submit.
 - **Reports and analytics**: the standard reports and analytics are on; steer away from the custom builder (no
-  screens: say it is planned). The demo data is small: 5 records in the last 28 days, 6 offenses year to date, and
-  "Last year: 0" everywhere, so don't dwell on year-on-year (a percent change shows only against an earlier figure of
-  10 or more). I walked only Offenses by period and area, Daily activity and Analytics; rehearse the other reports
+  screens: say it is planned). The walk above had a small dataset: 5 records in the last 28 days, 6 offenses year to date, and
+  "Last year: 0" everywhere. Since the year of history (demo sprint S-c) the demo also holds 130 incidents from 30 to 410 days
+  back, written a few minutes after a reset (it needs `Demo__History__Enabled=true` in `app.env`; check the Offenses report's
+  "Last 12 months" shows more than the weeks' six offenses before you rely on it). **The 28-day and 7-day figures in steps 5.2
+  to 5.6 do not change**: the history stops 30 days back. What it adds: year to date, last 12 months and monthly breakdowns now
+  have a year behind them, "Prior period" is no longer empty, and the same 28 days a year earlier hold 8 offenses on 8
+  incidents on the local run of 19 December (a percent change still shows only against an earlier figure of 10 or more, so
+  expect "n/a" on the small tiles). Its cases are all finished: the case queues ("To screen", "No recent activity",
+  "Awaiting approval") and the daily activity are the seeded weeks'. The history's reports have no property, so the
+  property reports and the Property tab stay the weeks'. I walked only Offenses by period and area, Daily activity and Analytics; rehearse the other reports
   before running them live.
 - **"The figures are being refreshed".** Report figures are rebuilt after a start. On the local walk I never saw it:
   the first run, about 8 seconds after the app reported ready (67 s after the start), already showed figures and

@@ -96,12 +96,15 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         var reporting = Assert.Single(named, o => o.OwnerId == burglary.Id);
         Assert.Equal((OfficerOfRecordRoles.Reporting, officers["ramirez"], "Jordan Ramirez", "214"),
             (reporting.Role, reporting.UserId!.Value, reporting.Name, reporting.BadgeNumber));
-        Assert.Equal(DemoOfficers.ForIncidents.Count,
+        // The seeded weeks' reports and arrests: the year of history is not written in this host (DemoHistoryTests).
+        var weeksIncidents = DemoOfficers.ForIncidents.Where(p => !DemoHistory.IsKey(p.Key)).ToList();
+        var weeksArrests = DemoOfficers.ForArrests.Where(p => !DemoHistory.IsKey(p.Key)).ToList();
+        Assert.Equal(weeksIncidents.Count,
             named.Count(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == OfficerOfRecordRoles.Reporting && ids.Contains(o.UserId!.Value)));
-        Assert.Equal(DemoOfficers.ForIncidents.Values.Sum(v => v.Assisting.Length),
+        Assert.Equal(weeksIncidents.Sum(p => p.Value.Assisting.Length),
             named.Count(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == OfficerOfRecordRoles.Assisting));
 
-        Assert.Equal(DemoOfficers.ForArrests.Count,
+        Assert.Equal(weeksArrests.Count,
             named.Count(o => o.OwnerType == RestrictableRecordTypes.Arrest && o.Role == OfficerOfRecordRoles.Arresting && ids.Contains(o.UserId!.Value)));
         Assert.Equal(2, named.Count(o => o.OwnerType == RestrictableRecordTypes.Arrest && o.Role == OfficerOfRecordRoles.Transporting));
 
@@ -239,7 +242,7 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
     }
 
     /// <summary>The real host with the demo seeder on, capturing warnings.</summary>
-    public sealed class SeededHost : ApiTestHost
+    public class SeededHost : ApiTestHost
     {
         public CapturingLoggerProvider Logs { get; } = new();
 
