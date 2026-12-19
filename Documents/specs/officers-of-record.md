@@ -127,7 +127,9 @@ As built:
   officer must hold `arrest.write` and, on a restricted arrest, already qualify for it (`officers.arresting.cannot-act`,
   D21). An arrest's juvenile flag follows its date, its arrestee (and the birth date in its snapshot) and its linked
   reports, so a save that changes any of those names no other user the arresting officer
-  (`officers.arresting.date-changed`), whoever they are. `GET /api/v1/arrests/officer-choices`
+  (`officers.arresting.date-changed`), whoever they are. A first copy of the same arrestee (an older arrest with none)
+  is no change when its birth date is the name's, which the rule reads already; that is asked only for a user who may
+  read the name, so for anyone else a first copy with a birth date counts as a change. `GET /api/v1/arrests/officer-choices`
   (`GetArrestOfficerChoicesQuery`, `arrest.write`) lists the agency's people with `canReport` meaning "may be the
   arresting officer".
 - **Access and review.** `RecordRestrictionStamper` keeps the `OfficerOfRecord` grant for each arrest's arresting
@@ -152,7 +154,8 @@ As built:
   report's first save (which moves its date). Arrest 10000 (`carter-warrant`) is finalized and left open, so
   `DemoWarrants` links the served burglary warrant to it, served by "Ofc. J. Ramirez #214".
 - **Tests.** Domain: `ArrestOfficersTests`. Integration: `Restrictions/ArrestOfficerOfRecordTests` (create, the page,
-  grants, the list and audit row, who may arrest, the juvenile guard, D21, print, the citation default),
+  grants, the list and audit row, who may arrest, the juvenile guard and each of its triggers, a first copy, D21, the
+  rebuild of the grant, print, the citation default),
   `Review/IncidentReviewFlowTests.ArrestOfficers` (approval, queues, the freeze), the arrest at own scope in
   `Organization/OfficersOfRecordTests`, the index in `Postgres/PostgresBehaviorTests`. API: `OfficersOfRecordApiTests`.
   Demo: `DemoDatasetSeedTests`. Web: `officers.test.ts`, `OfficersSection.test.tsx`, `ArrestScreen.test.tsx`.
