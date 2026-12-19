@@ -429,8 +429,9 @@ unknown person is a name marked unidentified, with the estimated age and the des
   lower not above the higher, the description at most 2,000), listed in the error summary; the name create's own
   field errors go on their fields. If the report refuses the person after their name record was created, the form
   keeps that record (No. shown), fixes how they looked and its box, and the next press puts the same record on the
-  report rather than creating another. If the row's save is refused after the person is on the report, the card says
-  they were added but the age and description were not saved, to give them again on the row.
+  report rather than creating another (Cancel then leaves that record in the index, on no report, and says so). If
+  the row's save is refused after the person is on the report, the card says they were added but the age and
+  description were not saved, with the server's reason and what was typed, to give them again on the row.
 - **Tests.** `unidentified.test.ts`; `PeopleSection.test.tsx`, "someone not identified (usability item 5)";
   `web/e2e/incident-people.spec.ts`, the unidentified person read back from the server.
 

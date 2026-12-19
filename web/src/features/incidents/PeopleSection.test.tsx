@@ -853,6 +853,11 @@ describe('someone not identified (usability item 5)', () => {
     await screen.findByText('Unidentified person added to the report.');
     expect(createName).toHaveBeenCalledTimes(1);
     expect(linkPerson).toHaveBeenLastCalledWith('inc-1', 'name-u', 'role-witness');
+    expect(updatePerson).toHaveBeenCalledWith(
+      'inc-1',
+      'inv-u',
+      expect.objectContaining({ roleId: 'role-witness', estimatedAgeLow: 20 }),
+    );
   });
 
   it('places the name’s validation errors on their fields and creates nothing', async () => {
@@ -880,13 +885,15 @@ describe('someone not identified (usability item 5)', () => {
       };
       return { involvementId: 'inv-u', linkedToExisting: false };
     });
-    updatePerson.mockRejectedValue(new ApiProblem(409, { code: 'concurrency', status: 409 }));
+    updatePerson.mockRejectedValue(
+      new ApiProblem(409, { code: 'concurrency', status: 409, detail: 'The report changed meanwhile.' }),
+    );
     show(all, writer);
     await describeSomeone();
     await userEvent.click(screen.getByRole('button', { name: 'Add to the report' }));
     expect(
       await screen.findByText(
-        'Unidentified person added to the report as Witness 1, but the estimated age and description were not saved. Edit the person to give them again.',
+        'Unidentified person added to the report as Witness 1, but the estimated age and description were not saved. The report changed meanwhile. Edit the person to give them again (about 20 to 30; “Red hoodie”).',
       ),
     ).toBeInTheDocument();
   });

@@ -2,21 +2,24 @@
 // record it creates, and the report row's save that carries the estimated age and description.
 import {
   emptyUnidentified,
-  hasUnidentifiedInput,
   unidentifiedFieldFor,
   unidentifiedIssues,
   unidentifiedLastName,
   unidentifiedNameRequest,
   unidentifiedRowRequest,
+  rowDetailsText,
 } from './unidentified';
 
 const values = (over: Partial<typeof emptyUnidentified> = {}) => ({ ...emptyUnidentified, ...over });
 
 describe('the unidentified person form', () => {
-  it('takes an empty form as no input, and any typed value as input', () => {
-    expect(hasUnidentifiedInput(emptyUnidentified)).toBe(false);
-    expect(hasUnidentifiedInput(values({ description: '  ' }))).toBe(false);
-    expect(hasUnidentifiedInput(values({ sexId: 'sex-m' }))).toBe(true);
+  it('words what the row was to keep, to give again when its save was refused', () => {
+    expect(rowDetailsText(values({ ageLow: '20', ageHigh: '30', description: ' Red hoodie ' }))).toBe(
+      'about 20 to 30; “Red hoodie”',
+    );
+    expect(rowDetailsText(values({ ageHigh: '25' }))).toBe('about 25');
+    expect(rowDetailsText(values({ ageLow: '25', ageHigh: '25' }))).toBe('about 25');
+    expect(rowDetailsText(emptyUnidentified)).toBe('');
   });
 
   it('checks height, weight, the estimated ages and the description in the validators’ words', () => {

@@ -66,7 +66,7 @@ import {
 import styles from './people.module.css';
 import {
   emptyUnidentified,
-  hasUnidentifiedInput,
+  rowDetailsText,
   unidentifiedFieldFor,
   unidentifiedIssues,
   unidentifiedLastName,
@@ -97,6 +97,8 @@ export interface PeopleSectionProps {
 
 type Done = { kind: 'success' | 'info' | 'warning'; text: string };
 type Hotkeys = AgencySettings['hotkeys'];
+/** The row's save refused after an unidentified person was added: why, if the server said, and what was typed. */
+type DetailsNotSaved = { reason: string | undefined; typed: string };
 
 export function PeopleSection({
   incident,
@@ -245,7 +247,7 @@ export function PeopleSection({
                   : detailsNotSaved !== undefined
                     ? {
                         kind: 'warning',
-                        text: `${label} added to the report${as}, but the estimated age and description were not saved. Edit the person to give them again.`,
+                        text: `${label} added to the report${as}, but the estimated age and description were not saved.${detailsNotSaved.reason ? ` ${detailsNotSaved.reason}` : ''} Edit the person to give them again (${detailsNotSaved.typed}).`,
                       }
                     : { kind: 'success', text: `${label} added to the report${as}.` },
               );
@@ -756,7 +758,7 @@ function AddPersonForm({
     label: string,
     involvementId: string,
     linkedToExisting: boolean,
-    detailsNotSaved?: unknown,
+    detailsNotSaved?: DetailsNotSaved,
   ) => Promise<void>;
 }) {
   const formId = 'add-person';
@@ -773,7 +775,8 @@ function AddPersonForm({
   const [chosen, setChosen] = useState<{ id: string; label: string }>();
   const [roleId, setRoleId] = useState('');
   const [typed, setTyped] = useState('');
-  const hasInput = Boolean(chosen || roleId || typed || unknown || hasUnidentifiedInput(described));
+  // Ticked, the box counts as input; unticked, what was described is hidden and sends nothing, so it does not count.
+  const hasInput = Boolean(chosen || roleId || typed || unknown);
   useEffect(() => {
     onHasInput(hasInput);
     return () => onHasInput(false);
@@ -852,12 +855,15 @@ function AddPersonForm({
     // The person is on the report now: a refusal of the row's age and description is said once they are listed.
     const row = linked.linkedToExisting ? undefined : unidentifiedRowRequest(described, roleId);
     let entryId = linked.involvementId;
-    let detailsNotSaved: unknown;
+    let detailsNotSaved: DetailsNotSaved | undefined;
     if (row) {
       try {
         entryId = (await updatePerson(incidentId, linked.involvementId, row)).involvementId;
       } catch (err) {
-        detailsNotSaved = err;
+        detailsNotSaved = {
+          reason: err instanceof ApiProblem ? err.problem.detail : undefined,
+          typed: rowDetailsText(described),
+        };
       }
     }
     await onAdded('Unidentified person', entryId, linked.linkedToExisting, detailsNotSaved);
@@ -1077,7 +1083,8 @@ function UnidentifiedFields({
     <>
       {createdNumber !== undefined && (
         <p className={styles.muted}>
-          Their name record (No. {createdNumber}) was created; press Add to the report to put it on the report.
+          Their name record (No. {createdNumber}) was created; press Add to the report to put it on the report. Cancel
+          leaves it in the name index, on no report.
         </p>
       )}
       <div className={styles.fieldGrid}>

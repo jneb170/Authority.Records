@@ -56,10 +56,6 @@ export const nameRecordFields: readonly UnidentifiedField[] = [
   'eyeColorId',
 ];
 
-export function hasUnidentifiedInput(v: UnidentifiedValues): boolean {
-  return (Object.keys(v) as UnidentifiedField[]).some((k) => v[k].trim() !== '');
-}
-
 /** The weight rule of the name validators (1 to 1000 lb), in their words. */
 const weightMessage = 'Weight must be between 1 and 1000 lbs.';
 
@@ -118,6 +114,20 @@ export function unidentifiedRowRequest(v: UnidentifiedValues, roleId: string): U
   return request.estimatedAgeLow == null && request.estimatedAgeHigh == null && !request.descriptionAtTime
     ? undefined
     : request;
+}
+
+/**
+ * What the row's save was to keep, for the user to give again when it was refused after the person was added: "about 20
+ * to 30; “Red hoodie”".
+ */
+export function rowDetailsText(v: UnidentifiedValues): string {
+  const low = v.ageLow.trim();
+  const high = v.ageHigh.trim();
+  const parts: string[] = [];
+  if (low || high) parts.push(low && high && low !== high ? `about ${low} to ${high}` : `about ${low || high}`);
+  const description = v.description.trim();
+  if (description) parts.push(`“${description}”`);
+  return parts.join('; ');
 }
 
 /** The form's field a validation error from the name's create names, if any. */
