@@ -1157,6 +1157,7 @@ describe('add from people (usability item 6)', () => {
           nameId: 'name-6',
           nameRecordNumber: 6,
           displayName: 'MOSS, Tim',
+          nameType: 'Person',
           nameWithheld: false,
         } as ReportPersons['arrestees'][number],
       ],

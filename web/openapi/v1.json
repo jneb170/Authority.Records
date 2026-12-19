@@ -14955,6 +14955,9 @@
               "integer"
             ]
           },
+          "nameType": {
+            "type": "string"
+          },
           "nameWithheld": {
             "type": "boolean"
           },

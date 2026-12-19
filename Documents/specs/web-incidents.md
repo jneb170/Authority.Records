@@ -438,8 +438,9 @@ unknown person is a name marked unidentified, with the estimated age and the des
 ## As built: NIBRS victims and offenders from the report's people
 
 Usability item 6 (`Documents/backlog-react-usability.md`): a NIBRS victim or offender who is already on the report is
-linked from its People, not found again in the name index. No rule or permission changed; the API gained one field
-(below).
+linked from its People, not found again in the name index. Where the people are offered is the owner's ruling
+(`Documents/rulings/usability.md`, 19 December). No rule or permission changed; the persons read gained two fields
+on a linked arrest's or citation's person (below).
 
 - **Where.** In the victim and offender editors' name link (`NibrsFields.tsx`, `NameLink`), above the name index
   search, a group "Add from people on this report" ("Or link someone else on this report" once someone is linked)
@@ -454,7 +455,9 @@ linked from its People, not found again in the name index. No rule or permission
   force. Left out: whom the server would not link (a victim whose pseudonym hides their name from the user, whose
   entry carries no name id; a People entry whose name record was deleted, `nameRecordDeleted`; an arrest's or a
   citation's person whose name record the user's index does not find, deleted or hidden from them, which the persons
-  read now says with `LinkedArresteeDto.NameNotInIndex`; a business), whoever another victim (for a victim) or another
+  read now says with `LinkedArresteeDto.NameNotInIndex`, never set for a reader without `name.read` or on a row the
+  pseudonym withholds; a business, by the copy's name type, `LinkedArresteeDto.NameType` for a linked record's person;
+  a People entry with no copy, whose type is unknown), whoever another victim (for a victim) or another
   offender (for an offender) already links, as the server refuses a second link (`nibrs.victim.duplicate-name`,
   `nibrs.offender.duplicate-name`), and the person this form links now. A victim may also be an offender, so the two
   lists are independent.

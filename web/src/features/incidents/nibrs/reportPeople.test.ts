@@ -31,6 +31,7 @@ const arrestee = (nameId: string | null, over: Partial<LinkedArrestee> = {}): Li
     nameId,
     nameRecordNumber: 200,
     displayName: `${(nameId ?? 'withheld').toUpperCase()}, Lee`,
+    nameType: 'Person',
     nameWithheld: false,
     ...over,
   }) as LinkedArrestee;
@@ -107,16 +108,16 @@ describe('reportPersonChoices', () => {
         arrestee('hidden', { nameWithheld: true }),
         // The arrest's copy names someone whose record the user's index no longer finds (deleted, or hidden from them).
         arrestee('deleted', { nameNotInIndex: true }),
+        // A citation to a business.
+        arrestee('store', { recordType: 'Citation', nameType: 'Business' }),
       ],
     );
     expect(reportPersonChoices(report, emptyNibrs(), 'offender', newEntry).map((c) => c.nameId)).toEqual(['ok']);
   });
 
-  it('names a person whose report holds no copy by their record number', () => {
+  it('leaves out an entry with no copy, whose name type is unknown (it may be a business)', () => {
     const report = persons([person('bare', 'Victim', 1, { snapshot: null, nameRecordNumber: 55 })]);
-    expect(reportPersonChoices(report, emptyNibrs(), 'victim', newEntry)).toEqual([
-      { nameId: 'bare', label: 'Name No. 55', detail: 'Victim 1' },
-    ]);
+    expect(reportPersonChoices(report, emptyNibrs(), 'victim', newEntry)).toEqual([]);
   });
 
   it('leaves out whoever another entry of the same kind already links, and whoever this form links now', () => {

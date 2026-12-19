@@ -60,13 +60,14 @@ export function reportPersonChoices(
 
   for (const p of persons.people) {
     if (p.nameWithheld || !p.nameId || p.nameId === noName || p.nameRecordDeleted) continue;
-    if (p.snapshot && p.snapshot.nameType !== 'Person') continue;
+    // A person, by the report's copy; an entry with no copy (from before copies were kept) is of no known type.
+    if (p.snapshot?.nameType !== 'Person') continue;
     offer(p.nameId, personName(p), roleText(p), first.includes(p.roleValue ?? ''), Boolean(p.pseudonym));
   }
   // The people a linked arrest or citation names were arrested or cited for the incident: offenders, not victims.
   if (kind === 'offender')
     for (const a of persons.arrestees) {
-      if (a.nameWithheld || a.nameNotInIndex || !a.nameId || a.nameId === noName) continue;
+      if (a.nameWithheld || a.nameNotInIndex || a.nameType !== 'Person' || !a.nameId || a.nameId === noName) continue;
       const number = a.recordNum ?? `No. ${a.recordNumber}`;
       const detail = a.recordType === 'Citation' ? `Cited, citation ${number}` : `Arrest ${number}`;
       offer(a.nameId, a.displayName, detail, true, Boolean(a.pseudonym));

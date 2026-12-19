@@ -110,6 +110,13 @@ public sealed record LinkedArresteeDto(
     public bool NameWithheld { get; init; }
 
     /// <summary>
+    /// <c>Person</c> or <c>Business</c> (<see cref="Modules.Records.Domain.Common.NameTypes"/>), as the record's copy (or,
+    /// with none, the name record) has it: a citation's defendant can be a business, which is never linked as a NIBRS
+    /// offender (usability item 6).
+    /// </summary>
+    public string NameType { get; init; } = Modules.Records.Domain.Common.NameTypes.Person;
+
+    /// <summary>
     /// The name record the arrest or citation holds is not in the name index as the caller finds it (deleted, or hidden
     /// from them): the row is the record's own copy, and <see cref="NameId"/> cannot be linked to anything else, as a
     /// NIBRS victim or offender for one (usability item 6). False for a caller without name.read, who links no name.
