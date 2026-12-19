@@ -113,6 +113,42 @@ public sealed class IncidentOfficersTests
     }
 
     [Fact]
+    public void The_same_assisting_officers_in_a_new_order_is_a_change_the_audit_names()
+    {
+        var current = Named(Reporting(Oscar), Assisting(Owen), Outside("Tom Trooper", "Texas DPS"));
+
+        var changes = Apply(current, Reporting(Oscar), Outside("Tom Trooper", "Texas DPS"), Assisting(Owen));
+
+        Assert.Empty(changes.Added);
+        Assert.Empty(changes.Removed);
+        Assert.True(changes.Any);
+        Assert.Equal("assisting officers put in a new order", changes.Description);
+        Assert.Equal(1, current.Single(o => o.UserId == Owen).Position);
+        // Taking one off moves the next up, which is no new order.
+        Assert.Equal("assisting officer Owen Officer (#B-77) taken off", Apply(current, Reporting(Oscar), Outside("Tom Trooper", "Texas DPS")).Description);
+    }
+
+    [Fact]
+    public void An_officer_of_another_agency_is_named_once_however_the_name_is_typed()
+    {
+        var refused = Assert.Throws<DomainException>(() =>
+            Apply([], Reporting(Oscar), Outside("Tom Trooper", "Texas DPS", "t-5"), Outside(" tom  TROOPER ", "texas dps", "T-5")));
+        Assert.Equal("officers.repeated", refused.Code);
+
+        // Two officers of the same name from different agencies, or with different badges, are two people.
+        Assert.Equal(3, Apply([], Reporting(Oscar), Outside("Tom Trooper", "Texas DPS", "T-5"), Outside("Tom Trooper", "Texas DPS", "T-6")).Added.Count);
+    }
+
+    [Fact]
+    public void A_list_too_long_is_refused_before_anyone_is_looked_up()
+    {
+        var desired = Enumerable.Range(0, 500).Select(_ => Assisting(Guid.NewGuid())).ToList();
+
+        Assert.Equal("officers.assisting.max", Assert.Throws<DomainException>(() => IncidentOfficers.Validated(desired)).Code);
+        Assert.Equal("officers.role", Assert.Throws<DomainException>(() => IncidentOfficers.Validated([new("Arresting", Guid.NewGuid())])).Code);
+    }
+
+    [Fact]
     public void An_assisting_officer_made_the_reporting_officer_is_a_new_naming()
     {
         var current = Named(Reporting(Oscar), Assisting(Owen));

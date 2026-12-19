@@ -46,7 +46,9 @@ recommendations stand under the project's rule, and the owner can change them:
   other agency, position, who named them and when), generic so PR 2 adds the arrest's roles. A unique filtered index keeps
   one reporting officer per record. The rules are `IncidentOfficers.Apply` (domain): one reporting officer, an agency
   user, who can be replaced but not removed once named (a report from before this has none until one is named); up to 20
-  assisting officers; each user once; a kept officer keeps the name and badge they were named with. Each change raises
+  assisting officers; each officer once (a user by account, an officer of another agency by name, agency and badge, checked
+  on the list before anyone is looked up, `IncidentOfficers.Validated`); a kept officer keeps the name and badge they were
+  named with; the same assisting officers in a new order is a change ("assisting officers put in a new order"). Each change raises
   `OfficersOfRecordChangedDomainEvent` on the incident (a new content version, and an audit row `OfficersChanged`:
   "Officers of record changed: reporting officer A (#1) named; assisting officer B taken off.").
 - **Writes.** `IncidentOfficersWriter` (application): `CreateIncidentHandler` names the creator the reporting officer;
@@ -88,7 +90,7 @@ recommendations stand under the project's rule, and the owner can change them:
   badges), `Review/IncidentReviewFlowTests.Officers` (approval and the queue, case intake, the freeze),
   `Printing/IncidentPrintOfficersTests`, `Restrictions/OfficerOfRecordRestrictionTests`, and the two partial indexes in
   `Postgres/PostgresBehaviorTests`.
-  API: `OfficersOfRecordApiTests`. Web: `officers.test.ts`, `OfficersSection.test.tsx`, the person screen's badge tests.
+  API: `OfficersOfRecordApiTests`. Web: `officers.test.ts`, `OfficersSection.test.tsx`, `IncidentScreen.officers.test.tsx` (the save sends what was staged), the person screen's badge tests.
 
 ## PR 2
 

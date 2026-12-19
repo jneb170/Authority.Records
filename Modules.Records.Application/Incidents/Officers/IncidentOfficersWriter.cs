@@ -59,6 +59,8 @@ public sealed class IncidentOfficersWriter(
         bool mayBecomeJuvenile = false)
     {
         var me = tenant.GetUserId();
+        // The list's own rules first, so a long or malformed list is refused before anyone is looked up.
+        desired = IncidentOfficers.Validated(desired);
         var current = await db.OfficersOfRecord
             .Where(o => o.OwnerType == Domain.Common.RestrictableRecordTypes.Incident && o.OwnerId == incident.Id)
             .ToListAsync(cancellationToken);
@@ -66,7 +68,7 @@ public sealed class IncidentOfficersWriter(
         var keptUsers = current.Where(o => o.UserId is not null).Select(o => (o.Role, o.UserId!.Value)).ToHashSet();
         var newlyNamed = desired
             .Where(c => c.UserId is { } id && id != Guid.Empty)
-            .Select(c => (Role: OfficerOfRecordRoles.Normalize(c.Role) ?? c.Role, UserId: c.UserId!.Value))
+            .Select(c => (c.Role, UserId: c.UserId!.Value))
             .Where(c => !keptUsers.Contains(c))
             .ToList();
 

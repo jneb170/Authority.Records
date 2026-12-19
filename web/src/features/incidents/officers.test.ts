@@ -60,6 +60,13 @@ describe('officers of record', () => {
     expect(assistingOf(list)).toHaveLength(maxAssisting);
   });
 
+  it('adds the same officer of another agency once, however the name is typed', () => {
+    const list = addAssisting(setReporting([], oscar), trooper);
+    const again = { userId: null, name: ' tom  TROOPER ', otherAgency: 'texas dps', badgeNumber: 't-5' };
+    expect(addAssisting(list, again)).toEqual(list);
+    expect(assistingOf(addAssisting(list, { ...again, badgeNumber: 'T-6' }))).toHaveLength(2);
+  });
+
   it('takes an assisting officer off by their place and keeps the reporting officer', () => {
     const list = addAssisting(addAssisting(setReporting([], oscar), olga), trooper);
     const after = removeAssisting(list, 0);

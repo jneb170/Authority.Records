@@ -123,11 +123,13 @@ function OfficersEditor({ officers, me, onChange }: Omit<OfficersSectionProps, '
         }}
       />
       <div>
-        <h3 className={styles.subTitle}>Assisting officers</h3>
+        <h3 className={styles.subTitle} id={`${id}-assisting-heading`}>
+          Assisting officers
+        </h3>
         {assisting.length === 0 ? (
           <p className={styles.muted}>None named.</p>
         ) : (
-          <ul className={styles.offenseList} aria-label="Assisting officers">
+          <ul className={styles.offenseList} aria-labelledby={`${id}-assisting-heading`}>
             {assisting.map((o, i) => (
               <li key={o.userId ?? `${o.name}|${o.otherAgency}|${i}`}>
                 <div className={styles.grow}>

@@ -39,26 +39,20 @@ public static class IncidentOfficers
         DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(incident);
-        var choices = desired.Select(Normalized).ToList();
+        var choices = Validated(desired);
 
-        var reporting = choices.Where(c => c.Role == OfficerOfRecordRoles.Reporting).ToList();
-        if (reporting.Count > 1)
-            throw new DomainException("officers.reporting.one", "A report has one reporting officer.");
-        if (reporting.Count == 1 && reporting[0].UserId is null)
-            throw new DomainException("officers.reporting.user", "The reporting officer is one of the agency's users.");
         var currentReporting = current.FirstOrDefault(o => o.Role == OfficerOfRecordRoles.Reporting);
-        if (reporting.Count == 0 && currentReporting is not null)
+        if (!choices.Any(c => c.Role == OfficerOfRecordRoles.Reporting) && currentReporting is not null)
             throw new DomainException("officers.reporting.required",
                 $"A report keeps its reporting officer: choose who replaces {currentReporting.Name} instead.");
-        if (choices.Count(c => c.Role == OfficerOfRecordRoles.Assisting) > OfficerOfRecord.MaxAssisting)
-            throw new DomainException("officers.assisting.max", $"A report lists at most {OfficerOfRecord.MaxAssisting} assisting officers.");
-        var repeated = choices.Where(c => c.UserId is not null).GroupBy(c => c.UserId).FirstOrDefault(g => g.Count() > 1);
-        if (repeated is not null)
-            throw new DomainException("officers.repeated", "Each officer is named once on a report.");
 
         var unmatched = current.ToList();
         var added = new List<OfficerOfRecord>();
         var positions = new Dictionary<string, int>(StringComparer.Ordinal);
+        // The kept assisting officers in the order they were, before any moves: a new order of the same officers is a change
+        // to what the report says (the print lists them in order), so it is noted and audited as one.
+        var keptBefore = current.Where(o => o.Role == OfficerOfRecordRoles.Assisting).OrderBy(o => o.Position).ToList();
+        var keptAfter = new List<OfficerOfRecord>();
         foreach (var choice in choices)
         {
             var position = positions[choice.Role] = positions.GetValueOrDefault(choice.Role, -1) + 1;
@@ -67,6 +61,8 @@ public static class IncidentOfficers
             {
                 unmatched.Remove(kept);
                 kept.MoveTo(position);
+                if (kept.Role == OfficerOfRecordRoles.Assisting)
+                    keptAfter.Add(kept);
                 continue;
             }
 
@@ -83,8 +79,40 @@ public static class IncidentOfficers
             }
         }
 
-        return new OfficerChanges(added, unmatched, Describe(added, unmatched));
+        var reordered = !keptBefore.Where(keptAfter.Contains).SequenceEqual(keptAfter);
+        return new OfficerChanges(added, unmatched, Describe(added, unmatched, reordered));
     }
+
+    /// <summary>
+    /// The rules on the list alone, before anyone is looked up (a caller checks them first, so a long or malformed list is
+    /// refused without reading the directory): each choice's role and shape, one reporting officer and an agency user, at
+    /// most <see cref="OfficerOfRecord.MaxAssisting"/> assisting officers, and each officer once, an agency user by their
+    /// account and an officer of another agency by name, agency and badge. The choices with their roles as stored.
+    /// </summary>
+    public static IReadOnlyList<OfficerChoice> Validated(IReadOnlyList<OfficerChoice> desired)
+    {
+        ArgumentNullException.ThrowIfNull(desired);
+        if (desired.Count > OfficerOfRecord.MaxAssisting + 1)
+            throw new DomainException("officers.assisting.max", $"A report lists at most {OfficerOfRecord.MaxAssisting} assisting officers.");
+        var choices = desired.Select(Normalized).ToList();
+
+        var reporting = choices.Where(c => c.Role == OfficerOfRecordRoles.Reporting).ToList();
+        if (reporting.Count > 1)
+            throw new DomainException("officers.reporting.one", "A report has one reporting officer.");
+        if (reporting.Count == 1 && reporting[0].UserId is null)
+            throw new DomainException("officers.reporting.user", "The reporting officer is one of the agency's users.");
+        if (choices.Count(c => c.Role == OfficerOfRecordRoles.Assisting) > OfficerOfRecord.MaxAssisting)
+            throw new DomainException("officers.assisting.max", $"A report lists at most {OfficerOfRecord.MaxAssisting} assisting officers.");
+        var users = choices.Where(c => c.UserId is not null).Select(c => c.UserId!.Value.ToString());
+        var typed = choices.Where(c => c.UserId is null)
+            .Select(c => string.Join('\u001f', Collapsed(c.Name), Collapsed(c.OtherAgency),
+                string.IsNullOrWhiteSpace(c.BadgeNumber) ? string.Empty : Personnel.NormalizeBadgeNumber(c.BadgeNumber)).ToUpperInvariant());
+        if (users.Concat(typed).GroupBy(k => k, StringComparer.Ordinal).Any(g => g.Count() > 1))
+            throw new DomainException("officers.repeated", "Each officer is named once on a report.");
+        return choices;
+    }
+
+    private static string Collapsed(string? text) => string.Join(' ', (text ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static OfficerChoice Normalized(OfficerChoice choice)
     {
@@ -111,18 +139,20 @@ public static class IncidentOfficers
     }
 
     private static bool Same(string? stored, string? typed) =>
-        string.Equals(stored ?? string.Empty,
-            string.Join(' ', (typed ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)),
-            StringComparison.OrdinalIgnoreCase);
+        string.Equals(stored ?? string.Empty, Collapsed(typed), StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>"reporting officer A (#1) named; assisting officer B named; assisting officer C taken off", or null for none.</summary>
-    private static string? Describe(IReadOnlyList<OfficerOfRecord> added, IReadOnlyList<OfficerOfRecord> removed)
+    /// <summary>
+    /// "reporting officer A (#1) named; assisting officer B named; assisting officer C taken off; assisting officers put in
+    /// a new order", or null for none.
+    /// </summary>
+    private static string? Describe(IReadOnlyList<OfficerOfRecord> added, IReadOnlyList<OfficerOfRecord> removed, bool reordered)
     {
-        if (added.Count == 0 && removed.Count == 0)
+        if (added.Count == 0 && removed.Count == 0 && !reordered)
             return null;
         static string Part(OfficerOfRecord o) => o.Role == OfficerOfRecordRoles.Reporting ? "reporting officer" : "assisting officer";
         return string.Join("; ",
             added.OrderBy(o => o.Role == OfficerOfRecordRoles.Reporting ? 0 : 1).Select(o => $"{Part(o)} {o.Describe()} named")
-                .Concat(removed.OrderBy(o => o.Role == OfficerOfRecordRoles.Reporting ? 0 : 1).Select(o => $"{Part(o)} {o.Describe()} taken off")));
+                .Concat(removed.OrderBy(o => o.Role == OfficerOfRecordRoles.Reporting ? 0 : 1).Select(o => $"{Part(o)} {o.Describe()} taken off"))
+                .Concat(reordered ? ["assisting officers put in a new order"] : Array.Empty<string>()));
     }
 }

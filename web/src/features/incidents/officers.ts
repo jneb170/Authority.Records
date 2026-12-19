@@ -48,10 +48,20 @@ export function setReporting(list: readonly StagedOfficer[], officer: Omit<Stage
   return [{ ...officer, role: OfficerRoles.reporting, otherAgency: null }, ...assisting];
 }
 
-/** Adds an assisting officer at the end; the same agency user, or the reporting officer, is not added twice. */
+/** An officer of another agency as the server tells two apart: name, agency and badge, spacing and letter case aside. */
+const typedKey = (o: Pick<StagedOfficer, 'name' | 'badgeNumber' | 'otherAgency'>) =>
+  [o.name, o.otherAgency ?? '', o.badgeNumber ?? '']
+    .map((part) => part.trim().split(/\s+/).join(' ').toUpperCase())
+    .join('\u001f');
+
+/**
+ * Adds an assisting officer at the end; the same agency user, the reporting officer, or the same officer of another agency
+ * (IncidentOfficers.Validated refuses them as `officers.repeated`) is not added twice.
+ */
 export function addAssisting(list: readonly StagedOfficer[], officer: Omit<StagedOfficer, 'role'>): StagedOfficer[] {
   if (assistingOf(list).length >= maxAssisting) return [...list];
   if (officer.userId && list.some((o) => o.userId === officer.userId)) return [...list];
+  if (!officer.userId && list.some((o) => !o.userId && typedKey(o) === typedKey(officer))) return [...list];
   return [...list, { ...officer, role: OfficerRoles.assisting }];
 }
 
