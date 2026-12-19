@@ -88,6 +88,7 @@ export function CodeSelect({
   onChange,
   keep,
   description,
+  help,
 }: {
   id: string;
   label: string;
@@ -96,12 +97,14 @@ export function CodeSelect({
   onChange: (code: string) => void;
   keep?: (code: string) => boolean;
   description?: string;
+  help?: string;
 }) {
   return (
     <SelectField
       id={id}
       label={label}
       description={description}
+      help={help}
       options={singleOptions(list, value, keep)}
       selectedKey={value}
       onSelectionChange={onChange}
@@ -326,7 +329,7 @@ export function PersonFields({
         // NibrsAge: two characters, or four for a range (the column's size).
         maxLength={4}
         mono
-        description={ageHint(lists, victim)}
+        help={ageHint(lists, victim)}
       />
       <CodeSelect
         id={`${idPrefix}-sex`}

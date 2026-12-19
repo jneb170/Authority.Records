@@ -191,7 +191,7 @@ export function FreeTextReview({
             </div>
             <TextField
               label="Or withhold every occurrence of"
-              description="Whole words, any case: a nickname, a relative's name, a description that identifies someone."
+              help="Whole words, any case: a nickname, a relative's name, a description that identifies someone."
               value={words}
               onChange={setWords}
               autoComplete="off"

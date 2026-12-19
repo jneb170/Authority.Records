@@ -388,7 +388,7 @@ export function CloseDialog({
           name="summary"
           control={form.control}
           label="What was released"
-          description="Include anything released outside the system, such as video or 911 audio."
+          help="Include anything released outside the system, such as video or 911 audio."
           isRequired
           multiline
           rows={4}

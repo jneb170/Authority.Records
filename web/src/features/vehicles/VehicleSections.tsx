@@ -748,7 +748,7 @@ function LinkPersonDialog({
           options={personRoles.map((r) => ({ id: r.id, label: roleLabel(r.id) }))}
           selectedKey={role}
           onSelectionChange={setRole}
-          description="A driver or passenger on one report is that report's fact, not a link on the vehicle."
+          help="A driver or passenger on one report is that report's fact, not a link on the vehicle."
         />
         <SelectField
           label="Rests on"
@@ -757,7 +757,7 @@ function LinkPersonDialog({
           options={personBases.map((b) => ({ id: b.id, label: b.label }))}
           selectedKey={basis}
           onSelectionChange={setBasis}
-          description="Choose a state registration or title record only for what came from motor vehicle records."
+          help="Choose a state registration or title record only for what came from motor vehicle records."
           error={errors.basis}
         />
         <TextField label="From" type="date" value={fromDate} onChange={setFromDate} error={errors.fromDate} />
@@ -973,7 +973,7 @@ function StatusDialog({
           options={(statuses ?? []).map((s) => ({ id: s.id, label: s.label }))}
           selectedKey={statusId}
           onSelectionChange={setStatusId}
-          description="Your agency may need a supervisor to record some statuses (a release, by default)."
+          help="Your agency may need a supervisor to record some statuses (a release, by default)."
           error={errors.status}
         />
         <TextField label="Took effect on" type="date" isRequired value={date} onChange={setDate} error={errors.date} />

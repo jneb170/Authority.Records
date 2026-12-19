@@ -242,7 +242,7 @@ function ShiftDialog({
         <TextField
           label="Starts at"
           isRequired
-          description="HH:mm on the 24-hour clock, such as 06:00."
+          help="HH:mm on the 24-hour clock, such as 06:00."
           mono
           placeholder="HH:mm"
           maxLength={5}
@@ -253,9 +253,8 @@ function ShiftDialog({
         <TextField
           label="Ends at"
           isRequired
-          description={
-            overnight ? 'Before the start: the shift ends the next day.' : 'HH:mm on the 24-hour clock. Before the start, it ends the next day.'
-          }
+          description={overnight ? 'Before the start: the shift ends the next day.' : undefined}
+          help="HH:mm on the 24-hour clock. Before the start, it ends the next day."
           mono
           placeholder="HH:mm"
           maxLength={5}

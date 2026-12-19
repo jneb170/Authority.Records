@@ -184,7 +184,9 @@ export function ArresteeNibrsSection({
     setClosedMeanwhile(false);
     setOpen({ form, opened: form, on: detailsKey });
     onActivity?.();
-    focusWhenPresent(() => document.querySelector<HTMLElement>(`#${formId} button, #${formId} input`));
+    focusWhenPresent(() =>
+      document.querySelector<HTMLElement>(`#${formId} button:not([data-info-tip]), #${formId} input`),
+    );
   };
   const cancel = () => {
     setOpen(undefined);
@@ -366,7 +368,8 @@ export function ArresteeNibrsSection({
               maxLength={4}
               spellCheck={false}
               autoComplete="off"
-              description={`${s.age ? `Blank takes ${s.age}. ` : ''}${ageHint(lists)}`}
+              description={s.age ? `Blank takes ${s.age}.` : undefined}
+              help={ageHint(lists)}
             />
             <SelectField
               id={`${formId}-sex`}

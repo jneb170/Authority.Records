@@ -216,7 +216,7 @@ export function PrepareDialog({
         ) : null}
         <CheckboxField
           label="Send a zero report if nothing happened in the month"
-          description="Only for a month with no incident or arrest to report: the server refuses it otherwise."
+          help="Only for a month with no incident or arrest to report: the server refuses it otherwise."
           isSelected={zeroReport}
           onChange={setZeroReport}
         />
@@ -733,7 +733,7 @@ export function OutcomeDialog({
           selectedKey={outcome || undefined}
           onSelectionChange={outcomeField.onChange}
           error={form.formState.errors.outcome?.message}
-          description="Rejected again adds error numbers not recorded yet; on a report the state accepted, it records an error the state passed on afterwards. Resolved marks a rejection as dealt with, with nothing to send again."
+          help="Rejected again adds error numbers not recorded yet; on a report the state accepted, it records an error the state passed on afterwards. Resolved marks a rejection as dealt with, with nothing to send again."
         />
         {outcome === 'Rejected' && (
           <FormTextField
@@ -741,7 +741,8 @@ export function OutcomeDialog({
             name="errors"
             control={form.control}
             label="State's error numbers"
-            description="As the state gave them, separated by commas or spaces, such as 056, 404."
+            help="As the state gave them, separated by commas or spaces."
+            placeholder="056, 404"
             isRequired
             mono
           />

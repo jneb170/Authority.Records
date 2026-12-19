@@ -53,10 +53,10 @@ export function LocationFields({
   const city = citySection.labels;
   const place = placeSection.labels;
   const coordinates = useWatch({ control, name: 'coordinates' });
-  const coordinatesHint =
+  const coordinatesWarning =
     !isReadOnly && coordinates.trim() && !parseCoordinates(coordinates)
       ? 'This does not read as latitude, longitude (for example 33.0198, -96.6989). It can still be saved.'
-      : 'Latitude, longitude, for example 33.0198, -96.6989';
+      : undefined;
 
   return (
     <>
@@ -142,7 +142,7 @@ export function LocationFields({
             name="commonPlaceName"
             label={place.commonPlaceName}
             maxLength={250}
-            description="A park, school, business or landmark people know the place by"
+            help="A park, school, business or landmark people know the place by."
           />
           <FormTextField
             {...common}
@@ -150,7 +150,8 @@ export function LocationFields({
             label={place.coordinates}
             maxLength={100}
             mono
-            description={isReadOnly ? undefined : coordinatesHint}
+            description={coordinatesWarning}
+            help={isReadOnly ? undefined : 'Latitude, longitude, for example 33.0198, -96.6989.'}
           />
         </div>
         <FormTextField
@@ -158,7 +159,7 @@ export function LocationFields({
           name="address"
           label={place.address}
           maxLength={500}
-          description={isReadOnly ? undefined : 'The whole address on one line, as a geocoder or the map writes it'}
+          help={isReadOnly ? undefined : 'The whole address on one line, as a geocoder or the map writes it.'}
         />
         <FormTextField {...common} name="comments" label={place.comments} maxLength={500} multiline rows={3} />
       </section>

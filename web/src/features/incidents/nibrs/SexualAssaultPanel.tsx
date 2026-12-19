@@ -330,7 +330,7 @@ function SegmentPersonFields({
           // NibrsAge: two characters, or four for a range.
           maxLength={4}
           mono
-          description={segmentAgeHint(lists, victim)}
+          help={segmentAgeHint(lists, victim)}
         />
         <CodeSelect
           id={`${id}-sex`}

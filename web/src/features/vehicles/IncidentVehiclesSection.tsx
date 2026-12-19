@@ -650,7 +650,7 @@ function FactsFields({
           options={options}
           selectedKey={values.plate}
           onSelectionChange={(plate) => onChange({ plate })}
-          description="A change of the plate seen replaces the report's copy of the plate."
+          help="A change of the plate seen replaces the report's copy of the plate."
         />
       ) : (
         <TextField
@@ -683,9 +683,8 @@ function FactsFields({
         value={values.damage}
         onChange={(damage) => onChange({ damage })}
         isReadOnly={withheld?.text}
-        description={
-          withheld?.text ? textWithheldHint : 'What this report saw; what the vehicle is goes on the vehicle.'
-        }
+        description={withheld?.text ? textWithheldHint : undefined}
+        help={withheld?.text ? undefined : 'What this report saw; what the vehicle is goes on the vehicle.'}
       />
       <CheckboxField
         label="Commercial vehicle"

@@ -6,7 +6,8 @@
 // Escape closes the list and is left to the combobox: useShortcuts ignores keys typed in one (layout/shortcuts.ts),
 // so the agency's Release key (Escape by default) never releases a lock from inside a picker.
 import type { Key, ReactNode } from 'react';
-import { ComboBox, FieldError, Input, Label, ListBox, ListBoxItem, Popover, Text } from 'react-aria-components';
+import { ComboBox, FieldError, Input, ListBox, ListBoxItem, Popover } from 'react-aria-components';
+import { FieldDescription, FieldLabel } from './fields';
 import fieldStyles from './fields.module.css';
 import styles from './SearchComboBox.module.css';
 
@@ -15,6 +16,8 @@ const actionKey = '__search-combobox-action__';
 export interface SearchComboBoxProps<T> {
   label: string;
   description?: ReactNode;
+  /** Help, from an (i) beside the label (`InfoTip`), and read with the box. */
+  help?: ReactNode;
   error?: string | undefined;
   isRequired?: boolean;
   isDisabled?: boolean;
@@ -51,6 +54,7 @@ type Entry<T> = { key: string; item?: T };
 export function SearchComboBox<T>({
   label,
   description,
+  help,
   error,
   isRequired,
   isDisabled,
@@ -98,23 +102,9 @@ export function SearchComboBox<T>({
       validationBehavior="aria"
       className={[fieldStyles.field, className].filter(Boolean).join(' ')}
     >
-      <Label className={fieldStyles.label}>
-        {label}
-        {isRequired && (
-          <>
-            <span aria-hidden="true" className={fieldStyles.required}>
-              *
-            </span>
-            <span className="sr-only">&nbsp;(required)</span>
-          </>
-        )}
-      </Label>
+      <FieldLabel label={label} isRequired={isRequired} help={help} />
       <Input id={id} className={fieldStyles.control} placeholder={placeholder} />
-      {description && (
-        <Text slot="description" className={fieldStyles.description}>
-          {description}
-        </Text>
-      )}
+      <FieldDescription description={description} help={help} />
       <FieldError className={fieldStyles.error}>{error}</FieldError>
       <Popover className={`${fieldStyles.popover} ${styles.popover}`}>
         <ListBox<Entry<T>>

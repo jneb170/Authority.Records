@@ -313,7 +313,8 @@ function MembersOn({ unit, today }: { unit: OrgUnit; today: string }) {
         <TextField
           label="On"
           type="date"
-          description="A date in the agency's time zone. An assignment's end date is its last day."
+          description="A date in the agency's time zone."
+          help="An assignment's end date is its last day."
           value={on}
           onChange={setOn}
           error={on && !valid ? 'Enter a date.' : undefined}

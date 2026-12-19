@@ -352,7 +352,7 @@ function Filters({ params, onApply }: { params: VehicleListParams; onApply: (f: 
         value={values.model ?? ''}
         onChange={(model) => set({ model })}
         maxLength={50}
-        description="Not kept in the address. Search a VIN or plate with the search beside the list."
+        help="Not kept in the address. Search a VIN or plate with the search beside the list."
       />
       <CodeFilter
         label="Make"

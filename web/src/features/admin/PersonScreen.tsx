@@ -406,7 +406,7 @@ function AssignDialog({
             label="Unit"
             isRequired
             placeholder="Choose a unit"
-            description="Only active units take new assignments."
+            help="Only active units take new assignments."
             options={unitOptions}
             selectedKey={values.unit || undefined}
             onSelectionChange={set('unit')}
@@ -424,7 +424,7 @@ function AssignDialog({
         <SelectField
           label="Kind"
           isRequired
-          description="A person has one primary assignment on any day; temporary ones go beside it."
+          help="A person has one primary assignment on any day; temporary ones go beside it."
           options={kindOptions}
           selectedKey={values.kind}
           onSelectionChange={set('kind')}
@@ -435,7 +435,8 @@ function AssignDialog({
         ) : (
           <SelectField
             label="Shift"
-            description="Optional. Only active shifts are offered."
+            description="Optional."
+            help="Only active shifts are offered."
             options={shiftOptions}
             selectedKey={values.shift}
             onSelectionChange={set('shift')}
@@ -454,7 +455,7 @@ function AssignDialog({
         <TextField
           label="Ends on"
           type="date"
-          description="Its last day. Leave it empty for an assignment with no end."
+          help="Its last day. Leave it empty for an assignment with no end."
           value={values.endsOn}
           onChange={set('endsOn')}
           error={fieldError('endsOn')}

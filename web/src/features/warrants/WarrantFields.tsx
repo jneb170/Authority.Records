@@ -26,6 +26,7 @@ function FormSelect({
   options,
   isReadOnly,
   description,
+  help,
 }: {
   formId: string;
   name: FieldPath<WarrantFormValues>;
@@ -34,6 +35,7 @@ function FormSelect({
   options: { id: string; label: string }[];
   isReadOnly?: boolean;
   description?: string;
+  help?: string;
 }) {
   const { field, fieldState } = useController({ name, control });
   const value = (field.value as string | null | undefined) ?? '';
@@ -44,6 +46,7 @@ function FormSelect({
         id={fieldId(formId, name)}
         label={label}
         value={options.find((o) => o.id === value)?.label ?? value}
+        {...(help ? { help } : {})}
         isReadOnly
       />
     );
@@ -52,6 +55,7 @@ function FormSelect({
       id={fieldId(formId, name)}
       label={label}
       {...(description ? { description } : {})}
+      {...(help ? { help } : {})}
       {...(fieldState.error?.message ? { error: fieldState.error.message } : {})}
       options={options}
       selectedKey={value}
@@ -159,14 +163,14 @@ export function WarrantFields({
           {field('receivedOn', 'Received', { type: 'date', isRequired: true })}
           {field('expiresOn', 'Stated expiry', {
             type: 'date',
-            description: "Only when the warrant states one. It is shown, never applied: closing is a person's act.",
+            help: "Only when the warrant states one. It is shown, never applied: closing is a person's act.",
           })}
           <FormSelect
             formId={formId}
             name="level"
             control={control}
             label="Level (required)"
-            {...(isCreate ? { description: 'Follows the charges from the catalog until you choose.' } : {})}
+            {...(isCreate ? { help: 'Follows the charges from the catalog until you choose.' } : {})}
             options={[
               { id: '', label: 'Choose the level' },
               { id: 'Felony', label: levelLabel('Felony') },

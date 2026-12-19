@@ -74,7 +74,7 @@ function IncidentPicker({ formId, control }: { formId: string; control: Control<
       <SearchComboBox<IncidentResult>
         id={fieldId(formId, 'incidents')}
         label="Incidents the request names"
-        description="Search by incident number, description, CFS or local number. A copy can be prepared only of an incident the request names."
+        help="Search by incident number, description, CFS or local number. A copy can be prepared only of an incident the request names."
         inputValue={text}
         onInputChange={setText}
         items={items}
@@ -150,7 +150,7 @@ export function RequestFields({ formId, control, timeZone, canPickIncidents }: P
             name="requesterContact"
             control={control}
             label="Contact details"
-            description="The address, e-mail or phone to answer to."
+            help="The address, e-mail or phone to answer to."
             multiline
             rows={2}
             maxLength={500}
@@ -176,7 +176,8 @@ export function RequestFields({ formId, control, timeZone, canPickIncidents }: P
             label="Received at"
             timeZone={timeZone}
             isRequired
-            description={`On the agency's clock (${timeZone}). Its date is the day the deadlines count from.`}
+            description={`On the agency's clock (${timeZone}).`}
+            help="Its date is the day the deadlines count from."
           />
           {via === 'Mail' && (
             <FormTextField
@@ -185,7 +186,7 @@ export function RequestFields({ formId, control, timeZone, canPickIncidents }: P
               control={control}
               label="Postmark date"
               type="date"
-              description="Only when the day it was received cannot be established. The law then deems it received later, and the system counts each deadline from the safe date."
+              help="Only when the day it was received cannot be established. The law then deems it received later, and the system counts each deadline from the safe date."
             />
           )}
           <FormTextField
@@ -194,7 +195,8 @@ export function RequestFields({ formId, control, timeZone, canPickIncidents }: P
             control={control}
             label="Due date set by hand"
             type="date"
-            description="Optional. Never later than the law's date: the earlier of the two applies."
+            description="Optional."
+            help="Never later than the law's date: the earlier of the two applies."
           />
         </div>
       </fieldset>

@@ -88,7 +88,7 @@ export function UnitDialog({
     setErrors({});
     setProblem(undefined);
     // The button goes with the notice: the first field takes the focus, to start again.
-    formRef.current?.querySelector<HTMLElement>('input, button')?.focus();
+    formRef.current?.querySelector<HTMLElement>('input, button:not([data-info-tip])')?.focus();
   };
 
   // Only the fields this dialog shows: a refusal naming another goes to the messages under them, never nowhere.
@@ -169,7 +169,7 @@ export function UnitDialog({
             <SelectField
               label="Kind"
               isRequired
-              description="A division groups the units beneath it: division scope covers it and everything under it."
+              help="A division groups the units beneath it: division scope covers it and everything under it."
               options={kindOptions}
               selectedKey={values.kind}
               onSelectionChange={set('kind')}
@@ -177,7 +177,8 @@ export function UnitDialog({
             />
             <TextField
               label="Type label"
-              description="The agency's own word for it, such as bureau, section or squad. Optional."
+              description="Optional."
+              help="The agency's own word for it, such as bureau, section or squad."
               value={values.typeLabel}
               onChange={set('typeLabel')}
               maxLength={limits.typeLabel}
@@ -185,7 +186,8 @@ export function UnitDialog({
             />
             <TextField
               label="Code"
-              description="A short code, unique in the agency. Optional."
+              description="Optional."
+              help="A short code, unique in the agency."
               mono
               value={values.code}
               onChange={set('code')}
@@ -203,8 +205,9 @@ export function UnitDialog({
                 ? base?.parentId
                   ? `Now under ${unitPath(units, base.parentId)}.`
                   : 'Now at the top of the structure.'
-                : 'Inactive units cannot take new units beneath them.'
+                : undefined
             }
+            help={mode.kind === 'move' ? undefined : 'Inactive units cannot take new units beneath them.'}
             options={parentOptions}
             selectedKey={values.parent}
             onSelectionChange={set('parent')}

@@ -189,7 +189,7 @@ function Catalog({ states }: { states: ChargeStates }) {
         <TextField
           label="Find a charge"
           type="search"
-          description={
+          help={
             dps
               ? 'By offense, statute (PC 30.02), DPS code, NIBRS code or level. Every word must match.'
               : 'By offense, statute, NIBRS code or level. Every word must match.'
@@ -204,7 +204,7 @@ function Catalog({ states }: { states: ChargeStates }) {
           {dps && (
             <CheckboxField
               label="Include superseded DPS rows"
-              description="Rows a later DPS list closed. Records that hold them keep them."
+              help="Rows a later DPS list closed. Records that hold them keep them."
               isSelected={includeHistorical}
               onChange={setIncludeHistorical}
             />
@@ -494,7 +494,7 @@ function ChargeDialog({
           <TextField
             id={fieldId('ucrCode')}
             label="NIBRS (UCR) code"
-            description="Leave the four NIBRS fields blank for a charge NIBRS does not collect, such as a traffic offense other than DUI."
+            help="Leave the four NIBRS fields blank for a charge NIBRS does not collect, such as a traffic offense other than DUI."
             mono
             spellCheck={false}
             autoCapitalize="characters"
@@ -645,7 +645,7 @@ function ImportPanel({ onImported }: { onImported: () => Promise<unknown> }) {
         <TextField
           label="Effective date"
           type="date"
-          description="Leave blank for version 19 (2023-09-01) or 20 (2025-09-01)."
+          help="Leave blank for version 19 (2023-09-01) or 20 (2025-09-01)."
           value={effectiveFrom}
           onChange={setEffectiveFrom}
         />

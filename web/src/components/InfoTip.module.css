@@ -1,0 +1,55 @@
+/* The label and its (i) on one line. */
+.labelRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* At least the link target (24 px at a desk, the touch target where a touch screen is present: layout check R2), with
+   negative block margins so the target does not make a label with help taller than its neighbours' labels. */
+.trigger {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--link-target);
+  height: var(--link-target);
+  margin-block: calc((var(--link-target) - 1.25rem) / -2);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.trigger[data-hovered],
+.trigger[data-pressed] {
+  color: var(--color-accent);
+}
+
+.trigger[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+.trigger svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.popover {
+  max-width: min(24rem, calc(100vw - 2 * var(--space-3)));
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow: var(--shadow-popover);
+}
+
+.dialog {
+  padding: var(--space-3);
+  font-size: var(--font-size-200);
+  line-height: 1.45;
+  outline: none;
+}

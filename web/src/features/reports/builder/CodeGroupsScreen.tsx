@@ -318,7 +318,7 @@ function GroupDialog({
         <TextField
           label="Codes"
           isRequired
-          description={
+          help={
             kind === 'Nibrs'
               ? 'NIBRS offense codes, separated by commas or one to a line (13A, 13B, 220).'
               : 'Texas DPS offense codes of eight digits, separated by commas or one to a line.'

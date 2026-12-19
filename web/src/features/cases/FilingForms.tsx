@@ -352,7 +352,7 @@ function DetailsForm({ kind, caseId, detail, data, filing, ctx, onCancel, onDone
             ]}
             selectedKey={arrestId}
             onSelectionChange={chooseArrest}
-            description="Choosing one names its arrestee and, with no charge listed yet, starts from its charges."
+            help="Choosing one names its arrestee and, with no charge listed yet, starts from its charges."
           />
         )}
         <Choice

@@ -133,13 +133,8 @@ export function NameSearch({
         error={fieldError}
         // The name index search matches a name as the search box does (NameContains, roadmap 1.14 A8): the start of
         // each word, or "Doe, John"; the hint and the empty text say what it takes, never to add the person.
-        description={
-          blocked
-            ? identifierNotSearched
-            : tooMany
-              ? tooManyNameWordsText
-              : 'A name or the start of one, such as "Doe" or "Doe, J".'
-        }
+        description={blocked ? identifierNotSearched : tooMany ? tooManyNameWordsText : undefined}
+        placeholder="Doe or Doe, J"
         inputValue={text}
         onInputChange={(value) => {
           setText(value);

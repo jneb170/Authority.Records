@@ -254,10 +254,11 @@ export function VehicleFields({
               mono
               autoComplete="off"
               maxLength={vinLimits.asTyped}
-              description={
+              description={accepted || undefined}
+              help={
                 isReadOnly
-                  ? accepted || undefined
-                  : `${vinLimits.min} to ${vinLimits.max} letters and digits; spaces and dashes are dropped. A scanned VIN may end with Enter: it does not send the form.${accepted ? ` ${accepted}` : ''}`
+                  ? undefined
+                  : `${vinLimits.min} to ${vinLimits.max} letters and digits; spaces and dashes are dropped. A scanned VIN may end with Enter: it does not send the form.`
               }
               // A keyboard-wedge scanner ends with Enter; here it must not submit a half-filled form.
               onKeyDown={(e) => {
@@ -275,7 +276,7 @@ export function VehicleFields({
             mono
             autoComplete="off"
             maxLength={vehicleLimits.ownerAppliedNumberAsMarked}
-            description={isReadOnly ? undefined : 'A number the owner marked on the vehicle, as marked.'}
+            help={isReadOnly ? undefined : 'A number the owner marked on the vehicle, as marked.'}
           />
         </div>
         {!isReadOnly && pending.length > 0 && (
@@ -380,7 +381,7 @@ export function VehicleFields({
           control={control}
           name="features"
           label={vehicleLabels.features}
-          description={
+          help={
             isReadOnly
               ? undefined
               : 'What the vehicle is: damage, decals, aftermarket parts. What happened on a report goes on the report.'

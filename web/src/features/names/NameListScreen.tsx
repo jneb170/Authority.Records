@@ -450,7 +450,7 @@ function LicenceSearchForm({
       >
         <TextField
           label="Driver’s license number"
-          description="The whole number. It is not kept in the page’s address or history."
+          help="The whole number. It is not kept in the page’s address or history."
           value={number}
           onChange={setNumber}
           error={error}
@@ -635,7 +635,8 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
       <div className={styles.searchMain}>
         <TextField
           label="Part of a name"
-          description='A name or the start of one: "Garza", "Garza, Ana", "Ana Garza" or "Garza 1985".'
+          help="A name or the start of one, last name first or not, with a birth year if you know it."
+          placeholder="Garza, Ana or Garza 1985"
           type="search"
           value={q}
           onChange={setQ}
