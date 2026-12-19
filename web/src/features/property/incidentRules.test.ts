@@ -31,6 +31,19 @@ describe('what the incident’s Property section offers', () => {
     }
   });
 
+  it('offers nothing on an approved report until the user’s amendment is open', () => {
+    const approved = incident('Closed', { reviewStatus: 'Approved' });
+    const shut = incidentPropertyRules(approved, writer);
+    expect(shut.canLink || shut.canUnlink || shut.canRefresh || shut.canEditFacts('7') || shut.canChangeRole('7')).toBe(
+      false,
+    );
+    expect(shut.reason).toMatch(/approved/);
+    const canModify = incidentPropertyRules(approved, writer, { amendmentOpen: false, canModify: true });
+    expect(canModify.reason).toMatch(/press Modify/);
+    const open = incidentPropertyRules(approved, writer, { amendmentOpen: true, canModify: true });
+    expect(open.canLink && open.canUnlink && open.canEditFacts('7')).toBe(true);
+  });
+
   it('keeps a closed report’s copy of each item, and allows the rest', () => {
     const r = incidentPropertyRules(incident('Closed'), writer);
     expect(r.canRefresh).toBe(false);
