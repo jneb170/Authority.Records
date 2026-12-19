@@ -57,6 +57,26 @@ public sealed partial class Incident
     public short? OccurredOnOffsetMinutes { get; private set; }
 
     /// <summary>
+    /// The end of the time the incident occurred over (post-MVP item 2, "When it happened"), in UTC: a burglary found
+    /// hours after the entry occurred from <see cref="OccurredOn"/> to this. Null when it happened at one time or the end
+    /// is not known. Never without <see cref="OccurredOn"/> and never before it (<see cref="EnsureTimesInOrder"/>).
+    /// </summary>
+    public DateTime? OccurredToUtc { get; private set; }
+
+    /// <summary>UTC offset in minutes at <see cref="OccurredToUtc"/> when it was entered (#134), as for <see cref="OccurredOnOffsetMinutes"/>.</summary>
+    public short? OccurredToOffsetMinutes { get; private set; }
+
+    /// <summary>
+    /// When the incident was reported to the agency (post-MVP item 2), in UTC: by default the minute the report was
+    /// started, which its writer can change. Never before <see cref="OccurredOn"/>. NIBRS DE 3 reports its date, with
+    /// Report Date Indicator R, when the occurrence date is not known. Null on a report from before the field existed.
+    /// </summary>
+    public DateTime? ReportedOnUtc { get; private set; }
+
+    /// <summary>UTC offset in minutes at <see cref="ReportedOnUtc"/> when it was entered (#134), as for <see cref="OccurredOnOffsetMinutes"/>.</summary>
+    public short? ReportedOnOffsetMinutes { get; private set; }
+
+    /// <summary>
     /// IANA id of the zone the incident was entered in. The record keeps it when the agency's
     /// <c>TimeZoneId</c> setting changes later (#196, question 2). Null until backfilled.
     /// </summary>
@@ -127,6 +147,13 @@ public sealed partial class Incident
         Description    = request.Details.Description;
         CFSNum         = request.Details.CFSNum;
         TimeZoneId     = request.TimeZone is null ? null : AgencyTimeZone.IanaId(request.TimeZone);
+
+        // Post-MVP item 2: when it was reported, with its offset in the zone the incident keeps.
+        if (request.ReportedOnUtc is { } reported)
+        {
+            ReportedOnUtc = Utc(reported);
+            ReportedOnOffsetMinutes = request.TimeZone is null ? null : AgencyLocalTime.FromUtc(ReportedOnUtc.Value, request.TimeZone).OffsetMinutes;
+        }
 
         Status = RecordStatus.Draft;
 
@@ -206,14 +233,21 @@ public sealed partial class Incident
 
     /// <summary>
     /// Updates all editable details in one call. The incident number must come back as it is: <see cref="CorrectIncidentNumber"/> changes it.
-    /// Add new fields to <see cref="IncidentDetails"/> — this method never changes signature.
+    /// Add new text fields to <see cref="IncidentDetails"/>; the times are the parameters beside it.
     /// </summary>
     /// <param name="agencyTimeZone">
-    /// The agency's zone at save time (#134). When <paramref name="occurredOn"/> changes it was entered now, on a
-    /// screen that shows the agency's zone, so that zone becomes the incident's. When it does not change the
-    /// incident keeps its own zone, or takes this one if it has none yet.
+    /// The agency's zone at save time (#134). When a time changes it was entered now, on a screen that shows the
+    /// agency's zone, so that zone becomes the incident's. When none changes the incident keeps its own zone, or
+    /// takes this one if it has none yet.
     /// </param>
-    public void UpdateDetails(IncidentDetails details, DateTime? occurredOn, IModificationContext context, TimeZoneInfo? agencyTimeZone = null)
+    /// <param name="when">
+    /// The end of the occurrence and when it was reported (post-MVP item 2), as UTC instants. Null leaves both as they
+    /// are, as a caller written before they existed expects.
+    /// </param>
+    /// <exception cref="DomainException">The times are out of order (<see cref="EnsureTimesInOrder"/>).</exception>
+    public void UpdateDetails(
+        IncidentDetails details, DateTime? occurredOn, IModificationContext context, TimeZoneInfo? agencyTimeZone = null,
+        IncidentWhen? when = null)
     {
         details.Validate();
         EnsureCanModify(context);
@@ -222,34 +256,87 @@ public sealed partial class Incident
             EnsureUserOwnsLock(context.UserId);
         EnsureNumberUnchanged(details);
 
+        var occurredTo = when is null ? OccurredToUtc : AsUtc(when.OccurredTo);
+        var reportedOn = when is null ? ReportedOnUtc : AsUtc(when.ReportedOn);
+        EnsureTimesInOrder(occurredOn, occurredTo, reportedOn);
+
         Description = details.Description;
         CFSNum      = details.CFSNum;
         LocalNum    = details.LocalNum;
-        var timeEntered = occurredOn != OccurredOn;
-        OccurredOn  = occurredOn;
-        RecordOccurredOnOffset(agencyTimeZone, timeEntered);
+        var entered = new TimesEntered(occurredOn != OccurredOn, occurredTo != OccurredToUtc, reportedOn != ReportedOnUtc);
+        OccurredOn    = occurredOn;
+        OccurredToUtc = occurredTo;
+        ReportedOnUtc = reportedOn;
+        RecordTimeOffsets(agencyTimeZone, entered);
 
         AddDomainEvent(new IncidentDetailsUpdatedDomainEvent(Id, Details, OccurredOn, LocationId, context.UserId, OccurredOnOffsetMinutes, TimeZoneId, CarriesRecordTime: true));
     }
 
     /// <summary>
-    /// Writes the offset of <see cref="OccurredOn"/> (a UTC instant) into the #134 column beside it. A time just
-    /// entered (<paramref name="timeEntered"/>) was converted to UTC in the agency's current zone, which the screen
-    /// showed, so that zone becomes the incident's (see <see cref="RecordTimeZone.ForWrite"/>); an unchanged time
-    /// keeps the incident's own zone.
+    /// The order the times of an incident keep (post-MVP item 2): an end only with a start and not before it, and a report
+    /// not before the start. Comparisons are between UTC instants. A report taken while the incident was still going on is
+    /// allowed (it may end after it was reported).
     /// </summary>
-    private void RecordOccurredOnOffset(TimeZoneInfo? agencyTimeZone, bool timeEntered)
+    public static void EnsureTimesInOrder(DateTime? occurredOn, DateTime? occurredTo, DateTime? reportedOn)
     {
-        var zone = RecordTimeZone.ForWrite(TimeZoneId, agencyTimeZone, timeEntered, out var recordTimeZoneId);
+        if (occurredTo is { } to)
+        {
+            if (occurredOn is not { } from)
+                throw new DomainException(OccurredToNeedsStartCode, "Enter when it occurred from before when it occurred to.");
+            if (Utc(to) < Utc(from))
+                throw new DomainException(OccurredToBeforeStartCode, "Occurred to can't be before occurred from.");
+        }
+
+        if (reportedOn is { } reported && occurredOn is { } start && Utc(reported) < Utc(start))
+            throw new DomainException(ReportedBeforeStartCode, "Reported on can't be before occurred from.");
+    }
+
+    public const string OccurredToNeedsStartCode = "incident.occurred-to.needs-start";
+    public const string OccurredToBeforeStartCode = "incident.occurred-to.before-start";
+    public const string ReportedBeforeStartCode = "incident.reported-on.before-start";
+
+    private static DateTime Utc(DateTime value) => value.Kind == DateTimeKind.Local
+        ? value.ToUniversalTime()
+        : DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
+    private static DateTime? AsUtc(DateTime? value) => value is { } v ? Utc(v) : null;
+
+    /// <summary>Which of the incident's times a save entered or changed.</summary>
+    private readonly record struct TimesEntered(bool OccurredOn, bool OccurredTo, bool ReportedOn)
+    {
+        public bool Any => OccurredOn || OccurredTo || ReportedOn;
+    }
+
+    /// <summary>
+    /// Writes the offset of each of the incident's times (UTC instants) into the #134 column beside it. A time just
+    /// entered was converted to UTC in the zone the screen showed, so that zone becomes the incident's (see
+    /// <see cref="RecordTimeZone.ForWrite"/>) and the time's offset is taken in it; a time that did not change keeps the
+    /// offset it was entered with (or takes one in the incident's zone when it has none yet).
+    /// </summary>
+    private void RecordTimeOffsets(TimeZoneInfo? agencyTimeZone, TimesEntered entered)
+    {
+        var zone = RecordTimeZone.ForWrite(TimeZoneId, agencyTimeZone, entered.Any, out var recordTimeZoneId);
+        var zoneChanged = !string.Equals(TimeZoneId, recordTimeZoneId, StringComparison.Ordinal);
         TimeZoneId = recordTimeZoneId;
         if (zone is null)
         {
-            // The backfill fills the offset and zone on the next start.
+            // The backfill fills the occurrence's offset and the zone on the next start; readers take the others in the
+            // agency's zone until they are entered again.
             OccurredOnOffsetMinutes = null;
+            OccurredToOffsetMinutes = null;
+            ReportedOnOffsetMinutes = null;
             return;
         }
 
-        OccurredOnOffsetMinutes = OccurredOn is { } occurred ? AgencyLocalTime.FromUtc(occurred, zone).OffsetMinutes : null;
+        // Occurred on is taken in the zone the record keeps on every save, as before this item, except when the zone just
+        // moved because only another time was entered: then, like the others, it keeps the offset it was entered with.
+        OccurredOnOffsetMinutes = Offset(OccurredOn, OccurredOnOffsetMinutes, entered.OccurredOn || !zoneChanged);
+        OccurredToOffsetMinutes = Offset(OccurredToUtc, OccurredToOffsetMinutes, entered.OccurredTo);
+        ReportedOnOffsetMinutes = Offset(ReportedOnUtc, ReportedOnOffsetMinutes, entered.ReportedOn);
+
+        short? Offset(DateTime? utc, short? stored, bool takeNow) => utc is not { } at
+            ? null
+            : takeNow || stored is null ? AgencyLocalTime.FromUtc(at, zone).OffsetMinutes : stored;
     }
 
     /// <summary>

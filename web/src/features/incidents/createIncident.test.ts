@@ -12,6 +12,10 @@ const values = (over: Partial<StartReportValues> = {}): StartReportValues => ({
   description: 'Shoplifting',
   occurredOn: '',
   occurredOnChoice: undefined,
+  occurredTo: '',
+  occurredToChoice: undefined,
+  reportedOn: '',
+  reportedOnChoice: undefined,
   locationId: null,
   charges: [],
   ...over,
@@ -35,8 +39,42 @@ function client(save?: () => Promise<Incident | undefined>) {
 
 describe('start a report', () => {
   it('sends a blank number as null, so the agency generates one', () => {
-    expect(toCreateRequest(values()).incidentNum).toBeNull();
-    expect(toCreateRequest(values({ incidentNum: ' 26-9 ' })).incidentNum).toBe('26-9');
+    expect(toCreateRequest(values(), zone, modes).incidentNum).toBeNull();
+    expect(toCreateRequest(values({ incidentNum: ' 26-9 ' }), zone, modes).incidentNum).toBe('26-9');
+  });
+
+  it('sends Reported on with its offset, and none when it was cleared (the server then takes the minute it creates)', () => {
+    expect(toCreateRequest(values({ reportedOn: '2026-11-26T14:05' }), zone, modes).reportedOn).toBe(
+      '2026-11-26T14:05:00-06:00',
+    );
+    expect(toCreateRequest(values(), zone, modes).reportedOn).toBeNull();
+    // A repeated hour takes the answer given for that time.
+    expect(
+      toCreateRequest(values({ reportedOn: '2026-11-01T01:30', reportedOnChoice: 'later' }), zone, modes).reportedOn,
+    ).toBe('2026-11-01T01:30:00-06:00');
+  });
+
+  it('does not save again for Reported on alone: the create stores it', () => {
+    expect(needsFollowUpSave(values({ reportedOn: '2026-11-26T14:05' }))).toBe(false);
+  });
+
+  it('saves the span after the create, and sends the report time back as the create stored it', async () => {
+    const stored = { ...created, reportedOn: '2026-11-26T20:05:00Z' } as Incident;
+    const c = { create: vi.fn(async () => stored), save: vi.fn(async () => stored) };
+    const v = values({
+      occurredOn: '2026-11-26T02:00',
+      occurredTo: '2026-11-26T06:30',
+      reportedOn: '2026-11-26T14:05',
+    });
+    expect(needsFollowUpSave(v)).toBe(true);
+    await startReport(v, zone, modes, c);
+    expect(c.save).toHaveBeenCalledWith(
+      created.id,
+      expect.objectContaining({
+        occurredOn: '2026-11-26T02:00:00-06:00',
+        when: { occurredTo: '2026-11-26T06:30:00-06:00', reportedOn: '2026-11-26T20:05:00.000Z' },
+      }),
+    );
   });
 
   it('creates only, when nothing beyond the numbers and description was entered', async () => {
@@ -66,6 +104,8 @@ describe('start a report', () => {
       officers: null,
       // The version the create answered, so the follow-up save is not refused (1.25 cleanup B).
       expectedVersion: created.version,
+      // No span; the report time as the create stored it (none on this read-back).
+      when: { occurredTo: null, reportedOn: null },
     });
   });
 

@@ -1,6 +1,9 @@
 import {
   incidentFormSchema,
+  nowLocal,
   occurredOnIso,
+  timeOrderMessages,
+  timeValues,
   toUpdateRequest,
   withLatest,
   type IncidentFormValues,
@@ -15,6 +18,10 @@ const base: IncidentFormValues = {
   description: '',
   occurredOn: '',
   occurredOnChoice: undefined,
+  occurredTo: '',
+  occurredToChoice: undefined,
+  reportedOn: '',
+  reportedOnChoice: undefined,
   locationId: null,
 };
 const modes = (ambiguousLocalTime: string, nonexistentLocalTime: string) => ({
@@ -61,6 +68,88 @@ describe('incident form', () => {
   });
 });
 
+describe('when it happened (post-MVP item 2)', () => {
+  const schema = incidentFormSchema(zone, modes('Ask', 'Reject'));
+  const issues = (v: Partial<IncidentFormValues>) =>
+    schema.safeParse({ ...base, ...v }).error?.issues.map((i) => [i.path[0], i.message]) ?? [];
+
+  it('accepts a span and a report time in order, and the same minute for all three', () => {
+    expect(
+      issues({ occurredOn: '2026-11-26T02:00', occurredTo: '2026-11-26T06:30', reportedOn: '2026-11-26T06:40' }),
+    ).toEqual([]);
+    expect(
+      issues({ occurredOn: '2026-11-26T02:00', occurredTo: '2026-11-26T02:00', reportedOn: '2026-11-26T02:00' }),
+    ).toEqual([]);
+  });
+
+  it('refuses an end with no start, an end before the start and a report before the start, as the server words it', () => {
+    expect(issues({ occurredTo: '2026-11-26T06:30' })).toEqual([['occurredTo', timeOrderMessages.toNeedsStart]]);
+    expect(issues({ occurredOn: '2026-11-26T06:30', occurredTo: '2026-11-26T02:00' })).toEqual([
+      ['occurredTo', timeOrderMessages.toBeforeStart],
+    ]);
+    expect(issues({ occurredOn: '2026-11-26T06:30', reportedOn: '2026-11-26T06:29' })).toEqual([
+      ['reportedOn', timeOrderMessages.reportedBeforeStart],
+    ]);
+  });
+
+  it('refuses an end or a report time in the future', () => {
+    expect(issues({ occurredOn: '2026-11-26T02:00', occurredTo: '2099-01-01T00:00' })).toEqual([
+      ['occurredTo', timeOrderMessages.toInFuture],
+    ]);
+    expect(issues({ reportedOn: '2099-01-01T00:00' })).toEqual([['reportedOn', timeOrderMessages.reportedInFuture]]);
+  });
+
+  it('asks which of a repeated hour is meant for each time on its own', () => {
+    expect(
+      issues({ occurredOn: '2026-11-01T00:30', occurredTo: '2026-11-01T01:30', reportedOn: '2026-11-01T03:00' }),
+    ).toEqual([['occurredToChoice', 'Choose which of the two times you mean.']]);
+    expect(issues({ reportedOn: '2026-11-01T01:30' })).toEqual([
+      ['reportedOnChoice', 'Choose which of the two times you mean.'],
+    ]);
+  });
+
+  it("starts a new report's Reported on at the minute on the agency's clock", () => {
+    // 26 November 2026, 20:05:42 UTC is 14:05 in Chicago (standard time).
+    expect(nowLocal(zone, Date.UTC(2026, 10, 26, 20, 5, 42))).toBe('2026-11-26T14:05');
+  });
+
+  it('opens the stored times on the agency clock, with which of a repeated hour each one is', () => {
+    const incident = {
+      occurredOn: '2026-11-01T06:30:00Z',
+      occurredTo: '2026-11-01T07:30:00Z',
+      reportedOn: '2026-11-01T14:00:00Z',
+    } as Incident;
+    expect(timeValues(incident, zone)).toEqual({
+      occurredOn: '2026-11-01T01:30',
+      occurredOnChoice: 'earlier',
+      occurredTo: '2026-11-01T01:30',
+      occurredToChoice: 'later',
+      reportedOn: '2026-11-01T08:00',
+      reportedOnChoice: undefined,
+    });
+  });
+
+  it('sends untouched times exactly as stored, edited ones as typed, and a cleared end as none', () => {
+    const incident = {
+      id: 'i',
+      occurredOn: '2026-11-26T08:00:17Z',
+      occurredTo: '2026-11-26T12:30:00Z',
+      reportedOn: '2026-11-26T12:40:59Z',
+      locationId: null,
+      details: {},
+    } as unknown as Incident;
+    const loaded = { ...base, ...timeValues(incident, zone) };
+    expect(toUpdateRequest(loaded, incident, zone, undefined, loaded).when).toEqual({
+      occurredTo: '2026-11-26T12:30:00.000Z',
+      reportedOn: '2026-11-26T12:40:59.000Z',
+    });
+    const edited = { ...loaded, occurredTo: '', reportedOn: '2026-11-26T06:45' };
+    const body = toUpdateRequest(edited, incident, zone, undefined, loaded);
+    expect(body.occurredOn).toBe('2026-11-26T08:00:17.000Z');
+    expect(body.when).toEqual({ occurredTo: null, reportedOn: '2026-11-26T06:45:00-06:00' });
+  });
+});
+
 describe('a save after the lock lapsed and was taken again', () => {
   // User A loaded the report and edited the description; A's lock lapsed with that edit on screen. User B then saved
   // a new CFS number. A presses Modify again and saves: B's CFS number must stay.
@@ -90,5 +179,15 @@ describe('a save after the lock lapsed and was taken again', () => {
       }),
     ).toMatchObject({ occurredOn: '2026-11-01T01:30', occurredOnChoice: 'earlier' });
     expect(withLatest({ ...base, occurredOn: '2026-10-01T09:00' }, latest, {})).toMatchObject(latest);
+  });
+
+  it('keeps each of the other times with its own choice, apart from the rest', () => {
+    const latest = { ...base, occurredTo: '2026-11-01T01:30', occurredToChoice: 'later' as const, reportedOn: 'B' };
+    const sent = withLatest(
+      { ...base, occurredTo: '2026-11-01T01:30', occurredToChoice: 'earlier', reportedOn: 'A' },
+      latest,
+      { occurredToChoice: true },
+    );
+    expect(sent).toMatchObject({ occurredTo: '2026-11-01T01:30', occurredToChoice: 'earlier', reportedOn: 'B' });
   });
 });

@@ -83,6 +83,16 @@ public static class IncidentNibrsSupport
         return TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(occurredUtc, DateTimeKind.Utc), AgencyTimeZone.FromConfigValue(zoneId));
     }
 
+    /// <summary>
+    /// The date the report was taken, which DE 3 reports with Report Date Indicator R when the occurrence date is unknown
+    /// (post-MVP item 2): <see cref="Incident.ReportedOnUtc"/> in the zone it was entered in (the agency's zone,
+    /// <paramref name="agencyZone"/>, when its offset is empty), or for a report from before that field the date the record
+    /// was created in the agency's zone.
+    /// </summary>
+    public static DateTime ReportDate(Incident incident, TimeZoneInfo agencyZone) => incident.ReportedOnUtc is { } reported
+        ? Modules.Records.Application.Common.RecordTimes.Incident(reported, incident.ReportedOnOffsetMinutes, incident.TimeZoneId, agencyZone).Local.Date
+        : ToAgencyDate(incident.CreatedAt, agencyZone);
+
     /// <summary>The agency-local calendar date of a UTC instant.</summary>
     public static DateTime ToAgencyDate(DateTime utc, TimeZoneInfo zone) =>
         TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone).Date;

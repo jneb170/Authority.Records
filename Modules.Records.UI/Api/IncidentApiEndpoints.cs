@@ -269,7 +269,7 @@ public static class IncidentApiEndpoints
 
     private static async Task<IResult> CreateAsync(CreateIncidentRequest request, ISender sender, LinkGenerator links, HttpContext http, CancellationToken ct)
     {
-        var recordNumber = await sender.Send(new CreateIncidentCommand(request.ToDetails()), ct);
+        var recordNumber = await sender.Send(new CreateIncidentCommand(request.ToDetails(), request.ReportedOn?.UtcDateTime), ct);
 
         // The create has happened: whatever the read-back says, answer 201 so a client does not create it twice.
         var incident = await ApiRecordWrites.ReadBackAsync(() => sender.Send(new GetIncidentByRecordNumberQuery(recordNumber), ct));
@@ -288,7 +288,8 @@ public static class IncidentApiEndpoints
             request.ChargeIdsToRemove,
             request.OccurredOnTimeZoneId,
             request.ExpectedVersion,
-            request.ToOfficerChoices()), id, sender, users, user, ct);
+            request.ToOfficerChoices(),
+            request.ToWhen()), id, sender, users, user, ct);
 
     private static Task<IResult> OpenAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChangeAsync(new OpenIncidentCommand(id), id, sender, users, user, ct);

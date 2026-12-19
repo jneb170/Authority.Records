@@ -23,7 +23,11 @@ public sealed record SaveIncidentPageCommand(
     Guid? ExpectedVersion = null,
     // Post-MVP item 1: the report's officers of record, the reporting officer and the assisting officers in order; null
     // leaves them as they are.
-    IReadOnlyList<Modules.Records.Domain.Entities.OfficerChoice>? Officers = null) : IRequest, ITargetsRecords
+    IReadOnlyList<Modules.Records.Domain.Entities.OfficerChoice>? Officers = null,
+    // Post-MVP item 2: the end of the time it occurred over and when it was reported, UTC instants the screen converted in
+    // OccurredOnTimeZoneId's zone. Null leaves both as they are (a client written before they existed); given, both are
+    // replaced.
+    IncidentWhen? When = null) : IRequest, ITargetsRecords
 {
     /// <summary>The records it acts on, whose scope its permission must cover (roadmap 1.3, PR 5).</summary>
     public IEnumerable<RecordTarget> Targets => [RecordTarget.Incident(IncidentId)];

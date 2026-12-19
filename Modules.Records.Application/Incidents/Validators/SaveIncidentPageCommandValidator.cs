@@ -1,13 +1,15 @@
 using FluentValidation;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 
 namespace Modules.Records.Application.Incidents.Validators;
 
 public sealed class SaveIncidentPageCommandValidator : AbstractValidator<SaveIncidentPageCommand>
 {
-    public SaveIncidentPageCommandValidator()
+    public SaveIncidentPageCommandValidator(TimeProvider? time = null)
     {
+        var clock = time ?? TimeProvider.System;
         RuleFor(x => x.IncidentId)
             .NotEmpty().WithMessage("Incident is required.");
         RuleFor(x => x.ExpectedVersion).RequiredRecordVersion();
@@ -27,5 +29,25 @@ public sealed class SaveIncidentPageCommandValidator : AbstractValidator<SaveInc
         RuleFor(x => x.OccurredOnTimeZoneId)
             .Must(EntryTimeZone.IsValid)
             .WithMessage(EntryTimeZone.InvalidMessage);
+
+        // Post-MVP item 2: the order the incident keeps (Incident.EnsureTimesInOrder, which refuses the same on any other
+        // path), here so the screen can show each on its field. Instants, compared as such (#134).
+        When(x => x.When?.OccurredTo is not null, () =>
+            RuleFor(x => x.When!.OccurredTo!.Value)
+                .Must((cmd, _) => cmd.OccurredOn is not null)
+                .WithMessage("Enter when it occurred from before when it occurred to.")
+                .Must((cmd, to) => cmd.OccurredOn is not { } from || IncidentTimeRules.NotBefore(to, from))
+                .WithMessage("Occurred to can't be before occurred from.")
+                .Must(to => !IncidentTimeRules.InFuture(to, clock))
+                .WithMessage("Occurred to can't be in the future.")
+                .OverridePropertyName("When.OccurredTo"));
+
+        When(x => x.When?.ReportedOn is not null, () =>
+            RuleFor(x => x.When!.ReportedOn!.Value)
+                .Must((cmd, reported) => cmd.OccurredOn is not { } from || IncidentTimeRules.NotBefore(reported, from))
+                .WithMessage("Reported on can't be before occurred from.")
+                .Must(reported => !IncidentTimeRules.InFuture(reported, clock))
+                .WithMessage(IncidentTimeRules.ReportedInFutureMessage)
+                .OverridePropertyName("When.ReportedOn"));
     }
 }

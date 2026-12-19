@@ -11,6 +11,31 @@ export const occurredOnChoices = [
 ];
 
 type TimeModes = Pick<AgencySettings, 'ambiguousLocalTime' | 'nonexistentLocalTime'> | undefined;
+type Choice = 'earlier' | 'later' | undefined;
+
+/**
+ * The incident's times (post-MVP item 2, "When it happened"): when it occurred from (the stored `occurredOn`, which NIBRS
+ * DE 3 reads), occurred to (the end of a span), and when it was reported. Each is typed on the agency's clock with its
+ * answer for a time the clocks repeat.
+ */
+export const timeFields = ['occurredOn', 'occurredTo', 'reportedOn'] as const;
+export type TimeField = (typeof timeFields)[number];
+export const choiceFields = {
+  occurredOn: 'occurredOnChoice',
+  occurredTo: 'occurredToChoice',
+  reportedOn: 'reportedOnChoice',
+} as const satisfies Record<TimeField, string>;
+type ChoiceField = (typeof choiceFields)[TimeField];
+export type TimeValues = { [F in TimeField]: string } & { [C in ChoiceField]?: Choice };
+
+/** The order the server keeps (SaveIncidentPageCommandValidator, Incident.EnsureTimesInOrder), worded as it words it. */
+export const timeOrderMessages = {
+  toNeedsStart: 'Enter when it occurred from before when it occurred to.',
+  toBeforeStart: "Occurred to can't be before occurred from.",
+  reportedBeforeStart: "Reported on can't be before occurred from.",
+  toInFuture: "Occurred to can't be in the future.",
+  reportedInFuture: "Reported on can't be in the future.",
+} as const;
 
 /**
  * The lengths the server allows (IncidentDetailsValidator): the incident number to its column, since the agency's
@@ -52,58 +77,115 @@ export const incidentFormSchema = (
           : z.string().max(incidentLimits.createDescription, tooLong(incidentLimits.createDescription)),
       occurredOn: z.string(),
       occurredOnChoice: z.enum(['earlier', 'later']).optional(),
+      occurredTo: z.string(),
+      occurredToChoice: z.enum(['earlier', 'later']).optional(),
+      reportedOn: z.string(),
+      reportedOnChoice: z.enum(['earlier', 'later']).optional(),
       /** The chosen location record, or null for none. */
       locationId: z.string().nullable(),
     })
     .superRefine((v, ctx) => {
-      if (!v.occurredOn) return;
-      const r = resolveLocal(v.occurredOn, zone);
-      if (!r) {
-        ctx.addIssue({ code: 'custom', path: ['occurredOn'], message: 'Enter a date and time.' });
-      } else if (r.kind === 'nonexistent' && (modes?.nonexistentLocalTime ?? 'Reject') === 'Reject') {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['occurredOn'],
-          message: `That time does not exist in ${zone}: the clocks went forward. Did you mean ${toLocalInput(r.shifted.instant, zone).replace('T', ' ')}?`,
-        });
-      } else if (r.kind === 'ambiguous' && (modes?.ambiguousLocalTime ?? 'Ask') === 'Ask' && !v.occurredOnChoice) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['occurredOnChoice'],
-          message: 'Choose which of the two times you mean.',
-        });
+      for (const field of timeFields) {
+        const choice = choiceFields[field];
+        const local = v[field];
+        if (!local) continue;
+        const r = resolveLocal(local, zone);
+        if (!r) {
+          ctx.addIssue({ code: 'custom', path: [field], message: 'Enter a date and time.' });
+        } else if (r.kind === 'nonexistent' && (modes?.nonexistentLocalTime ?? 'Reject') === 'Reject') {
+          ctx.addIssue({
+            code: 'custom',
+            path: [field],
+            message: `That time does not exist in ${zone}: the clocks went forward. Did you mean ${toLocalInput(r.shifted.instant, zone).replace('T', ' ')}?`,
+          });
+        } else if (r.kind === 'ambiguous' && (modes?.ambiguousLocalTime ?? 'Ask') === 'Ask' && !v[choice]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [choice],
+            message: 'Choose which of the two times you mean.',
+          });
+        }
       }
+
+      // The order the server refuses to break, compared as instants at the minute the form holds.
+      const from = instantOf(v.occurredOn, v.occurredOnChoice, zone, modes);
+      const to = instantOf(v.occurredTo, v.occurredToChoice, zone, modes);
+      const reported = instantOf(v.reportedOn, v.reportedOnChoice, zone, modes);
+      const now = Date.now();
+      const issue = (path: TimeField, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+      if (v.occurredTo && !v.occurredOn) issue('occurredTo', timeOrderMessages.toNeedsStart);
+      else if (from !== null && to !== null && to < from) issue('occurredTo', timeOrderMessages.toBeforeStart);
+      else if (to !== null && to > now) issue('occurredTo', timeOrderMessages.toInFuture);
+      if (from !== null && reported !== null && reported < from)
+        issue('reportedOn', timeOrderMessages.reportedBeforeStart);
+      else if (reported !== null && reported > now) issue('reportedOn', timeOrderMessages.reportedInFuture);
     });
 
 export type IncidentFormValues = z.infer<ReturnType<typeof incidentFormSchema>>;
 
-/** The instant the form's occurred-on means, with its offset, per the agency's clock-change settings. */
-export function occurredOnIso(values: IncidentFormValues, zone: string, modes: TimeModes): string | null {
-  if (!values.occurredOn) return null;
-  const r = resolveLocal(values.occurredOn, zone);
+/** The instant (ms) a typed time means, per the agency's clock-change settings; null when it is blank or half typed. */
+function instantOf(local: string, choice: Choice, zone: string, modes: TimeModes): number | null {
+  const iso = instantIso(local, choice, zone, modes);
+  return iso === null ? null : utcInstant(iso);
+}
+
+/** The instant a typed time means, with its offset, per the agency's clock-change settings. */
+export function instantIso(local: string, choice: Choice, zone: string, modes: TimeModes): string | null {
+  if (!local) return null;
+  const r = resolveLocal(local, zone);
   if (!r) return null;
   if (r.kind === 'exact') return toOffsetIso(r.instant, r.offset);
   if (r.kind === 'nonexistent') return toOffsetIso(r.shifted.instant, r.shifted.offset);
-  const pick = values.occurredOnChoice ?? (modes?.ambiguousLocalTime === 'AssumeStandard' ? 'later' : 'earlier');
+  const pick = choice ?? (modes?.ambiguousLocalTime === 'AssumeStandard' ? 'later' : 'earlier');
   const chosen = pick === 'later' ? r.later : r.earlier;
   return toOffsetIso(chosen.instant, chosen.offset);
 }
 
+/** The instant the form's occurred-on means, with its offset, per the agency's clock-change settings. */
+export function occurredOnIso(values: IncidentFormValues, zone: string, modes: TimeModes): string | null {
+  return instantIso(values.occurredOn, values.occurredOnChoice, zone, modes);
+}
+
 /**
- * The form's occurred-on for a stored instant: the wall time in the zone and, for a time in a repeated hour, which of
- * the two it is, so opening and saving a record never moves it.
+ * The form's value for a stored instant: the wall time in the zone and, for a time in a repeated hour, which of the two
+ * it is, so opening and saving a record never moves it.
  */
+function localValue(stored: string | null | undefined, zone: string): { local: string; choice: Choice } {
+  if (!stored) return { local: '', choice: undefined };
+  const instant = utcInstant(stored);
+  const local = toLocalInput(instant, zone);
+  const r = resolveLocal(local, zone);
+  const minute = Math.floor(instant / 60_000) * 60_000;
+  return { local, choice: r?.kind === 'ambiguous' ? (r.later.instant === minute ? 'later' : 'earlier') : undefined };
+}
+
+/** The form's three times for the stored ones (see `localValue`). */
+export function timeValues(incident: Incident, zone: string): TimeValues {
+  const on = localValue(incident.occurredOn, zone);
+  const to = localValue(incident.occurredTo, zone);
+  const reported = localValue(incident.reportedOn, zone);
+  return {
+    occurredOn: on.local,
+    occurredOnChoice: on.choice,
+    occurredTo: to.local,
+    occurredToChoice: to.choice,
+    reportedOn: reported.local,
+    reportedOnChoice: reported.choice,
+  };
+}
+
+/** The form's occurred-on for a stored instant (see `timeValues`). */
 export function occurredOnValues(
   incident: Incident,
   zone: string,
 ): Pick<IncidentFormValues, 'occurredOn' | 'occurredOnChoice'> {
-  if (!incident.occurredOn) return { occurredOn: '', occurredOnChoice: undefined };
-  const instant = utcInstant(incident.occurredOn);
-  const occurredOn = toLocalInput(instant, zone);
-  const r = resolveLocal(occurredOn, zone);
-  const minute = Math.floor(instant / 60_000) * 60_000;
-  const occurredOnChoice = r?.kind === 'ambiguous' ? (r.later.instant === minute ? 'later' : 'earlier') : undefined;
+  const { occurredOn, occurredOnChoice } = timeValues(incident, zone);
   return { occurredOn, occurredOnChoice };
+}
+
+/** Now, on the zone's clock, to the minute: the value a new report's Reported on starts with. */
+export function nowLocal(zone: string, now = Date.now()): string {
+  return toLocalInput(Math.floor(now / 60_000) * 60_000, zone);
 }
 
 /**
@@ -119,15 +201,21 @@ export function withLatest(
   dirty: Partial<Record<keyof IncidentFormValues, unknown>>,
 ): IncidentFormValues {
   const edited = (k: keyof IncidentFormValues) => Boolean(dirty[k]);
-  const time = edited('occurredOn') || edited('occurredOnChoice');
+  // Each time and its which-occurrence answer go together.
+  const time = (f: TimeField) => edited(f) || edited(choiceFields[f]);
+  const pick = (f: TimeField) => (time(f) ? values : latest);
   return {
     incidentNum: edited('incidentNum') ? values.incidentNum : latest.incidentNum,
     cfsNum: edited('cfsNum') ? values.cfsNum : latest.cfsNum,
     localNum: edited('localNum') ? values.localNum : latest.localNum,
     description: edited('description') ? values.description : latest.description,
     locationId: edited('locationId') ? values.locationId : latest.locationId,
-    occurredOn: time ? values.occurredOn : latest.occurredOn,
-    occurredOnChoice: time ? values.occurredOnChoice : latest.occurredOnChoice,
+    occurredOn: pick('occurredOn').occurredOn,
+    occurredOnChoice: pick('occurredOn').occurredOnChoice,
+    occurredTo: pick('occurredTo').occurredTo,
+    occurredToChoice: pick('occurredTo').occurredToChoice,
+    reportedOn: pick('reportedOn').reportedOn,
+    reportedOnChoice: pick('reportedOn').reportedOnChoice,
   };
 }
 
@@ -141,30 +229,37 @@ export const noChargeChanges: ChargeChanges = { add: [], remove: [] };
 
 /**
  * The PUT body. A save replaces every field (UpdateIncidentRequest), so what this screen does not edit is sent back
- * as the record has it, and an occurred-on the user did not touch exactly as stored (seconds included), in UTC.
+ * as the record has it, and a time the user did not touch exactly as stored (seconds included), in UTC. The span's end
+ * and the report time go in `when`, which replaces both (post-MVP item 2).
  */
 export function toUpdateRequest(
   values: IncidentFormValues,
   incident: Incident,
   zone: string,
   modes: TimeModes,
-  loaded: Pick<IncidentFormValues, 'occurredOn' | 'occurredOnChoice'>,
+  loaded: TimeValues,
   charges: ChargeChanges = noChargeChanges,
 ): UpdateIncidentRequest {
-  const unchanged = values.occurredOn === loaded.occurredOn && values.occurredOnChoice === loaded.occurredOnChoice;
-  const occurredOn =
-    unchanged && incident.occurredOn
-      ? new Date(utcInstant(incident.occurredOn)).toISOString()
-      : occurredOnIso(values, zone, modes);
+  const send = (field: TimeField, stored: string | null | undefined) => {
+    const choice = choiceFields[field];
+    const unchanged = values[field] === loaded[field] && values[choice] === loaded[choice];
+    return unchanged && stored
+      ? new Date(utcInstant(stored)).toISOString()
+      : instantIso(values[field], values[choice], zone, modes);
+  };
   return {
     incidentNum: values.incidentNum.trim(),
     cfsNum: values.cfsNum,
     localNum: values.localNum,
     description: values.description,
     locationId: values.locationId,
-    occurredOn,
+    occurredOn: send('occurredOn', incident.occurredOn),
     occurredOnTimeZoneId: zone,
     chargeIdsToAdd: charges.add,
     chargeIdsToRemove: charges.remove,
+    when: {
+      occurredTo: send('occurredTo', incident.occurredTo),
+      reportedOn: send('reportedOn', incident.reportedOn),
+    },
   } satisfies UpdateIncidentRequest;
 }

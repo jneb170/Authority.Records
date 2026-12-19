@@ -184,10 +184,13 @@ internal static class DemoRelease
             Description = "Stalking: Marisol Venn reports that a former partner has repeatedly followed her and waited near her bus stop.",
             CFSNum = StalkingCfs,
         };
+        // An evening twenty days ago, on the agency's clock: before the form and both requests, which arrive at most fifteen
+        // calendar days ago (nine business days, a holiday week included). Reported an hour later (post-MVP item 2).
+        var occurredOn = TimeZoneInfo.ConvertTimeToUtc(Today().AddDays(-OccurredDaysAgo).ToDateTime(new TimeOnly(18, 40)), Zone);
         var incident = await FindReportAsync(db, agencyId);
         if (incident is null)
         {
-            var recordNumber = await sender.Send(new CreateIncidentCommand(details));
+            var recordNumber = await sender.Send(new CreateIncidentCommand(details, ReportedOn: occurredOn.AddHours(1)));
             incident = await db.Incidents.AsNoTracking().Where(i => i.RecordNumber == recordNumber && i.AgencyId == agencyId)
                 .Select(i => new Report(i.Id, i.IncidentNum, i.Status, i.ReviewStatus, i.LocationId)).SingleAsync();
         }
@@ -212,9 +215,7 @@ internal static class DemoRelease
                 await sender.Send(new SaveIncidentPageCommand(
                     id, details with { IncidentNum = incident.IncidentNum },
                     LocationId: locationId,
-                    // An evening twenty days ago, on the agency's clock: before the form and both requests, which arrive at
-                    // most fifteen calendar days ago (nine business days, a holiday week included).
-                    OccurredOn: TimeZoneInfo.ConvertTimeToUtc(Today().AddDays(-OccurredDaysAgo).ToDateTime(new TimeOnly(18, 40)), Zone),
+                    OccurredOn: occurredOn,
                     ChargeIdsToAdd: stalking is { } toAdd && !charged ? [toAdd] : null,
                     ExpectedVersion: version));
             }
