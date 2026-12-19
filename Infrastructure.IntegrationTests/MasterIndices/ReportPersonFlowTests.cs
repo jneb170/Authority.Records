@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Involvements.Commands.RefreshReportPerson;
@@ -274,10 +275,52 @@ public sealed class ReportPersonFlowTests : MasterIndexHarness
         var citationRow = persons.Arrestees.Single(a => a.RecordType == "Citation");
         Assert.Equal("Evans, Tom", citationRow.DisplayName);
         Assert.Equal(26, citationRow.AgeAtTime);
+        Assert.All(persons.Arrestees, a => Assert.False(a.NameNotInIndex));
+        Assert.All(persons.Arrestees, a => Assert.Equal(NameTypes.Person, a.NameType));
 
         // Nothing was copied onto the incident: the arrest and citation stay the only source.
         await using var check = CreateDb();
         Assert.False(await check.NameInvolvements.AnyAsync(x => x.OwnerId == incidentId));
+    }
+
+    [Fact]
+    public async Task ALinkedArrestWhoseNameRecordIsDeleted_ShowsItsCopy_AndSaysTheNameIsNotInTheIndex()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-007002");
+        var arrested = await CreateNameAsync("Diaz", "Rosa", Dob);
+        await Send(new CreateArrestCommand(arrested, new DateTime(2026, 6, 1, 10, 0, 0), [await RecordNumberOfIncidentAsync(incidentId)], "AR-26-002"));
+
+        await Send(new SoftDeleteNameCommand(arrested));
+
+        // The arrest's own copy still names the person, but the name cannot be linked as a NIBRS offender (usability item 6).
+        var arrest = Assert.Single((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId))).Arrestees);
+        Assert.Equal("Diaz, Rosa", arrest.DisplayName);
+        Assert.Equal(arrested, arrest.NameId);
+        Assert.True(arrest.NameNotInIndex);
+
+        // A reader without name.read links no name, and is told nothing of the name record.
+        ActWith(Permissions.All.Where(p => p != Permissions.NameRead).ToHashSet());
+        Assert.False(Assert.Single((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId))).Arrestees).NameNotInIndex);
+    }
+
+    [Fact]
+    public async Task ACitationToABusiness_SaysItsDefendantIsABusiness()
+    {
+        var incidentId = await CreateIncidentAsync(number: "26-007003");
+        var store = await CreateNameAsync("Acme Hardware", null, nameType: NameTypes.Business);
+        await using (var db = CreateDb())
+        {
+            var citation = new Citation(JurisdictionId, AgencyA, "Sale to a minor", new DateTime(2026, 6, 2), "CT-26-003");
+            citation.UpdateDetails("Sale to a minor", new DateTime(2026, 6, 2), null, "CT-26-003", store, new UserModificationContext(UserA));
+            db.Citations.Add(citation);
+            db.IncidentCitationLinks.Add(new IncidentCitationLink(JurisdictionId, incidentId, citation.Id, UserA));
+            await db.SaveChangesAsync();
+        }
+
+        // A business is never a NIBRS offender, so the screen offers it to none (usability item 6).
+        var cited = Assert.Single((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, incidentId))).Arrestees);
+        Assert.Equal("Acme Hardware", cited.DisplayName);
+        Assert.Equal(NameTypes.Business, cited.NameType);
     }
 
     [Fact]

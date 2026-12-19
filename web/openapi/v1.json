@@ -14945,12 +14945,18 @@
               "string"
             ]
           },
+          "nameNotInIndex": {
+            "type": "boolean"
+          },
           "nameRecordNumber": {
             "format": "int64",
             "type": [
               "null",
               "integer"
             ]
+          },
+          "nameType": {
+            "type": "string"
           },
           "nameWithheld": {
             "type": "boolean"

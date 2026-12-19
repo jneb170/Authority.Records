@@ -119,7 +119,11 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         var arresteeDtos = arrestees
             .Select(a => new LinkedArresteeDto(
                 a.RecordType, a.RecordId, a.RecordNumber, a.RecordNum, a.Date, a.NameId, a.NameRecordNumber,
-                a.DisplayName, a.DateOfBirth, PersonAge.On(a.DateOfBirth, a.Date), Label(a.SexId), Label(a.RaceId)))
+                a.DisplayName, a.DateOfBirth, PersonAge.On(a.DateOfBirth, a.Date), Label(a.SexId), Label(a.RaceId))
+            {
+                NameType = a.NameType,
+                NameNotInIndex = a.NameNotInIndex,
+            })
             .OrderBy(a => a.Date)
             .ThenBy(a => a.RecordNumber)
             .ToList();
@@ -190,7 +194,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         if (screen.Person(a.NameId, a.DisplayName, a.DateOfBirth) is not { } shown)
             return a;
         return shown.Hide
-            ? a with { NameId = null, NameRecordNumber = null, DisplayName = shown.NameCell, DateOfBirth = null, Pseudonym = shown.Pseudonym, NameWithheld = true }
+            ? a with { NameId = null, NameRecordNumber = null, DisplayName = shown.NameCell, DateOfBirth = null, Pseudonym = shown.Pseudonym, NameWithheld = true, NameNotInIndex = false }
             : a with { Pseudonym = shown.Pseudonym };
     }
 
@@ -266,6 +270,10 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
                 .ToDictionaryAsync(n => n.Id, cancellationToken);
         long? IndexNumber(Name? name, long? source) => canReadNames ? name?.RecordNumber ?? source : null;
 
+        // A name the record holds that the reader's name index does not find (deleted, or hidden from them): the row is the
+        // record's own copy, and the name cannot be linked anywhere else (ActiveNames.FindAsync finds it no more).
+        bool NotInIndex(Guid? nameId, Name? name) => canReadNames && nameId is not null && name is null;
+
         foreach (var a in arrests)
         {
             var name = a.NameId is { } id ? names.GetValueOrDefault(id) : null;
@@ -275,7 +283,8 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
 
             result.Add(s is not null
                 ? new Arrestee("Arrest", a.Id, a.RecordNumber, a.ArrestNum, a.ArrestedAt, a.NameId, IndexNumber(name, s.SourceNameRecordNumber),
-                    DisplayName(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName), s.DateOfBirth, s.SexId, s.RaceId)
+                    DisplayName(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName), s.DateOfBirth, s.SexId, s.RaceId,
+                    s.NameType, NotInIndex(a.NameId, name))
                 : FromName("Arrest", a.Id, a.RecordNumber, a.ArrestNum, a.ArrestedAt, name!));
         }
 
@@ -288,7 +297,8 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
 
             result.Add(s is not null
                 ? new Arrestee("Citation", c.Id, c.RecordNumber, c.CitationNum, c.IssueDate, c.DefendantNameId, IndexNumber(name, s.SourceNameRecordNumber),
-                    DisplayName(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName), s.DateOfBirth, s.SexId, s.RaceId)
+                    DisplayName(s.NameType, s.LastOrBusinessName, s.FirstName, s.MiddleName), s.DateOfBirth, s.SexId, s.RaceId,
+                    s.NameType, NotInIndex(c.DefendantNameId, name))
                 : FromName("Citation", c.Id, c.RecordNumber, c.CitationNum, c.IssueDate, name!));
         }
 
@@ -297,7 +307,8 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
 
     private static Arrestee FromName(string type, Guid id, long recordNumber, string? number, DateTime date, Name name) =>
         new(type, id, recordNumber, number, date, name.Id, name.RecordNumber,
-            DisplayName(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName), name.DateOfBirth, name.SexId, name.RaceId);
+            DisplayName(name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName), name.DateOfBirth, name.SexId, name.RaceId,
+            name.NameType, NameNotInIndex: false);
 
     private static IEnumerable<Guid> SnapshotPicklistIds(ReportPersonSnapshot s) =>
         new[] { s.SuffixId, s.SexId, s.RaceId, s.EthnicityId, s.HairColorId, s.EyeColorId, s.SkinToneId }
@@ -348,5 +359,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         string DisplayName,
         DateTime? DateOfBirth,
         Guid? SexId,
-        Guid? RaceId);
+        Guid? RaceId,
+        string NameType,
+        bool NameNotInIndex);
 }

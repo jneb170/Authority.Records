@@ -17,7 +17,7 @@ Ranked, most important first:
 3. Incident has one Occurred on; add occurred from/to and a reported date defaulting to now.
 4. One shared date-time field: types 1430/14:30/2:30p, Now button, agency clock (incidents use datetime-local). BUILT (the frontend-shell spec's "As built: `DateTimeField`"): every date-and-time entry in the React app.
 5. Unknown/unidentified person from Add person on the incident, with age range and description. BUILT (the web-incidents spec's "As built: unidentified person from Add person").
-6. NIBRS victims/offenders: offer the report's own people first ("Add from people").
+6. NIBRS victims/offenders: offer the report's own people first ("Add from people"). BUILT (the web-incidents spec's "As built: NIBRS victims and offenders from the report's people"): the victim and offender editors list the report's people above the name search.
 7. Warn, don't block, on drafts: citation court on save, arrest type on create; block at issue/finalize. BUILT (usability item 7 PR; `rulings/usability.md`, the web-arrests and web-citations specs' "As built: warn, don't block, on drafts").
 8. New citation opens in Modify at Vehicle; reorder record cards to the Texas form.
 9. One height parser (510, 5-10, 5'10", 70) for names, arrests, citations. BUILT (the frontend-shell spec's "As built: `HeightField`"): every height entered in the React app.

@@ -1,4 +1,5 @@
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -201,6 +202,7 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
         Assert.True(arrestee.NameWithheld);
         Assert.Null(arrestee.NameId);
         Assert.Null(arrestee.DateOfBirth);
+        Assert.False(arrestee.NameNotInIndex);
         Assert.Equal("A.B. (pseudonym)", arrest.SuspectName);
         Assert.True(arrest.NameWithheld);
         Assert.Null(arrest.NameId);
@@ -208,6 +210,21 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
         var linked = relationships!.Groups.Single(g => g.Title == "Linked Arrests").Items.Single();
         Assert.DoesNotContain("Pseudovictim", linked.Subtitle ?? "");
         Assert.Contains("A.B. (pseudonym)", linked.Subtitle ?? "");
+    }
+
+    [Fact]
+    public async Task A_dual_arrest_withheld_by_the_pseudonym_says_nothing_of_the_name_record_even_once_deleted()
+    {
+        var report = await ReportAsync();
+        await Send(new CreateArrestCommand(report.VictimNameId, DateTime.UtcNow.Date.AddDays(-1).AddHours(9), [report.RecordNumber], "AR-26-PSS2"));
+        await Send(new SoftDeleteNameCommand(report.VictimNameId));
+        ActWith(NonHolder);
+
+        // Withheld: no name id, so nothing to link, and no word of whether the record is still in the index.
+        var arrestee = Assert.Single((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Incident, report.IncidentId))).Arrestees);
+        Assert.True(arrestee.NameWithheld);
+        Assert.Null(arrestee.NameId);
+        Assert.False(arrestee.NameNotInIndex);
     }
 
     [Fact]
