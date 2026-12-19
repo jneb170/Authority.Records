@@ -1,8 +1,9 @@
 import type React from 'react';
-import { useId, type ReactNode } from 'react';
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Button as AriaButton,
   Checkbox as AriaCheckbox,
+  ComboBox,
   DropZone,
   FieldError,
   FileTrigger,
@@ -21,6 +22,7 @@ import {
 import { Check, ChevronDown, Paperclip } from 'lucide-react';
 import { FieldHelpText, InfoTip } from './InfoTip';
 import infoTipStyles from './InfoTip.module.css';
+import { filterOptions, longListSize, prepareOptions } from './optionFilter';
 import styles from './fields.module.css';
 
 interface FieldChrome {
@@ -219,6 +221,22 @@ export function SelectField({
   id,
   ...props
 }: SelectFieldProps) {
+  if (options.length > longListSize)
+    return (
+      <LongSelectField
+        {...props}
+        label={label}
+        description={description}
+        help={help}
+        error={error}
+        isRequired={isRequired}
+        className={className}
+        options={options}
+        onSelectionChange={onSelectionChange}
+        placeholder={placeholder}
+        id={id}
+      />
+    );
   return (
     <Select
       {...props}
@@ -246,6 +264,149 @@ export function SelectField({
         </ListBox>
       </Popover>
     </Select>
+  );
+}
+
+const moreKey = '__select-field-more__';
+
+/** The text typed into `before` to make `after`, when `after` is `before` with letters added at one place. */
+function insertedInto(before: string, after: string): string | null {
+  if (after.length <= before.length) return null;
+  let start = 0;
+  while (start < before.length && before[start] === after[start]) start += 1;
+  const tail = before.length - start;
+  if (after.slice(after.length - tail) !== before.slice(start)) return null;
+  return after.slice(start, after.length - tail);
+}
+
+type LongEntry = { id: string; label: string; more?: true };
+
+/**
+ * A SelectField over a list longer than `longListSize` (the NCIC vehicle and gun makes run to thousands): a combobox
+ * that shows the best `shownMatches` matches for what is typed, by code or by any word of the name, rather than a
+ * list of every option, which takes seconds to open and to scroll. The chosen option and the empty one ("Not set",
+ * "Any") are always in the list, so the choice can be read back and cleared. Leaving the box with a code typed in
+ * full chooses that code; anything else typed is dropped and the choice stays as it was.
+ */
+function LongSelectField({
+  label,
+  description,
+  help,
+  error,
+  isRequired,
+  className,
+  options,
+  selectedKey,
+  defaultSelectedKey,
+  onSelectionChange,
+  placeholder,
+  isDisabled,
+  id,
+}: SelectFieldProps) {
+  const [ownKey, setOwnKey] = useState(defaultSelectedKey ?? null);
+  const current = selectedKey ?? ownKey;
+  // The text typed since the last choice; null while the box shows the choice itself.
+  const [query, setQuery] = useState<string | null>(null);
+  const empty = options.find((o) => o.id === '');
+  const prepared = useMemo(() => prepareOptions(options.filter((o) => o.id !== '')), [options]);
+  const chosen = current === null ? undefined : options.find((o) => o.id === current);
+  const { shown, total } = useMemo(() => filterOptions(prepared, query ?? ''), [prepared, query]);
+
+  const entries: LongEntry[] = [];
+  if (empty) entries.push(empty);
+  entries.push(...shown);
+  if (chosen && chosen.id !== '' && !shown.some((o) => o.id === chosen.id)) entries.push(chosen);
+  if (total > shown.length)
+    entries.push({
+      id: moreKey,
+      label: `${shown.length} of ${total.toLocaleString()} shown. Type more of the code or name to narrow the list.`,
+      more: true,
+    });
+
+  // The name of an option just chosen: React Aria writes it into the box in the same event, before this field has
+  // rendered the choice, and that is not text typed.
+  const justChosen = useRef<string | null>(null);
+  const choose = (key: string) => {
+    justChosen.current = options.find((o) => o.id === key)?.label ?? null;
+    setQuery(null);
+    if (selectedKey === undefined) setOwnKey(key);
+    if (key !== current) onSelectionChange?.(key);
+  };
+
+  // Leaving the box with a code typed in full chooses it; other text is dropped and the choice stays.
+  const leave = () => {
+    if (query === null) return;
+    const typed = query.trim().toLowerCase();
+    const exact = typed ? options.find((o) => o.id !== '' && o.id.toLowerCase() === typed) : undefined;
+    if (exact) choose(exact.id);
+    else setQuery(null);
+  };
+
+  return (
+    <ComboBox
+      items={entries}
+      inputValue={query ?? chosen?.label ?? ''}
+      onInputChange={(text) => {
+        const shown = chosen?.label ?? '';
+        if (text === shown || text === justChosen.current) setQuery(null);
+        // Typed into the choice shown in the box (a click put the caret inside it): the typed letters are a new
+        // search, not an edit of the name.
+        else if (query === null && shown) setQuery(insertedInto(shown, text) ?? text);
+        else setQuery(text);
+      }}
+      selectedKey={current}
+      onSelectionChange={(key) => {
+        if (key !== null && key !== moreKey) choose(String(key));
+      }}
+      onOpenChange={(isOpen, trigger) => {
+        // The chevron opens the list from the top, not narrowed to the choice's own name.
+        if (isOpen && trigger === 'manual') setQuery(null);
+      }}
+      disabledKeys={[moreKey]}
+      allowsEmptyCollection
+      isRequired={isRequired}
+      isDisabled={isDisabled}
+      isInvalid={Boolean(error)}
+      validationBehavior="aria"
+      className={[styles.field, className].filter(Boolean).join(' ')}
+    >
+      <FieldLabel label={label} isRequired={isRequired} help={help} />
+      <div className={styles.comboControl}>
+        <Input
+          id={id}
+          className={`${styles.control} ${styles.comboInput}`}
+          placeholder={placeholder}
+          autoComplete="off"
+          spellCheck={false}
+          // Typing replaces the choice shown in the box rather than adding to it: the choice is selected on focus.
+          onFocus={(e) => {
+            if (query === null) e.currentTarget.select();
+          }}
+          // On Tab as well as on blur: React Aria puts the choice back in the box on Tab, before the blur.
+          onKeyDown={(e) => {
+            if (e.key === 'Tab') leave();
+          }}
+          onBlur={leave}
+        />
+        <AriaButton className={styles.comboButton} aria-label="Show choices">
+          <ChevronDown aria-hidden="true" className={styles.chevron} />
+        </AriaButton>
+      </div>
+      <FieldDescription description={description} help={help} />
+      <FieldError className={styles.error}>{error}</FieldError>
+      <Popover className={`${styles.popover} ${styles.longPopover}`}>
+        <ListBox<LongEntry>
+          className={styles.listbox}
+          renderEmptyState={() => <p className={styles.noMatches}>No matches.</p>}
+        >
+          {(entry) => (
+            <ListBoxItem id={entry.id} textValue={entry.label} className={entry.more ? styles.moreNote : styles.option}>
+              {entry.label}
+            </ListBoxItem>
+          )}
+        </ListBox>
+      </Popover>
+    </ComboBox>
   );
 }
 
