@@ -112,6 +112,54 @@
   outline: none;
 }
 
+/* A long list (SelectField over more than longListSize options): a box to type in, with a chevron that opens the
+   list. The NCIC make names run to 200 characters, so the list is no wider than a reading column and a name wraps
+   rather than stretching the popover across the screen. */
+.comboControl {
+  position: relative;
+}
+
+.comboInput {
+  padding-right: calc(var(--space-3) + var(--touch-target));
+  text-overflow: ellipsis;
+}
+
+.comboButton {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-target);
+  border: 0;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.comboButton[data-focus-visible] {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.longPopover {
+  max-width: max(var(--trigger-width), min(40rem, calc(100vw - 2 * var(--space-3))));
+}
+
+.longPopover .option {
+  overflow-wrap: anywhere;
+}
+
+.moreNote,
+.noMatches {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-200);
+}
+
 .option[data-focused] {
   background: var(--color-accent-subtle);
 }
