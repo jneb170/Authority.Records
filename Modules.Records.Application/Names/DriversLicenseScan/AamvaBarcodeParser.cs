@@ -41,10 +41,10 @@ public static class AamvaBarcodeParser
     public const string NothingScannedMessage = "Nothing was scanned.";
 
     public const string TooLongMessage =
-        "The scan is too long to be a driver licence barcode. Scan only the large barcode on the back of the card.";
+        "The scan is too long to be a driver license barcode. Scan only the large barcode on the back of the card.";
 
     public const string NotALicenseMessage =
-        "This doesn't look like a driver licence or ID card barcode. Scan the large barcode on the back of the card, or type the details in.";
+        "This doesn't look like a driver license or ID card barcode. Scan the large barcode on the back of the card, or type the details in.";
 
     public const string NoHeaderWarning =
         "The scan had no AAMVA header, so the fields were found by their identifiers. Check each one against the card.";

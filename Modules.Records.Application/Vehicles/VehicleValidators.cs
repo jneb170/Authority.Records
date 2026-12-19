@@ -40,7 +40,7 @@ public sealed class VehicleDetailsValidator : AbstractValidator<VehicleDetailsIn
         RuleFor(x => x.SecondaryColorCode)
             .Empty()
             .When(x => string.IsNullOrWhiteSpace(x.PrimaryColorCode))
-            .WithMessage("A second colour needs a first colour.");
+            .WithMessage("A second color needs a first color.");
         RuleFor(x => x.ModelCode)
             .MaximumLength(Vehicle.ModelCodeMaxLength)
             .Must(c => string.IsNullOrWhiteSpace(c) || c.Trim().All(char.IsAsciiLetterOrDigit))

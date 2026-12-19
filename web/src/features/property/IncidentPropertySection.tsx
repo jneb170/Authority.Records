@@ -388,7 +388,7 @@ function Facts({ entry, zone, clock }: { entry: ReportProperty; zone: string; cl
           {entry.ownerAppliedNumberAsMarked}
         </Fact>
       )}
-      {entry.color && <Fact label="Colour">{entry.color}</Fact>}
+      {entry.color && <Fact label="Color">{entry.color}</Fact>}
       {entry.quantity != null && <Fact label="Quantity">{entry.quantity.toLocaleString('en-US')}</Fact>}
       <Fact label="Total value">{value ?? 'Not recorded'}</Fact>
       {source && <Fact label="Whose estimate">{source}</Fact>}

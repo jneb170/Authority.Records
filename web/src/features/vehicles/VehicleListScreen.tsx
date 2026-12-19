@@ -370,12 +370,12 @@ function Filters({ params, onApply }: { params: VehicleListParams; onApply: (f: 
         typedHint="The NCIC style code (VST)."
       />
       <CodeFilter
-        label="Colour"
+        label="Color"
         picklist={VehiclePicklists.color}
         value={values.color}
         onChange={(color) => set({ color })}
         showCode={false}
-        typedHint="The NCIC colour code (VCO): the first or second colour."
+        typedHint="The NCIC color code (VCO): the first or second color."
       />
       <SelectField
         label="Vehicle type"

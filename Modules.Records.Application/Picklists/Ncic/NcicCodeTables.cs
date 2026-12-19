@@ -39,7 +39,7 @@ public static class NcicCodeTables
     /// <summary>The release in a few words, for screens.</summary>
     public const string SourceSummary = "NIEM 6.0 (April 2025)";
     public const string SourceUrl = "https://github.com/niemopen/niem-model";
-    public const string Licence = "Creative Commons Attribution 4.0";
+    public const string License = "Creative Commons Attribution 4.0";
 
     private const string ResourcePrefix = "Modules.Records.Application.NcicCodeTables.";
     private const string Header = "value\tlabel";
@@ -50,13 +50,13 @@ public static class NcicCodeTables
         new(PicklistTypes.Sex,          "SEX", "Sex"),
         new(PicklistTypes.Race,         "RAC", "Race"),
         new(PicklistTypes.Ethnicity,    "ETN", "Ethnicity"),
-        new(PicklistTypes.HairColor,    "HAI", "Hair colour"),
-        new(PicklistTypes.EyeColor,     "EYE", "Eye colour"),
+        new(PicklistTypes.HairColor,    "HAI", "Hair color"),
+        new(PicklistTypes.EyeColor,     "EYE", "Eye color"),
         new(PicklistTypes.SkinTone,     "SKN", "Skin tone"),
-        new(PicklistTypes.VehicleColor, "VCO", "Vehicle colour"),
+        new(PicklistTypes.VehicleColor, "VCO", "Vehicle color"),
         new(PicklistTypes.VehicleMake,  "VMA", "Vehicle make and brand name"),
         new(PicklistTypes.VehicleStyle, "VST", "Vehicle style"),
-        new(PicklistTypes.PlateType,    "LIT", "Licence plate type"),
+        new(PicklistTypes.PlateType,    "LIT", "License plate type"),
         new(PicklistTypes.GunType,      "TYP", "Gun type"),
         new(PicklistTypes.GunMake,      "MAK", "Gun make"),
         new(PicklistTypes.ArticleType,  "TYP", "Article type"),
