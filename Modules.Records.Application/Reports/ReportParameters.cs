@@ -112,7 +112,7 @@ public enum ReportComparison
 [JsonConverter(typeof(JsonStringEnumConverter<ReportDateBasis>))]
 public enum ReportDateBasis
 {
-    /// <summary>When the offense occurred, in the incident's own zone; the entered date when that is unknown, as NIBRS DE 3.</summary>
+    /// <summary>When the offense occurred, in the incident's own zone; the reported date, else the entered date, when that is unknown, as NIBRS DE 3.</summary>
     Occurred,
 
     /// <summary>The agency-local date the record was entered.</summary>

@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Search.Sources;
 
@@ -47,15 +49,25 @@ internal sealed class IncidentSearchSource : ISearchSource
         var m = ReportNumberMatch.For(context.Term);
         var rows = await context.Db.IncidentReadModels.AsNoTracking().WhereVisibleTo(context.Access)
             .Where(r => ids.Contains(r.Id))
-            .Select(r => new { r.Id, r.RecordNumber, r.IncidentNum, r.CFSNum, r.LocalNum, r.OccurredOn, r.Status })
+            .Select(r => new
+            {
+                r.Id, r.RecordNumber, r.IncidentNum, r.CFSNum, r.LocalNum, r.OccurredOn, r.OccurredOnOffsetMinutes,
+                r.ReportedOnUtc, r.ReportedOnOffsetMinutes, r.TimeZoneId, r.Status,
+            })
             .ToDictionaryAsync(r => r.Id, cancellationToken);
+        var zone = AgencyTimeZone.FromConfigValue(context.Settings.Effective(ConfigurationKeys.TimeZoneId));
+        // The incident's date in its own zone (#134), not the UTC one: when it occurred, else when it was reported
+        // (post-MVP item 2).
+        DateOnly? DateOf(DateTime? utc, short? offset, string? zoneId) => utc is { } at
+            ? DateOnly.FromDateTime(RecordTimes.Incident(DateTime.SpecifyKind(at, DateTimeKind.Utc), offset, zoneId, zone).Local)
+            : null;
         return ids.Where(rows.ContainsKey).Select(id => rows[id]).Select(r => new SearchResultItemDto(
                 Kind,
                 r.Id,
                 r.RecordNumber,
                 ReportNumberMatch.Title(r.IncidentNum, r.RecordNumber),
                 Details(("CFS", r.CFSNum), ("Local", r.LocalNum)),
-                r.OccurredOn is { } occurred ? DateOnly.FromDateTime(occurred) : null,
+                DateOf(r.OccurredOn, r.OccurredOnOffsetMinutes, r.TimeZoneId) ?? DateOf(r.ReportedOnUtc, r.ReportedOnOffsetMinutes, r.TimeZoneId),
                 r.Status,
                 m.MatchedOn(r.RecordNumber, ("Incident number", r.IncidentNum), ("CFS number", r.CFSNum), ("Local number", r.LocalNum))))
             .ToList();

@@ -79,7 +79,8 @@ public sealed class GetAnalyticsSummaryHandler(
             var tiles = new List<AnalyticsTile>();
             var notIncluded = new List<ReportWithheld>();
             var counted = new HashSet<ReportRecordKey>();
-            // D2, D3: of the incidents the tiles count, those dated by their entered date and those waiting for review again.
+            // D2, D3: of the incidents the tiles count, those dated by their reported (else entered) date and those waiting for
+            // review again.
             var estimated = new HashSet<Guid>();
             var waiting = new HashSet<Guid>();
 

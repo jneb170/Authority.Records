@@ -1324,6 +1324,30 @@ public sealed class PublicOutputTests : MasterIndexHarness
         Assert.Contains("has not left draft", (await PeriodOpenAsync(PublicTables.OffensesByMonth, start)).Message);
         await StampAsync(undated, u => u.SetProperty(i => i.IsDeleted, true));
 
+        // Post-MVP item 2: with a report time, by the day it was reported, not entered. Reported in the period and entered
+        // after it, it holds the period; reported the month before and entered in the period, it does not.
+        var afterPeriod = TimeZoneInfo.ConvertTimeToUtc(start.AddMonths(1).ToDateTime(new TimeOnly(0, 30)), Zone);
+        var reported = await CreateIncidentAsync(open: false, number: "26-962005");
+        await StampAsync(reported, u => u
+            .SetProperty(i => i.CreatedAt, afterPeriod)
+            .SetProperty(i => i.ReportedOnUtc, (DateTime?)TimeZoneInfo.ConvertTimeToUtc(occurred, Zone)));
+        Assert.Contains("has not left draft", (await PeriodOpenAsync(PublicTables.OffensesByMonth, start)).Message);
+        await StampAsync(reported, u => u
+            .SetProperty(i => i.CreatedAt, TimeZoneInfo.ConvertTimeToUtc(occurred, Zone))
+            .SetProperty(i => i.ReportedOnUtc, (DateTime?)TimeZoneInfo.ConvertTimeToUtc(occurred.AddMonths(-1), Zone)));
+        await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, start, closeTodaysBlotter: false);
+        await StampAsync(reported, u => u.SetProperty(i => i.IsDeleted, true));
+        // The database's first cut reads the same date: one reported three months ago and entered last month, weeks past
+        // the margin around that earlier period, still holds it.
+        var earlier = start.AddMonths(-2);
+        var lateEntry = await CreateIncidentAsync(open: false, number: "26-962006");
+        await StampAsync(lateEntry, u => u
+            .SetProperty(i => i.CreatedAt, TimeZoneInfo.ConvertTimeToUtc(occurred, Zone))
+            .SetProperty(i => i.ReportedOnUtc, (DateTime?)TimeZoneInfo.ConvertTimeToUtc(earlier.ToDateTime(new TimeOnly(14, 0)).AddDays(9), Zone)));
+        Assert.Contains("has not left draft", (await PeriodOpenAsync(PublicTables.OffensesByMonth, earlier)).Message);
+        await StampAsync(lateEntry, u => u.SetProperty(i => i.IsDeleted, true));
+        await PrepareStatisticsAsync(PublicTables.OffensesByMonth, PublicOutputs.Month, earlier, closeTodaysBlotter: false);
+
         // A draft of the month before, cleared exceptionally in the period: the clearance table waits for it, the offenses
         // table does not.
         var cleared = await IncidentAsync("26-962004", null, occurred.AddMonths(-1), ("220", Plain()));

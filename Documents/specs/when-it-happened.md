@@ -8,7 +8,7 @@ crime analysis work reads as the report date.
 
 Two PRs. PR 1 ("As built: PR 1") adds the times to the incident, the API, the create and edit screens, NIBRS DE 3 and
 the demo. PR 2 ("As built: PR 2") shows them where a report is read: the print, the release copy, the filing packet,
-the incident list, the exports, search and the reports.
+the incident list's export, search and the reports.
 
 ## Decisions
 
@@ -83,10 +83,43 @@ recommendations stand under the project's rule, and the owner can change them:
 
 ## As built: PR 2
 
-Not built yet.
+Every reader shows a time in the incident's own zone, with its stored offset (#134), as the print already showed the start.
+
+- **Print.** The front page's "Occurred" row gives "start to end" when an end was entered (each with its zone label,
+  `ReportPrinter.OccurredSpan`), and a new "Reported on" row follows it (`ReportPrinter.ReportedOn`); either says
+  "Not recorded" when empty.
+- **Release copy.** `incident.occurred` gives the same span, and a new basic-information element `incident.reported-on`
+  ("Reported on") follows it (the 1.19 spec's element catalog). Both are included in a basic copy from the start. A
+  copy started before the deploy has no decision on the new element, so it cannot be issued until the clerk includes or
+  withholds it ("release.undecided"): nothing is released that nobody decided.
+- **Filing packet.** `FilingPacketOffense` keeps `OccurredOn` as the start and gains `OccurredTo` and `ReportedOn`
+  (optional, so a stored packet from before still reads); the PDF's "Occurred" row gives the span and a "Reported on" row
+  follows when there is a report time. A disclosure is rendered again from its stored packet at each download, so one
+  stored before this keeps its PDF as it was, with no "Reported on" row. The OpenAPI snapshot gains the two fields.
+- **Export.** The incident list's export gains "Occurred from", "Occurred to" and "Reported on" columns after "Status",
+  each as "2026-12-13 02:47" in the incident's own zone, empty when not recorded. The cells carry no zone label, so a
+  spreadsheet reads them as dates and times; the print and the packet label each time. Its "Created" column stays the
+  UTC date, which the list's created filter matches (the 1.7 spec), so beside an evening report time it can read a day
+  later. The screen's list keeps its columns.
+- **Search.** The date the search gives an incident is the day it occurred in its own zone, else the day it was reported.
+  It was the UTC date, so an evening incident showed the next day.
+- **Reports.** An incident with no occurred time counts on the day it was reported, in its zone, before the day it was
+  entered (`ReportFactBuilder`, 1.21 D3). It is still "date estimated" with no hour, and the reports' note on such
+  records says "dated by when it was reported, else entered" (the standard reports, their exports and prints, and the
+  screen), as does each incident measure's "How this is counted" and the analytics map's list ("reported or entered"). `ReportFactBuilder.Version` is 4, so
+  every agency's facts rebuild once after the deploy. Old reports have no Reported on and count as before. The public
+  tables' check for drafts that would count in a period reads the same date (`PublicPeriods`).
+- **Wording.** The offense picker's hint and its two charge warnings said "the occurred-on date", a label the screen no
+  longer shows; they say "the date it occurred" (PR 1's last commit, found in the demo check).
 
 ## Not in either PR
 
 - A "time of day unknown" flag for incidents (1.2 Open questions, 1): an exact local midnight is still reported to
   NIBRS as an unknown hour.
 - Reported on for old reports (no backfill, decision 2).
+- The juvenile restriction still dates an incident with no occurred time by its creation, not its report time
+  (`RecordRestrictionStamper`). The two are minutes apart for a report started when the call came in. Moving it is an
+  access-control change, so it is left for queue item 6 (juvenile custody) or its own PR.
+- The incident list on the screen and the case list still show the start only, and the case search still gives the
+  start's UTC date (`CaseReadModel` keeps no offset or zone, so an evening incident's case is a day late there). The
+  duplicate check still compares the start.

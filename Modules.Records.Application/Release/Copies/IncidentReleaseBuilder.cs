@@ -130,9 +130,9 @@ public sealed class IncidentReleaseBuilder(
                 ? incident.Status
                 : $"{incident.Status} (supervisor review: {ReviewStatuses.Label(incident.ReviewStatus).ToLowerInvariant()}; not approved)",
             basic: true));
-        elements.Add(Plain("incident.occurred", OffenseReport, "Occurred",
-            incident.OccurredOn is { } on ? p.RecordTime(on, incident.OccurredOnOffsetMinutes, incident.OccurredOnTimeZoneId) : "Not recorded",
-            basic: true));
+        // Post-MVP item 2: the span when an end was entered, and when the agency was told (basic information both).
+        elements.Add(Plain("incident.occurred", OffenseReport, "Occurred", p.OccurredSpan(incident), basic: true));
+        elements.Add(Plain("incident.reported-on", OffenseReport, "Reported on", p.ReportedOn(incident), basic: true));
         elements.Add(await LocationAsync(incident, protections, p, cancellationToken));
         elements.Add(await OffensesAsync(incident.Id, p, cancellationToken));
         var authors = await StaffNamesAsync([incident.CreatedBy], cancellationToken);

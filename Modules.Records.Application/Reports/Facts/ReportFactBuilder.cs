@@ -42,9 +42,10 @@ internal static class ReportFactBuilder
     /// </summary>
     /// <remarks>
     /// 2: the offense rows' weapon and criminal activity codes (1.28, the spec's Review, PR 3 item 17). 3: the hundred block of a
-    /// location whose street number was typed into its street name (1.21 PR 9, the spec's Review, PR 3 item 12).
+    /// location whose street number was typed into its street name (1.21 PR 9, the spec's Review, PR 3 item 12). 4: an incident
+    /// with no occurred time counts on the date it was reported, before the date it was entered (post-MVP item 2).
     /// </remarks>
-    public const int Version = 3;
+    public const int Version = 4;
 
     /// <summary>Builds the rows of one record of <paramref name="recordType"/> (one of <see cref="ReportFactRecordTypes.Records"/>).</summary>
     /// <returns>Whether anything was written.</returns>
@@ -224,10 +225,14 @@ internal static class ReportFactBuilder
         var agency = await AgencyFacts.ReadAsync(db, incident.AgencyId, cancellationToken);
         var place = await FactPlace.ReadAsync(db, incident.LocationId, cancellationToken);
 
-        // D3: occurred in the incident's own zone (the agency's when none is recorded); the entered date when unknown.
+        // D3: occurred in the incident's own zone (the agency's when none is recorded); when unknown, the date it was
+        // reported (post-MVP item 2), else the date it was entered.
         var entered = AgencyLocal(incident.CreatedAt, agency.TimeZone);
         var occurredLocal = OccurredLocal(incident.OccurredOn, incident.OccurredOnOffsetMinutes, incident.TimeZoneId, agency.TimeZone);
-        var occurred = occurredLocal is { } o ? ReportDate.Of(o) : entered.Date;
+        var occurred = occurredLocal is { } o ? ReportDate.Of(o)
+            : OccurredLocal(incident.ReportedOnUtc, incident.ReportedOnOffsetMinutes, incident.TimeZoneId, agency.TimeZone) is { } reported
+                ? ReportDate.Of(reported)
+                : entered.Date;
 
         // D3: the day it first left Draft; for one opened before that was recorded, its first approval, else its creation.
         var approvedAtUtc = incident.FirstOpenedAtUtc
@@ -431,12 +436,17 @@ internal static class ReportFactBuilder
 
     /// <summary>
     /// The date an incident's facts count it on (D3): when it occurred, in its own zone (the agency's for one with none
-    /// recorded), else the agency-local date it was entered. For an incident with no facts yet, a draft, so a rule about what
-    /// its facts will say reads the date they will give it (the owner's ruling of 4 December: public tables only for a period
-    /// whose blotters have all closed, <c>PublicPeriods</c>).
+    /// recorded), else the date it was reported, in the same zone (post-MVP item 2), else the agency-local date it was
+    /// entered. For an incident with no facts yet, a draft, so a rule about what its facts will say reads the date they
+    /// will give it (the owner's ruling of 4 December: public tables only for a period whose blotters have all closed,
+    /// <c>PublicPeriods</c>).
     /// </summary>
-    internal static DateOnly OccurredDateOf(DateTime? occurredOn, short? offsetMinutes, string? timeZoneId, DateTime createdAt, TimeZoneInfo agencyZone) =>
-        OccurredLocal(occurredOn, offsetMinutes, timeZoneId, agencyZone) is { } local ? ReportDate.Of(local).Date : AgencyLocal(createdAt, agencyZone).Date.Date;
+    internal static DateOnly OccurredDateOf(
+        DateTime? occurredOn, short? offsetMinutes, DateTime? reportedOn, short? reportedOffsetMinutes, string? timeZoneId,
+        DateTime createdAt, TimeZoneInfo agencyZone) =>
+        OccurredLocal(occurredOn, offsetMinutes, timeZoneId, agencyZone) is { } local ? ReportDate.Of(local).Date
+        : OccurredLocal(reportedOn, reportedOffsetMinutes, timeZoneId, agencyZone) is { } reported ? ReportDate.Of(reported).Date
+        : AgencyLocal(createdAt, agencyZone).Date.Date;
 
     /// <summary>The date an arrest's facts count it on (D3): its date in its own zone (#134), as <see cref="OccurredDateOf"/> for an incident.</summary>
     internal static DateOnly ArrestDateOf(DateTime arrestedAt, DateTime? arrestedAtUtc, short? offsetMinutes, string? timeZoneId, TimeZoneInfo agencyZone) =>

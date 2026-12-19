@@ -120,7 +120,10 @@ public sealed record FilingPacketArrest(string ArrestNumber, string ArrestedAt, 
 /// <param name="Stage">"As filed" or "As accepted".</param>
 public sealed record FilingPacketCharge(int Sequence, string Stage, string Offense, string? Statute, string? Level, string? DpsOffenseCode, int Counts);
 
-public sealed record FilingPacketOffense(string? OccurredOn, string? Location, string Summary);
+/// <param name="OccurredOn">When it occurred, or the start when an end was entered; null when not recorded.</param>
+/// <param name="OccurredTo">When it ended, where an end was entered (post-MVP item 2).</param>
+/// <param name="ReportedOn">When the agency was told, where it was entered (post-MVP item 2).</param>
+public sealed record FilingPacketOffense(string? OccurredOn, string? Location, string Summary, string? OccurredTo = null, string? ReportedOn = null);
 
 /// <param name="Role">"Reporting officer", "Investigator", "Filing officer".</param>
 public sealed record FilingPacketOfficer(string Role, string Name);

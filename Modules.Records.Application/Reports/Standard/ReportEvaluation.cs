@@ -19,7 +19,7 @@ internal sealed record ReportEvaluation
     public IReadOnlyList<string> Captions { get; init; } = [];
     public bool RowsOverlap { get; init; }
 
-    /// <summary>Of the incidents counted, those dated by their entered date because their occurrence is unknown (D3).</summary>
+    /// <summary>Of the incidents counted, those dated by their reported (else entered) date because their occurrence is unknown (D3).</summary>
     public IReadOnlySet<Guid> DateEstimated { get; init; } = new HashSet<Guid>();
 
     /// <summary>Of the incidents counted, those reopened or amended and waiting for review again (D2).</summary>

@@ -59,11 +59,11 @@ public sealed record AnalyticsMapDto(
 /// </summary>
 /// <param name="RecordType">"Incident", "Arrest" or "Citation".</param>
 /// <param name="Label">The record's number (or "#" and its record number).</param>
-/// <param name="Date">The record's own date: when the incident occurred (else was entered), the arrest was made or the
+/// <param name="Date">The record's own date: when the incident occurred (else was reported, else entered), the arrest was made or the
 /// citation issued, on the record's calendar (D3).</param>
 /// <param name="AtUtc">The instant on that date, or null where no time was entered: the facts keep a placeholder midnight
 /// for such a record, which is not a time it happened.</param>
-/// <param name="DateEstimated">An incident whose occurrence is unknown, placed by the date it was entered (D3, NIBRS DE 3).</param>
+/// <param name="DateEstimated">An incident whose occurrence is unknown, placed by the date it was reported, else entered (D3, NIBRS DE 3).</param>
 public sealed record AnalyticsMapMarker(
     string RecordType,
     Guid RecordId,

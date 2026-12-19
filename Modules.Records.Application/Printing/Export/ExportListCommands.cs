@@ -103,20 +103,29 @@ internal static class ExportShapes
 
     /// <summary>
     /// The incidents list. Its Arrests column only for a reader who can read arrests (roadmap 1.3): the count is
-    /// withheld from anyone else, so the file leaves the column out rather than print 0 for every row.
+    /// withheld from anyone else, so the file leaves the column out rather than print 0 for every row. When it
+    /// occurred and when it was reported (post-MVP item 2) are each in the incident's own zone. "Created" stays the UTC
+    /// date, which the list's created filter matches (the 1.7 spec).
     /// </summary>
     public static ExportShape<IncidentDto> Incidents(ExportContextHolder c, bool withArrests, ExportPseudonyms ps) => new(
         RecordOutputs.IncidentList, "Incident", "incidents",
         withArrests
-            ? ["Record", "Incident number", "Description", "Status", "Arrests", "Created"]
-            : ["Record", "Incident number", "Description", "Status", "Created"],
+            ? ["Record", "Incident number", "Description", "Status", "Occurred from", "Occurred to", "Reported on", "Arrests", "Created"]
+            : ["Record", "Incident number", "Description", "Status", "Occurred from", "Occurred to", "Reported on", "Created"],
         i => withArrests
             ? [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), ps.For(i.Id).Text(i.Details.Description), i.Status,
-               i.ArrestCount?.ToString(CultureInfo.InvariantCulture), c.Value.Date(i.CreatedAtUtc)]
+               .. Times(c, i), i.ArrestCount?.ToString(CultureInfo.InvariantCulture), c.Value.Date(i.CreatedAtUtc)]
             : [Num(i.RecordNumber), OrHash(i.Details.IncidentNum, i.RecordNumber), ps.For(i.Id).Text(i.Details.Description), i.Status,
-               c.Value.Date(i.CreatedAtUtc)],
+               .. Times(c, i), c.Value.Date(i.CreatedAtUtc)],
         i => new ExportedRecord("Incident", i.Id, i.RecordNumber),
         BeforeWrite: (rows, ct) => ps.LoadAsync(rows.Select(i => (i.Id, i.Id)), ct));
+
+    private static string?[] Times(ExportContextHolder c, IncidentDto i) =>
+    [
+        c.Value.RecordTime(i.OccurredOn, i.OccurredOnOffsetMinutes, i.OccurredOnTimeZoneId),
+        c.Value.RecordTime(i.OccurredTo, i.OccurredToOffsetMinutes, i.OccurredOnTimeZoneId),
+        c.Value.RecordTime(i.ReportedOn, i.ReportedOnOffsetMinutes, i.OccurredOnTimeZoneId),
+    ];
 
     public static ExportShape<ArrestDto> Arrests(ExportContextHolder c, LinkedRecordFacts facts, ExportPseudonyms ps) => new(
         RecordOutputs.ArrestList, "Arrest", "arrests",

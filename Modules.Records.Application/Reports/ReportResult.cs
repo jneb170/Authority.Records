@@ -91,7 +91,7 @@ public sealed record ReportMetadata
     /// <summary>How many records the figures count, each once.</summary>
     public int RecordsCounted { get; init; }
 
-    /// <summary>Of those, how many are dated by their entered date because their occurrence is unknown (D3, NIBRS DE 3).</summary>
+    /// <summary>Of those, how many are dated by their reported (else entered) date because their occurrence is unknown (D3, NIBRS DE 3).</summary>
     public int DateEstimated { get; init; }
 
     /// <summary>Of those, how many were reopened or amended and are waiting for review again (D2).</summary>

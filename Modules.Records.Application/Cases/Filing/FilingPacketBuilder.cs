@@ -314,7 +314,14 @@ public static class FilingPacketBuilder
             new FilingPacketOffense(
                 offenseTime is { } offense ? RecordTimeText(offense, timeUnknown: false, dateTimePattern) : null,
                 incident.LocationId is { } il && locations.TryGetValue(il, out var incidentLocation) ? Address(incidentLocation) : null,
-                incident.Description),
+                incident.Description,
+                // Post-MVP item 2: the end and the report time, each in the incident's own zone as the start is.
+                incident.OccurredToUtc is { } until
+                    ? RecordTimeText(RecordTimes.Incident(until, incident.OccurredToOffsetMinutes, incident.TimeZoneId, zone), timeUnknown: false, dateTimePattern)
+                    : null,
+                incident.ReportedOnUtc is { } told
+                    ? RecordTimeText(RecordTimes.Incident(told, incident.ReportedOnOffsetMinutes, incident.TimeZoneId, zone), timeUnknown: false, dateTimePattern)
+                    : null),
             officers,
             persons,
             narratives,

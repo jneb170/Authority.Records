@@ -147,7 +147,9 @@ public sealed class PrintIncidentReportHandler(
                 new("Status", incident.Status),
                 // Roadmap 1.1: where the report stands in supervisor review, so an unapproved copy never reads as final.
                 new("Supervisor review", ReviewStatuses.Label(incident.ReviewStatus)),
-                new("Occurred", incident.OccurredOn is { } on ? p.RecordTime(on, incident.OccurredOnOffsetMinutes, incident.OccurredOnTimeZoneId) : "Not recorded"),
+                // Post-MVP item 2: the span when an end was entered, and when the agency was told.
+                new("Occurred", p.OccurredSpan(incident)),
+                new("Reported on", p.ReportedOn(incident)),
                 // A victim's home, where the incident happened there, is withheld with the rest of their address (D26).
                 new("Location", pseudonyms.IsVictimAddress(incident.LocationId, location) ? PseudonymSubstitution.WithheldCell
                     : location ?? (incident.LocationId is null ? "Not recorded" : "Not shown")),

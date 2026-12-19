@@ -43,8 +43,8 @@ internal static class ReportOutputLayout
             notes.Add(ProvisionalNote);
         if (m.DateEstimated > 0)
             notes.Add(m.DateEstimated == 1
-                ? "Date estimated: 1 of the records counted has no known occurrence and is dated by when it was entered."
-                : $"Date estimated: {Count(m.DateEstimated)} of the records counted have no known occurrence and are dated by when they were entered.");
+                ? "Date estimated: 1 of the records counted has no known occurrence and is dated by when it was reported, else entered."
+                : $"Date estimated: {Count(m.DateEstimated)} of the records counted have no known occurrence and are dated by when they were reported, else entered.");
         if (m.WaitingForReview > 0)
             notes.Add($"{Count(m.WaitingForReview)} of the records counted {(m.WaitingForReview == 1 ? "is" : "are")} waiting for review again.");
         if (m.RowsOverlap)

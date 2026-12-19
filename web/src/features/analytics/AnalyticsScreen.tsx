@@ -221,7 +221,7 @@ function ActivitySection({ search, settings }: { search: AnalyticsSearch; settin
 
   const when = (m: AnalyticsMapMarker) =>
     m.dateEstimated
-      ? `${formatDate(m.date)}, entered (when it occurred is unknown)`
+      ? `${formatDate(m.date)}, reported or entered (when it occurred is unknown)`
       : m.atUtc && settings
         ? formatInstant(utcInstant(m.atUtc), settings.timeZoneId, settings.timeDisplayFormat)
         : `${formatDate(m.date)}, time not entered`;

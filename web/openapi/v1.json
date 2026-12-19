@@ -11779,6 +11779,18 @@
               "string"
             ]
           },
+          "occurredTo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportedOn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "summary": {
             "type": "string"
           }
