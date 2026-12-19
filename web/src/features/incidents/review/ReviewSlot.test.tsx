@@ -12,7 +12,7 @@ import { findingCounts } from './ReviewChecks';
 
 let review: IncidentReview;
 let readiness: IncidentReadiness;
-let nibrs: IncidentNibrs | 'fails';
+let nibrs: IncidentNibrs | 'fails' | Promise<IncidentNibrs>;
 const nibrsRead = vi.fn();
 const post = vi.fn();
 
@@ -38,7 +38,11 @@ vi.mock('../nibrs/api', async (original) => ({
     queryKey: ['incidents', 'detail', id, 'nibrs'],
     queryFn: () => {
       nibrsRead();
-      return nibrs === 'fails' ? Promise.reject(new Error('down')) : Promise.resolve(nibrs);
+      return nibrs === 'fails'
+        ? Promise.reject(new Error('down'))
+        : nibrs instanceof Promise
+          ? nibrs
+          : Promise.resolve(nibrs);
     },
   }),
 }));
@@ -206,6 +210,23 @@ describe("the reviewer's checks (usability item 11)", () => {
     const region = await checks();
     expect(region).toHaveTextContent('Missing, though your agency requires it: a narrative.');
     expect(region).not.toHaveTextContent('refused');
+  });
+
+  it('shows the checks and the actions together, once the NIBRS view has answered', async () => {
+    review = pending({ canApprove: true, canReturn: true });
+    readiness = complete;
+    let answer: (view: IncidentNibrs) => void = () => undefined;
+    nibrs = new Promise<IncidentNibrs>((resolve) => (answer = resolve));
+    show();
+    await waitFor(() => expect(nibrsRead).toHaveBeenCalled());
+    expect(screen.getByRole('heading', { name: /Supervisor review/ })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Before you decide' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    answer(nibrsView(1, 0));
+    const region = await checks();
+    expect(within(region).getByText('Everything your agency requires is on the report.')).toBeInTheDocument();
+    expect(within(region).getByText('1 error')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
   });
 
   it('says when the report has no Group A offense to check', async () => {

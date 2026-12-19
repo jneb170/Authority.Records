@@ -46,8 +46,7 @@ export function ReviewChecks({ readiness, nibrs, targets, canApprove, isDraft }:
       <h3 id="review-checks-heading" className={styles.reviewChecksHeading}>
         Before you decide
       </h3>
-      {/* A list without bullets loses its role in Safari: given back. */}
-      <ul role="list">
+      <ul>
         {readiness &&
           (missing.length > 0 ? (
             <li>

@@ -171,10 +171,17 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets }: Re
   // The NIBRS section's own read (shared cache), for the reviewer's error and warning counts.
   const deciding = decidesReview(review);
   const notDeleted = unlessDeleted(queryClient, incidentKeys.detail(incident.id));
-  const { data: nibrs, isPending: nibrsPending } = useQuery({
+  const {
+    data: nibrs,
+    isPending: nibrsPending,
+    failureCount: nibrsFailures,
+  } = useQuery({
     ...incidentNibrsQuery(incident.id),
     enabled: () => deciding && notDeleted(),
   });
+  // A reviewer's checks and actions appear together, once both reads have answered or failed (a NIBRS read being tried
+  // again is not waited for), so no line arrives late above Approve and Return and moves them under the pointer.
+  const checksSettled = !readinessPending && !(nibrsPending && nibrsFailures === 0);
   const [asking, setAsking] = useState<ReviewStep>();
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
@@ -301,8 +308,7 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets }: Re
           {blocked}
         </p>
       )}
-      {/* Once both reads have answered or failed, so no line arrives late and moves the actions under the pointer. */}
-      {deciding && !readinessPending && !nibrsPending && (
+      {deciding && checksSettled && (
         <ReviewChecks
           readiness={readiness}
           nibrs={nibrs}
@@ -311,7 +317,7 @@ export function ReviewSlot({ incident, hold, zone, clock, readinessTargets }: Re
           isDraft={incident.status === 'Draft'}
         />
       )}
-      {steps.length > 0 && (
+      {steps.length > 0 && (!deciding || checksSettled) && (
         <div role="group" aria-label="Review actions" className={styles.lifecycleActions}>
           {steps.map((step) => (
             <Button

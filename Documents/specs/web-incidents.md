@@ -482,8 +482,9 @@ rule, permission or API changed.
   (`review/ReviewChecks.tsx`) with two lines.
 - **Who.** Only while the report waits for review and Approve or Return is offered to this user (`decidesReview`): not
   to its author, who sees the readiness panel and the NIBRS card's summary before submitting, and not to a reader. The
-  slot observes the NIBRS view only then (the card reads it anyway, so it usually comes from the cache), and shows the
-  region once both reads have answered or failed, so no line arrives late and moves Approve and Return.
+  slot observes the NIBRS view only then (the card reads it anyway, so it usually comes from the cache). The region and
+  the review actions appear together, once both reads have answered or failed (a NIBRS read being tried again is not
+  waited for), so no line arrives late above Approve and Return and moves them under the pointer.
 - **What the agency requires.** From the readiness read the slot already makes (`GET /incidents/{id}/readiness`, the
   agency's `IncidentRequiredFields`): "Everything your agency requires is on the report", or "Missing, though your
   agency requires it:" with each item a link to the field that supplies it (the readiness panel's targets, one
@@ -498,7 +499,7 @@ rule, permission or API changed.
   `Block` Approve is withheld and the slot already gives the server's reason. The counts are the view's, as this reader
   sees it: its extra RMS checks (RMS-008, the same-person check) are warnings, so its errors are the approval's, except
   that the findings about an arrestee the reader may not open are one finding (`NibrsArresteeViews.Redact`), so they
-  can count fewer. A line whose read fails or has not answered is left out.
+  can count fewer. A line whose read failed is left out.
 - **Tests.** `review/ReviewSlot.test.tsx`, "the reviewer's checks (usability item 11)";
   `web/e2e/incident-review.spec.ts`, the approve test.
 
