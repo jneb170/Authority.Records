@@ -306,7 +306,7 @@ issue's latest status comment has the detail.
 
 ### 0.1 Always-on public demo
 
-Effort M · Value 4 · Status: in progress. Done: `/health`, automatic rollback with a pre-deploy database snapshot, the post-deploy visitor check from GitHub, and a nightly run (`.github/workflows/nightly.yml`) that deploys `master` when it moved and resets the demo to the seeded data (`.github/workflows/demo-reset.yml`), with a visitor check that emails on failure; the hourly check is now run on demand only (development efficiency plan, A7). Still to do: the external uptime monitor (an owner setup step, in `Documents/aws-deployment-guide.md`), feature switches, landing page · Depends on: nothing to build; the reset moved to PostgreSQL with 1.6D (done)
+Effort M · Value 4 · Status: in progress. Done: `/health`, automatic rollback with a pre-deploy database snapshot, the post-deploy visitor check from GitHub, and a nightly run (`.github/workflows/nightly.yml`) that deploys `master` when it moved and resets the demo to the seeded data (`.github/workflows/demo-reset.yml`), with a visitor check that emails on failure; the hourly check is now run on demand only (development efficiency plan, A7). Landing page done (public `/app/about`, linked from sign-in). Still to do: the external uptime monitor (an owner setup step, in `Documents/aws-deployment-guide.md`), feature switches · Depends on: nothing to build; the reset moved to PostgreSQL with 1.6D (done)
 
 Not an open defect, but placed in tier 0 because the demo is public now. See
 [Always demo-ready](#always-demo-ready).

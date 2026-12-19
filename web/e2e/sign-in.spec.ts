@@ -12,6 +12,15 @@ test('a signed-out visit goes to sign-in and comes back to the page asked for', 
   noErrors();
 });
 
+test('the public About page is reached from sign-in without a session', async ({ page }) => {
+  await page.goto('/app/sign-in');
+  await page.getByRole('link', { name: 'What this demo shows' }).click();
+  await expect(page).toHaveURL(/\/app\/about$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'About this demo' })).toBeVisible();
+  await page.getByRole('link', { name: 'Go to sign-in' }).click();
+  await expect(page).toHaveURL(/\/app\/sign-in/);
+});
+
 test('a wrong password stays on the form with one message for every failure', async ({ page }) => {
   await page.goto('/app/sign-in');
   await page.getByRole('textbox', { name: /Email/ }).fill(`nobody-${Date.now()}@example.invalid`);

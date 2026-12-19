@@ -6,6 +6,7 @@ import { createContext, useContext } from 'react';
 import { z } from 'zod';
 import { currentReturnPath } from '../auth/returnPath';
 import { sessionQuery } from '../auth/session';
+import { AboutDemoScreen } from '../features/auth/AboutDemoScreen';
 import { SignInScreen } from '../features/auth/SignInScreen';
 import { AppShell } from '../layout/AppShell';
 import { NotFoundScreen, RootNotFoundScreen } from '../layout/NotFoundScreen';
@@ -37,6 +38,13 @@ export const signInRoute = createRoute({
     const { returnTo } = signInRoute.useSearch();
     return <SignInScreen returnTo={returnTo} />;
   },
+});
+
+/** The public "About this demo" page (roadmap 0.1): no session needed, and it calls no API. */
+export const aboutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/about',
+  component: AboutDemoScreen,
 });
 
 /** Every signed-in screen: the session is checked first, and the layout wraps the screen. */
