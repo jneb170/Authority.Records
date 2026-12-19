@@ -83,10 +83,13 @@ public class FilingPacketPdfDocumentTests
             return string.Join("\n", document.GetPages().Select(p => string.Join(" ", p.GetWords().Select(w => w.Text))));
         }
         var packet = Packet(preview: false);
-        var older = packet with { Offense = packet.Offense with { OccurredTo = null, ReportedOn = null } };
+        // Stored as a packet from before the fields existed is: with no key for either (nulls are not written).
+        var olderJson = (packet with { Offense = packet.Offense with { OccurredTo = null, ReportedOn = null } }).Serialize();
+        Assert.DoesNotContain("reportedon", olderJson.ToLowerInvariant());
+        Assert.DoesNotContain("occurredto", olderJson.ToLowerInvariant());
 
         var text = Text(packet);
-        var old = Text(older);
+        var old = Text(FilingPacket.Deserialize(olderJson));
 
         Assert.Contains("11/16/2026 02:47 to 11/16/2026 02:58", text);
         Assert.Contains("Reported on", text);

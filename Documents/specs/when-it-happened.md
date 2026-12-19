@@ -89,16 +89,18 @@ Every reader shows a time in the incident's own zone, with its stored offset (#1
   `ReportPrinter.OccurredSpan`), and a new "Reported on" row follows it (`ReportPrinter.ReportedOn`); either says
   "Not recorded" when empty.
 - **Release copy.** `incident.occurred` gives the same span, and a new basic-information element `incident.reported-on`
-  ("Reported on") follows it (the 1.19 spec's element catalog). Both are included in a basic copy from the start.
+  ("Reported on") follows it (the 1.19 spec's element catalog). Both are included in a basic copy from the start. A
+  copy started before the deploy has no decision on the new element, so it cannot be issued until the clerk includes or
+  withholds it ("release.undecided"): nothing is released that nobody decided.
 - **Filing packet.** `FilingPacketOffense` keeps `OccurredOn` as the start and gains `OccurredTo` and `ReportedOn`
   (optional, so a stored packet from before still reads); the PDF's "Occurred" row gives the span and a "Reported on" row
   follows when there is a report time. A disclosure is rendered again from its stored packet at each download, so one
   stored before this keeps its PDF as it was, with no "Reported on" row. The OpenAPI snapshot gains the two fields.
 - **Export.** The incident list's export gains "Occurred from", "Occurred to" and "Reported on" columns after "Status",
   each as "2026-12-13 02:47" in the incident's own zone, empty when not recorded. The cells carry no zone label, so a
-  spreadsheet reads them as dates and times; the print and the packet label each time. Its "Created" column is now the
-  agency's date, as the case export's is (it was the UTC date, a day late beside an evening report time). The screen's
-  list keeps its columns.
+  spreadsheet reads them as dates and times; the print and the packet label each time. Its "Created" column stays the
+  UTC date, which the list's created filter matches (the 1.7 spec), so beside an evening report time it can read a day
+  later. The screen's list keeps its columns.
 - **Search.** The date the search gives an incident is the day it occurred in its own zone, else the day it was reported.
   It was the UTC date, so an evening incident showed the next day.
 - **Reports.** An incident with no occurred time counts on the day it was reported, in its zone, before the day it was
