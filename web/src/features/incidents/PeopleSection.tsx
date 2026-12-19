@@ -1186,7 +1186,8 @@ function ArresteeCard({ arrestee: a }: { arrestee: LinkedArrestee }) {
       <dl className={styles.facts}>
         <Fact label="Date of birth (age)">{dateAndAge(a.dateOfBirth, a.ageAtTime)}</Fact>
         <Fact label="Sex / race">{joinParts(a.sex, a.race)}</Fact>
-        <Fact label={cited ? 'Citation' : 'Arrest'}>
+        {/* A whole row, so the date stays on the link's line (a link alone on its line is under the touch target size). */}
+        <Fact label={cited ? 'Citation' : 'Arrest'} wide>
           {cited ? (
             <Link to="/citations/$citationId" params={{ citationId: a.recordId }}>
               Citation {number}

@@ -109,6 +109,7 @@ describe('a new arrest', () => {
       expectedVersion: 'v1',
       arrestedAtTimeUnknown: null,
       refreshAtTimeOfName: false,
+      officers: null,
     });
   });
 

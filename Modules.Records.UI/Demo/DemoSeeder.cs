@@ -126,6 +126,15 @@ public static class DemoSeeder
 
             try
             {
+                await DemoOfficers.EnsureAccountsAsync(userMgr, roleMgr, authDb, jurisdiction.Id, agency.Id);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo officers could not be created; the seeded reports name the demo admin as their officer.");
+            }
+
+            try
+            {
                 await DemoRelease.EnsureClerkAsync(userMgr, roleMgr, authDb, jurisdiction.Id, agency.Id);
             }
             catch (Exception ex)

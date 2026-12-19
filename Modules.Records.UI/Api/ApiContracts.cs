@@ -188,8 +188,9 @@ public sealed record UpdateIncidentRequest(
 }
 
 /// <summary>
-/// One officer of record on a report (post-MVP item 1). <c>role</c> is <c>Reporting</c> or <c>Assisting</c>. An agency user
-/// is named by <c>userId</c> alone; an officer of another agency (assisting only) by <c>name</c> and <c>otherAgency</c>, with
+/// One officer of record on a report (post-MVP item 1). <c>role</c> is <c>Reporting</c> or <c>Assisting</c> on an incident;
+/// <c>Arresting</c>, <c>Transporting</c> or <c>Assisting</c> on an arrest. An agency user is named by <c>userId</c> alone; an
+/// officer of another agency (assisting, or an arrest's transporting officer) by <c>name</c> and <c>otherAgency</c>, with
 /// <c>badgeNumber</c> if known.
 /// </summary>
 public sealed record OfficerOfRecordRequest(string? Role, Guid? UserId = null, string? Name = null, string? OtherAgency = null, string? BadgeNumber = null);
@@ -835,6 +836,16 @@ public sealed record CreateArrestRequest(
 /// <param name="RefreshAtTimeOfName">Copy the arrestee as they were afresh from the linked name ("Copy current Name", 1.25 PR 8). Not with atTimeOfName.</param>
 /// <param name="ExpectedVersion">The <c>version</c> the arrest was read with. A save over a newer version is a 409
 /// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
+/// <param name="Officers">
+/// The arrest's officers of record (post-MVP item 1, PR 2), all of them, in order: one <c>Arresting</c> officer, at most one
+/// <c>Transporting</c> officer and any <c>Assisting</c> officers. Left out (null), they stay as they are. An agency user by
+/// <c>userId</c> alone (from GET <c>/arrests/officer-choices</c>, or yourself); an officer of another agency, transporting or
+/// assisting, by <c>name</c>, <c>otherAgency</c> and <c>badgeNumber</c>. The arresting officer may also be the transporting
+/// officer. Once named, an arresting officer can be replaced but not removed. Refusals are 422s:
+/// <c>officers.arresting.required</c>, <c>officers.arresting.cannot-act</c> (they may not work on this arrest),
+/// <c>officers.arresting.date-changed</c> (the same save changes the arrest's date, arrestee or linked reports),
+/// <c>officers.user.unknown</c>, <c>officers.repeated</c> and the others under <c>officers.</c>.
+/// </param>
 public sealed record UpdateArrestRequest(
     Guid NameId,
     [property: JsonConverter(typeof(WallClockDateTimeJsonConverter))] DateTime ArrestedAt,
@@ -851,13 +862,15 @@ public sealed record UpdateArrestRequest(
     Modules.Records.Domain.Common.AmbiguousTimeChoice? ArrestedAtChoice = null,
     Guid? ExpectedVersion = null,
     bool? ArrestedAtTimeUnknown = null,
-    bool RefreshAtTimeOfName = false)
+    bool RefreshAtTimeOfName = false,
+    IReadOnlyList<OfficerOfRecordRequest>? Officers = null)
 {
     public Modules.Records.Application.Arrests.Commands.SaveArrestPage.SaveArrestPageCommand ToCommand(Guid arrestId, string? socialSecurityNumber) => new(
         arrestId, NameId, ArrestedAt, ArrestTypeId, ArrestNum ?? string.Empty, LocationId, PrimaryIncidentId,
         IncidentIdsToAdd, IncidentIdsToRemove, ChargeIdsToAdd, ChargeIdsToRemove,
         AtTimeOfName?.ToInput(socialSecurityNumber), EntryTimeZoneId, ArrestedAtChoice, ExpectedVersion,
-        ArrestedAtTimeUnknown, RefreshAtTimeOfName);
+        ArrestedAtTimeUnknown, RefreshAtTimeOfName,
+        Officers?.Select(o => new OfficerChoice(o.Role ?? string.Empty, o.UserId, o.Name, o.OtherAgency, o.BadgeNumber)).ToList());
 }
 
 /// <summary>

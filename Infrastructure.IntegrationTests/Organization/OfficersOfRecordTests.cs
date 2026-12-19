@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
+using Modules.Records.Application.Arrests.Commands.ReleaseArrestLock;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Officers;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
@@ -13,6 +15,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Organization;
+using Modules.Records.Domain.Factories;
 
 namespace Infrastructure.IntegrationTests.Organization;
 
@@ -168,6 +171,44 @@ public sealed class OfficersOfRecordTests : OrganizationHarness
             Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details with { Description = "Olga again" }))));
         ActAs(OfficerA, AgencyA, RoleNames.Officer);
         await Send(Versioned(new SaveIncidentPageCommand(incident.Id, incident.Details with { Description = "Oscar's wording" })));
+    }
+
+    [Fact]
+    public async Task At_own_scope_the_arresting_officer_works_on_the_arrest_until_replaced()
+    {
+        // PR 2: the arrest's arresting officer holds the same grant, which own scope reads for an arrest as for a report.
+        AsAdminA();
+        await SetRolePermissionsAsync(AgencyA, RoleNames.Officer, RolePermissions.For(RoleNames.Officer).Union(RolePermissions.Legacy(RoleNames.Officer))
+            .Select(p => p == Permissions.ArrestWrite ? PermissionScopes.Grant(p, PermissionScope.Own) : p).ToList());
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        var arrest = new ArrestFactory().Create(JurisdictionId, AgencyA, null, DateTime.UtcNow.AddHours(-2), "AR-OWN-1", null);
+        await using (var db = CreateDb())
+        {
+            db.Arrests.Add(arrest);
+            await db.SaveChangesAsync();
+        }
+
+        async Task NameArrestingAsync(Guid userId, string name)
+        {
+            await using var db = CreateDb();
+            await db.OfficersOfRecord.Where(o => o.OwnerId == arrest.Id).ExecuteDeleteAsync();
+            db.OfficersOfRecord.Add(OfficerOfRecord.ForUser(OfficerOwner.Of(arrest), OfficerOfRecordRoles.Arresting, userId, name, null, 0, OfficerA, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+
+        ActAs(OfficerA2, AgencyA, RoleNames.Officer);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new AcquireArrestLockCommand(arrest.Id)));
+
+        await NameArrestingAsync(OfficerA2, "Olga Officer");
+        await Send(new AcquireArrestLockCommand(arrest.Id));
+        await Send(new ReleaseArrestLockCommand(arrest.Id));
+        Assert.Contains((OfficerA2, RecordAccessReason.OfficerOfRecord), await GrantsAsync(arrest.Id));
+
+        // Replaced, she works on it no longer; its writer still does.
+        await NameArrestingAsync(OfficerA3, "Owen Officer");
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new AcquireArrestLockCommand(arrest.Id)));
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        await Send(new AcquireArrestLockCommand(arrest.Id));
     }
 
     [Fact]

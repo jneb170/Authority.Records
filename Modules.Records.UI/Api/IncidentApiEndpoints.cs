@@ -170,9 +170,9 @@ public static class IncidentApiEndpoints
             .WithDescription("Needs incident.reopen. Leaves out your own requests.");
         incidents.MapGet("/reviews/awaiting", AwaitingReviewAsync).Produces<PagedResult<ReviewQueueItemDto>>()
             .WithSummary("Reports waiting for review that you may decide, oldest first")
-            .WithDescription("Needs incident.approve. Leaves out reports you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.");
+            .WithDescription("Needs incident.approve. Leaves out reports you wrote, changed or submitted or are the reporting officer of, unless the agency allows self-approval and you wrote them or are their reporting officer.");
         incidents.MapGet("/reviews/returned", ReturnedToMeAsync).Produces<PagedResult<ReviewQueueItemDto>>()
-            .WithSummary("Reports returned to you (as creator or last submitter), newest return first, with the comments");
+            .WithSummary("Reports returned to you (as creator, reporting officer or last submitter), newest return first, with the comments");
 
         // Supplement review (1.1 PR 6): a supplement written on the case page is submitted, approved or returned as its
         // report is, keyed by its narrative. Each change answers with the supplement's review as it now stands.

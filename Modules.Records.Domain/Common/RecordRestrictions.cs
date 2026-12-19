@@ -41,7 +41,7 @@ public enum RecordAccessReason
     AccessList = 5,
 
     /// <summary>
-    /// Named the record's officer of record who answers for it (post-MVP item 1): an incident's reporting officer. Counts as
+    /// Named the record's officer of record who answers for it (post-MVP item 1): an incident's reporting officer, an arrest's arresting officer (PR 2). Counts as
     /// <see cref="Author"/> does, at own scope and wider, so an officer can finish a report someone else started for them;
     /// ends when someone else is named in their place.
     /// </summary>

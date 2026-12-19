@@ -69,7 +69,7 @@ query from the user's permissions and scopes. Read the class comment (7-48) firs
 | 501-562 | `AllOf` (506), `CanReadOwner` (518), `CanSeeDeletedOwner` (536), owner-type lists, `DeletedRecordTypes` (563) | System-mode snapshot (everything allowed); owner-type checks for notes, narratives and the like. |
 | 577-624 | `ReadScopes`, `RestrictedQualification`, `ScopeUnits`, `RecordUnitSources` | Records the snapshot holds. |
 
-## `Shared.Infrastructure/Persistence/RecordRestrictionStamper.cs` (1,280 lines)
+## `Shared.Infrastructure/Persistence/RecordRestrictionStamper.cs` (1,284 lines)
 
 `internal static class`. Keeps record restrictions (Juvenile flag and the rest) and access grants current inside the
 save that changes them, in that save's transaction: if it fails the save fails, so no record is committed visible
@@ -80,13 +80,13 @@ it). It reads past every query filter (it decides, it never shows).
 |---|---|---|
 | 29-119 | class comment, `Touched` (32) | What a save touched: incidents, arrests, citations, names, narratives, and which parts a user took. |
 | **135-249** | **`Collect`** | **Before the save:** walks the change tracker and notes every record touched directly or through a subject (person on the report, arrestee, offender, link, a name's birth date, merge or relink). |
-| **259-298** | **`ApplyAsync`** | **After the save:** expand to linked records (`ExpandAsync` 516, `AddLinkedAsync` 555), recompute the flags (`StampAsync` 639), audit each flag change (`AuditRow` 977), write grants (`GrantWriter` 1004). |
-| 307-410 | `AuditGrants`, `GrantRow`, `GrantPart`, `WithOrigin` | Audit rows for grants. |
-| 413-509 | `EverythingAsync` (413), `SyncAccessListGrantsAsync` (446), `BackfillContributorsAsync` (477) | Recompute for every record (a juvenile-age or role change); access-list sync; backfill. |
-| 586-683 | `RulesAsync` (586), `AroundUtc`, `OccurrenceDates`, `StampAsync` (639) | The agency's juvenile age and restricting roles; flag recompute. |
-| 690-801 | `RecordFacts`, `FactsCache` (696), `EndOrphanedListsAsync` (731), `LockRecordsAsync` (787) | Per-record facts the rules read; ending access lists a record no longer needs. |
-| 806-975 | `JuvenileIncidentsAsync` (806), `JuvenileArrestsAsync` (880), `JuvenileCitationsAsync` (919), `BirthsAsync` (950), `NibrsAgeHigh` (961), `NarrativeOwnersAsync` (964) | The Juvenile rule per record type. |
-| 1004-1279 | `GrantWriter` (1004): `EnsureAsync` 1022, `SeenBeforeAsync` 1040, `AddAuthorsAsync` 1109, `SyncCaseGrantsAsync` 1147, `SyncOfficerGrantsAsync` 1228 | Author, contributor, case investigator or task-assignee, and reporting-officer (post-MVP item 1) grants. |
+| **259-299** | **`ApplyAsync`** | **After the save:** expand to linked records (`ExpandAsync` 518, `AddLinkedAsync` 557), recompute the flags (`StampAsync` 641), audit each flag change (`AuditRow` 979), write grants (`GrantWriter` 1006). |
+| 308-412 | `AuditGrants`, `GrantRow`, `GrantPart`, `WithOrigin` | Audit rows for grants. |
+| 415-511 | `EverythingAsync` (415), `SyncAccessListGrantsAsync` (448), `BackfillContributorsAsync` (479) | Recompute for every record (a juvenile-age or role change); access-list sync; backfill. |
+| 588-685 | `RulesAsync` (588), `AroundUtc`, `OccurrenceDates`, `StampAsync` (641) | The agency's juvenile age and restricting roles; flag recompute. |
+| 692-803 | `RecordFacts`, `FactsCache` (698), `EndOrphanedListsAsync` (733), `LockRecordsAsync` (789) | Per-record facts the rules read; ending access lists a record no longer needs. |
+| 808-977 | `JuvenileIncidentsAsync` (808), `JuvenileArrestsAsync` (882), `JuvenileCitationsAsync` (921), `BirthsAsync` (952), `NibrsAgeHigh` (963), `NarrativeOwnersAsync` (966) | The Juvenile rule per record type. |
+| 1006-1283 | `GrantWriter` (1006): `EnsureAsync` 1024, `SeenBeforeAsync` 1042, `AddAuthorsAsync` 1111, `SyncCaseGrantsAsync` 1149, `SyncOfficerGrantsAsync` 1231 | Author, contributor, case investigator or task-assignee, and reporting- or arresting-officer (post-MVP item 1) grants. |
 
 ## Also read before changing one of these
 

@@ -90,6 +90,9 @@ public sealed class GetArrestsPageHandler : IRequestHandler<GetArrestsPageQuery,
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
 
         var dtos = await ArrestDtoMapper.ToDtosAsync(page, _dbContext, cancellationToken);
+        // Post-MVP item 1, PR 2: the list's Officer column (the arresting officer).
+        var officers = await OfficersOfRecordReader.ForArrestsAsync(_dbContext, dtos.Select(a => a.Id).ToList(), cancellationToken);
+        dtos = [.. dtos.Select(a => officers.TryGetValue(a.Id, out var named) ? a with { Officers = named } : a)];
         return new PagedResult<ArrestDto>(dtos, totalCount, pageNumber, request.PageSize);
     }
 

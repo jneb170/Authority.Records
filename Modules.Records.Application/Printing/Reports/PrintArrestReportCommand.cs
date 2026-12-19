@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Abstractions.Audit;
 using System.Globalization;
 using FluentValidation;
@@ -110,6 +111,12 @@ public sealed class PrintArrestReportHandler(
         var names = await p.NamesAsync([arrest.CreatedBy], cancellationToken);
         // The person as at the arrest: the name the arrest copied, not the name record as it reads today.
         var personName = personPseudonym ?? ReportPrinter.PersonName(person, arrest.SuspectName);
+        // Post-MVP item 1, PR 2: the officers of record, each with the name and badge they were named with.
+        string? Officers(string role) => arrest.Officers.Where(o => o.Role == role) is var named && named.Any()
+            ? string.Join("; ", named.Select(o => OfficerOfRecord.Describe(o.Name, o.BadgeNumber, o.OtherAgency)))
+            : null;
+        var transporting = Officers(OfficerOfRecordRoles.Transporting);
+        var assisting = Officers(OfficerOfRecordRoles.Assisting);
 
         var built = new List<ReportSection>
         {
@@ -121,6 +128,9 @@ public sealed class PrintArrestReportHandler(
                     new("Arrested", p.WallClock(arrest.ArrestedAt, arrest.ArrestedAtZone, arrest.ArrestedAtTimeUnknown)),
                     new("Location", pseudonyms.IsVictimAddress(arrest.LocationId, location) ? PseudonymSubstitution.WithheldCell
                         : location ?? (arrest.LocationId is null ? "Not recorded" : "Not shown")),
+                    new("Arresting officer", Officers(OfficerOfRecordRoles.Arresting) ?? "Not named"),
+                    .. transporting is not null ? [new ReportField("Transporting officer", transporting)] : Array.Empty<ReportField>(),
+                    .. assisting is not null ? [new ReportField("Assisting officers", assisting)] : Array.Empty<ReportField>(),
                     new("Entered by", names.GetValueOrDefault(arrest.CreatedBy, "Unknown")),
                     new("Primary incident", arrest.PrimaryIncidentNum),
                 ]),

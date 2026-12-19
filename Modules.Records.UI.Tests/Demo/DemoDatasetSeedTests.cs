@@ -1,13 +1,17 @@
 using Modules.Records.Application.Abstractions;
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+using Modules.Records.UI.Demo;
 using Modules.Records.UI.Tests.Api;
+using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Persistence;
 
 namespace Modules.Records.UI.Tests.Demo;
@@ -74,6 +78,41 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.True(opened.Select(i => i.FirstOpenedAtUtc!.Value.Date).Distinct().Count() > 1,
             "Every seeded report was opened on the same day.");
         Assert.All(incidents.Where(i => i.Status == RecordStatus.Draft), i => Assert.Null(i.FirstOpenedAtUtc));
+    }
+
+    [Fact]
+    public async Task Seeded_reports_and_arrests_name_the_demo_officers_and_the_served_warrant_names_its_arrest()
+    {
+        // Post-MVP item 1, PR 2 (the Records Administrator review's L5): the officers the narratives speak of are accounts of
+        // the agency, with their badges, named on the reports and arrests; the burglary warrant was served with arrest 10000.
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var officers = await DemoOfficers.FindAsync(scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>());
+        Assert.Equal(["chen", "ramirez", "thompson"], officers.Keys.Order());
+        var named = await db.OfficersOfRecord.IgnoreQueryFilters().AsNoTracking().ToListAsync();
+        var ids = officers.Values.ToHashSet();
+
+        var burglary = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.IncidentNum == "26-004512");
+        var reporting = Assert.Single(named, o => o.OwnerId == burglary.Id);
+        Assert.Equal((OfficerOfRecordRoles.Reporting, officers["ramirez"], "Jordan Ramirez", "214"),
+            (reporting.Role, reporting.UserId!.Value, reporting.Name, reporting.BadgeNumber));
+        Assert.Equal(DemoOfficers.ForIncidents.Count,
+            named.Count(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == OfficerOfRecordRoles.Reporting && ids.Contains(o.UserId!.Value)));
+        Assert.Equal(DemoOfficers.ForIncidents.Values.Sum(v => v.Assisting.Length),
+            named.Count(o => o.OwnerType == RestrictableRecordTypes.Incident && o.Role == OfficerOfRecordRoles.Assisting));
+
+        Assert.Equal(DemoOfficers.ForArrests.Count,
+            named.Count(o => o.OwnerType == RestrictableRecordTypes.Arrest && o.Role == OfficerOfRecordRoles.Arresting && ids.Contains(o.UserId!.Value)));
+        Assert.Equal(2, named.Count(o => o.OwnerType == RestrictableRecordTypes.Arrest && o.Role == OfficerOfRecordRoles.Transporting));
+
+        var first = await db.Arrests.IgnoreQueryFilters().AsNoTracking().OrderBy(a => a.RecordNumber).FirstAsync();
+        Assert.Equal((10000L, true, RecordStatus.Open), (first.RecordNumber, first.IsFinalized, first.Status));
+        Assert.Equal(officers["ramirez"],
+            Assert.Single(named, o => o.OwnerId == first.Id && o.Role == OfficerOfRecordRoles.Arresting).UserId);
+        var served = await db.Warrants.IgnoreQueryFilters().AsNoTracking().Include(w => w.Services)
+            .SingleAsync(w => w.WarrantNumber == "W-26-00871");
+        var service = Assert.Single(served.Services);
+        Assert.Equal((first.Id, DemoOfficers.WarrantServedBy), (service.ArrestId, service.ByText));
     }
 
     [Fact]

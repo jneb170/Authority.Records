@@ -17,7 +17,7 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
     private readonly IModificationContext _modificationContext;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ICurrentUserContext _currentUser;
-    private readonly Officers.IncidentOfficersWriter? _officers;
+    private readonly Application.Officers.OfficersOfRecordWriter? _officers;
 
     public SaveIncidentPageHandler(
         IApplicationDbContext dbContext,
@@ -25,7 +25,7 @@ public sealed class SaveIncidentPageHandler : IRequestHandler<SaveIncidentPageCo
         IModificationContext modificationContext,
         ICurrentUserContext currentUser,
         IAgencyTimeZoneProvider? agencyTimeZones = null,
-        Officers.IncidentOfficersWriter? officers = null)
+        Application.Officers.OfficersOfRecordWriter? officers = null)
     {
         _officers = officers;
         _dbContext = dbContext;

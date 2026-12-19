@@ -24,6 +24,7 @@ public sealed partial class UserRoleWriteCoverageTests
         ["Modules.Records.UI/Demo/DemoCases.cs"] = "Demo seeding: the demo investigators, at start-up.",
         ["Modules.Records.UI/Demo/DemoRelease.cs"] = "Demo seeding: the demo records clerk (Records role, no password), at start-up.",
         ["Modules.Records.UI/Demo/DemoEvidence.cs"] = "Demo seeding: the demo evidence technician and witnessing officer (no password), at start-up.",
+        ["Modules.Records.UI/Demo/DemoOfficers.cs"] = "Demo seeding: the demo patrol officers named on the seeded reports and arrests (Officer role, no password), at start-up.",
         ["Modules.Records.UI/Demo/DemoVisitorAccounts.cs"] = "Demo visitors: never more than the demo account they copy, never Super.",
     };
 

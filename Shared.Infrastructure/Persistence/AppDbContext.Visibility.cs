@@ -94,7 +94,7 @@ public partial class AppDbContext
 
     /// <summary>
     /// The grants that bring a record within a scope narrower than agency whatever its unit: the author and officer-of-record
-    /// grants for own (post-MVP item 1: the reporting officer answers for the report as its writer does); those and the
+    /// grants for own (post-MVP item 1: a report's reporting or an arrest's arresting officer answers for it as its writer does); those and the
     /// investigator and task assignee grants for assigned, unit and division (D21: not a contributor). False at agency scope,
     /// which the callers let through before asking.
     /// </summary>

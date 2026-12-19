@@ -37,7 +37,7 @@ namespace Modules.Records.Application
 
             services.AddTransient<Common.Locks.RecordLockStateResolver>();
             // An incident's officers of record (post-MVP item 1), named in the saves that create and change the report.
-            services.AddTransient<Incidents.Officers.IncidentOfficersWriter>();
+            services.AddTransient<Officers.OfficersOfRecordWriter>();
             // The role writes of user administration (roadmap 1.3 PR 7b): the one copy of D27 and D37 for agency administrators.
             services.AddTransient<Roles.UserRoleAssignment>();
             // The separation rules that keep permissions apart (roadmap 1.3 PR 7c, D27).

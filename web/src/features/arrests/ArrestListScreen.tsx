@@ -36,6 +36,7 @@ import { readArrestTyped, statusOptions, typedArrestList as typedList } from './
 import { identifierNotSearched, looksLikeIdentifier, safeNameTerm } from './searchTerm';
 import { formatWallClock } from './wallClock';
 import styles from './arrests.module.css';
+import { answeringOf, describeOfficer, fromRecord } from '../incidents/officers';
 
 /** How long typing pauses before the suspect filter applies, as the classic list's Debouncer.TypingPause (300 ms). */
 const typingPauseMs = 300;
@@ -139,6 +140,16 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
         ) : (
           <span className={styles.muted}>Not locked</span>
         ),
+    },
+    {
+      // Post-MVP item 1: the officer who answers for the arrest, as the incident list shows the reporting officer.
+      id: 'arrestingOfficer',
+      header: 'Officer',
+      phoneLabel: 'Arresting officer',
+      cell: (a) => {
+        const arresting = answeringOf(fromRecord(a.officers));
+        return arresting ? describeOfficer(arresting) : <span className={styles.muted}>Not named</span>;
+      },
     },
   ];
 

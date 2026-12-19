@@ -16,7 +16,7 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
     private readonly IncidentFactory _factory;
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly TimeProvider _time;
-    private readonly Officers.IncidentOfficersWriter? _officers;
+    private readonly Application.Officers.OfficersOfRecordWriter? _officers;
 
     public CreateIncidentHandler(
         IApplicationDbContext dbContext,
@@ -24,7 +24,7 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
         IncidentFactory factory,
         IAgencyTimeZoneProvider? agencyTimeZones = null,
         TimeProvider? time = null,
-        Officers.IncidentOfficersWriter? officers = null)
+        Application.Officers.OfficersOfRecordWriter? officers = null)
     {
         // Post-MVP item 1: the creator is the new report's reporting officer. Hosts register it; a test that builds the
         // handler by hand without it creates a report with no officer named, as reports from before were.

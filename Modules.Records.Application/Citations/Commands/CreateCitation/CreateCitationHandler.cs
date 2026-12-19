@@ -22,14 +22,19 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
     private readonly IAgencyTimeZoneProvider? _agencyTimeZones;
     private readonly ILocalTimeEntryPolicyProvider? _entryPolicies;
     private readonly IModificationContext? _modificationContext;
+    private readonly Officers.OfficersOfRecordWriter? _officers;
 
     public CreateCitationHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IAgencyTimeZoneProvider? agencyTimeZones = null,
         ILocalTimeEntryPolicyProvider? entryPolicies = null,
-        IModificationContext? modificationContext = null)
+        IModificationContext? modificationContext = null,
+        Officers.OfficersOfRecordWriter? officers = null)
     {
+        // Post-MVP item 1, PR 2: the issuing officer filled from the creator's account. A test that builds the handler by
+        // hand without it creates a citation with no officer, as before.
+        _officers = officers;
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
@@ -146,6 +151,14 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
 
             await nibrsRefill.ApplyAsync(_dbContext, citation, context, cancellationToken, chargeIds);
         }
+
+        // Post-MVP item 1, PR 2 (the Patrol review's P23): the officer who issues it is, to start with, the user creating it,
+        // by their account's name and their badge in the agency, rather than typed on every ticket. Title and unit stay
+        // typed, and every field stays editable, for a citation written on another officer's behalf.
+        if (_officers is not null && await _officers.IssuingOfficerAsync(_dbContext, agencyId, cancellationToken) is { } officer)
+            _dbContext.CitationOfficerProfiles.Add(new CitationOfficerProfile(jurisdictionId, agencyId, citation.Id,
+                sourceNameId: null, sourceNameRecordNumber: null, officer.Name.Length > 250 ? officer.Name[..250].TrimEnd() : officer.Name,
+                title: null, officer.BadgeNumber, unitNumber: null));
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 

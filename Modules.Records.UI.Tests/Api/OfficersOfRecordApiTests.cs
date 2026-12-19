@@ -91,6 +91,67 @@ public sealed class OfficersOfRecordApiTests(ApiTestHost host) : IClassFixture<A
     }
 
     [Fact]
+    public async Task An_arrest_names_its_arresting_transporting_and_assisting_officers_and_a_citation_its_issuing_officer()
+    {
+        // PR 2: the arrest's own choices and parts, over the same save; a citation's officer from the user creating it.
+        var agency = Guid.NewGuid();
+        await host.KeepRolesOnLegacyBasisAsync(agency);
+        var adminAccount = await host.CreateUserAsync(RoleNames.Admin, agency);
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agency);
+        var partner = await host.CreateUserAsync(RoleNames.Officer, agency);
+        using (var admin = await host.SignedInAsync(adminAccount))
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"/api/v1/personnel/{officer.UserId}/badge", new { badgeNumber = "214" })).StatusCode);
+
+        using var client = await host.SignedInAsync(officer);
+        var nameId = await ApiRecords.CreatePersonAsync(client);
+        var id = await ApiRecords.CreateArrestAsync(client, nameId);
+        var created = await JsonAsync(await client.GetAsync($"/api/v1/arrests/{id}"));
+        Assert.Equal([("Arresting", (Guid?)officer.UserId, officer.DisplayName, (string?)"214", (string?)null)], Officers(created));
+
+        var choices = (await JsonAsync(await client.GetAsync("/api/v1/arrests/officer-choices"))).EnumerateArray().ToList();
+        Assert.Contains(choices, c => c.GetProperty("userId").GetGuid() == partner.UserId && c.GetProperty("canReport").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+        var save = new { nameId, arrestedAt = "2026-11-20T14:30:00" };
+        await JsonAsync(await client.SaveAsync($"/api/v1/arrests/{id}", new
+        {
+            save.nameId,
+            save.arrestedAt,
+            officers = new object[]
+            {
+                new { role = "arresting", userId = partner.UserId },
+                new { role = "Transporting", userId = officer.UserId },
+                new { role = "Assisting", name = "Tom Trooper", otherAgency = "Texas DPS", badgeNumber = "t-5" },
+            },
+        }));
+        Assert.Equal([
+            ("Arresting", (Guid?)partner.UserId, partner.DisplayName, (string?)null, (string?)null),
+            ("Transporting", officer.UserId, officer.DisplayName, "214", null),
+            ("Assisting", null, "Tom Trooper", "T-5", "Texas DPS"),
+        ], Officers(await JsonAsync(await client.GetAsync($"/api/v1/arrests/{id}"))));
+
+        // A save without officers leaves them; the arrest's rules refuse with their codes.
+        await JsonAsync(await client.SaveAsync($"/api/v1/arrests/{id}", save));
+        Assert.Equal(3, Officers(await JsonAsync(await client.GetAsync($"/api/v1/arrests/{id}"))).Count);
+        foreach (var (officers, code) in new (object[] Officers, string Code)[]
+                 {
+                     ([new { role = "Reporting", userId = partner.UserId }], "officers.role"),
+                     ([new { role = "Transporting", userId = officer.UserId }], "officers.arresting.required"),
+                     ([new { role = "Arresting", userId = partner.UserId }, new { role = "Transporting", userId = officer.UserId },
+                       new { role = "Transporting", userId = partner.UserId }], "officers.transporting.one"),
+                     ([new { role = "Arresting", userId = partner.UserId }, new { role = "Assisting", userId = partner.UserId }], "officers.repeated"),
+                 })
+        {
+            var refused = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/arrests/{id}", new { save.nameId, save.arrestedAt, officers }), (HttpStatusCode)422);
+            Assert.Equal(code, Problem.Code(refused));
+        }
+
+        var citation = await JsonAsync(await client.GetAsync($"/api/v1/citations/{await ApiRecords.CreateCitationAsync(client)}"));
+        var profile = citation.GetProperty("officerProfile");
+        Assert.Equal((officer.DisplayName, "214"), (profile.GetProperty("officerName").GetString(), profile.GetProperty("badgeOrIdentifier").GetString()));
+    }
+
+    [Fact]
     public async Task OpenApiDocument_DescribesTheOfficerRoutes()
     {
         var admin = await host.CreateUserAsync(RoleNames.Admin);
@@ -98,6 +159,7 @@ public sealed class OfficersOfRecordApiTests(ApiTestHost host) : IClassFixture<A
         var paths = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("paths");
 
         Assert.True(paths.GetProperty("/api/v1/incidents/officer-choices").TryGetProperty("get", out _));
+        Assert.True(paths.GetProperty("/api/v1/arrests/officer-choices").TryGetProperty("get", out _));
         Assert.True(paths.GetProperty("/api/v1/personnel/{userId}/badge").TryGetProperty("put", out _));
     }
 }

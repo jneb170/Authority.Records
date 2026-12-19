@@ -154,8 +154,11 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         var refused = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/citations/{id}/issue"), HttpStatusCode.UnprocessableEntity);
         Assert.Equal("citation.issue.incomplete", Problem.Code(refused));
         var codes = refused.GetProperty("problems").EnumerateArray().Select(p => p.GetProperty("code").GetString()).ToList();
-        foreach (var code in new[] { "DefendantName", "DefendantAddress", "OffenseLocation", "Officer", "Court", "CourtAddress", "AppearanceDateTime" })
+        foreach (var code in new[] { "DefendantName", "DefendantAddress", "OffenseLocation", "OfficerIdentifier", "Court", "CourtAddress", "AppearanceDateTime" })
             Assert.Contains(code, codes);
+        // The officer's name came from the account of the user who created it (post-MVP item 1, PR 2); their badge, which
+        // they have none of, is still wanted.
+        Assert.DoesNotContain("Officer", codes);
         Assert.All(refused.GetProperty("problems").EnumerateArray(), p => Assert.False(string.IsNullOrWhiteSpace(p.GetProperty("message").GetString())));
 
         // Issue-check lists the same, and the citation stays unissued.
@@ -518,9 +521,11 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
         Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock/renew")).StatusCode);
         Assert.Equal(version, (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}"))).GetProperty("version").GetGuid());
 
+        // The officer the create filled in from the account (post-MVP item 1, PR 2): a save replaces it, so it goes back as read.
+        var officerProfile = read.GetProperty("officerProfile");
         object Save(Guid? expectedVersion, object? vehicle = null) => new
         {
-            description = "Speeding", issueDate = "2026-11-20T14:30:00", citationNum, expectedVersion, vehicle,
+            description = "Speeding", issueDate = "2026-11-20T14:30:00", citationNum, expectedVersion, vehicle, officerProfile,
         };
 
         // A save that changes nothing keeps the version; one that changes only the vehicle moves it.
