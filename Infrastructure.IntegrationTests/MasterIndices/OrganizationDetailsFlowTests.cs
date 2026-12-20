@@ -35,6 +35,14 @@ public sealed class OrganizationDetailsFlowTests : MasterIndexHarness
         var closed = new DateOnly(2025, 6, 30);
         await Send(Versioned(new SaveOrganizationDetailsCommand(id, OrganizationTypes.School, closed, null)));
 
+        // Its change row is the name's, with the type's label and the dates before and after.
+        await using (var db = CreateDb())
+        {
+            var row = Assert.Single(await db.AuditLogReadModels.AsNoTracking()
+                .Where(a => a.AggregateId == id && a.ActionType == "OrganizationDetailsUpdated").ToListAsync());
+            Assert.Equal(("Name", "Organization type School -> School; closed on none -> 2025-06-30."), (row.RecordType, row.Message));
+        }
+
         void AssertSaved(NameDto? dto) =>
             Assert.Equal((OrganizationTypes.School, (DateOnly?)closed), (dto!.OrganizationType, dto.ClosedOn));
         AssertSaved(await Send(new GetNameByIdQuery(id)));
@@ -172,6 +180,22 @@ public sealed class OrganizationDetailsFlowTests : MasterIndexHarness
         Assert.Equal((OrganizationTypes.Business, (DateOnly?)new DateOnly(2025, 8, 31)), await StoredAsync(survivor));
         var dto = (await Send(new GetNameByIdQuery(survivor)))!;
         Assert.Equal((OrganizationTypes.Business, (DateOnly?)new DateOnly(2025, 8, 31)), (dto.OrganizationType, dto.ClosedOn));
+    }
+
+    [Fact]
+    public async Task A_person_never_shows_or_matches_an_organization_type_left_on_its_row()
+    {
+        // An older image can turn a typed organization into a person without clearing the column it does not know.
+        var id = await CreateOrganizationAsync("Walgreens", OrganizationTypes.Business);
+        await using (var db = CreateDb())
+        {
+            await db.Names.Where(n => n.Id == id).ExecuteUpdateAsync(u => u.SetProperty(n => n.NameType, NameTypes.Person));
+            await db.NameReadModels.Where(n => n.Id == id).ExecuteUpdateAsync(u => u.SetProperty(n => n.NameType, NameTypes.Person));
+        }
+
+        var dto = (await Send(new GetNameByIdQuery(id)))!;
+        Assert.Equal((NameTypes.Person, (string?)null, (DateOnly?)null), (dto.NameType, dto.OrganizationType, dto.ClosedOn));
+        Assert.DoesNotContain(id, (await Send(new GetNamesPageQuery(new NameSearchCriteria(OrganizationType: OrganizationTypes.Business)))).Items.Select(n => n.Id));
     }
 
     [Fact]

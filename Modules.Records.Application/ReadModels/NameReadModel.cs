@@ -154,8 +154,10 @@ public sealed class NameReadModel : IStampedReadModel
         PrimaryLocationId, SecondaryLocationId, PrimaryMugshotUrl,
         EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
         MergedIntoNameId, MergedAtUtc,
-        OrganizationType: OrganizationTypeCode,
-        ClosedOn: ClosedOn,
+        // An organization's own: a person never shows one, even one an older image turned from an organization (it never
+        // wrote these columns).
+        OrganizationType: NameType == Domain.Common.NameTypes.Business ? OrganizationTypeCode : null,
+        ClosedOn: NameType == Domain.Common.NameTypes.Business ? ClosedOn : null,
         SuggestedOrganizationType: NameType == Domain.Common.NameTypes.Business && OrganizationTypeCode is null
             ? Names.Organizations.OrganizationTypeSuggester.Suggest(LastOrBusinessName)
             : null) { Version = ContentVersion };

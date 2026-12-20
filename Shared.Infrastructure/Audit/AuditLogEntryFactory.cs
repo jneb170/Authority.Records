@@ -309,6 +309,9 @@ internal static partial class AuditLogEntryFactory
             agencyId: agencyId);
     }
 
+    /// <summary>An organization type's fixed label (roadmap 1.13), or "not recorded".</summary>
+    private static string OrganizationTypeShown(string? code) => code is null ? "not recorded" : OrganizationTypes.Label(code);
+
     private static AuditLogMetadata DescribeDomainEvent(IDomainEvent domainEvent, IAuditIdentifierTokenizer tokenizer)
     {
         var type = domainEvent.GetType();
@@ -1038,6 +1041,13 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Name", "DescriptorsRecorded", recorded.BecameCurrent
                     ? "Name description recorded."
                     : $"Earlier name description recorded, as of {recorded.EffectiveDate:yyyy-MM-dd}.");
+            case NameOrganizationDetailsChangedDomainEvent organization:
+                // Roadmap 1.13 PR 2: fixed codes and a calendar date, nothing about a person.
+                return new AuditLogMetadata("Information", "Name", "OrganizationDetailsUpdated",
+                    $"Organization type {OrganizationTypeShown(organization.PreviousOrganizationTypeCode)} -> "
+                    + $"{OrganizationTypeShown(organization.OrganizationTypeCode)}; closed on "
+                    + $"{organization.PreviousClosedOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "none"} -> "
+                    + $"{organization.ClosedOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "none"}.");
             case NameDuplicateDismissedDomainEvent:
                 return new AuditLogMetadata("Information", "Name", "DuplicateDismissed",
                     "Possible duplicate names marked as not the same.");

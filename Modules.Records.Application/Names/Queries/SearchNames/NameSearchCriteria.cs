@@ -119,7 +119,9 @@ internal static class NameSearchFilter
         if (!string.IsNullOrWhiteSpace(criteria.OrganizationType))
         {
             var type = Domain.Common.OrganizationTypes.Find(criteria.OrganizationType);
-            query = type is null ? query.Where(_ => false) : query.Where(n => n.OrganizationTypeCode == type);
+            query = type is null
+                ? query.Where(_ => false)
+                : query.Where(n => n.NameType == Domain.Common.NameTypes.Business && n.OrganizationTypeCode == type);
         }
 
         if (criteria.OrganizationTypeNotRecorded)

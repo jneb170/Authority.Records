@@ -344,6 +344,17 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.Contains(await SendAsync(DemoEmail, new SearchNamesQuery(NameType: "Person", NameContains: MixCase(last))), n => n.Id == sample.GetProperty("id").GetGuid());
         runs += 2;
 
+        // An organization's type and "type not recorded" (roadmap 1.13 PR 2), on the demo's organizations.
+        Assert.Contains(PageItems(await GetOkAsync(client, "/api/v1/names?organizationType=school")),
+            n => n.GetProperty("lastOrBusinessName").GetString() == "Plano Senior High School");
+        Assert.Contains(PageItems(await GetOkAsync(client, "/api/v1/names?organizationTypeNotRecorded=true&pageSize=200")),
+            n => n.GetProperty("lastOrBusinessName").GetString() == "Lone Star Credit Union");
+        Assert.All(await SendAsync(DemoEmail, new SearchNamesQuery(OrganizationType: OrganizationTypes.Business)),
+            n => Assert.Equal((NameTypes.Business, OrganizationTypes.Business), (n.NameType, n.OrganizationType)));
+        Assert.Contains(await SendAsync(DemoEmail, new SearchNamesQuery(OrganizationTypeNotRecorded: true)),
+            n => n.LastOrBusinessName == "Lone Star Credit Union");
+        runs += 4;
+
         output.WriteLine($"Name list and name search: {runs} requests.");
     }
 
