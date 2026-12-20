@@ -257,6 +257,9 @@ function send(nameId: string, editing: Exclude<Editing, { kind: 'descriptors' }>
         addressTypeId: v.addressTypeId || null,
         fromDate: v.fromDate || null,
         toDate: v.toDate || null,
+        // An organization's premises are matched as a create is (roadmap 1.13, D9): the review answers its 409.
+        reviewedMatchNameIds: review?.reviewedMatchNameIds ?? null,
+        notDuplicateReason: review?.notDuplicateReason ?? null,
       });
     case 'emails':
       return saveProfileItem(nameId, 'emails', itemId, { address: (v.address ?? '').trim() });
@@ -350,7 +353,8 @@ export function ItemDialog({
       const result = await send(name.id, editing, values, review);
       onSaved(result.profile, result.itemId);
     } catch (e) {
-      const dup = kind === 'identifiers' ? duplicateProblem(e) : undefined;
+      // A SID, an organization's identifier or its premises (roadmap 1.13, D9) may match another name, as a create may.
+      const dup = kind === 'identifiers' || kind === 'addresses' ? duplicateProblem(e) : undefined;
       if (dup) {
         setDuplicate(dup);
         return;
@@ -367,6 +371,18 @@ export function ItemDialog({
     event.preventDefault();
     void save();
   };
+  const duplicatePanel = duplicate && (
+    <DuplicateReviewPanel
+      problem={duplicate}
+      mode="save"
+      isSending={sending}
+      onOpen={(nameId) => {
+        onCancel();
+        void navigate({ to: '/names/$nameId', params: { nameId } });
+      }}
+      onConfirm={(review) => void save(review)}
+    />
+  );
   const text = (field: string, label: string, more: Partial<Parameters<typeof TextField>[0]> = {}) => (
     <TextField
       label={label}
@@ -445,18 +461,7 @@ export function ItemDialog({
               maxLength: profileLimits.issuingAuthority,
               description: 'The state, country or agency.',
             })}
-            {duplicate && (
-              <DuplicateReviewPanel
-                problem={duplicate}
-                mode="save"
-                isSending={sending}
-                onOpen={(nameId) => {
-                  onCancel();
-                  void navigate({ to: '/names/$nameId', params: { nameId } });
-                }}
-                onConfirm={(review) => void save(review)}
-              />
-            )}
+            {duplicatePanel}
           </>
         )}
         {kind === 'scars-marks-tattoos' && (
@@ -511,6 +516,7 @@ export function ItemDialog({
               error={errors.addressTypeId}
             />
             {dateRange('Lived or used there from', 'Until')}
+            {duplicatePanel}
           </>
         )}
         {kind === 'emails' &&

@@ -223,6 +223,24 @@ public sealed class OrganizationMatchingFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task AnOrganizationWhosePremisesRowHasEnded_IsNoLongerStrongThere()
+    {
+        var premisesType = await PremisesTypeAsync();
+        var store = await CreateLocationAsync("Preston Rd", "Plano");
+        var moved = await CreateOrgAsync("Walgreen Co.");
+        await Send(new SaveNameAddressCommand(moved, null, store, premisesType, new DateTime(2019, 1, 1), new DateTime(2020, 1, 1)));
+
+        // Its only tie to the place ended, so the same name there now is a moderate match, listed but not asked about.
+        var found = Assert.Single(await Send(new FindNameMatchesQuery(NameTypes.Business, "Walgreens", LocationId: store)));
+        Assert.Equal(moved, found.NameId);
+        Assert.Equal(MatchStrength.Moderate, found.Strength);
+        Assert.DoesNotContain(found.Evidence, e => e.Code == "ORG_NAME_PREMISES");
+
+        var created = await Send(Org("Walgreens", store));
+        Assert.True(created.RecordNumber > 0);
+    }
+
+    [Fact]
     public async Task MovingThePrimaryLocationToTheSamePremises_IsChecked()
     {
         var storeA = await CreateLocationAsync("Preston Rd", "Plano");

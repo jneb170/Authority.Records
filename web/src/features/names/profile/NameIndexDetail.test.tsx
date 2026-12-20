@@ -281,6 +281,55 @@ describe('NameIndexDetail', () => {
     expect(await screen.findByText('Identifier added.')).toBeInTheDocument();
   });
 
+  it('reviews an organization’s premises that match another organization and sends the review with Save anyway', async () => {
+    const candidate = {
+      nameId: '33333333-3333-4333-8333-333333333333',
+      recordNumber: 10002,
+      nameType: 'Business',
+      lastOrBusinessName: 'Walgreens',
+      firstName: null,
+      dateOfBirth: null,
+      score: 60,
+      strength: 3,
+      hasConflicts: false,
+      evidence: [],
+    };
+    profile = {
+      ...empty,
+      addresses: [
+        {
+          id: 'd1',
+          locationId: 'l1',
+          locationRecordNumber: 20001,
+          addressText: '100 Main St',
+          addressTypeId: null,
+          addressTypeLabel: null,
+          fromDate: null,
+          toDate: null,
+          provenance: recorded,
+        },
+      ],
+    };
+    saveProfileItem
+      .mockRejectedValueOnce(
+        new ApiProblem(409, { code: 'name.possible-duplicate', matches: [{ candidate, action: 1 }] } as never),
+      )
+      .mockResolvedValueOnce({ itemId: 'd1', profile });
+    const u = userEvent.setup();
+    show(business, true);
+    await u.click(await screen.findByRole('button', { name: 'Correct address 100 Main St' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Correct the address' });
+    await u.click(within(dialog).getByRole('button', { name: 'Save correction' }));
+    expect(await within(dialog).findByRole('heading', { name: /Possible duplicate/ })).toBeInTheDocument();
+    await u.click(within(dialog).getByText(/I have checked these records/));
+    await u.click(within(dialog).getByRole('button', { name: 'Save anyway' }));
+    await waitFor(() => expect(saveProfileItem).toHaveBeenCalledTimes(2));
+    expect(saveProfileItem.mock.calls[1]?.[3]).toMatchObject({
+      locationId: 'l1',
+      reviewedMatchNameIds: [candidate.nameId],
+    });
+  });
+
   it('drops the duplicate review once the identifier is changed', async () => {
     saveProfileItem.mockRejectedValueOnce(
       new ApiProblem(409, {

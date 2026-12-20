@@ -59,7 +59,7 @@ public static class MatchNormalizer
         if (words.Count == 0)
             return [];
 
-        var joined = string.Concat(words);
+        var joined = Capped(string.Concat(words));
         var forms = new List<string>(words.Count + 1) { joined };
         if (words.Count > 1)
         {
@@ -74,7 +74,16 @@ public static class MatchNormalizer
     }
 
     /// <summary>The joined organization form only (<see cref="OrganizationNameForms"/>): "Walgreen Co." is WALGREEN.</summary>
-    public static string OrganizationName(string? value) => string.Concat(OrganizationWords(value));
+    public static string OrganizationName(string? value) => Capped(string.Concat(OrganizationWords(value)));
+
+    /// <summary>
+    /// The longest form a name is stored and looked up by: the width of a name and of its match key (250). Only an
+    /// organization's joined form can grow past its name, because each <c>&amp;</c> becomes AND, so that form is cut here,
+    /// the same way wherever it is made, stored or compared.
+    /// </summary>
+    public const int MaxFormLength = 250;
+
+    private static string Capped(string form) => form.Length > MaxFormLength ? form[..MaxFormLength] : form;
 
     /// <summary>
     /// The legal-form and article words an organization's name drops (D9): they say how a company is registered, not which

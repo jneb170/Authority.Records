@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Authority.Records.Testing;
 using Modules.Records.Application.Abstractions;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -629,8 +630,7 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         var match = Assert.Single(problem.GetProperty("matches").EnumerateArray());
         Assert.Equal(existing, match.GetProperty("candidate").GetProperty("nameId").GetGuid());
         Assert.Contains(match.GetProperty("candidate").GetProperty("evidence").EnumerateArray(), e => e.GetProperty("code").GetString() == "ORG_NAME_PREMISES");
-        Assert.DoesNotContain(number, problem.GetRawText());
-        Assert.DoesNotContain("85-2963741", problem.GetRawText());
+        IdentifierLeakAssert.NotInJson(problem.GetRawText(), number, "85-2963741");
 
         // Another name with the same number, elsewhere: a chain's place, created at once; its identifier is saved.
         var other = await CreateNameAsync(client, new { nameType = "Business", lastOrBusinessName = Unique("Duane Reade"), identifiers });

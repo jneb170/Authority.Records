@@ -69,6 +69,22 @@ public sealed class OrganizationMatcherTests
         Assert.Empty(MatchNormalizer.OrganizationNameForms(" "));
     }
 
+    [Fact]
+    public void OrganizationName_IsCutAtTheWidthOfAKey_WhereItsAmpersandsMakeItLonger()
+    {
+        // The longest name (250 characters) of ampersands reads as AANDAAND... (over 600 letters): its form is cut to fit
+        // the match key, alike wherever it is made, so the stored key and a probe's form still agree.
+        var longest = string.Concat(Enumerable.Repeat("A&", 125));
+        var form = MatchNormalizer.OrganizationName(longest);
+
+        Assert.Equal(MatchNormalizer.MaxFormLength, form.Length);
+        Assert.StartsWith("AANDAANDA", form, StringComparison.Ordinal);
+        Assert.Equal(form, MatchNormalizer.OrganizationNameForms(longest)[0]);
+        Assert.All(MatchNormalizer.OrganizationNameForms(longest), f => Assert.True(f.Length <= MatchNormalizer.MaxFormLength));
+        var stored = Org("Ampersand Holdings", aliases: [new NameMatchAlias(form, null, IsKey: true)]);
+        Assert.Contains("BUSINESS_NAME", Codes(NameMatcher.Compare(Org(longest), stored)));
+    }
+
     // ---- names and premises ----
 
     [Fact]
