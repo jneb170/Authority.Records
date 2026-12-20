@@ -2,6 +2,7 @@ using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Names.Organizations.People;
 using Modules.Records.Application.Names.Profile;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -77,15 +78,23 @@ public sealed class SaveNameOrganizationContactHandler : IRequestHandler<SaveNam
             _dbContext, _tenantProvider, request.NameId, NameProfileItemKinds.OrganizationContact, cancellationToken);
         var item = name.OrganizationContacts.FirstOrDefault(i => i.Id == request.ItemId);
         NameProfileRules.EnsureItemOnName(request.ItemId, item, NameProfileItemKinds.OrganizationContact);
+        // A row a person merge left naming the merged record shows as the record it was merged into (D14): choosing that
+        // record keeps the row's contact, so a correction of its dates or phone is not a change of person.
+        var contactNameId = request.ContactNameId;
+        if (item is { IsRemoved: false } && item.ContactNameId != contactNameId
+            && (await OrganizationPeopleRules.NamesNowAsync(_dbContext, _tenantProvider.GetJurisdictionId(), [item.ContactNameId], cancellationToken))
+                .TryGetValue(item.ContactNameId, out var shown)
+            && shown.Id == contactNameId)
+            contactNameId = item.ContactNameId;
         // The contact this row already names is kept without name.read (1.25 PR 12a); a new one needs it.
-        await NameProfileRules.EnsureContactNameAsync(_dbContext, _tenantProvider, request.ContactNameId, cancellationToken,
+        await NameProfileRules.EnsureContactNameAsync(_dbContext, _tenantProvider, contactNameId, cancellationToken,
             held: item is { IsRemoved: false } ? item.ContactNameId : null);
         var source = await NameProfileRules.ResolveSourceAsync(_dbContext, request.SourceOwnerType, request.SourceOwnerId, cancellationToken);
 
         Guid id;
         if (request.ItemId is { } itemId)
         {
-            name.UpdateOrganizationContact(itemId, request.ContactNameId, request.Role, request.FromDate, request.ToDate,
+            name.UpdateOrganizationContact(itemId, contactNameId, request.Role, request.FromDate, request.ToDate,
                 request.Phone, source, DateOnly.FromDateTime(_clock.Now), _modificationContext);
             id = itemId;
         }

@@ -268,6 +268,13 @@ public sealed class OrganizationPeopleFlowTests : MasterIndexHarness
         Assert.Equal((kept, (Guid?)current, true, "972-555-0191"), (shown.NameId, shown.ContactItemId, shown.IsCurrent, shown.Phone));
         var part = Assert.Single((await Send(new GetNameProfileQuery(kept)))!.Organizations);
         Assert.Equal((current, store, true), (part.Id, part.OrganizationNameId, part.IsCurrent));
+
+        // Correcting that row as shown, with the kept record as its contact, keeps the row's contact and its review.
+        await Send(new SaveNameOrganizationContactCommand(store, current, kept, OrganizationContactRoles.KeyHolder,
+            new DateTime(2020, 1, 1), null, "972-555-0199"));
+        await using var db = CreateDb();
+        var row = await db.Set<NameOrganizationContact>().AsNoTracking().SingleAsync(c => c.Id == current);
+        Assert.Equal((merged, "972-555-0199", (DateOnly?)null), (row.ContactNameId, row.Phone, row.ReviewedOn));
     }
 
     [Fact]
@@ -503,6 +510,23 @@ public sealed class OrganizationPeopleFlowTests : MasterIndexHarness
         Assert.All(new[] { pharmacy, clinic, keyHolder, emergency }, id => Assert.True(Names(row, id)));
         Assert.False(Names(row, formerKeyHolder));
         Assert.False(Names(row, manager));
+
+        // A juvenile-only contact (UserA's report names the fourteen-year-old) is left out for a reader who does not qualify,
+        // and out of their audit row.
+        var juvenile = await CreateNameAsync("Young", "Kid", DateTime.UtcNow.Date.AddYears(-14).AddDays(-10));
+        ActWith(Officer);
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(), juvenile,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        ActWith(Everything);
+        await ContactAsync(clinic, juvenile, OrganizationContactRoles.KeyHolder);
+        Assert.Contains((await Send(new GetLocationOrganizationsQuery(store)))!.Page.Items.Single(o => o.NameId == clinic).Contacts,
+            c => c.NameId == juvenile);
+        ActAs(Outsider, AgencyA);
+        ActWith(Officer);
+        Assert.Empty((await Send(new GetLocationOrganizationsQuery(store)))!.Page.Items.Single(o => o.NameId == clinic).Contacts);
+        Assert.False(Names(LastRow(nameof(GetLocationOrganizationsQuery)), juvenile));
+        ActAs(UserA, AgencyA);
+        ActWith(Everything);
 
         // An organization whose secondary location is the store is there; one merged into another record is not, nor the
         // record it was merged into, which kept its own premises (the merge chose no field).
