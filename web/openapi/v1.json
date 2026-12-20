@@ -15428,6 +15428,137 @@
         ],
         "type": "object"
       },
+      "LocationOrganizationContactDto": {
+        "properties": {
+          "contactItemId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "dueForReviewSince": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastOrBusinessName": {
+            "type": "string"
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "namePhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameType": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reviewedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "roleLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "contactItemId",
+          "nameId",
+          "recordNumber",
+          "nameType",
+          "lastOrBusinessName",
+          "firstName",
+          "middleName",
+          "role",
+          "roleLabel",
+          "phone",
+          "namePhone",
+          "reviewedOn",
+          "dueForReviewSince"
+        ],
+        "type": "object"
+      },
+      "LocationOrganizationDto": {
+        "properties": {
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/LocationOrganizationContactDto"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "organizationType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "organizationTypeLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nameId",
+          "recordNumber",
+          "name",
+          "organizationType",
+          "organizationTypeLabel",
+          "phone",
+          "contacts"
+        ],
+        "type": "object"
+      },
       "LocationRequest": {
         "properties": {
           "address": {
@@ -16013,6 +16144,10 @@
       },
       "MergeNamesResult": {
         "properties": {
+          "contactsLeft": {
+            "format": "int32",
+            "type": "integer"
+          },
           "detailRowsMoved": {
             "format": "int32",
             "type": "integer"
@@ -16054,7 +16189,8 @@
           "detailRowsMoved",
           "reportLinksMoved",
           "photosMoved",
-          "involvementsLeft"
+          "involvementsLeft",
+          "contactsLeft"
         ],
         "type": "object"
       },
@@ -18177,6 +18313,144 @@
         ],
         "type": "object"
       },
+      "NameOrganizationContactRequest": {
+        "properties": {
+          "contactNameId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toDate": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "contactNameId",
+          "role"
+        ],
+        "type": "object"
+      },
+      "NameOrganizationRoleDto": {
+        "properties": {
+          "dueForReviewSince": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "organizationClosedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "organizationNameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "organizationRecordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "organizationType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/OrganizationRowProvenanceDto"
+          },
+          "reviewedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "roleLabel": {
+            "type": "string"
+          },
+          "toDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "organizationNameId",
+          "organizationRecordNumber",
+          "organizationName",
+          "organizationType",
+          "organizationClosedOn",
+          "role",
+          "roleLabel",
+          "fromDate",
+          "toDate",
+          "isCurrent",
+          "phone",
+          "reviewedOn",
+          "dueForReviewSince",
+          "provenance"
+        ],
+        "type": "object"
+      },
       "NameProfileDto": {
         "properties": {
           "additionalDatesOfBirth": {
@@ -18225,6 +18499,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "organizations": {
+            "items": {
+              "$ref": "#/components/schemas/NameOrganizationRoleDto"
+            },
+            "type": "array"
+          },
           "scarsMarksTattoos": {
             "items": {
               "$ref": "#/components/schemas/NameScarMarkTattooDto"
@@ -18241,7 +18521,8 @@
           "addresses",
           "emails",
           "employers",
-          "descriptorHistory"
+          "descriptorHistory",
+          "organizations"
         ],
         "type": "object"
       },
@@ -22046,6 +22327,175 @@
         ],
         "type": "object"
       },
+      "OrganizationPersonDto": {
+        "properties": {
+          "contactItemId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dueForReviewSince": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lastOrBusinessName": {
+            "type": "string"
+          },
+          "middleName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "nameType": {
+            "type": "string"
+          },
+          "occupation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/OrganizationRowProvenanceDto"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reviewedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "roleLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toDate": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "contactItemId",
+          "nameId",
+          "recordNumber",
+          "nameType",
+          "lastOrBusinessName",
+          "firstName",
+          "middleName",
+          "role",
+          "roleLabel",
+          "occupation",
+          "fromDate",
+          "toDate",
+          "isCurrent",
+          "phone",
+          "reviewedOn",
+          "dueForReviewSince",
+          "provenance"
+        ],
+        "type": "object"
+      },
+      "OrganizationRowProvenanceDto": {
+        "properties": {
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceOwnerType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceRecordNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "recordedAtUtc",
+          "recordedByUserId",
+          "sourceOwnerType",
+          "sourceOwnerId",
+          "sourceRecordNumber",
+          "sourceNumber"
+        ],
+        "type": "object"
+      },
       "OrganizationTypeDto": {
         "properties": {
           "code": {
@@ -22471,6 +22921,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfLocationOrganizationDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LocationOrganizationDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfManagedUserDto": {
         "properties": {
           "firstItemNumber": {
@@ -22726,6 +23217,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/NibrsWorkQueueItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfOrganizationPersonDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizationPersonDto"
             },
             "type": "array"
           },
@@ -53968,6 +54500,54 @@
         ]
       }
     },
+    "/api/v1/locations/{id}/organizations": {
+      "get": {
+        "description": "Roadmap 1.13. An organization's premises is its primary or secondary location, or an address of the Premises type in force today. Each lists its current KeyHolder and EmergencyContact contacts, with the row's after-hours phone (phone) and the contact's own (namePhone), and dueForReviewSince under your agency's OrganizationContactReviewMonths. Names pass the name index's filter, so a role without name.read gets an empty page. page is 1-based; pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfLocationOrganizationDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Organizations here: the open organizations whose premises is the location today, with their key holders and emergency contacts",
+        "tags": [
+          "Locations"
+        ]
+      }
+    },
     "/api/v1/locations/{id}/restore": {
       "post": {
         "parameters": [
@@ -55431,6 +56011,165 @@
         ]
       }
     },
+    "/api/v1/names/{id}/contacts": {
+      "post": {
+        "description": "Answers the detail's id and the profile. A detail the name already has is not added again: its id comes back. Organizations only (roadmap 1.13). contactNameId is a person or another organization in the Master Name Index; choosing a new one needs name.read. role is one of Owner, Officer, Manager, Employee, KeyHolder, EmergencyContact, RegisteredAgent or SecurityOrAlarm; a religious organization, nonprofit, school, other or unclassified one takes only KeyHolder, EmergencyContact, SecurityOrAlarm and RegisteredAgent (422 name.organization.contact-role). The same name in the same role with other dates or phone is refused (422 name.profile.duplicate): correct that row. phone is the after-hours number when it differs from the contact's own. The profile answered never lists the organization's contacts: read them with GET /names/{id}/people.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameOrganizationContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add a contact to the organization to the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/contacts/{itemId}": {
+      "delete": {
+        "description": "The detail is kept in the name's history as removed. Removing one already removed changes nothing.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Remove a contact to the organization from the name",
+        "tags": [
+          "Names"
+        ]
+      },
+      "put": {
+        "description": "Replaces every field of the detail. An item id that is not on the name, or was removed, is a 404. Organizations only (roadmap 1.13). contactNameId is a person or another organization in the Master Name Index; choosing a new one needs name.read. role is one of Owner, Officer, Manager, Employee, KeyHolder, EmergencyContact, RegisteredAgent or SecurityOrAlarm; a religious organization, nonprofit, school, other or unclassified one takes only KeyHolder, EmergencyContact, SecurityOrAlarm and RegisteredAgent (422 name.organization.contact-role). The same name in the same role with other dates or phone is refused (422 name.profile.duplicate): correct that row. phone is the after-hours number when it differs from the contact's own. The profile answered never lists the organization's contacts: read them with GET /names/{id}/people.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameOrganizationContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameProfileItemResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Correct a contact to the organization on the name",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/contacts/{itemId}/review": {
+      "post": {
+        "description": "A contact is due for review the agency's OrganizationContactReviewMonths after it was last reviewed, or recorded when never reviewed (roadmap 1.13). Under the organization's lock rules, as every detail.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Mark an organization's contact reviewed today",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
     "/api/v1/names/{id}/dates-of-birth": {
       "post": {
         "description": "Answers the detail's id and the profile. A detail the name already has is not added again: its id comes back.",
@@ -56437,9 +57176,57 @@
         ]
       }
     },
+    "/api/v1/names/{id}/people": {
+      "get": {
+        "description": "Roadmap 1.13. A name you may not see is left out with its row, and one merged into another record shows as that record. A source report shows its type only when you may not see it, and not at all when its type is not yours to read or the person is a victim with a pseudonym there. recordedByUserId is null for a contact another agency recorded, and for every employer row. Employers are listed only for a business, financial institution, government body, law enforcement agency or health care organization. An empty page for a person. page is 1-based; pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfOrganizationPersonDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The organization's people: its contacts, current and past, then the names whose employer is it",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
     "/api/v1/names/{id}/profile": {
       "get": {
-        "description": "An address's text and record number are left out for a reader who may not read locations, and a source report another agency's or another type's reader may not see shows its type only.",
+        "description": "An address's text and record number are left out for a reader who may not read locations, and a source report another agency's or another type's reader may not see shows its type only. organizations lists the parts the name plays for organizations you may see (roadmap 1.13), each with its own recorder only for your agency's rows; an organization's own contacts are never here (GET /names/{id}/people).",
         "parameters": [
           {
             "in": "path",

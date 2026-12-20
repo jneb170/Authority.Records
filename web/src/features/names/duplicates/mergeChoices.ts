@@ -82,6 +82,21 @@ export function involvementsLeftText(result: MergeResult): string | undefined {
   );
 }
 
+/**
+ * The organization contact rows left naming the retired name (roadmap 1.13): the organization already lists the survivor in
+ * that role, or is the survivor. Counted only for organizations the reviewer may see.
+ */
+export function contactsLeftText(result: MergeResult): string | undefined {
+  if (result.contactsLeft <= 0) return undefined;
+  const survivor = `No. ${result.survivorRecordNumber}`;
+  const one = result.contactsLeft === 1;
+  return (
+    `${count(result.contactsLeft, 'organization contact stays', 'organization contacts stay')} naming No. ${result.retiredRecordNumber}, ` +
+    `because ${one ? 'its organization already lists' : 'their organizations already list'} ${survivor} in that role ` +
+    `or ${one ? 'is' : 'are'} ${survivor} itself.`
+  );
+}
+
 /** A whole record number, 1 or more, as typed (spaces around it ignored); undefined for anything else. */
 export function recordNumberOf(text: string): number | undefined {
   const trimmed = text.trim();

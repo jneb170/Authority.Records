@@ -15,9 +15,12 @@ public static class NameProfileItemKinds
     public const string Email = "Email";
     public const string Employer = "Employer";
 
+    /// <summary>A person or organization who plays a part for an organization (roadmap 1.13, D11).</summary>
+    public const string OrganizationContact = "OrganizationContact";
+
     public static readonly IReadOnlyList<string> All =
     [
-        Alias, AdditionalDateOfBirth, Identifier, ScarMarkTattoo, Address, Email, Employer
+        Alias, AdditionalDateOfBirth, Identifier, ScarMarkTattoo, Address, Email, Employer, OrganizationContact
     ];
 
     public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);
@@ -32,10 +35,14 @@ public static class NameProfileItemKinds
         Address => "address",
         Email => "email address",
         Employer => "employer",
+        OrganizationContact => "contact",
         _ => kind
     };
 
     /// <summary>Kinds that only make sense for a person, not a business.</summary>
     public static bool IsPersonOnly(string kind) =>
         kind is AdditionalDateOfBirth or ScarMarkTattoo or Employer;
+
+    /// <summary>Kinds that only make sense for an organization, not a person (roadmap 1.13, D11).</summary>
+    public static bool IsOrganizationOnly(string kind) => kind is OrganizationContact;
 }

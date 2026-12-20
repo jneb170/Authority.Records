@@ -35,6 +35,7 @@ import {
 import type { MergeSearch } from './duplicatesSearch';
 import { EvidenceList } from './Evidence';
 import {
+  contactsLeftText,
   defaultSurvivor,
   fieldsFromRetired,
   involvementsLeftText,
@@ -294,6 +295,7 @@ function MergePair({
         >
           <p>{mergeResultText(result)}</p>
           {involvementsLeftText(result) && <p>{involvementsLeftText(result)}</p>}
+          {contactsLeftText(result) && <p>{contactsLeftText(result)}</p>}
         </StatusMessage>
       </div>
     );
@@ -421,13 +423,20 @@ function MergePair({
         </h2>
         <ul className={styles.what}>
           <li>
-            Every arrest, citation, filing, report involvement, photo and employer entry linked to No.{' '}
-            {leaving.recordNumber} moves to No. {kept.recordNumber}, in every agency of the jurisdiction.
+            Every arrest, citation, filing, report involvement, photo, employer entry and organization contact entry
+            linked to No. {leaving.recordNumber} moves to No. {kept.recordNumber}, in every agency of the jurisdiction.
           </li>
           <li>
-            Aliases, other dates of birth, identifiers, scars, marks and tattoos, addresses, emails and employers move
-            too, unless No. {kept.recordNumber} already has them.
+            Aliases, other dates of birth, identifiers, scars, marks and tattoos, addresses, emails, employers and an
+            organization&rsquo;s contacts move too, unless No. {kept.recordNumber} already has them.
           </li>
+          {kept.nameType === 'Business' && (
+            <li>
+              The merge is refused if the organization type it keeps does not hold one of the contacts&rsquo; roles: a
+              school, a club, a religious organization, an &ldquo;other&rdquo; one or one with no type holds building
+              contacts only.
+            </li>
+          )}
           <li>
             No. {leaving.recordNumber} is kept read only. Its number still opens and leads to No. {kept.recordNumber}.
           </li>

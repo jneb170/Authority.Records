@@ -26,7 +26,7 @@ Under `Modules.Records.Domain/`:
 | `Common/AgencyStates.cs` | 145-154 | `EvidenceSeizureBases` (145), `RecordsEvidencePawnshopFlag` (154) | Texas only (D2). |
 | `DomainEvents/EvidenceLocationChangedDomainEvent.cs` | 4-32 | `EvidenceLocationChanges` (4), `EvidenceLocationChangedDomainEvent` (22) | A location's change: code, kind, changed field names. |
 | `DomainEvents/EvidenceItemDomainEvents.cs` | 9-42 | `EvidenceItemTakenInDomainEvent` (9), `EvidenceCustodyEventRecordedDomainEvent` (21), `EvidenceItemNotesUpdatedDomainEvent` (38) | Ids, tag, kind, sequence; never names, typed values, notes or reasons. |
-| `Common/ConfigurationKeys.cs` | 359-388 | `EvidenceTagFormat` (365), `EvidenceCategoryClasses` (388) | The four setting keys. |
+| `Common/ConfigurationKeys.cs` | 370-400 | `EvidenceTagFormat` (376), `EvidenceCategoryClasses` (399) | The four setting keys. |
 | `Common/PicklistTypes.cs` | 134-139 | `EvidenceCategory` (136), `EvidenceCheckoutPurpose` (139) | Four picklists; defaults in `Common/PicklistDefaults.Evidence.cs`. |
 | `Entities/ReportPropertySnapshot.cs` | 11-105 | `Of` (52), `Copy` (105) | 1.10: the item as a report recorded it; D4's intake copy. |
 
@@ -52,7 +52,7 @@ Under `Modules.Records.Application/`:
 | `Abstractions/RolePermissions.cs` | 75-275 | `EvidenceIntake` (77), `EvidenceOversight` (83), `RestrictedAccess` (241) | Default grants; the restricted three. |
 | `Abstractions/PermissionScope.cs` | 56-79 | `ScopableOutsideModules` (61), `AppliedByVisibility` (73) | Only `evidence.read` takes a scope; applied by `WhereVisibleTo` (PR 3c). |
 | `Abstractions/ModuleCatalog.cs` | 40-69 | `Evidence` (40) | The switchable module. |
-| `Configurations/Settings/SettingsCatalog.cs` | 652-719 | `EvidenceTagSource` (655), `EvidenceCategoryClasses` (701) | The four declarations. |
+| `Configurations/Settings/SettingsCatalog.cs` | 668-735 | `EvidenceTagSource` (671), `EvidenceCategoryClasses` (717) | The four declarations. |
 | `Involvements/ReportProperty/PropertyReportRules.cs` | 61-96 | `EnsureReportMayChangeAsync` (61) | 1.10: when a report's property may change; with `removingItemId`, D26's unlink guard for every report type (PR 3c). The deletes: `SoftDeleteIncidentHandler.RunAsync`, `SoftDeleteArrestHandler.RunAsync`, `SoftDeleteCitationHandler.Handle`. |
 
 Under `Shared.Infrastructure/`:

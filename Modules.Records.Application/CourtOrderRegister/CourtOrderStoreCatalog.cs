@@ -170,6 +170,9 @@ public static class CourtOrderStoreCatalog
         new("NameAddresses", CourtOrderStoreClass.SourcedDetail, Names),
         new("NameEmails", CourtOrderStoreClass.SourcedDetail, Names),
         new("NameEmployers", CourtOrderStoreClass.SourcedDetail, Names),
+        // An organization's contact (roadmap 1.13, D21): learned from an expunged report, it goes with the report; kept, it
+        // is a reference that keeps the contact's own name record, as a vehicle's person link is (A7).
+        new("NameOrganizationContacts", CourtOrderStoreClass.SourcedDetail, Names),
         new("NameScarsMarksTattoos", CourtOrderStoreClass.SourcedDetail, Names, "Description"),
         new("NameDescriptorHistory", CourtOrderStoreClass.SourcedDetail, Names),
         new("VehiclePersonLinks", CourtOrderStoreClass.SourcedDetail, "Vehicles"),

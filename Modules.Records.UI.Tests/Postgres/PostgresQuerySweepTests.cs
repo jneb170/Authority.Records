@@ -376,6 +376,20 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             runs += 3;
         }
 
+        // An organization's people and its store's organizations (roadmap 1.13 PR 4): the demo pharmacy's key holder and
+        // emergency contact, the premises filter on calendar dates and the closed date, and the person's own profile.
+        var pharmacy = (await SendAsync(DemoEmail, new SearchNamesQuery(NameType: NameTypes.Business, NameContains: "Walgreens")))
+            .Single(n => n.LastOrBusinessName == "Walgreens");
+        var people = PageItems(await GetOkAsync(client, $"/api/v1/names/{pharmacy.Id}/people"));
+        Assert.Equal(["EmergencyContact", "KeyHolder"], people.Select(p => p.GetProperty("role").GetString()).Order(StringComparer.Ordinal));
+        Assert.Equal(JsonValueKind.String, people.Single(p => p.GetProperty("role").GetString() == "EmergencyContact")
+            .GetProperty("dueForReviewSince").ValueKind);
+        var here = PageItems(await GetOkAsync(client, $"/api/v1/locations/{pharmacy.PrimaryLocationId}/organizations"));
+        Assert.Equal(2, here.Single(o => o.GetProperty("nameId").GetGuid() == pharmacy.Id).GetProperty("contacts").GetArrayLength());
+        var keyHolder = people.Single(p => p.GetProperty("role").GetString() == "KeyHolder").GetProperty("nameId").GetGuid();
+        Assert.Contains((await SendAsync(DemoEmail, new GetNameProfileQuery(keyHolder)))!.Organizations, o => o.OrganizationNameId == pharmacy.Id);
+        runs += 3;
+
         output.WriteLine($"Name list and name search: {runs} requests.");
     }
 

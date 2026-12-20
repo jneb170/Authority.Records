@@ -20,6 +20,7 @@ internal static class NameMergeLoading
             .Include(n => n.Addresses)
             .Include(n => n.Emails)
             .Include(n => n.Employers)
+            .Include(n => n.OrganizationContacts)
             .Include(n => n.DescriptorHistory);
 
     /// <summary>A tracked name in the user's jurisdiction with all of its detail.</summary>

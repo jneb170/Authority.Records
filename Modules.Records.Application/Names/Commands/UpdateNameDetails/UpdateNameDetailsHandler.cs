@@ -42,12 +42,12 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
         query = query.Include(n => n.DescriptorHistory).Include(n => n.AdditionalDatesOfBirth);
 
         // A person becoming a business must hold no detail only a person can have, and an organization becoming a person no
-        // organization identifier (roadmap 1.13, D2, D8).
+        // organization identifier or contact (roadmap 1.13, D2, D8, D11).
         if (currentType == NameTypes.Person && request.NameType != NameTypes.Person)
             query = query.Include(n => n.ScarsMarksTattoos).Include(n => n.Employers);
         var becomesPerson = currentType == NameTypes.Business && request.NameType != NameTypes.Business;
         if (becomesPerson)
-            query = query.Include(n => n.Identifiers);
+            query = query.Include(n => n.Identifiers).Include(n => n.OrganizationContacts);
         // An organization's earlier name is kept as an alias in the same save (D6), so its aliases are read.
         if (request.KeepPriorNameUntil is not null)
             query = query.Include(n => n.Aliases);

@@ -3,6 +3,7 @@
 // for what the merge did. A withheld count (null) is never said as 0.
 import type { MergeField, MergeResult, MergeSide } from './duplicatesApi';
 import {
+  contactsLeftText,
   defaultPick,
   defaultSurvivor,
   fieldsFromRetired,
@@ -92,6 +93,7 @@ describe('mergeChoices', () => {
       reportLinksMoved: 1,
       photosMoved: 0,
       involvementsLeft: 0,
+      contactsLeft: 0,
     };
     expect(mergeResultText(result)).toBe(
       'No. 10002 is now kept read only and leads to No. 10000. 1 report link, 3 detail rows and 0 photos moved; ' +
@@ -100,6 +102,15 @@ describe('mergeChoices', () => {
     expect(involvementsLeftText(result)).toBeUndefined();
     expect(involvementsLeftText({ ...result, involvementsLeft: 2 })).toBe(
       '2 report links stay on No. 10002 because the same report already lists No. 10000 in that role.',
+    );
+    expect(contactsLeftText(result)).toBeUndefined();
+    expect(contactsLeftText({ ...result, contactsLeft: 1 })).toBe(
+      '1 organization contact stays naming No. 10002, because its organization already lists No. 10000 in that role ' +
+        'or is No. 10000 itself.',
+    );
+    expect(contactsLeftText({ ...result, contactsLeft: 2 })).toBe(
+      '2 organization contacts stay naming No. 10002, because their organizations already list No. 10000 in that role ' +
+        'or are No. 10000 itself.',
     );
   });
 

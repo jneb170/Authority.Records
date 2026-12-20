@@ -3,9 +3,11 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
+using Modules.Records.Application.Names.Organizations.Contacts;
 using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Persistence;
 
 namespace Modules.Records.UI.Demo;
@@ -27,7 +29,9 @@ namespace Modules.Records.UI.Demo;
 /// Each goes through the create command a user's entry does (and a closed date through the organization save), so every rule
 /// applies. Each is added only when the jurisdiction has no organization of that name, so a visitor's changes are kept and a
 /// restart adds nothing twice. Runs before the NIBRS segments, while the reports are drafts, so a later step can link a
-/// business victim to its organization (PR 6). PR 4 adds the contacts.
+/// business victim to its organization (PR 6). The pharmacy also has a key holder, reviewed today, and an emergency contact
+/// recorded fourteen months ago and never reviewed, so its people view and its store's "Organizations here" show one due for
+/// review (PR 4, D11, D13).
 /// </summary>
 internal static class DemoOrganizations
 {
@@ -48,6 +52,22 @@ internal static class DemoOrganizations
         new("Grace Fellowship Church", OrganizationTypes.Religious, null),
         new("Downtown Plano Video", OrganizationTypes.Business, null, ClosedLastYear: true),
         new("Lone Star Credit Union", null, null),
+    ];
+
+    /// <summary>A contact of the pharmacy: a new adult person, the role, since when, and the after-hours phone.</summary>
+    /// <param name="RecordedMonthsAgo">0: recorded and reviewed today; more: recorded that long ago and never reviewed.</param>
+    private sealed record ContactSeed(
+        string Last, string First, string Middle, string Sex, DateTime DateOfBirth, string Phone,
+        string Role, DateTime FromDate, string? AfterHoursPhone, int RecordedMonthsAgo);
+
+    private const string ContactsOrganization = "Walgreens";
+
+    private static readonly ContactSeed[] Contacts =
+    [
+        new("Ybarra", "Marisol", "Elena", "F", new DateTime(1984, 6, 14), "972-555-0190",
+            OrganizationContactRoles.KeyHolder, new DateTime(2021, 3, 1), "972-555-0191", RecordedMonthsAgo: 0),
+        new("Hutchins", "Glen", "Arthur", "M", new DateTime(1971, 2, 3), "469-555-0192",
+            OrganizationContactRoles.EmergencyContact, new DateTime(2019, 9, 16), null, RecordedMonthsAgo: 14),
     ];
 
     public static async Task EnsureSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, ILogger logger)
@@ -95,6 +115,83 @@ internal static class DemoOrganizations
                 logger.LogWarning(ex, "Demo dataset: could not add the organization {Organization}.", seed.Name);
             }
         }
+
+        await EnsureContactsAsync(sp, sender, db, jurisdictionId, logger);
+    }
+
+    /// <summary>
+    /// The pharmacy's key holder and emergency contact, each a person created as a user's entry creates one and a contact
+    /// saved through the contact save. A role is added only when the pharmacy has never had a contact in it (a removed one
+    /// counts), so a visitor's changes are kept and a restart adds nothing twice.
+    /// </summary>
+    private static async Task EnsureContactsAsync(IServiceProvider sp, ISender sender, AppDbContext db, Guid jurisdictionId, ILogger logger)
+    {
+        var organizationId = await db.Names.AsNoTracking()
+            .Where(n => n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Business && n.MergedIntoNameId == null
+                        && n.LastOrBusinessName == ContactsOrganization)
+            .OrderBy(n => n.RecordNumber)
+            .Select(n => (Guid?)n.Id)
+            .FirstOrDefaultAsync();
+        if (organizationId is not { } id)
+            return;
+
+        var agencyId = sp.GetRequiredService<ITenantProvider>().GetAgencyId();
+        foreach (var seed in Contacts)
+        {
+            try
+            {
+                if (await db.Names.IgnoreQueryFilters().AsNoTracking()
+                        .Where(n => n.Id == id)
+                        .SelectMany(n => n.OrganizationContacts)
+                        .AnyAsync(c => c.RoleCode == seed.Role))
+                    continue;
+
+                var personId = await PersonAsync(sender, db, jurisdictionId, agencyId, seed);
+                var itemId = await sender.Send(new SaveNameOrganizationContactCommand(
+                    id, null, personId, seed.Role, seed.FromDate, null, seed.AfterHoursPhone));
+                if (seed.RecordedMonthsAgo == 0)
+                {
+                    await sender.Send(new ReviewOrganizationContactCommand(id, itemId));
+                }
+                else
+                {
+                    // Recorded long enough ago to be due for review: the contact save records today, so the row is dated back.
+                    var recordedAt = DateTime.UtcNow.AddMonths(-seed.RecordedMonthsAgo);
+                    await db.Set<NameOrganizationContact>()
+                        .Where(c => c.Id == itemId)
+                        .ExecuteUpdateAsync(u => u.SetProperty(c => c.RecordedAtUtc, recordedAt));
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: could not add the {Role} of {Organization}.", seed.Role, ContactsOrganization);
+            }
+        }
+    }
+
+    /// <summary>The contact's person: one already in the index by that name, else created.</summary>
+    private static async Task<Guid> PersonAsync(ISender sender, AppDbContext db, Guid jurisdictionId, Guid agencyId, ContactSeed seed)
+    {
+        var existing = await db.Names.AsNoTracking()
+            .Where(n => n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Person && n.MergedIntoNameId == null
+                        && n.LastOrBusinessName == seed.Last && n.FirstName == seed.First)
+            .OrderBy(n => n.RecordNumber)
+            .Select(n => (Guid?)n.Id)
+            .FirstOrDefaultAsync();
+        if (existing is { } found)
+            return found;
+
+        var sexId = await db.PicklistItems.AsNoTracking()
+            .Where(p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.Sex && p.Value == seed.Sex && p.IsActive)
+            .Select(p => (Guid?)p.Id)
+            .FirstOrDefaultAsync();
+        var created = await sender.Send(new CreateNameCommand(
+            NameTypes.Person, seed.Last, seed.First, seed.Middle, sexId, null, seed.DateOfBirth, null, null, null, null, null, null,
+            null, null, null, null, null, IsCitizen: true, DeceasedDate: null, PrimaryPhone: seed.Phone));
+        return await db.Names.AsNoTracking()
+            .Where(n => n.JurisdictionId == jurisdictionId && n.RecordNumber == created.RecordNumber)
+            .Select(n => n.Id)
+            .SingleAsync();
     }
 
     /// <summary>

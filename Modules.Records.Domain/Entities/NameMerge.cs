@@ -93,6 +93,13 @@ public sealed class NameMerge : AggregateRoot, IMultiTenant
         _entries.Add(new NameMergeEntry(Id, NameMergeEntryKinds.Field, itemId: null, fieldKey, previousValue, mergedValue, detail: null));
     }
 
+    /// <summary>Notes the values a merge gave a row the survivor kept (<see cref="NameMergeEntryKinds.KeptContact"/>).</summary>
+    internal void RecordRowValues(string kind, Guid itemId, string? previousValue, string? mergedValue)
+    {
+        EnsureOpenForRecording();
+        _entries.Add(new NameMergeEntry(Id, kind, itemId, fieldKey: null, previousValue, mergedValue, detail: null));
+    }
+
     /// <summary>Entries of one kind, in the order they were recorded.</summary>
     public IEnumerable<NameMergeEntry> EntriesOf(string kind) => _entries.Where(e => e.Kind == kind);
 
@@ -249,6 +256,22 @@ public static class NameMergeEntryKinds
     public const string EmployerReference = "EmployerReference";
 
     /// <summary>
+    /// Another organization's contact row that named the retired name (roadmap 1.13, D14). Detail holds that organization's
+    /// id.
+    /// </summary>
+    public const string OrganizationContactReference = "OrganizationContactReference";
+
+    /// <summary>
+    /// A survivor's contact row that a merge kept once for the same contact in the same role on both organizations, taking
+    /// the earlier start, the later end and the later review (roadmap 1.13, D14). Previous and merged values hold the row's
+    /// start, review and end dates before and after, for the unmerge.
+    /// </summary>
+    public const string KeptContact = "KeptContact";
+
+    /// <summary>A retired organization's contact row naming the survivor, which the merge removed (roadmap 1.13, D14).</summary>
+    public const string RemovedContact = "RemovedContact";
+
+    /// <summary>
     /// A protection order party moved to the survivor (roadmap 1.18, D28). Detail holds the order's id. Left out of every
     /// count a user sees: the order may be another agency's, or of a type the user cannot read.
     /// </summary>
@@ -273,7 +296,7 @@ public static class NameMergeEntryKinds
     [
         Field, ProfileItem, AddedAlias, AddedDateOfBirth, RemovedDateOfBirth,
         Arrest, Citation, CaseFiling, Involvement, PropertyOwner, VehicleDriver, VehicleOwner, IncidentVictim, IncidentOffender, Mugshot,
-        EmployerReference, ProtectionOrderParty, WarrantSubject, VehiclePerson
+        EmployerReference, ProtectionOrderParty, WarrantSubject, VehiclePerson, OrganizationContactReference, KeptContact, RemovedContact
     ];
 
     public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);

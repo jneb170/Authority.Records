@@ -254,6 +254,22 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Equal(
             new[] { (AliasTypes.LegalName, "Walgreen Co.", (DateTime?)null, (DateTime?)null), (AliasTypes.TradeName, "Walgreens Pharmacy", new DateTime(2012, 4, 1), null) },
             otherNames.Select(a => (a.Value, a.LastOrBusinessName, a.FromDate, a.ToDate)).OrderBy(a => a.Value, StringComparer.Ordinal));
+
+        // Its key holder, reviewed today, and its emergency contact, recorded fourteen months ago and so due for review under
+        // the default twelve months (roadmap 1.13 PR 4, D11, D13), each a person of the index.
+        var contacts = await db.Names.IgnoreQueryFilters().AsNoTracking().Where(n => n.Id == walgreens).SelectMany(n => n.OrganizationContacts)
+            .Join(db.Names.IgnoreQueryFilters(), c => c.ContactNameId, p => p.Id,
+                (c, p) => new { c.RoleCode, c.ReviewedOn, c.RecordedAtUtc, c.RemovedAtUtc, p.NameType, p.LastOrBusinessName })
+            .ToListAsync();
+        Assert.Equal(
+            new[] { (OrganizationContactRoles.EmergencyContact, "Hutchins"), (OrganizationContactRoles.KeyHolder, "Ybarra") },
+            contacts.Select(c => (c.RoleCode, c.LastOrBusinessName)).OrderBy(c => c.RoleCode, StringComparer.Ordinal));
+        Assert.All(contacts, c => Assert.Equal((NameTypes.Person, (DateTime?)null), (c.NameType, c.RemovedAtUtc)));
+        var keyHolder = contacts.Single(c => c.RoleCode == OrganizationContactRoles.KeyHolder);
+        var emergency = contacts.Single(c => c.RoleCode == OrganizationContactRoles.EmergencyContact);
+        Assert.NotNull(keyHolder.ReviewedOn);
+        Assert.Null(emergency.ReviewedOn);
+        Assert.True(emergency.RecordedAtUtc < DateTime.UtcNow.AddMonths(-13));
     }
 
     [Fact]

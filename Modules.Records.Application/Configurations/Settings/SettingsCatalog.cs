@@ -615,6 +615,22 @@ public static class SettingsCatalog
             Check = v => OrganizationRequiredFields.TryParse(v, out _, out var error) ? null : $"OrganizationRequiredFields: {error}",
             ResolveWith = (stored, _state) => JoinOrNone(OrganizationRequiredFields.FromSetting(stored), OrganizationRequiredFields.None),
         },
+        new()
+        {
+            Key = ConfigurationKeys.OrganizationContactReviewMonths,
+            Area = SettingAreas.Names,
+            Title = "Organization contacts due for review (months)",
+            Description = "How many months after it was last confirmed (or recorded, when never confirmed) an organization's key holder, " +
+                          "emergency contact or other contact is marked due for review on the organization and on its location. A due " +
+                          "contact is still shown: a stale key holder is still the best lead. 0 marks none.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = 0,
+            Maximum = ConfigurationKeys.MaxOrganizationContactReviewMonths,
+            DefaultFor = _ => ConfigurationKeys.DefaultOrganizationContactReviewMonths.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(0, ConfigurationKeys.MaxOrganizationContactReviewMonths,
+                $"OrganizationContactReviewMonths must be a whole number of months between 0 and {ConfigurationKeys.MaxOrganizationContactReviewMonths}."),
+        },
 
         // ---- Property (1.10) ----
         new()

@@ -150,7 +150,12 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
             : null;
         var photos = await _db.MugshotLinks.CountAsync(
             l => l.OwnerType == MugshotOwnerTypes.Name && l.OwnerId == name.Id, cancellationToken);
-        var detailRows = NameProfileItemKinds.All.Sum(kind => name.ProfileItems(kind).Count(i => !i.IsRemoved));
+        // An organization's contact rows count only where the reviewer may see the contact (D14, D19), as the merge's result.
+        var detailRows = NameProfileItemKinds.All
+                .Where(kind => kind != NameProfileItemKinds.OrganizationContact)
+                .Sum(kind => name.ProfileItems(kind).Count(i => !i.IsRemoved))
+            + await NameMergeLinkView.VisibleContactRowsAsync(
+                _db, name.OrganizationContacts.Where(c => !c.IsRemoved).ToList(), cancellationToken);
         int? protectionOrders = access.CanReadProtectionOrders
             ? await _db.ProtectionOrders.WhereVisibleTo(access).CountAsync(o => o.Parties.Any(p => p.NameId == name.Id), cancellationToken)
             : null;
