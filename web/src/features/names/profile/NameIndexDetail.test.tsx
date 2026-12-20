@@ -37,6 +37,8 @@ vi.mock('../api', async (original) => ({
           ? [
               { id: 'sid', value: 'SID', label: 'State ID (SID)' },
               { id: 'soc', value: 'SOC', label: 'Social Security Number' },
+              { id: 'fein', value: 'FEIN', label: 'Federal employer identification number' },
+              { id: 'own', value: 'MEMBER', label: 'Membership number' },
             ]
           : type === 'AliasType'
             ? [{ id: 'aka', value: 'AKA', label: 'Also known as' }]
@@ -426,11 +428,28 @@ describe('NameIndexDetail, the lock and the SSN', () => {
     await u.click(within(dialog).getByRole('button', { name: /Type/ }));
     expect(await screen.findByRole('option', { name: 'State ID (SID)' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Social Security/ })).toBeNull();
+    // An organization's type is refused on a person (roadmap 1.13, D8); the agency's own type fits either.
+    expect(screen.queryByRole('option', { name: /employer identification/ })).toBeNull();
+    expect(screen.getByRole('option', { name: 'Membership number' })).toBeInTheDocument();
     await u.click(screen.getByRole('option', { name: 'State ID (SID)' }));
     await u.type(within(dialog).getByRole('textbox', { name: /Number/ }), '123-45-6789');
     await u.click(within(dialog).getByRole('button', { name: 'Add identifier' }));
     expect(await within(dialog).findByText(/in the name’s SSN field/)).toBeInTheDocument();
     expect(saveProfileItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('an organization’s identifier types', () => {
+  it('offers an organization its own types and no person type', async () => {
+    const u = userEvent.setup();
+    show(business, true);
+    await u.click(await screen.findByRole('button', { name: 'Add identifier' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add an identifier' });
+    await u.click(within(dialog).getByRole('button', { name: /Type/ }));
+    expect(await screen.findByRole('option', { name: 'Federal employer identification number' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Membership number' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'State ID (SID)' })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Social Security/ })).toBeNull();
   });
 });
 

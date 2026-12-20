@@ -474,6 +474,15 @@ public sealed class NameProfileTests
         // A refused correction leaves the row as it was.
         Assert.Equal("Acme Holdings", alias.LastOrBusinessName);
         Assert.Single(name.Aliases);
+
+        // The same name added again comes back, without dates or with its own; with other dates it is refused, never
+        // returned with them dropped.
+        Assert.Same(alias, name.AddAlias(null, "ACME HOLDINGS", null, null, null, Context));
+        Assert.Same(alias, name.AddAlias(null, "Acme Holdings", null, null, null, Context, new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)));
+        Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
+            name.AddAlias(null, "Acme Holdings", null, null, null, Context, new DateTime(2022, 1, 1))).Code);
+        Assert.Equal((new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)), (alias.FromDate, alias.ToDate));
+        Assert.Single(name.Aliases);
     }
 
     [Fact]
@@ -581,6 +590,8 @@ public sealed class NameProfileTests
         premises.UpdateLabel("Place of business");
         Assert.Equal("Place of business", premises.Label);
         Assert.False(new PicklistItem(JurisdictionId, AgencyId, PicklistTypes.NameAddressType, "Mailing", "Mailing", 1).CannotBeSwitchedOff);
+        // An agency's own item of that value, in another letter case, is the premises type too.
+        Assert.True(new PicklistItem(JurisdictionId, AgencyId, PicklistTypes.NameAddressType, "PREMISES", "Store", 2).CannotBeSwitchedOff);
         Assert.False(new PicklistItem(JurisdictionId, AgencyId, PicklistTypes.AliasType, NameAddressTypes.Premises, "Premises", 1).CannotBeSwitchedOff);
     }
 

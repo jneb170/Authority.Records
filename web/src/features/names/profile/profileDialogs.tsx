@@ -149,6 +149,38 @@ const socialSecurityMessage =
 export const isSocialSecurityType = (item: { value: string; label: string }) =>
   ['SOC', 'SSN'].includes(item.value.trim().toUpperCase()) || /social security/i.test(item.label);
 
+/**
+ * An organization's identifier types (`OrganizationIdentifierTypes` on the server), and the person (NCIC) identifier types
+ * of the defaults (its `PersonValues`): the server refuses each kind on the other kind of name (roadmap 1.13, D8,
+ * `NameProfileRules.EnsureIdentifierTypeFitsNameAsync`). A type an agency added itself fits either.
+ */
+const organizationIdentifierValues = new Set(['FEIN', 'STATETAXPAYERID', 'SALESTAXPERMIT', 'BUSINESSLICENCE']);
+const personIdentifierValues = new Set([
+  'OLN',
+  'SOC',
+  'SID',
+  'FBI',
+  'AF',
+  'AR',
+  'AS',
+  'CG',
+  'MC',
+  'MD',
+  'NS',
+  'OA',
+  'PI',
+  'PP',
+  'SS',
+  'VA',
+]);
+
+/** The identifier types the server refuses on a person (`isPerson`) or an organization: the SSN's, and the other kind's. */
+export const refusedIdentifierType =
+  (isPerson: boolean) =>
+  (item: { value: string; label: string }): boolean =>
+    isSocialSecurityType(item) ||
+    (isPerson ? organizationIdentifierValues : personIdentifierValues).has(item.value.trim().toUpperCase());
+
 /** What the screen checks before sending (the server checks again and decides). */
 export function checkItem(kind: ProfileKind, v: Values, today: string): Errors {
   const errors: Errors = {};
@@ -381,7 +413,7 @@ export function ItemDialog({
               onChange={(identifierTypeId) => set({ identifierTypeId })}
               error={errors.identifierTypeId}
               isRequired
-              leaveOut={isSocialSecurityType}
+              leaveOut={refusedIdentifierType(isPerson)}
             />
             {text('value', 'Number', {
               isRequired: true,

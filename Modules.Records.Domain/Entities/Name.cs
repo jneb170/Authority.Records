@@ -485,7 +485,8 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
 
     /// <summary>
     /// Adds an alias, with the dates it was used when known (roadmap 1.13, D6). The same name already on record (ignoring
-    /// case) is returned instead, its dates as they are.
+    /// case) is returned instead when no dates are given or they are its own; given other dates, it is refused as already on
+    /// the name (a name has one row: <see cref="UpdateAlias"/> corrects its dates), never returned with the dates dropped.
     /// </summary>
     public NameAlias AddAlias(
         Guid? aliasTypeId, string lastOrBusinessName, string? firstName, string? middleName,
@@ -496,7 +497,11 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
 
         var existing = _aliases.FirstOrDefault(a => !a.IsRemoved && a.IsSameAs(lastOrBusinessName, firstName, middleName));
         if (existing is not null)
+        {
+            if ((fromDate is not null || toDate is not null) && (existing.FromDate != fromDate?.Date || existing.ToDate != toDate?.Date))
+                throw Duplicate(NameProfileItemKinds.Alias);
             return existing;
+        }
 
         var alias = new NameAlias(Id, JurisdictionId, context.UserId, source, aliasTypeId, lastOrBusinessName, firstName, middleName,
             fromDate, toDate);

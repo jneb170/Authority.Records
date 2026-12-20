@@ -143,7 +143,8 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant, IAgencyAudited
         // The eighteen NCIC caution and medical condition codes (roadmap 1.16, D12), so a warrant can always carry them.
         || (picklistType == PicklistTypes.WarrantCaution && Warrants.NcicCautionCodes.Values.Contains(value))
         // An organization's premises (roadmap 1.13, D7, A8): matching, the location's organizations and the required fields read it.
-        || (picklistType == PicklistTypes.NameAddressType && value == NameAddressTypes.Premises);
+        // In any letter case, as the start-up step that adds it counts an agency's own "PREMISES" item as it.
+        || (picklistType == PicklistTypes.NameAddressType && string.Equals(value?.Trim(), NameAddressTypes.Premises, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// What an always-on item of <paramref name="picklistType"/> is, as a sentence's subject ("A NIBRS type of loss"), for

@@ -12,6 +12,7 @@ using Modules.Records.Application.Names.Commands.SaveNameIdentifier;
 using Modules.Records.Application.Names.Commands.SaveNameScarMarkTattoo;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameProfile;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
@@ -470,6 +471,16 @@ public sealed class NameProfileFlowTests : MasterIndexHarness
         // Written as a Social Security number, it is refused.
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => SearchAsync("123-45-6789"));
         await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => PageAsync("123-45-6789"));
+
+        // A branch holding the same number, merged into the bank, keeps its row (the bank has one) but is never found.
+        var branch = await CreateNameAsync("Prairie Creek Bank Branch", null, nameType: NameTypes.Business);
+        await Send(new SaveNameIdentifierCommand(branch, null, fein, "12-3456789", "IRS"));
+        Assert.Equal(new[] { bank, branch }.Order(), (await SearchAsync("123456789")).Order());
+        await Send(new MergeNamesCommand(bank, branch, [], "The same bank"));
+        Assert.Equal(new[] { bank }, await SearchAsync("123456789"));
+        Assert.Equal(new[] { bank }, await PageAsync("123456789"));
+        await using var db = CreateDb();
+        Assert.True(await db.Names.Where(n => n.Id == branch).SelectMany(n => n.Identifiers).AnyAsync(i => i.RemovedAtUtc == null));
     }
 
     private static UpdateNameDetailsCommand Business(Guid id, string name) => new(id, NameTypes.Business, name, null, null,
