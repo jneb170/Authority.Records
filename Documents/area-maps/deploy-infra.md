@@ -103,7 +103,7 @@ State that assumes one process (1.6I PR 8):
 
 See "Shared files" and "Order between items" in `Documents/build-packets/README.md`.
 
-- **`deploy/aws/`** is in six other packets (1.5 PR 3a, 4, 6a, 7a; 1.8 PR 8; 1.20 PR 4). **No 1.6I PR edits it.**
+- **`deploy/aws/`** is in five other packets (1.5 PR 3a, 4, 6a, 7a; 1.20 PR 4). **No 1.6I PR edits it.**
 - **`.github/workflows/deploy.yml`**: 1.6I PR 5 changes the classifier only (lines 107 to 236); 1.23 PR 2 and classic A0 touch other workflows.
 - **`Modules.Records.UI/Program.cs`**: 1.6I PR 2 (the start-up block) and PR 4 (the Data Protection block, which 1.5 PR 5 also reads), against every PR that adds a data step there (1.12 PR 5, 1.13 PR 2 and 3a, 1.17 PR 2, 1.5 PR 5, 1.3R PR 8b, 1.20 PR 4's restore check) or registers a hosted service there (1.12 PR 3, 1.13 PR 3b, 1.15 PR 5, 1.9 PR 7). A data step added after PR 2 goes into the prepare list, not beside `app.Run()`.
 - **`Shared.Infrastructure/DependencyInjection.cs`**: 1.6I PR 3, 4 and 8a, against any PR that registers a service (1.8 PR 2 among them).

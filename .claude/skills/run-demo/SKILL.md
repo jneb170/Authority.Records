@@ -132,6 +132,13 @@ accounts with no password, nameable but not sign-in-able) are the reporting and 
 and the arresting and transporting officers of the seeded arrests (`Modules.Records.UI/Demo/DemoOfficers.cs`); the
 served warrant is linked to arrest `10000`.
 
+**Attachments** (`Demo/DemoAttachments.cs`, roadmap 1.8 PR 8b): on a fresh database the burglary `10000` (`26-004512`)
+has a scene drawing of the forced door (a PNG, so Preview is offered), the graffiti report `26-004590`, waiting for
+review, has one of the painted wall, and the harassment case (`/app/cases/by-incident/10008`) has a one-page consent form
+(a PDF: Download only). Each is a generated placeholder stamped "DEMO - NOT A REAL DOCUMENT" and reads "Not scanned".
+A database seeded before them gets only the case's at its next start: the two reports are approved or waiting by then,
+so theirs come with the next reset. A visitor's upload counts against the create quota and is capped at 2 MB.
+
 **Cases:** every opened incident has a case. Two demo investigators (Dana Whitfield, Samuel Okafor;
 accounts with no password, assignable but not sign-in-able) hold the scripted ones, with seeded
 activity-log entries and the reporting officer's solvability answers. Three new cases wait in the
