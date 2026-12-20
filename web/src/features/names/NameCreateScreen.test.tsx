@@ -48,7 +48,7 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve(type === 'NameIdentifierType' ? identifierTypes : []),
   }),
   organizationTypesQuery: {
-    queryKey: ['names', 'organization-types'],
+    queryKey: ['organization-types'],
     queryFn: () => Promise.resolve(organizationTypes),
   },
   createName: (...args: unknown[]) => createName(...args) as unknown,

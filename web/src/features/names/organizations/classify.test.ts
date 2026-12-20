@@ -6,7 +6,14 @@ import { classifyOne, outcomeText, type ClassifyRoutes } from './classify';
 
 const row = { id: 'n1', version: 'v1', closedOn: '2025-08-31', isLocked: false, lockedByUserId: null };
 
-const routes = (over: Partial<Record<keyof ClassifyRoutes, () => Promise<unknown>>> = {}) => ({
+const free = () => Promise.resolve({ isLocked: false, lockedBy: null });
+
+const routes = (
+  over: Partial<Record<Exclude<keyof ClassifyRoutes, 'state'>, () => Promise<unknown>>> & {
+    state?: ClassifyRoutes['state'];
+  } = {},
+) => ({
+  state: vi.fn(over.state ?? free),
   acquire: vi.fn(over.acquire ?? (() => Promise.resolve())),
   release: vi.fn(over.release ?? (() => Promise.resolve())),
   save: vi.fn(over.save ?? (() => Promise.resolve())),
@@ -45,6 +52,13 @@ describe('classifyOne', () => {
     expect(await classifyOne({ ...row, isLocked: true, lockedByUserId: 'me' }, 'Business', 'me', r)).toEqual({
       kind: 'yours',
     });
+    expect(r.acquire).not.toHaveBeenCalled();
+    expect(r.release).not.toHaveBeenCalled();
+  });
+
+  it('never takes or lets go of a lock the user took after the list was read', async () => {
+    const r = routes({ state: () => Promise.resolve({ isLocked: true, lockedBy: { userId: 'me' } }) });
+    expect(await classifyOne(row, 'Business', 'me', r)).toEqual({ kind: 'yours' });
     expect(r.acquire).not.toHaveBeenCalled();
     expect(r.release).not.toHaveBeenCalled();
   });

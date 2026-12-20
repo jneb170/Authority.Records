@@ -202,7 +202,7 @@ export function NameListScreen({
     },
     {
       id: 'name',
-      header: 'Last or business name',
+      header: organizations ? 'Organization name' : 'Last or business name',
       sortKey: NameSort.lastName,
       isRowHeader: true,
       phone: 'title',

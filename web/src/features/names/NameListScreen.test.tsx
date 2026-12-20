@@ -69,7 +69,7 @@ vi.mock('./api', async (original) => ({
     queryFn: () => Promise.resolve(type === 'State' ? [{ id: 'tx', label: 'Texas' }] : []),
   }),
   organizationTypesQuery: {
-    queryKey: ['names', 'organization-types'],
+    queryKey: ['organization-types'],
     queryFn: () =>
       Promise.resolve([
         { code: 'Business', label: 'Business' },

@@ -29,7 +29,7 @@ vi.mock('../api', async (original) => ({
     queryFn: () => Promise.resolve({ items: listItems, pageNumber: 1, pageSize: 50, totalCount: listItems.length }),
   }),
   organizationTypesQuery: {
-    queryKey: ['names', 'organization-types'],
+    queryKey: ['organization-types'],
     queryFn: () =>
       Promise.resolve([
         { code: 'Business', label: 'Business' },
@@ -37,7 +37,13 @@ vi.mock('../api', async (original) => ({
         { code: 'Religious', label: 'Religious organization' },
       ]),
   },
-  nameLockRoutes: () => ({ acquire, release, renew: vi.fn(), releaseUrl: '' }),
+  nameLockRoutes: () => ({
+    state: () => Promise.resolve({ isLocked: false, lockedBy: null }),
+    acquire,
+    release,
+    renew: vi.fn(),
+    releaseUrl: '',
+  }),
   saveOrganizationDetails: (...args: unknown[]) => saveOrganizationDetails(...args) as unknown,
 }));
 

@@ -18,7 +18,7 @@ import { NoAgencyBanner } from './NoAgencyBanner';
 import { worksInAgency } from './noAgency';
 import { SessionWarning } from './SessionWarning';
 import { WhatsNewPanel } from './WhatsNewPanel';
-import { isCurrentScreen, visibleNavigation } from './navigation';
+import { currentEntryOf, visibleNavigation } from './navigation';
 import styles from './AppShell.module.css';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -30,6 +30,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function SignedInShell({ user, children }: { user: CurrentUser; children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const search: Readonly<Record<string, unknown>> = useRouterState({
+    select: (s) => s.location.search as Record<string, unknown>,
+  });
   const router = useRouter();
   const queryClient = useQueryClient();
   const initials = (user.displayName ?? user.email ?? '?')
@@ -50,13 +53,17 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   // (layout/noAgency.ts). Settings a screen has read stay in use (the third's home page reads them).
   const inAgency = worksInAgency(user);
   const sections = visibleNavigation(user.permissions, signInOptions?.demoSignIn ?? false);
-  const screens = sections.flatMap((section) => section.entries.flatMap((entry) => (entry.to ? [entry.to] : [])));
+  const current = currentEntryOf(
+    sections.flatMap((section) => section.entries),
+    pathname,
+    search,
+  );
   const nav = sections.map((section) => (
     <NavSectionList key={section.title} title={section.title}>
       {section.entries.map((entry) => (
         <li key={entry.label}>
           {entry.to ? (
-            <AppNavLink to={entry.to} current={isCurrentScreen(entry.to, pathname, screens)}>
+            <AppNavLink to={entry.to} current={entry.to === current}>
               {entry.icon}
               <span>{entry.label}</span>
             </AppNavLink>

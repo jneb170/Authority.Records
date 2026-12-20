@@ -5,6 +5,7 @@ import { useController, useFieldArray, useWatch, type Control } from 'react-hook
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { useAgencySettings } from '../../../api/agency';
+import { ApiProblem } from '../../../api/problems';
 import { Permissions } from '../../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../../auth/session';
 import { Button } from '../../../components/Button';
@@ -12,8 +13,7 @@ import { LocationPicker } from '../../../components/LocationPicker';
 import { SelectField, TextField } from '../../../components/fields';
 import { fieldId } from '../../../components/form';
 import { picklistQuery } from '../api';
-import { Card } from '../nameCards';
-import { formId } from '../nameFields';
+import { Card, formId } from '../nameFields';
 import {
   emptyIdentifier,
   identifierErrors,
@@ -53,9 +53,21 @@ export function OrganizationTypeField({
         field.onChange(code);
         field.onBlur();
       }}
-      error={fieldState.error?.message ?? (error ? 'Could not load the organization types.' : undefined)}
+      error={fieldState.error?.message ?? typesError(error)}
     />
   );
+}
+
+/**
+ * Why the type list is missing. The list needs name.read, so a role that may create names without reading them (the
+ * create screen serves one, guards.ts) cannot choose a type, and the server refuses its organizations where the agency
+ * requires one: it is told so, not that the list failed.
+ */
+function typesError(error: unknown): string | undefined {
+  if (!error) return undefined;
+  return error instanceof ApiProblem && error.problem.code === 'forbidden'
+    ? 'Your role cannot read the organization types, so it cannot choose one. Ask an administrator.'
+    : 'Could not load the organization types.';
 }
 
 /** Where it operates (D7): written as its primary location, chosen from the location index or added there. */
@@ -69,7 +81,7 @@ export function PremisesCard({ control, isRequired }: { control: Control<NameFor
       <div className={styles.premises}>
         <LocationPicker
           id={fieldId(formId, 'premisesLocationId')}
-          label={isRequired ? 'Premises (required)' : nameFormLabels.premisesLocationId}
+          label={nameFormLabels.premisesLocationId}
           value={field.value || null}
           onChange={(locationId) => {
             field.onChange(locationId ?? '');
@@ -83,6 +95,7 @@ export function PremisesCard({ control, isRequired }: { control: Control<NameFor
         />
       </div>
       <p className={styles.suggestion}>
+        {isRequired && <strong>This agency requires the premises. </strong>}
         The address where it operates. It becomes the organization’s primary address, and an organization of the same
         name at the same premises is a strong match.
       </p>

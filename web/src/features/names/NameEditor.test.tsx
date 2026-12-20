@@ -27,6 +27,7 @@ const blocker: { shouldBlock: () => boolean } = { shouldBlock: () => false };
 let record: Name;
 
 const saveName = vi.fn();
+const saveOrganizationDetails = vi.fn();
 // Each read of the record through its query.
 const readsOfRecord = vi.fn(() => Promise.resolve(record));
 // "Show the newest version" reads the record outside the cache; by default as the test's record now is.
@@ -151,6 +152,15 @@ vi.mock('./api', async (original) => ({
   nameMugshotsQuery: (id: string) => ({ queryKey: ['names', 'mugshots', id], queryFn: () => Promise.resolve([]) }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   saveName: (...args: unknown[]) => saveName(...args) as unknown,
+  saveOrganizationDetails: (...args: unknown[]) => saveOrganizationDetails(...args) as unknown,
+  organizationTypesQuery: {
+    queryKey: ['organization-types'],
+    queryFn: () =>
+      Promise.resolve([
+        { code: 'Business', label: 'Business' },
+        { code: 'FinancialInstitution', label: 'Financial institution' },
+      ]),
+  },
   readName: (...args: unknown[]) => readName(...args) as unknown,
   deleteName: (...args: unknown[]) => deleteName(...args) as unknown,
 }));
@@ -200,7 +210,10 @@ async function show(shown: Name = base) {
       <NameScreen id={base.id} />
     </QueryClientProvider>,
   );
-  await screen.findByRole('heading', { level: 1, name: 'Carter, Marcus' });
+  await screen.findByRole('heading', {
+    level: 1,
+    name: shown.nameType === 'Business' ? shown.lastOrBusinessName : 'Carter, Marcus',
+  });
 }
 
 async function open(shown: Name = base) {
@@ -214,6 +227,7 @@ const lastName = () => screen.getByRole('textbox', { name: /Last name/ });
 
 beforeEach(() => {
   saveName.mockReset();
+  saveOrganizationDetails.mockReset();
   readName.mockReset();
   readName.mockImplementation(() => Promise.resolve(record));
   recordDescriptors.mockReset();
@@ -409,9 +423,49 @@ describe('the name editor', () => {
     await screen.findByRole('heading', { level: 1, name: 'Quick Stop, LLC' });
     await userEvent.setup().click(screen.getByRole('button', { name: /^Modify/ }));
     expect(screen.getByRole('button', { name: /Name type/ })).toBeDisabled();
-    expect(
-      screen.getByText('An organization with a type or a closed date cannot become a person.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/An organization with a type or a closed date cannot become a person/)).toBeInTheDocument();
+  });
+
+  it('shows an organization’s type and closed date, offering the change only while editing (1.13 PR 5a)', async () => {
+    const org = { ...base, nameType: 'Business', lastOrBusinessName: 'Quick Stop, LLC', firstName: null } as Name;
+    await show(org);
+    const card = screen.getByRole('region', { name: 'Type and closed date' });
+    expect(within(card).getByText('Still operating')).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: /Change type or closed date/ })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Modify/ }));
+    expect(within(card).getByRole('button', { name: /Change type or closed date/ })).toBeInTheDocument();
+  });
+
+  it('saves the details over the version the type’s save made, keeping what was typed (1.13 PR 5a)', async () => {
+    const org = {
+      ...base,
+      version: 'v1',
+      nameType: 'Business',
+      lastOrBusinessName: 'Quick Stop',
+      firstName: null,
+    } as Name;
+    saveOrganizationDetails.mockResolvedValue({ ...org, version: 'v2', organizationType: 'Business' });
+    saveName.mockResolvedValue({ ...org, version: 'v3' });
+    const u = await open(org);
+    const name = screen.getByRole('textbox', { name: /Organization name/ });
+    await u.type(name, 'x');
+    readName.mockResolvedValue({ ...org, version: 'v2', organizationType: 'Business' });
+    await u.click(screen.getByRole('button', { name: /Change type or closed date/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Organization type and closed date' });
+    await u.click(within(dialog).getByRole('button', { name: /Type/ }));
+    await u.click(await screen.findByRole('option', { name: 'Business' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saveOrganizationDetails).toHaveBeenCalledTimes(1));
+    expect(saveOrganizationDetails.mock.calls[0]?.[1]).toMatchObject({
+      organizationType: 'Business',
+      expectedVersion: 'v1',
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(name).toHaveValue('Quick Stopx');
+
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({ expectedVersion: 'v2', lastOrBusinessName: 'Quick Stopx' });
   });
 
   it('puts a server validation error on its field', async () => {

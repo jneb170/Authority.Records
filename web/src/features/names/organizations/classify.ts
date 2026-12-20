@@ -16,6 +16,8 @@ export type ClassifyOutcome =
   | { kind: 'failed'; message: string };
 
 export interface ClassifyRoutes {
+  /** The lock as it stands now (GET /{id}/lock), read without taking it: who holds it, if anyone. */
+  state: () => Promise<{ isLocked: boolean; lockedBy?: { userId: string } | null }>;
   acquire: () => Promise<unknown>;
   release: () => Promise<unknown>;
   save: (body: Parameters<typeof saveOrganizationDetails>[1]) => Promise<unknown>;
@@ -23,7 +25,12 @@ export interface ClassifyRoutes {
 
 const routesFor = (id: string): ClassifyRoutes => {
   const lock = nameLockRoutes(id);
-  return { acquire: lock.acquire, release: lock.release, save: (body) => saveOrganizationDetails(id, body) };
+  return {
+    state: lock.state,
+    acquire: lock.acquire,
+    release: lock.release,
+    save: (body) => saveOrganizationDetails(id, body),
+  };
 };
 
 /**
@@ -38,6 +45,10 @@ export async function classifyOne(
 ): Promise<ClassifyOutcome> {
   if (row.isLocked && row.lockedByUserId === userId) return { kind: 'yours' };
   try {
+    // Read again now, not from the list: taking a lock the user already holds succeeds, and letting it go afterwards
+    // would cut short their edit on another screen.
+    const now = await routes.state();
+    if (now.isLocked && now.lockedBy?.userId === userId) return { kind: 'yours' };
     await routes.acquire();
   } catch (e) {
     if (e instanceof ApiProblem && e.isLockConflict)

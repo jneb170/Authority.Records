@@ -213,9 +213,9 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   input with "Keep current". Kept, the masked value is sent back (the API keeps the stored
   number); cleared on purpose, `null`. The full number never appears on screen once saved.
   A proposed update's SSN (B8b) shows masked too, with "Type another" and "Keep current".
-- **Person or Business:** a switch with a confirm ("Saving as a business clears the
-  person-only details"); the person-only values are then sent as `null`, as the Blazor
-  page does.
+- **Person or Organization** (a business name; the screens say Organization since 1.13 PR 5a): a switch with a
+  confirm ("Change this name to an organization?"); the person-only values are then sent as `null`, as the Blazor
+  page did. An organization with a type or a closed date cannot become a person (1.13, D2).
 - **The primary and secondary address** are chosen with the shared `LocationPicker` since
   B8b; a field the user did not touch is sent as the newest read has it (`toUpdateRequest`,
   like `incidentForm.ts`).
@@ -238,7 +238,8 @@ Everything the Blazor details page shows that `/api/v1` returns, read-only in PR
   characters, the form sends `POST /names/matches` (at most 10, the Blazor panel's
   number) 400 ms after the user stops typing in a field the check reads (type, names, date
   of birth, sex, licence number and state, FBI number, SSN once it has 9 digits, primary
-  phone, unidentified; person-only values as `null` for a business), as
+  phone, unidentified; person-only values as `null` for a business; since 1.13 PR 5a an organization's premises
+  as `locationId` and its identifiers once each is valid), as
   `NameMatchPanel.razor` does, only when those values changed, and cancels the previous
   request. This is the user's input, not a timer (no polling while idle). It is a
   mutation, not a query, so no identifier becomes a query-cache key, and nothing of it is

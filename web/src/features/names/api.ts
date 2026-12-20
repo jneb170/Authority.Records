@@ -169,7 +169,7 @@ export type OrganizationType = components['schemas']['OrganizationTypeDto'];
  * never one of the screen's own. They change only with a release.
  */
 export const organizationTypesQuery = queryOptions({
-  queryKey: ['names', 'organization-types'],
+  queryKey: ['organization-types'],
   queryFn: ({ signal }) => unwrap(() => api.GET('/api/v1/names/organization-types', { signal })),
   staleTime: Infinity,
 });
@@ -221,6 +221,8 @@ export {
 } from '../../api/names';
 
 export const nameLockRoutes = (id: string) => ({
+  /** The lock as it stands, read without taking it (1.25 PR 7). */
+  state: () => unwrap(() => api.GET('/api/v1/names/{id}/lock', { params: { path: { id } } })),
   acquire: () => unwrap(() => api.POST('/api/v1/names/{id}/lock', { params: { path: { id } } })),
   renew: () => unwrap(() => api.POST('/api/v1/names/{id}/lock/renew', { params: { path: { id } } })),
   release: () => unwrap(() => api.DELETE('/api/v1/names/{id}/lock', { params: { path: { id } } })),

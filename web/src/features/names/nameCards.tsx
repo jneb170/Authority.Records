@@ -14,7 +14,9 @@ import { SelectField } from '../../components/fields';
 import { locationQuery, NamePicklists, type Name } from './api';
 import { fieldId } from '../../components/form';
 import { FormHeightField } from '../../components/HeightField';
-import { FormCheckbox, FormPicklist, FormText, SsnField, formId } from './nameFields';
+import { Card, FormCheckbox, FormPicklist, FormText, SsnField, formId } from './nameFields';
+
+export { Card };
 import { fingerprintMaxLength, modusOperandiMaxLength, nameFormLabels, type NameFormValues } from './nameForm';
 import { usePicklistOptions } from './picklists';
 import { IdentifiersCard, OrganizationTypeField, PremisesCard } from './organizations/OrganizationCreateFields';
@@ -52,7 +54,7 @@ export function NameFields({
   const b = { control, isReadOnly };
   const newOrganization = !isPerson && !name && organizationRequired !== undefined;
   // An organization holding a type or a closed date cannot become a person: the server refuses it (roadmap 1.13, D2).
-  // Its Organization card clears them first.
+  // The profile's "Type and closed date" card clears them first.
   const staysOrganization = name?.nameType === 'Business' && (name.organizationType != null || name.closedOn != null);
   const pick = (type: string, field: keyof NameFormValues, stored: string | null | undefined) => ({
     ...b,
@@ -78,7 +80,7 @@ export function NameFields({
             <SelectField
               id={fieldId(formId, 'nameType')}
               label="Name type"
-              help="An organization is any business, school, bank, church, government office or other agency: the screens say Organization for what is stored as a business name."
+              help="An organization is any business, school, bank, church, government office or other agency."
               options={[
                 { id: 'Person', label: 'Person' },
                 { id: 'Business', label: 'Organization' },
@@ -87,7 +89,9 @@ export function NameFields({
               onSelectionChange={onNameType}
               isDisabled={staysOrganization}
               description={
-                staysOrganization ? 'An organization with a type or a closed date cannot become a person.' : undefined
+                staysOrganization
+                  ? 'An organization with a type or a closed date cannot become a person: clear them under Type and closed date first.'
+                  : undefined
               }
             />
           )}
@@ -288,17 +292,6 @@ function AddressPicker({
       agencyState={settings?.state ?? ''}
       error={fieldState.error?.message}
     />
-  );
-}
-
-export function Card({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <section className={styles.card} aria-labelledby={id}>
-      <h2 id={id} className={styles.cardTitle}>
-        {title}
-      </h2>
-      {children}
-    </section>
   );
 }
 
