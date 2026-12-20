@@ -96,7 +96,6 @@ public sealed class PicklistDefaultsTests
     public void PartialOrAgencyDefinedTables_HaveNoDefaults(string type) =>
         Assert.Empty(PicklistDefaults.For(type));
 
-    // Neither NCIC nor NIBRS has a Hispanic race; Hispanic origin is ethnicity.
     // Roadmap 1.13, D4: the retired organization lists have no defaults, so no agency is seeded with a "Gang" type again, and
     // they are out of the list every admin screen reads.
     [Theory]
@@ -109,6 +108,7 @@ public sealed class PicklistDefaultsTests
         Assert.Contains(type, PicklistTypes.Retired.SwitchedOff);
     }
 
+    // Neither NCIC nor NIBRS has a Hispanic race; Hispanic origin is ethnicity.
     [Fact]
     public void Race_HasNoHispanicValue()
     {

@@ -45,7 +45,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 |---|---|---|---|
 | `Persistence/Configurations/LocationConfiguration.cs` | 9-42 | `Configure` (9), `HasIdentityOptions` (16), `Coordinates` (31), `HasIndex` (37) | Numbers from 20000; five indexes led by `JurisdictionId`. `LocationReadModelConfiguration.cs`: the same columns, and for 1.14's search `(JurisdictionId, RecordNumber)` and `text_pattern_ops` on `Zip` and `StreetNumber` (with trigram indexes on `lower()` of the address, city and place name in the `AddSearchIndexes` migration). |
 | `Api/LocationApiEndpoints.cs` | 28-162 | `MapLocationApi` (28), `ListAsync` (76), `CreateAsync` (98), `SaveAsync` (109), `Locked` (137), `LocationListParameters` (153) | Routes to 72; then thin handlers, writes under the lock. |
-| `Api/ApiContracts.cs` | 439-490 | `LocationRequest` (439), `UpdateLocationRequest` (468), `ToCommand` (455) | The bodies. |
+| `Api/ApiContracts.cs` | 440-491 | `LocationRequest` (440), `UpdateLocationRequest` (469), `ToCommand` (456) | The bodies. |
 | `Demo/DemoDataset.cs` | 477-568 | `Places` (481), `RelocateLegacyPlacesAsync` (553) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (1017). |
 
 The server makes no call to Google (the Places client went with the test-data page, classic retirement A3).

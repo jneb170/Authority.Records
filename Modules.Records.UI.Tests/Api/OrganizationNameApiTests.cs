@@ -57,6 +57,13 @@ public sealed class OrganizationNameApiTests(ApiTestHost host) : IClassFixture<A
         Assert.Equal(JsonValueKind.Null, read.GetProperty("organizationType").ValueKind);
         Assert.Equal("FinancialInstitution", read.GetProperty("suggestedOrganizationType").GetString());
 
+        var listed = await (await client.GetAsync($"/api/v1/names?nameContains={Uri.EscapeDataString(last)}&organizationTypeNotRecorded=true"))
+            .Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(id, Assert.Single(listed.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        var typed = await (await client.GetAsync($"/api/v1/names?nameContains={Uri.EscapeDataString(last)}&organizationType=FinancialInstitution"))
+            .Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(0, typed.GetProperty("totalCount").GetInt32());
+
         var search = await client.PostAsync("/api/v1/names/search", new { nameContains = last, organizationTypeNotRecorded = true });
         Assert.Equal(HttpStatusCode.OK, search.StatusCode);
         var found = await search.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);

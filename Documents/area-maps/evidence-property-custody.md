@@ -79,7 +79,7 @@ Under `Modules.Records.UI/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Api/EvidenceApiEndpoints.cs` | 1-194 | `MapEvidenceApi`, `AddJsonConverters`, `MapItems` | Every evidence route; the item's enumerations as strings. |
-| `Api/ApiContracts.cs` | 663-676 | `CreateEvidenceLocationRequest` (663), `UpdateEvidenceLocationRequest` (671), `MoveEvidenceLocationRequest` (676) | Bodies. |
+| `Api/ApiContracts.cs` | 664-677 | `CreateEvidenceLocationRequest` (664), `UpdateEvidenceLocationRequest` (672), `MoveEvidenceLocationRequest` (677) | Bodies. |
 | `Demo/DemoModules.cs` | 16-27 | `WithoutScreens` (24) | Modules the demo keeps off until they have screens: empty since PR 9 switched evidence on. |
 | `Demo/DemoEvidence.cs` | 17-323 | `Technician`, `Witness`, `SupervisorGains` (57), `EnsureStaffAsync` (67), `EnsureSafelyAsync` (113), `Chains` (183), `PlansAsync` (249) | PR 3c: the three seeded items' chains through the real commands, each act by its person, as honest late entries; the visitor's evidence grants. Called last in both seeding orders of `DemoDataset.SeedAsync`, before the modules are switched off. |
 

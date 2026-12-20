@@ -204,6 +204,50 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
     }
 
     [Fact]
+    public async Task The_demo_organizations_carry_their_types_one_closed_and_one_left_for_the_review_list()
+    {
+        // Roadmap 1.13 PR 2, "How the demo keeps working".
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var organizations = await db.Names.IgnoreQueryFilters().AsNoTracking()
+            .Where(n => n.NameType == NameTypes.Business && (n.OrganizationTypeCode != null || n.LastOrBusinessName == "Lone Star Credit Union"))
+            .ToDictionaryAsync(n => n.LastOrBusinessName);
+
+        Assert.Equal(
+            new Dictionary<string, string?>
+            {
+                ["Walgreens"] = OrganizationTypes.Business,
+                ["7-Eleven"] = OrganizationTypes.Business,
+                ["Walmart Neighborhood Market"] = OrganizationTypes.Business,
+                ["City of Plano Library Services"] = OrganizationTypes.Government,
+                ["Prairie Creek Community Bank"] = OrganizationTypes.FinancialInstitution,
+                ["Plano Senior High School"] = OrganizationTypes.School,
+                ["Grace Fellowship Church"] = OrganizationTypes.Religious,
+                ["Downtown Plano Video"] = OrganizationTypes.Business,
+                ["Lone Star Credit Union"] = null,
+            }.OrderBy(p => p.Key, StringComparer.Ordinal),
+            organizations.Select(p => KeyValuePair.Create(p.Key, p.Value.OrganizationTypeCode)).OrderBy(p => p.Key, StringComparer.Ordinal));
+
+        // One closed store, on a past date; every other one open.
+        var closed = Assert.Single(organizations.Values, n => n.ClosedOn is not null);
+        Assert.Equal("Downtown Plano Video", closed.LastOrBusinessName);
+        Assert.Equal((8, 31), (closed.ClosedOn!.Value.Month, closed.ClosedOn.Value.Day));
+        Assert.True(closed.ClosedOn.Value.Year < DateTime.UtcNow.Year);
+
+        // The stores the reports name are at their seeded places.
+        foreach (var store in new[] { "Walgreens", "7-Eleven", "Walmart Neighborhood Market" })
+        {
+            var premises = organizations[store].PrimaryLocationId;
+            Assert.NotNull(premises);
+            Assert.Equal(store, await db.Locations.IgnoreQueryFilters().Where(l => l.Id == premises).Select(l => l.CommonPlaceName).SingleAsync());
+        }
+
+        // The review list's row: no type, and the suggestion a person can accept.
+        var reviewRow = await db.NameReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(n => n.Id == organizations["Lone Star Credit Union"].Id);
+        Assert.Equal(OrganizationTypes.FinancialInstitution, reviewRow.ToDto().SuggestedOrganizationType);
+    }
+
+    [Fact]
     public async Task Six_protection_orders_are_seeded_one_of_each_kind_a_reader_meets()
     {
         using var scope = _host.Services.CreateScope();
