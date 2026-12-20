@@ -25,6 +25,10 @@ namespace Modules.Records.UI.Demo;
 /// and the seeding never makes one.
 /// </para>
 /// <para>
+/// Each file is dated when its story adds it (the row's added time, stamped after the command saves it, as the dataset dates
+/// its reports): a report's before the report was approved, the case's after the case was opened.
+/// </para>
+/// <para>
 /// Runs on every start and is idempotent: a record that has any file, even a removed one or a visitor's, is no longer the
 /// seed's to change, and is left alone; a record that is not there, not in a state that takes a file, or whose upload fails
 /// is skipped and tried on the next start.
@@ -34,26 +38,28 @@ internal static class DemoAttachments
 {
     /// <summary>
     /// A file to attach to a seeded incident (by its number) or to that incident's case. <paramref name="TakenAfterReport"/>
-    /// places when the photograph was taken or the paper signed, after the report was made.
+    /// places when the photograph was taken or the paper signed, and <paramref name="AddedAfterReport"/> when the file was
+    /// added, both after the report was made: a report's file before the report was approved or submitted (half an hour
+    /// after it was written, <c>DemoDataset.BackdateRecordsAsync</c>), the case's once the case was opened (two hours after).
     /// </summary>
     internal sealed record Script(
         string OwnerType, string IncidentNumber, string FileName, string TypeCode, string Title, string Description,
-        TimeSpan TakenAfterReport);
+        TimeSpan TakenAfterReport, TimeSpan AddedAfterReport);
 
     internal static readonly Script[] Scripts =
     [
         new(AttachmentOwnerTypes.Incident, "26-004512", "scene-rear-door.png", "ScenePhotograph",
             "Rear service door, pry marks",
             "The forced rear service door at Walgreens: pry marks on the frame beside the latch, with a scale and marker 1.",
-            TimeSpan.FromMinutes(25)),
+            TimeSpan.FromMinutes(25), TimeSpan.FromMinutes(50)),
         new(AttachmentOwnerTypes.Incident, "26-004590", "scene-restroom-wall.png", "ScenePhotograph",
             "Restroom building, north wall",
             "Black and silver spray paint on the north wall of the restroom building at Haggard Park, with a scale and marker 1.",
-            TimeSpan.FromMinutes(20)),
+            TimeSpan.FromMinutes(20), TimeSpan.FromMinutes(45)),
         new(AttachmentOwnerTypes.Case, "26-004466", "consent-to-search-phone.pdf", "ConsentForm",
             "Consent to search the complainant's phone",
             "The complainant's signed consent to copy the reported messages, call log entries and screenshots from their phone.",
-            TimeSpan.FromMinutes(45)),
+            TimeSpan.FromMinutes(45), TimeSpan.FromHours(3)),
     ];
 
     public static async Task EnsureSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, Guid agencyId, ILogger logger)
@@ -112,13 +118,24 @@ internal static class DemoAttachments
                 .AnyAsync(a => a.OwnerType == script.OwnerType && a.OwnerId == ownerId))
             return;
 
-        DateTime? takenAt = (incident.ReportedOnUtc ?? incident.OccurredOn) is { } reported ? Earliest(reported + script.TakenAfterReport) : null;
+        var reported = incident.ReportedOnUtc ?? incident.OccurredOn;
+        DateTime? takenAt = reported is { } r ? Earliest(r + script.TakenAfterReport) : null;
         var content = ReadResource(script.FileName);
         await using var upload = await sp.GetRequiredService<IAttachmentUploadBuffer>()
                                      .TryBufferAsync(new MemoryStream(content, writable: false), script.FileName, content.Length, CancellationToken.None)
                                  ?? throw new InvalidOperationException($"The demo file {script.FileName} could not be buffered.");
-        await sp.GetRequiredService<ISender>().Send(new AddAttachmentCommand(
+        var added = await sp.GetRequiredService<ISender>().Send(new AddAttachmentCommand(
             script.OwnerType, ownerId, upload, script.TypeCode, script.Title, script.Description, takenAt));
+
+        // Dated when the story adds it, as the dataset dates its reports (issue #99), so a report approved days ago does not
+        // show a file added today, after its approval, which its freeze would have refused.
+        if (reported is { } at)
+        {
+            var addedAt = Earliest(at + script.AddedAfterReport);
+            await db.Attachments.IgnoreQueryFilters()
+                .Where(a => a.Id == added.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAt, addedAt).SetProperty(a => a.ModifiedAt, addedAt));
+        }
 
         logger.LogInformation("Demo dataset: attached {File} to the {Owner} of incident {Number}.",
             script.FileName, script.OwnerType.ToLowerInvariant(), script.IncidentNumber);

@@ -57,6 +57,8 @@ public sealed class DemoAttachmentsTests(DemoDatasetSeedTests.SeededHost host) :
             Assert.False(f.Attachment.IsDeleted);
             // Taken or signed the script's time after its report was made (all the seeded reports are days old).
             Assert.Equal(f.ReportedAtUtc + script.TakenAfterReport, f.Attachment.TakenAtUtc);
+            // Added when the story adds it, not at the seeding: before the report's approval, after the case's opening.
+            Assert.Equal(f.ReportedAtUtc + script.AddedAfterReport, f.Attachment.CreatedAt);
             Assert.Equal(DemoAttachments.ReadResource(script.FileName).Length, f.Attachment.SizeBytes);
         });
         Assert.Equal(
@@ -69,6 +71,11 @@ public sealed class DemoAttachmentsTests(DemoDatasetSeedTests.SeededHost host) :
         Assert.Equal((RecordStatus.Open, ReviewStatuses.Approved), (burglary.Status, burglary.ReviewStatus));
         var graffiti = await IncidentAsync("26-004590");
         Assert.Equal((RecordStatus.Draft, ReviewStatuses.Pending), (graffiti.Status, graffiti.ReviewStatus));
+        // And their dates say so: the burglary's file was added before the report was approved, the case's after it opened.
+        Assert.True(files.Single(f => f.Number == "26-004512").Attachment.CreatedAt < burglary.FirstOpenedAtUtc);
+        var consent = files.Single(f => f.OwnerType == AttachmentOwnerTypes.Case).Attachment;
+        var caseOpened = await InScopeAsync(db => db.Cases.IgnoreQueryFilters().Where(c => c.Id == consent.OwnerId).Select(c => c.OpenedAtUtc).SingleAsync());
+        Assert.True(caseOpened < consent.CreatedAt);
 
         // A visitor sees the burglary's file and is shown the drawing, the bytes that were embedded.
         using var visitor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor, agencyId, jurisdictionId: await JurisdictionAsync()));

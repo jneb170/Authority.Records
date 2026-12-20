@@ -85,7 +85,7 @@ def consent_form():
         ("F1", 11, 72, 578, "call log entries and screenshots that relate to the messages I reported."),
         ("F1", 11, 72, 550, "I understand that I may refuse to consent, and that I may stop the search at any time."),
         ("F1", 11, 72, 510, "Signed: (complainant - demo placeholder)          Date: (demo)"),
-        ("F1", 11, 72, 486, "Witnessed: Det. S. Okafor (demo)"),
+        ("F1", 11, 72, 486, "Witnessed: Ofc. M. Chen #231, reporting officer (demo)"),
     ]
     stream = []
     for font, size, x, y, text in lines:
