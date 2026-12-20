@@ -53,8 +53,8 @@ const catalogue: Record<LifecycleActionId, Omit<LifecycleAction, 'id' | 'request
     label: 'Close report',
     confirmTitle: 'Close this report?',
     confirmBody:
-      'Closing finalises it: its details and narratives become read only. Follow-up goes in supplements on the case ' +
-      'page, and reopening it needs the permission to reopen reports.',
+      'Closing finalizes it: its details and narratives become read only. Follow-up goes in supplements, and reopening ' +
+      'it needs the permission to reopen reports.',
     confirmLabel: 'Close report',
     needsReason: false,
     needsReadiness: true,

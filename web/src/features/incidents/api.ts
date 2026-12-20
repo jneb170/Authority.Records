@@ -309,3 +309,13 @@ export const addNarrative = (incidentId: string, title: string, content: string)
       body: { title, content, asSupplement: false },
     }),
   );
+
+/** A supplement on an open or closed report (post-MVP item 3): who may write one is the agency's choice, as the review's
+ * `actions.canWriteSupplement` reports it. */
+export const addSupplement = (incidentId: string, title: string, content: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/incidents/{id}/narratives', {
+      params: { path: { id: incidentId } },
+      body: { title, content, asSupplement: true },
+    }),
+  );

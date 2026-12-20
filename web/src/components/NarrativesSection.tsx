@@ -131,12 +131,13 @@ export interface NarrativeOwner {
   offersModify?: boolean;
   /**
    * Whether the user may edit this narrative, while they may write at all. Left out, any narrative. The case page
-   * allows only one's own, and on a closed report only one's own supplements (IncidentNarrativeRules).
+   * allows only one's own, and on a closed report only one's own supplements (IncidentNarrativeRules); the incident's
+   * supplements only one's own supplements.
    */
   canEditItem?: (narrative: Narrative) => boolean;
-  /** The add form's title and button: "Write supplement" on the case page. Left out, "Add a narrative". */
+  /** The add form's title and button: "Write supplement" for supplements (the case page, the incident). Left out, "Add a narrative". */
   addLabel?: string;
-  /** What the add form's title starts as: "Follow-up supplement" on the case page. Left out, empty. */
+  /** What the add form's title starts as: "Follow-up supplement" on the case page, "Supplement" on the incident. Left out, empty. */
   defaultTitle?: string;
   /**
    * What the owner shows under a narrative while it is not being edited: the case page's supplement review. `editing`

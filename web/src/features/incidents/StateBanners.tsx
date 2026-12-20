@@ -38,8 +38,8 @@ export function StateBanners({
   if (incident.status === 'Closed')
     return (
       <StatusMessage kind="info" title="Closed report">
-        Its details and narratives are read only. Follow-up goes in supplements on the case page; someone who may reopen
-        reports can reopen it.
+        Its details and narratives are read only. Follow-up goes in supplements; someone who may reopen reports can
+        reopen it.
       </StatusMessage>
     );
   if (incident.status === 'Archived')

@@ -263,7 +263,7 @@ export function ReopenRequestSlot({ incident, zone, clock }: ReopenRequestSlotPr
           title={asking === 'request' ? 'Ask to reopen this report?' : 'Decline this request?'}
           lead={
             asking === 'request'
-              ? 'Say what needs to change in the report itself. A correction that adds to it goes in a supplement on the case page instead.'
+              ? 'Say what needs to change in the report itself. A correction that adds to it goes in a supplement instead.'
               : 'The report stays closed. The person who asked sees your reason with the report.'
           }
           fieldId={asking === 'request' ? 'reopen-request-reason' : 'reopen-decline-reason'}
