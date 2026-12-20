@@ -115,7 +115,10 @@ Lane 5 of the demo sprint: what follows from supplements being everyone's.
   supplement, so an unreviewed one never reads as part of what was approved. A report narrative prints as before.
 - **The release copy** (`IncidentReleaseBuilder`). A supplement's element is "Supplement N", with "(not approved)" while it is
   not submitted, waiting or returned, as the report's status element says "not approved". Its value (title, writer and
-  date, text) is unchanged, and the label is not part of the element's fingerprint, so a clerk's decision stands.
+  date, text) is unchanged, and the label is not part of the element's fingerprint, so a clerk's decision stands
+  (`ReleaseCopyFlowTests.Supplements`). Where the clerk withholds it, the issued copy lists it by its plain label
+  (`ReleaseElement.WithheldLabel`, used by `ReleaseCopyReport`), so the copy says nothing about a record the requester
+  does not get.
 - **Demo** (`Modules.Records.UI/Demo/DemoSupplements.cs`). Ofc. J. Ramirez #214, assisting officer on the closed taproom
   report (26-004530) and Doyle's arresting officer, writes "Assisting officer's statement" on it from the incident, in a
   scope of his own through the commands the incident screen sends (the default `Involved` choice admits him as a named
@@ -130,6 +133,8 @@ Lane 5 of the demo sprint: what follows from supplements being everyone's.
 
 ## Not in either PR
 
+- The prosecutor's filing packet (`FilingPacketBuilder`) marking a supplement still in review: it prints title, author and
+  date, as before.
 - Narrative kinds, named authors on every narrative and the probable cause affidavit (post-MVP item 12).
 - A supplement number or sequence per report.
 - A separate permission for writing supplements: the setting decides who, among those who already write.

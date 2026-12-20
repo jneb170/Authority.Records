@@ -225,6 +225,11 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal(("NotSubmitted", "Not submitted", "Supplement"),
             (item.GetProperty("reviewStatus").GetString(), item.GetProperty("reviewStatusLabel").GetString(), item.GetProperty("title").GetString()));
         Assert.Empty((await JsonAsync(await otherOfficer.GetAsync(route))).GetProperty("items").EnumerateArray());
+        // Command writes no records, so it owes none and the list is refused; another agency's user owes nothing here.
+        using var command = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Command, agency));
+        Assert.Equal(HttpStatusCode.Forbidden, (await command.GetAsync(route)).StatusCode);
+        using var stranger = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, Guid.NewGuid()));
+        Assert.Empty((await JsonAsync(await stranger.GetAsync(route))).GetProperty("items").EnumerateArray());
 
         await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/supplements/{narrativeId}/review/submit"));
         Assert.Equal(0, (await JsonAsync(await officer.GetAsync(route))).GetProperty("totalCount").GetInt32());
