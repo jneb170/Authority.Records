@@ -38,7 +38,10 @@ turning a slice of it into a feature.
   (they may edit only their own there; deleting stays a supervisor action on the incident).
   Narratives written there are flagged as supplements (`NarrativeLink.IsSupplement`, issue #123)
   and are the only narratives a closed report still accepts; an archived or void report takes
-  none. There is no review state yet.
+  none. There is no review state yet. Since post-MVP item 3 the incident screen writes them too,
+  and the agency's `SupplementWriting` setting says who may (`Case`: the case only, as before;
+  `Involved`, the default: also those who may edit the report and the officers named on it or on
+  a linked arrest; `ReportWriters`: anyone who writes reports and can see it).
 - `CaseReadModel.LastActivityAtUtc`: latest non-struck entry or narrative written on the
   incident since the case opened (`CaseActivityClock`, used by the projection and the
   rebuild). The "No recent activity" queue (`CaseQueue.Stalled`) holds assigned, open cases

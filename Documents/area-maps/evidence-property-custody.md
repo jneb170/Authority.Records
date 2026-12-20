@@ -52,7 +52,7 @@ Under `Modules.Records.Application/`:
 | `Abstractions/RolePermissions.cs` | 75-275 | `EvidenceIntake` (77), `EvidenceOversight` (83), `RestrictedAccess` (241) | Default grants; the restricted three. |
 | `Abstractions/PermissionScope.cs` | 56-79 | `ScopableOutsideModules` (61), `AppliedByVisibility` (73) | Only `evidence.read` takes a scope; applied by `WhereVisibleTo` (PR 3c). |
 | `Abstractions/ModuleCatalog.cs` | 40-69 | `Evidence` (40) | The switchable module. |
-| `Configurations/Settings/SettingsCatalog.cs` | 616-683 | `EvidenceTagSource` (619), `EvidenceCategoryClasses` (668) | The four declarations. |
+| `Configurations/Settings/SettingsCatalog.cs` | 637-704 | `EvidenceTagSource` (640), `EvidenceCategoryClasses` (686) | The four declarations. |
 | `Involvements/ReportProperty/PropertyReportRules.cs` | 61-96 | `EnsureReportMayChangeAsync` (61) | 1.10: when a report's property may change; with `removingItemId`, D26's unlink guard for every report type (PR 3c). The deletes: `SoftDeleteIncidentHandler.RunAsync`, `SoftDeleteArrestHandler.RunAsync`, `SoftDeleteCitationHandler.Handle`. |
 
 Under `Shared.Infrastructure/`:
