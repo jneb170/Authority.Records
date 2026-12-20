@@ -7,7 +7,7 @@ the only way to add to it, so the backup officer's statement, a patrol officer's
 a statement mailed to Records had nowhere to go on a report with no open case, which is most closed patrol reports.
 
 Two PRs. PR 1 ("As built: PR 1") covers who may write, the rule on the server and "Write supplement" on the incident.
-PR 2 ("PR 2, planned") covers what follows from supplements being everyone's: the Home list, the print, the demo.
+PR 2 ("As built: PR 2") covers what follows from supplements being everyone's: the Home list, the print, the demo.
 
 ## Decisions
 
@@ -90,14 +90,41 @@ recommendations stand under the project's rule, and the owner can change them:
   `SettingsCatalogTests` (the stored values and their reader); `IncidentScreen.supplements.test.tsx`;
   `HomeScreen.test.tsx`.
 
-## PR 2, planned
+## As built: PR 2
 
-Lane 5 of the demo sprint; its thread settles the details.
+Lane 5 of the demo sprint: what follows from supplements being everyone's.
 
-- Home: the supplements a user still owes (written by them, not submitted, or returned), linked to the report.
-- The print and the release copy: each supplement labelled as one, with its writer and date.
-- Demo: a supplement by a backup officer on a closed seeded report, written from the incident.
-- An end-to-end test of writing a supplement on a closed report from the incident.
+- **Home: "My supplements to finish".** `GetSupplementsToFinishQuery`
+  (`Modules.Records.Application/Incidents/Review/Supplements/SupplementsToFinish.cs`, `records.write`, audited as a list
+  naming each row's report), `GET /api/v1/incidents/reviews/supplements/to-finish`: the supplements the user still owes, in
+  their agency, oldest first by when each began to wait on them. A supplement is owed while it is `NotSubmitted` (only one
+  written while the agency reviews supplements is) by the user who wrote it (its link's creator), and while `Returned` by its
+  writer and by whoever submitted the round that was returned, as a returned report is its creator's and its last
+  submitter's; with the reviewer's comments and name. Read from the links (the aggregate), only on reports the user can
+  see (`WhereVisibleTo`) and their `records.write` reaches (the scope submitting asks), in the agency, never on a voided or
+  archived report (where supplements are not reviewed) and never a deleted supplement. Titles and comments are screened for
+  victim pseudonyms as the other queues are. The home page shows it in "Reports needing you" for `records.write` with
+  `incident.read` (a supplement's writer need not write reports), each row opening its report, whose narratives carry the
+  supplement and its review: "Where it stands", "To fix", "Since".
+- **The print** (`PrintIncidentReportCommand`, the Narratives section). A supplement is printed "Supplement: title", then
+  "Written by" its writer and its date, then where it stands in its own review: "approved by" its approver and when; "waiting
+  for supervisor review", "returned by the reviewer" or "not submitted for supervisor review", each "not approved"; nothing
+  where the agency reviewed no supplements when it was written. The report's approval on the front page never covers a
+  supplement, so an unreviewed one never reads as part of what was approved. A report narrative prints as before.
+- **The release copy** (`IncidentReleaseBuilder`). A supplement's element is "Supplement N", with "(not approved)" while it is
+  not submitted, waiting or returned, as the report's status element says "not approved". Its value (title, writer and
+  date, text) is unchanged, and the label is not part of the element's fingerprint, so a clerk's decision stands.
+- **Demo** (`Modules.Records.UI/Demo/DemoSupplements.cs`). Ofc. J. Ramirez #214, assisting officer on the closed taproom
+  report (26-004530) and Doyle's arresting officer, writes "Assisting officer's statement" on it from the incident, in a
+  scope of his own through the commands the incident screen sends (the default `Involved` choice admits him as a named
+  officer), and submits it: a visitor finds it on the closed report, in its print as waiting for review, and in
+  "Supplements awaiting my review" to approve or return. Written once; a later start leaves it as a visitor left it.
+- **Tests.** `Infrastructure.IntegrationTests/Review/SupplementsToFinishFlowTests.cs` (owed until submitted and again once
+  returned, the returned round's submitter, no review, a voided report, a deleted supplement),
+  `SupplementWritingFlowTests.cs` (the backup officer's supplement on a closed report),
+  `Printing/IncidentPrintSupplementsTests.cs` (each review state on the print and the release labels), `NarrativeApiTests`
+  (the route), `DemoSupplementsTests`, `HomeScreen.test.tsx`, and the end-to-end `web/e2e/incident-supplements.spec.ts`
+  (written on a closed report from the incident, found on Home, submitted from the report).
 
 ## Not in either PR
 

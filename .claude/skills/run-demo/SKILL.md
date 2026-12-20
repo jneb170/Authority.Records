@@ -154,7 +154,9 @@ pending lab with one; trespass `10002` was suspended at Whitfield's request with
 so its history shows the ask and the approval). The assault `26-004530` (`/app/cases/by-incident/10005`) waits in
 "Awaiting approval" (`/app/cases?queue=approvals`, a supervisor's default tab while it has requests): Okafor
 asked to close it as cleared by arrest, for the visitor to approve or return. The demo agency's
-`CaseClosureApproval` is `Supervisor`. Visitors hold Supervisor and InvestigationsSupervisor (the case screening and supervision since 1.3 PR 6), so they can record solvability factors, screen cases in or out, log and
+`CaseClosureApproval` is `Supervisor`. The same closed report holds a supplement written from the incident by its assisting
+officer, Ofc. J. Ramirez (`Demo/DemoSupplements.cs`, post-MVP item 3 PR 2), waiting for review: it is in every visitor's
+"Supplements awaiting my review" on Home until one approves or returns it (the nightly reset brings it back). Visitors hold Supervisor and InvestigationsSupervisor (the case screening and supervision since 1.3 PR 6), so they can record solvability factors, screen cases in or out, log and
 strike activity, assign, complete, change and cancel tasks, write supplements, assign, approve or return
 requests, suspend, close and reopen (in one step, as the approver; the investigators' "Ask to suspend" side
 can't be driven in the browser because the demo investigators can't sign in, so it is covered by tests). A visitor's "My tasks" tab starts empty: assign a task to "You" to fill it. Demo visitor accounts and the shared demo account are left out of the
