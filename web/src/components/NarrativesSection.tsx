@@ -10,7 +10,7 @@
 // unsaved text asks first. Nothing goes to browser storage. The record's hotkeys do not reach through a narrative: Save
 // there saves the narrative, and Release (Escape by default) does nothing.
 import { PseudonymCorrection, textWithheldHint } from './PseudonymNote';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import {
   useQuery,
   useQueryClient,
@@ -131,12 +131,13 @@ export interface NarrativeOwner {
   offersModify?: boolean;
   /**
    * Whether the user may edit this narrative, while they may write at all. Left out, any narrative. The case page
-   * allows only one's own, and on a closed report only one's own supplements (IncidentNarrativeRules).
+   * allows only one's own, and on a closed report only one's own supplements (IncidentNarrativeRules); the incident's
+   * supplements only one's own supplements.
    */
   canEditItem?: (narrative: Narrative) => boolean;
-  /** The add form's title and button: "Write supplement" on the case page. Left out, "Add a narrative". */
+  /** The add form's title and button: "Write supplement" for supplements (the case page, the incident). Left out, "Add a narrative". */
   addLabel?: string;
-  /** What the add form's title starts as: "Follow-up supplement" on the case page. Left out, empty. */
+  /** What the add form's title starts as: "Follow-up supplement" on the case page, "Supplement" on the incident. Left out, empty. */
   defaultTitle?: string;
   /**
    * What the owner shows under a narrative while it is not being edited: the case page's supplement review. `editing`
@@ -148,6 +149,12 @@ export interface NarrativeOwner {
    * narrative (roadmap 2.4). Left out, no templates are offered; an empty list offers those for every report.
    */
   offenseCodes?: readonly string[];
+  /**
+   * Told when "Add a narrative" starts or stops holding typed text. A screen that gives the card another owner while it
+   * is on screen (the incident: its report narratives in Modify, its supplements outside it) keeps the owner the text
+   * was typed under until it is added or discarded, so the text is never filed as the other kind.
+   */
+  onAddHasText?: (hasText: boolean) => void;
 }
 
 export interface NarrativesSectionProps {
@@ -187,6 +194,8 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
   // Release or a lapsed lock), because adding needs the permission, not the owner's lock (the server's narrative guard
   // for every owner type).
   const [addHasText, setAddHasText] = useState(false);
+  const tellAddHasText = useEffectEvent((hasText: boolean) => owner.onAddHasText?.(hasText));
+  useEffect(() => tellAddHasText(addHasText), [addHasText]);
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
 
   if (!mayRead) return <p className={styles.muted}>Your role cannot read narratives.</p>;
@@ -257,6 +266,9 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
       )}
       {(isEditing || addHasText) && mayWrite && (
         <AddNarrative
+          // A new form when the owner gives another kind of narrative (the incident's supplements outside Modify, its own
+          // narratives in it), so the form starts from that kind's title; typed text keeps its owner (`onAddHasText`).
+          key={owner.addLabel ?? ''}
           owner={owner}
           titleId={addTitleId}
           onActivity={onActivity}

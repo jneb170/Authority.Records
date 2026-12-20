@@ -132,6 +132,8 @@ public sealed partial class CaseManagementFlowTests
     [Fact]
     public async Task A_closed_report_takes_supplements_but_not_report_narratives()
     {
+        // The case's rule: the agency's Case choice of who writes supplements (post-MVP item 3), as it was before that item.
+        await SetSupplementWritingAsync(SupplementWriters.Case);
         var incident = await CreateClosedIncidentAsync();
         ActAs(ReportingOfficer, AgencyA, RoleNames.Officer);
 
@@ -165,6 +167,8 @@ public sealed partial class CaseManagementFlowTests
     [Fact]
     public async Task The_cases_primary_investigator_writes_supplements_and_another_investigator_does_not()
     {
+        // The case's rule: the agency's Case choice of who writes supplements (post-MVP item 3), as it was before that item.
+        await SetSupplementWritingAsync(SupplementWriters.Case);
         var incident = await CreateDraftIncidentAsync();
         await CompleteAsync(incident.Id);
         await Send(new OpenIncidentCommand(incident.Id));
@@ -193,6 +197,8 @@ public sealed partial class CaseManagementFlowTests
     [Fact]
     public async Task A_supplement_on_a_closed_report_is_changed_only_by_its_author_and_never_deleted()
     {
+        // The case's rule: the agency's Case choice of who writes supplements (post-MVP item 3), as it was before that item.
+        await SetSupplementWritingAsync(SupplementWriters.Case);
         var incident = await CreateClosedIncidentAsync();
         ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
         await Send(new OpenCaseCommand(incident.Id));
@@ -320,6 +326,8 @@ public sealed partial class CaseManagementFlowTests
     [Fact]
     public async Task A_primary_investigator_whose_role_no_longer_works_cases_writes_no_supplement()
     {
+        // The case's rule: the agency's Case choice of who writes supplements (post-MVP item 3), as it was before that item.
+        await SetSupplementWritingAsync(SupplementWriters.Case);
         var incident = await CreateDraftIncidentAsync();
         await CompleteAsync(incident.Id);
         await Send(new OpenIncidentCommand(incident.Id));
@@ -375,6 +383,8 @@ public sealed partial class CaseManagementFlowTests
     [Fact]
     public async Task A_report_cannot_close_while_its_narrative_is_being_edited()
     {
+        // The case's rule: the agency's Case choice of who writes supplements (post-MVP item 3), as it was before that item.
+        await SetSupplementWritingAsync(SupplementWriters.Case);
         var incident = await CreateDraftIncidentAsync();
         await CompleteAsync(incident.Id);
         await Send(new OpenIncidentCommand(incident.Id));

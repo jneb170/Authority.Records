@@ -146,6 +146,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.ReportApprovalMode)]
     [InlineData(ConfigurationKeys.ReportApprovalNibrsErrors)]
     [InlineData(ConfigurationKeys.ReportAmendmentMode)]
+    [InlineData(ConfigurationKeys.SupplementWriting)]
     [InlineData(ConfigurationKeys.CitationCorrectionReason)]
     [InlineData(ConfigurationKeys.ReportWeekStartsOn)]
     [InlineData(ConfigurationKeys.ReportFiscalYearStartMonth)]
@@ -174,6 +175,7 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.ReportApprovalMode => ReportApprovalModes.All,
             ConfigurationKeys.ReportApprovalNibrsErrors => ReportApprovalNibrsModes.All,
             ConfigurationKeys.ReportAmendmentMode => ReportAmendmentModes.All,
+            ConfigurationKeys.SupplementWriting => SupplementWriters.All,
             ConfigurationKeys.CitationCorrectionReason => CitationCorrectionReasonModes.All,
             ConfigurationKeys.ReportWeekStartsOn => ReportSettingValues.Weekdays,
             ConfigurationKeys.ReportFiscalYearStartMonth => ReportSettingValues.Months,
@@ -278,6 +280,8 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.ReportApprovalMode, null }, { ConfigurationKeys.ReportApprovalMode, " SelfApproval " }, { ConfigurationKeys.ReportApprovalMode, "selfapproval" }, { ConfigurationKeys.ReportApprovalMode, "Anyone" },
         { ConfigurationKeys.ReportApprovalNibrsErrors, null }, { ConfigurationKeys.ReportApprovalNibrsErrors, "Block" }, { ConfigurationKeys.ReportApprovalNibrsErrors, "Ignore" },
         { ConfigurationKeys.ReportAmendmentMode, null }, { ConfigurationKeys.ReportAmendmentMode, "RequiresReapproval" }, { ConfigurationKeys.ReportAmendmentMode, "Never" },
+        { ConfigurationKeys.SupplementWriting, null }, { ConfigurationKeys.SupplementWriting, "Case" }, { ConfigurationKeys.SupplementWriting, " ReportWriters " },
+        { ConfigurationKeys.SupplementWriting, "Involved" }, { ConfigurationKeys.SupplementWriting, "case" }, { ConfigurationKeys.SupplementWriting, "Anyone" },
         { ConfigurationKeys.AgencyOri, null }, { ConfigurationKeys.AgencyOri, " tx0000000 " }, { ConfigurationKeys.AgencyOri, "TX-12345" },
         { ConfigurationKeys.NibrsReportsCargoTheft, null }, { ConfigurationKeys.NibrsReportsCargoTheft, "no" }, { ConfigurationKeys.NibrsReportsCargoTheft, "Maybe" },
         { ConfigurationKeys.ReleaseResponseDays, null }, { ConfigurationKeys.ReleaseResponseDays, "5" }, { ConfigurationKeys.ReleaseResponseDays, "0" }, { ConfigurationKeys.ReleaseResponseDays, "61" },
@@ -491,6 +495,8 @@ public sealed class SettingsCatalogTests
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).NibrsMode;
             case ConfigurationKeys.ReportAmendmentMode:
                 return (await Modules.Records.Application.Incidents.Review.IncidentReviewSupport.GetPolicyAsync(db, agencyId, ReportApprovalTypes.Incident, ct)).AmendmentMode;
+            case ConfigurationKeys.SupplementWriting:
+                return await Modules.Records.Application.Narratives.SupplementWriting.ChoiceAsync(db, agencyId, ct);
             case ConfigurationKeys.CitationCorrectionReason:
                 return await Modules.Records.Application.Citations.CitationCorrectionReasonRule.ReadModeAsync(db, agencyId, ct);
             case FilingCustodyDays: return (await Modules.Records.Application.Cases.Filing.CaseFilingSupport.GetSettingsAsync(db, agencyId, ct)).InCustodyDays.ToString();

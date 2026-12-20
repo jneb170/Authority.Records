@@ -2,12 +2,17 @@ using Modules.Records.Application.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Actions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Narratives.Commands.CreateNarrative;
 
-public sealed class CreateNarrativeHandler : IRequestHandler<CreateNarrativeCommand, long>
+/// <remarks>
+/// Asked whether it would go through (<see cref="ITransitionCheck{TRequest}"/>) for a supplement on an incident: the incident
+/// and its review say whether to offer "Write supplement" (post-MVP item 3), from the same checks the command makes.
+/// </remarks>
+public sealed class CreateNarrativeHandler : IRequestHandler<CreateNarrativeCommand, long>, ITransitionCheck<CreateNarrativeCommand>
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
@@ -20,16 +25,22 @@ public sealed class CreateNarrativeHandler : IRequestHandler<CreateNarrativeComm
         _currentUser    = currentUser;
     }
 
-    public async Task<long> Handle(CreateNarrativeCommand request, CancellationToken cancellationToken)
+    /// <summary>The command's checks, in its order, saving nothing: the owner can be seen, and the narrative guard allows it.</summary>
+    public async Task CheckAsync(CreateNarrativeCommand request, CancellationToken cancellationToken)
     {
-        var jurisdictionId = _tenantProvider.GetJurisdictionId();
-        var userId         = _tenantProvider.GetUserId();
-
         await AgencyRecordAccess.EnsureCanAccessOwnerAsync(
             _dbContext, request.OwnerType, request.OwnerId, cancellationToken);
 
         await IncidentNarrativeGuard.EnsureCanAddAsync(
             _dbContext, _currentUser, _tenantProvider.GetUserId(), request.OwnerType, request.OwnerId, request.AsSupplement, cancellationToken);
+    }
+
+    public async Task<long> Handle(CreateNarrativeCommand request, CancellationToken cancellationToken)
+    {
+        var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        var userId         = _tenantProvider.GetUserId();
+
+        await CheckAsync(request, cancellationToken);
 
         var narrative = new Narrative(jurisdictionId, request.Title, request.Content);
         _dbContext.Narratives.Add(narrative);

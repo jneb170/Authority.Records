@@ -57,7 +57,7 @@ import { lifecycleActions, readinessStep } from './lifecycle';
 import { NarrativesSection } from '../../components/NarrativesSection';
 import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { incidentAttachmentOwner } from './incidentAttachments';
-import { incidentNarrativeOwner } from './incidentNarratives';
+import { incidentNarrativeOwner, incidentSupplementOwner } from './incidentNarratives';
 import { IncidentPropertySection } from '../property/IncidentPropertySection';
 import { IncidentVehiclesSection } from '../vehicles/IncidentVehiclesSection';
 import { IncidentCaseCard } from '../cases/IncidentCaseCard';
@@ -195,6 +195,9 @@ function IncidentEditor({
   const [nibrsDraft, setNibrsDraft] = useState(false);
   // A person's row being edited that holds changes (the Add form is personDraft).
   const [personEditDraft, setPersonEditDraft] = useState(false);
+  // The kind of narrative the text in the narratives card's add form was typed as, while it holds some: entering or
+  // leaving Modify files neither the report's own text as a supplement nor a supplement as the report's own.
+  const [narrativeTypedAs, setNarrativeTypedAs] = useState<'report' | 'supplement'>();
   // The linked charges need charge.read (GetChargesByIncidentQuery); a role without it is told, not shown an error.
   const canReadCharges = hasPermission(user, Permissions.chargeRead);
   const charges = useQuery({ ...incidentChargesQuery(incident.id), enabled: canReadCharges });
@@ -358,6 +361,13 @@ function IncidentEditor({
   });
   const gates = reviewGates(review, incident);
   const actions = lifecycleActions(incident, user, editing, heldByOther, gates);
+  // Supplements (post-MVP item 3): written on the narratives card while the report's own narratives are not open for
+  // editing, by those the server says may write one now (the report open or closed, and the agency's choice of writers).
+  const offersSupplements =
+    !(editing && editability.sections.narratives) && !incident.isDeleted && review?.actions.canWriteSupplement === true;
+  const writesSupplements = narrativeTypedAs === undefined ? offersSupplements : narrativeTypedAs === 'supplement';
+  const noteNarrativeText = (hasText: boolean) =>
+    setNarrativeTypedAs((held) => (hasText ? (held ?? (writesSupplements ? 'supplement' : 'report')) : undefined));
   // Correct incident number (owner, 14 Dec): in read mode, for those granted it, on a report that can still change. The
   // server refuses the rest (another user's lock, a number in use) in its own words.
   const mayCorrectNumber =
@@ -836,21 +846,39 @@ function IncidentEditor({
             </h2>
             {editing && editability.canModify && !editability.sections.narratives && (
               <p className={styles.muted}>
-                This report is approved, so its narratives are fixed. Add a supplement on the case to say more.
+                This report is approved, so its narratives are fixed.
+                {writesSupplements ? ' Write a supplement below to say more.' : ' Supplements add to it.'}
+              </p>
+            )}
+            {writesSupplements && !editing && canEdit && editability.sections.narratives && !lock.takenOver && (
+              <p className={styles.muted}>
+                Write a supplement below, or press Modify to add to the report&rsquo;s own narratives.
+              </p>
+            )}
+            {writesSupplements && editing && editability.sections.narratives && (
+              <p className={styles.muted}>
+                Your supplement is still below. Write it, or clear its text, to change the report&rsquo;s own
+                narratives.
               </p>
             )}
             <NarrativesSection
               owner={{
-                ...incidentNarrativeOwner(incident.id, user, {
-                  isEditing: editing && editability.sections.narratives,
-                  onActivity: () => lock.noteActivity(),
-                  enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
-                  offersModify: canEdit && !editing && !lock.takenOver && editability.sections.narratives,
-                  offenseCodes,
-                }),
+                ...(writesSupplements
+                  ? incidentSupplementOwner(incident.id, user, {
+                      onActivity: () => lock.noteActivity(),
+                      enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+                    })
+                  : incidentNarrativeOwner(incident.id, user, {
+                      isEditing: editing && editability.sections.narratives,
+                      onActivity: () => lock.noteActivity(),
+                      enabled: unlessDeleted(queryClient, incidentKeys.detail(incident.id)),
+                      offersModify: canEdit && !editing && !lock.takenOver && editability.sections.narratives,
+                      offenseCodes,
+                    })),
+                onAddHasText: noteNarrativeText,
                 // Each supplement the agency reviews carries its review, as on the case page (and on the classic incident
-                // page, classic retirement B4): its state, the steps this user may take and its history. A reviewer who
-                // cannot read cases decides it here.
+                // page, classic retirement B4): its state, the steps this user may take and its history. The Home's
+                // supplement review queue opens the report, so reviewers decide it here.
                 renderReview: (n, narrativeEditing) =>
                   showsSupplementReview(n) ? (
                     <SupplementReviewPanel

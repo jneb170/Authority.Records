@@ -522,10 +522,12 @@ describe('the home page', () => {
     const row = within(table)
       .getAllByRole('row')
       .find((r) => r.getAttribute('data-href'));
-    expect(row).toHaveAttribute('data-href', '/app/cases/by-incident/10007');
+    // Decided on the incident, whose narratives carry the supplement's review, for a case reader too: a supplement written
+    // on the incident (post-MVP item 3) may be on a report with no case.
+    expect(row).toHaveAttribute('data-href', '/app/incidents/i7');
     unmount();
 
-    // A reviewer who cannot read cases decides it on the incident, whose narratives carry the supplement's review.
+    // And for a reviewer who cannot read cases.
     permissions = [...everything];
     mount();
     const plain = await screen.findByRole('grid', { name: 'Supplements awaiting my review' });

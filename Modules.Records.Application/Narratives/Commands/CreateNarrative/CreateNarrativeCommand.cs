@@ -7,8 +7,9 @@ namespace Modules.Records.Application.Narratives.Commands.CreateNarrative;
 
 /// <summary>
 /// Creates a narrative document and links it to an owner (Incident/Arrest/Citation).
-/// <paramref name="AsSupplement"/> marks it as a supplement to an opened incident, which the case
-/// page writes and which is still allowed once the report is closed (issue #123).
+/// <paramref name="AsSupplement"/> marks it as a supplement to an opened incident, written from the
+/// incident or the case page by those the agency's SupplementWriting choice admits, and still
+/// allowed once the report is closed (issue #123; post-MVP item 3).
 /// </summary>
 [RequiresPermission(Permissions.RecordsWrite)]
 [Audited(AuditKind.Change)]

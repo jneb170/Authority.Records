@@ -220,6 +220,37 @@ public static class ReportAmendmentModes
 }
 
 /// <summary>
+/// Values for <see cref="ConfigurationKeys.SupplementWriting"/>: who may write a supplement on an opened report (post-MVP
+/// item 3). Each choice takes in the ones before it, and none reaches a report the writer cannot see or reaches past the
+/// scope of a permission: it only decides who, of those who may see and write on the report, adds to it.
+/// </summary>
+public static class SupplementWriters
+{
+    /// <summary>Only those working the report's case: its primary investigator, or a holder of <c>case.supervise</c>, while the case is open.</summary>
+    public const string Case = "Case";
+
+    /// <summary>
+    /// Also anyone who may edit the report (<c>incident.write</c> at a scope that covers it), and the officers named on it
+    /// (reporting, assisting) who write reports (<c>incident.write</c>): the backup officer.
+    /// </summary>
+    public const string Involved = "Involved";
+
+    /// <summary>Also anyone who writes reports (<c>incident.write</c>) and can see this one.</summary>
+    public const string ReportWriters = "ReportWriters";
+
+    public const string Default = Involved;
+
+    public static readonly IReadOnlyList<string> All = [Case, Involved, ReportWriters];
+
+    /// <summary>The stored value as the application takes it: one of <see cref="All"/>, otherwise the default.</summary>
+    public static string FromConfigValue(string? value)
+    {
+        var trimmed = value?.Trim();
+        return trimmed is not null && All.Contains(trimmed) ? trimmed : Default;
+    }
+}
+
+/// <summary>
 /// How an author's request to reopen a closed incident report ended (roadmap 1.1 PR 8). Each request is one
 /// <c>IncidentReopenRequest</c> row, never removed.
 /// </summary>

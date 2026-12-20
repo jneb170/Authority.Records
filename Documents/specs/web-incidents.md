@@ -203,7 +203,7 @@ while editing; Reopen, Archive and Void in read mode (`IncidentDetails.razor:147
 | Action | Offered when | Permission | Asks | Request | After |
 |---|---|---|---|---|---|
 | Open report | Draft, editing | `incident.write` | Confirm: becomes part of the record, can no longer be deleted, only voided by someone who holds `incident.void`; may open a case where the agency's case intake does so | `POST /open` | re-read |
-| Close report | Open, editing | `incident.write` | Confirm: details and narratives become read only; follow-up goes in supplements on the case page; reopening needs `incident.reopen` | `POST /close` | leave edit mode |
+| Close report | Open, editing | `incident.write` | Confirm: details and narratives become read only; follow-up goes in supplements; reopening needs `incident.reopen` | `POST /close` | leave edit mode |
 | Archive | Closed, read mode | `incident.archive` | Confirm: final, leaves the list | `POST /archive` | re-read |
 | Reopen | Closed, read mode | `incident.reopen` | Reason (required, 500) | `POST /reopen` | re-read |
 | Ask to reopen, and the request's approve, decline and withdraw (1.1 PR 8) | Closed; offered by the review read's actions, in the reopen request slot (`review/ReopenRequestSlot.tsx`), not on this bar | `incident.write` (a writer of the report without `incident.reopen`) to ask and withdraw; `incident.reopen` to decide | Reason (required, 500) to ask and to decline; confirm to approve | `POST /reopen-request`, `/reopen-request/withdraw`, `/approve`, `/decline` | the review read back, then re-read |
@@ -248,8 +248,10 @@ Workflow improvements over the page:
 ### Narratives (PR 4)
 
 The list in display order; each narrative shows its title, time and (once display names land) its author, and a
-"Supplement" badge where it is one. **Supplements are written on the case page**, never added here. While the
-report is Draft or Open and being edited, a supplement can be changed or deleted like any narrative, as on the classic
+"Supplement" badge where it is one. Outside the report's own edit, where the server says the user may write a
+supplement (`actions.canWriteSupplement` on the review read, by the agency's `SupplementWriting` setting), the card
+writes supplements and edits only the user's own (post-MVP item 3, `Documents/specs/supplements-from-the-incident.md`);
+before that they were written only on the case page. While the report is Draft or Open and being edited, a supplement can be changed or deleted like any narrative, as on the classic
 incident page and as `IncidentNarrativeGuard` allows (decided in #294's review: hiding it hid what the server allows).
 Where the agency reviews supplements, each one carries its review as on the case page (`SupplementReviewPanel`, given
 through the owner's `renderReview`): its state, the steps this user may take and its history. The classic incident page
@@ -621,7 +623,7 @@ A fresh agent attacked the first draft on 2026-11-26. What it found, and what ch
    the field's own zone; the picker needs `charge.read`.
 7. Location quick-create: street and city required, state through the picklist, `location.write`, a search
    before the `POST`, the demo quota; the search size corrected.
-8. Narratives: permissions named, supplements never added here, the incident lock renewed while typing, Save and
+8. Narratives: permissions named, supplements written here only where the server allows (post-MVP item 3), the incident lock renewed while typing, Save and
    keep editing, text kept on every failure.
 9. Escape is the default Release key: pickers keep it.
 10. Focus after create follows the conventions (the `h1`).

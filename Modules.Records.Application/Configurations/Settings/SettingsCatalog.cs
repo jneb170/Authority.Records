@@ -485,7 +485,7 @@ public static class SettingsCatalog
             Title = "Reports that need approval",
             Description = "Which reports a reviewer must approve before they become part of the record. Where incident reports need " +
                           "approval, a report leaves Draft only when a reviewer approves it, and a reopened report is approved again " +
-                          "before it closes. Where supplements need approval, a supplement is submitted on the case page and can't change while it " +
+                          "before it closes. Where supplements need approval, a supplement is submitted on the incident or the case and can't change while it " +
                           "waits or once approved, and the report doesn't close while one waits. Where arrest reports need approval (off by default), a " +
                           "draft arrest is opened only by a reviewer's approval and an open one is closed or finalized only once approved; booking, " +
                           "criminal-history reporting and taking the person before a magistrate never wait for it. None turns review off.",
@@ -548,6 +548,25 @@ public static class SettingsCatalog
             DefaultFor = _ => ReportAmendmentModes.Default,
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.ReportAmendmentMode, ReportAmendmentModes.All),
+        },
+        // Supplements from the incident screen (post-MVP item 3, Documents/specs/supplements-from-the-incident.md).
+        new()
+        {
+            Key = ConfigurationKeys.SupplementWriting,
+            Area = SettingAreas.Incidents,
+            Title = "Who may write a supplement",
+            Description = "A supplement adds to a report once it is opened, on the incident or the case, and is the only way to add " +
+                          "to a closed report. Case: only the case's primary investigator or a case supervisor, while the case is open. " +
+                          "Involved: also anyone who may edit the report, and the officers named on it, " +
+                          "such as the backup officer. Report writers: also anyone who writes reports and can see this one. Nobody " +
+                          "writes on a report they can't see, and a writer changes only their own supplements.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((SupplementWriters.Case, "Those working the report's case"),
+                                    (SupplementWriters.Involved, "Also those who may edit it and the officers on it"),
+                                    (SupplementWriters.ReportWriters, "Also anyone who writes reports and can see it")),
+            DefaultFor = _ => SupplementWriters.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.SupplementWriting, SupplementWriters.All),
         },
 
         // ---- Names ----

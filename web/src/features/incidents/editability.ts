@@ -24,7 +24,10 @@ export interface IncidentEditability {
     offenses: boolean;
     people: boolean;
     narratives: boolean;
-    /** Supplements are written on the case page, never here. */
+    /**
+     * Supplements are never part of Modify: they are written outside it, by those the server admits (the review's
+     * `actions.canWriteSupplement`, post-MVP item 3), on an open or closed report.
+     */
     supplements: false;
     nibrs: boolean;
     /**
