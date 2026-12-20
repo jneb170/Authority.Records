@@ -30,4 +30,4 @@ export function safeNameTerm(term: string | null | undefined): string | undefine
 }
 
 /** What a name search box says when it keeps an identifier-shaped term back. */
-export const identifierNotSearched = 'Search by name. An SSN or licence number is never searched here.';
+export const identifierNotSearched = 'Search by name. An SSN or license number is never searched here.';

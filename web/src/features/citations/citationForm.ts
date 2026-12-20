@@ -187,12 +187,12 @@ function checkIssueDate(
   add: (path: 'issueDate' | 'issueDateChoice', message: string) => void,
 ) {
   if (dateOnly) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return add('issueDate', 'Enter the date of the offence.');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return add('issueDate', 'Enter the date of the offense.');
     // Only the date is stored (midnight), so only the date is compared with today's on the agency's clock.
     if (value > toLocalInput(t.now, t.zone).slice(0, 10)) add('issueDate', futureMessage);
     return;
   }
-  if (!value) return add('issueDate', 'Enter the date and time of the offence.');
+  if (!value) return add('issueDate', 'Enter the date and time of the offense.');
   const r = resolveLocal(value, t.zone);
   if (!r) return add('issueDate', 'Enter a date and time.');
   if (r.kind === 'nonexistent' && (t.modes?.nonexistentLocalTime ?? 'Reject') === 'Reject')
@@ -329,7 +329,7 @@ export const citationLabels: Record<keyof CitationFormValues, string> = {
   vModelYear: 'Model year',
   vMake: 'Make',
   vStyle: 'Style',
-  vColor: 'Colour',
+  vColor: 'Color',
   vCommercial: 'Commercial vehicle',
   vHazmat: 'Hazardous material',
   fSourceTypeId: 'Violation source',

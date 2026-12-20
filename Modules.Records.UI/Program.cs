@@ -359,8 +359,34 @@ if (app.Configuration.GetValue("Demo:Enabled", true))
     // A mistyped module key must stop the demo, not leave an unfinished module showing (roadmap 1.3).
     Modules.Records.UI.Demo.DemoModules.Parse(app.Configuration[Modules.Records.UI.Demo.DemoModules.ConfigKey]);
     // The seeder builds records across restrictions, as the system (roadmap 1.3, D19); the scope ends before the host starts.
+    bool seededNow;
     using (Modules.Records.Application.Abstractions.SystemAccess.Begin())
-        await DemoSeeder.SeedAsync(app.Services, demoLogger);
+        seededNow = await DemoSeeder.SeedAsync(app.Services, demoLogger);
+
+    // The year of history takes minutes, longer than the deploy waits for the app to answer: it is written once the host is listening,
+    // and only on a database just filled (a nightly reset's). Off unless Demo:History:Enabled is true (app.env on the demo host). It starts
+    // after Demo:History:DelaySeconds (300 unless set), so the reset's visitor check has run before the lists are rebuilt under it.
+    if (seededNow && app.Configuration.GetValue(DemoSeeder.HistoryEnabledConfigKey, false))
+    {
+        var delay = TimeSpan.FromSeconds(Math.Max(0, app.Configuration.GetValue("Demo:History:DelaySeconds", 300)));
+        Task? history = null;
+        app.Lifetime.ApplicationStarted.Register(() => history = Task.Run(async () =>
+        {
+            try
+            {
+                if (delay > TimeSpan.Zero)
+                    await Task.Delay(delay, app.Lifetime.ApplicationStopping);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            await DemoSeeder.SeedHistoryAsync(app.Services, demoLogger, stop: app.Lifetime.ApplicationStopping);
+        }));
+        // The host disposes the database contexts the history writes through: wait (briefly) for it to see the stop and finish its step.
+        app.Lifetime.ApplicationStopping.Register(() => history?.Wait(TimeSpan.FromSeconds(20)));
+    }
 }
 
 app.Run();

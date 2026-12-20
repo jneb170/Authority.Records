@@ -68,7 +68,7 @@ export const solvabilityFactors: readonly SolvabilityFactor[] = [
   {
     code: 'SuspectIdentifiable',
     label: 'Suspect could be identified',
-    hint: 'The victim or a witness would recognise the suspect again.',
+    hint: 'The victim or a witness would recognize the suspect again.',
   },
   {
     code: 'SuspectVehicle',

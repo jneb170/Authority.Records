@@ -113,8 +113,8 @@ export const vehicleFormSchema = z
     model: text(vehicleLimits.model, 'The model'),
     modelCode: z.string(),
     styleCode: text(vehicleLimits.code, 'The style'),
-    primaryColorCode: text(vehicleLimits.code, 'The colour'),
-    secondaryColorCode: text(vehicleLimits.code, 'The second colour'),
+    primaryColorCode: text(vehicleLimits.code, 'The color'),
+    secondaryColorCode: text(vehicleLimits.code, 'The second color'),
     vehicleTypeCode: z.string(),
     ownerAppliedNumber: z.string(),
     features: text(vehicleLimits.features, 'The features'),
@@ -145,7 +145,7 @@ export const vehicleFormSchema = z
     if (v.modelCode.trim() !== '' && !/^[A-Za-z0-9]{1,3}$/.test(v.modelCode.trim()))
       issues.push(['modelCode', 'The NCIC model code is up to 3 letters and digits.']);
     if (v.secondaryColorCode.trim() && !v.primaryColorCode.trim())
-      issues.push(['secondaryColorCode', 'A second colour needs a first colour.']);
+      issues.push(['secondaryColorCode', 'A second color needs a first color.']);
     if (v.ownerAppliedNumber.trim() !== '') {
       const n = normalizeNumber(v.ownerAppliedNumber);
       if (v.ownerAppliedNumber.length > vehicleLimits.ownerAppliedNumberAsMarked)
@@ -201,8 +201,8 @@ export const vehicleLabels: Record<keyof VehicleFormValues, string> = {
   model: 'Model',
   modelCode: 'NCIC model code',
   styleCode: 'Style',
-  primaryColorCode: 'Colour',
-  secondaryColorCode: 'Second colour',
+  primaryColorCode: 'Color',
+  secondaryColorCode: 'Second color',
   vehicleTypeCode: 'Vehicle type',
   ownerAppliedNumber: 'Owner-applied number',
   features: 'Features and distinguishing marks',

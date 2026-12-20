@@ -381,7 +381,7 @@ function CitationRecord({
                               // Masked by the server (***-**-1234); shown exactly as it came.
                               ['SSN', snapshot.socialSecurityNumber || '—'],
                               [
-                                'Driver licence',
+                                'Driver license',
                                 snapshot.driversLicenseNumber
                                   ? [snapshot.driversLicenseNumber, label(snapshot.driversLicenseStateId)]
                                       .filter(Boolean)
@@ -423,7 +423,7 @@ function CitationRecord({
                     ['Model year', vehicle?.modelYear ?? '—'],
                     ['Make', vehicle?.make || '—'],
                     ['Style', vehicle?.style || '—'],
-                    ['Colour', vehicle?.color || '—'],
+                    ['Color', vehicle?.color || '—'],
                     ['Commercial vehicle', vehicle?.isCommercial ? 'Yes' : 'No'],
                     ['Hazardous material', vehicle?.carriesHazardousMaterial ? 'Yes' : 'No'],
                   ]}

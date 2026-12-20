@@ -52,9 +52,9 @@ const plate: DataColumn<VehicleListItem> = {
 
 const vin: DataColumn<VehicleListItem> = { id: 'vin', header: 'VIN', cell: vinCell };
 
-const colour: DataColumn<VehicleListItem> = {
-  id: 'colour',
-  header: 'Colour',
+const color: DataColumn<VehicleListItem> = {
+  id: 'color',
+  header: 'Color',
   cell: (v) => colourText(v.primaryColorLabel || v.primaryColorCode, v.secondaryColorCode) ?? '—',
 };
 
@@ -77,8 +77,8 @@ export const listColumns: DataColumn<VehicleListItem>[] = [
   year,
   plate,
   vin,
-  colour,
+  color,
   lock,
 ];
 
-export const searchColumns: DataColumn<VehicleListItem>[] = [title, recordNumber, plate, vin, colour];
+export const searchColumns: DataColumn<VehicleListItem>[] = [title, recordNumber, plate, vin, color];

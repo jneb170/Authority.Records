@@ -3,6 +3,7 @@ using Modules.Records.Application.Configurations.Setup;
 using Modules.Records.Domain.Common;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Shared.Infrastructure.Identity;
 using Shared.Infrastructure.Identity.BannedPasswords;
@@ -20,8 +21,13 @@ namespace Modules.Records.UI.Demo;
 /// </summary>
 public static class DemoSeeder
 {
-    public static async Task SeedAsync(IServiceProvider services, ILogger logger)
+    /// <summary>The configuration key of the switch for the year of history (<see cref="SeedHistoryAsync"/>); off unless true.</summary>
+    public const string HistoryEnabledConfigKey = "Demo:History:Enabled";
+
+    /// <returns>Whether the sample records were written now, on a database that had none (the year of history is for that case).</returns>
+    public static async Task<bool> SeedAsync(IServiceProvider services, ILogger logger)
     {
+        var seededNow = false;
         try
         {
             await using var scope = services.CreateAsyncScope();
@@ -155,7 +161,8 @@ public static class DemoSeeder
             // failures here must not block sign-in.
             try
             {
-                await DemoDataset.SeedAsync(sp, adminUser, jurisdiction.Id, agency.Id, logger);
+                seededNow = await DemoDataset.SeedAsync(sp, adminUser, jurisdiction.Id, agency.Id, logger,
+                    withHistory: sp.GetService<IConfiguration>()?.GetValue(HistoryEnabledConfigKey, false) ?? false);
             }
             catch (Exception ex)
             {
@@ -181,6 +188,37 @@ public static class DemoSeeder
         catch (Exception ex)
         {
             logger.LogError(ex, "Demo seeding failed; the Try-the-demo button will not work until this is resolved.");
+        }
+
+        return seededNow;
+    }
+
+    /// <summary>
+    /// Writes the demo's year of history (demo sprint S-c): the incidents, arrests and cases of the year before the seeded weeks, so the
+    /// reports have something to compare. Run it after the host is listening and only after <see cref="SeedAsync"/> seeded the sample
+    /// records now: it takes minutes, longer than the deploy waits for the app to answer. Best-effort: a failure is logged.
+    /// </summary>
+    /// <param name="limit">Only the oldest this many incidents (tests); all of them when null.</param>
+    public static async Task SeedHistoryAsync(IServiceProvider services, ILogger logger, int? limit = null, CancellationToken stop = default)
+    {
+        try
+        {
+            // The seeder builds records across restrictions, as the system (roadmap 1.3, D19).
+            using var system = SystemAccess.Begin();
+            await using var scope = services.CreateAsyncScope();
+            var sp = scope.ServiceProvider;
+            var admin = await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(DemoUserDefaults.AdminEmail);
+            if (admin is null)
+            {
+                logger.LogWarning("Demo dataset: no demo admin to write the year of history as.");
+                return;
+            }
+
+            await DemoDataset.SeedHistoryAsync(sp, admin, admin.JurisdictionId, admin.AgencyId, logger, limit, stop);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Demo dataset: could not write the year of history.");
         }
     }
 

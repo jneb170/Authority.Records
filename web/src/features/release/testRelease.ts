@@ -108,7 +108,7 @@ export function testCopy(over: Partial<ReleaseCopy> = {}): ReleaseCopy {
     reasons: [
       {
         code: 'TX-552.130',
-        label: 'Driver licence (552.130)',
+        label: 'Driver license (552.130)',
         printedCitation: "Gov't Code 552.130",
         needsRuling: false,
         needsNote: false,

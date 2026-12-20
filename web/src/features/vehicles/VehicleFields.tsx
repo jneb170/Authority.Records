@@ -362,7 +362,7 @@ export function VehicleFields({
             loaded={loaded.primaryColorCode}
             loadedLabel={labels.primaryColorCode}
             showCode={false}
-            typedHint={ncic('colour (VCO)')}
+            typedHint={ncic('color (VCO)')}
           />
           <CodeField
             formId={formId}
@@ -373,7 +373,7 @@ export function VehicleFields({
             loaded={loaded.secondaryColorCode}
             loadedLabel={labels.secondaryColorCode}
             showCode={false}
-            typedHint={`${ncic('colour (VCO)')} Two-tone: the front or top colour first.`}
+            typedHint={`${ncic('color (VCO)')} Two-tone: the front or top color first.`}
           />
         </div>
         <FormTextField

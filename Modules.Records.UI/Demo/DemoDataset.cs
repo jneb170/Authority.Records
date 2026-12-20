@@ -75,21 +75,16 @@ internal static partial class DemoDataset
     private static readonly string[] LegacyArrestNums = ["DEMO-AR-2026-001", "DEMO-AR-2026-002"];
     private static readonly string[] LegacyCitationNums = ["DEMO-CT-2026-001", "DEMO-CT-2026-002"];
 
-    public static async Task SeedAsync(
+    /// <returns>Whether the dataset was seeded now, on a database that had none: the year of history (<see cref="SeedHistoryAsync"/>) is for that case only.</returns>
+    public static async Task<bool> SeedAsync(
         IServiceProvider sp,
         ApplicationUser actor,
         Guid jurisdictionId,
         Guid agencyId,
-        ILogger logger)
+        ILogger logger,
+        bool withHistory = false)
     {
-        // Act as the demo admin for the rest of this scope. The tenant provider,
-        // current-user context and modification context all read the scope's
-        // authentication state, exactly as they do inside a Blazor circuit.
-        var principalFactory = sp.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>();
-        var principal = await principalFactory.CreateAsync(actor);
-        if (sp.GetRequiredService<AuthenticationStateProvider>() is not IHostEnvironmentAuthenticationStateProvider hostAuth)
-            throw new InvalidOperationException("The authentication state provider does not accept a host-set user.");
-        hostAuth.SetAuthenticationState(Task.FromResult(new AuthenticationState(principal)));
+        await ActAsAsync(sp, actor);
 
         var db = sp.GetRequiredService<AppDbContext>();
 
@@ -218,13 +213,13 @@ internal static partial class DemoDataset
             // just the grants written, and the evidence waits.
             await DemoEvidence.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await ApplyDemoModulesSafelyAsync(sp, logger);
-            return;
+            return false;
         }
 
         // The hidden modules are switched off even if a seeding step throws, so the public demo never shows them.
         try
         {
-            var seeder = new Seeder(sp, db, logger);
+            var seeder = new Seeder(sp, db, logger) { WithHistory = withHistory };
             await seeder.RunAsync();
 
             // On a fresh database the configuration step above ran before any incidents existed.
@@ -272,6 +267,8 @@ internal static partial class DemoDataset
         {
             await ApplyDemoModulesSafelyAsync(sp, logger);
         }
+
+        return true;
     }
 
     // Modules hidden from the demo (roadmap 1.3). Switched off only after every seeding step, because a switched-off
@@ -762,8 +759,8 @@ internal static partial class DemoDataset
         new("lost-wallet", "26-004593", "CFS-26-019131",
             "Found property: a wallet with identification turned in at Harrington Library and returned to its owner.",
             "library", Hours(20), [],
-            "Library staff turned in a brown leather wallet found in the reading room. It held a Texas driver licence, two bank cards and $23 in cash. " +
-            "I (Ofc. J. Ramirez #214) contacted the owner by phone using the address on the licence; she collected the wallet at the front desk and confirmed nothing was missing.",
+            "Library staff turned in a brown leather wallet found in the reading room. It held a Texas driver license, two bank cards and $23 in cash. " +
+            "I (Ofc. J. Ramirez #214) contacted the owner by phone using the address on the license; she collected the wallet at the front desk and confirmed nothing was missing.",
             RecordStatus.Draft, SubmitForReview: true),
     ];
 
@@ -808,7 +805,7 @@ internal static partial class DemoDataset
     // Seeding
     // ------------------------------------------------------------------
 
-    private sealed class Seeder(IServiceProvider sp, AppDbContext db, ILogger logger)
+    private sealed partial class Seeder(IServiceProvider sp, AppDbContext db, ILogger logger)
     {
         private readonly ISender _sender = sp.GetRequiredService<ISender>();
         private readonly IPicklistService _picklists = sp.GetRequiredService<IPicklistService>();
@@ -825,6 +822,11 @@ internal static partial class DemoDataset
         public int Failures { get; private set; }
         /// <summary>The demo officers' accounts by key (<see cref="DemoOfficers"/>); empty when none could be made.</summary>
         private IReadOnlyDictionary<string, Guid> _officers = new Dictionary<string, Guid>();
+
+        // The seeded weeks, then the year of history (DemoDataset.History.cs) after them, so the weeks keep their record numbers.
+        private readonly List<PersonSeed> _people = [.. People];
+        private readonly List<IncidentSeed> _incidentSeeds = [.. IncidentSeeds];
+        private readonly List<ArrestSeed> _arrestSeeds = [.. ArrestSeeds];
 
         public async Task RunAsync()
         {
@@ -858,8 +860,17 @@ internal static partial class DemoDataset
             await Step("remove legacy sample records", RemoveLegacySampleRecordsAsync);
         }
 
+        // The year of history is seeded after the host started, so it stops when the host does (DemoDataset.History.cs).
+        private CancellationToken _stop;
+
+        /// <summary>Whether the year of history follows: the seeded places and names are then dated before it.</summary>
+        public bool WithHistory { get; init; }
+
         private async Task Step(string what, Func<Task> action)
         {
+            if (_stop.IsCancellationRequested)
+                return;
+
             try
             {
                 await action();
@@ -1246,7 +1257,7 @@ internal static partial class DemoDataset
 
         private async Task ApplyLifecycleAsync()
         {
-            foreach (var s in ArrestSeeds.Where(a => Arrests.ContainsKey(a.Key)))
+            foreach (var s in _arrestSeeds.Where(a => Arrests.ContainsKey(a.Key)))
             {
                 var id = Arrests[s.Key];
                 await Step($"open arrest {s.Key}", () => _sender.Send(new OpenArrestCommand(id)));
@@ -1264,7 +1275,7 @@ internal static partial class DemoDataset
         /// </summary>
         private async Task ApplyIncidentReviewAsync()
         {
-            foreach (var s in IncidentSeeds.Where(i => Incidents.ContainsKey(i.Key) && i.Status != RecordStatus.Draft))
+            foreach (var s in _incidentSeeds.Where(i => Incidents.ContainsKey(i.Key) && i.Status != RecordStatus.Draft))
             {
                 var id = Incidents[s.Key].Id;
                 await Step($"approve incident {s.Key}", () => _sender.Send(new SubmitIncidentForReviewCommand(id, ApproveNow: true)));
@@ -1272,7 +1283,7 @@ internal static partial class DemoDataset
                     await Step($"close incident {s.Key}", () => _sender.Send(new CloseIncidentCommand(id)));
             }
 
-            foreach (var s in IncidentSeeds.Where(i => Incidents.ContainsKey(i.Key) && i.SubmitForReview))
+            foreach (var s in _incidentSeeds.Where(i => Incidents.ContainsKey(i.Key) && i.SubmitForReview))
             {
                 var id = Incidents[s.Key].Id;
                 await Step($"submit incident {s.Key}", () => _sender.Send(new SubmitIncidentForReviewCommand(id)));
@@ -1293,18 +1304,37 @@ internal static partial class DemoDataset
             var places = Places.Where(p => Locations.ContainsKey(p.Key)).ToList();
             for (var i = 0; i < places.Count; i++)
             {
-                var created = _now - Days(60) + Hours(9 * i);
+                // With the year of history on, before the history (DemoHistory), whose reports are at these places.
+                var created = _now - Days(WithHistory ? DemoHistory.OldestDaysAgo + 15 : 60) + Hours(9 * i);
                 await Stamp(db.Locations, Locations[places[i].Key], created, modified: null);
             }
 
-            var people = People.Where(p => Names.ContainsKey(p.Key)).ToList();
+            await BackdateRecordsAsync(_now - Days(WithHistory ? DemoHistory.OldestDaysAgo + 5 : 45));
+
+            // The rebuild doesn't cover locations and narratives: align their projections directly.
+            foreach (var id in Locations.Values)
+            {
+                var created = await db.Locations.IgnoreQueryFilters().Where(l => l.Id == id).Select(l => l.CreatedAt).SingleAsync();
+                await db.LocationReadModels.IgnoreQueryFilters().Where(r => r.Id == id)
+                    .ExecuteUpdateAsync(u => u.SetProperty(r => r.CreatedAtUtc, created).SetProperty(r => r.UpdatedAtUtc, created));
+            }
+        }
+
+        /// <summary>
+        /// The names, incidents, arrests and citations this seeder made, stamped at the times their stories give, then the
+        /// read models rebuilt from them. <paramref name="firstNameAt"/> is when the first name was written; the others follow
+        /// thirteen hours apart.
+        /// </summary>
+        private async Task BackdateRecordsAsync(DateTime firstNameAt)
+        {
+            var people = _people.Where(p => Names.ContainsKey(p.Key)).ToList();
             for (var i = 0; i < people.Count; i++)
             {
-                var created = _now - Days(45) + Hours(13 * i);
+                var created = firstNameAt + Hours(13 * i);
                 await Stamp(db.Names, Names[people[i].Key], created, modified: created.AddMinutes(20));
             }
 
-            foreach (var s in IncidentSeeds.Where(s => Incidents.ContainsKey(s.Key)))
+            foreach (var s in _incidentSeeds.Where(s => Incidents.ContainsKey(s.Key)))
             {
                 // Half an hour after it was reported (post-MVP item 2): for most, fifty minutes after it occurred.
                 var created = WhenOf(s).Reported + TimeSpan.FromMinutes(30);
@@ -1325,7 +1355,7 @@ internal static partial class DemoDataset
                 await StampNarratives(NarrativeOwnerTypes.Incident, id, created + TimeSpan.FromMinutes(10));
             }
 
-            foreach (var s in ArrestSeeds.Where(s => Arrests.ContainsKey(s.Key)))
+            foreach (var s in _arrestSeeds.Where(s => Arrests.ContainsKey(s.Key)))
             {
                 var created = Ago(s.Ago) + TimeSpan.FromMinutes(35);
                 var modified = Earliest(s.Close ? created + Days(1) + Hours(4) : created + Hours(1));
@@ -1340,14 +1370,6 @@ internal static partial class DemoDataset
             }
 
             await _sender.Send(new RebuildReadModelsCommand());
-
-            // The rebuild doesn't cover locations and narratives: align their projections directly.
-            foreach (var id in Locations.Values)
-            {
-                var created = await db.Locations.IgnoreQueryFilters().Where(l => l.Id == id).Select(l => l.CreatedAt).SingleAsync();
-                await db.LocationReadModels.IgnoreQueryFilters().Where(r => r.Id == id)
-                    .ExecuteUpdateAsync(u => u.SetProperty(r => r.CreatedAtUtc, created).SetProperty(r => r.UpdatedAtUtc, created));
-            }
         }
 
         /// <summary>Never stamp a time in the future (records created minutes ago keep "now").</summary>

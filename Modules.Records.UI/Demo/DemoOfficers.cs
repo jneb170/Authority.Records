@@ -26,7 +26,7 @@ internal static class DemoOfficers
     internal static readonly IReadOnlyList<Officer> All = [Ramirez, Chen, Thompson];
 
     /// <summary>Each seeded report's reporting officer and assisting officers, by the report's seed key (as its narrative tells it).</summary>
-    internal static readonly IReadOnlyDictionary<string, (string Reporting, string[] Assisting)> ForIncidents =
+    internal static readonly IReadOnlyDictionary<string, (string Reporting, string[] Assisting)> ForIncidents = WithHistory(
         new Dictionary<string, (string, string[])>
         {
             ["burglary"] = ("ramirez", []),
@@ -43,17 +43,32 @@ internal static class DemoOfficers
             ["porch"] = ("chen", []),
             ["graffiti"] = ("chen", []),
             ["lost-wallet"] = ("ramirez", []),
-        };
+        },
+        (d, h) => d[h.Key] = (h.Reporting, h.Assisting is null ? [] : [h.Assisting]));
 
     /// <summary>Each seeded arrest's arresting officer and the officer who took the arrestee in, by the arrest's seed key.</summary>
-    internal static readonly IReadOnlyDictionary<string, (string Arresting, string? Transporting)> ForArrests =
+    internal static readonly IReadOnlyDictionary<string, (string Arresting, string? Transporting)> ForArrests = WithHistory(
         new Dictionary<string, (string, string?)>
         {
             ["carter-warrant"] = ("ramirez", "chen"),
             ["reyes-robbery"] = ("chen", "ramirez"),
             ["doyle-assault"] = ("ramirez", null),
             ["simmons-park"] = ("ramirez", null),
-        };
+        },
+        (d, h) =>
+        {
+            if (h.Arrest is { } arrest)
+                d[DemoHistory.ArrestKeyOf(h.Key)] = (h.Reporting, arrest.Transporting);
+        });
+
+    /// <summary>The seeded weeks' officers of record, and the year of history's (<see cref="DemoHistory"/>), by seed key.</summary>
+    private static IReadOnlyDictionary<string, TValue> WithHistory<TValue>(
+        Dictionary<string, TValue> weeks, Action<Dictionary<string, TValue>, DemoHistory.HistoryIncident> add)
+    {
+        foreach (var incident in DemoHistory.Plan)
+            add(weeks, incident);
+        return weeks;
+    }
 
     /// <summary>How the served warrant names who served it: the arresting officer of the arrest it was served with.</summary>
     internal const string WarrantServedBy = "Ofc. J. Ramirez #214";

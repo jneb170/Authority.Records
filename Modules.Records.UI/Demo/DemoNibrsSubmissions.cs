@@ -130,10 +130,12 @@ internal static class DemoNibrsSubmissions
                 .AnyAsync(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.NibrsSubmissionStartMonth))
             return;
 
-        // The seeded incidents only (the seed's user created them): a visitor's incident dated years back must not make every
-        // month since then owed.
+        // The seeded weeks' incidents only (the seed's user created them): a visitor's incident dated years back must not make every
+        // month since then owed, nor must the year of history the demo agency wrote before (DemoDataset.History.cs), which is no report the
+        // agency owes the state.
+        var seededWeeks = DemoDataset.SeededWeekIncidentNumbers;
         var incidents = await db.Incidents.AsNoTracking()
-            .Where(i => i.AgencyId == agencyId && i.CreatedBy == userId && i.OccurredOn != null)
+            .Where(i => i.AgencyId == agencyId && i.CreatedBy == userId && i.OccurredOn != null && seededWeeks.Contains(i.IncidentNum))
             .ToListAsync();
         DateTime? earliest = null;
         foreach (var incident in incidents)

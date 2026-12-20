@@ -89,8 +89,8 @@ internal static class VehicleRules
     {
         await EnsureNcicCodeAsync(db, tenantProvider, PicklistTypes.VehicleMake, details.MakeCode, existing?.MakeCode, "make", "vehicle.make", cancellationToken);
         await EnsureNcicCodeAsync(db, tenantProvider, PicklistTypes.VehicleStyle, details.StyleCode, existing?.StyleCode, "style", "vehicle.style", cancellationToken);
-        await EnsureNcicCodeAsync(db, tenantProvider, PicklistTypes.VehicleColor, details.PrimaryColorCode, existing?.PrimaryColorCode, "colour", "vehicle.color", cancellationToken);
-        await EnsureNcicCodeAsync(db, tenantProvider, PicklistTypes.VehicleColor, details.SecondaryColorCode, existing?.SecondaryColorCode, "colour", "vehicle.color", cancellationToken);
+        await EnsureNcicCodeAsync(db, tenantProvider, PicklistTypes.VehicleColor, details.PrimaryColorCode, existing?.PrimaryColorCode, "color", "vehicle.color", cancellationToken);
+        await EnsureNcicCodeAsync(db, tenantProvider, PicklistTypes.VehicleColor, details.SecondaryColorCode, existing?.SecondaryColorCode, "color", "vehicle.color", cancellationToken);
     }
 
     /// <summary>
