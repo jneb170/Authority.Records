@@ -75,6 +75,40 @@ The enhancements depend on facts shown at trial, so a catalog row states the bas
 DPS codes for the higher grades, and the absence of one for (a) and (b-1), are in
 `offense-codes-and-criminal-history.md`.
 
+### Class C traffic and common offenses (the charge seed)
+
+Read on 2026-12-20 for post-MVP item 8 (`Documents/specs/class-c-charges.md`), which seeded a
+row for each. "V" here means the official text on tcss.legis.texas.gov, read through a fetch
+tool that quotes short passages; that tool reads only the first part of a long chapter, so the
+rows tagged SC were read on texas.public.law, a copy of the official text it marks verified
+2025-05-26 (amendments of the 2025 sessions not checked for those). Re-read the SC rows on the
+statute site before relying on them.
+
+| Rule | Source | Tag |
+|---|---|---|
+| A conviction not obtained under the Penal Code is classified as Class C when punishable by fine only, Class B when jail is a possible punishment (and not a penitentiary), third degree felony when a penitentiary is | PC 12.41 | V (2026-12-20) |
+| A misdemeanor under the Transportation Code's rules of the road (subtitle C) with no other penalty: a fine of $1 to $200 | TRC 542.401 | V (2026-12-20) |
+| Fines double, minimum and maximum, for a subtitle offense in a construction or maintenance work zone when workers are present | TRC 542.404(a) | V (2026-12-20) |
+| No section of chapter 542 sets a fine for a school zone or school crossing zone | TRC ch. 542 | V (2026-12-20) |
+| Speed not greater than is reasonable and prudent; (b)(2) control speed as necessary to avoid a collision. Over a prima facie limit (545.352, or one set under 545.353 to 545.357) is prima facie evidence the speed is unlawful. No penalty of its own | TRC 545.351, 545.352(a) | V (2026-12-20) |
+| Steady red signal: stop at the marked stop line; stop sign: stop at the marked stop line. No penalty of their own | TRC 544.007(d), 544.010(a), (c) | V (2026-12-20) |
+| Single lane: drive as nearly as practical entirely within one lane, (a)(1), and leave it only when that can be done safely, (a)(2); following distance: an assured clear distance, 545.062(a); turn and lane change signals, 545.104; a left turn yields to oncoming traffic, 545.152. No penalty of their own | TRC 545.060, 545.062, 545.104, 545.152 | V (2026-12-20) |
+| A licence is required to drive on a highway; carrying and showing it on demand: a fine of up to $200, more after earlier convictions | TRC 521.021, 521.025(c) | V (2026-12-20) |
+| The chapter's general penalty for a provision with no penalty of its own: a fine of up to $200 | TRC 521.461 | SC (2026-12-20) |
+| Driving while licence invalid: Class C, except as (f), (f-1) (Class B) and (f-2) (Class A) provide | TRC 521.457(e) | SC (2026-12-20) |
+| Driving without financial responsibility: a fine of $175 to $350, (c) $350 to $1,000 after a conviction | TRC 601.191(b), (c) | V (2026-12-20) |
+| Operating with an expired licence plate after the fifth working day; the chapter's general penalty, a fine of up to $200 | TRC 502.407(a), 502.471(c) | SC (2026-12-20) |
+| Seat belt: a person 15 or older, $25 to $50; a driver with an unbelted child younger than 17, $100 to $200 | TRC 545.413 | SC (2026-12-20) |
+| Child passenger safety seat: $25 to $250 | TRC 545.412 | SC (2026-12-20) |
+| Electronic messaging while driving: $25 to $99, $100 to $200 after a conviction, Class A when it causes death or serious bodily injury; added by H.B. 62 effective 2017-09-01 | TRC 545.4251 | SC (2026-12-20) |
+| Assault by threat, (a)(2), and by offensive or provocative contact, (a)(3): Class C, raised by (c)(1) to (c)(3) for an elderly or disabled victim, a sports participant or a pregnant individual | PC 22.01(c) | V (2026-12-20) |
+| Criminal mischief: Class C when the loss is under $100 or it causes substantial inconvenience; Class B from $100 to under $750 | PC 28.03(b)(1), (b)(2) | V (2026-12-20) |
+| Theft: Class C under $100 | PC 31.03(e)(1) | V (2026-12-20) |
+| Disorderly conduct: Class C, except (a)(7) and (a)(8) (firearms), Class B | PC 42.01(d) | V (2026-12-20) |
+| Public intoxication, Class C (with (e) for a person under 21); open container in a motor vehicle, Class C | PC 49.02(c), 49.031(d) | V (2026-12-20) |
+| Possession of alcohol, and consumption, by a minor: punished under 106.071, Class C under (b); a minor who is not a child with two earlier convictions, a fine of $250 to $2,000, jail up to 180 days, or both, under (c) | ABC 106.05(c), 106.04(c), 106.071 | V (2026-12-20) |
+| Using or possessing drug paraphernalia, (a): Class C | HSC 481.125(d) | SC (2026-12-20) |
+
 ## Arrest and the magistrate
 
 | Rule | Source | Tag |

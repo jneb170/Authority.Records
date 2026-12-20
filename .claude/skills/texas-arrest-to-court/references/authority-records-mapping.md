@@ -69,9 +69,8 @@ catalog row needs"). Migration approach:
   OBSTRUCT POLICE CLASS C`. On 2026-11-26 the owner decided the same for a detained driver's
   refusal, typically at a traffic stop: Failure to Identify (Refusal by Detained Driver), PC
   38.02(b-1), Class C, citation eligible, NIBRS 90Z (the Texas UCR table maps its Class B grade,
-  48990031, to 90Z), no DPS code. (b-1) took effect 2023-09-01 (S.B. 1551), but seed rows carry
-  no effective date, so pickers offer the row for an earlier offense date too; effective dates on
-  agency-defined rows are a follow-up. Neither refusal row has a row of its own for its Class B grade
+  48990031, to 90Z), no DPS code. (b-1) took effect 2023-09-01 (S.B. 1551), and the row carries that
+  date as its `effectiveFrom`, so pickers do not offer it for an earlier offense date. Neither refusal row has a row of its own for its Class B grade
   ((d)(1) for a fugitive, (d-1) for a driver who gave a false name): those depend on facts shown
   at trial, the Class B row covers them, and the DPS list has codes for both. The Class B
   "Failure to Identify" row (no statute; Class B is the grade of false information,
@@ -80,9 +79,15 @@ catalog row needs"). Migration approach:
   38.02") does not find it, while a name search finds all three. Where a row has no DPS code,
   nothing prints one: pickers and record pages leave it out, the printed incident and arrest
   reports leave its DPS code cell empty, the filing packet shows "—" in its DPS column (or
-  drops the column when no charge has a code), and the citation prints only the statute. The
-  seed now has 33
-  rows, one of them retired. It runs once on an empty catalog in the demo; an agency seeded
+  drops the column when no charge has a code), and the citation prints only the statute.
+  Post-MVP item 8 (2026-12-20, `Documents/specs/class-c-charges.md`) added the same way 22 Class
+  C rows a patrol officer writes most: 18 traffic rows (statute code `TRC`, the DPS list's name
+  for the Transportation Code, whose `TC` is the Tax Code; no NIBRS code), assault by threat and by
+  contact (PC 22.01(a)(2), 13C; (a)(3), 13B), criminal mischief under $100 (PC 28.03(b)(1)(A),
+  290) and a minor's consumption of alcohol (ABC 106.04, 90G), each at its base grade, citation
+  eligible and with no DPS code; and it gave the nine Class C rows already there their statutes,
+  so every Class C seed row cites one. The texting row carries `effectiveFrom` 2017-09-01. The
+  seed now has 55 rows, one of them retired. It runs once on an empty catalog in the demo; an agency seeded
   earlier gets the change only when the seed is run again (a demo reset; the Test Data page's Seed button went with classic A3).
 - **Pickers search by literal, statute citation and code,** show the level, and hide
   rows not effective on the offense date. For a picker the search lists the rows that cite

@@ -23,7 +23,10 @@ Each fact in the reference files carries one of three tags:
   Code 543; Family Code 51, 52 and 58; and, on 2026-11-26 for protective orders, Code of
   Criminal Procedure 7B, 17.40, 17.49, 17.51, 17.52 and 17.292, Family Code 6.504, 82.011, 83, 85, 86, 88
   and 261 subchapter F, Penal Code 25.07 and Government Code 411.042(b)(6); and, on 2026-12-06 for evidence, Code of
-  Criminal Procedure 18.17, 18.18, 18.19, 18.191, 38.43, 47.01, 47.01a and 47.03 and Health and Safety Code 481.159 and 481.160. Only the
+  Criminal Procedure 18.17, 18.18, 18.19, 18.191, 38.43, 47.01, 47.01a and 47.03 and Health and Safety Code 481.159 and 481.160; and,
+  on 2026-12-20 for the Class C charge seed (through a fetch tool quoting short passages), Penal Code 12.23, 12.41, 22.01,
+  28.03, 31.03, 42.01, 49.02 and 49.031, Alcoholic Beverage Code 106.04, 106.05 and 106.071, and Transportation Code
+  521.021, 521.025, 542.401, 542.404, 544.007, 544.010, 545.060, 545.062, 545.104, 545.152, 545.351, 545.352 and 601.191. Only the
   sections cited in a V row were read, not every section of those chapters.
 - **SC, search-confirmed**: the statement appeared in web search results quoting or
   summarising a named source in late 2026. The exact wording was not read.
