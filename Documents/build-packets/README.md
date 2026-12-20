@@ -103,6 +103,9 @@ Eight more, for 1.6I, were written with its specification at `a2a588c` (9 Decemb
 Eleven more, for 1.6, were written with its specification at `1704dbd` (9 December 2026); four propose a split. A twelfth,
 `1.6-pr6`, is the packet written as `1.6I-pr9` (the malware scanner), renamed and extended when 1.6 took that PR.
 Eight more, for 1.20R, were written with its specification at `6364275` (9 December 2026); two propose a split.
+One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
+(`1.17-attack-notes.md`); it is a post-MVP item's PR, not a core item's, so its name does not follow `<item>-pr<N>`. The same
+attack put an amendments block in seven of the 1.17 packets and re-ordered that item (see its section below).
 
 Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
 specification's Progress line (they agree unless the packet says otherwise). **Split** says whether the
@@ -118,7 +121,8 @@ No unbuilt dependency at `b3c335b`:
   (4a) and PR 7a, 1.11 PR 4, PR 6, PR 7a, PR 8 and PR 9 (PR 3c is built, #691), 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
-  1.14 PR 2, 1.17 PR 2. 1.23 PR 4, PR 5 (PRs 2 and 3 are built).
+  1.14 PR 2, 1.17 PR 2. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
+  the first PR of the stop slice) needs nothing.
 - **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
 - **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.
@@ -132,7 +136,8 @@ No unbuilt dependency at `b3c335b`:
 - **1.3 PR 7 before most of 1.3R** (built: #704 to #708). 1.3R PR 4 (its preview half) and 5a needed its separation
   catalogue and `SetUserRolesCommand`; 5b, 5c, 6, 7 and 8a follow from those two.
 - **1.13 PR 3b before 1.14 PR 6**; **1.14 PR 3a before 1.17 PR 9**; **1.14 PR 3b before 1.17 PR 4b** if
-  4b is to carry the protected-name exclusion (otherwise whichever lands second adds it).
+  4b is to carry the protected-name exclusion (otherwise whichever lands second adds it). Since 20 December:
+  1.14 PRs 3a and 3b are on `master`, and the exclusion is 1.17 PR 4c's (the contact search moved there).
 - **1.20 PR 9 and 1.17 PR 6:** 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
   December). Neither waits for the other; whichever lands second wires the call.
 - **1.12 and 1.13** both change `Locations`, `Names`, `LocationApiEndpoints.cs` and the React location
@@ -305,7 +310,8 @@ builder takes the recommendation and notes it in the PR. These should be answere
   fixed (question 2). Recommended: yes, those pages only, as their own PR at Opus `xhigh`; without an answer 9c is
   not built.
 - **1.17 PR 5:** its first step compares the statute and TCOLE's tabulation with D12 and stops if they
-  differ (the specification's open question 5).
+  differ (the specification's open question 5). They were compared on 20 December and do differ
+  (`1.17-attack-notes.md`, finding 2); PR 5 now builds amendment A2 and reads TCOLE's question set once more.
 - **1.6I PR 5:** whether the account foundation is a CloudFormation template the owner uploads in the console, the
   one piece that is not Terraform (`Documents/specs/1.6I-aws-platform.md`, question 1). Recommended: yes.
 - **1.6I PR 7 (the owner's setup before it):** a separate AWS account for development (question 2; recommended:
@@ -499,19 +505,23 @@ Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability
 
 ### 1.17 Field interviews and field contacts
 
-Spec `Documents/specs/1.17-field-interviews.md`. PR 9 waits for 1.14 PR 3a.
+Spec `Documents/specs/1.17-field-interviews.md`, with its amendments of 20 December 2026 (the attack on the stop data
+part, [1.17-attack-notes](1.17-attack-notes.md)). The **stop slice** is built first: the citation packet below, then PRs
+2, 3, 4a, 4b, 5 and 8a. The rest (4c, 6, 8b, 9) follows when the owner places it. Each server PR ships its own routes,
+so PR 7 is no longer a PR. Ten build PRs: the 4b packet also serves 4c, and the 8 packet serves 8a and 8b.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
+| [citation-race-or-ethnicity](citation-race-or-ethnicity.md) | post-MVP item 4: ethnicity on the citation's defendant, the combined category on the Texas form, the complaint line (not a 1.17 PR) | S to M | Opus `xhigh` |  | nothing unmerged |
 | [1.17-pr2](1.17-pr2.md) | the record, its module, permissions and settings | L | Opus `xhigh` | proposed | nothing unmerged |
 | [1.17-pr3](1.17-pr3.md) | the restrictable record type | L | Opus `xhigh` | proposed | 1.17 PR 2 |
-| [1.17-pr4a](1.17-pr4a.md) | entry and name merges | L | Opus `xhigh` | proposed | 1.17 PR 2 and 3 |
-| [1.17-pr4b](1.17-pr4b.md) | reads, search, the index sections and the export | L | Opus `xhigh` | proposed | 1.17 PR 4a (1.14 PR 3b first, for the protected-name exclusion) |
-| [1.17-pr5](1.17-pr5.md) | stop data | M | Opus `xhigh` |  | 1.17 PR 4a |
-| [1.17-pr6](1.17-pr6.md) | retention, holds and disposal | L | Opus `xhigh` |  | 1.17 PR 4b and 5 (calls 1.20 PR 9's tombstones if merged) |
-| [1.17-pr7](1.17-pr7.md) | the HTTP API | M | Opus `xhigh` |  | 1.17 PR 4a to 6 |
-| [1.17-pr8](1.17-pr8.md) | the React screens | L | Opus `high` | proposed | 1.17 PR 7 |
-| [1.17-pr9](1.17-pr9.md) | contacts in the search box | S | Opus `xhigh` |  | 1.14 PR 3a; 1.17 PR 3 |
+| [1.17-pr4a](1.17-pr4a.md) | entry and name merges, with their routes | L | Opus `xhigh` | proposed | 1.17 PR 2 and 3 |
+| [1.17-pr4b](1.17-pr4b.md) | 4b: the view, the list and the linked-record sections, with their routes. 4c (later): search, the index sections and the export | M, then L | Opus `xhigh` | 4b and 4c | 4b: 1.17 PR 4a. 4c: 4b |
+| [1.17-pr5](1.17-pr5.md) | stop data: the block on the contact, the citation and the arrest, with their routes | L | Opus `xhigh` | proposed (5a, 5b) | 1.17 PR 4b |
+| [1.17-pr6](1.17-pr6.md) | retention, holds and disposal, with their routes | L | Opus `xhigh` |  | 1.17 PR 4c and 5 (calls 1.20 PR 9's tombstones if merged) |
+| [1.17-pr7](1.17-pr7.md) | no longer a PR: the list of routes each server PR ships; deleted by PR 6 |  |  |  |  |
+| [1.17-pr8](1.17-pr8.md) | 8a: the stop screens. 8b (later): the search form, the index sections, the queues | M, then M | Opus `high` | 8a and 8b | 8a: 1.17 PR 5. 8b: 1.17 PR 4c and 6 |
+| [1.17-pr9](1.17-pr9.md) | contacts in the search box | S | Opus `xhigh` |  | 1.17 PR 3 (1.14 PR 3a is on `master`) |
 
 ### 1.23 Field-usable layout on tablets and phones
 
