@@ -4,6 +4,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Matching;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Matching;
@@ -37,12 +38,28 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
             ?? throw new InvalidOperationException("Name record not found.");
         query = query.Include(n => n.DescriptorHistory).Include(n => n.AdditionalDatesOfBirth);
 
-        // A person becoming a business must hold no detail only a person can have.
+        // A person becoming a business must hold no detail only a person can have, and an organization becoming a person no
+        // organization identifier (roadmap 1.13, D2, D8).
         if (currentType == NameTypes.Person && request.NameType != NameTypes.Person)
             query = query.Include(n => n.ScarsMarksTattoos).Include(n => n.Employers);
+        var becomesPerson = currentType == NameTypes.Business && request.NameType != NameTypes.Business;
+        if (becomesPerson)
+            query = query.Include(n => n.Identifiers);
+        // An organization's earlier name is kept as an alias in the same save (D6), so its aliases are read.
+        if (request.KeepPriorNameUntil is not null)
+            query = query.Include(n => n.Aliases);
 
         var name = await query.FirstOrDefaultAsync(cancellationToken)
             ?? throw new InvalidOperationException("Name record not found.");
+
+        var organizationIdentifierTypeIds = becomesPerson
+            ? await NameProfileRules.OrganizationIdentifierTypeIdsAsync(
+                _dbContext, name.Identifiers.Where(i => !i.IsRemoved).Select(i => i.IdentifierTypeId), cancellationToken)
+            : null;
+        var priorNameTypeId = request.KeepPriorNameUntil is null
+            ? null
+            : await NameProfileRules.ActiveItemIdAsync(
+                _dbContext, _tenantProvider, PicklistTypes.AliasType, AliasTypes.PriorName, cancellationToken);
 
         // The name as it is before this edit, for when the match index has no entry for it yet.
         var unedited = NameEditDuplicateCheck.PrimaryProfileOf(name);
@@ -81,7 +98,10 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
             request.SkinToneId,
             request.IsUnidentified,
             request.FingerprintClassification,
-            request.ModusOperandi);
+            request.ModusOperandi,
+            request.KeepPriorNameUntil?.ToDateTime(TimeOnly.MinValue),
+            priorNameTypeId,
+            organizationIdentifierTypeIds);
 
         // 1.25 PR 5: a save made against an older version is refused once the lock has been checked, before the
         // duplicate check, so a stale save is not first sent to review matches it then cannot save.

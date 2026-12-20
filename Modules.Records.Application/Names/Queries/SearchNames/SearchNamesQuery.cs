@@ -29,7 +29,8 @@ public sealed record SearchNamesQuery(
     [property: AuditRedact(AuditMask.Token, AuditIdentifier.DriversLicenseNumber)] string? DriversLicenseNumber = null,
     Guid?   DriversLicenseStateId = null,
     [property: AuditKeep] string? OrganizationType = null,
-    bool    OrganizationTypeNotRecorded = false)
+    bool    OrganizationTypeNotRecorded = false,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.OrganizationIdentifier)] string? IdentifierValue = null)
     : IRequest<IReadOnlyList<NameDto>>
 {
     /// <summary>The date of birth typed in <see cref="NameContains"/> (roadmap 1.14, A8), for the audit's lookup.</summary>

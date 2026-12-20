@@ -17,7 +17,7 @@ Under `Modules.Records.Application/Abstractions/Audit/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `AuditedAttribute.cs` | 16-31 | `Subject`, `SubjectKey`, `OpensRecord` | On every request, with its `AuditKind` (`AuditKind.cs`). |
-| `AuditRedactAttribute.cs` | 4-93 | `AuditMask` (4), `AuditIdentifier` (27), `AuditRedactAttribute` (78) | `Omit`, `Token` or `FreeText`; `AuditKeepAttribute` keeps a code readable. |
+| `AuditRedactAttribute.cs` | 4-100 | `AuditMask` (4), `AuditIdentifier` (27), `AuditRedactAttribute` (85) | `Omit`, `Token` or `FreeText`; `AuditKeepAttribute` keeps a code readable. |
 | `AuditSubject.cs` | 7-193 | `AuditSubjects` (15), `IAuditSubjectSource` (178), `IAuditSubjects` (184), `IAuditSubject` (190) | Record types; the request, response and item interfaces. |
 | `AuditAccessEntry.cs` | 7-132 | `IAuditWriter` (80), `AuditUnavailableException` (117) | The access row and its writer; `AuditScope.cs` is the request's ambient scope (`RecordProtectedShown`; `WithholdTypedCriteria`, which writes the row's typed text as `SearchTerm` tokens, 1.14 D16). |
 | `AuditIdentifierTokens.cs` | 25-186 | `Normalize` (77), `Format` (101) | Token shape; a token holds no digit. |

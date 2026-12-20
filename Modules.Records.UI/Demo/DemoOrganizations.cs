@@ -2,7 +2,9 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
+using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Shared.Infrastructure.Persistence;
 
@@ -14,7 +16,8 @@ namespace Modules.Records.UI.Demo;
 /// the "type not recorded" review list all have something to show.
 /// <list type="bullet">
 /// <item>Walgreens, the burglary victim, 7-Eleven, the robbery victim, and Walmart Neighborhood Market, the shoplifting victim:
-/// businesses, each with its store as premises (its primary location);</item>
+/// businesses, each with its store as premises (its primary location); the pharmacy also with its legal name and a trade name
+/// (PR 3a, D6);</item>
 /// <item>the city's library services at Harrington Library (government), a community bank, the senior high school of the
 /// independent school district and a church, with no premises seeded;</item>
 /// <item>a video store that closed last year;</item>
@@ -24,15 +27,19 @@ namespace Modules.Records.UI.Demo;
 /// Each goes through the create command a user's entry does (and a closed date through the organization save), so every rule
 /// applies. Each is added only when the jurisdiction has no organization of that name, so a visitor's changes are kept and a
 /// restart adds nothing twice. Runs before the NIBRS segments, while the reports are drafts, so a later step can link a
-/// business victim to its organization (PR 6). PRs 3a and 4 add the names over time, identifiers and contacts.
+/// business victim to its organization (PR 6). PR 4 adds the contacts.
 /// </summary>
 internal static class DemoOrganizations
 {
-    private sealed record OrganizationSeed(string Name, string? Type, string? PremisesPlace, string? Phone = null, bool ClosedLastYear = false);
+    /// <param name="OtherNames">Names it also goes by, each an alias of the agency's alias type with that value (D6).</param>
+    private sealed record OrganizationSeed(
+        string Name, string? Type, string? PremisesPlace, string? Phone = null, bool ClosedLastYear = false,
+        (string AliasType, string Name, DateTime? FromDate)[]? OtherNames = null);
 
     private static readonly OrganizationSeed[] Seeds =
     [
-        new("Walgreens", OrganizationTypes.Business, "Walgreens", "972-555-0180"),
+        new("Walgreens", OrganizationTypes.Business, "Walgreens", "972-555-0180",
+            OtherNames: [(AliasTypes.LegalName, "Walgreen Co.", null), (AliasTypes.TradeName, "Walgreens Pharmacy", new DateTime(2012, 4, 1))]),
         new("7-Eleven", OrganizationTypes.Business, "7-Eleven", "972-555-0181"),
         new("Walmart Neighborhood Market", OrganizationTypes.Business, "Walmart Neighborhood Market", "972-555-0182"),
         new("City of Plano Library Services", OrganizationTypes.Government, "Harrington Library", "972-555-0183"),
@@ -79,11 +86,44 @@ internal static class DemoOrganizations
                     await sender.Send(new SaveOrganizationDetailsCommand(
                         name.Id, seed.Type, new DateOnly(today.Year - 1, 8, 31), name.ContentVersion));
                 }
+
+                if (seed.OtherNames is { Length: > 0 } otherNames)
+                    await AddOtherNamesAsync(sp, sender, db, jurisdictionId, created.RecordNumber, otherNames, logger);
             }
             catch (Exception ex)
             {
                 logger.LogWarning(ex, "Demo dataset: could not add the organization {Organization}.", seed.Name);
             }
+        }
+    }
+
+    /// <summary>
+    /// The organization's other names, through the alias save a user's entry sends, each of the agency's alias type with its
+    /// value; a type the agency does not hold switched on is left out.
+    /// </summary>
+    private static async Task AddOtherNamesAsync(
+        IServiceProvider sp, ISender sender, AppDbContext db, Guid jurisdictionId, long recordNumber,
+        (string AliasType, string Name, DateTime? FromDate)[] otherNames, ILogger logger)
+    {
+        var agencyId = sp.GetRequiredService<ITenantProvider>().GetAgencyId();
+        var nameId = await db.Names.AsNoTracking()
+            .Where(n => n.JurisdictionId == jurisdictionId && n.RecordNumber == recordNumber)
+            .Select(n => n.Id)
+            .SingleAsync();
+        foreach (var (aliasType, otherName, fromDate) in otherNames)
+        {
+            var typeId = await db.PicklistItems.AsNoTracking()
+                .Where(p => p.AgencyId == agencyId && p.PicklistType == PicklistTypes.AliasType && p.Value == aliasType && p.IsActive)
+                .Select(p => (Guid?)p.Id)
+                .FirstOrDefaultAsync();
+            if (typeId is null)
+            {
+                logger.LogWarning("Demo dataset: the agency has no {AliasType} alias type, so {Name} is left out.", aliasType, otherName);
+                continue;
+            }
+
+            await sender.Send(new SaveNameAliasCommand(nameId, null, typeId, otherName, null, null,
+                Dates: fromDate is null ? null : new AliasDates(fromDate, null)));
         }
     }
 }

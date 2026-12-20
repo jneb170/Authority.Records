@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ReadModels;
@@ -11,7 +12,9 @@ namespace Modules.Records.Application.Names.Queries.SearchNames;
 /// the start of a word of the name or of one of its keys (an alias, a compound surname's part, an accent-free form),
 /// words before a comma the surname, a date or a year of birth beside the name, digits alone the record number, and
 /// with the agency's sounds-like setting on, a person whose name sounds like it. <see cref="OrganizationType"/> keeps the
-/// organizations of that type, <see cref="OrganizationTypeNotRecorded"/> those whose type is not recorded (roadmap 1.13, D20).
+/// organizations of that type, <see cref="OrganizationTypeNotRecorded"/> those whose type is not recorded (roadmap 1.13, D20),
+/// and <see cref="IdentifierValue"/> the organizations holding that identifier (D8), its letters and digits matched exactly
+/// (<see cref="OrganizationIdentifierSearch"/>): tokenized in the audit, and taken only from a body, never a URL.
 /// </summary>
 public sealed record NameSearchCriteria(
     [property: AuditKeep] string? NameType             = null,
@@ -29,7 +32,8 @@ public sealed record NameSearchCriteria(
     [property: AuditRedact(AuditMask.Token, AuditIdentifier.DriversLicenseNumber)] string? DriversLicenseNumber = null,
     Guid?   DriversLicenseStateId = null,
     [property: AuditKeep] string? OrganizationType = null,
-    bool    OrganizationTypeNotRecorded = false)
+    bool    OrganizationTypeNotRecorded = false,
+    [property: AuditRedact(AuditMask.Token, AuditIdentifier.OrganizationIdentifier)] string? IdentifierValue = null)
 {
     /// <summary>The date of birth typed in <see cref="NameContains"/> (roadmap 1.14, A8), for the audit's lookup.</summary>
     [AuditRedact(AuditMask.Token, AuditIdentifier.DateOfBirth)]
@@ -40,6 +44,16 @@ internal static class NameSearchFilter
 {
     /// <summary>Whether the criteria hold a name to match, so the caller reads the matcher's context first.</summary>
     public static bool NeedsMatcher(this NameSearchCriteria? criteria) => !string.IsNullOrWhiteSpace(criteria?.NameContains);
+
+    /// <summary>
+    /// The organizations holding the criteria's identifier (roadmap 1.13, D8), for <see cref="ApplySearch"/>; null when the
+    /// criteria hold none.
+    /// </summary>
+    public static async Task<IReadOnlyCollection<Guid>?> IdentifierNameIdsAsync(
+        this NameSearchCriteria? criteria, IApplicationDbContext db, Guid jurisdictionId, CancellationToken cancellationToken) =>
+        string.IsNullOrWhiteSpace(criteria?.IdentifierValue)
+            ? null
+            : await OrganizationIdentifierSearch.NameIdsAsync(db, jurisdictionId, criteria.IdentifierValue, cancellationToken);
 
     /// <summary>
     /// Whether a matched name is a sounds-like match only (D5), so the Names search and list put it after the names that
@@ -56,8 +70,11 @@ internal static class NameSearchFilter
     }
 
     /// <param name="match">The matcher's context; required when <see cref="NeedsMatcher"/> is true.</param>
+    /// <param name="identifierNameIds">The organizations holding the criteria's identifier
+    /// (<see cref="IdentifierNameIdsAsync"/>); required when the criteria hold one.</param>
     public static IQueryable<NameReadModel> ApplySearch(
-        this IQueryable<NameReadModel> query, NameSearchCriteria? criteria, NameMatchContext? match)
+        this IQueryable<NameReadModel> query, NameSearchCriteria? criteria, NameMatchContext? match,
+        IReadOnlyCollection<Guid>? identifierNameIds = null)
     {
         if (criteria is null)
             return query;
@@ -126,6 +143,13 @@ internal static class NameSearchFilter
 
         if (criteria.OrganizationTypeNotRecorded)
             query = query.Where(n => n.NameType == Domain.Common.NameTypes.Business && n.OrganizationTypeCode == null);
+
+        // An organization's identifier (roadmap 1.13, D8): organizations only.
+        if (!string.IsNullOrWhiteSpace(criteria.IdentifierValue))
+        {
+            ArgumentNullException.ThrowIfNull(identifierNameIds);
+            query = query.Where(n => n.NameType == Domain.Common.NameTypes.Business && identifierNameIds.Contains(n.Id));
+        }
 
         return query;
     }

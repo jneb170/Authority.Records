@@ -14,8 +14,12 @@ using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameProfile;
+using Modules.Records.Application.Names.Queries.GetNamesPage;
+using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.Picklists.Commands.CreatePicklistItem;
+using Modules.Records.Application.Picklists.Commands.DeactivatePicklistItem;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.DomainEvents;
 
 namespace Infrastructure.IntegrationTests.MasterIndices;
@@ -320,6 +324,156 @@ public sealed class NameProfileFlowTests : MasterIndexHarness
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null))));
         Assert.Equal("name.type.person-detail", type.Code);
     }
+
+    // Roadmap 1.13 PR 3a: names over time (D6), the identifier rule (D8) and the identifier search.
+
+    [Fact]
+    public async Task AliasDates_AreKept_ByASaveThatSendsNone_AndShownOnTheProfile()
+    {
+        var id = await CreateNameAsync("Walgreens", null, nameType: NameTypes.Business);
+        var legal = await RoleAsync(PicklistTypes.AliasType, AliasTypes.LegalName);
+        var alias = await Send(new SaveNameAliasCommand(id, null, legal, "Walgreen Co.", null, null,
+            Dates: new AliasDates(new DateTime(2001, 3, 1), new DateTime(2019, 12, 31))));
+
+        // The classic panel's save knows no dates: the stored ones stay.
+        await Send(new SaveNameAliasCommand(id, alias, legal, "Walgreen Company", null, null));
+        var row = Assert.Single((await Send(new GetNameProfileQuery(id)))!.Aliases);
+        Assert.Equal(("Walgreen Company", AliasTypes.LegalName, (DateTime?)new DateTime(2001, 3, 1), (DateTime?)new DateTime(2019, 12, 31)),
+            (row.LastOrBusinessName, row.AliasTypeCode, row.FromDate, row.ToDate));
+
+        // Dates sent replace both, so none clears them; an end before the start is refused.
+        await Send(new SaveNameAliasCommand(id, alias, legal, "Walgreen Company", null, null, Dates: new AliasDates(null, null)));
+        row = Assert.Single((await Send(new GetNameProfileQuery(id)))!.Aliases);
+        Assert.Equal(((DateTime?)null, (DateTime?)null), (row.FromDate, row.ToDate));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SaveNameAliasCommand(id, alias, legal,
+            "Walgreen Company", null, null, Dates: new AliasDates(new DateTime(2020, 1, 1), new DateTime(2019, 1, 1)))));
+    }
+
+    [Fact]
+    public async Task Renaming_AnOrganization_KeepsItsEarlierName_AsAPriorNameEndingOnTheDayGiven()
+    {
+        var id = await CreateNameAsync("Prairie Creek Bank", null, nameType: NameTypes.Business);
+        var prior = await RoleAsync(PicklistTypes.AliasType, AliasTypes.PriorName);
+
+        await Send(Versioned(Business(id, "Prairie Creek Community Bank") with { KeepPriorNameUntil = new DateOnly(2024, 6, 30) }));
+
+        var profile = (await Send(new GetNameProfileQuery(id)))!;
+        var alias = Assert.Single(profile.Aliases);
+        Assert.Equal(("Prairie Creek Bank", AliasTypes.PriorName, (DateTime?)null, (DateTime?)new DateTime(2024, 6, 30)),
+            (alias.LastOrBusinessName, alias.AliasTypeCode, alias.FromDate, alias.ToDate));
+        Assert.Equal("Prairie Creek Community Bank", (await Send(new GetNameByIdQuery(id)))!.LastOrBusinessName);
+
+        // Saved again with the same name, nothing more is kept; a person keeps no prior name this way.
+        await Send(Versioned(Business(id, "Prairie Creek Community Bank") with { KeepPriorNameUntil = new DateOnly(2024, 6, 30) }));
+        Assert.Single((await Send(new GetNameProfileQuery(id)))!.Aliases);
+        var person = await CreateNameAsync("Reyes", "Anthony");
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(Versioned(new UpdateNameDetailsCommand(person,
+            NameTypes.Person, "Reyes-Diaz", "Anthony", null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, false, null, KeepPriorNameUntil: new DateOnly(2024, 6, 30)))));
+
+        // With the agency's prior name type switched off, the rename is refused rather than the name lost.
+        await Send(new DeactivatePicklistItemCommand(prior));
+        var error = await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(
+            Business(id, "Prairie Creek Bank & Trust") with { KeepPriorNameUntil = new DateOnly(2025, 1, 31) })));
+        Assert.Equal("name.prior-name.type", error.Code);
+        Assert.Equal("Prairie Creek Community Bank", (await Send(new GetNameByIdQuery(id)))!.LastOrBusinessName);
+    }
+
+    [Fact]
+    public async Task IdentifierTypes_MustFitTheName_OnAddAndChange_AndAnAgencysOwnTypeFitsEither()
+    {
+        var organization = await CreateNameAsync("Prairie Creek Community Bank", null, nameType: NameTypes.Business);
+        var person = await CreateNameAsync("Reyes", "Anthony");
+        var fein = await RoleAsync(PicklistTypes.NameIdentifierType, OrganizationIdentifierTypes.Fein);
+        var sid = await RoleAsync(PicklistTypes.NameIdentifierType, "SID");
+        var own = await Send(new CreatePicklistItemCommand(PicklistTypes.NameIdentifierType, "MEMBER", "Membership number", 90));
+
+        async Task RefusedAsync(string code, SaveNameIdentifierCommand command) =>
+            Assert.Equal(code, (await Assert.ThrowsAsync<DomainException>(() => Send(command))).Code);
+
+        await RefusedAsync("name.identifier.organization-type", new SaveNameIdentifierCommand(person, null, fein, "12-3456789", "IRS"));
+        await RefusedAsync("name.identifier.person-type", new SaveNameIdentifierCommand(organization, null, sid, "TX12345678", "TX"));
+        await Send(new SaveNameIdentifierCommand(organization, null, own, "M-1", null));
+        await Send(new SaveNameIdentifierCommand(person, null, own, "M-2", null));
+
+        // A row changed to a type that does not fit is refused too.
+        var feinRow = await Send(new SaveNameIdentifierCommand(organization, null, fein, "12-3456789", "IRS"));
+        var sidRow = await Send(new SaveNameIdentifierCommand(person, null, sid, "TX12345678", "TX"));
+        await RefusedAsync("name.identifier.person-type", new SaveNameIdentifierCommand(organization, feinRow, sid, "TX1", "TX"));
+        await RefusedAsync("name.identifier.organization-type", new SaveNameIdentifierCommand(person, sidRow, fein, "12-3456789", "IRS"));
+
+        var profile = (await Send(new GetNameProfileQuery(organization)))!;
+        Assert.Equal(new[] { ("FEIN", "12-3456789"), ("MEMBER", "M-1") },
+            profile.Identifiers.Select(i => (i.IdentifierTypeCode, i.Value)).Order());
+    }
+
+    [Fact]
+    public async Task APersonIdentifier_HeldBeforeTheRule_IsKept_UntilItIsChanged()
+    {
+        // A person given a state ID, then made a business: the row stays and shows; only a change of it is checked.
+        var id = await CreateNameAsync("Reyes Plumbing", "Anthony");
+        var sid = await RoleAsync(PicklistTypes.NameIdentifierType, "SID");
+        var row = await Send(new SaveNameIdentifierCommand(id, null, sid, "TX12345678", "TX"));
+        await Send(Versioned(Business(id, "Reyes Plumbing")));
+
+        Assert.Equal("TX12345678", Assert.Single((await Send(new GetNameProfileQuery(id)))!.Identifiers).Value);
+        var error = await Assert.ThrowsAsync<DomainException>(() => Send(new SaveNameIdentifierCommand(id, row, sid, "TX12345679", "TX")));
+        Assert.Equal("name.identifier.person-type", error.Code);
+        await Send(new RemoveNameProfileItemCommand(id, NameProfileItemKinds.Identifier, row));
+        Assert.Empty((await Send(new GetNameProfileQuery(id)))!.Identifiers);
+    }
+
+    [Fact]
+    public async Task AnOrganizationHoldingAnOrganizationIdentifier_CannotBecomeAPerson()
+    {
+        var id = await CreateNameAsync("Reyes Plumbing", null, nameType: NameTypes.Business);
+        var fein = await RoleAsync(PicklistTypes.NameIdentifierType, OrganizationIdentifierTypes.Fein);
+        var row = await Send(new SaveNameIdentifierCommand(id, null, fein, "12-3456789", "IRS"));
+
+        var toPerson = new UpdateNameDetailsCommand(id, NameTypes.Person, "Reyes", "Anthony", null, null, null, null, null,
+            null, null, null, null, null, null, null, null, null, null, false, null);
+        Assert.Equal("name.type.organization-detail", (await Assert.ThrowsAsync<DomainException>(() => Send(Versioned(toPerson)))).Code);
+
+        // Once it is removed, the name can become a person.
+        await Send(new RemoveNameProfileItemCommand(id, NameProfileItemKinds.Identifier, row));
+        await Send(Versioned(toPerson));
+        Assert.Equal(NameTypes.Person, (await Send(new GetNameByIdQuery(id)))!.NameType);
+    }
+
+    [Fact]
+    public async Task AnOrganizationIdentifier_FindsTheOrganization_WrittenAnyWay_AndNeverAPerson()
+    {
+        var bank = await CreateNameAsync("Prairie Creek Community Bank", null, nameType: NameTypes.Business);
+        var store = await CreateNameAsync("Walgreens", null, nameType: NameTypes.Business);
+        var person = await CreateNameAsync("Reyes", "Anthony");
+        var fein = await RoleAsync(PicklistTypes.NameIdentifierType, OrganizationIdentifierTypes.Fein);
+        var permit = await RoleAsync(PicklistTypes.NameIdentifierType, OrganizationIdentifierTypes.SalesTaxPermit);
+        var own = await Send(new CreatePicklistItemCommand(PicklistTypes.NameIdentifierType, "MEMBER", "Membership number", 90));
+        await Send(new SaveNameIdentifierCommand(bank, null, fein, "12-3456789", "IRS"));
+        await Send(new SaveNameIdentifierCommand(store, null, permit, "3-12345-6789-0", "TX"));
+        await Send(new SaveNameIdentifierCommand(person, null, own, "123456789", null));
+        var removed = await Send(new SaveNameIdentifierCommand(store, null, fein, "98-7654321", "IRS"));
+        await Send(new RemoveNameProfileItemCommand(store, NameProfileItemKinds.Identifier, removed));
+
+        async Task<Guid[]> PageAsync(string value) =>
+            (await Send(new GetNamesPageQuery(new NameSearchCriteria(IdentifierValue: value)))).Items.Select(n => n.Id).ToArray();
+        async Task<Guid[]> SearchAsync(string value) =>
+            (await Send(new SearchNamesQuery(IdentifierValue: value))).Select(n => n.Id).ToArray();
+
+        Assert.Equal(new[] { bank }, await PageAsync("123456789"));
+        Assert.Equal(new[] { bank }, await SearchAsync("12 3456789"));
+        Assert.Equal(new[] { store }, await SearchAsync("31234567890"));
+        // Exact on the whole value, not a part of it; a removed row and a person's value are never found.
+        Assert.Empty(await SearchAsync("3456789"));
+        Assert.Empty(await SearchAsync("98-7654321"));
+        Assert.Empty(await PageAsync("M-123456789"));
+        // Written as a Social Security number, it is refused.
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => SearchAsync("123-45-6789"));
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => PageAsync("123-45-6789"));
+    }
+
+    private static UpdateNameDetailsCommand Business(Guid id, string name) => new(id, NameTypes.Business, name, null, null,
+        null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null);
 
     private Task UpdateAsync(Guid nameId, int? height, Guid? hair) =>
         Send(Versioned(new UpdateNameDetailsCommand(nameId, NameTypes.Person, "Reyes", "Anthony", null,

@@ -48,9 +48,10 @@ public static class NameApiEndpoints
                 + $"pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. Names merged into another record are left out.");
         names.MapPost("/search", (NameSearchRequest? filters, ISender sender, CancellationToken ct) => SearchAsync(filters ?? new(), sender, ct))
             .WithSummary("The Names list, with its filters in the body: what to send when a filter holds a name, a date of birth or a licence")
-            .WithDescription("The same filters, limits and answer as GET /names, and the licence number and state, which the GET never takes "
-                + "(1.25 PR 12a, the Names list's licence filter). A POST so that a person's name, date of birth and licence never travel in "
-                + "a URL, which proxy logs and browser history keep. Nothing is changed.");
+            .WithDescription("The same filters, limits and answer as GET /names, and the licence number and state and an organization's "
+                + "identifier (identifierValue), which the GET never takes (1.25 PR 12a, the Names list's licence filter; roadmap 1.13). A POST "
+                + "so that a person's name, date of birth and licence and an organization's tax number never travel in a URL, which proxy "
+                + "logs and browser history keep. Nothing is changed.");
         names.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<NameDto>()
             .WithSummary("One name. A name merged into another still opens and says which (mergedIntoNameId)");
         names.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<NameDto>()
@@ -121,6 +122,7 @@ public static class NameApiEndpoints
         {
             DriversLicenseNumber = string.IsNullOrWhiteSpace(search.DriversLicenseNumber) ? null : search.DriversLicenseNumber.Trim(),
             DriversLicenseStateId = search.DriversLicenseStateId,
+            IdentifierValue = string.IsNullOrWhiteSpace(search.IdentifierValue) ? null : search.IdentifierValue.Trim(),
         }, sender, ct);
 
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
@@ -312,6 +314,10 @@ public sealed record NameListParameters(
 /// </summary>
 /// <param name="DriversLicenseNumber">The licence number, matched whole as the Names list's filter matches it.</param>
 /// <param name="DriversLicenseStateId">The licence's state, a picklist item.</param>
+/// <param name="IdentifierValue">An organization's identifier (roadmap 1.13, D8: a federal employer identification, state
+/// taxpayer, sales tax permit or license number, or any other identifier an organization holds): the organizations holding it,
+/// its letters and digits matched exactly, of any type and issuer. A number written as a Social Security Number is a 400.
+/// Only a body carries it.</param>
 public sealed record NameSearchRequest(
     string? NameType = null,
     string? NameContains = null,
@@ -332,7 +338,8 @@ public sealed record NameSearchRequest(
     string? DriversLicenseNumber = null,
     Guid? DriversLicenseStateId = null,
     string? OrganizationType = null,
-    bool? OrganizationTypeNotRecorded = null)
+    bool? OrganizationTypeNotRecorded = null,
+    string? IdentifierValue = null)
 {
     public NameListParameters ToParameters() => new(
         NameType, NameContains, SexId, RaceId, DateOfBirthFrom, DateOfBirthTo, HeightInchesMin, HeightInchesMax,

@@ -42,7 +42,7 @@ public sealed class SearchNamesHandler : IRequestHandler<SearchNamesQuery, IRead
             request.WeightLbsMin, request.WeightLbsMax,
             request.HairColorId, request.EyeColorId,
             request.DriversLicenseNumber, request.DriversLicenseStateId,
-            request.OrganizationType, request.OrganizationTypeNotRecorded);
+            request.OrganizationType, request.OrganizationTypeNotRecorded, request.IdentifierValue);
 
         var screen = await ScreenPseudonyms.ForNameSearchAsync(_dbContext, _currentUser, cancellationToken);
         if (screen.ListsNoName)
@@ -51,11 +51,12 @@ public sealed class SearchNamesHandler : IRequestHandler<SearchNamesQuery, IRead
         var match = criteria.NeedsMatcher()
             ? await NameMatchContext.ReadAsync(_dbContext, jurisdictionId, _time, cancellationToken)
             : null;
+        var identifierNameIds = await criteria.IdentifierNameIdsAsync(_dbContext, jurisdictionId, cancellationToken);
         var query = screen.Findable(_dbContext.NameReadModels
                 .AsNoTracking()
                 .WhereVisibleTo(_dbContext.Access)
                 .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null))
-            .ApplySearch(criteria, match);
+            .ApplySearch(criteria, match, identifierNameIds);
         // With a name typed, the sounds-like matches after the others (D5).
         var soundsLikeOnly = criteria.SoundsLikeOnly(match);
         var ordered = soundsLikeOnly is null

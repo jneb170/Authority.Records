@@ -56,7 +56,10 @@ internal static class NameProfileApiEndpoints
                 + "another agency's or another type's reader may not see shows its type only.");
 
         Item<NameAliasRequest>(names, "aliases", NameProfileItemKinds.Alias, "an alias",
-            (id, itemId, r) => new SaveNameAliasCommand(id, itemId, r.AliasTypeId, r.LastOrBusinessName ?? string.Empty, r.FirstName, r.MiddleName));
+            (id, itemId, r) => new SaveNameAliasCommand(id, itemId, r.AliasTypeId, r.LastOrBusinessName ?? string.Empty, r.FirstName, r.MiddleName,
+                Dates: r.Dates),
+            "fromDate and toDate are the dates the name was used (roadmap 1.13): a body carrying either replaces both, one carrying "
+            + "neither keeps the stored dates.");
         Item<NameDateOfBirthRequest>(names, "dates-of-birth", NameProfileItemKinds.AdditionalDateOfBirth, "another date of birth",
             (id, itemId, r) => new SaveNameAdditionalDateOfBirthCommand(id, itemId, r.DateOfBirth ?? default));
         Item<NameIdentifierRequest>(names, "identifiers", NameProfileItemKinds.Identifier, "an identifier other than the name's own",
@@ -296,8 +299,40 @@ public sealed record LicenceAddressRequest(
 /// <summary>The address added, the location it is at (created or found), and the name's profile read back.</summary>
 public sealed record LicenceAddressResponse(Guid AddressId, long LocationRecordNumber, bool LocationCreated, NameProfileDto? Profile);
 
-/// <summary>An alias: a name the person or business also goes by.</summary>
-public sealed record NameAliasRequest(Guid? AliasTypeId, string? LastOrBusinessName, string? FirstName = null, string? MiddleName = null);
+/// <summary>
+/// An alias: a name the person or organization also goes by (for an organization, its legal name, a trade name or a name it
+/// had before), and the dates it was used (roadmap 1.13, D6).
+/// </summary>
+/// <remarks>
+/// A body that carries <c>fromDate</c> or <c>toDate</c>, even as null, replaces both dates (one left out or null is cleared); a
+/// body that carries neither keeps the stored dates, so a client that knows nothing of them clears nothing.
+/// </remarks>
+public sealed record NameAliasRequest(Guid? AliasTypeId, string? LastOrBusinessName, string? FirstName = null, string? MiddleName = null)
+{
+    private readonly DateTime? _fromDate;
+    private readonly DateTime? _toDate;
+    private readonly bool _datesSent;
+
+    /// <summary>The date the name was first used (<c>2019-03-01</c>), not after today in the agency's time zone.</summary>
+    [JsonConverter(typeof(CalendarDateJsonConverter))]
+    public DateTime? FromDate
+    {
+        get => _fromDate;
+        init { _fromDate = value; _datesSent = true; }
+    }
+
+    /// <summary>The date it was last used, not before <c>fromDate</c>: a prior name ends on the day it was replaced.</summary>
+    [JsonConverter(typeof(CalendarDateJsonConverter))]
+    public DateTime? ToDate
+    {
+        get => _toDate;
+        init { _toDate = value; _datesSent = true; }
+    }
+
+    /// <summary>Both dates when the body carried either, else null, which keeps the stored ones.</summary>
+    [JsonIgnore]
+    public AliasDates? Dates => _datesSent ? new AliasDates(_fromDate, _toDate) : null;
+}
 
 /// <summary>Another date of birth the person has given, besides the name's own.</summary>
 public sealed record NameDateOfBirthRequest([property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? DateOfBirth)

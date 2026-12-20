@@ -144,6 +144,33 @@ public sealed class NameSearchTermTests
         Assert.Equal("Garza 1980", NameSearchTerm.WithoutDatesOfBirth("Garza 1980"));
     }
 
+    [Fact]
+    public void An_organization_identifier_searched_is_audited_as_its_token_never_its_digits()
+    {
+        var page = AuditCriteria.Serialize(new GetNamesPageQuery(new NameSearchCriteria(IdentifierValue: "12-3456789")), new KindTokenizer());
+        var search = AuditCriteria.Serialize(new SearchNamesQuery(IdentifierValue: "12-3456789"), new KindTokenizer());
+
+        foreach (var criteria in new[] { page, search })
+        {
+            Assert.Contains("token-OrganizationIdentifier", criteria);
+            Assert.DoesNotContain("3456789", criteria);
+        }
+    }
+
+    [Theory]
+    [InlineData("12-3456789", true)]
+    [InlineData("123456789", true)]   // nine bare digits cannot be told from an employer number (A5)
+    [InlineData("123-45-6789", false)] // written as a Social Security Number
+    [InlineData("123 45 6789", false)]
+    [InlineData(null, true)]
+    public void The_Names_search_and_list_refuse_an_identifier_written_as_a_social_security_number(string? value, bool valid)
+    {
+        Assert.Equal(valid, new SearchNamesQueryValidator().Validate(new SearchNamesQuery(IdentifierValue: value)).IsValid);
+        Assert.Equal(valid, new GetNamesPageQueryValidator().Validate(
+            new GetNamesPageQuery(new NameSearchCriteria(IdentifierValue: value))).IsValid);
+        Assert.False(new SearchNamesQueryValidator().Validate(new SearchNamesQuery(IdentifierValue: new string('1', 51))).IsValid);
+    }
+
     private sealed class KindTokenizer : IAuditIdentifierTokenizer
     {
         public string? Tokenize(AuditIdentifier identifier, string value) => $"token-{identifier}";

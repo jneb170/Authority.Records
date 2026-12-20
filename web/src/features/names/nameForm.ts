@@ -363,6 +363,9 @@ export function toUpdateRequest(
       effective.ssnProposalId && sent.socialSecurityNumber === effective.ssnProposalMasked
         ? effective.ssnProposalId
         : null,
+    // Keeping an organization's earlier name as a prior name when it is renamed (roadmap 1.13, D6): no screen asks for
+    // it yet (1.13 PR 5), so a rename here keeps none, as before.
+    keepPriorNameUntil: null,
   } satisfies Required<UpdateNameRequest>;
 }
 

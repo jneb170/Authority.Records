@@ -2,6 +2,7 @@ using Modules.Records.Application.Names.Organizations;
 using FluentValidation;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Names.Matching;
+using Modules.Records.Application.Names.Queries.SearchNames;
 
 namespace Modules.Records.Application.Names.Queries.GetNamesPage;
 
@@ -19,6 +20,9 @@ public sealed class GetNamesPageQueryValidator : AbstractValidator<GetNamesPageQ
             .When(x => x.Criteria is not null);
         RuleFor(x => x.Criteria!.OrganizationType).OrganizationType()
             .OverridePropertyName("OrganizationType")
+            .When(x => x.Criteria is not null);
+        RuleFor(x => x.Criteria!.IdentifierValue).OrganizationIdentifierValue()
+            .OverridePropertyName("IdentifierValue")
             .When(x => x.Criteria is not null);
     }
 }

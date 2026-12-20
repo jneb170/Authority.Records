@@ -208,7 +208,8 @@ internal static partial class ConfigurationImportPlan
 
                 if (Domain.Entities.PicklistItem.IsAlwaysOn(type, existing?.Value ?? value) && !item.IsActive)
                 {
-                    rows.Add(Row(ImportRowKind.Refused, "A NIBRS type of loss: it cannot be switched off. Its label can change."));
+                    rows.Add(Row(ImportRowKind.Refused,
+                        $"{Domain.Entities.PicklistItem.AlwaysOnKind(type)}: it cannot be switched off. Its label can change."));
                     continue;
                 }
                 if (existing is null)
@@ -225,7 +226,9 @@ internal static partial class ConfigurationImportPlan
                 rows.Add(new ImportRow(ConfigurationSections.Picklists, $"{type}: {existing.Value}", existing.Label,
                     existing.CannotBeSwitchedOff ? ImportRowKind.Skipped : ImportRowKind.Deactivate,
                     Summary(existing.Label, existing.SortOrder, existing.IsActive), null,
-                    existing.CannotBeSwitchedOff ? "A NIBRS type of loss: it stays on." : "Not in the file: switched off, kept on the records that use it."));
+                    existing.CannotBeSwitchedOff
+                        ? $"{Domain.Entities.PicklistItem.AlwaysOnKind(type)}: it stays on."
+                        : "Not in the file: switched off, kept on the records that use it."));
             }
         }
         return rows;

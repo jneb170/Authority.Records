@@ -375,9 +375,10 @@ public sealed class NameProfileTests
 
     // ── Review fixes ────────────────────────────────────────────────────────
 
-    private static void ChangeType(Name name, string nameType, int? height = null) =>
+    private static void ChangeType(Name name, string nameType, int? height = null, IReadOnlySet<Guid>? organizationIdentifierTypeIds = null) =>
         name.UpdateDetails(nameType, name.LastOrBusinessName, name.FirstName, name.MiddleName,
-            null, null, name.DateOfBirth, null, null, height, null, null, null, null, null, null, null, null, false, null, Context);
+            null, null, name.DateOfBirth, null, null, height, null, null, null, null, null, null, null, null, false, null, Context,
+            organizationIdentifierTypeIds: organizationIdentifierTypeIds);
 
     [Fact]
     public void Business_GetsNoDescriptorHistory_AndASwitchToBusinessRecordsNone()
@@ -452,6 +453,143 @@ public sealed class NameProfileTests
                 new DateTime(1991, 1, 1), null, null, null, null, null, null, null, null, null, null, null, false, null, Context));
         Assert.Equal("name.dob.additional", ex.Code);
     }
+
+    // ── Names over time (roadmap 1.13, D6) and an organization's identifiers (D8) ──
+
+    [Fact]
+    public void AliasDates_AreCalendarDates_TheEndNotBeforeTheStart_AndNotInTheFuture()
+    {
+        var name = Business();
+
+        var alias = name.AddAlias(null, "Acme Holdings", null, null, null, Context,
+            fromDate: new DateTime(2019, 3, 1, 15, 30, 0), toDate: new DateTime(2021, 6, 30));
+
+        Assert.Equal((new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)), (alias.FromDate, alias.ToDate));
+        Assert.Equal("name.profile.date.range", Assert.Throws<DomainException>(() =>
+            name.AddAlias(null, "Acme Ltd", null, null, null, Context, new DateTime(2021, 1, 2), new DateTime(2021, 1, 1))).Code);
+        Assert.Equal("name.profile.date.future", Assert.Throws<DomainException>(() =>
+            name.AddAlias(null, "Acme Ltd", null, null, null, Context, fromDate: DateTime.UtcNow.Date.AddDays(2))).Code);
+        Assert.Equal("name.profile.date.range", Assert.Throws<DomainException>(() =>
+            name.UpdateAlias(alias.Id, null, "Acme Holdings", null, null, null, Context, (new DateTime(2021, 1, 2), new DateTime(2021, 1, 1)))).Code);
+        // A refused correction leaves the row as it was.
+        Assert.Equal("Acme Holdings", alias.LastOrBusinessName);
+        Assert.Single(name.Aliases);
+    }
+
+    [Fact]
+    public void UpdateAlias_WithoutDates_KeepsTheStoredOnes_AndWithThem_ReplacesBoth()
+    {
+        var name = Business();
+        var alias = name.AddAlias(null, "Acme Holdings", null, null, null, Context, new DateTime(2019, 3, 1), new DateTime(2021, 6, 30));
+
+        name.UpdateAlias(alias.Id, null, "Acme Holdings LLC", null, null, null, Context);
+        Assert.Equal((new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)), (alias.FromDate, alias.ToDate));
+
+        name.UpdateAlias(alias.Id, null, "Acme Holdings LLC", null, null, null, Context, (null, new DateTime(2022, 1, 31)));
+        Assert.Equal((null, new DateTime(2022, 1, 31)), (alias.FromDate, alias.ToDate));
+    }
+
+    [Fact]
+    public void Renaming_AnOrganization_KeepsItsEarlierName_AsAPriorNameEndingOnTheDateGiven()
+    {
+        var name = Business();
+        var priorType = Guid.NewGuid();
+        name.ClearDomainEvents();
+
+        Rename(name, "Acme Industries", keepUntil: new DateTime(2026, 6, 30), priorType);
+
+        Assert.Equal("Acme Industries", name.LastOrBusinessName);
+        var prior = Assert.Single(name.Aliases);
+        Assert.Equal(("Acme Corp", priorType, (DateTime?)null, (DateTime?)new DateTime(2026, 6, 30), (SourceReport?)null),
+            (prior.LastOrBusinessName, prior.AliasTypeId, prior.FromDate, prior.ToDate, prior.Source));
+        Assert.Equal(prior.Id, Assert.Single(name.DomainEvents.OfType<NameProfileItemAddedDomainEvent>()).ItemId);
+
+        // Not renamed (letter case aside), or nothing asked for: nothing kept.
+        Rename(name, "ACME INDUSTRIES ", keepUntil: new DateTime(2026, 7, 1), priorType);
+        Rename(name, "Acme Works", keepUntil: null, priorType);
+        Assert.Single(name.Aliases);
+
+        // A name it already holds as an alias is not added again.
+        Rename(name, "Acme Corp", keepUntil: new DateTime(2026, 8, 1), priorType);
+        Rename(name, "Acme Industries", keepUntil: new DateTime(2026, 9, 1), priorType);
+        Assert.Equal(["Acme Corp", "Acme Works"], name.Aliases.Select(a => a.LastOrBusinessName).Order());
+    }
+
+    [Fact]
+    public void KeepingAPriorName_IsRefused_ForAPerson_ForAFutureDate_AndWithoutTheType()
+    {
+        var person = Person();
+        Assert.Equal("name.prior-name.organization-only", Assert.Throws<DomainException>(() =>
+            Rename(person, "Smythe", new DateTime(2026, 6, 30), Guid.NewGuid())).Code);
+
+        var business = Business();
+        Assert.Equal("name.profile.date.future", Assert.Throws<DomainException>(() =>
+            Rename(business, "Acme Industries", DateTime.UtcNow.Date.AddDays(2), Guid.NewGuid())).Code);
+        Assert.Equal("name.prior-name.type", Assert.Throws<DomainException>(() =>
+            Rename(business, "Acme Industries", new DateTime(2026, 6, 30), priorNameTypeId: null)).Code);
+        Assert.Equal("Acme Corp", business.LastOrBusinessName);
+        Assert.Empty(business.Aliases);
+
+        // A save that does not rename it needs no type.
+        Rename(business, "Acme Corp", new DateTime(2026, 6, 30), priorNameTypeId: null);
+        Assert.Empty(business.Aliases);
+    }
+
+    [Fact]
+    public void AnOrganizationHoldingAnOrganizationIdentifier_CannotBecomeAPerson_UntilItIsRemoved()
+    {
+        var name = Business();
+        var fein = Guid.NewGuid();
+        var passport = Guid.NewGuid();
+        name.AddIdentifier(passport, "X1234567", null, null, Context);
+        var held = name.AddIdentifier(fein, "12-3456789", "IRS", null, Context);
+
+        var ex = Assert.Throws<DomainException>(() => ChangeType(name, NameTypes.Person, organizationIdentifierTypeIds: new HashSet<Guid> { fein }));
+        Assert.Equal("name.type.organization-detail", ex.Code);
+        Assert.Equal(NameTypes.Business, name.NameType);
+
+        name.RemoveProfileItem(NameProfileItemKinds.Identifier, held.Id, Context);
+        ChangeType(name, NameTypes.Person, organizationIdentifierTypeIds: new HashSet<Guid> { fein });
+        Assert.Equal(NameTypes.Person, name.NameType);
+    }
+
+    [Fact]
+    public void OrganizationIdentifierTypes_AreFourDefaults_AndThePersonValuesAreTheOthers()
+    {
+        var defaults = PicklistDefaults.For(PicklistTypes.NameIdentifierType).Select(d => d.Value).ToList();
+
+        Assert.Equal(OrganizationIdentifierTypes.All, defaults.TakeLast(4));
+        Assert.Equal(defaults.Count - 4, OrganizationIdentifierTypes.PersonValues.Count);
+        Assert.True(OrganizationIdentifierTypes.IsPersonValue("oln"));
+        Assert.True(OrganizationIdentifierTypes.IsOrganizationValue(" fein "));
+        Assert.False(OrganizationIdentifierTypes.IsPersonValue(OrganizationIdentifierTypes.Fein));
+        Assert.False(OrganizationIdentifierTypes.IsOrganizationValue("SID"));
+        // A value an agency added itself is neither.
+        Assert.False(OrganizationIdentifierTypes.IsPersonValue("LOCAL-PERMIT") || OrganizationIdentifierTypes.IsOrganizationValue("LOCAL-PERMIT"));
+        Assert.Equal(OrganizationIdentifierTypes.All.ToHashSet(),
+            OrganizationIdentifierTypes.CompanyWide.Concat(OrganizationIdentifierTypes.PerPlace).ToHashSet());
+    }
+
+    [Fact]
+    public void ThePremisesAddressType_CannotBeSwitchedOff_ItsLabelCanChange()
+    {
+        var premises = new PicklistItem(JurisdictionId, AgencyId, PicklistTypes.NameAddressType, NameAddressTypes.Premises, "Business site", 5);
+        Assert.True(premises.CannotBeSwitchedOff);
+        var ex = Assert.Throws<DomainException>(premises.Deactivate);
+        Assert.Equal("picklist.locked", ex.Code);
+        Assert.Contains("premises", ex.Message);
+        premises.UpdateLabel("Place of business");
+        Assert.Equal("Place of business", premises.Label);
+        Assert.False(new PicklistItem(JurisdictionId, AgencyId, PicklistTypes.NameAddressType, "Mailing", "Mailing", 1).CannotBeSwitchedOff);
+        Assert.False(new PicklistItem(JurisdictionId, AgencyId, PicklistTypes.AliasType, NameAddressTypes.Premises, "Premises", 1).CannotBeSwitchedOff);
+    }
+
+    private static void Rename(Name name, string newName, DateTime? keepUntil, Guid? priorNameTypeId) =>
+        name.UpdateDetails(name.NameType, newName, name.FirstName, name.MiddleName,
+            name.SexId, name.RaceId, name.DateOfBirth, name.DriversLicenseNumber, name.DriversLicenseStateId,
+            name.HeightInches, name.WeightLbs, name.HairColorId, name.EyeColorId, name.SuffixId, name.PlaceOfBirth, name.FbiNumber,
+            name.LocalNumber, name.SocialSecurityNumber, name.IsCitizen, name.DeceasedDate, Context,
+            keepPriorNameUntil: keepUntil, priorNameTypeId: priorNameTypeId);
 
     private sealed record Ctx(Guid UserId) : IModificationContext
     {

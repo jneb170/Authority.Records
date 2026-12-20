@@ -7199,6 +7199,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<DateTime?>("FromDate")
+                        .HasColumnType("timestamp without time zone");
+
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
 
@@ -7232,6 +7235,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<string>("SourceOwnerType")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("ToDate")
+                        .HasColumnType("timestamp without time zone");
 
                     b.HasKey("Id");
 

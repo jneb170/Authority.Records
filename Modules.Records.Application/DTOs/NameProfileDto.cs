@@ -25,10 +25,17 @@ public sealed record NameDetailProvenanceDto(
     long? SourceRecordNumber,
     string? SourceNumber);
 
+/// <param name="AliasTypeCode">The alias type's value (<c>PriorName</c>, <c>LegalName</c>, <c>TradeName</c> and so on), which
+/// an agency's relabelling leaves as it is.</param>
+/// <param name="FromDate">The date the name was first used, when known (roadmap 1.13, D6).</param>
+/// <param name="ToDate">The date it was last used: a prior name ends on the day it was replaced.</param>
 public sealed record NameAliasDto(
     Guid Id, Guid? AliasTypeId, string? AliasTypeLabel,
     string LastOrBusinessName, string? FirstName, string? MiddleName,
-    NameDetailProvenanceDto Provenance);
+    NameDetailProvenanceDto Provenance,
+    string? AliasTypeCode = null,
+    DateTime? FromDate = null,
+    DateTime? ToDate = null);
 
 public sealed record NameAdditionalDateOfBirthDto(Guid Id, DateTime DateOfBirth, NameDetailProvenanceDto Provenance);
 

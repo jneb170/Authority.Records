@@ -130,8 +130,8 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant, IAgencyAudited
 
     /// <summary>
     /// True for an item an agency may relabel but never switch off: the six property roles that are
-    /// NIBRS types of loss (roadmap 1.10, D2). Switching one off would stop that loss being reported,
-    /// which configuration may never do.
+    /// NIBRS types of loss (roadmap 1.10, D2), whose switching off would stop that loss being reported,
+    /// which configuration may never do, and the other items rules hang on (<see cref="IsAlwaysOn"/>).
     /// </summary>
     public bool CannotBeSwitchedOff => IsAlwaysOn(PicklistType, Value);
 
@@ -141,7 +141,21 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant, IAgencyAudited
         // The nine NCIC protection order conditions (roadmap 1.18, D9), so an order can always be recorded in NCIC's terms.
         || (picklistType == PicklistTypes.ProtectionOrderCondition && NcicProtectionOrderConditions.All.Contains(value))
         // The eighteen NCIC caution and medical condition codes (roadmap 1.16, D12), so a warrant can always carry them.
-        || (picklistType == PicklistTypes.WarrantCaution && Warrants.NcicCautionCodes.Values.Contains(value));
+        || (picklistType == PicklistTypes.WarrantCaution && Warrants.NcicCautionCodes.Values.Contains(value))
+        // An organization's premises (roadmap 1.13, D7, A8): matching, the location's organizations and the required fields read it.
+        || (picklistType == PicklistTypes.NameAddressType && value == NameAddressTypes.Premises);
+
+    /// <summary>
+    /// What an always-on item of <paramref name="picklistType"/> is, as a sentence's subject ("A NIBRS type of loss"), for
+    /// the refusal to switch one off and the configuration import's rows.
+    /// </summary>
+    public static string AlwaysOnKind(string picklistType) => picklistType switch
+    {
+        PicklistTypes.ProtectionOrderCondition => "An NCIC protection order condition",
+        PicklistTypes.WarrantCaution => "An NCIC caution and medical condition code",
+        PicklistTypes.NameAddressType => "The address type of an organization's premises",
+        _ => "A NIBRS type of loss",
+    };
 
     public void Deactivate()
     {
@@ -150,6 +164,7 @@ public sealed class PicklistItem : AggregateRoot, IMultiTenant, IAgencyAudited
             {
                 PicklistTypes.ProtectionOrderCondition => "This condition is an NCIC protection order condition, so it cannot be switched off. You can change its label.",
                 PicklistTypes.WarrantCaution => "This caution is an NCIC caution and medical condition code, so it cannot be switched off. You can change its label.",
+                PicklistTypes.NameAddressType => "This address type marks an organization's premises, which matching and a location's organizations read, so it cannot be switched off. You can change its label.",
                 _ => "This role is a NIBRS type of loss, so it cannot be switched off. You can change its label.",
             });
         IsActive = false;

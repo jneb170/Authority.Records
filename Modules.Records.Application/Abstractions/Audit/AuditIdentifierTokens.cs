@@ -63,6 +63,7 @@ public static partial class AuditIdentifierTokens
         AuditIdentifier.UserName => "username",
         AuditIdentifier.CourtDocumentNumber => "courtdoc",
         AuditIdentifier.SearchTerm => "term",
+        AuditIdentifier.OrganizationIdentifier => "orgid",
         _ => throw new ArgumentOutOfRangeException(nameof(identifier), identifier, "This kind of identifier has no token code."),
     };
 
@@ -71,8 +72,8 @@ public static partial class AuditIdentifierTokens
     /// it either way finds it: an SSN or a phone number by its digits (a phone number's leading 1 dropped from eleven), an
     /// e-mail address or a user name trimmed and lower-cased, a search term trimmed, its runs of white space made one space,
     /// and lower-cased, a date as given (<c>yyyy-MM-dd</c>), and every other number
-    /// (a licence, plate, serial, FBI, state ID, MNU or court document number) as its letters and digits, upper-cased, as
-    /// NCIC compares them. A value with nothing of that kind left is taken as its letters and digits, then as typed.
+    /// (a licence, plate, serial, FBI, state ID, MNU, court document or organization identifier number) as its letters and
+    /// digits, upper-cased, as NCIC compares them. A value with nothing of that kind left is taken as its letters and digits, then as typed.
     /// </summary>
     public static string Normalize(AuditIdentifier identifier, string value)
     {
@@ -157,7 +158,7 @@ public static class AuditIdentifierLookups
         AuditIdentifier.SocialSecurityNumber, AuditIdentifier.DriversLicenseNumber, AuditIdentifier.StateIdNumber,
         AuditIdentifier.FbiNumber, AuditIdentifier.MiscellaneousNumber, AuditIdentifier.DateOfBirth, AuditIdentifier.Phone,
         AuditIdentifier.Email, AuditIdentifier.PlateNumber, AuditIdentifier.SerialNumber, AuditIdentifier.CourtDocumentNumber,
-        AuditIdentifier.SearchTerm,
+        AuditIdentifier.SearchTerm, AuditIdentifier.OrganizationIdentifier,
     ];
 
     /// <summary>The longest identifier a lookup takes.</summary>

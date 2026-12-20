@@ -342,6 +342,12 @@ await Shared.Infrastructure.Persistence.RetiredPermissionCleanup.RunAsync(
 await Shared.Infrastructure.Persistence.RetiredOrganizationPicklists.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.RetiredOrganizationPicklists)));
+// Once (roadmap 1.13, D22, A1): the organization picklist defaults (legal and trade names, premises, the organization identifier
+// types) added to each existing agency that holds items of their lists, each with its change row written through the
+// application, so after the audit key ring and before the demo seeder.
+await Shared.Infrastructure.Persistence.OrganizationPicklistDefaults.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.OrganizationPicklistDefaults)));
 
 {
     using var scope = app.Services.CreateScope();

@@ -16,5 +16,6 @@ public sealed class SearchNamesQueryValidator : AbstractValidator<SearchNamesQue
             .Must(t => NameSearchTerm.WordCount(t) <= NameSearchTerm.MaxWords)
             .WithMessage($"Enter at most {NameSearchTerm.MaxWords} words.");
         RuleFor(x => x.OrganizationType).OrganizationType();
+        RuleFor(x => x.IdentifierValue).OrganizationIdentifierValue();
     }
 }

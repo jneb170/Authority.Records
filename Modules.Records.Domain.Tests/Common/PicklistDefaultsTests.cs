@@ -51,7 +51,7 @@ public sealed class PicklistDefaultsTests
     [InlineData(PicklistTypes.PropertyLossType, 8, "7", "Stolen/Etc.")]
     [InlineData(PicklistTypes.DrugType, 18, "E", "Marijuana")]
     [InlineData(PicklistTypes.DrugMeasurement, 11, "GM", "Gram")]
-    [InlineData(PicklistTypes.NameIdentifierType, 16, "PP", "Passport number")]
+    [InlineData(PicklistTypes.NameIdentifierType, 20, "PP", "Passport number")]
     [InlineData(PicklistTypes.Sex, 3, "U", "Unknown")]
     [InlineData(PicklistTypes.Race, 6, "P", "Native Hawaiian or Other Pacific Islander")]
     [InlineData(PicklistTypes.HairColor, 13, "BLN", "Blond or strawberry")]
@@ -79,6 +79,15 @@ public sealed class PicklistDefaultsTests
     [InlineData(PicklistTypes.VehiclePersonRole, "Lienholder")]
     [InlineData(PicklistTypes.AttachmentType, "ScenePhotograph")]
     [InlineData(PicklistTypes.AttachmentType, "SignedStatement")]
+    // Roadmap 1.13 PR 3a (D6 to D8): an organization's legal and trade names, its premises and its four identifier types.
+    [InlineData(PicklistTypes.AliasType, AliasTypes.LegalName)]
+    [InlineData(PicklistTypes.AliasType, AliasTypes.TradeName)]
+    [InlineData(PicklistTypes.AliasType, AliasTypes.PriorName)]
+    [InlineData(PicklistTypes.NameAddressType, NameAddressTypes.Premises)]
+    [InlineData(PicklistTypes.NameIdentifierType, OrganizationIdentifierTypes.Fein)]
+    [InlineData(PicklistTypes.NameIdentifierType, OrganizationIdentifierTypes.StateTaxpayerId)]
+    [InlineData(PicklistTypes.NameIdentifierType, OrganizationIdentifierTypes.SalesTaxPermit)]
+    [InlineData(PicklistTypes.NameIdentifierType, OrganizationIdentifierTypes.BusinessLicence)]
     public void LocalLists_HaveTheirDefaults(string type, string value) =>
         Assert.Contains(PicklistDefaults.For(type), d => d.Value == value);
 

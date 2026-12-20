@@ -355,6 +355,13 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             n => n.LastOrBusinessName == "Lone Star Credit Union");
         runs += 4;
 
+        // An organization's identifier (roadmap 1.13 PR 3a): the LIKE prefilter on the upper-cased value, then the exact
+        // match, through the POST body and the Names search page. The demo's organizations hold none, so none is found.
+        Assert.Empty(PageItems(await ReadOkAsync(await client.PostAsync("/api/v1/names/search", new { identifierValue = "12-3456789" }),
+            "POST /api/v1/names/search (identifierValue)")));
+        Assert.Empty(await SendAsync(DemoEmail, new SearchNamesQuery(NameContains: "a", IdentifierValue: "mb 123456")));
+        runs += 2;
+
         output.WriteLine($"Name list and name search: {runs} requests.");
     }
 
