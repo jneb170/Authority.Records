@@ -203,7 +203,8 @@ source report); and the picklist types later phases need, with NCIC or NIBRS cod
   `VehicleInvolvementRole`, `OrganizationInvolvementRole`, `AliasType`, `NameAddressType`,
   `CoordinateSource`, `VehicleType`, `VehicleStatus`, `VehiclePersonRole`, `OrganizationType`
   (gang, club, school, government body, other agency; open decision 1 still decides where
-  organizations live).
+  organizations live). Roadmap 1.13 PR 2 retired `OrganizationType` and `OrganizationInvolvementRole`: an
+  organization's type is a fixed code (`OrganizationTypes`), and both lists' items are switched off.
 - Types with no defaults, because the skills only sample these NCIC tables: `VehicleMake`,
   `VehicleStyle`, `PlateType`, `ScarMarkTattooType`, `ScarMarkTattooLocation`, `GunType`,
   `GunMake`, `ArticleType`. Load them from the NCIC Code Manual.

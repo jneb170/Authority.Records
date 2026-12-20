@@ -479,7 +479,6 @@ Spec `Documents/specs/1.13-organization-index.md`. Shares `Locations`, `Names` a
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.13-pr2](1.13-pr2.md) | the organization type and the retired picklists | L | Opus `xhigh` | proposed | nothing unmerged |
 | [1.13-pr3a](1.13-pr3a.md) | names over time, premises and identifiers | M | Opus `xhigh` |  | 1.13 PR 2 |
 | [1.13-pr3b](1.13-pr3b.md) | matching | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a |
 | [1.13-pr4](1.13-pr4.md) | contacts, the people view and organizations at a location | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (not 3b) |
