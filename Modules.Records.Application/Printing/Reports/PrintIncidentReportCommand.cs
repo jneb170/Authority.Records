@@ -281,11 +281,20 @@ public sealed class PrintIncidentReportHandler(
         if (sections.Contains(PrintSections.Narratives))
         {
             var narratives = await sender.Send(new GetNarrativesByOwnerQuery(NarrativeOwnerTypes.Incident, incident.Id) { AsRecorded = true }, cancellationToken);
-            var authors = await p.NamesAsync(narratives.Select(n => n.CreatedBy), cancellationToken);
+            // Post-MVP item 3, PR 2: a supplement may be written by anyone the agency's SupplementWriting admits, on an
+            // approved or closed report, so each says who wrote it, when, and where it stands in its own review: the
+            // report's approval on the front page never covers a supplement.
+            var approvals = await SupplementApprovalsAsync(incident.Id, narratives, cancellationToken);
+            var authors = await p.NamesAsync(
+                narratives.Select(n => n.CreatedBy).Concat(approvals.Values.Select(a => a.By)), cancellationToken);
             // In the narratives' display order, as on the incident page.
             var blocks = narratives.Select(n => (ReportBlock)new ReportText(
                 $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {pseudonyms.Text(n.Title)}",
-                $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}",
+                n.IsSupplement
+                    ? $"Written by {authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}"
+                      + SupplementStanding(n.SupplementReviewStatus, approvals.TryGetValue(n.Id, out var approval)
+                          ? $"{authors.GetValueOrDefault(approval.By, "Unknown")}, {p.Time(approval.At)}" : null)
+                    : $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}",
                 pseudonyms.Text(n.Content)!)).ToList();
             built.Add(new ReportSection(PrintSections.Narratives, "Narratives", blocks.Count > 0 ? blocks : [new ReportNote("No narratives.")]));
             printed.Add(PrintSections.Narratives);
@@ -378,6 +387,35 @@ public sealed class PrintIncidentReportHandler(
                 : null,
             built, notIncluded);
     }
+
+    /// <summary>Who approved each approved supplement among <paramref name="narratives"/>, and when, from its link (1.1 PR 6).</summary>
+    private async Task<IReadOnlyDictionary<Guid, (Guid By, DateTime At)>> SupplementApprovalsAsync(
+        Guid incidentId, IReadOnlyList<NarrativeDto> narratives, CancellationToken cancellationToken)
+    {
+        var approved = narratives.Where(n => n.IsSupplement && n.SupplementReviewStatus == ReviewStatuses.Approved).Select(n => n.Id).ToList();
+        if (approved.Count == 0)
+            return new Dictionary<Guid, (Guid, DateTime)>();
+        var rows = await db.NarrativeLinks.AsNoTracking()
+            .Where(l => l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == incidentId && l.IsSupplement && approved.Contains(l.NarrativeId)
+                        && l.ApprovedByUserId != null && l.ApprovedAtUtc != null)
+            .Select(l => new { l.NarrativeId, l.ApprovedByUserId, l.ApprovedAtUtc })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(r => r.NarrativeId, r => (r.ApprovedByUserId!.Value, r.ApprovedAtUtc!.Value));
+    }
+
+    /// <summary>
+    /// Where a supplement stands in its own review, after its writer and date: nothing where the agency did not review it
+    /// when it was written (<see cref="ReviewStatuses.NotRequired"/>), its approver where approved, and otherwise that it
+    /// is not approved, so an unreviewed supplement on an approved report never reads as part of what was approved.
+    /// </summary>
+    internal static string SupplementStanding(string? reviewStatus, string? approvedBy) => reviewStatus switch
+    {
+        ReviewStatuses.Approved => approvedBy is null ? "; approved" : $"; approved by {approvedBy}",
+        ReviewStatuses.Pending => "; waiting for supervisor review, not approved",
+        ReviewStatuses.Returned => "; returned by the reviewer, not approved",
+        ReviewStatuses.NotSubmitted => "; not submitted for supervisor review, not approved",
+        _ => "",
+    };
 
     /// <summary>"Dell Latitude 5440 (Computer hardware/software)", or the description alone, as the property screens name it.</summary>
     private static string ItemTitle(ReportPropertyDto x)

@@ -165,7 +165,12 @@ public sealed class IncidentReleaseBuilder(
             var (narrative, supplement) = (0, 0);
             foreach (var n in narratives)
             {
-                var label = n.IsSupplement ? $"Supplement {++supplement}" : $"Narrative {++narrative}";
+                // Post-MVP item 3, PR 2: a supplement still in its own review says so, as the report's status does, so a
+                // copy never presents one no supervisor approved as part of the approved report. The label is not part of
+                // the element's fingerprint, so a clerk's decision on it stands.
+                var label = n.IsSupplement
+                    ? $"Supplement {++supplement}" + (ReviewStatuses.AwaitsApproval(n.SupplementReviewStatus ?? "") ? " (not approved)" : "")
+                    : $"Narrative {++narrative}";
                 elements.Add(new ReleaseElement($"narrative.{n.Id}", Narratives, label,
                     $"{n.Title}\n{names.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}\n\n{n.Content}",
                     IsFreeText: true, IsBasic: false, StartsUndecidedInBasic: false, ReleaseProtection.None, null, null, []));
