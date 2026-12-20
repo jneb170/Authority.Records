@@ -465,6 +465,13 @@ describe('organizations in the list (roadmap 1.13 PR 5a)', () => {
     expect(within(table).getAllByText('Type not recorded')).toHaveLength(2);
   });
 
+  it('shows the organization type column only on the list of organizations, so the list of everyone fits', async () => {
+    listItems = [org({})];
+    show({ q: 'Lone Star' });
+    const table = await screen.findByRole('grid');
+    expect(within(table).queryByRole('columnheader', { name: /Organization type/ })).toBeNull();
+  });
+
   it('reads the filter from the address as a short word, and sends it only with organizations', () => {
     expect(nameListSearch.parse({ org: 'Bad code!' }).org).toBeUndefined();
     expect(organizationFilter({ type: 'Person', org: 'none' })).toEqual({});

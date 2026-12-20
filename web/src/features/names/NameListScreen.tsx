@@ -287,7 +287,9 @@ export function NameListScreen({
   const shown = columns.filter(
     (c) =>
       (c.id !== 'suggested' || unclassified) &&
-      (c.id !== 'orgType' || params.type !== 'Person') &&
+      // The type column only on the list of organizations: on the list of everyone it would widen the table past the
+      // desktop's room, and each row already says Person or Organization.
+      (c.id !== 'orgType' || organizations) &&
       (!organizations || !personOnly.has(c.id)),
   );
   const filterCount = countFilters(params);
