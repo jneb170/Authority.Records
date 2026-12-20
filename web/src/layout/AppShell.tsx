@@ -144,8 +144,9 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
 function AppNavLink({ to, current, children }: { to: string; current: boolean; children: ReactNode }) {
   const close = useCloseNavDrawer();
   return (
-    // The current page is the nearest entry (isCurrentScreen), not every entry the path is under: on /reports/public
-    // only Public outputs, not Reports, and on /names/duplicates only Possible duplicate names. The router marks a link
+    // The current page is one entry (currentEntryOf): an entry naming the page among its `also` screens, else the
+    // nearest entry by path, not every entry the path is under: on /reports/public only Public outputs, not Reports, on
+    // /names/duplicates only Possible duplicate names, and on /names?type=Business Organizations. The router marks a link
     // aria-current itself whenever the path is under it, so it is asked to only on its exact path, where the nearest
     // entry is that link anyway.
     <Link

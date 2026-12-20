@@ -60,7 +60,8 @@ export interface NavEntry {
   demoOnly?: boolean;
   /**
    * Other screens this entry is current on, nearer than any entry's own path: Organizations is a redirect to the Names
-   * list of organizations, so it is current there and on the classify screen, not Names.
+   * list of organizations, so it is current there, on a new organization started from it and on the classify screen,
+   * not Names.
    */
   also?: NavScreen[];
 }
@@ -103,7 +104,11 @@ export const navigation: NavSection[] = [
         icon: icon(Building),
         anyOf: [Permissions.nameRead],
         to: '/organizations',
-        also: [{ path: '/names', search: { type: 'Business' } }, { path: '/names/classify' }],
+        also: [
+          { path: '/names', search: { type: 'Business' } },
+          { path: '/names/new', search: { type: 'Business' } },
+          { path: '/names/classify' },
+        ],
       },
       {
         label: 'Possible duplicate names',

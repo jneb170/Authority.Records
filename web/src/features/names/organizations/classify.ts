@@ -38,14 +38,13 @@ const routesFor = (id: string): ClassifyRoutes => {
  * since the save replaces both), and the lock let go whatever happened. The server checks the type and the permission.
  */
 export async function classifyOne(
-  row: Pick<Name, 'id' | 'version' | 'closedOn' | 'isLocked' | 'lockedByUserId'>,
+  row: Pick<Name, 'id' | 'version' | 'closedOn'>,
   code: string,
   userId: string,
   routes: ClassifyRoutes = routesFor(row.id),
 ): Promise<ClassifyOutcome> {
-  if (row.isLocked && row.lockedByUserId === userId) return { kind: 'yours' };
   try {
-    // Read again now, not from the list: taking a lock the user already holds succeeds, and letting it go afterwards
+    // Read now, not from the list (which may be older than a lock taken or let go since): taking a lock the user already holds succeeds, and letting it go afterwards
     // would cut short their edit on another screen.
     const now = await routes.state();
     if (now.isLocked && now.lockedBy?.userId === userId) return { kind: 'yours' };

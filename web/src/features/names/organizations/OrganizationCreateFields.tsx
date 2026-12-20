@@ -5,7 +5,7 @@ import { useController, useFieldArray, useWatch, type Control } from 'react-hook
 import { useQuery } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { useAgencySettings } from '../../../api/agency';
-import { ApiProblem } from '../../../api/problems';
+import { isProblem, ProblemCodes } from '../../../api/problems';
 import { Permissions } from '../../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../../auth/session';
 import { Button } from '../../../components/Button';
@@ -53,7 +53,8 @@ export function OrganizationTypeField({
         field.onChange(code);
         field.onBlur();
       }}
-      error={fieldState.error?.message ?? typesError(error)}
+      description={isRequired ? undefined : typesError(error)}
+      error={fieldState.error?.message ?? (isRequired ? typesError(error) : undefined)}
     />
   );
 }
@@ -65,7 +66,7 @@ export function OrganizationTypeField({
  */
 function typesError(error: unknown): string | undefined {
   if (!error) return undefined;
-  return error instanceof ApiProblem && error.problem.code === 'forbidden'
+  return isProblem(error, ProblemCodes.forbidden)
     ? 'Your role cannot read the organization types, so it cannot choose one. Ask an administrator.'
     : 'Could not load the organization types.';
 }
@@ -82,6 +83,7 @@ export function PremisesCard({ control, isRequired }: { control: Control<NameFor
         <LocationPicker
           id={fieldId(formId, 'premisesLocationId')}
           label={nameFormLabels.premisesLocationId}
+          isRequired={isRequired}
           value={field.value || null}
           onChange={(locationId) => {
             field.onChange(locationId ?? '');
@@ -95,7 +97,6 @@ export function PremisesCard({ control, isRequired }: { control: Control<NameFor
         />
       </div>
       <p className={styles.suggestion}>
-        {isRequired && <strong>This agency requires the premises. </strong>}
         The address where it operates. It becomes the organization’s primary address, and an organization of the same
         name at the same premises is a strong match.
       </p>

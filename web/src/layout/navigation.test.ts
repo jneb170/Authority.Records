@@ -1,4 +1,4 @@
-import { currentEntryOf, isCurrentScreen, onScreen, visibleNavigation, type NavEntry } from './navigation';
+import { currentEntryOf, isCurrentScreen, navigation, onScreen, visibleNavigation, type NavEntry } from './navigation';
 
 describe('visibleNavigation', () => {
   const labels = (perms: string[], demo = false) =>
@@ -105,6 +105,14 @@ describe('currentEntryOf', () => {
     expect(currentEntryOf(entries, '/names/abc', { type: 'Business' })).toBe('/names');
     expect(currentEntryOf(entries, '/names/duplicates', {})).toBe('/names/duplicates');
     expect(currentEntryOf(entries, '/incidents', {})).toBeUndefined();
+  });
+
+  it('keeps Organizations current from its list through a new organization and the classify screen', () => {
+    const menu = navigation.flatMap((section) => section.entries);
+    expect(currentEntryOf(menu, '/names', { type: 'Business' })).toBe('/organizations');
+    expect(currentEntryOf(menu, '/names/new', { type: 'Business' })).toBe('/organizations');
+    expect(currentEntryOf(menu, '/names/classify', {})).toBe('/organizations');
+    expect(currentEntryOf(menu, '/names/new', {})).toBe('/names');
   });
 
   it('matches a search value only as the same text', () => {

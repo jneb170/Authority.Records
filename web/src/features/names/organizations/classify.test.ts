@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiProblem } from '../../../api/problems';
 import { classifyOne, outcomeText, type ClassifyRoutes } from './classify';
 
-const row = { id: 'n1', version: 'v1', closedOn: '2025-08-31', isLocked: false, lockedByUserId: null };
+// The list showed the record free: only the lock's state read at the save counts.
+const row = { id: 'n1', version: 'v1', closedOn: '2025-08-31' };
 
 const free = () => Promise.resolve({ isLocked: false, lockedBy: null });
 
@@ -47,16 +48,7 @@ describe('classifyOne', () => {
     expect(r.release).not.toHaveBeenCalled();
   });
 
-  it('never takes or lets go of a lock the user holds on another screen', async () => {
-    const r = routes();
-    expect(await classifyOne({ ...row, isLocked: true, lockedByUserId: 'me' }, 'Business', 'me', r)).toEqual({
-      kind: 'yours',
-    });
-    expect(r.acquire).not.toHaveBeenCalled();
-    expect(r.release).not.toHaveBeenCalled();
-  });
-
-  it('never takes or lets go of a lock the user took after the list was read', async () => {
+  it('never takes or lets go of a lock the user holds on another screen, read when it is saved', async () => {
     const r = routes({ state: () => Promise.resolve({ isLocked: true, lockedBy: { userId: 'me' } }) });
     expect(await classifyOne(row, 'Business', 'me', r)).toEqual({ kind: 'yours' });
     expect(r.acquire).not.toHaveBeenCalled();

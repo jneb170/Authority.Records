@@ -2,7 +2,7 @@
 // so this checks what the screen sends and shows from what the server answers.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -49,7 +49,7 @@ vi.mock('./api', async (original) => ({
   }),
   organizationTypesQuery: {
     queryKey: ['organization-types'],
-    queryFn: () => Promise.resolve(organizationTypes),
+    queryFn: () => readOrganizationTypes(),
   },
   createName: (...args: unknown[]) => createName(...args) as unknown,
   findMatches: (...args: unknown[]) => findMatches(...args) as unknown,
@@ -57,6 +57,7 @@ vi.mock('./api', async (original) => ({
   addLicenceAddress: (...args: unknown[]) => addLicenceAddress(...args) as unknown,
 }));
 
+const readOrganizationTypes = vi.fn<() => Promise<unknown>>();
 const organizationTypes = [
   { code: 'Business', label: 'Business' },
   { code: 'FinancialInstitution', label: 'Financial institution' },
@@ -103,6 +104,7 @@ beforeEach(() => {
   addLicenceAddress.mockReset();
   user.permissions = allPermissions;
   settings.organizationRequiredFields = ['Type'];
+  readOrganizationTypes.mockReset().mockImplementation(() => Promise.resolve(organizationTypes));
 });
 
 describe('the new-name form', () => {
@@ -611,6 +613,8 @@ describe('a new organization (roadmap 1.13 PR 5a)', () => {
     await u.type(screen.getByRole('textbox', { name: /Organization name/ }), 'Quick Stop');
     await u.click(screen.getByRole('button', { name: /Create name/ }));
     expect(await screen.findByRole('link', { name: /Premises: This agency requires/ })).toBeInTheDocument();
+    // This role cannot read locations, so the picker is only its label, marked required all the same.
+    expect(within(screen.getByRole('region', { name: 'Premises' })).getByText(/\(required\)/)).toBeInTheDocument();
     expect(
       screen.getByRole('link', { name: /Primary phone: This agency requires a phone number/ }),
     ).toBeInTheDocument();
@@ -671,6 +675,27 @@ describe('a new organization (roadmap 1.13 PR 5a)', () => {
       /never an organization’s identifier/,
     );
     expect(createName).not.toHaveBeenCalled();
+  });
+
+  it('tells a role that cannot read the types why there are none, as an error only where the type is required', async () => {
+    readOrganizationTypes.mockImplementation(() => Promise.reject(new ApiProblem(403, { code: 'forbidden' } as never)));
+    const u = userEvent.setup();
+    show();
+    await asOrganization(u);
+    const type = await screen.findByRole('button', { name: /Organization type/ });
+    await waitFor(() => expect(type).toHaveAccessibleDescription(/Your role cannot read the organization types/));
+    expect(type.closest('[data-invalid]')).not.toBeNull();
+  });
+
+  it('only describes the missing types where the agency does not require one', async () => {
+    settings.organizationRequiredFields = [];
+    readOrganizationTypes.mockImplementation(() => Promise.reject(new ApiProblem(403, { code: 'forbidden' } as never)));
+    const u = userEvent.setup();
+    show();
+    await asOrganization(u);
+    const type = await screen.findByRole('button', { name: /Organization type/ });
+    await waitFor(() => expect(type).toHaveAccessibleDescription(/Your role cannot read the organization types/));
+    expect(type.closest('[data-invalid]')).toBeNull();
   });
 
   it('puts the server’s required-field refusal on the type', async () => {

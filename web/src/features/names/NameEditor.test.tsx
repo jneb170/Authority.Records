@@ -449,7 +449,8 @@ describe('the name editor', () => {
     const u = await open(org);
     const name = screen.getByRole('textbox', { name: /Organization name/ });
     await u.type(name, 'x');
-    readName.mockResolvedValue({ ...org, version: 'v2', organizationType: 'Business' });
+    // The server's record after the type's save, for the read that follows it.
+    record = { ...org, version: 'v2', organizationType: 'Business' } as Name;
     await u.click(screen.getByRole('button', { name: /Change type or closed date/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Organization type and closed date' });
     await u.click(within(dialog).getByRole('button', { name: /Type/ }));
