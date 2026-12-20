@@ -36,9 +36,11 @@ env:
 # self-hosted runners, for example `authority-ci`), else on GitHub's `ubuntu-latest`. Deleting the variable
 # sends the next runs back to GitHub's runners. Several runners on one machine each need their own
 # DEMO_PORT and E2E_BASE (http://127.0.0.1:<DEMO_PORT>) in the runner's .env file, so parallel jobs don't
-# share the demo app's port or its databases.
-# `deploy` stays on GitHub's runner whatever CI_RUNNER says, so the Lightsail SSH key never reaches a
-# self-hosted machine.
+# share the demo app's port or its databases, plus TEST_REGISTRY_PORT for deploy-script.yml and a
+# DOTNET_INSTALL_DIR the runner's user can write to. Set CI_RUNNER only while the repository is private: on
+# a public one, a pull request from a fork would run its code on the self-hosted machine.
+# `publish-image` and `deploy` stay on GitHub's runner whatever CI_RUNNER says, so the token that writes
+# packages and the Lightsail SSH key never reach a self-hosted machine.
 jobs:
   # ─────────────────────────────────────────────
   # Job 0 – Classify changed paths so docs-only pushes skip builds and deploys,
@@ -569,7 +571,8 @@ jobs:
 
   publish-image:
     name: Publish Image
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    # Always GitHub-hosted: this job holds a token that can write packages (see the note above `jobs:`).
+    runs-on: ubuntu-latest
     needs: [changes, build-and-test, front-end]
     # Implicit success() ensures changes, build-and-test, and front-end all passed (none skipped or failed).
     # Only a manual run or the nightly run deploys (plan A6); a push to master no longer does.

@@ -33,7 +33,9 @@ concurrency:
 # self-hosted runners, for example `authority-ci`), else on GitHub's `ubuntu-latest`. Deleting the variable
 # sends the next runs back to GitHub's runners. Several runners on one machine each need their own
 # DEMO_PORT and E2E_BASE (http://127.0.0.1:<DEMO_PORT>) in the runner's .env file, so parallel jobs don't
-# share the demo app's port or its databases.
+# share the demo app's port or its databases, plus TEST_REGISTRY_PORT for deploy-script.yml and a
+# DOTNET_INSTALL_DIR the runner's user can write to. Set CI_RUNNER only while the repository is private: on
+# a public one, a pull request from a fork would run its code on the self-hosted machine.
 jobs:
   test:
     name: Deploy script test
