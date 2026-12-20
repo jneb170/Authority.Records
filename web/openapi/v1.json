@@ -8218,6 +8218,15 @@
               "integer"
             ]
           },
+          "identifiers": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizationIdentifierInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "isCitizen": {
             "default": false,
             "type": "boolean"
@@ -12034,6 +12043,15 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "identifiers": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizationIdentifierInput"
+            },
+            "type": [
+              "null",
+              "array"
             ]
           },
           "isUnidentified": {
@@ -16504,6 +16522,22 @@
               "string"
             ]
           },
+          "notDuplicateReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewedMatchNameIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "toDate": {
             "format": "date",
             "type": [
@@ -17770,6 +17804,13 @@
       },
       "NameMatchCandidateDto": {
         "properties": {
+          "closedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "dateOfBirth": {
             "format": "date-time",
             "type": [
@@ -21976,6 +22017,34 @@
       },
       "OrgUnitKind": {
         "type": "integer"
+      },
+      "OrganizationIdentifierInput": {
+        "properties": {
+          "identifierTypeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "issuingAuthority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "identifierTypeId",
+          "value"
+        ],
+        "type": "object"
       },
       "OrganizationTypeDto": {
         "properties": {
@@ -55114,7 +55183,7 @@
     },
     "/api/v1/names/{id}/addresses": {
       "post": {
-        "description": "Answers the detail's id and the profile. A detail the name already has is not added again: its id comes back. The address is a location in the Master Location Index; choosing a new one needs location.read.",
+        "description": "Answers the detail's id and the profile. A detail the name already has is not added again: its id comes back. The address is a location in the Master Location Index; choosing a new one needs location.read. An organization's premises (an address of the Premises type) is checked for duplicates as a create is (roadmap 1.13): 409 name.possible-duplicate, then send reviewedMatchNameIds and, when asked, notDuplicateReason.",
         "parameters": [
           {
             "in": "path",
@@ -55188,7 +55257,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field of the detail. An item id that is not on the name, or was removed, is a 404. The address is a location in the Master Location Index; choosing a new one needs location.read.",
+        "description": "Replaces every field of the detail. An item id that is not on the name, or was removed, is a 404. The address is a location in the Master Location Index; choosing a new one needs location.read. An organization's premises (an address of the Premises type) is checked for duplicates as a create is (roadmap 1.13): 409 name.possible-duplicate, then send reviewedMatchNameIds and, when asked, notDuplicateReason.",
         "parameters": [
           {
             "in": "path",
@@ -55781,7 +55850,7 @@
     },
     "/api/v1/names/{id}/identifiers": {
       "post": {
-        "description": "Answers the detail's id and the profile. A detail the name already has is not added again: its id comes back. A Social Security Number is refused: it goes in the name's own SSN field. A state identification number is checked for duplicates as a create is (409 name.possible-duplicate, then send reviewedMatchNameIds and, when asked, notDuplicateReason).",
+        "description": "Answers the detail's id and the profile. A detail the name already has is not added again: its id comes back. A Social Security Number is refused: it goes in the name's own SSN field. A state identification number, and an organization's identifier (roadmap 1.13), is checked for duplicates as a create is (409 name.possible-duplicate, then send reviewedMatchNameIds and, when asked, notDuplicateReason).",
         "parameters": [
           {
             "in": "path",
@@ -55855,7 +55924,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field of the detail. An item id that is not on the name, or was removed, is a 404. A Social Security Number is refused: it goes in the name's own SSN field. A state identification number is checked for duplicates as a create is (409 name.possible-duplicate, then send reviewedMatchNameIds and, when asked, notDuplicateReason).",
+        "description": "Replaces every field of the detail. An item id that is not on the name, or was removed, is a 404. A Social Security Number is refused: it goes in the name's own SSN field. A state identification number, and an organization's identifier (roadmap 1.13), is checked for duplicates as a create is (409 name.possible-duplicate, then send reviewedMatchNameIds and, when asked, notDuplicateReason).",
         "parameters": [
           {
             "in": "path",

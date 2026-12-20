@@ -43,11 +43,23 @@ public static class NameMatchEvidence
     public static readonly MatchEvidence NamesSwapped =
         new("NAME_SWAPPED", MatchStrength.Supporting, 15, "First and last names are swapped");
 
-    // Business names
+    // Organization names (a name of type Business; roadmap 1.13, D9). The codes keep the word BUSINESS they were made with.
     public static readonly MatchEvidence SameBusinessName =
-        new("BUSINESS_NAME", MatchStrength.Moderate, 40, "Same business name");
+        new("BUSINESS_NAME", MatchStrength.Moderate, 40, "Same organization name (a chain's places share one)");
     public static readonly MatchEvidence SoundAlikeBusinessName =
-        new("PHONETIC_BUSINESS_NAME", MatchStrength.Supporting, 15, "Business names sound alike");
+        new("PHONETIC_BUSINESS_NAME", MatchStrength.Supporting, 15, "Organization names sound alike");
+    public static readonly MatchEvidence SameOrganizationAtPremises =
+        new("ORG_NAME_PREMISES", MatchStrength.Strong, 60, "Same organization name at the same premises");
+
+    // Organization identifiers (D8, D9). A company-wide number (federal employer identification number, state taxpayer
+    // number) is shared by every place of a chain, so only the premises make it strong; a per-place number (sales tax
+    // permit, business license) is moderate.
+    public static readonly MatchEvidence SameOrganizationIdentifier =
+        new("ORG_ID", MatchStrength.Moderate, 40, "Same federal employer identification number or state taxpayer number (a chain's places share one)");
+    public static readonly MatchEvidence SameOrganizationIdentifierAtPremises =
+        new("ORG_ID_PREMISES", MatchStrength.Strong, 60, "Same federal employer identification number or state taxpayer number at the same premises");
+    public static readonly MatchEvidence SamePlaceIdentifier =
+        new("ORG_PLACE_ID", MatchStrength.Moderate, 40, "Same sales tax permit or license number from the same issuer");
 
     // Contact (only counted alongside a name match)
     public static readonly MatchEvidence SameNameAndAddress =
@@ -70,6 +82,8 @@ public static class NameMatchEvidence
         new("DOB_CONFLICT", MatchStrength.Conflict, -30, "Dates of birth differ");
     public static readonly MatchEvidence DifferentSex =
         new("SEX_CONFLICT", MatchStrength.Conflict, -20, "Sex differs");
+    public static readonly MatchEvidence DifferentOrganizationIdentifier =
+        new("ORG_ID_CONFLICT", MatchStrength.Conflict, -30, "Different federal employer identification numbers, or different state taxpayer numbers from the same state");
 
     public static IReadOnlyList<MatchEvidence> All { get; } =
     [
@@ -77,8 +91,10 @@ public static class NameMatchEvidence
         SameStateId, SameStateIdIssuerUnknown,
         SameNameAndDateOfBirth, NicknameAndDateOfBirth, SoundAlikeNameAndDateOfBirth, SameNameDateOfBirthOneDigit,
         SameNameDateOfBirthTransposed, SameNameDateOfBirthDayMonthSwapped, SameNameNoDateOfBirth,
-        SameLastNameAndDateOfBirth, SameLastNameOnly, NamesSwapped, SameBusinessName, SoundAlikeBusinessName, SameNameAndAddress, SameNameAndPhone,
+        SameLastNameAndDateOfBirth, SameLastNameOnly, NamesSwapped, SameBusinessName, SoundAlikeBusinessName,
+        SameOrganizationAtPremises, SameOrganizationIdentifier, SameOrganizationIdentifierAtPremises, SamePlaceIdentifier,
+        SameNameAndAddress, SameNameAndPhone,
         MatchedOnAlias, MatchedOnOtherDateOfBirth,
-        DifferentFbiNumber, DifferentStateId, DifferentDateOfBirth, DifferentSex
+        DifferentFbiNumber, DifferentStateId, DifferentDateOfBirth, DifferentSex, DifferentOrganizationIdentifier
     ];
 }

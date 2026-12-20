@@ -115,4 +115,22 @@ public sealed class NameCreateDuplicateCheckTests
         Assert.True(validator.Validate(Command("Twin brother")).IsValid);
         Assert.False(validator.Validate(Command(new string('x', CreateNameCommand.MaxNotDuplicateReasonLength + 1))).IsValid);
     }
+
+    [Fact]
+    public void AnOrganization_IsNeverBlocked_TheSameNameOrEmployerNumberAtItsPremisesAsksToConfirm()
+    {
+        var store = Guid.NewGuid();
+        NameMatchProfile Org(string name, string? fein = null) => new()
+        {
+            NameType = NameTypes.Business,
+            LastOrBusinessName = name,
+            LocationIds = [store],
+            OrganizationIdentifiers = fein is null ? [] : [new NameMatchOrganizationIdentifier(OrganizationIdentifierTypes.Fein, fein, null)]
+        };
+
+        Assert.Equal(NameCreateMatchAction.Confirm, Action(Org("Walgreen Co."), Org("Walgreens #4412")));
+        Assert.Equal(NameCreateMatchAction.Confirm, Action(Org("Duane Reade", "361924025"), Org("Walgreens", "36-1924025")));
+        Assert.Equal(NameCreateMatchAction.ConfirmWithReason,
+            Action(Org("Walgreens", "361924025"), Org("Walgreens", "361924025"), strongNeedsReason: true));
+    }
 }

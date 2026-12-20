@@ -42,6 +42,49 @@ public static class MatchNormalizer
     /// <summary>The joined form only ("O'Brien-Smith Jr." becomes "OBRIENSMITH").</summary>
     public static string Name(string? value) => string.Concat(NameParts(value));
 
+    /// <summary>
+    /// The words an organization's name is compared by (roadmap 1.13, D9, A9): letters only, as <see cref="Name"/> (so a
+    /// store number falls away), after <c>&amp;</c> is read as AND; the legal-form and article words removed
+    /// (<see cref="OrganizationNoiseWords"/>) unless nothing else is left; and a trailing S dropped from each word of two
+    /// letters or more, so a word that is only S is kept ("S &amp; S Tire"). "WALGREEN CO.", "Walgreens" and
+    /// "Walgreens #4412" are all WALGREEN. "7-Eleven" is ELEVEN, as it is today.
+    /// <para>
+    /// Not idempotent (ROSS gives ROS, and ROS would give RO), so a stored key is compared as it is and never normalized
+    /// again (<see cref="NameMatchAlias.IsKey"/>).
+    /// </para>
+    /// </summary>
+    public static IReadOnlyList<string> OrganizationNameForms(string? value)
+    {
+        var words = OrganizationWords(value);
+        if (words.Count == 0)
+            return [];
+
+        var joined = string.Concat(words);
+        var forms = new List<string>(words.Count + 1) { joined };
+        if (words.Count > 1)
+        {
+            foreach (var word in words)
+            {
+                if (!forms.Contains(word))
+                    forms.Add(word);
+            }
+        }
+
+        return forms;
+    }
+
+    /// <summary>The joined organization form only (<see cref="OrganizationNameForms"/>): "Walgreen Co." is WALGREEN.</summary>
+    public static string OrganizationName(string? value) => string.Concat(OrganizationWords(value));
+
+    /// <summary>
+    /// The legal-form and article words an organization's name drops (D9): they say how a company is registered, not which
+    /// one it is, and are written or left out at will ("Walgreen Co.", "Walgreens").
+    /// </summary>
+    public static IReadOnlySet<string> OrganizationNoiseWords { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "THE", "INC", "INCORPORATED", "LLC", "LLP", "LP", "LTD", "CO", "CORP", "CORPORATION", "COMPANY", "PC", "PLLC", "DBA"
+    };
+
     /// <summary>Upper-case letters and digits only, for licence and FBI numbers.</summary>
     public static string Identifier(string? value)
     {
@@ -87,7 +130,23 @@ public static class MatchNormalizer
         return digits.Length > 10 ? digits[^10..] : digits;
     }
 
-    private static List<string> NameParts(string? value)
+    /// <summary>The words of <see cref="OrganizationNameForms"/>.</summary>
+    private static List<string> OrganizationWords(string? value)
+    {
+        var parts = NameParts(value, ampersandAsAnd: true);
+        if (parts.Count == 0)
+            return parts;
+
+        // The legal-form and article words, unless the name is nothing else ("The Company" stays THECOMPANY).
+        var kept = parts.Where(p => !OrganizationNoiseWords.Contains(p)).ToList();
+        if (kept.Count == 0)
+            kept = parts;
+
+        // A trailing S: "WALGREENS" is WALGREEN, "MACY'S" (MACYS) is MACY. A word that is only S stays (A9).
+        return kept.Select(p => p.Length > 1 && p[^1] == 'S' ? p[..^1] : p).ToList();
+    }
+
+    private static List<string> NameParts(string? value, bool ampersandAsAnd = false)
     {
         var parts = new List<string>();
         if (string.IsNullOrWhiteSpace(value))
@@ -106,6 +165,12 @@ public static class MatchNormalizer
             else if (char.IsWhiteSpace(c) || c is '-' or ',' or '/')
             {
                 Flush(builder, parts);
+            }
+            else if (ampersandAsAnd && c == '&')
+            {
+                // An organization's "&" is a word of its own: "S&S" is S AND S, as "S and S" is (D9).
+                Flush(builder, parts);
+                parts.Add("AND");
             }
             // Apostrophes, periods and other punctuation are dropped without splitting: O'BRIEN is OBRIEN.
         }

@@ -589,12 +589,12 @@ public static class SettingsCatalog
         {
             Key = ConfigurationKeys.NameDuplicateStrongMatch,
             Area = SettingAreas.Names,
-            Title = "New person who strongly matches an existing one",
-            Description = "What creating a name does when an existing name is a strong match no identifier settles, such as the same " +
-                          "names and date of birth. Confirm creates once the user confirms a different person; RequireReason also asks why. " +
-                          "The confirmation is audited either way.",
+            Title = "New name that strongly matches an existing one",
+            Description = "What creating or changing a name does when an existing name is a strong match no identifier settles, such as the " +
+                          "same names and date of birth, or an organization's name at the same premises. Confirm saves once the user confirms " +
+                          "a different person or organization; RequireReason also asks why. The confirmation is audited either way.",
             Kind = SettingKind.Choice,
-            AllowedValues = Choices((NameDuplicateStrongMatchModes.Confirm, "Confirm it is a different person"),
+            AllowedValues = Choices((NameDuplicateStrongMatchModes.Confirm, "Confirm it is a different person or organization"),
                                     (NameDuplicateStrongMatchModes.RequireReason, "Confirm and give a reason")),
             DefaultFor = _ => NameDuplicateStrongMatchModes.Default,
             ToCanonical = Trim,

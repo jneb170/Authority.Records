@@ -124,5 +124,6 @@ public sealed class CreateNameCommandValidator : AbstractValidator<CreateNameCom
         RuleFor(x => x.PremisesLocationId)
             .Null().WithMessage("Only an organization has premises. A person's address is added to the name once it is created.")
             .When(x => x.NameType == NameTypes.Person);
+        this.AddOrganizationIdentifierRules(x => x.Identifiers, x => x.NameType);
     }
 }

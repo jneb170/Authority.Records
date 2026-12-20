@@ -64,9 +64,13 @@ public sealed class NameMatchKeyProjectionHandler :
         await RefreshAsync(notification.RetiredNameId, cancellationToken);
     }
 
-    /// <summary>Only aliases, dates of birth and identifiers have keys; other detail changes nothing here.</summary>
+    /// <summary>
+    /// Only aliases, dates of birth, identifiers and addresses (an organization's premises rows, roadmap 1.13, D10) have keys;
+    /// other detail changes nothing here. A person's address writes no key, and the sync then finds nothing to change.
+    /// </summary>
     private Task RefreshForKindAsync(Guid nameId, string kind, CancellationToken cancellationToken) =>
         kind is NameProfileItemKinds.Alias or NameProfileItemKinds.AdditionalDateOfBirth or NameProfileItemKinds.Identifier
+            or NameProfileItemKinds.Address
             ? RefreshAsync(nameId, cancellationToken)
             : Task.CompletedTask;
 

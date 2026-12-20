@@ -47,6 +47,13 @@ public static class OrganizationIdentifierTypes
         PicklistDefaults.For(PicklistTypes.NameIdentifierType).Select(d => d.Value).Where(v => !AllSet.Contains(v)),
         StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The type's value as <see cref="All"/> spells it, for a value an item holds in any letter case; null for any other
+    /// value. Match keys and the matcher compare by it (D9, D10).
+    /// </summary>
+    public static string? Canonical(string? value) =>
+        value is null ? null : All.FirstOrDefault(v => string.Equals(v, value.Trim(), StringComparison.OrdinalIgnoreCase));
+
     /// <summary>True for an identifier type value that is an organization's.</summary>
     public static bool IsOrganizationValue(string? value) => value is not null && AllSet.Contains(value.Trim());
 

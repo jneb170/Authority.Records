@@ -607,6 +607,54 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.DoesNotContain("123-45-6789", ssn.GetRawText());
     }
 
+    [Fact]
+    public async Task AnOrganization_IsMatchedOnItsPremisesAndIdentifiers_OnCreate_AndWhenAnAddressGivesThePremises()
+    {
+        var agency = Guid.NewGuid();
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var fein = await host.AddPicklistItemAsync(agency, Modules.Records.Domain.Common.PicklistTypes.NameIdentifierType,
+            Modules.Records.Domain.Common.OrganizationIdentifierTypes.Fein, "Federal employer identification number");
+        var premisesType = await host.AddPicklistItemAsync(agency, Modules.Records.Domain.Common.PicklistTypes.NameAddressType,
+            Modules.Records.Domain.Common.NameAddressTypes.Premises, "Premises (where it operates)");
+        var store = await CreateLocationAsync(client, $"{Unique("Preston")} Rd");
+        var name = Unique("Walgreens");
+        const string number = "852963741"; // another value than the identifier search test's, so neither finds the other's names
+        var identifiers = new[] { new { identifierTypeId = fein, value = "85-2963741", issuingAuthority = "IRS" } };
+        var existing = await CreateNameAsync(client, new { nameType = "Business", lastOrBusinessName = name, premisesLocationId = store, identifiers });
+
+        // The same name at the same premises: a 409 that lists the store and never echoes the number.
+        var problem = await Problem.ReadAsync(await client.PostAsync("/api/v1/names",
+            new { nameType = "Business", lastOrBusinessName = name + " Co.", premisesLocationId = store, identifiers }), HttpStatusCode.Conflict);
+        Assert.Equal("name.possible-duplicate", Problem.Code(problem));
+        var match = Assert.Single(problem.GetProperty("matches").EnumerateArray());
+        Assert.Equal(existing, match.GetProperty("candidate").GetProperty("nameId").GetGuid());
+        Assert.Contains(match.GetProperty("candidate").GetProperty("evidence").EnumerateArray(), e => e.GetProperty("code").GetString() == "ORG_NAME_PREMISES");
+        Assert.DoesNotContain(number, problem.GetRawText());
+        Assert.DoesNotContain("85-2963741", problem.GetRawText());
+
+        // Another name with the same number, elsewhere: a chain's place, created at once; its identifier is saved.
+        var other = await CreateNameAsync(client, new { nameType = "Business", lastOrBusinessName = Unique("Duane Reade"), identifiers });
+        var profile = await (await client.GetAsync($"/api/v1/names/{other}/profile")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Single(profile.GetProperty("identifiers").EnumerateArray());
+
+        // Its premises given later at the store: the same number there is strong, a 409, then saved once reviewed.
+        var address = new { locationId = store, addressTypeId = premisesType };
+        var onEdit = await Problem.ReadAsync(await client.PostAsync($"/api/v1/names/{other}/addresses", address), HttpStatusCode.Conflict);
+        Assert.Equal("name.possible-duplicate", Problem.Code(onEdit));
+        Assert.Contains(Assert.Single(onEdit.GetProperty("matches").EnumerateArray()).GetProperty("candidate").GetProperty("evidence").EnumerateArray(),
+            e => e.GetProperty("code").GetString() == "ORG_ID_PREMISES");
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/names/{other}/addresses",
+            new { address.locationId, address.addressTypeId, reviewedMatchNameIds = new[] { existing } })).StatusCode);
+
+        // Search before create takes the identifiers in its body; a person sent with them is a 400.
+        var matches = await (await client.PostAsync("/api/v1/names/matches",
+            new { nameType = "Business", lastOrBusinessName = Unique("Unrelated"), identifiers })).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(new[] { existing, other }.Order(), matches.EnumerateArray().Select(m => m.GetProperty("nameId").GetGuid()).Order());
+        var onPerson = await Problem.ReadAsync(await client.PostAsync("/api/v1/names",
+            new { nameType = "Person", lastOrBusinessName = Unique("Reyes"), identifiers }), HttpStatusCode.BadRequest);
+        Assert.True(onPerson.GetProperty("errors").TryGetProperty("Identifiers", out _), onPerson.GetRawText());
+    }
+
     private static string Unique(string last) => $"{last}-{Guid.NewGuid():N}"[..(last.Length + 9)];
 
     private static async Task<Guid> CreateLocationAsync(ApiClient client, string street)

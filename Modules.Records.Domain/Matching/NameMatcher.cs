@@ -46,14 +46,18 @@ public static class NameMatcher
         var evidence = new List<MatchEvidence>();
         AddIdentifierEvidence(probe, candidate, evidence);
 
-        if (!probe.IsUnidentified && !candidate.IsUnidentified)
+        if (probe.NameType == NameTypes.Business)
         {
-            var nameRelated = probe.NameType == NameTypes.Business
-                ? AddBusinessNameEvidence(probe, candidate, evidence)
-                : AddPersonNameEvidence(probe, candidate, nicknames, evidence);
-
-            if (nameRelated)
-                AddContactEvidence(probe, candidate, evidence);
+            // An organization (roadmap 1.13, D9): its premises make the same name, or the same company-wide number, strong.
+            var samePremises = Premises(probe).Overlaps(Premises(candidate));
+            AddOrganizationIdentifierEvidence(probe, candidate, samePremises, evidence);
+            if (AddBusinessNameEvidence(probe, candidate, samePremises, evidence, out var countedPremises))
+                AddContactEvidence(probe, candidate, evidence, addressCounted: countedPremises);
+        }
+        else if (!probe.IsUnidentified && !candidate.IsUnidentified)
+        {
+            if (AddPersonNameEvidence(probe, candidate, nicknames, evidence))
+                AddContactEvidence(probe, candidate, evidence, addressCounted: false);
         }
 
         if (probe.NameType != NameTypes.Business
@@ -323,23 +327,33 @@ public static class NameMatcher
         return names;
     }
 
-    private static bool AddBusinessNameEvidence(NameMatchProfile probe, NameMatchProfile candidate, List<MatchEvidence> evidence)
+    /// <summary>
+    /// The organization's names, each with the forms it is compared by: a name as entered gives its organization form
+    /// (<see cref="MatchNormalizer.OrganizationName"/>) and the joined form names had before (<see cref="MatchNormalizer.Name"/>),
+    /// so a name whose keys were written before the organization form still matches; a stored key gives itself
+    /// (<see cref="NameMatchAlias.IsKey"/>). The same name is any form in common (D9, D10).
+    /// </summary>
+    /// <returns>True when the names are related at all, so contact evidence can count.</returns>
+    private static bool AddBusinessNameEvidence(
+        NameMatchProfile probe, NameMatchProfile candidate, bool samePremises, List<MatchEvidence> evidence, out bool countedPremises)
     {
+        countedPremises = false;
         MatchEvidence? best = null;
         var bestUsedAlias = false;
+        var namesB = BusinessNames(candidate);
 
-        foreach (var (a, aliasA) in BusinessNames(probe))
+        foreach (var a in BusinessNames(probe))
         {
-            foreach (var (b, aliasB) in BusinessNames(candidate))
+            foreach (var b in namesB)
             {
-                MatchEvidence? found = a == b
-                    ? NameMatchEvidence.SameBusinessName
-                    : Soundex.Encode(a) == Soundex.Encode(b) ? NameMatchEvidence.SoundAlikeBusinessName : null;
+                MatchEvidence? found = a.Forms.Overlaps(b.Forms)
+                    ? samePremises ? NameMatchEvidence.SameOrganizationAtPremises : NameMatchEvidence.SameBusinessName
+                    : a.Soundexes.Overlaps(b.Soundexes) ? NameMatchEvidence.SoundAlikeBusinessName : null;
 
                 if (found is not null && (best is null || found.Points > best.Points))
                 {
                     best = found;
-                    bestUsedAlias = aliasA || aliasB;
+                    bestUsedAlias = a.IsAlias || b.IsAlias;
                 }
             }
         }
@@ -348,24 +362,101 @@ public static class NameMatcher
             return false;
 
         evidence.Add(best);
+        countedPremises = ReferenceEquals(best, NameMatchEvidence.SameOrganizationAtPremises);
         if (bestUsedAlias)
             evidence.Add(NameMatchEvidence.MatchedOnAlias);
         return true;
     }
 
-    private static List<(string Name, bool IsAlias)> BusinessNames(NameMatchProfile profile) =>
-        new[] { (Name: MatchNormalizer.Name(profile.LastOrBusinessName), IsAlias: false) }
-            .Concat(profile.Aliases.Select(a => (Name: MatchNormalizer.Name(a.LastOrBusinessName), IsAlias: true)))
-            .Where(n => n.Name.Length > 0)
+    private static List<BusinessName> BusinessNames(NameMatchProfile profile)
+    {
+        var names = new List<BusinessName>();
+        Add(profile.LastOrBusinessName, isKey: false, isAlias: false);
+        foreach (var alias in profile.Aliases)
+            Add(alias.LastOrBusinessName, alias.IsKey, isAlias: true);
+        return names;
+
+        void Add(string? value, bool isKey, bool isAlias)
+        {
+            var forms = isKey
+                ? new HashSet<string>(StringComparer.Ordinal) { (value ?? string.Empty).Trim() }
+                : new HashSet<string>([MatchNormalizer.OrganizationName(value), MatchNormalizer.Name(value)], StringComparer.Ordinal);
+            forms.RemoveWhere(f => f.Length == 0);
+            if (forms.Count == 0)
+                return;
+
+            var soundexes = forms.Select(Soundex.Encode).Where(c => c.Length > 0).ToHashSet(StringComparer.Ordinal);
+            names.Add(new BusinessName(forms, soundexes, isAlias));
+        }
+    }
+
+    /// <summary>An organization's premises (D7): its primary and secondary location and its current premises rows.</summary>
+    private static HashSet<Guid> Premises(NameMatchProfile profile) =>
+        profile.LocationIds.Concat(profile.PremisesLocationIds).Where(id => id != Guid.Empty).ToHashSet();
+
+    /// <summary>
+    /// An organization's identifiers (D9). A company-wide number (a federal employer identification number, or a state taxpayer
+    /// number from the same state or with its state missing on one record) is moderate, strong at the same premises, since every
+    /// place of a chain shares it; a per-place number (a sales tax permit, a license) from the same issuer, or with the issuer
+    /// missing on one record, is moderate. When each record holds exactly one federal employer identification number, or exactly
+    /// one state taxpayer number from the same state, and they differ, that counts against; a per-place number never does, and
+    /// neither does a record holding two of one kind.
+    /// </summary>
+    private static void AddOrganizationIdentifierEvidence(
+        NameMatchProfile probe, NameMatchProfile candidate, bool samePremises, List<MatchEvidence> evidence)
+    {
+        var a = OrganizationIdentifiers(probe);
+        var b = OrganizationIdentifiers(candidate);
+        if (a.Count == 0 || b.Count == 0)
+            return;
+
+        bool Same(OrganizationIdentifier x, OrganizationIdentifier y) =>
+            x.Type == y.Type && x.Number == y.Number
+            && (x.Type == OrganizationIdentifierTypes.Fein || x.Issuer.Length == 0 || y.Issuer.Length == 0 || x.Issuer == y.Issuer);
+
+        if (a.Any(x => OrganizationIdentifierTypes.CompanyWide.Contains(x.Type) && b.Any(y => Same(x, y))))
+            evidence.Add(samePremises
+                ? NameMatchEvidence.SameOrganizationIdentifierAtPremises
+                : NameMatchEvidence.SameOrganizationIdentifier);
+
+        if (a.Any(x => OrganizationIdentifierTypes.PerPlace.Contains(x.Type) && b.Any(y => Same(x, y))))
+            evidence.Add(NameMatchEvidence.SamePlaceIdentifier);
+
+        if (Differ(OrganizationIdentifierTypes.Fein) || Differ(OrganizationIdentifierTypes.StateTaxpayerId))
+            evidence.Add(NameMatchEvidence.DifferentOrganizationIdentifier);
+
+        bool Differ(string type)
+        {
+            // A federal number has one issuer; a state's numbers are compared only within one state.
+            var ofA = a.Where(x => x.Type == type).DistinctBy(x => type == OrganizationIdentifierTypes.Fein ? x.Number : x.Number + "|" + x.Issuer).ToList();
+            var ofB = b.Where(x => x.Type == type).DistinctBy(x => type == OrganizationIdentifierTypes.Fein ? x.Number : x.Number + "|" + x.Issuer).ToList();
+            return ofA.Count == 1 && ofB.Count == 1 && ofA[0].Number != ofB[0].Number
+                   && (type == OrganizationIdentifierTypes.Fein || (ofA[0].Issuer.Length > 0 && ofA[0].Issuer == ofB[0].Issuer));
+        }
+    }
+
+    /// <summary>A profile's organization identifiers: of the four types, normalized, with a number.</summary>
+    private static List<OrganizationIdentifier> OrganizationIdentifiers(NameMatchProfile profile) =>
+        profile.OrganizationIdentifiers
+            .Select(i => (Type: OrganizationIdentifierTypes.Canonical(i.TypeCode), i))
+            .Where(x => x.Type is not null)
+            .Select(x => new OrganizationIdentifier(x.Type!, MatchNormalizer.Identifier(x.i.Number), MatchNormalizer.Identifier(x.i.IssuingAuthority)))
+            .Where(i => i.Number.Length > 0)
+            .Distinct()
             .ToList();
 
-    private static void AddContactEvidence(NameMatchProfile probe, NameMatchProfile candidate, List<MatchEvidence> evidence)
+    private static void AddContactEvidence(NameMatchProfile probe, NameMatchProfile candidate, List<MatchEvidence> evidence, bool addressCounted)
     {
         var phonesA = probe.Phones.Select(MatchNormalizer.Phone).Where(p => p.Length > 0).ToHashSet();
         if (candidate.Phones.Select(MatchNormalizer.Phone).Any(phonesA.Contains))
             evidence.Add(NameMatchEvidence.SameNameAndPhone);
 
-        if (probe.LocationIds.Any(id => id != Guid.Empty && candidate.LocationIds.Contains(id)))
+        // An organization's address is its premises; the same name at them has counted already when it is strong.
+        if (addressCounted)
+            return;
+        var addressesA = probe.NameType == NameTypes.Business ? Premises(probe) : probe.LocationIds.Where(id => id != Guid.Empty).ToHashSet();
+        var addressesB = candidate.NameType == NameTypes.Business ? Premises(candidate) : candidate.LocationIds.ToHashSet();
+        if (addressesA.Overlaps(addressesB))
             evidence.Add(NameMatchEvidence.SameNameAndAddress);
     }
 
@@ -376,4 +467,12 @@ public static class NameMatcher
     }
 
     private sealed record PersonName(IReadOnlyList<string> LastForms, string First, bool IsAlias);
+
+    private sealed record BusinessName(HashSet<string> Forms, HashSet<string> Soundexes, bool IsAlias);
+
+    /// <summary>An organization identifier as compared: its canonical type, upper-case letters and digits only.</summary>
+    private sealed record OrganizationIdentifier(string Type, string Number, string Issuer)
+    {
+        public override string ToString() => $"{nameof(OrganizationIdentifier)} ({Type})";
+    }
 }

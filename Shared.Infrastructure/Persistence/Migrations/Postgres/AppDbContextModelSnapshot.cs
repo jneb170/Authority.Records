@@ -1187,6 +1187,20 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("OrganizationIdentifierIssuerKey")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("OrganizationIdentifierKey")
+                        .HasMaxLength(70)
+                        .HasColumnType("character varying(70)");
+
+                    b.Property<Guid?>("PremisesLocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("PremisesToDate")
+                        .HasColumnType("date");
+
                     b.Property<Guid>("SourceItemId")
                         .HasColumnType("uuid");
 
@@ -1215,6 +1229,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("JurisdictionId", "DriversLicenseKey");
 
                     b.HasIndex("JurisdictionId", "FbiNumberKey");
+
+                    b.HasIndex("JurisdictionId", "OrganizationIdentifierKey");
 
                     b.HasIndex("JurisdictionId", "StateIdKey");
 

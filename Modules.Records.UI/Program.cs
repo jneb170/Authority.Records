@@ -97,6 +97,11 @@ builder.Services.AddHostedService<UserSessionSweeper>();
 // started (after migrations and the demo seeder), so a large database never delays /health. No-op once filled.
 builder.Services.AddHostedService<RecordTimeBackfillService>();
 
+// Roadmap 1.13 PR 3b (D10, A6): once, rewrite the match keys of the organizations already in the index (the organization
+// form of the name, identifier and premises rows), then ask for a full duplicate scan. In the background once the app has
+// started, so a large index never delays /health; until it has run the finder looks names up by both forms.
+builder.Services.AddHostedService<Shared.Infrastructure.Persistence.OrganizationMatchKeyBackfillService>();
+
 // Report facts (roadmap 1.21, D34): the first fill of every agency, the hourly refresh and the records a save queued.
 // Registered here, in the one deployed host, so two processes never work the queue at once.
 builder.Services.Configure<Shared.Infrastructure.Reports.ReportFactsWorkerOptions>(

@@ -1,4 +1,5 @@
 using FluentValidation;
+using Modules.Records.Application.Names.Organizations;
 using Modules.Records.Application.Names.Validators;
 using Modules.Records.Domain.Common;
 
@@ -20,5 +21,6 @@ public sealed class FindNameMatchesQueryValidator : AbstractValidator<FindNameMa
         RuleFor(x => x.Phone).MaximumLength(25);
         RuleFor(x => x.SocialSecurityNumber).ValidSocialSecurityNumber();
         RuleFor(x => x.MaxResults).InclusiveBetween(1, FindNameMatchesQuery.MaxAllowedResults);
+        this.AddOrganizationIdentifierRules(x => x.Identifiers, x => x.NameType);
     }
 }

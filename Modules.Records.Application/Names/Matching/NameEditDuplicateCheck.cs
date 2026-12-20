@@ -14,9 +14,10 @@ namespace Modules.Records.Application.Names.Matching;
 /// The duplicate check on create (<see cref="NameCreateDuplicateCheck"/>, issue #128) applied to an
 /// edit that changes what a name is matched on, so that editing an existing record is not a way
 /// around it. It runs only when the edit changes an identifier (driver licence number or state, SSN,
-/// FBI number, SID) or the name, date of birth or sex, and with the same rules and agency settings as a
-/// create: the same identifier and the same name blocks by default, the same SSN needs a reason, the
-/// same name and date of birth needs confirming.
+/// FBI number, SID) or the name, date of birth or sex, or an organization's premises or identifiers
+/// (roadmap 1.13, D9), and with the same rules and agency settings as a create: the same identifier and
+/// the same name blocks by default, the same SSN needs a reason, the same name and date of birth, or an
+/// organization's same name or company-wide number at the same premises, needs confirming.
 /// <para>
 /// A match counts only when the edit makes it: when the record's stored values already matched that
 /// name as strongly, the pair was there before the edit, and the duplicate review queue is where it is
@@ -27,16 +28,21 @@ internal sealed class NameEditDuplicateCheck
 {
     private readonly IApplicationDbContext _db;
     private readonly ITenantProvider _tenantProvider;
+    private readonly DateOnly _today;
 
-    public NameEditDuplicateCheck(IApplicationDbContext db, ITenantProvider tenantProvider)
+    /// <param name="today">The agency's date, which an organization's premises row must not have ended before (D7).</param>
+    public NameEditDuplicateCheck(IApplicationDbContext db, ITenantProvider tenantProvider, DateOnly today)
     {
         _db = db;
         _tenantProvider = tenantProvider;
+        _today = today;
     }
+
+    private NameMatchFinder Finder() => new(_db, today: _today);
 
     /// <summary>The record's profile as the index holds it now: its values before the edit. Null when the index has no entry for it.</summary>
     public Task<NameMatchProfile?> StoredProfileAsync(Guid jurisdictionId, Guid nameId, CancellationToken cancellationToken) =>
-        new NameMatchFinder(_db).ProfileOfAsync(jurisdictionId, nameId, cancellationToken);
+        Finder().ProfileOfAsync(jurisdictionId, nameId, cancellationToken);
 
     /// <summary>True when an edit from <paramref name="before"/> to <paramref name="after"/> changes a value the create check matches on.</summary>
     public static bool ChangesWhatIsMatched(NameMatchProfile? before, NameMatchProfile after)
@@ -54,8 +60,28 @@ internal sealed class NameEditDuplicateCheck
                || before.DriversLicenseStateId != after.DriversLicenseStateId
                || MatchNormalizer.Digits(before.SocialSecurityNumber) != MatchNormalizer.Digits(after.SocialSecurityNumber)
                || MatchNormalizer.Identifier(before.FbiNumber) != MatchNormalizer.Identifier(after.FbiNumber)
-               || !StateIdKeys(before).SetEquals(StateIdKeys(after));
+               || !StateIdKeys(before).SetEquals(StateIdKeys(after))
+               || (after.NameType == NameTypes.Business && ChangesWhatAnOrganizationIsMatchedOn(before, after));
     }
+
+    /// <summary>
+    /// An organization's own matching (roadmap 1.13, D9): its organization form, its premises (the primary and secondary
+    /// location and the current premises rows) and its organization identifiers.
+    /// </summary>
+    private static bool ChangesWhatAnOrganizationIsMatchedOn(NameMatchProfile before, NameMatchProfile after) =>
+        MatchNormalizer.OrganizationName(before.LastOrBusinessName) != MatchNormalizer.OrganizationName(after.LastOrBusinessName)
+        || !PremisesOf(before).SetEquals(PremisesOf(after))
+        || !OrganizationIdentifierKeys(before).SetEquals(OrganizationIdentifierKeys(after));
+
+    private static HashSet<Guid> PremisesOf(NameMatchProfile profile) =>
+        profile.LocationIds.Concat(profile.PremisesLocationIds).Where(id => id != Guid.Empty).ToHashSet();
+
+    private static HashSet<(string Key, string Issuer)> OrganizationIdentifierKeys(NameMatchProfile profile) =>
+        profile.OrganizationIdentifiers
+            .Select(i => (Key: NameMatchKeyReadModel.OrganizationIdentifierKeyOf(i.TypeCode, i.Number), Issuer: MatchNormalizer.Identifier(i.IssuingAuthority)))
+            .Where(k => k.Key is not null)
+            .Select(k => (k.Key!, k.Issuer))
+            .ToHashSet();
 
     /// <summary>
     /// Stops the edit with a <see cref="PossibleDuplicateNameException"/> while a match it makes has
@@ -76,7 +102,7 @@ internal sealed class NameEditDuplicateCheck
         if (!ChangesWhatIsMatched(before, after))
             return [];
 
-        var finder = new NameMatchFinder(_db);
+        var finder = Finder();
         var scored = await finder.FindAsync(jurisdictionId, after, excludeNameId: nameId, cancellationToken);
         if (scored.Count == 0)
             return [];
@@ -167,7 +193,18 @@ internal sealed class NameEditDuplicateCheck
         (MatchNormalizer.Identifier(stateId.Number), MatchNormalizer.Identifier(stateId.IssuingAuthority));
 
     /// <summary>The same profile with other SIDs.</summary>
-    public static NameMatchProfile WithStateIds(NameMatchProfile p, IReadOnlyCollection<NameMatchStateId> stateIds) => new()
+    public static NameMatchProfile WithStateIds(NameMatchProfile p, IReadOnlyCollection<NameMatchStateId> stateIds) =>
+        With(p, stateIds: stateIds);
+
+    /// <summary>
+    /// The same profile with other SIDs, premises rows (<see cref="NameMatchProfile.PremisesLocationIds"/>) or organization
+    /// identifiers: each left null is kept.
+    /// </summary>
+    public static NameMatchProfile With(
+        NameMatchProfile p,
+        IReadOnlyCollection<NameMatchStateId>? stateIds = null,
+        IReadOnlyCollection<Guid>? premisesLocationIds = null,
+        IReadOnlyCollection<NameMatchOrganizationIdentifier>? organizationIdentifiers = null) => new()
     {
         NameType = p.NameType,
         LastOrBusinessName = p.LastOrBusinessName,
@@ -183,7 +220,9 @@ internal sealed class NameEditDuplicateCheck
         IsUnidentified = p.IsUnidentified,
         Aliases = p.Aliases,
         AdditionalDatesOfBirth = p.AdditionalDatesOfBirth,
-        StateIds = stateIds
+        StateIds = stateIds ?? p.StateIds,
+        PremisesLocationIds = premisesLocationIds ?? p.PremisesLocationIds,
+        OrganizationIdentifiers = organizationIdentifiers ?? p.OrganizationIdentifiers
     };
 
     /// <summary>

@@ -65,13 +65,17 @@ internal static class NameProfileApiEndpoints
         Item<NameIdentifierRequest>(names, "identifiers", NameProfileItemKinds.Identifier, "an identifier other than the name's own",
             (id, itemId, r) => new SaveNameIdentifierCommand(id, itemId, r.IdentifierTypeId ?? Guid.Empty, r.Value ?? string.Empty, r.IssuingAuthority,
                 ReviewedMatchNameIds: r.ReviewedMatchNameIds, NotDuplicateReason: r.NotDuplicateReason),
-            "A Social Security Number is refused: it goes in the name's own SSN field. A state identification number is checked for "
-            + "duplicates as a create is (409 name.possible-duplicate, then send reviewedMatchNameIds and, when asked, notDuplicateReason).");
+            "A Social Security Number is refused: it goes in the name's own SSN field. A state identification number, and an "
+            + "organization's identifier (roadmap 1.13), is checked for duplicates as a create is (409 name.possible-duplicate, then "
+            + "send reviewedMatchNameIds and, when asked, notDuplicateReason).");
         Item<NameScarMarkTattooRequest>(names, "scars-marks-tattoos", NameProfileItemKinds.ScarMarkTattoo, "a scar, mark or tattoo",
             (id, itemId, r) => new SaveNameScarMarkTattooCommand(id, itemId, r.TypeId, r.BodyLocationId, r.Description ?? string.Empty));
         Item<NameAddressRequest>(names, "addresses", NameProfileItemKinds.Address, "an address",
-            (id, itemId, r) => new SaveNameAddressCommand(id, itemId, r.LocationId ?? Guid.Empty, r.AddressTypeId, r.FromDate, r.ToDate),
-            "The address is a location in the Master Location Index; choosing a new one needs location.read.");
+            (id, itemId, r) => new SaveNameAddressCommand(id, itemId, r.LocationId ?? Guid.Empty, r.AddressTypeId, r.FromDate, r.ToDate,
+                ReviewedMatchNameIds: r.ReviewedMatchNameIds, NotDuplicateReason: r.NotDuplicateReason),
+            "The address is a location in the Master Location Index; choosing a new one needs location.read. An organization's "
+            + "premises (an address of the Premises type) is checked for duplicates as a create is (roadmap 1.13): 409 "
+            + "name.possible-duplicate, then send reviewedMatchNameIds and, when asked, notDuplicateReason.");
         Item<NameEmailRequest>(names, "emails", NameProfileItemKinds.Email, "an e-mail address",
             (id, itemId, r) => new SaveNameEmailCommand(id, itemId, r.Address ?? string.Empty));
         Item<NameEmployerRequest>(names, "employers", NameProfileItemKinds.Employer, "an employer",
@@ -360,12 +364,18 @@ public sealed record NameIdentifierRequest(
 /// <summary>A scar, mark or tattoo, and where it is.</summary>
 public sealed record NameScarMarkTattooRequest(Guid? TypeId, Guid? BodyLocationId, string? Description);
 
-/// <summary>An address of the name: a location in the Master Location Index, with its type and when it applied.</summary>
+/// <summary>
+/// An address of the name: a location in the Master Location Index, with its type and when it applied. An organization's
+/// premises that makes it match another organization is a 409 as on create; send the reviewed candidates and, when asked,
+/// a reason.
+/// </summary>
 public sealed record NameAddressRequest(
     Guid? LocationId,
     Guid? AddressTypeId = null,
     [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? FromDate = null,
-    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? ToDate = null);
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? ToDate = null,
+    IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
+    string? NotDuplicateReason = null);
 
 /// <summary>An e-mail address.</summary>
 public sealed record NameEmailRequest(string? Address)
