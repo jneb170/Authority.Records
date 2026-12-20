@@ -485,20 +485,23 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
 
     /// <summary>
     /// Adds an alias, with the dates it was used when known (roadmap 1.13, D6). The same name already on record (ignoring
-    /// case) is returned instead when no dates are given or they are its own; given other dates, it is refused as already on
-    /// the name (a name has one row: <see cref="UpdateAlias"/> corrects its dates), never returned with the dates dropped.
+    /// case) is returned instead when no dates are given or they are its own; given other dates (none, sent as such,
+    /// included), it is refused as already on the name (a name has one row: <see cref="UpdateAlias"/> corrects its dates),
+    /// never returned with the dates sent dropped.
     /// </summary>
+    /// <param name="dates">The dates the name was used, when the caller sent them; null when it sent none.</param>
     public NameAlias AddAlias(
         Guid? aliasTypeId, string lastOrBusinessName, string? firstName, string? middleName,
-        SourceReport? source, IModificationContext context, DateTime? fromDate = null, DateTime? toDate = null)
+        SourceReport? source, IModificationContext context, (DateTime? FromDate, DateTime? ToDate)? dates = null)
     {
         EnsureCanEditProfile(NameProfileItemKinds.Alias, context);
+        var (fromDate, toDate) = dates ?? (null, null);
         NameProfileItem.EnsureDateRange(fromDate, toDate);
 
         var existing = _aliases.FirstOrDefault(a => !a.IsRemoved && a.IsSameAs(lastOrBusinessName, firstName, middleName));
         if (existing is not null)
         {
-            if ((fromDate is not null || toDate is not null) && (existing.FromDate != fromDate?.Date || existing.ToDate != toDate?.Date))
+            if (dates is not null && (existing.FromDate != fromDate?.Date || existing.ToDate != toDate?.Date))
                 throw Duplicate(NameProfileItemKinds.Alias);
             return existing;
         }

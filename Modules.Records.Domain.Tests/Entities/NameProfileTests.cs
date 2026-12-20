@@ -462,13 +462,13 @@ public sealed class NameProfileTests
         var name = Business();
 
         var alias = name.AddAlias(null, "Acme Holdings", null, null, null, Context,
-            fromDate: new DateTime(2019, 3, 1, 15, 30, 0), toDate: new DateTime(2021, 6, 30));
+            (new DateTime(2019, 3, 1, 15, 30, 0), new DateTime(2021, 6, 30)));
 
         Assert.Equal((new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)), (alias.FromDate, alias.ToDate));
         Assert.Equal("name.profile.date.range", Assert.Throws<DomainException>(() =>
-            name.AddAlias(null, "Acme Ltd", null, null, null, Context, new DateTime(2021, 1, 2), new DateTime(2021, 1, 1))).Code);
+            name.AddAlias(null, "Acme Ltd", null, null, null, Context, (new DateTime(2021, 1, 2), new DateTime(2021, 1, 1)))).Code);
         Assert.Equal("name.profile.date.future", Assert.Throws<DomainException>(() =>
-            name.AddAlias(null, "Acme Ltd", null, null, null, Context, fromDate: DateTime.UtcNow.Date.AddDays(2))).Code);
+            name.AddAlias(null, "Acme Ltd", null, null, null, Context, (DateTime.UtcNow.Date.AddDays(2), null))).Code);
         Assert.Equal("name.profile.date.range", Assert.Throws<DomainException>(() =>
             name.UpdateAlias(alias.Id, null, "Acme Holdings", null, null, null, Context, (new DateTime(2021, 1, 2), new DateTime(2021, 1, 1)))).Code);
         // A refused correction leaves the row as it was.
@@ -478,9 +478,12 @@ public sealed class NameProfileTests
         // The same name added again comes back, without dates or with its own; with other dates it is refused, never
         // returned with them dropped.
         Assert.Same(alias, name.AddAlias(null, "ACME HOLDINGS", null, null, null, Context));
-        Assert.Same(alias, name.AddAlias(null, "Acme Holdings", null, null, null, Context, new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)));
+        Assert.Same(alias, name.AddAlias(null, "Acme Holdings", null, null, null, Context, (new DateTime(2019, 3, 1), new DateTime(2021, 6, 30))));
         Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
-            name.AddAlias(null, "Acme Holdings", null, null, null, Context, new DateTime(2022, 1, 1))).Code);
+            name.AddAlias(null, "Acme Holdings", null, null, null, Context, (new DateTime(2022, 1, 1), null))).Code);
+        // No dates, sent as such, are other dates too.
+        Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
+            name.AddAlias(null, "Acme Holdings", null, null, null, Context, (null, null))).Code);
         Assert.Equal((new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)), (alias.FromDate, alias.ToDate));
         Assert.Single(name.Aliases);
     }
@@ -489,7 +492,7 @@ public sealed class NameProfileTests
     public void UpdateAlias_WithoutDates_KeepsTheStoredOnes_AndWithThem_ReplacesBoth()
     {
         var name = Business();
-        var alias = name.AddAlias(null, "Acme Holdings", null, null, null, Context, new DateTime(2019, 3, 1), new DateTime(2021, 6, 30));
+        var alias = name.AddAlias(null, "Acme Holdings", null, null, null, Context, (new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)));
 
         name.UpdateAlias(alias.Id, null, "Acme Holdings LLC", null, null, null, Context);
         Assert.Equal((new DateTime(2019, 3, 1), new DateTime(2021, 6, 30)), (alias.FromDate, alias.ToDate));

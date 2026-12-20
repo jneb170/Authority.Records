@@ -41,7 +41,7 @@ public sealed class SaveNameAliasHandler : IRequestHandler<SaveNameAliasCommand,
         else
         {
             id = name.AddAlias(request.AliasTypeId, request.LastOrBusinessName, request.FirstName, request.MiddleName, source,
-                _modificationContext, request.Dates?.FromDate, request.Dates?.ToDate).Id;
+                _modificationContext, request.Dates is { } sent ? (sent.FromDate, sent.ToDate) : null).Id;
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);

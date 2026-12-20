@@ -322,15 +322,18 @@ export function ItemDialog({
     if (sending) return;
     const found = checkItem(kind, values, today);
     // A row held from before the rule (roadmap 1.13, D8) keeps its stored type selected, which the server refuses on any
-    // correction: say so here, so the user chooses a type that fits or removes the row.
+    // correction: say so here, so the user chooses a type that fits or removes the row. A stored Social Security type is
+    // left to the server, whose answer names the SSN field.
+    const storedType =
+      editing.kind === 'identifiers' && editing.item
+        ? { value: editing.item.identifierTypeCode ?? '', label: editing.item.identifierTypeLabel ?? '' }
+        : undefined;
     if (
+      storedType &&
       editing.kind === 'identifiers' &&
-      editing.item &&
-      values.identifierTypeId === editing.item.identifierTypeId &&
-      refusedIdentifierType(isPerson)({
-        value: editing.item.identifierTypeCode ?? '',
-        label: editing.item.identifierTypeLabel ?? '',
-      })
+      values.identifierTypeId === editing.item?.identifierTypeId &&
+      !isSocialSecurityType(storedType) &&
+      refusedIdentifierType(isPerson)(storedType)
     )
       found.identifierTypeId = isPerson
         ? 'That type is an organization’s. Choose another type, or remove this identifier.'

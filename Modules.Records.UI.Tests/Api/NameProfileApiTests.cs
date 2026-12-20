@@ -423,6 +423,13 @@ public sealed class NameProfileApiTests(ApiTestHost host) : IClassFixture<ApiTes
         var kept = await JsonAsync(await officer.PutAsync($"{path}/{itemId}", new { aliasTypeId = trade, lastOrBusinessName = "Main Street Pharmacy" }));
         Assert.Equal((AliasTypes.TradeName, "2012-04-01", "2019-12-31"), Shown(kept.GetProperty("profile"), itemId));
 
+        // Added again with other dates (none, sent as such, included): refused, never answered with them dropped.
+        var again = await Problem.ReadAsync(await officer.PostAsync(path,
+            new { aliasTypeId = trade, lastOrBusinessName = "Main Street Pharmacy", toDate = (string?)null }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("name.profile.duplicate", Problem.Code(again));
+        Assert.Equal(itemId, (await JsonAsync(await officer.PostAsync(path,
+            new { aliasTypeId = trade, lastOrBusinessName = "Main Street Pharmacy" }))).GetProperty("itemId").GetGuid());
+
         var replaced = await JsonAsync(await officer.PutAsync($"{path}/{itemId}",
             new { aliasTypeId = trade, lastOrBusinessName = "Main Street Pharmacy", toDate = (string?)null }));
         Assert.Equal((AliasTypes.TradeName, null, null), Shown(replaced.GetProperty("profile"), itemId));
