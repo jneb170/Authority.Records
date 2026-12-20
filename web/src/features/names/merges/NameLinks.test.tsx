@@ -138,7 +138,10 @@ describe('NameLinks', () => {
     const { container } = show();
     const card = await screen.findByRole('region', { name: 'Linked records' });
     const [a, c, w] = (await within(card).findAllByRole('listitem')) as [HTMLElement, HTMLElement, HTMLElement];
-    expect(within(a).getByRole('link', { name: 'Arrest 26-000123' })).toHaveAttribute('href', '/app/arrests/by-number/10004');
+    expect(within(a).getByRole('link', { name: 'Arrest 26-000123' })).toHaveAttribute(
+      'href',
+      '/app/arrests/by-number/10004',
+    );
     expect(a).toHaveTextContent('11/20/2026');
     expect(within(a).getByRole('button', { name: 'Move to another name: Arrest 26-000123' })).toBeInTheDocument();
     expect(within(c).getByRole('link', { name: 'Citation C-1001' })).toHaveAttribute(

@@ -53,6 +53,7 @@ import './notice';
 import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from '../../components/DuplicateReview';
 import { ageOn, calendarDate, displayName, formatDate, formatHeight, todayIn } from './nameDisplay';
 import { Addresses, Card, Fact, Facts, NameFields, phone, type LabelOf } from './nameCards';
+import { OrganizationPanel } from './organizations/OrganizationPanel';
 import { formId } from './nameFields';
 import {
   nameFormLabels,
@@ -396,6 +397,18 @@ function NameProfile({
     }
   };
 
+  // The organization's type and closed date were saved under this edit's lock (OrganizationPanel): the name changed, so
+  // the screen takes the saved record, and the details save that follows is checked against the version this change
+  // made, as after a description (descriptionRecorded), only when nothing else had moved the version first.
+  const organizationSaved = async (saved: Name | undefined) => {
+    const before = name.version;
+    if (saved) {
+      queryClient.setQueryData(nameKeys.detail(name.id), saved);
+      if (baseVersion.current === before) baseVersion.current = saved.version;
+    }
+    await queryClient.invalidateQueries({ queryKey: nameKeys.all });
+  };
+
   // "Copy into the record": the lock first (Modify, unless already editing), then the proposal's details over the
   // form's, each marked changed so a read that lands meanwhile does not put the record's back. Nothing is saved.
   // With nothing unsaved, the record is read again once the lock is got, and the edit begins from that version: the
@@ -506,13 +519,13 @@ function NameProfile({
         </ol>
       </nav>
       <PageHeader
-        eyebrow={`${name.nameType === 'Business' ? 'Business' : 'Person'} · Name No. ${name.recordNumber}`}
+        eyebrow={`${name.nameType === 'Business' ? 'Organization' : 'Person'} · Name No. ${name.recordNumber}`}
         // A name merged away cannot be pinned (PinnableRecords leaves it out, and its pin state answers 404).
         pin={merged ? undefined : { recordType: 'Name', recordId: name.id }}
         title={title}
         meta={
           <span className={styles.headerMeta}>
-            <span className={styles.typeBadge}>{name.nameType}</span>
+            <span className={styles.typeBadge}>{name.nameType === 'Business' ? 'Organization' : 'Person'}</span>
             {age !== undefined && <span>Age {age}</span>}
             {deceased && <span>Deceased {formatDate(deceased)}</span>}
             {name.isUnidentified && <span>Unidentified person</span>}
@@ -731,6 +744,19 @@ function NameProfile({
         )}
 
         <aside className={styles.side} aria-label="About this record">
+          {/* Roadmap 1.13 PR 5a: the stored name's type and closed date, saved on their own under the lock (D2, D5). */}
+          {name.nameType === 'Business' && (
+            <OrganizationPanel
+              name={name}
+              editing={editing && !stale && !lock.takenOver}
+              canWrite={canEdit}
+              settings={settings}
+              today={today}
+              expectedVersion={baseVersion.current ?? name.version}
+              onSaved={organizationSaved}
+              onActivity={() => lock.noteActivity()}
+            />
+          )}
           {hasPermission(user, Permissions.recordsRead) && (
             <RecordPhotos
               owner={{ kind: 'name', id: name.id }}
@@ -793,16 +819,16 @@ function NameProfile({
 
       <ConfirmDialog
         isOpen={confirmBusiness}
-        title="Change this name to a business?"
-        confirmLabel="Change to a business"
+        title="Change this name to an organization?"
+        confirmLabel="Change to an organization"
         onCancel={() => setConfirmBusiness(false)}
         onConfirm={() => {
           setConfirmBusiness(false);
           form.setValue('nameType', 'Business', { shouldDirty: true });
         }}
       >
-        Saving it as a business clears the person-only details: names other than the business name, date and place of
-        birth, the physical description, identification and modus operandi.
+        Saving it as an organization clears the person-only details: names other than the organization’s name, date and
+        place of birth, the physical description, identification and modus operandi.
       </ConfirmDialog>
       <ConfirmDialog
         isOpen={confirmDelete}
@@ -867,9 +893,9 @@ function ReadView({
 }) {
   return (
     <div className={styles.column}>
-      <Card id="name-identity" title={isPerson ? 'Identity' : 'Business'}>
+      <Card id="name-identity" title={isPerson ? 'Identity' : 'Organization'}>
         <Facts>
-          <Fact label={isPerson ? 'Last name' : 'Business name'}>{name.lastOrBusinessName}</Fact>
+          <Fact label={isPerson ? 'Last name' : 'Organization name'}>{name.lastOrBusinessName}</Fact>
           {isPerson && (
             <>
               <Fact label="First name">{name.firstName}</Fact>

@@ -1,4 +1,4 @@
-import { isCurrentScreen, visibleNavigation } from './navigation';
+import { currentEntryOf, isCurrentScreen, navigation, onScreen, visibleNavigation, type NavEntry } from './navigation';
 
 describe('visibleNavigation', () => {
   const labels = (perms: string[], demo = false) =>
@@ -78,5 +78,44 @@ describe('isCurrentScreen', () => {
     expect(isCurrentScreen('/', '/names', screens)).toBe(false);
     expect(isCurrentScreen('/names', '/names/1', screens)).toBe(true);
     expect(isCurrentScreen('/names', '/namesake', screens)).toBe(false);
+  });
+});
+
+describe('currentEntryOf', () => {
+  const entries: NavEntry[] = [
+    { label: 'Names', icon: null, anyOf: [], to: '/names' },
+    {
+      label: 'Organizations',
+      icon: null,
+      anyOf: [],
+      to: '/organizations',
+      also: [{ path: '/names', search: { type: 'Business' } }, { path: '/names/classify' }],
+    },
+    { label: 'Possible duplicate names', icon: null, anyOf: [], to: '/names/duplicates' },
+  ];
+
+  it('picks the entry that names the page among its other screens, by path and search value', () => {
+    expect(currentEntryOf(entries, '/names', { type: 'Business', org: 'none' })).toBe('/organizations');
+    expect(currentEntryOf(entries, '/names/classify', { page: 2 })).toBe('/organizations');
+  });
+
+  it('falls back to the nearest entry by path', () => {
+    expect(currentEntryOf(entries, '/names', {})).toBe('/names');
+    expect(currentEntryOf(entries, '/names', { type: 'Person' })).toBe('/names');
+    expect(currentEntryOf(entries, '/names/abc', { type: 'Business' })).toBe('/names');
+    expect(currentEntryOf(entries, '/names/duplicates', {})).toBe('/names/duplicates');
+    expect(currentEntryOf(entries, '/incidents', {})).toBeUndefined();
+  });
+
+  it('keeps Organizations current from its list through a new organization and the classify screen', () => {
+    const menu = navigation.flatMap((section) => section.entries);
+    expect(currentEntryOf(menu, '/names', { type: 'Business' })).toBe('/organizations');
+    expect(currentEntryOf(menu, '/names/new', { type: 'Business' })).toBe('/organizations');
+    expect(currentEntryOf(menu, '/names/classify', {})).toBe('/organizations');
+    expect(currentEntryOf(menu, '/names/new', {})).toBe('/names');
+  });
+
+  it('matches a search value only as the same text', () => {
+    expect(onScreen({ path: '/names', search: { type: 'Business' } }, '/names', { type: ['Business'] })).toBe(false);
   });
 });

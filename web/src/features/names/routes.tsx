@@ -5,7 +5,9 @@
 // (requireRead, layout/areas.ts), except the new-name form for a role that may create names without reading them, and
 // the possible duplicate queue and the merge screen, which are name.merge's, as their Blazor pages were (classic
 // retirement B9).
-import { createRoute } from '@tanstack/react-router';
+import { createRoute, redirect } from '@tanstack/react-router';
+import { z } from 'zod';
+import { pageSizes } from '../../components/Pager';
 import { dropTypedFromAddress, urlSearchWithout, useTypedSearch } from '../../components/typedSearch';
 import { signedInRoute } from '../../routes/base';
 import { NameDuplicatesScreen } from './duplicates/NameDuplicatesScreen';
@@ -16,6 +18,7 @@ import { NameByNumberScreen } from './NameByNumberScreen';
 import { NameCreateScreen } from './NameCreateScreen';
 import { NameListScreen } from './NameListScreen';
 import { NameScreen } from './NameScreen';
+import { ClassifyOrganizationsScreen } from './organizations/ClassifyOrganizationsScreen';
 import {
   nameListSearch,
   nameTypedKeys,
@@ -101,4 +104,43 @@ const merge = createRoute({
   },
 });
 
-export const nameRoutes = [list, create, byNumber, duplicates, merge, detail] as const;
+// "Organizations" in the menu (roadmap 1.13 PR 5a): the Names list of organizations, which says so. No screen of its own:
+// an organization is a name (D1).
+const organizations = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/organizations',
+  beforeLoad: (ctx) => {
+    readable(ctx);
+    throw redirect({ to: '/names', search: { type: 'Business' }, replace: true });
+  },
+});
+
+// The organizations whose type is not recorded, to classify (D20): a static segment, ranked before $nameId. Read by
+// name.read; saving needs name.write, which the screen offers only to its holders.
+const classifySearch = z.object({
+  page: z.number().int().min(1).optional().catch(undefined),
+  size: z
+    .number()
+    .refine((n) => (pageSizes as readonly number[]).includes(n))
+    .optional()
+    .catch(undefined),
+});
+const classify = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/names/classify',
+  beforeLoad: readable,
+  validateSearch: classifySearch,
+  component: function ClassifyOrganizationsRoute() {
+    const search = classify.useSearch();
+    const navigate = classify.useNavigate();
+    return (
+      <ClassifyOrganizationsScreen
+        page={search.page ?? 1}
+        size={search.size ?? 50}
+        onPage={(page, size) => void navigate({ search: { page, size } })}
+      />
+    );
+  },
+});
+
+export const nameRoutes = [list, create, byNumber, duplicates, merge, classify, organizations, detail] as const;

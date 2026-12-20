@@ -58,6 +58,18 @@ export interface NavEntry {
   href?: string;
   /** Shown only where the server offers the demo (the Test Data page refuses otherwise). */
   demoOnly?: boolean;
+  /**
+   * Other screens this entry is current on, nearer than any entry's own path: Organizations is a redirect to the Names
+   * list of organizations, so it is current there, on a new organization started from it and on the classify screen,
+   * not Names.
+   */
+  also?: NavScreen[];
+}
+
+/** A screen by its path (exactly) and the search values it must carry. */
+export interface NavScreen {
+  path: string;
+  search?: Record<string, string>;
 }
 
 export interface NavSection {
@@ -86,6 +98,18 @@ export const navigation: NavSection[] = [
       { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], to: '/arrests' },
       { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], to: '/citations' },
       { label: 'Names', icon: icon(Users), anyOf: [Permissions.nameRead], to: '/names' },
+      // Roadmap 1.13 PR 5a: the Names list of organizations (an organization is a name, D1), under name.read as Names.
+      {
+        label: 'Organizations',
+        icon: icon(Building),
+        anyOf: [Permissions.nameRead],
+        to: '/organizations',
+        also: [
+          { path: '/names', search: { type: 'Business' } },
+          { path: '/names/new', search: { type: 'Business' } },
+          { path: '/names/classify' },
+        ],
+      },
       {
         label: 'Possible duplicate names',
         icon: icon(UsersRound),
@@ -230,6 +254,31 @@ export function isCurrentScreen(to: string, pathname: string, screens: readonly 
   if (to === '/') return pathname === '/';
   if (!under(pathname, to)) return false;
   return !screens.some((other) => other !== to && under(other, to) && under(pathname, other));
+}
+
+/** Whether the page at `pathname` with its `search` is `screen`: the same path, and each search value it names. */
+export function onScreen(screen: NavScreen, pathname: string, search: Readonly<Record<string, unknown>>): boolean {
+  return (
+    pathname === screen.path &&
+    Object.entries(screen.search ?? {}).every(
+      ([key, value]) => typeof search[key] === 'string' && search[key] === value,
+    )
+  );
+}
+
+/**
+ * The `to` of the one entry that is current: an entry naming the page among its `also` screens, else the nearest entry
+ * by path (`isCurrentScreen`); undefined when none is.
+ */
+export function currentEntryOf(
+  entries: readonly NavEntry[],
+  pathname: string,
+  search: Readonly<Record<string, unknown>>,
+): string | undefined {
+  const screens = entries.flatMap((entry) => (entry.to ? [entry.to] : []));
+  const claimed = entries.find((entry) => entry.to && entry.also?.some((screen) => onScreen(screen, pathname, search)));
+  if (claimed) return claimed.to;
+  return screens.find((to) => isCurrentScreen(to, pathname, screens));
 }
 
 /** The sections and entries this user may see; empty sections are dropped. */

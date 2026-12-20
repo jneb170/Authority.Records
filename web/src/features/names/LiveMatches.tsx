@@ -8,7 +8,7 @@ import { Button } from '../../components/Button';
 import { StatusMessage } from '../../components/StatusMessage';
 import { findMatches, type FindNameMatchesRequest } from './api';
 import { MatchCard, MatchList, type MatchCandidate } from '../../components/DuplicateReview';
-import type { NameFormValues } from './nameForm';
+import { identifierErrors, identifiersOf, type NameFormValues } from './nameForm';
 import styles from './names.module.css';
 
 /** The Blazor panel's number of candidates. */
@@ -17,7 +17,8 @@ const delayMs = 400;
 
 /**
  * What the check reads, as NameMatchPanel.razor sends it: person-only values as null for a business, the SSN only
- * once it has its nine digits, and nothing at all until the name has two letters.
+ * once it has its nine digits, and nothing at all until the name has two letters. An organization's premises and its
+ * complete identifiers go too (roadmap 1.13, D9: the same name or tax number at the same premises is a strong match).
  */
 export function matchRequest(v: NameFormValues): FindNameMatchesRequest | undefined {
   const last = v.lastOrBusinessName.trim();
@@ -38,6 +39,10 @@ export function matchRequest(v: NameFormValues): FindNameMatchesRequest | undefi
     socialSecurityNumber: p(ssnDigits.length === 9 ? v.ssn.trim() : null),
     phone: orNull(v.primaryPhone),
     isUnidentified: person && v.isUnidentified,
+    locationId: person ? null : orNull(v.premisesLocationId),
+    // Only once every entry is complete and checkable: a half-typed number would be refused (400) and hide the matches.
+    identifiers:
+      person || identifierErrors(v.identifiers).some((e) => Object.keys(e).length > 0) ? null : identifiersOf(v),
     maxResults,
   };
 }

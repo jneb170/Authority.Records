@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { MapPin, X } from 'lucide-react';
 import { Button } from './Button';
+import { RequiredMarker } from './fields';
 import { SearchComboBox } from './SearchComboBox';
 import { locationQuery, locationSearchQuery, type Location } from '../api/lookups';
 import { NewLocationDialog } from './NewLocationDialog';
@@ -32,13 +33,18 @@ export interface LocationPickerProps {
   error?: string | undefined;
   /** What the location is, when a screen has two ("Appearance location"); "Location" by default. */
   label?: string | undefined;
+  /** Marked required (the box, while none is chosen), as the other fields mark it; the form still checks it. */
+  isRequired?: boolean | undefined;
 }
 
 export function LocationPicker(props: LocationPickerProps) {
   if (!props.canRead)
     return (
       <div>
-        <p className={styles.fakeLabel}>{props.label ?? 'Location'}</p>
+        <p className={styles.fakeLabel}>
+          {props.label ?? 'Location'}
+          <RequiredMarker isRequired={props.isRequired} />
+        </p>
         <p className={styles.locationSub}>Your role cannot search or read locations, so one cannot be chosen here.</p>
       </div>
     );
@@ -54,6 +60,7 @@ function LocationSearch({
   agencyState,
   error,
   label = 'Location',
+  isRequired,
 }: LocationPickerProps) {
   const [text, setText] = useState('');
   const [creating, setCreating] = useState(false);
@@ -69,6 +76,7 @@ function LocationSearch({
       <SearchComboBox<Location>
         id={id}
         label={value ? `Change the ${label.toLowerCase()}` : label}
+        isRequired={Boolean(isRequired) && !value}
         placeholder="Part of the address or the place's name"
         description={search.isError ? 'Could not search the locations. Try again.' : undefined}
         error={error}

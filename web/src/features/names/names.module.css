@@ -552,3 +552,10 @@
   padding-top: var(--space-3);
   border-top: var(--border-width) solid var(--color-border);
 }
+
+/* The Names list's organization type, with its closed date under it (roadmap 1.13 PR 5a). */
+.orgType {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}

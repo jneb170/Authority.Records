@@ -14,9 +14,12 @@ import { SelectField } from '../../components/fields';
 import { locationQuery, NamePicklists, type Name } from './api';
 import { fieldId } from '../../components/form';
 import { FormHeightField } from '../../components/HeightField';
-import { FormCheckbox, FormPicklist, FormText, SsnField, formId } from './nameFields';
+import { Card, FormCheckbox, FormPicklist, FormText, SsnField, formId } from './nameFields';
+
+export { Card };
 import { fingerprintMaxLength, modusOperandiMaxLength, nameFormLabels, type NameFormValues } from './nameForm';
 import { usePicklistOptions } from './picklists';
+import { IdentifiersCard, OrganizationTypeField, PremisesCard } from './organizations/OrganizationCreateFields';
 import styles from './names.module.css';
 
 export type LabelOf = (type: string, id: string | null | undefined) => string | undefined;
@@ -29,6 +32,8 @@ export function NameFields({
   labelOf,
   nameType,
   onNameType,
+  organizationRequired,
+  showIdentifierErrors = false,
 }: {
   control: Control<NameFormValues>;
   isReadOnly: boolean;
@@ -38,10 +43,18 @@ export function NameFields({
   labelOf: LabelOf;
   nameType: string;
   onNameType: (t: string) => void;
+  /**
+   * On create only: what the agency requires of a new organization (OrganizationRequiredFields, roadmap 1.13 D18). Its
+   * presence also asks for the organization's own parts: the type first, the premises and the identifiers.
+   */
+  organizationRequired?: readonly string[] | undefined;
+  /** The identifier entries' own errors, once a create was tried. */
+  showIdentifierErrors?: boolean;
 }) {
   const b = { control, isReadOnly };
-  // An organization holding a type or a closed date cannot become a person: the server refuses it (roadmap 1.13, D2), and
-  // the screens have no field to clear them until 1.13 PR 5.
+  const newOrganization = !isPerson && !name && organizationRequired !== undefined;
+  // An organization holding a type or a closed date cannot become a person: the server refuses it (roadmap 1.13, D2).
+  // The profile's "Type and closed date" card clears them first.
   const staysOrganization = name?.nameType === 'Business' && (name.organizationType != null || name.closedOn != null);
   const pick = (type: string, field: keyof NameFormValues, stored: string | null | undefined) => ({
     ...b,
@@ -61,29 +74,36 @@ export function NameFields({
 
   return (
     <>
-      <Card id="name-identity" title={isPerson ? 'Identity' : 'Business'}>
+      <Card id="name-identity" title={isPerson ? 'Identity' : 'Organization'}>
         <div className={styles.fieldGrid}>
           {!isReadOnly && (
             <SelectField
               id={fieldId(formId, 'nameType')}
               label="Name type"
+              help="An organization is any business, school, bank, church, government office or other agency."
               options={[
                 { id: 'Person', label: 'Person' },
-                { id: 'Business', label: 'Business' },
+                { id: 'Business', label: 'Organization' },
               ]}
               selectedKey={nameType}
               onSelectionChange={onNameType}
               isDisabled={staysOrganization}
               description={
-                staysOrganization ? 'An organization with a type or a closed date cannot become a person.' : undefined
+                staysOrganization
+                  ? 'An organization with a type or a closed date cannot become a person: clear them under Type and closed date first.'
+                  : undefined
               }
             />
           )}
           {isPerson && <FormCheckbox {...b} name="isUnidentified" label="Unidentified person (John or Jane Doe)" />}
+          {/* D2: an organization's type first, then its name. */}
+          {newOrganization && (
+            <OrganizationTypeField control={control} isRequired={organizationRequired.includes('Type')} />
+          )}
           <FormText
             {...b}
             name="lastOrBusinessName"
-            label={isPerson ? 'Last name' : 'Business name'}
+            label={isPerson ? 'Last name' : 'Organization name'}
             isRequired
             maxLength={250}
             // As the Blazor pages: a business name is put in name case too.
@@ -110,9 +130,22 @@ export function NameFields({
         </div>
       </Card>
 
+      {newOrganization && <PremisesCard control={control} isRequired={organizationRequired.includes('Premises')} />}
+
       <Card id="name-phones" title="Phone numbers">
         <div className={styles.phoneGrid}>
-          <FormText {...b} name="primaryPhone" label="Primary phone" type="tel" maxLength={25} />
+          <FormText
+            {...b}
+            name="primaryPhone"
+            label="Primary phone"
+            type="tel"
+            maxLength={25}
+            description={
+              newOrganization && organizationRequired.includes('Phone')
+                ? 'This agency requires one phone number for an organization.'
+                : undefined
+            }
+          />
           <FormText
             {...b}
             name="primaryPhoneExtension"
@@ -205,6 +238,8 @@ export function NameFields({
         </>
       )}
 
+      {newOrganization && <IdentifiersCard control={control} showErrors={showIdentifierErrors} />}
+
       {name && <AddressFields control={control} isReadOnly={isReadOnly} />}
     </>
   );
@@ -257,17 +292,6 @@ function AddressPicker({
       agencyState={settings?.state ?? ''}
       error={fieldState.error?.message}
     />
-  );
-}
-
-export function Card({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <section className={styles.card} aria-labelledby={id}>
-      <h2 id={id} className={styles.cardTitle}>
-        {title}
-      </h2>
-      {children}
-    </section>
   );
 }
 

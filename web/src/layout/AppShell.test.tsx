@@ -128,6 +128,24 @@ describe('AppShell navigation current-page indicator', () => {
   });
 });
 
+describe('AppShell Organizations entry', () => {
+  it('marks Organizations current on the Names list of organizations, not Names', async () => {
+    mountAt('/app/names?type=Business');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Names' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(within(nav).getByRole('link', { name: 'Organizations' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: 'Names' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('marks Names current on the list of people', async () => {
+    mountAt('/app/names?type=Person');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Names' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(within(nav).getByRole('link', { name: 'Names' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: 'Organizations' })).not.toHaveAttribute('aria-current');
+  });
+});
+
 describe('AppShell classic-view markers', () => {
   it('marks an entry that opens a classic page, and no entry that stays in this app', async () => {
     mountAt('/app/', ['records.read', 'name.read', 'name.merge', 'admin.name-index']);
@@ -164,7 +182,7 @@ describe('command palette', () => {
     const box = await screen.findByRole('combobox', { name: /Go to a screen/ });
     expect(box).toHaveFocus();
     const options = screen.getAllByRole('option').map((o) => o.textContent);
-    expect(options).toEqual(['Home', 'Search', 'Names']);
+    expect(options).toEqual(['Home', 'Search', 'Names', 'Organizations']);
     await user.type(box, 'nam');
     await user.keyboard('{Enter}');
     await waitFor(() => expect(router.state.location.pathname).toBe('/names'));

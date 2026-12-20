@@ -1,5 +1,5 @@
 // Name form fields bound to React Hook Form, over the shared wrappers in components/fields.tsx.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useController, type Control } from 'react-hook-form';
 import { Button } from '../../components/Button';
 import { CheckboxField, SelectField, TextField, type TextFieldProps } from '../../components/fields';
@@ -221,5 +221,18 @@ export function SsnField({
         </Button>
       )}
     </div>
+  );
+}
+
+/** A titled card of the name screens (a section labelled by its heading). Here, not in nameCards, so the organization
+ * parts that nameCards renders can use it without an import cycle. */
+export function Card({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section className={styles.card} aria-labelledby={id}>
+      <h2 id={id} className={styles.cardTitle}>
+        {title}
+      </h2>
+      {children}
+    </section>
   );
 }
