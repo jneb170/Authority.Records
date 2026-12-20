@@ -438,7 +438,7 @@ Attacked before PR 3a (9 December): [1.11-attack-notes](1.11-attack-notes.md), w
 Spec `Documents/specs/1.8-attachments.md`. The MVP builds the first half only: PRs 2, 8a, 3, 4a, 4b, 5 and 6, on
 incidents, arrests, citations and cases, for images and PDFs (the spec's A1). The `deploy.sh` half of PR 8 (8a) lands
 before PR 5 makes uploads reachable on the public demo. The second half (PRs 2b, 3b, 4c, 6b, 7a, 7b, 8b) waits for
-the production phase; its parts are in the packets below, each of which says in its amendments block what moved.
+the production phase (8b, the demo's files, is built and its packet gone); its parts are in the packets below, each of which says in its amendments block what moved.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
@@ -449,7 +449,6 @@ the production phase; its parts are in the packets below, each of which says in 
 | [1.8-pr5](1.8-pr5.md) | the HTTP API (built) | M | Opus `xhigh` |  | 1.8 PR 4b, and 8a (the `deploy.sh` half of PR 8) |
 | [1.8-pr6](1.8-pr6.md) | the React attachments section (6b: the index screens) | M | Opus `high` | 6b | 1.8 PR 5 |
 | [1.8-pr7](1.8-pr7.md) | prints, the filing packet and the release notice (second half) | L | Opus `xhigh` | 7a, 7b | 1.8 PR 4b (5 and 6 for the route and screen) |
-| [1.8-pr8](1.8-pr8.md) | the demo (8a first half, built: #750; 8b second half) | M | 8a Opus `xhigh`, 8b Opus `high` | 8a, 8b | 8a: nothing. 8b: 1.8 PR 4a (after PR 6) |
 
 Attacked before PR 2 (16 December), against the MVP split, 1.1's review freeze, 1.11's intake, 1.14 PR 3b and the
 code at `a829246`: [1.8-attack-notes](1.8-attack-notes.md), with what changed in these packets and the spec (its

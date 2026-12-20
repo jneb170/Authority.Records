@@ -13,8 +13,10 @@ const routes = process.argv.slice(2).length ? process.argv.slice(2) : [
   // and the end-to-end tests; their classic addresses (the site's root too) only redirect. The Relationships pages are
   // the React screen too (B3): the name's is crawled at its React address. So are the location page (A4) and the
   // incident page (B4), the citation page (B6), the name page (B8) and the arrest page (B11), opened by their numbers as
-  // their classic addresses now redirect, and the Picklists and Charges screens (B5), and the name list (B8).
+  // their classic addresses now redirect, and the Picklists and Charges screens (B5), and the name list (B8). The incident
+  // 10000 and the harassment case (incident 10008) carry seeded files (roadmap 1.8 PR 8b, Demo/DemoAttachments.cs).
   '/app/incidents/by-number/10000', '/app/arrests/by-number/10000', '/app/citations/by-number/10000', '/app/names', '/app/names/by-number/10000',
+  '/app/cases/by-incident/10008',
   '/app/names/by-number/10000/relationships',
   '/app/locations/by-number/20000', '/admin/configurations', '/app/admin/picklists', '/app/admin/charges',
   '/admin/read-model-rebuild', '/account/set-password', '/does-not-exist',

@@ -206,6 +206,9 @@ internal static partial class DemoDataset
             // Its first submission, answered, after the report states it records an acceptance on (roadmap 1.15).
             await DemoNibrsSubmissions.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoMugshots.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            // The seeded files (roadmap 1.8 PR 8b): the case's, on a database seeded before them; its approved reports take
+            // theirs only after the nightly reset.
+            await DemoAttachments.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNarrativeTemplates.EnsureSafelyAsync(db, jurisdictionId, agencyId, logger);
             // The seeded property taken into evidence, with its chains, and the visitor's evidence grants (roadmap 1.11): after
             // the property, before the modules are switched off. The module was switched back on before seeding (it has its
@@ -238,6 +241,8 @@ internal static partial class DemoDataset
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoVehicles.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            // The reports' files too (roadmap 1.8 PR 8b): a report waiting for review or approved takes none outside an amendment.
+            await DemoAttachments.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await seeder.FinishAsync();
             // Records release (roadmap 1.19): a report of its own, approved, so it comes before the cases are opened.
             await DemoRelease.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
@@ -253,6 +258,8 @@ internal static partial class DemoDataset
             // The agency's first NIBRS submission, answered, after the report states it records an acceptance on (roadmap 1.15).
             await DemoNibrsSubmissions.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoMugshots.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
+            // The case's file, now that the cases are opened (the reports' went in before their approval, above).
+            await DemoAttachments.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNarrativeTemplates.EnsureSafelyAsync(db, jurisdictionId, agencyId, logger);
             // The seeded property taken into evidence, with its chains, and the visitor's evidence grants (roadmap 1.11): after the
             // property and the reports' approval, before the hidden modules are switched off below.

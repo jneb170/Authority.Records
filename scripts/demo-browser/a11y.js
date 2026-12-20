@@ -119,8 +119,13 @@ const DEFAULT_PAGES = [
     { route: '/app/incidents' },
     { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident' },
     { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
-    // Roadmap 1.8 PR 6: the attachments section (empty until PR 8b seeds files) and its upload dialog.
+    // Roadmap 1.8 PR 6: the attachments section and its upload dialog.
     { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a file")'], waitFor: '[role="dialog"]', as: 'attachment upload dialog' },
+    // Roadmap 1.8 PR 8b: the seeded files (Demo/DemoAttachments.cs): the burglary's scene drawing, its preview, and the
+    // harassment case's consent form (a PDF, offered for download only).
+    { route: '/app/incidents/by-number/10000', waitFor: 'button:has-text("Preview")', as: 'incident with attachments' },
+    { route: '/app/incidents/by-number/10000', clicks: ['button:has-text("Preview")'], waitFor: '[role="dialog"] img', as: 'attachment preview' },
+    { route: '/app/cases/by-incident/10008', waitFor: 'text=Consent to search', as: 'case with an attachment' },
     { route: '/app/incidents/new' },
     // The Relationships screen (classic retirement B3), on the seeded incident and name.
     { route: '/app/incidents/by-number/10000/relationships', as: 'incident relationships' },
