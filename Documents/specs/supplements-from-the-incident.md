@@ -98,9 +98,11 @@ Lane 5 of the demo sprint: what follows from supplements being everyone's.
   (`Modules.Records.Application/Incidents/Review/Supplements/SupplementsToFinish.cs`, `records.write`, audited as a list
   naming each row's report), `GET /api/v1/incidents/reviews/supplements/to-finish`: the supplements the user still owes, in
   their agency, oldest first by when each began to wait on them. A supplement is owed while it is `NotSubmitted` (only one
-  written while the agency reviews supplements is) by the user who wrote it (its link's creator), and while `Returned` by its
-  writer and by whoever submitted the round that was returned, as a returned report is its creator's and its last
-  submitter's; with the reviewer's comments and name. Read from the links (the aggregate), only on reports the user can
+  written while the agency reviews supplements is, and it stays so if the agency stops, since it may still be submitted) by
+  the user who wrote it (its link's creator), and while `Returned` by its writer and by whoever submitted the round that was
+  returned, as a returned report is its creator's and its last submitter's; with the reviewer's comments and name. A
+  submitter who is not one of its writers submitted it as a supervisor, so it is theirs only while their `case.supervise`
+  still covers the report, as submitting asks. Read from the links (the aggregate), only on reports the user can
   see (`WhereVisibleTo`) and their `records.write` reaches (the scope submitting asks), in the agency, never on a voided or
   archived report (where supplements are not reviewed) and never a deleted supplement. Titles and comments are screened for
   victim pseudonyms as the other queues are. The home page shows it in "Reports needing you" for `records.write` with

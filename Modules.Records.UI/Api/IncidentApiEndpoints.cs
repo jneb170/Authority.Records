@@ -195,7 +195,7 @@ public static class IncidentApiEndpoints
         incidents.MapGet("/reviews/supplements/to-finish", SupplementsToFinishAsync).Produces<PagedResult<SupplementToFinishDto>>()
             .WithSummary("Your supplements still to submit: written by you and not submitted, or returned to you, oldest first, with the comments")
             .WithDescription("Needs records.write. Lists supplements on reports you can see and your records.write reaches, never on a deleted, voided or archived report. "
-                + "A returned supplement is listed for its writer and for whoever submitted the round that was returned.");
+                + "A returned supplement is listed for its writer and for whoever submitted the round that was returned, while they may still submit it.");
 
         incidents.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
             .WithSummary("The incident's edit lock as it stands, without taking it")

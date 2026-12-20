@@ -55,6 +55,16 @@ internal static class DemoSupplements
                 logger.LogWarning("Demo dataset: Ofc. Ramirez's account is missing, so the taproom report has no backup officer's supplement.");
                 return;
             }
+            // Named on the report as its assisting officer is what lets him write it. A database seeded before the officers of
+            // record were (and not reset since) does not name him: it gets the supplement at its next reset, not a warning at
+            // every start.
+            var officerId = Guid.Parse(officer.Id);
+            if (!await db.OfficersOfRecord.IgnoreQueryFilters().AsNoTracking()
+                    .AnyAsync(o => o.UserId == officerId && o.OwnerType == RestrictableRecordTypes.Incident && o.OwnerId == id))
+            {
+                logger.LogInformation("Demo dataset: Ofc. Ramirez is not named on the taproom report, so it gets his supplement at the next reset.");
+                return;
+            }
 
             await using var scope = sp.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
             var principal = await scope.ServiceProvider.GetRequiredService<IUserClaimsPrincipalFactory<ApplicationUser>>().CreateAsync(officer);

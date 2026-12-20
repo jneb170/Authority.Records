@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -109,6 +110,11 @@ public sealed class GetSupplementsToFinishHandler(
                 // last submitter. The latest returned round is the one whose comments still need addressing.
                 var returned = link.SupplementReviews.Where(r => r.Outcome == ReviewOutcomes.Returned).MaxBy(r => r.SubmittedAtUtc);
                 if (link.LinkedByUserId != me && returned?.SubmittedByUserId != me)
+                    continue;
+                // A submitter who is not one of its writers submitted it as a supervisor: it is theirs to finish only while
+                // they still may submit it, with case.supervise at a scope covering the report, as the submit command checks.
+                if (link.LinkedByUserId != me && !link.SupplementWritersOf().Contains(me)
+                    && !await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.CaseSupervise, RecordTarget.Incident(link.OwnerId), cancellationToken))
                     continue;
                 rows.Add((link, returned, returned?.DecidedAtUtc ?? link.LinkedAtUtc));
             }

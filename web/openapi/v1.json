@@ -49796,7 +49796,7 @@
     },
     "/api/v1/incidents/reviews/supplements/to-finish": {
       "get": {
-        "description": "Needs records.write. Lists supplements on reports you can see and your records.write reaches, never on a deleted, voided or archived report. A returned supplement is listed for its writer and for whoever submitted the round that was returned.",
+        "description": "Needs records.write. Lists supplements on reports you can see and your records.write reaches, never on a deleted, voided or archived report. A returned supplement is listed for its writer and for whoever submitted the round that was returned, while they may still submit it.",
         "parameters": [
           {
             "in": "query",

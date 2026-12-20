@@ -80,6 +80,8 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         // Attachments (roadmap 1.8, A3): stored in memory, unscanned.
         services.AddSingleton<IRecordFileStore>(_files);
         services.AddSingleton<IAttachmentScanner, Shared.Infrastructure.Attachments.NoAttachmentScanner>();
+        // Restricting a report asks after its lock holders' access; nobody here holds a lock on one that is restricted.
+        services.AddScoped<IUserRecordAccess>(_ => new NoLockHolders());
         services.AddApplication();
 
         _provider = services.BuildServiceProvider();
@@ -783,6 +785,7 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
     private async Task SetAsync(string key, string value)
     {
         await using var db = CreateDb();
+        await db.AgencyConfigurations.IgnoreQueryFilters().Where(c => c.AgencyId == AgencyA && c.Key == key).ExecuteDeleteAsync();
         db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, AgencyA, key, value));
         await db.SaveChangesAsync();
     }
@@ -848,6 +851,12 @@ public sealed partial class IncidentReviewFlowTests : IDisposable
         public Guid UserId { get; set; }
         public Guid AgencyId { get; set; }
         public HashSet<string> Roles { get; set; } = [];
+    }
+
+    private sealed class NoLockHolders : IUserRecordAccess
+    {
+        public Task<RecordAccess> ForAsync(Guid agencyId, Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(RecordAccess.For(agencyId, userId, static _ => false));
     }
 
     private sealed class ActorTenantProvider(Actor actor) : ITenantProvider
