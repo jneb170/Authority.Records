@@ -74,4 +74,3 @@ public sealed class FindNameMatchesQueryValidatorTests
         Assert.All(ssn.Errors, e => Assert.DoesNotContain("1234", e.ErrorMessage));
     }
 }
-

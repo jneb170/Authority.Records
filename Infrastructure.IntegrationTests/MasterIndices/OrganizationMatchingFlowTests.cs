@@ -2,9 +2,11 @@ using Authority.Records.Testing;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.SaveNameAddress;
+using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Commands.SaveNameIdentifier;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Duplicates;
@@ -278,6 +280,43 @@ public sealed class OrganizationMatchingFlowTests : MasterIndexHarness
         await using var db = CreateDb();
         var saved = await db.Names.Where(n => n.Id == edited).Select(n => new { n.LastOrBusinessName, n.PrimaryLocationId }).SingleAsync();
         Assert.Equal(("Acme Hardware", (Guid?)storeB), (saved.LastOrBusinessName, saved.PrimaryLocationId));
+    }
+
+    [Fact]
+    public async Task Rebuild_WritesAnOrganizationsKeysAsItsSavesDid()
+    {
+        var fein = await FeinTypeAsync();
+        var premisesType = await PremisesTypeAsync();
+        var storeA = await CreateLocationAsync("Preston Rd", "Plano");
+        var storeB = await CreateLocationAsync("Coit Rd", "Plano");
+        var id = await CreateOrgAsync("Zenith Tools & Supply", storeA, [new(fein, "74-1592638", "IRS")]);
+        await Send(new SaveNameAddressCommand(id, null, storeB, premisesType, new DateTime(2019, 1, 1), new DateTime(2020, 1, 1)));
+        await Send(new SaveNameAliasCommand(id, null, null, "Zenith Supply Co.", null, null));
+        var before = await KeySignaturesAsync(id);
+
+        await Send(new RebuildReadModelsCommand());
+
+        Assert.Equal(before, await KeySignaturesAsync(id));
+        Assert.Contains(before, k => k.StartsWith(NameMatchKeyReadModel.PrimaryKeySource + "|ZENITHTOOLANDSUPPLY|", StringComparison.Ordinal));
+        Assert.Contains(before, k => k.StartsWith(NameMatchKeyReadModel.AliasKeySource + "|ZENITHSUPPLY|", StringComparison.Ordinal));
+        Assert.Contains(before, k => k.StartsWith(NameMatchKeyReadModel.OrganizationIdentifierKeySource + "|", StringComparison.Ordinal)
+                                      && k.Contains($"|{OrganizationIdentifierTypes.Fein}:741592638|", StringComparison.Ordinal));
+        Assert.Contains(before, k => k.StartsWith(NameMatchKeyReadModel.PremisesKeySource + "|", StringComparison.Ordinal)
+                                      && k.EndsWith($"|{storeB}|2020-01-01", StringComparison.Ordinal));
+        Assert.Contains(before, k => k.StartsWith(NameMatchKeyReadModel.PremisesKeySource + "|", StringComparison.Ordinal)
+                                      && k.EndsWith($"|{storeA}|", StringComparison.Ordinal));
+    }
+
+    /// <summary>A name's keys as text, all but their row and source ids (a rebuild writes new ones), sorted.</summary>
+    private async Task<List<string>> KeySignaturesAsync(Guid nameId)
+    {
+        await using var db = CreateDb();
+        var keys = await db.NameMatchKeyReadModels.AsNoTracking().Where(k => k.NameId == nameId).ToListAsync();
+        return keys
+            .Select(k => string.Join('|', k.KeySource, k.LastNameKey, k.OrganizationIdentifierKey, k.OrganizationIdentifierIssuerKey,
+                k.PremisesLocationId, k.PremisesToDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)))
+            .Order(StringComparer.Ordinal)
+            .ToList();
     }
 
     [Fact]
