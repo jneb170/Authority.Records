@@ -11,6 +11,10 @@ deploy/aws/Caddyfile  text eol=lf
 deploy/aws/*.yml      text eol=lf
 deploy/aws/*.example  text eol=lf
 
+# A PDF is bytes: the demo's generated ones (Modules.Records.UI/Demo/Attachments) hold only ASCII, and a CRLF checkout
+# would move their cross-reference offsets and change the file a test compares.
+*.pdf                 binary
+
 ###############################################################################
 # Set default behavior for command prompt diff.
 #
