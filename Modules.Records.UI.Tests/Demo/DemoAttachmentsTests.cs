@@ -55,8 +55,8 @@ public sealed class DemoAttachmentsTests(DemoDatasetSeedTests.SeededHost host) :
             Assert.Equal(script.Title, f.Attachment.Title);
             Assert.Equal(AttachmentScanStatuses.NotScanned, f.Attachment.ScanStatus);
             Assert.False(f.Attachment.IsDeleted);
-            Assert.NotNull(f.Attachment.TakenAtUtc);
-            Assert.True(f.Attachment.TakenAtUtc < DateTime.UtcNow);
+            // Taken or signed the script's time after its report was made (all the seeded reports are days old).
+            Assert.Equal(f.ReportedAtUtc + script.TakenAfterReport, f.Attachment.TakenAtUtc);
             Assert.Equal(DemoAttachments.ReadResource(script.FileName).Length, f.Attachment.SizeBytes);
         });
         Assert.Equal(
@@ -79,6 +79,15 @@ public sealed class DemoAttachmentsTests(DemoDatasetSeedTests.SeededHost host) :
         Assert.Equal("image/png", content.Content.Headers.ContentType?.MediaType);
         Assert.Equal(DemoAttachments.ReadResource("scene-rear-door.png"), await content.Content.ReadAsByteArrayAsync());
 
+        // And the case's consent form, a PDF, downloaded as stored (no inline view for a PDF, D17).
+        var caseFile = files.Single(f => f.OwnerType == AttachmentOwnerTypes.Case).Attachment;
+        var listedOnCase = (await JsonAsync(await visitor.GetAsync($"/api/v1/cases/{caseFile.OwnerId}/attachments"))).GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(caseFile.Id, Assert.Single(listedOnCase).GetProperty("id").GetGuid());
+        var download = await visitor.PostAsync($"/api/v1/attachments/{caseFile.Id}/download");
+        download.EnsureSuccessStatusCode();
+        Assert.EndsWith(".pdf", download.Content.Headers.ContentDisposition?.FileNameStar);
+        Assert.Equal(DemoAttachments.ReadResource("consent-to-search-phone.pdf"), await download.Content.ReadAsByteArrayAsync());
+
         // The next start finds them and adds nothing.
         var before = await IdsAsync();
         await StartAgainAsync();
@@ -100,17 +109,24 @@ public sealed class DemoAttachmentsTests(DemoDatasetSeedTests.SeededHost host) :
         Assert.True(left.Attachment.IsDeleted);
     }
 
-    /// <summary>Every seeded file with the incident number of the record it is on, ordered by owner type and number.</summary>
-    private Task<List<(string OwnerType, string Number, Attachment Attachment)>> FilesAsync() => InScopeAsync(async db =>
+    /// <summary>
+    /// Every seeded file with the number of the incident whose record (the report or its case) it is on and when that report
+    /// was made, ordered by owner type and number.
+    /// </summary>
+    private Task<List<(string OwnerType, string Number, DateTime? ReportedAtUtc, Attachment Attachment)>> FilesAsync() => InScopeAsync(async db =>
     {
         var attachments = await db.Attachments.IgnoreQueryFilters().AsNoTracking().ToListAsync();
-        var incidents = await db.Incidents.IgnoreQueryFilters().AsNoTracking().Select(i => new { i.Id, i.IncidentNum }).ToListAsync();
+        var incidents = await db.Incidents.IgnoreQueryFilters().AsNoTracking()
+            .Select(i => new { i.Id, i.IncidentNum, Reported = i.ReportedOnUtc ?? i.OccurredOn }).ToListAsync();
         var cases = await db.Cases.IgnoreQueryFilters().AsNoTracking().Select(c => new { c.Id, c.IncidentId }).ToListAsync();
-        string NumberOf(Attachment a) => a.OwnerType == AttachmentOwnerTypes.Case
-            ? incidents.Single(i => i.Id == cases.Single(c => c.Id == a.OwnerId).IncidentId).IncidentNum
-            : incidents.Single(i => i.Id == a.OwnerId).IncidentNum;
-        return attachments.Select(a => (a.OwnerType, NumberOf(a), a))
-            .OrderBy(f => f.OwnerType, StringComparer.Ordinal).ThenBy(f => f.Item2, StringComparer.Ordinal).ToList();
+        return attachments
+            .Select(a =>
+            {
+                var incidentId = a.OwnerType == AttachmentOwnerTypes.Case ? cases.Single(c => c.Id == a.OwnerId).IncidentId : a.OwnerId;
+                var incident = incidents.Single(i => i.Id == incidentId);
+                return (a.OwnerType, incident.IncidentNum, incident.Reported, a);
+            })
+            .OrderBy(f => f.OwnerType, StringComparer.Ordinal).ThenBy(f => f.IncidentNum, StringComparer.Ordinal).ToList();
     });
 
     private Task<List<Guid>> IdsAsync() =>
