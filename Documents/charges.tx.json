@@ -203,7 +203,9 @@
       "ucrCode": "90Z",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
-      "isCitationEligible": true
+      "isCitationEligible": true,
+      "statuteCode": "PC",
+      "statuteCitation": "32.41"
     },
 
     /* (… full NIBRS Group B list continues …) */
@@ -217,6 +219,18 @@
        are reported (NIBRS User Manual, traffic offenses; Texas UCR Offense Code Table maps
        TRC 545.401 Reckless Driving and TRC 521.025 to 999, not reportable). */
 
+    /* The Class C rows here, and Bad Checks above, cite their statute (post-MVP item 8, 2026-12-20), so a
+       statute search finds them and a citation prints the section. Each is the statute's base grade, read on
+       tcss.legis.texas.gov on 2026-12-20 unless noted: PC 49.02(c) and 49.031(d) Class C; PC 42.01(d) Class C
+       unless committed under (a)(7) or (a)(8) (firearms, Class B, which the DPS list codes); PC 31.03(e)(1)
+       Class C under $100; ABC 106.05(c) punished under 106.071, whose (b) makes it Class C (a minor who is not
+       a child and has two earlier convictions can be jailed under (c)); TRC 521.021, license required, a fine of
+       up to $200 under the chapter's general penalty, 521.461 (read on texas.public.law); TRC 601.191(b) a fine
+       of $175 to $350, (c) $350 to $1,000 after a conviction, fine only either way, so Class C under PC 12.41(3);
+       HSC 481.125(d) makes (a) Class C (read on texas.public.law); PC 32.41(f) Class C (read 2026-11-25).
+       Statute codes are the DPS list's: PC, HSC, ABC, and TRC for the Transportation Code (the list's TC is the
+       Tax Code). No row has a DPS code: the list codes no Class C offense. */
+
     /* Public Intoxication is Class C, but CCP 14.06(b) does not allow a citation in place of
        arrest for PC 49.02. The officer may instead release the person under CCP 14.031. */
     {
@@ -227,7 +241,9 @@
       "ucrCode": "90Z",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
-      "isCitationEligible": false
+      "isCitationEligible": false,
+      "statuteCode": "PC",
+      "statuteCitation": "49.02"
     },
     {
       "offenseName": "Disorderly Conduct",
@@ -237,7 +253,9 @@
       "ucrCode": "90C",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
-      "isCitationEligible": true
+      "isCitationEligible": true,
+      "statuteCode": "PC",
+      "statuteCitation": "42.01"
     },
     {
       "offenseName": "Criminal Trespass",
@@ -257,7 +275,9 @@
       "ucrCode": "23H",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
-      "isCitationEligible": true
+      "isCitationEligible": true,
+      "statuteCode": "PC",
+      "statuteCitation": "31.03(e)(1)"
     },
     {
       "offenseName": "Possession of Drug Paraphernalia",
@@ -267,7 +287,9 @@
       "ucrCode": "35B",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
-      "isCitationEligible": true
+      "isCitationEligible": true,
+      "statuteCode": "HSC",
+      "statuteCitation": "481.125(a)"
     },
     {
       "offenseName": "Possession of Marijuana < 2 oz",
@@ -337,7 +359,9 @@
       "ucrCode": "90G",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
-      "isCitationEligible": true
+      "isCitationEligible": true,
+      "statuteCode": "ABC",
+      "statuteCitation": "106.05"
     },
     {
       "offenseName": "Driving Without License",
@@ -347,7 +371,9 @@
       "ucrCode": "",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
-      "isCitationEligible": true
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "521.021"
     },
     {
       "offenseName": "No Insurance (FMFR)",
@@ -357,7 +383,9 @@
       "ucrCode": "",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
-      "isCitationEligible": true
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "601.191"
     },
     {
       "offenseName": "Open Container",
@@ -367,7 +395,9 @@
       "ucrCode": "90G",
       "chargeLevel": "Misdemeanor",
       "stateClass": "Class C",
-      "isCitationEligible": true
+      "isCitationEligible": true,
+      "statuteCode": "PC",
+      "statuteCitation": "49.031"
     },
     /* PC 38.02, Failure to Identify, read on statutes.capitol.texas.gov on 2026-11-26 (#210):
        refusing to give name, residence address or date of birth to an officer after a lawful arrest,
@@ -433,6 +463,312 @@
       "statuteCode": "PC",
       "statuteCitation": "38.02(b-1)",
       "effectiveFrom": "2023-09-01"
+    },
+
+    /* ------------------------------------------------------------- */
+    /* --------------------- TEXAS CLASS C: TRAFFIC ---------------- */
+    /* ------------------------------------------------------------- */
+    /* The traffic charges a Texas patrol officer writes most (post-MVP item 8, from the Patrol review's
+       finding 11, 2026-12-20). Each is a misdemeanor punishable by fine only, which PC 12.41(3) classifies as
+       Class C, so CCP 14.06(b) allows a citation, and TRC 543.004 makes the written notice to appear mandatory
+       for speeding and texting. Traffic offenses carry no NIBRS code (see above). No DPS code: the DPS list
+       (version 20) codes no fine-only traffic offense, and the rows follow the owner's choice in #210 of no code
+       over the generic one (here 54999999 TRAFFIC OFFENSE CLASS C). Each row is the statute's base grade; facts
+       shown at trial (earlier convictions, an injury) can raise it, and those grades are on the DPS list.
+       Read on tcss.legis.texas.gov on 2026-12-20: TRC 542.401, the general penalty, a fine of $1 to $200 for a
+       misdemeanor under the subtitle with no other penalty, which covers 544.007(d) (steady red signal),
+       544.010 (stop sign), 545.060(a)(1) and (a)(2) (single lane; moving from it only when safe), 545.062
+       (following distance), 545.104 (turn and lane change signals), 545.152 (left turn yields to oncoming
+       traffic) and 545.351 (speed not greater than reasonable and prudent; (b)(2), control speed to avoid a
+       collision; over a posted limit is prima facie evidence under 545.352). 542.404 doubles the fines in a
+       construction or maintenance work zone when workers are present. No section sets a school zone fine: the
+       zone's limit is set under 545.353 to 545.357 and speeding there is 545.351, so the school zone and work
+       zone rows cite 545.351 and exist so an agency's court schedule and counts can tell them apart.
+       521.025(c), license carried and shown on demand: a fine of up to $200, more after earlier convictions.
+       Read on texas.public.law on 2026-12-20, a copy of the official text it marks verified 2025-05-26 (the
+       statute site's copy of these long chapters was out of reach): 502.407, operating with an expired license
+       plate after the fifth working day, a fine of up to $200 under 502.471(c); 521.457(e), driving while
+       license invalid, Class C except as (f), (f-1) and (f-2) raise it; 545.413, seat belt, (a) a person 15 or
+       older, $25 to $50, (b) a driver with an unbelted child under 17, $100 to $200; 545.412(b), child
+       passenger safety seat, $25 to $250; 545.4251, electronic messaging while driving, $25 to $99 ($100 to
+       $200 after a conviction), Class A under (f) for death or serious bodily injury, added by H.B. 62
+       (85th Legislature) effective 2017-09-01, which the row carries as its effectiveFrom. */
+    {
+      "offenseName": "Speeding",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "545.351"
+    },
+    {
+      "offenseName": "Speeding in a School Zone",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "545.351"
+    },
+    {
+      "offenseName": "Speeding in a Construction or Maintenance Work Zone (Workers Present)",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "545.351"
+    },
+    {
+      "offenseName": "Failure to Control Speed",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "545.351(b)(2)"
+    },
+    {
+      "offenseName": "Ran Red Light (Steady Red Signal)",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "544.007(d)"
+    },
+    {
+      "offenseName": "Ran Stop Sign",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "544.010"
+    },
+    {
+      "offenseName": "Failure to Yield Right of Way (Left Turn)",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "545.152"
+    },
+    {
+      "offenseName": "Failure to Drive in a Single Lane",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "545.060(a)(1)"
+    },
+    {
+      "offenseName": "Unsafe Lane Change",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "545.060(a)(2)"
+    },
+    {
+      "offenseName": "Following Too Closely",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "545.062"
+    },
+    {
+      "offenseName": "Failure to Signal Turn or Lane Change",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "545.104"
+    },
+    {
+      "offenseName": "Expired Registration (Expired License Plate)",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "502.407"
+    },
+    {
+      "offenseName": "Failure to Display Driver's License",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "521.025"
+    },
+    {
+      "offenseName": "Driving While License Invalid",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "521.457"
+    },
+    {
+      "offenseName": "Seat Belt Violation (Age 15 or Older)",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "545.413(a)"
+    },
+    {
+      "offenseName": "Child Not Secured by Seat Belt",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "545.413(b)"
+    },
+    {
+      "offenseName": "Child Passenger Safety Seat Violation",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "545.412"
+    },
+    {
+      "offenseName": "Texting While Driving (Electronic Messaging)",
+      "ucrCategory": "",
+      "nibrsGroup": "",
+      "crimeAgainst": "",
+      "ucrCode": "",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "TRC",
+      "statuteCitation": "545.4251",
+      "effectiveFrom": "2017-09-01"
+    },
+
+    /* ------------------------------------------------------------- */
+    /* ---------- TEXAS CLASS C: PENAL CODE AND ALCOHOL ------------ */
+    /* ------------------------------------------------------------- */
+    /* Common Class C offenses besides traffic (post-MVP item 8), read on tcss.legis.texas.gov on 2026-12-20:
+       PC 22.01(c) makes assault by threat, (a)(2), and by offensive or provocative contact, (a)(3), Class C
+       (raised under (c)(1) to (c)(3) for an elderly or disabled victim, a sports participant or a pregnant
+       individual, grades the DPS list codes); PC 28.03(b)(1)(A), criminal mischief with a loss under $100, Class C; ABC 106.04, consumption by
+       a minor, punished as 106.05 is (Class C under 106.071(b)). Citation eligible under CCP 14.06(b).
+       NIBRS: threat is 13C Intimidation and contact 13B Simple Assault (the Texas UCR table offers 13A, 13B and
+       13C for the raised grades, the facts deciding); criminal mischief is 290, as the table maps the Class B
+       grade 29990042; a minor's consumption is 90G Liquor Law Violations, as Minor in Possession is. */
+    {
+      "offenseName": "Assault by Threat",
+      "ucrCategory": "Part II",
+      "nibrsGroup": "Group A",
+      "crimeAgainst": "Person",
+      "ucrCode": "13C",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "PC",
+      "statuteCitation": "22.01(a)(2)"
+    },
+    {
+      "offenseName": "Assault by Contact",
+      "ucrCategory": "Part II",
+      "nibrsGroup": "Group A",
+      "crimeAgainst": "Person",
+      "ucrCode": "13B",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "PC",
+      "statuteCitation": "22.01(a)(3)"
+    },
+    {
+      "offenseName": "Criminal Mischief Under $100",
+      "ucrCategory": "Part II",
+      "nibrsGroup": "Group A",
+      "crimeAgainst": "Property",
+      "ucrCode": "290",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "PC",
+      "statuteCitation": "28.03(b)(1)(A)"
+    },
+    {
+      "offenseName": "Consumption of Alcohol by a Minor",
+      "ucrCategory": "Part II",
+      "nibrsGroup": "Group B",
+      "crimeAgainst": "Society",
+      "ucrCode": "90G",
+      "chargeLevel": "Misdemeanor",
+      "stateClass": "Class C",
+      "isCitationEligible": true,
+      "statuteCode": "ABC",
+      "statuteCitation": "106.04"
     }
   ]
 }
