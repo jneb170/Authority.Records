@@ -330,6 +330,37 @@ describe('EvidenceScreen', () => {
     expect(screen.queryByText('Tag E26-00042 moved.')).not.toBeInTheDocument();
   });
 
+  it('puts a refusal of the witness on the Witness field, not on the custodian’s', async () => {
+    const u = userEvent.setup();
+    answers.set(
+      'GET /api/v1/evidence/{id}',
+      anItem({ status: 'Submitted', locationId: null, holderUserId: 'tech', submittedByUserId: 'tech' }),
+    );
+    const message =
+      'Ivy Investigator cannot confirm as a witness: they may not do that with this item in the evidence module.';
+    answers.set(
+      'POST /api/v1/evidence/custody-events',
+      new ApiProblem(422, {
+        code: 'evidence.batch.refused',
+        status: 422,
+        detail: `Nothing was recorded: E26-00042 was refused. ${message}`,
+        refusals: [{ item: 'E26-00042', code: 'evidence.person.cannot-act', message }],
+      } as never),
+    );
+    show();
+    await screen.findByRole('heading', { name: 'Record an act' });
+    await choose(u, /Where it goes/, 'Into a drop locker');
+    await u.click(screen.getByRole('button', { name: /Drop locker/ }));
+    await u.click((await screen.findAllByRole('option'))[0] as HTMLElement);
+    await choose(u, /Witness/, 'Ivy Investigator');
+    await u.click(screen.getByRole('button', { name: 'Submit it again' }));
+    const summary = await screen.findByRole('alert');
+    expect(within(summary).getByRole('link', { name: `Witness: ${message}` })).toHaveAttribute(
+      'href',
+      expect.stringMatching(/witness$/) as string,
+    );
+  });
+
   it('lets the person a hand-off is on its way to record receiving it, in their own session', async () => {
     const u = userEvent.setup();
     session.userId = 'inv';

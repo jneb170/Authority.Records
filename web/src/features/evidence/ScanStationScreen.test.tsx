@@ -77,7 +77,9 @@ describe('ScanStationScreen', () => {
     const u = userEvent.setup();
     const { container } = show();
     expect(tagField()).toHaveFocus();
-    await u.keyboard('e26-1001{Enter}E26-1002{Enter}E26-1001{Enter}NOPE-9{Enter}');
+    await u.keyboard('e26-1001{Enter}E26-1002{Enter}E26-1001{Enter}');
+    expect(screen.getByRole('status')).toHaveTextContent('Tag E26-1001 scanned, already in the list; 2 in the list.');
+    await u.keyboard('NOPE-9{Enter}');
     expect(scanned()).toHaveLength(3);
     expect(await screen.findAllByText('Main property room / Drop lockers, waiting to be accepted')).toHaveLength(2);
     expect(await screen.findByText('No item you can open has this tag.')).toBeInTheDocument();
@@ -109,6 +111,8 @@ describe('ScanStationScreen', () => {
     );
     await u.click(screen.getByRole('button', { name: /\bSeal\b/ }));
     await u.click(await screen.findByRole('option', { name: 'Intact' }));
+    const lookups = () => sent.filter((s) => s.path === '/api/v1/evidence/by-tag/{tag}').length;
+    const looked = lookups();
     await u.click(screen.getByRole('button', { name: 'Accept into storage (2 items)' }));
     await waitFor(() => expect(sent.some((s) => s.method === 'POST')).toBe(true));
     expect(sent.find((s) => s.method === 'POST')?.init.body).toMatchObject({
@@ -120,6 +124,8 @@ describe('ScanStationScreen', () => {
     expect(await screen.findByText('2 items accepted into storage: E26-1001, E26-1002.')).toBeInTheDocument();
     expect(screen.getByText('No tag scanned yet.')).toBeInTheDocument();
     expect(tagField()).toHaveFocus();
+    // The list is cleared, so the tags just recorded are not looked up again.
+    expect(lookups()).toBe(looked);
   });
 
   it('marks each tag a refused batch names, keeps the list, and records nothing', async () => {
@@ -164,6 +170,118 @@ describe('ScanStationScreen', () => {
     await u.click(await screen.findByRole('button', { name: 'Accept into storage' }));
     expect(await screen.findByText('Scan or type at least one tag.')).toBeInTheDocument();
     expect(sent.some((s) => s.method === 'POST')).toBe(false);
+  });
+
+  it('starts each act afresh: a seal chosen for one act is not shown under the next', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(await screen.findByRole('button', { name: /\bSeal\b/ }));
+    await u.click(await screen.findByRole('option', { name: 'Intact' }));
+    expect(screen.getByRole('button', { name: /\bSeal\b/ })).toHaveTextContent('Intact');
+    await u.click(screen.getByRole('button', { name: /\bAct\b/ }));
+    await u.click(await screen.findByRole('option', { name: 'Check in' }));
+    expect(screen.getByRole('button', { name: /\bSeal\b/ })).not.toHaveTextContent('Intact');
+  });
+
+  // Each act's request, as the server reads it: who or what it goes to, and nothing another act would have sent.
+  describe('sends each act with what it names', () => {
+    const recorded = (init: unknown) => {
+      const body = (init as { body: { kind: string; tags: string[] } }).body;
+      return {
+        items: body.tags.map((tag, i) => ({
+          itemId: `id-${i}`,
+          tagNumber: tag,
+          eventId: `e${i}`,
+          kind: body.kind,
+          sequence: 3,
+          version: 3,
+        })),
+      };
+    };
+    beforeEach(() => {
+      answers.set('POST /api/v1/evidence/custody-events', recorded);
+      answers.set('GET /api/v1/picklists/{type}', (init: unknown) => {
+        const type = (init as { params: { path: { type: string } } }).params.path.type;
+        if (type === 'EvidenceExternalParty') return [{ id: 'x1', value: 'LAB', label: 'State crime laboratory' }];
+        if (type === 'EvidenceCheckoutPurpose') return [{ id: 'x2', value: 'ANALYSIS', label: 'Laboratory analysis' }];
+        return [];
+      });
+    });
+    const choose = async (u: ReturnType<typeof userEvent.setup>, field: RegExp, option: string) => {
+      await u.click(screen.getByRole('button', { name: field }));
+      await u.click(await screen.findByRole('option', { name: option }));
+    };
+    const textbox = (name: RegExp) => screen.getByRole('textbox', { name });
+    const posted = async () => {
+      await waitFor(() => expect(sent.some((s) => s.method === 'POST')).toBe(true));
+      return sent.find((s) => s.method === 'POST')?.init.body as Record<string, unknown>;
+    };
+
+    it('a checkout to an outside party: the party, the person, their reference, the purpose and the due date', async () => {
+      const u = userEvent.setup();
+      show();
+      await u.keyboard('E26-1001{Enter}');
+      await choose(u, /\bAct\b/, 'Check out');
+      await choose(u, /Goes to/, 'An outside party (a laboratory, a court)');
+      await choose(u, /Outside party/, 'State crime laboratory');
+      await u.type(textbox(/Person receiving it/), 'Lee Analyst');
+      await u.type(textbox(/Their badge or ID number/), 'B-12');
+      await u.type(textbox(/Their reference/), 'L-99');
+      await choose(u, /Purpose/, 'Laboratory analysis');
+      await u.type(screen.getByLabelText(/Due back/), '2030-01-15');
+      await u.click(screen.getByRole('button', { name: 'Check out' }));
+      const body = await posted();
+      expect(body).toMatchObject({
+        kind: 'CheckedOut',
+        tags: ['E26-1001'],
+        party: { partyCode: 'LAB', personName: 'Lee Analyst', personNumber: 'B-12' },
+        externalReference: 'L-99',
+        purposeCode: 'ANALYSIS',
+        dueOn: '2030-01-15',
+      });
+      expect(body).not.toHaveProperty('userId');
+    });
+
+    it('a hand-over to another user: that user only, keeping the checkout’s purpose and due date', async () => {
+      const u = userEvent.setup();
+      show();
+      await u.keyboard('E26-1001{Enter}');
+      await choose(u, /\bAct\b/, 'Hand over');
+      await choose(u, /Goes to/, 'Another user of the agency');
+      await choose(u, /Person it goes to/, 'Ivy Investigator');
+      await u.click(screen.getByRole('button', { name: 'Hand over' }));
+      const body = await posted();
+      expect(body).toMatchObject({ kind: 'HandedOver', tags: ['E26-1001'], userId: 'inv' });
+      for (const key of ['party', 'dueOn', 'purposeCode', 'externalReference']) expect(body).not.toHaveProperty(key);
+    });
+
+    it.each([
+      ['Reject (send back)', 'Rejected', 'Wrong package'],
+      ['Report missing', 'ReportedMissing', 'Shelf B4'],
+    ])('%s: the reason it needs', async (label, kind, reason) => {
+      const u = userEvent.setup();
+      show();
+      await u.keyboard('E26-1001{Enter}');
+      await choose(u, /\bAct\b/, label);
+      await u.click(screen.getByRole('button', { name: label }));
+      expect((await screen.findAllByText(/^Say (why|where)/)).length).toBeGreaterThan(0);
+      expect(sent.some((s) => s.method === 'POST')).toBe(false);
+      await u.type(textbox(/Reason/), reason);
+      await u.click(screen.getByRole('button', { name: label }));
+      expect(await posted()).toMatchObject({ kind, tags: ['E26-1001'], reason });
+    });
+
+    it('an extended checkout: the new due date only', async () => {
+      const u = userEvent.setup();
+      show();
+      await u.keyboard('E26-1001{Enter}');
+      await choose(u, /\bAct\b/, 'Extend the checkout');
+      await u.type(screen.getByLabelText(/New due date/), '2030-02-01');
+      await u.click(screen.getByRole('button', { name: 'Extend the checkout' }));
+      const body = await posted();
+      expect(body).toMatchObject({ kind: 'CheckoutExtended', tags: ['E26-1001'], dueOn: '2030-02-01' });
+      for (const key of ['userId', 'party', 'purposeCode', 'locationId']) expect(body).not.toHaveProperty(key);
+    });
   });
 
   it('offers an officer only the acts their permissions allow', async () => {

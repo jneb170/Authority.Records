@@ -51,6 +51,7 @@ export function ScanStationScreen() {
   const [refusals, setRefusals] = useState<BatchRefusal[]>([]);
   const [scannedLocation, setScannedLocation] = useState<{ code: string; at: number }>();
   const [lastScanned, setLastScanned] = useState<string[]>([]);
+  const [repeated, setRepeated] = useState(0);
   const [done, setDone] = useState<string>();
   const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const kinds = scanKinds.filter((k) => hasPermission(user, actPermission[k]));
@@ -77,10 +78,14 @@ export function ScanStationScreen() {
     (l) => l.error !== undefined && l.error !== null && isProblem(l.error, ProblemCodes.notFound),
   ).length;
   // Said after each scan, and again as the lookups find tags nobody may open, so a user who cannot see the list hears it.
+  // A tag scanned again is said to be in the list already, so the note changes and is heard, not taken for a lost scan.
   const scanNote =
     lastScanned.length === 0
       ? undefined
-      : `${lastScanned.length === 1 ? `Tag ${lastScanned[0]}` : `${lastScanned.length} tags`} scanned; ${tags.length} in the list` +
+      : `${lastScanned.length === 1 ? `Tag ${lastScanned[0]}` : `${lastScanned.length} tags`} scanned` +
+        (repeated > 0
+          ? `, ${lastScanned.length === 1 ? 'already' : `${repeated} already`} in the list; ${tags.length} in the list`
+          : `; ${tags.length} in the list`) +
         (notFound > 0 ? `, ${notFound} not found.` : '.');
   const refusalOf = (tag: string) => refusals.find((r) => r.item.toUpperCase() === tag);
   const tooMany = tags.length > maxPageSize;
@@ -135,6 +140,7 @@ export function ScanStationScreen() {
             onTags={(read) => {
               setTags((list) => addTags(list, read));
               setLastScanned(read);
+              setRepeated(read.filter((t) => tags.includes(t)).length);
               // A changed list is a new batch: the last attempt's refusals no longer describe it.
               setRefusals([]);
               setDone(undefined);

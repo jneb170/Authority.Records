@@ -396,6 +396,8 @@ export function TakeIntoEvidenceForm({
         />
         {needsOccurrence(v.when ?? '', zone, settings) && (
           <SelectField
+            // A new time asks afresh which of the repeated hour's two it was.
+            key={v.when ?? ''}
             id={id('whenChoice')}
             label="Which time"
             isRequired

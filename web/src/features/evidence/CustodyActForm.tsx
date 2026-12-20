@@ -3,7 +3,7 @@
 // id) and the scan station (the tags scanned). The batch is all or nothing: a refusal names each item refused (D9), which the
 // scan station marks. Which acts are offered is the screen's guess from the user's permissions and the item's state; the
 // server decides each act's rules, permission and people, and its refusals are shown as they come.
-import { useId, useState, type FormEvent } from 'react';
+import { Fragment, useId, useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AgencySettings } from '../../api/agency';
 import { picklistQuery } from '../../api/lookups';
@@ -30,7 +30,7 @@ import {
   type ValuesInput,
 } from './api';
 import { checkActTime, needsOccurrence, occurredAtIso, todayIn, type Occurrence } from './actTime';
-import { asFieldErrors, placeServerErrors, without, type Errors } from './formErrors';
+import { asFieldErrors, placeServerErrors, problemDetail, without, type Errors } from './formErrors';
 import { locationLabel, storageLocationByCode } from './display';
 import { weightUnits, type CustodyKind } from './labels';
 import styles from './evidence.module.css';
@@ -330,7 +330,10 @@ export function CustodyActForm({
     setBusy(true);
     try {
       const result = await recordCustodyEvents(body(kind));
-      await queryClient.invalidateQueries({ queryKey: evidenceKeys.all });
+      // A tag's lookup goes stale without a fetch: the scan station clears its list next, so fetching each scanned tag
+      // again would be thrown away, and a later scan of the tag fetches it afresh.
+      void queryClient.invalidateQueries({ queryKey: evidenceKeys.byTagAll, refetchType: 'none' });
+      await queryClient.invalidateQueries({ queryKey: evidenceKeys.all, predicate: (q) => q.queryKey[1] !== 'tag' });
       setV(startValues(kind));
       setOccurrence('');
       setRound((n) => n + 1);
@@ -343,9 +346,7 @@ export function CustodyActForm({
         return;
       }
       const person = kind === 'Resubmitted' ? 'custodian' : 'user';
-      const codeFields: Record<string, string> = {
-        'evidence.person': person,
-        'evidence.person.cannot-act': person,
+      const otherCodeFields: Record<string, string> = {
         'evidence.submit.self': person,
         'evidence.party': 'party',
         'evidence.checkout.purpose': 'purpose',
@@ -364,13 +365,25 @@ export function CustodyActForm({
         'evidence.reason-required': 'reason',
         'evidence.occurred-order': 'when',
       };
+      // A refusal of a person the act names is about whoever it names: its words name the witness when it is them.
+      const codeFields = (message: string | undefined): Record<string, string> => {
+        const named = /\bwitness\b/i.test(message ?? '') ? 'witness' : person;
+        return {
+          'evidence.person': named,
+          'evidence.person.unknown': named,
+          'evidence.person.inactive': named,
+          'evidence.person.self': named,
+          'evidence.person.cannot-act': named,
+          ...otherCodeFields,
+        };
+      };
       // One item refused (an item's page): its rule's words on the field they are about, where there is one.
       const single = refusals?.length === 1 ? refusals[0] : undefined;
-      const singleField = single ? codeFields[single.code] : undefined;
+      const singleField = single ? codeFields(single.message)[single.code] : undefined;
       const placed =
         single && singleField
           ? { errors: { [singleField]: single.message }, other: [] }
-          : placeServerErrors(e, fieldFor, codeFields);
+          : placeServerErrors(e, fieldFor, codeFields(problemDetail(e)));
       if (placed) {
         setErrors(placed.errors);
         setOther(placed.other);
@@ -442,195 +455,37 @@ export function CustodyActForm({
             }}
           />
         )}
-        {k && intoStorage.includes(k) && (
-          <SelectField
-            id={id('location')}
-            label="Storage location"
-            isRequired
-            help="Choose it, or scan its label (LOC: and its code) into the tag field."
-            options={locationOptions(storage)}
-            selectedKey={v.location}
-            onSelectionChange={(key) => set('location', key)}
-            placeholder={locations.isLoading ? 'Loading the locations…' : 'Choose a location'}
-            error={errors.location}
-          />
-        )}
-        {k && withSeal.includes(k) && (
-          <SelectField
-            id={id('sealIntact')}
-            label="Seal"
-            isRequired
-            options={[
-              { id: 'intact', label: 'Intact' },
-              { id: 'broken', label: 'Broken, missing or not sealed' },
-            ]}
-            selectedKey={v.sealIntact}
-            onSelectionChange={(key) => set('sealIntact', key)}
-            placeholder="Say whether it was intact"
-            error={errors.sealIntact}
-          />
-        )}
-        {k === 'Accepted' && countsValues(k) && (
-          <ValuesFields
-            id={id}
-            v={v}
-            set={set}
-            errors={errors}
-            packaging={pick(packaging.data)}
-            canReadPicklists={canReadPicklists}
-            legend="What you find (as submitted: correct what differs)"
-          />
-        )}
-        {(k === 'CheckedOut' || k === 'HandedOver') && (
-          <>
+        {/* Each act's own fields start afresh with it: a select shows only what the act holds, never the last act's choice. */}
+        <Fragment key={k ?? ''}>
+          {k && intoStorage.includes(k) && (
             <SelectField
-              id={id('goesTo')}
-              label="Goes to"
+              id={id('location')}
+              label="Storage location"
+              isRequired
+              help="Choose it, or scan its label (LOC: and its code) into the tag field."
+              options={locationOptions(storage)}
+              selectedKey={v.location}
+              onSelectionChange={(key) => set('location', key)}
+              placeholder={locations.isLoading ? 'Loading the locations…' : 'Choose a location'}
+              error={errors.location}
+            />
+          )}
+          {k && withSeal.includes(k) && (
+            <SelectField
+              id={id('sealIntact')}
+              label="Seal"
               isRequired
               options={[
-                ...(k === 'CheckedOut' ? [{ id: 'me', label: 'Me' }] : []),
-                { id: 'user', label: 'Another user of the agency' },
-                { id: 'party', label: 'An outside party (a laboratory, a court)' },
+                { id: 'intact', label: 'Intact' },
+                { id: 'broken', label: 'Broken, missing or not sealed' },
               ]}
-              selectedKey={v.goesTo}
-              onSelectionChange={(key) => set('goesTo', key as GoesTo)}
-              placeholder="Choose who it goes to"
-              error={errors.goesTo}
+              selectedKey={v.sealIntact}
+              onSelectionChange={(key) => set('sealIntact', key)}
+              placeholder="Say whether it was intact"
+              error={errors.sealIntact}
             />
-            {v.goesTo === 'user' && (
-              <SelectField
-                id={id('user')}
-                label="Person it goes to"
-                isRequired
-                help="They record receiving it in their own session."
-                options={peopleOptions(false)}
-                selectedKey={v.user}
-                onSelectionChange={(key) => set('user', key)}
-                placeholder={people.isLoading ? 'Loading…' : 'Choose a person'}
-                error={errors.user}
-              />
-            )}
-            {v.goesTo === 'party' && (
-              <>
-                <SelectField
-                  id={id('party')}
-                  label="Outside party"
-                  isRequired
-                  options={pick(parties.data)}
-                  selectedKey={v.party}
-                  onSelectionChange={(key) => set('party', key)}
-                  placeholder="Choose the party"
-                  error={errors.party}
-                />
-                <TextField
-                  id={id('personName')}
-                  label="Person receiving it"
-                  isRequired
-                  autoCapitalize="words"
-                  value={v.personName ?? ''}
-                  onChange={(x) => set('personName', x)}
-                  maxLength={150}
-                  error={errors.personName}
-                />
-                <TextField
-                  id={id('personNumber')}
-                  label="Their badge or ID number"
-                  value={v.personNumber ?? ''}
-                  onChange={(x) => set('personNumber', x)}
-                  maxLength={30}
-                  spellCheck={false}
-                  error={errors.personNumber}
-                />
-                <TextField
-                  id={id('reference')}
-                  label="Their reference"
-                  help="The laboratory's or court's own number for it, if any."
-                  value={v.reference ?? ''}
-                  onChange={(x) => set('reference', x)}
-                  maxLength={50}
-                  spellCheck={false}
-                  error={errors.reference}
-                />
-              </>
-            )}
-            {(k === 'CheckedOut' || v.goesTo === 'party') && (
-              <>
-                <SelectField
-                  id={id('purpose')}
-                  label="Purpose"
-                  isRequired={k === 'CheckedOut'}
-                  options={pick(purposes.data)}
-                  selectedKey={v.purpose}
-                  onSelectionChange={(key) => set('purpose', key)}
-                  placeholder="Choose the purpose"
-                  error={errors.purpose}
-                />
-                <TextField
-                  id={id('due')}
-                  label="Due back"
-                  type="date"
-                  isRequired
-                  value={v.due ?? ''}
-                  onChange={(x) => set('due', x)}
-                  error={errors.due}
-                />
-              </>
-            )}
-            {k === 'HandedOver' && v.goesTo === 'user' && (
-              <p className={styles.muted}>A hand-over to another user keeps the checkout’s purpose and due date.</p>
-            )}
-          </>
-        )}
-        {k === 'CheckoutExtended' && (
-          <TextField
-            id={id('due')}
-            label="New due date"
-            type="date"
-            isRequired
-            value={v.due ?? ''}
-            onChange={(x) => set('due', x)}
-            error={errors.due}
-          />
-        )}
-        {k === 'Resubmitted' && (
-          <>
-            <SelectField
-              id={id('dropOff')}
-              label="Where it goes"
-              isRequired
-              options={[
-                { id: 'locker', label: 'Into a drop locker' },
-                { id: 'custodian', label: 'Handed to a custodian' },
-              ]}
-              selectedKey={v.dropOff}
-              onSelectionChange={(key) => set('dropOff', key)}
-              placeholder="Choose where it goes"
-              error={errors.dropOff}
-            />
-            {v.dropOff === 'locker' && (
-              <SelectField
-                id={id('locker')}
-                label="Drop locker"
-                isRequired
-                options={locationOptions(dropLockers)}
-                selectedKey={v.locker}
-                onSelectionChange={(key) => set('locker', key)}
-                placeholder="Choose the drop locker"
-                error={errors.locker}
-              />
-            )}
-            {v.dropOff === 'custodian' && (
-              <SelectField
-                id={id('custodian')}
-                label="Custodian"
-                isRequired
-                options={peopleOptions(true)}
-                selectedKey={v.custodian}
-                onSelectionChange={(key) => set('custodian', key)}
-                placeholder="Choose the custodian"
-                error={errors.custodian}
-              />
-            )}
+          )}
+          {k === 'Accepted' && countsValues(k) && (
             <ValuesFields
               id={id}
               v={v}
@@ -638,67 +493,230 @@ export function CustodyActForm({
               errors={errors}
               packaging={pick(packaging.data)}
               canReadPicklists={canReadPicklists}
+              legend="What you find (as submitted: correct what differs)"
             />
-            <SelectField
-              id={id('witness')}
-              label="Witness"
-              help="A second person present, who confirms it in their own session. Your agency has some classes witnessed (by default drugs and currency)."
-              options={[{ id: '', label: 'No witness' }, ...peopleOptions(false)]}
-              selectedKey={v.witness ?? ''}
-              onSelectionChange={(key) => set('witness', key)}
-              error={errors.witness}
-            />
-          </>
-        )}
-        {k && (
-          <>
-            <TextField
-              id={id('reason')}
-              label="Reason"
-              isRequired={reasonRequired.includes(k)}
-              description={
-                k === 'Rejected'
-                  ? 'Why it is sent back: the submitter reads it.'
-                  : k === 'ReportedMissing'
-                    ? 'Where it was expected, and what was searched.'
-                    : 'Needed for an act recorded more than 15 minutes after it happened.'
-              }
-              multiline
-              rows={2}
-              value={v.reason ?? ''}
-              onChange={(x) => set('reason', x)}
-              maxLength={500}
-              error={errors.reason}
-            />
-            <DateTimeField
-              id={id('when')}
-              label="When it happened"
-              description={`Leave blank for now. In ${zone}.`}
-              value={v.when ?? ''}
-              onChange={(x) => {
-                set('when', x);
-                setOccurrence('');
-              }}
-              timeZone={zone}
-              error={errors.when}
-            />
-            {needsOccurrence(v.when ?? '', zone, settings) && (
+          )}
+          {(k === 'CheckedOut' || k === 'HandedOver') && (
+            <>
               <SelectField
-                id={id('whenChoice')}
-                label="Which time"
+                id={id('goesTo')}
+                label="Goes to"
                 isRequired
-                description="The clocks went back that night, so that time happened twice."
                 options={[
-                  { id: 'earlier', label: 'The first time (daylight saving time)' },
-                  { id: 'later', label: 'The second time (standard time)' },
+                  ...(k === 'CheckedOut' ? [{ id: 'me', label: 'Me' }] : []),
+                  { id: 'user', label: 'Another user of the agency' },
+                  { id: 'party', label: 'An outside party (a laboratory, a court)' },
                 ]}
-                selectedKey={occurrence || undefined}
-                onSelectionChange={(key) => setOccurrence(key as Occurrence)}
-                error={errors.whenChoice}
+                selectedKey={v.goesTo}
+                onSelectionChange={(key) => set('goesTo', key as GoesTo)}
+                placeholder="Choose who it goes to"
+                error={errors.goesTo}
               />
-            )}
-          </>
-        )}
+              {v.goesTo === 'user' && (
+                <SelectField
+                  id={id('user')}
+                  label="Person it goes to"
+                  isRequired
+                  help="They record receiving it in their own session."
+                  options={peopleOptions(false)}
+                  selectedKey={v.user}
+                  onSelectionChange={(key) => set('user', key)}
+                  placeholder={people.isLoading ? 'Loading…' : 'Choose a person'}
+                  error={errors.user}
+                />
+              )}
+              {v.goesTo === 'party' && (
+                <>
+                  <SelectField
+                    id={id('party')}
+                    label="Outside party"
+                    isRequired
+                    options={pick(parties.data)}
+                    selectedKey={v.party}
+                    onSelectionChange={(key) => set('party', key)}
+                    placeholder="Choose the party"
+                    error={errors.party}
+                  />
+                  <TextField
+                    id={id('personName')}
+                    label="Person receiving it"
+                    isRequired
+                    autoCapitalize="words"
+                    value={v.personName ?? ''}
+                    onChange={(x) => set('personName', x)}
+                    maxLength={150}
+                    error={errors.personName}
+                  />
+                  <TextField
+                    id={id('personNumber')}
+                    label="Their badge or ID number"
+                    value={v.personNumber ?? ''}
+                    onChange={(x) => set('personNumber', x)}
+                    maxLength={30}
+                    spellCheck={false}
+                    error={errors.personNumber}
+                  />
+                  <TextField
+                    id={id('reference')}
+                    label="Their reference"
+                    help="The laboratory's or court's own number for it, if any."
+                    value={v.reference ?? ''}
+                    onChange={(x) => set('reference', x)}
+                    maxLength={50}
+                    spellCheck={false}
+                    error={errors.reference}
+                  />
+                </>
+              )}
+              {(k === 'CheckedOut' || v.goesTo === 'party') && (
+                <>
+                  <SelectField
+                    id={id('purpose')}
+                    label="Purpose"
+                    isRequired={k === 'CheckedOut'}
+                    options={pick(purposes.data)}
+                    selectedKey={v.purpose}
+                    onSelectionChange={(key) => set('purpose', key)}
+                    placeholder="Choose the purpose"
+                    error={errors.purpose}
+                  />
+                  <TextField
+                    id={id('due')}
+                    label="Due back"
+                    type="date"
+                    isRequired
+                    value={v.due ?? ''}
+                    onChange={(x) => set('due', x)}
+                    error={errors.due}
+                  />
+                </>
+              )}
+              {k === 'HandedOver' && v.goesTo === 'user' && (
+                <p className={styles.muted}>A hand-over to another user keeps the checkout’s purpose and due date.</p>
+              )}
+            </>
+          )}
+          {k === 'CheckoutExtended' && (
+            <TextField
+              id={id('due')}
+              label="New due date"
+              type="date"
+              isRequired
+              value={v.due ?? ''}
+              onChange={(x) => set('due', x)}
+              error={errors.due}
+            />
+          )}
+          {k === 'Resubmitted' && (
+            <>
+              <SelectField
+                id={id('dropOff')}
+                label="Where it goes"
+                isRequired
+                options={[
+                  { id: 'locker', label: 'Into a drop locker' },
+                  { id: 'custodian', label: 'Handed to a custodian' },
+                ]}
+                selectedKey={v.dropOff}
+                onSelectionChange={(key) => set('dropOff', key)}
+                placeholder="Choose where it goes"
+                error={errors.dropOff}
+              />
+              {v.dropOff === 'locker' && (
+                <SelectField
+                  id={id('locker')}
+                  label="Drop locker"
+                  isRequired
+                  options={locationOptions(dropLockers)}
+                  selectedKey={v.locker}
+                  onSelectionChange={(key) => set('locker', key)}
+                  placeholder="Choose the drop locker"
+                  error={errors.locker}
+                />
+              )}
+              {v.dropOff === 'custodian' && (
+                <SelectField
+                  id={id('custodian')}
+                  label="Custodian"
+                  isRequired
+                  options={peopleOptions(true)}
+                  selectedKey={v.custodian}
+                  onSelectionChange={(key) => set('custodian', key)}
+                  placeholder="Choose the custodian"
+                  error={errors.custodian}
+                />
+              )}
+              <ValuesFields
+                id={id}
+                v={v}
+                set={set}
+                errors={errors}
+                packaging={pick(packaging.data)}
+                canReadPicklists={canReadPicklists}
+              />
+              <SelectField
+                id={id('witness')}
+                label="Witness"
+                help="A second person present, who confirms it in their own session. Your agency has some classes witnessed (by default drugs and currency)."
+                options={[{ id: '', label: 'No witness' }, ...peopleOptions(false)]}
+                selectedKey={v.witness ?? ''}
+                onSelectionChange={(key) => set('witness', key)}
+                error={errors.witness}
+              />
+            </>
+          )}
+          {k && (
+            <>
+              <TextField
+                id={id('reason')}
+                label="Reason"
+                isRequired={reasonRequired.includes(k)}
+                description={
+                  k === 'Rejected'
+                    ? 'Why it is sent back: the submitter reads it.'
+                    : k === 'ReportedMissing'
+                      ? 'Where it was expected, and what was searched.'
+                      : 'Needed for an act recorded more than 15 minutes after it happened.'
+                }
+                multiline
+                rows={2}
+                value={v.reason ?? ''}
+                onChange={(x) => set('reason', x)}
+                maxLength={500}
+                error={errors.reason}
+              />
+              <DateTimeField
+                id={id('when')}
+                label="When it happened"
+                description={`Leave blank for now. In ${zone}.`}
+                value={v.when ?? ''}
+                onChange={(x) => {
+                  set('when', x);
+                  setOccurrence('');
+                }}
+                timeZone={zone}
+                error={errors.when}
+              />
+              {needsOccurrence(v.when ?? '', zone, settings) && (
+                <SelectField
+                  // A new time asks afresh which of the repeated hour's two it was.
+                  key={v.when ?? ''}
+                  id={id('whenChoice')}
+                  label="Which time"
+                  isRequired
+                  description="The clocks went back that night, so that time happened twice."
+                  options={[
+                    { id: 'earlier', label: 'The first time (daylight saving time)' },
+                    { id: 'later', label: 'The second time (standard time)' },
+                  ]}
+                  selectedKey={occurrence || undefined}
+                  onSelectionChange={(key) => setOccurrence(key as Occurrence)}
+                  error={errors.whenChoice}
+                />
+              )}
+            </>
+          )}
+        </Fragment>
       </div>
       <div className={styles.formActions}>
         <Button type="submit" variant="primary" isDisabled={!k || busy} isPending={busy}>

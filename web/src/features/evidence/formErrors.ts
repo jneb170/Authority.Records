@@ -47,6 +47,10 @@ export function placeServerErrors(
   return undefined;
 }
 
+/** A refusal's words, when it is one. */
+export const problemDetail = (error: unknown): string | undefined =>
+  error instanceof ApiProblem ? (error.problem.detail ?? undefined) : undefined;
+
 /** The errors without one field's (it was changed, so its error no longer stands). */
 export function without(errors: Errors, name: string): Errors {
   if (!(name in errors)) return errors;

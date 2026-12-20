@@ -65,6 +65,7 @@ export const evidenceKeys = {
   onReport: (ownerType: string, ownerId: string) => ['evidence', 'report', ownerType, ownerId] as const,
   detail: (id: string) => ['evidence', 'detail', id] as const,
   chain: (id: string) => ['evidence', 'detail', id, 'chain'] as const,
+  byTagAll: ['evidence', 'tag'] as const,
   byTag: (tag: string) => ['evidence', 'tag', tag] as const,
   mine: ['evidence', 'mine'] as const,
   people: ['evidence', 'people'] as const,

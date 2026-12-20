@@ -33,7 +33,7 @@ import {
   type EvidenceItem,
 } from './api';
 import { checkActTime, needsOccurrence, occurredAtIso, todayIn, type Occurrence } from './actTime';
-import { CustodyActForm, actDone, type BatchKind } from './CustodyActForm';
+import { CustodyActForm, actDone, valuesOf, type BatchKind } from './CustodyActForm';
 import { endpointText, personText, valuesText, whereText, formatDate } from './display';
 import { DueText, EvidencePrintPointer, ReportLink, StatusBadge, useEvidenceLabels } from './EvidenceParts';
 import { asFieldErrors, placeServerErrors, type Errors } from './formErrors';
@@ -165,9 +165,10 @@ function EvidenceItemView({
                 Record an act
               </h2>
               <CustodyActForm
-                // Starts afresh when what it may offer changes, not on every new version (a note saved, a refetch),
-                // which would drop what the user is typing; it clears itself after an act it records.
-                key={`${item.status}|${offers.kinds.join(',')}`}
+                // Starts afresh when what it may offer changes, or the values an acceptance starts from (a submission
+                // made again), not on every new version (a note saved, a refetch), which would drop what the user is
+                // typing; it clears itself after an act it records.
+                key={`${item.status}|${offers.kinds.join(',')}|${Object.values(valuesOf(item)).join('|')}`}
                 kinds={offers.kinds}
                 target={{ itemIds: [item.id] }}
                 item={item}
@@ -613,6 +614,8 @@ function ConfirmForm({
       />
       {needsOccurrence(whenText, zone, settings) && (
         <SelectField
+          // A new time asks afresh which of the repeated hour's two it was.
+          key={whenText}
           id={id('whenChoice')}
           label="Which time"
           isRequired
