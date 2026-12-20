@@ -1,7 +1,10 @@
 using System.Text.Json;
+using FluentValidation;
+using FluentValidation.Results;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ReadModels;
@@ -16,11 +19,13 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly IModificationContext _modificationContext;
 
-    public CreateNameHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider)
+    public CreateNameHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext)
     {
-        _dbContext      = dbContext;
-        _tenantProvider = tenantProvider;
+        _dbContext           = dbContext;
+        _tenantProvider      = tenantProvider;
+        _modificationContext = modificationContext;
     }
 
     public async Task<CreateNameResult> Handle(CreateNameCommand request, CancellationToken cancellationToken)
@@ -32,6 +37,7 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
         if (linked is not null)
             return linked;
 
+        await EnsureOrganizationFieldsAsync(request, jurisdictionId, agencyId, cancellationToken);
         var overridden = await CheckForDuplicatesAsync(request, jurisdictionId, agencyId, cancellationToken);
 
         var name = new Name(
@@ -67,7 +73,12 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
             request.SkinToneId,
             request.IsUnidentified,
             request.FingerprintClassification,
-            request.ModusOperandi);
+            request.ModusOperandi,
+            request.OrganizationType);
+
+        // An organization's premises are its primary location (roadmap 1.13, D7).
+        if (request.PremisesLocationId is { } premises)
+            name.SetLocations(premises, secondaryLocationId: null, _modificationContext);
 
         _dbContext.Names.Add(name);
 
@@ -77,6 +88,43 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return new CreateNameResult(name.RecordNumber, LinkedToExisting: false);
+    }
+
+    /// <summary>
+    /// An organization's premises must be a location in this jurisdiction's index (roadmap 1.13, D7), and with
+    /// <see cref="CreateNameCommand.CheckOrganizationFields"/> it must carry what the agency's
+    /// <c>OrganizationRequiredFields</c> ask (D18). Refused as validation errors on the fields, all at once.
+    /// </summary>
+    private async Task EnsureOrganizationFieldsAsync(
+        CreateNameCommand request, Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (request.NameType != NameTypes.Business)
+            return;
+
+        var failures = new List<ValidationFailure>();
+        if (request.PremisesLocationId is { } premises
+            && !await _dbContext.Locations.AnyAsync(l => l.Id == premises && l.JurisdictionId == jurisdictionId, cancellationToken))
+            failures.Add(new ValidationFailure(nameof(CreateNameCommand.PremisesLocationId),
+                "The premises chosen are not a location in your jurisdiction's Master Location Index."));
+
+        if (request.CheckOrganizationFields)
+        {
+            var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+            var required = OrganizationRequiredFields.FromSetting(settings.Effective(ConfigurationKeys.OrganizationRequiredFields));
+            if (required.Contains(OrganizationRequiredFields.Type) && string.IsNullOrWhiteSpace(request.OrganizationType))
+                failures.Add(new ValidationFailure(nameof(CreateNameCommand.OrganizationType),
+                    "This agency requires an organization's type."));
+            if (required.Contains(OrganizationRequiredFields.Premises) && request.PremisesLocationId is null)
+                failures.Add(new ValidationFailure(nameof(CreateNameCommand.PremisesLocationId),
+                    "This agency requires an organization's premises: the address where it operates."));
+            if (required.Contains(OrganizationRequiredFields.Phone)
+                && new[] { request.PrimaryPhone, request.WorkPhone, request.OtherPhone }.All(string.IsNullOrWhiteSpace))
+                failures.Add(new ValidationFailure(nameof(CreateNameCommand.PrimaryPhone),
+                    "This agency requires a phone number for an organization."));
+        }
+
+        if (failures.Count > 0)
+            throw new ValidationException(failures);
     }
 
     /// <summary>The most candidates listed when a create is stopped.</summary>

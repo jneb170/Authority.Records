@@ -71,14 +71,12 @@ public sealed class PicklistDefaultsTests
     [InlineData(PicklistTypes.NameInvolvementRole, "ReportingParty")]
     [InlineData(PicklistTypes.LocationInvolvementRole, "OccurredAt")]
     [InlineData(PicklistTypes.VehicleInvolvementRole, "SuspectVehicle")]
-    [InlineData(PicklistTypes.OrganizationInvolvementRole, "VictimBusiness")]
     [InlineData(PicklistTypes.AliasType, "Moniker")]
     [InlineData(PicklistTypes.NameAddressType, "Transient")]
     [InlineData(PicklistTypes.CoordinateSource, "Gps")]
     [InlineData(PicklistTypes.VehicleType, "Boat")]
     [InlineData(PicklistTypes.VehicleStatus, "Impounded")]
     [InlineData(PicklistTypes.VehiclePersonRole, "Lienholder")]
-    [InlineData(PicklistTypes.OrganizationType, "Gang")]
     [InlineData(PicklistTypes.AttachmentType, "ScenePhotograph")]
     [InlineData(PicklistTypes.AttachmentType, "SignedStatement")]
     public void LocalLists_HaveTheirDefaults(string type, string value) =>
@@ -97,6 +95,18 @@ public sealed class PicklistDefaultsTests
     [InlineData(PicklistTypes.Court)]
     public void PartialOrAgencyDefinedTables_HaveNoDefaults(string type) =>
         Assert.Empty(PicklistDefaults.For(type));
+
+    // Roadmap 1.13, D4: the retired organization lists have no defaults, so no agency is seeded with a "Gang" type again, and
+    // they are out of the list every admin screen reads.
+    [Theory]
+    [InlineData(PicklistTypes.Retired.OrganizationType)]
+    [InlineData(PicklistTypes.Retired.OrganizationInvolvementRole)]
+    public void RetiredOrganizationLists_HaveNoDefaults_AndAreNotListed(string type)
+    {
+        Assert.Empty(PicklistDefaults.For(type));
+        Assert.DoesNotContain(type, PicklistTypes.All);
+        Assert.Contains(type, PicklistTypes.Retired.SwitchedOff);
+    }
 
     // Neither NCIC nor NIBRS has a Hispanic race; Hispanic origin is ethnicity.
     [Fact]

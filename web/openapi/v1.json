@@ -8139,6 +8139,12 @@
       },
       "CreateNameRequest": {
         "properties": {
+          "checkOrganizationFields": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "dateOfBirth": {
             "format": "date",
             "type": [
@@ -8256,6 +8262,12 @@
               "string"
             ]
           },
+          "organizationType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "otherPhone": {
             "type": [
               "null",
@@ -8269,6 +8281,13 @@
             ]
           },
           "placeOfBirth": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "premisesLocationId": {
+            "format": "uuid",
             "type": [
               "null",
               "string"
@@ -16811,6 +16830,13 @@
             "format": "uuid",
             "type": "string"
           },
+          "closedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "createdAtUtc": {
             "format": "date-time",
             "type": "string"
@@ -16973,6 +16999,12 @@
           "nameType": {
             "type": "string"
           },
+          "organizationType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "otherPhone": {
             "type": [
               "null",
@@ -17056,6 +17088,12 @@
           },
           "suffixId": {
             "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "suggestedOrganizationType": {
             "type": [
               "null",
               "string"
@@ -17631,6 +17669,18 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "organizationType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "organizationTypeNotRecorded": {
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "page": {
@@ -18520,6 +18570,18 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "organizationType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "organizationTypeNotRecorded": {
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "page": {
@@ -21874,6 +21936,21 @@
       },
       "OrgUnitKind": {
         "type": "integer"
+      },
+      "OrganizationTypeDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "type": "object"
       },
       "PagedResultOfAgencyDirectoryUserDto": {
         "properties": {
@@ -32139,6 +32216,37 @@
           "offenseCodes",
           "text"
         ],
+        "type": "object"
+      },
+      "SaveOrganizationDetailsRequest": {
+        "properties": {
+          "checkOrganizationFields": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "closedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "organizationType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
         "type": "object"
       },
       "SaveReportRequest": {
@@ -54302,6 +54410,20 @@
               "format": "int32",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "OrganizationType",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "OrganizationTypeNotRecorded",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -54749,6 +54871,30 @@
           }
         },
         "summary": "Two names, by record number, compared for a merge",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/organization-types": {
+      "get": {
+        "description": "Roadmap 1.13, D2: fixed codes and labels, the same in every agency. organizationType on a name, a create, a save and the list's filter is one of these codes.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrganizationTypeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The organization types, with their fixed labels",
         "tags": [
           "Names"
         ]
@@ -56125,6 +56271,51 @@
           }
         },
         "summary": "Make a photo the name's primary one",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/organization": {
+      "put": {
+        "description": "Roadmap 1.13: both are replaced, so one left out is cleared; PUT /names/{id} never changes them. Refused (422) on a person. With checkOrganizationFields, clearing a type the agency requires is a 400 on organizationType.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveOrganizationDetailsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Save an organization's type and closed date (requires the lock while someone else may hold it)",
         "tags": [
           "Names"
         ]

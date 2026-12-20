@@ -40,6 +40,9 @@ export function NameFields({
   onNameType: (t: string) => void;
 }) {
   const b = { control, isReadOnly };
+  // An organization holding a type or a closed date cannot become a person: the server refuses it (roadmap 1.13, D2), and
+  // the screens have no field to clear them until 1.13 PR 5.
+  const staysOrganization = name?.nameType === 'Business' && (name.organizationType != null || name.closedOn != null);
   const pick = (type: string, field: keyof NameFormValues, stored: string | null | undefined) => ({
     ...b,
     name: field,
@@ -70,6 +73,10 @@ export function NameFields({
               ]}
               selectedKey={nameType}
               onSelectionChange={onNameType}
+              isDisabled={staysOrganization}
+              description={
+                staysOrganization ? 'An organization with a type or a closed date cannot become a person.' : undefined
+              }
             />
           )}
           {isPerson && <FormCheckbox {...b} name="isUnidentified" label="Unidentified person (John or Jane Doe)" />}

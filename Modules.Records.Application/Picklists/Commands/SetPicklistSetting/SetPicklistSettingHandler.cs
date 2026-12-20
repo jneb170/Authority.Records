@@ -1,3 +1,4 @@
+using Modules.Records.Application.Picklists;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -19,6 +20,7 @@ public sealed class SetPicklistSettingHandler : IRequestHandler<SetPicklistSetti
 
     public async Task Handle(SetPicklistSettingCommand request, CancellationToken cancellationToken)
     {
+        PicklistItemRules.EnsureNotRetired(request.PicklistType);
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
 

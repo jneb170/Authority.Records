@@ -41,7 +41,8 @@ public sealed class SearchNamesHandler : IRequestHandler<SearchNamesQuery, IRead
             request.HeightInchesMin, request.HeightInchesMax,
             request.WeightLbsMin, request.WeightLbsMax,
             request.HairColorId, request.EyeColorId,
-            request.DriversLicenseNumber, request.DriversLicenseStateId);
+            request.DriversLicenseNumber, request.DriversLicenseStateId,
+            request.OrganizationType, request.OrganizationTypeNotRecorded);
 
         var screen = await ScreenPseudonyms.ForNameSearchAsync(_dbContext, _currentUser, cancellationToken);
         if (screen.ListsNoName)

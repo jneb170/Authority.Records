@@ -13,6 +13,12 @@ namespace Modules.Records.Application.Names.Commands.CreateName;
 /// and, where the agency's settings ask for one, <see cref="NotDuplicateReason"/>. A match on an
 /// identifier (FBI number, SID, or driver licence number and state) with the same name blocks by
 /// default and cannot be overridden unless the agency allows it.
+/// <para>
+/// An organization (a name of type <c>Business</c>, roadmap 1.13) may carry its type (<see cref="OrganizationType"/>,
+/// D2) and its premises (<see cref="PremisesLocationId"/>, D7: its primary location). With
+/// <see cref="CheckOrganizationFields"/> the agency's <c>OrganizationRequiredFields</c> are checked (D18); a caller that
+/// does not send it, as the classic page never did, is not.
+/// </para>
 /// </summary>
 [RequiresPermission(Permissions.NameWrite)]
 [Audited(AuditKind.Change)]
@@ -49,7 +55,10 @@ public sealed record CreateNameCommand(
     string? FingerprintClassification = null,
     string? ModusOperandi = null,
     IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
-    string? NotDuplicateReason = null) : IRequest<CreateNameResult>, IRateLimitedCommand
+    string? NotDuplicateReason = null,
+    string? OrganizationType = null,
+    Guid? PremisesLocationId = null,
+    bool CheckOrganizationFields = false) : IRequest<CreateNameResult>, IRateLimitedCommand
 {
     public const int MaxNotDuplicateReasonLength = 500;
 }

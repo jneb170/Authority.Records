@@ -6,7 +6,9 @@ namespace Modules.Records.Domain.Common;
 /// <param name="PersonOnly">True when a business record does not have the field.</param>
 /// <param name="ValueKind">How the value is held. See <see cref="NameMergeFieldKinds"/>.</param>
 /// <param name="PicklistType">The picklist a picklist value comes from, for showing its label.</param>
-public sealed record NameMergeField(string Key, string Label, bool PersonOnly, string ValueKind, string? PicklistType = null);
+/// <param name="OrganizationOnly">True when a person record does not have the field (roadmap 1.13, D14).</param>
+public sealed record NameMergeField(
+    string Key, string Label, bool PersonOnly, string ValueKind, string? PicklistType = null, bool OrganizationOnly = false);
 
 public static class NameMergeFieldKinds
 {
@@ -19,6 +21,9 @@ public static class NameMergeFieldKinds
 
     /// <summary>The Social Security Number: shown masked and never written to events or logs.</summary>
     public const string Protected = "Protected";
+
+    /// <summary>One of <see cref="OrganizationTypes"/>, shown by its fixed label.</summary>
+    public const string OrganizationType = "OrganizationType";
 }
 
 /// <summary>
@@ -61,6 +66,8 @@ public static class NameMergeFields
     public const string PrimaryLocationId = "PrimaryLocationId";
     public const string SecondaryLocationId = "SecondaryLocationId";
     public const string ModusOperandi = "ModusOperandi";
+    public const string OrganizationTypeCode = "OrganizationTypeCode";
+    public const string ClosedOn = "ClosedOn";
 
     public static readonly IReadOnlyList<NameMergeField> All =
     [
@@ -96,13 +103,15 @@ public static class NameMergeFields
         new(PrimaryLocationId, "Primary address", false, NameMergeFieldKinds.Location),
         new(SecondaryLocationId, "Secondary address", false, NameMergeFieldKinds.Location),
         new(ModusOperandi, "Modus operandi", false, NameMergeFieldKinds.Text),
+        new(OrganizationTypeCode, "Organization type", false, NameMergeFieldKinds.OrganizationType, OrganizationOnly: true),
+        new(ClosedOn, "Closed on", false, NameMergeFieldKinds.Date, OrganizationOnly: true),
     ];
 
     public static NameMergeField? Find(string? key) => All.FirstOrDefault(f => f.Key == key);
 
     /// <summary>The fields a record of this type has.</summary>
     public static IEnumerable<NameMergeField> For(string nameType) =>
-        All.Where(f => nameType == NameTypes.Person || !f.PersonOnly);
+        All.Where(f => nameType == NameTypes.Person ? !f.OrganizationOnly : !f.PersonOnly);
 
     /// <summary>Height, weight, hair, eyes and skin tone: changing one is recorded as dated description history.</summary>
     public static bool IsDescriptor(string key) =>

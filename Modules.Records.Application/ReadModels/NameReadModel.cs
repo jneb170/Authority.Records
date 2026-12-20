@@ -65,6 +65,12 @@ public sealed class NameReadModel : IStampedReadModel
     public Guid? MergedIntoNameId { get; private set; }
     public DateTime? MergedAtUtc { get; private set; }
 
+    /// <summary>An organization's type (roadmap 1.13, D2), one of <c>OrganizationTypes</c>; null when not recorded or a person.</summary>
+    public string? OrganizationTypeCode { get; private set; }
+
+    /// <summary>When an organization closed (D5).</summary>
+    public DateOnly? ClosedOn { get; private set; }
+
     private NameReadModel() { } // EF
 
     /// <summary>
@@ -132,6 +138,8 @@ public sealed class NameReadModel : IStampedReadModel
         ModusOperandi             = name.ModusOperandi;
         MergedIntoNameId      = name.MergedIntoNameId;
         MergedAtUtc           = name.MergedIntoNameId.HasValue ? name.MergedAtUtc : null;
+        OrganizationTypeCode  = name.OrganizationTypeCode;
+        ClosedOn              = name.ClosedOn;
     }
 
     public NameDto ToDto() => new(
@@ -145,5 +153,12 @@ public sealed class NameReadModel : IStampedReadModel
         SocialSecurityNumber, IsCitizen, DeceasedDate,
         PrimaryLocationId, SecondaryLocationId, PrimaryMugshotUrl,
         EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
-        MergedIntoNameId, MergedAtUtc) { Version = ContentVersion };
+        MergedIntoNameId, MergedAtUtc,
+        // An organization's own: a person never shows one, even one an older image turned from an organization (it never
+        // wrote these columns).
+        OrganizationType: NameType == Domain.Common.NameTypes.Business ? OrganizationTypeCode : null,
+        ClosedOn: NameType == Domain.Common.NameTypes.Business ? ClosedOn : null,
+        SuggestedOrganizationType: NameType == Domain.Common.NameTypes.Business && OrganizationTypeCode is null
+            ? Names.Organizations.OrganizationTypeSuggester.Suggest(LastOrBusinessName)
+            : null) { Version = ContentVersion };
 }

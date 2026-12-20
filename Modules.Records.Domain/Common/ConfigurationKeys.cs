@@ -331,6 +331,13 @@ public static class ConfigurationKeys
     public const string NameDuplicateStrongMatch = "NameDuplicateStrongMatch";
 
     /// <summary>
+    /// What a new organization must carry when the request asks for the check (roadmap 1.13, D18): a comma-separated list of
+    /// <c>Common.OrganizationRequiredFields</c> codes (Type, Premises, Phone), or "None". Defaults to the type alone when unset
+    /// or invalid.
+    /// </summary>
+    public const string OrganizationRequiredFields = "OrganizationRequiredFields";
+
+    /// <summary>
     /// What creating a property item does when an existing item in the jurisdiction is a strong or
     /// very strong match on serial number or owner-applied number (roadmap 1.10, D9). One of
     /// <see cref="PropertyDuplicateMatchModes"/>: "Advise" creates and returns the candidates;

@@ -10,6 +10,7 @@ using Modules.Records.Application.Names.Commands.RenewNameLock;
 using Modules.Records.Application.Names.Commands.RestoreName;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Commands.TakeOverNameLock;
+using Modules.Records.Application.Names.Organizations.GetOrganizationTypes;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
 using Modules.Records.Application.Names.Queries.GetNameProposedUpdates;
@@ -67,6 +68,15 @@ public static class NameApiEndpoints
             .WithDescription("Replaces every field in the body; a field left out is cleared. Send back the masked SSN a read returned "
                 + "(***-**-1234) to keep the stored number; leaving socialSecurityNumber out clears it. A business holds no person-only details. "
                 + "An edit that makes the name match another is a 409, as on create.");
+
+        names.MapPut("/{id:guid}/organization", SaveOrganizationAsync).Produces<NameDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Save an organization's type and closed date (requires the lock while someone else may hold it)")
+            .WithDescription("Roadmap 1.13: both are replaced, so one left out is cleared; PUT /names/{id} never changes them. Refused "
+                + "(422) on a person. With checkOrganizationFields, clearing a type the agency requires is a 400 on organizationType.");
+        names.MapGet("/organization-types", (ISender sender, CancellationToken ct) => sender.Send(new GetOrganizationTypesQuery(), ct))
+            .WithSummary("The organization types, with their fixed labels")
+            .WithDescription("Roadmap 1.13, D2: fixed codes and labels, the same in every agency. organizationType on a name, a create, "
+                + "a save and the list's filter is one of these codes.");
 
         names.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the name (it can be restored)");
@@ -202,6 +212,10 @@ public static class NameApiEndpoints
             : null;
     }
 
+    private static Task<IResult> SaveOrganizationAsync(
+        Guid id, SaveOrganizationDetailsRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(request.ToCommand(id), id, sender, users, user, ct);
+
     private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ChangeAsync(new RestoreNameCommand(id), id, sender, users, user, ct);
 
@@ -255,6 +269,9 @@ public static class NameApiEndpoints
 /// </param>
 /// <param name="DateOfBirthFrom">Born on or after this date (<c>1990-01-01</c>).</param>
 /// <param name="DateOfBirthTo">Born on or before this date.</param>
+/// <param name="OrganizationType">Organizations of this type, one of <c>GET /names/organization-types</c> (roadmap 1.13).</param>
+/// <param name="OrganizationTypeNotRecorded">Organizations whose type is not recorded: the list to classify, each row with the type
+/// its name suggests (<c>suggestedOrganizationType</c>), which nothing saves until a person does.</param>
 /// <param name="Sort">One of <see cref="NameListSortFields"/>: num (the default), type, lastname, firstname, dob, age.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
@@ -274,13 +291,17 @@ public sealed record NameListParameters(
     string? Sort = null,
     bool? Descending = null,
     int? Page = null,
-    int? PageSize = null)
+    int? PageSize = null,
+    string? OrganizationType = null,
+    bool? OrganizationTypeNotRecorded = null)
 {
     public NameSearchCriteria ToCriteria() => new(
         NullIfBlank(NameType), NullIfBlank(NameContains), SexId, RaceId,
         DateOfBirthFrom?.ToDateTime(TimeOnly.MinValue), DateOfBirthTo?.ToDateTime(TimeOnly.MinValue),
         HeightInchesMin, HeightInchesMax, WeightLbsMin, WeightLbsMax,
-        HairColorId, EyeColorId);
+        HairColorId, EyeColorId,
+        OrganizationType: NullIfBlank(OrganizationType),
+        OrganizationTypeNotRecorded: OrganizationTypeNotRecorded == true);
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }
@@ -309,11 +330,14 @@ public sealed record NameSearchRequest(
     int? Page = null,
     int? PageSize = null,
     string? DriversLicenseNumber = null,
-    Guid? DriversLicenseStateId = null)
+    Guid? DriversLicenseStateId = null,
+    string? OrganizationType = null,
+    bool? OrganizationTypeNotRecorded = null)
 {
     public NameListParameters ToParameters() => new(
         NameType, NameContains, SexId, RaceId, DateOfBirthFrom, DateOfBirthTo, HeightInchesMin, HeightInchesMax,
-        WeightLbsMin, WeightLbsMax, HairColorId, EyeColorId, Sort, Descending, Page, PageSize);
+        WeightLbsMin, WeightLbsMax, HairColorId, EyeColorId, Sort, Descending, Page, PageSize,
+        OrganizationType, OrganizationTypeNotRecorded);
 
     /// <summary>Never prints the licence number, so the request is safe in a log or exception message.</summary>
     public override string ToString() => $"{nameof(NameSearchRequest)} {{ NameType = {NameType} }}";

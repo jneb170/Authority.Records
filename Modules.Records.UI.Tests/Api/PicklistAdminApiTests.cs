@@ -192,6 +192,32 @@ public sealed class PicklistAdminApiTests(ApiTestHost host) : IClassFixture<ApiT
             await admin.PutAsync($"{Lists}/{PicklistTypes.Court}/setting", new { }), HttpStatusCode.BadRequest)));
     }
 
+    [Theory]
+    [InlineData(PicklistTypes.Retired.OrganizationType)]
+    [InlineData(PicklistTypes.Retired.OrganizationInvolvementRole)]
+    public async Task A_retired_organization_list_is_refused_everything_but_switching_an_item_off(string type)
+    {
+        // Roadmap 1.13 (D4, A2): the items stay, switched off; nothing through the API adds, changes, seeds or switches one on.
+        var agency = Guid.NewGuid();
+        var on = await host.AddPicklistItemAsync(agency, type, "Gang", "Gang");
+        var off = await host.AddPicklistItemAsync(agency, type, "Other", "Other", active: false);
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+
+        foreach (var refused in new[]
+                 {
+                     await admin.PostAsync($"{Lists}/{type}/items", new { value = "Club", label = "Club", sortOrder = 9 }),
+                     await admin.PutAsync($"{Items}/{on}", new { label = "Street crew", sortOrder = 1 }),
+                     await admin.PostAsync($"{Items}/{off}/activate"),
+                     await admin.PutAsync($"{Lists}/{type}/setting", new { isRequired = true }),
+                 })
+            Assert.Equal("picklist.retired", Problem.Code(await Problem.ReadAsync(refused, (HttpStatusCode)422)));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"{Items}/{on}/deactivate")).StatusCode);
+        // Not on the Picklists page's list of types.
+        Assert.DoesNotContain((await JsonAsync(await admin.GetAsync(Lists))).EnumerateArray(),
+            t => t.GetProperty("type").GetString() == type);
+    }
+
     [Fact]
     public async Task TheNcicTable_IsLoaded_OnlyWithTheCodeTablePermission()
     {

@@ -124,6 +124,19 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     public DateTime? MergedAtUtc { get; private set; }
     public bool IsRetired => MergedIntoNameId.HasValue;
 
+    /// <summary>
+    /// What kind of organization this is (roadmap 1.13, D2), one of <see cref="OrganizationTypes"/>; null is "type not
+    /// recorded". An organization only. Set on create and by <see cref="SetOrganizationDetails"/>, never by
+    /// <see cref="UpdateDetails"/>, so a caller that does not send it clears nothing.
+    /// </summary>
+    public string? OrganizationTypeCode { get; private set; }
+
+    /// <summary>
+    /// The date the organization closed or stopped operating (D5). An organization only. A closed organization stays
+    /// searchable and linkable: a closed store is still the victim on last year's report.
+    /// </summary>
+    public DateOnly? ClosedOn { get; private set; }
+
     public const int FingerprintClassificationMaxLength = 20;
     public const int ModusOperandiMaxLength = 2000;
 
@@ -199,9 +212,11 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         Guid? skinToneId = null,
         bool isUnidentified = false,
         string? fingerprintClassification = null,
-        string? modusOperandi = null)
+        string? modusOperandi = null,
+        string? organizationTypeCode = null)
     {
         EnsureUnidentifiedIsPerson(nameType, isUnidentified);
+        var organizationType = OrganizationTypeFor(nameType, organizationTypeCode);
 
         Id               = Guid.NewGuid();
         JurisdictionId   = jurisdictionId;
@@ -237,6 +252,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         IsUnidentified   = isUnidentified;
         FingerprintClassification = NormalizeFingerprintClassification(fingerprintClassification);
         ModusOperandi    = NormalizeText(modusOperandi);
+        OrganizationTypeCode = organizationType;
 
         AddDomainEvent(new NameCreatedDomainEvent(
             Id, JurisdictionId, NameType, LastOrBusinessName, FirstName, MiddleName));
@@ -279,6 +295,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         EnsureCanModify(context);
         EnsureUnidentifiedIsPerson(nameType, isUnidentified);
         EnsureTypeChangeKeepsNoPersonDetail(nameType);
+        EnsureTypeChangeKeepsNoOrganizationDetail(nameType);
         if (dateOfBirth is { } dob && dob.Date != DateOfBirth?.Date &&
             _additionalDatesOfBirth.Any(d => !d.IsRemoved && d.DateOfBirth == dob.Date))
             throw new DomainException("name.dob.additional",
@@ -348,6 +365,32 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         EnsureNotRetired();
         PrimaryLocationId   = primaryLocationId;
         SecondaryLocationId = secondaryLocationId;
+    }
+
+    /// <summary>
+    /// Sets an organization's type and closed date (roadmap 1.13, D2, D5), both replaced: null clears. Refused on a person,
+    /// for a code that is not one of <see cref="OrganizationTypes"/>, and for a closed date after
+    /// <paramref name="agencyToday"/> (today in the agency's time zone). Returns false, raising nothing, when neither changed.
+    /// </summary>
+    public bool SetOrganizationDetails(string? organizationTypeCode, DateOnly? closedOn, DateOnly agencyToday, IModificationContext context)
+    {
+        EnsureCanModify(context);
+        if (NameType != NameTypes.Business)
+            throw new DomainException("name.organization.person-only", "Only an organization has a type and a closed date.");
+        var type = OrganizationTypeFor(NameType, organizationTypeCode);
+        if (closedOn is { } closed && closed > agencyToday)
+            throw new DomainException("name.organization.closed-future", "An organization cannot have closed on a date that has not come yet.");
+
+        if (type == OrganizationTypeCode && closedOn == ClosedOn)
+            return false;
+
+        var previousType = OrganizationTypeCode;
+        var previousClosedOn = ClosedOn;
+        OrganizationTypeCode = type;
+        ClosedOn = closedOn;
+        AddDomainEvent(new NameOrganizationDetailsChangedDomainEvent(
+            Id, OrganizationTypeCode, ClosedOn, previousType, previousClosedOn, context.UserId));
+        return true;
     }
 
     // ── Dated descriptors ───────────────────────────────────────────────────
@@ -672,6 +715,31 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
                 "Remove this person's other dates of birth, scars, marks and tattoos, and employers before making the name a business.");
     }
 
+    /// <summary>
+    /// An organization cannot become a person while it holds a type or a closed date, which a person record would hide
+    /// (roadmap 1.13, D2). Its contacts, organization identifiers and victim links add their own refusals (PRs 4, 3a, 6).
+    /// </summary>
+    private void EnsureTypeChangeKeepsNoOrganizationDetail(string nameType)
+    {
+        if (NameType != NameTypes.Business || nameType == NameTypes.Business)
+            return;
+
+        if (OrganizationTypeCode is not null || ClosedOn is not null)
+            throw new DomainException("name.type.organization-detail",
+                "Clear this organization's type and closed date before making the name a person.");
+    }
+
+    /// <summary>The stored code for <paramref name="organizationTypeCode"/>: null when none, refused on a person or when unknown.</summary>
+    private static string? OrganizationTypeFor(string nameType, string? organizationTypeCode)
+    {
+        if (string.IsNullOrWhiteSpace(organizationTypeCode))
+            return null;
+        if (nameType != NameTypes.Business)
+            throw new DomainException("name.organization.person-only", "Only an organization has a type and a closed date.");
+        return OrganizationTypes.Find(organizationTypeCode)
+            ?? throw new DomainException("name.organization.type", $"'{organizationTypeCode}' is not an organization type.");
+    }
+
     private void EnsurePerson(string what)
     {
         if (NameType != NameTypes.Person)
@@ -730,6 +798,8 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
             .ToList();
         if (fields.FirstOrDefault(f => f.PersonOnly && NameType != NameTypes.Person) is { } businessField)
             throw new DomainException("name.merge.field", $"A business has no {businessField.Label.ToLowerInvariant()}.");
+        if (fields.FirstOrDefault(f => f.OrganizationOnly && NameType != NameTypes.Business) is { } organizationField)
+            throw new DomainException("name.merge.field", $"A person has no {organizationField.Label.ToLowerInvariant()}.");
 
         var nowUtc = DateTime.UtcNow;
         var merge = new NameMerge(JurisdictionId, Id, retired.Id, reason, evidenceCodes, duplicateCandidateId, context.UserId, nowUtc);
@@ -921,6 +991,8 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         NameMergeFields.PrimaryLocationId => FormatId(PrimaryLocationId),
         NameMergeFields.SecondaryLocationId => FormatId(SecondaryLocationId),
         NameMergeFields.ModusOperandi => ModusOperandi,
+        NameMergeFields.OrganizationTypeCode => OrganizationTypeCode,
+        NameMergeFields.ClosedOn => ClosedOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         _ => throw new DomainException("name.merge.field", $"Unknown field '{key}'.")
     };
 
@@ -984,6 +1056,10 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
                 case NameMergeFields.PrimaryLocationId: PrimaryLocationId = ParseId(value); break;
                 case NameMergeFields.SecondaryLocationId: SecondaryLocationId = ParseId(value); break;
                 case NameMergeFields.ModusOperandi: ModusOperandi = value; break;
+                case NameMergeFields.OrganizationTypeCode: OrganizationTypeCode = OrganizationTypes.Find(value); break;
+                case NameMergeFields.ClosedOn:
+                    ClosedOn = string.IsNullOrEmpty(value) ? null : DateOnly.ParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    break;
                 default: throw new DomainException("name.merge.field", $"Unknown field '{key}'.");
             }
         }

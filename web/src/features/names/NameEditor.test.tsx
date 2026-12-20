@@ -392,6 +392,28 @@ describe('the name editor', () => {
     expect(screen.getByRole('textbox', { name: /Business name/ })).toBeInTheDocument();
   });
 
+  it('offers no change to a person for an organization with a type or a closed date (1.13, D2)', async () => {
+    record = {
+      ...base,
+      nameType: 'Business',
+      lastOrBusinessName: 'Quick Stop, LLC',
+      firstName: null,
+      organizationType: 'Business',
+    } as Name;
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <NameScreen id={base.id} />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('heading', { level: 1, name: 'Quick Stop, LLC' });
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Modify/ }));
+    expect(screen.getByRole('button', { name: /Name type/ })).toBeDisabled();
+    expect(
+      screen.getByText('An organization with a type or a closed date cannot become a person.'),
+    ).toBeInTheDocument();
+  });
+
   it('puts a server validation error on its field', async () => {
     saveName.mockRejectedValueOnce(
       new ApiProblem(400, { code: 'validation', errors: { FirstName: ['First name is too long.'] } } as never),

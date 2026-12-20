@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -73,5 +74,10 @@ public sealed class NameReadModelConfiguration : IEntityTypeConfiguration<NameRe
         builder.Property(x => x.MergedIntoNameId).IsRequired(false);
         builder.Property(x => x.MergedAtUtc).IsRequired(false);
         builder.HasIndex(x => new { x.JurisdictionId, x.MergedIntoNameId });
+
+        // Roadmap 1.13 (D20): the Names list's type filter and its "type not recorded" review list.
+        builder.Property(x => x.OrganizationTypeCode).HasMaxLength(OrganizationTypes.MaxLength).IsRequired(false);
+        builder.Property(x => x.ClosedOn).IsRequired(false);
+        builder.HasIndex(x => new { x.JurisdictionId, x.NameType, x.OrganizationTypeCode });
     }
 }

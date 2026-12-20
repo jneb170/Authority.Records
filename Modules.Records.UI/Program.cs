@@ -336,6 +336,12 @@ await Shared.Infrastructure.Persistence.StrayContributorGrantCleanup.RunAsync(
 await Shared.Infrastructure.Persistence.RetiredPermissionCleanup.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.RetiredPermissionCleanup)));
+// At every start (roadmap 1.13, D4, A1, A2): the items of the retired organization picklists switched off, each with its change
+// row written through the application, so after the audit key ring and before the demo seeder; it writes only where it finds an
+// item on, so one an older image switched back on during a rollback goes off again.
+await Shared.Infrastructure.Persistence.RetiredOrganizationPicklists.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.RetiredOrganizationPicklists)));
 
 {
     using var scope = app.Services.CreateScope();

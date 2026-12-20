@@ -48,7 +48,10 @@ public sealed record NameDto(
     string? ModusOperandi = null,
     Guid? MergedIntoNameId = null,
     DateTime? MergedAtUtc = null,
-    long? MergedIntoRecordNumber = null) : IAuditSubject
+    long? MergedIntoRecordNumber = null,
+    string? OrganizationType = null,
+    DateOnly? ClosedOn = null,
+    string? SuggestedOrganizationType = null) : IAuditSubject
 {
     /// <summary>
     /// The record's content version (1.25 PR 5), to send back as <c>expectedVersion</c> with a save; a save over a
@@ -61,6 +64,10 @@ public sealed record NameDto(
 
     /// <summary>The name, for the audit row of a search or list that returned it (roadmap 1.4).</summary>
     public AuditSubject GetAuditSubject() => new(AuditSubjects.Name, Id, RecordNumber);
+
+    // OrganizationType: an organization's type (roadmap 1.13, D2), one of OrganizationTypes, null when not recorded. ClosedOn:
+    // when it closed (D5). SuggestedOrganizationType: for an organization whose type is not recorded, the type its name
+    // suggests (D20), shown beside it for a person to accept; never stored by itself.
 
     /// <summary>True when this record was merged into another and is kept read only.</summary>
     public bool IsRetired => MergedIntoNameId.HasValue;

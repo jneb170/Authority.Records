@@ -26,8 +26,8 @@ Under `Modules.Records.Domain/`:
 | `Common/AgencyStates.cs` | 145-154 | `EvidenceSeizureBases` (145), `RecordsEvidencePawnshopFlag` (154) | Texas only (D2). |
 | `DomainEvents/EvidenceLocationChangedDomainEvent.cs` | 4-32 | `EvidenceLocationChanges` (4), `EvidenceLocationChangedDomainEvent` (22) | A location's change: code, kind, changed field names. |
 | `DomainEvents/EvidenceItemDomainEvents.cs` | 9-42 | `EvidenceItemTakenInDomainEvent` (9), `EvidenceCustodyEventRecordedDomainEvent` (21), `EvidenceItemNotesUpdatedDomainEvent` (38) | Ids, tag, kind, sequence; never names, typed values, notes or reasons. |
-| `Common/ConfigurationKeys.cs` | 352-381 | `EvidenceTagFormat` (358), `EvidenceCategoryClasses` (381) | The four setting keys. |
-| `Common/PicklistTypes.cs` | 113-118 | `EvidenceCategory` (115), `EvidenceCheckoutPurpose` (118) | Four picklists; defaults in `Common/PicklistDefaults.Evidence.cs`. |
+| `Common/ConfigurationKeys.cs` | 359-388 | `EvidenceTagFormat` (365), `EvidenceCategoryClasses` (388) | The four setting keys. |
+| `Common/PicklistTypes.cs` | 134-139 | `EvidenceCategory` (136), `EvidenceCheckoutPurpose` (139) | Four picklists; defaults in `Common/PicklistDefaults.Evidence.cs`. |
 | `Entities/ReportPropertySnapshot.cs` | 11-105 | `Of` (52), `Copy` (105) | 1.10: the item as a report recorded it; D4's intake copy. |
 
 Under `Modules.Records.Application/`:
@@ -52,7 +52,7 @@ Under `Modules.Records.Application/`:
 | `Abstractions/RolePermissions.cs` | 75-275 | `EvidenceIntake` (77), `EvidenceOversight` (83), `RestrictedAccess` (241) | Default grants; the restricted three. |
 | `Abstractions/PermissionScope.cs` | 56-79 | `ScopableOutsideModules` (61), `AppliedByVisibility` (73) | Only `evidence.read` takes a scope; applied by `WhereVisibleTo` (PR 3c). |
 | `Abstractions/ModuleCatalog.cs` | 40-69 | `Evidence` (40) | The switchable module. |
-| `Configurations/Settings/SettingsCatalog.cs` | 637-704 | `EvidenceTagSource` (640), `EvidenceCategoryClasses` (686) | The four declarations. |
+| `Configurations/Settings/SettingsCatalog.cs` | 652-719 | `EvidenceTagSource` (655), `EvidenceCategoryClasses` (701) | The four declarations. |
 | `Involvements/ReportProperty/PropertyReportRules.cs` | 61-96 | `EnsureReportMayChangeAsync` (61) | 1.10: when a report's property may change; with `removingItemId`, D26's unlink guard for every report type (PR 3c). The deletes: `SoftDeleteIncidentHandler.RunAsync`, `SoftDeleteArrestHandler.RunAsync`, `SoftDeleteCitationHandler.Handle`. |
 
 Under `Shared.Infrastructure/`:
@@ -79,7 +79,7 @@ Under `Modules.Records.UI/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Api/EvidenceApiEndpoints.cs` | 1-194 | `MapEvidenceApi`, `AddJsonConverters`, `MapItems` | Every evidence route; the item's enumerations as strings. |
-| `Api/ApiContracts.cs` | 631-644 | `CreateEvidenceLocationRequest` (631), `UpdateEvidenceLocationRequest` (639), `MoveEvidenceLocationRequest` (644) | Bodies. |
+| `Api/ApiContracts.cs` | 664-677 | `CreateEvidenceLocationRequest` (664), `UpdateEvidenceLocationRequest` (672), `MoveEvidenceLocationRequest` (677) | Bodies. |
 | `Demo/DemoModules.cs` | 16-27 | `WithoutScreens` (24) | Modules the demo keeps off until they have screens: empty since PR 9 switched evidence on. |
 | `Demo/DemoEvidence.cs` | 17-323 | `Technician`, `Witness`, `SupervisorGains` (57), `EnsureStaffAsync` (67), `EnsureSafelyAsync` (113), `Chains` (183), `PlansAsync` (249) | PR 3c: the three seeded items' chains through the real commands, each act by its person, as honest late entries; the visitor's evidence grants. Called last in both seeding orders of `DemoDataset.SeedAsync`, before the modules are switched off. |
 

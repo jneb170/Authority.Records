@@ -10,7 +10,8 @@ namespace Modules.Records.Application.Names.Queries.SearchNames;
 /// Every filter is optional. The name filter is the search box's name matcher (roadmap 1.14, D4, D5, A8): every word
 /// the start of a word of the name or of one of its keys (an alias, a compound surname's part, an accent-free form),
 /// words before a comma the surname, a date or a year of birth beside the name, digits alone the record number, and
-/// with the agency's sounds-like setting on, a person whose name sounds like it.
+/// with the agency's sounds-like setting on, a person whose name sounds like it. <see cref="OrganizationType"/> keeps the
+/// organizations of that type, <see cref="OrganizationTypeNotRecorded"/> those whose type is not recorded (roadmap 1.13, D20).
 /// </summary>
 public sealed record NameSearchCriteria(
     [property: AuditKeep] string? NameType             = null,
@@ -26,7 +27,9 @@ public sealed record NameSearchCriteria(
     Guid?   HairColorId          = null,
     Guid?   EyeColorId           = null,
     [property: AuditRedact(AuditMask.Token, AuditIdentifier.DriversLicenseNumber)] string? DriversLicenseNumber = null,
-    Guid?   DriversLicenseStateId = null)
+    Guid?   DriversLicenseStateId = null,
+    [property: AuditKeep] string? OrganizationType = null,
+    bool    OrganizationTypeNotRecorded = false)
 {
     /// <summary>The date of birth typed in <see cref="NameContains"/> (roadmap 1.14, A8), for the audit's lookup.</summary>
     [AuditRedact(AuditMask.Token, AuditIdentifier.DateOfBirth)]
@@ -110,6 +113,19 @@ internal static class NameSearchFilter
 
         if (criteria.DriversLicenseStateId.HasValue)
             query = query.Where(n => n.DriversLicenseStateId == criteria.DriversLicenseStateId);
+
+        // An organization's type (roadmap 1.13, D20). The code is matched as stored, so a code in another letter case is
+        // read as the stored one first; one that is no type finds nothing (the validators refuse it before this).
+        if (!string.IsNullOrWhiteSpace(criteria.OrganizationType))
+        {
+            var type = Domain.Common.OrganizationTypes.Find(criteria.OrganizationType);
+            query = type is null
+                ? query.Where(_ => false)
+                : query.Where(n => n.NameType == Domain.Common.NameTypes.Business && n.OrganizationTypeCode == type);
+        }
+
+        if (criteria.OrganizationTypeNotRecorded)
+            query = query.Where(n => n.NameType == Domain.Common.NameTypes.Business && n.OrganizationTypeCode == null);
 
         return query;
     }
