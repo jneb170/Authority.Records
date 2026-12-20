@@ -63,8 +63,11 @@ A "motor vehicle stop" is an occasion on which a peace officer stops a motor veh
 for an alleged violation of a law or ordinance. Chapter 2B has the officer report each
 stop to the agency, and the agency compile, analyze and submit the data.
 
-Elements carried over from former article 2.133 (the recodification was
-non-substantive, but confirm against article 2B.0054 before finalizing a schema):
+Elements of article 2B.0054(a) (Checked 2026-12-20 on tcss.legis.texas.gov, CR.2B,
+through a tool that returns paraphrase and short quotations; no amendment since the
+recodification took effect on 1 January 2025). The list keeps former article 2.133's
+nine numbers; article 2B.0054 groups them as (a)(1) to (7), and (b) is the chief
+administrator's audit that race or ethnicity is being reported:
 
 1. A physical description of any person operating the vehicle who is detained: gender,
    and race or ethnicity as stated by the person or, if the person does not state it,
@@ -73,7 +76,7 @@ non-substantive, but confirm against article 2B.0054 before finalizing a schema)
 3. Whether the officer conducted a search, and whether the person consented.
 4. Whether contraband or other evidence was discovered, and a description of it.
 5. The reason for the search: contraband in plain view, probable cause or reasonable
-   suspicion, or an inventory after towing or arrest.
+   suspicion, or a search made because the vehicle was towed or a person in it arrested.
 6. Whether the officer made an arrest, and whether it was based on a Penal Code
    violation, a traffic law or ordinance violation, or an outstanding warrant, with the
    offense charged.
@@ -82,13 +85,33 @@ non-substantive, but confirm against article 2B.0054 before finalizing a schema)
 9. Whether the officer used physical force that resulted in bodily injury (as defined
    in Penal Code 1.07) during the stop.
 
-Also required by the agency policy article: whether the officer knew the race or
-ethnicity of the person before detaining them.
+Also required by the agency policy article (2B.0053(b)(6)(C), which covers stops in
+which a ticket, citation or warning is issued and the arrests made from them): whether
+the officer knew the race or ethnicity of the person before detaining them.
 
 **Race or ethnicity categories for this report are the statute's own list:** Alaska
-native or American Indian; Asian or Pacific Islander; black; white; Hispanic or Latino.
-It is one combined list, which differs from the NIBRS and NCIC pattern of a race code
-plus a separate ethnicity code. Keep a dedicated picklist for it.
+native or American Indian; Asian or Pacific Islander; black; white; Hispanic or Latino
+(article 2B.0051). It is one combined list, which differs from the NIBRS and NCIC pattern
+of a race code plus a separate ethnicity code. Keep a dedicated list for it.
+
+**What TCOLE tabulates** (its question set for the full report, tcole.texas.gov/media/543,
+read 2026-12-20) is narrower and in places asks more than the statute: the kind of place
+(city street, US highway, state highway, county road, private property or other); race or
+ethnicity known before the stop; gender (female, male); the reason for the stop (violation
+of law, pre-existing knowledge, moving traffic violation, vehicle traffic violation);
+search yes or no and its reason (consent, contraband, probable cause, inventory, incident
+to arrest); contraband yes or no, whether the find resulted in an arrest, and its kind
+(drugs, weapons, currency, alcohol, stolen property, other); one result of six (verbal
+warning, written warning, citation, written warning and arrest, citation and arrest,
+arrest); the arrest's basis (Penal Code, traffic law, city ordinance, outstanding warrant);
+force resulting in bodily injury yes or no, and to the suspect, the officer or both; and
+the year's racial profiling complaints with their outcomes. Every breakdown is by race or
+ethnicity and adds up to the number of stops.
+
+**The citation has a duty of its own.** Transportation Code 543.202 puts in the record of
+a traffic case the charged person's "physical description, including race or ethnicity"
+in the same five categories, and whether the vehicle was searched and consent obtained
+(Checked 2026-12-20, current to 1 January 2026).
 
 Other points from the same chapter and the Sandra Bland Act (S.B. 1849, 2017):
 
@@ -99,14 +122,18 @@ Other points from the same chapter and the Sandra Bland Act (S.B. 1849, 2017):
 - The agency must educate the public about its compliment and complaint process, and
   each ticket, citation or warning is to carry the telephone number, mailing address
   and e-mail address for making a compliment or complaint. This affects the printed
-  citation and warning templates (Recalled; confirm in article 2B.0053).
+  citation and warning templates (Checked 2026-12-20, article 2B.0053(b)(4); that the
+  three are printed on the citation is practice, not the statute's words).
 - TCOLE publishes the exact tabulation it collects. Build the annual output to match
   TCOLE's current form, field for field.
 
 Design: capture the nine elements on every stop record, whether the stop ends in a
 citation, a written warning, an arrest or nothing. In this codebase the natural home is
 a stop-data component shared by `Citation` and a future stand-alone stop or warning
-record, with the annual tabulation as a query over both.
+record, with the annual tabulation as a query over both. Roadmap 1.17 decided otherwise
+(its D14, ruled 7 December 2026): the stop is a field contact of its own that the
+citation or arrest links to, so a stop is counted once whatever it ended in. See
+`Documents/specs/1.17-field-interviews.md`, "Amendments of 20 December 2026".
 
 ## Confidentiality and release
 

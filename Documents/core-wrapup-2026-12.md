@@ -84,7 +84,7 @@ classic-page retirement and tiers 2 and up.
 | 1.12 location index | L | 4 | 0/10 | 0% |
 | 1.13 organization index | L | 4 | 0/6 | 0% |
 | 1.14 search across indices | L | 4 | 7/8 | 88% |
-| 1.17 field interviews | L | 4 | 0/9 | 0% |
+| 1.17 field interviews | L | 4 | 0/10 (Progress lines, since the attack of 20 December) | 0% |
 | 1.20R retention | L | 4 | 0/8 | 0% |
 | 1.23 field-usable layout | M | 2 | 3/9 | 33% |
 | 1G.1, 1G.3, 1G.4, 1G.5 | XL | 8 each | not built (gated) | 0% |

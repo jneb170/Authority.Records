@@ -81,6 +81,20 @@ lines. Read the log itself, by range, only for a failure.
 Fix every build error and failing test before going further. If the SDK truly cannot
 be installed, say so in the PR description and rely on CI, but do not claim tests pass.
 
+**A failure is a diagnosis before it is a fix.** This holds for a failing build or test here and for a CI failure
+in `references/ci-and-finish.md`.
+
+1. Find the cause before you change code. Read the error and the failing step's lines (by range or filtered, not the whole log), reproduce it, and
+   check what changed (`git diff`, a new package, a setting). A fix you cannot explain is a guess.
+2. In a path with several parts (UI service, MediatR request, handler, EF Core, database; or a workflow step
+   that feeds another), log or inspect (and remove the temporary logging before you commit) what goes in and out at each boundary and find the part where the
+   value first goes wrong. Fix it there, not where the symptom shows.
+3. Change one thing at a time and re-run only the failing test (`CLAUDE.md`, "Build and test commands", for a single test).
+4. After three fixes that did not work, stop. Write down what you tried and what each result showed, and
+   question the design or your reading of the cause. If it is still unclear, ask under "When to stop and ask"
+   instead of trying a fourth (treat it as a stop point under "When to stop and ask" below).
+5. For a bug, add a test that fails for the cause and passes with the fix.
+
 **Which tests, when.** While iterating and between review rounds, run
 `scripts/test-affected.py` after the build: it reads what the branch and the working tree
 changed, runs only the test projects and classes filed under those files, and adds the
