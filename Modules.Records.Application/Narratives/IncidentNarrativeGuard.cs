@@ -21,17 +21,16 @@ namespace Modules.Records.Application.Narratives;
 /// are shared.
 /// <para>
 /// The guard also holds who may write on a report, which used to live only in the pages' controls; a
-/// client of the HTTP API is not behind them, so the commands decide. Two pages write an incident's
-/// narratives:
+/// client of the HTTP API is not behind them, so the commands decide. Narratives are written on a report two ways:
 /// <list type="bullet">
-/// <item>The incident page, while the user edits a draft or open report, which needs
-/// <see cref="Permissions.IncidentWrite"/>: adding report narratives, and changing or deleting any
-/// narrative. Each narrative's own lock keeps two writers apart, so the guard asks for the permission,
-/// not for the incident's lock.</item>
-/// <item>The case page, for the case's primary investigator or a holder of
-/// <see cref="Permissions.CaseSupervise"/> while the case is open: adding supplements (the only page
-/// that does), and changing the narratives they wrote themselves, on an open or closed report. Never
-/// a delete.</item>
+/// <item>As the report itself, while the user edits a draft or open report on the incident page, which needs
+/// <see cref="Permissions.IncidentWrite"/> at a scope that covers it: adding report narratives, and changing or deleting any
+/// narrative. Each narrative's own lock keeps two writers apart, so the guard asks for the permission, not for the incident's
+/// lock.</item>
+/// <item>As a supplement, on an open or closed report, from the incident page or the case page, by those the agency's
+/// <see cref="ConfigurationKeys.SupplementWriting"/> admits (<see cref="SupplementWriting"/>; post-MVP item 3): adding
+/// supplements, and changing the ones they wrote themselves (the case's workers, as before, any narrative they wrote).
+/// Never a delete.</item>
 /// </list>
 /// A closed report is written only the second way.
 /// </para>
@@ -56,11 +55,13 @@ public static class IncidentNarrativeGuard
 
         IncidentNarrativeRules.EnsureCanAdd(incident.Status, incident.IsDeleted, asSupplement);
 
-        // A supplement is the case page's, on an open report as on a closed one; a report narrative the incident page's.
+        // A supplement is written by those the agency's choice admits, on an open report as on a closed one; a report
+        // narrative by those who may edit the report.
         if (asSupplement)
         {
-            if (!await WorksTheCaseAsync(db, currentUser, userId, ownerId, cancellationToken))
-                throw NotOnTheCase(incident.Status);
+            var choice = await SupplementWriting.ChoiceAsync(db, incident.AgencyId, cancellationToken);
+            if (await SupplementWriting.WayAsync(db, currentUser, userId, ownerId, choice, cancellationToken) == SupplementWriting.Way.None)
+                throw NotASupplementWriter(choice, incident.Status);
         }
         else if (!await MayEditReportAsync(db, currentUser, ownerId, cancellationToken))
         {
@@ -103,7 +104,7 @@ public static class IncidentNarrativeGuard
             if (link.IsSupplement)
                 EnsureSupplementReviewAllowsChange(link.ReviewStatus);
 
-            // Past the rule above, a narrative on a closed report is a supplement, and only the case page writes there.
+            // Past the rule above, a narrative on a closed report is a supplement, written only as one.
             if (incident.Status != RecordStatus.Closed && await MayEditReportAsync(db, currentUser, link.OwnerId, cancellationToken))
                 continue;
 
@@ -114,13 +115,19 @@ public static class IncidentNarrativeGuard
                         "Supplements on a closed report can't be deleted or restored. Ask a supervisor to reopen the report.")
                     : NotEditingTheReport(removing: true);
 
-            if (!await WorksTheCaseAsync(db, currentUser, userId, link.OwnerId, cancellationToken))
-                throw incident.Status == RecordStatus.Closed ? NotOnTheCase(incident.Status) : NotEditingTheReport();
+            // A supplement writer changes what they wrote: the case's workers any narrative of theirs (as the case page always
+            // let them), the others only their supplements, since the report's own text is its editors'.
+            var choice = await SupplementWriting.ChoiceAsync(db, incident.AgencyId, cancellationToken);
+            var way = await SupplementWriting.WayAsync(db, currentUser, userId, link.OwnerId, choice, cancellationToken);
+            if (way == SupplementWriting.Way.None || (way != SupplementWriting.Way.Case && !link.IsSupplement))
+                throw incident.Status == RecordStatus.Closed ? NotASupplementWriter(choice, incident.Status) : NotEditingTheReport();
 
             if (createdBy != userId)
                 throw new DomainException(
                     "incident.supplement.author",
-                    "Only the user who wrote this narrative can change it from the case page.");
+                    link.IsSupplement
+                        ? "Only the user who wrote this supplement can change it."
+                        : "Only the user who wrote this narrative can change it.");
         }
     }
 
@@ -161,42 +168,11 @@ public static class IncidentNarrativeGuard
     /// <summary>A permission refusal (a 403), as the incident page's own lock refuses a role without <see cref="Permissions.IncidentWrite"/>.</summary>
     private static UnauthorizedAccessException NotEditingTheReport(bool removing = false) => new(removing
         ? "Deleting or restoring this report's narratives needs permission to edit incidents."
-        : "Changing this report's narratives needs permission to edit incidents, or, for a narrative you wrote, to work its case.");
+        : "Changing this report's narratives needs permission to edit incidents, or, for a supplement you wrote, to write supplements on it.");
 
-    private static DomainException NotOnTheCase(RecordStatus status) => new(
-        "incident.supplement.case",
-        status == RecordStatus.Closed
-            ? "This report is closed. Supplements are written from the case page by the case's primary investigator or a supervisor, while the case is open."
-            : "Supplements are written from the case page by the case's primary investigator or a supervisor, while the case is open.");
-
-    /// <summary>
-    /// The caller works the incident's case, as the case page requires before it lets anyone write there: the case is
-    /// not closed, and the caller holds <see cref="Permissions.CaseSupervise"/>, or is its primary investigator and
-    /// holds <see cref="Permissions.CaseWork"/> (an agency can take case work from a role whose user is still assigned).
-    /// </summary>
-    private static async Task<bool> WorksTheCaseAsync(
-        IApplicationDbContext db, ICurrentUserContext currentUser, Guid userId, Guid incidentId, CancellationToken cancellationToken)
-    {
-        // As the case page decides who may write there: a supervisor, or the primary investigator, who works cases. Each
-        // permission at a scope that covers the case (roadmap 1.3, PR 5).
-        if (!currentUser.HasPermission(Permissions.CaseSupervise) && !currentUser.HasPermission(Permissions.CaseWork))
-            return false;
-
-        var cases = await db.Cases
-            .AsNoTracking()
-            .Where(c => c.IncidentId == incidentId && c.Status != CaseStatus.Closed)
-            .Select(c => new { c.Id, c.PrimaryInvestigatorUserId })
-            .ToListAsync(cancellationToken);
-        foreach (var openCase in cases)
-        {
-            if (await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.CaseSupervise, RecordTarget.Case(openCase.Id), cancellationToken))
-                return true;
-            if (openCase.PrimaryInvestigatorUserId == userId
-                && await RecordScopeCheck.HoldsForAsync(db, currentUser, Permissions.CaseWork, RecordTarget.Case(openCase.Id), cancellationToken))
-                return true;
-        }
-        return false;
-    }
+    /// <summary>The agency's choice leaves the user out (<see cref="SupplementWriting"/>): a 422 in the choice's own words.</summary>
+    private static DomainException NotASupplementWriter(string choice, RecordStatus status) =>
+        new(SupplementWriting.RefusalCode(choice), SupplementWriting.WhoMayWrite(choice, status));
 
     /// <summary>
     /// Before an incident is closed: no narrative of the report itself may be open for editing,
@@ -240,10 +216,10 @@ public static class IncidentNarrativeGuard
             .AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(i => i.Id == incidentId)
-            .Select(i => new IncidentState(i.Status, i.IsDeleted))
+            .Select(i => new IncidentState(i.Status, i.IsDeleted, i.AgencyId))
             .FirstOrDefaultAsync(cancellationToken);
 
-    private sealed record IncidentState(RecordStatus Status, bool IsDeleted);
+    private sealed record IncidentState(RecordStatus Status, bool IsDeleted, Guid AgencyId);
 
     /// <summary>
     /// An arrest's or citation's narratives change only as its page changes them, in edit mode: by a user who may edit

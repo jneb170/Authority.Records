@@ -4,6 +4,7 @@ using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Audit;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 
 using Modules.Records.Application.Common.Scopes;
@@ -34,6 +35,18 @@ internal static class TransitionChecks
         IServiceProvider services, ICurrentUserContext currentUser, TRequest request, CancellationToken cancellationToken)
         where TRequest : IRequest<TResponse> =>
         RunAsync(services, services.GetRequiredService<IRequestHandler<TRequest, TResponse>>(), currentUser, request, cancellationToken);
+
+    /// <summary>
+    /// Whether the caller may write a supplement on the incident now (post-MVP item 3): <c>CreateNarrativeCommand</c> for a
+    /// supplement, asked as it would be sent but for its title and text, which are the caller's to type.
+    /// </summary>
+    public static Task<RecordActionDto> CheckSupplementAsync(
+        IServiceProvider services, ICurrentUserContext currentUser, Guid incidentId, CancellationToken cancellationToken) =>
+        CheckAsync<Narratives.Commands.CreateNarrative.CreateNarrativeCommand, long>(
+            services, currentUser,
+            new Narratives.Commands.CreateNarrative.CreateNarrativeCommand(
+                NarrativeOwnerTypes.Incident, incidentId, PlaceholderReason, PlaceholderReason, AsSupplement: true),
+            cancellationToken);
 
     /// <param name="handler">The command's handler: transient, so it, and the database context it was given, are this check's own.</param>
     private static async Task<RecordActionDto> RunAsync<TRequest>(

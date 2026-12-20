@@ -12428,6 +12428,9 @@
           },
           "withdrawReopenRequest": {
             "$ref": "#/components/schemas/RecordActionDto"
+          },
+          "writeSupplement": {
+            "$ref": "#/components/schemas/RecordActionDto"
           }
         },
         "required": [
@@ -12447,7 +12450,8 @@
           "withdrawReopenRequest",
           "approveReopenRequest",
           "declineReopenRequest",
-          "correctNumber"
+          "correctNumber",
+          "writeSupplement"
         ],
         "type": "object"
       },
@@ -13816,6 +13820,9 @@
           "canWithdrawReopenRequest": {
             "type": "boolean"
           },
+          "canWriteSupplement": {
+            "type": "boolean"
+          },
           "cannotAmendReason": {
             "type": [
               "null",
@@ -13858,6 +13865,12 @@
               "string"
             ]
           },
+          "cannotWriteSupplementReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "closeNeedsApproval": {
             "type": "boolean"
           },
@@ -13892,7 +13905,9 @@
           "canApproveReopenRequest",
           "cannotApproveReopenRequestReason",
           "canDeclineReopenRequest",
-          "cannotDeclineReopenRequestReason"
+          "cannotDeclineReopenRequestReason",
+          "canWriteSupplement",
+          "cannotWriteSupplementReason"
         ],
         "type": "object"
       },
@@ -50521,7 +50536,7 @@
         ]
       },
       "post": {
-        "description": "201 with the narrative; or with only { recordNumber } when your roles may add narratives but not read them. A supplement is written by the case's primary investigator or a supervisor.",
+        "description": "201 with the narrative; or with only { recordNumber } when your roles may add narratives but not read them. A supplement (asSupplement) adds to an open or closed report; who may write one is the agency's SupplementWriting setting, and the report's review (actions.canWriteSupplement) and GET /incidents/{id}/actions (writeSupplement) say whether you may now.",
         "parameters": [
           {
             "in": "path",

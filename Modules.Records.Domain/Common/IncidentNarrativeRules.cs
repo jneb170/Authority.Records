@@ -7,8 +7,8 @@ namespace Modules.Records.Domain.Common;
 /// <list type="bullet">
 /// <item>Draft and Open: anything, as before.</item>
 /// <item>Closed: the report is final. Its own narratives can't be added, edited, deleted or
-/// restored; follow-up goes in as a supplement (a narrative flagged as one, written from the case
-/// page), and supplements stay editable by their rules. Reopening the incident lifts this.</item>
+/// restored; follow-up goes in as a supplement (a narrative flagged as one, written from the incident
+/// or the case page), and supplements stay editable by their rules. Reopening the incident lifts this.</item>
 /// <item>Archived or Voided: nothing changes.</item>
 /// </list>
 /// A deleted incident does not freeze its narratives: its agency can still restore or delete
@@ -30,7 +30,7 @@ public static class IncidentNarrativeRules
             case RecordStatus.Closed when !isSupplement:
                 Refuse(
                     "incident.narrative.closed",
-                    "This report is closed, so its narratives can't be changed. Write a supplement from the case page, or ask a supervisor to reopen the report.");
+                    "This report is closed, so its narratives can't be changed. Write a supplement instead, or ask a supervisor to reopen the report.");
                 break;
         }
     }

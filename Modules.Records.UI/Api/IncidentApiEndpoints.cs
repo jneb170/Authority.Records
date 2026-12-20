@@ -174,7 +174,7 @@ public static class IncidentApiEndpoints
         incidents.MapGet("/reviews/returned", ReturnedToMeAsync).Produces<PagedResult<ReviewQueueItemDto>>()
             .WithSummary("Reports returned to you (as creator, reporting officer or last submitter), newest return first, with the comments");
 
-        // Supplement review (1.1 PR 6): a supplement written on the case page is submitted, approved or returned as its
+        // Supplement review (1.1 PR 6): a supplement written on the incident or the case page is submitted, approved or returned as its
         // report is, keyed by its narrative. Each change answers with the supplement's review as it now stands.
         incidents.MapGet("/{id:guid}/supplements/{narrativeId:guid}/review", GetSupplementReviewAsync).Produces<SupplementReviewDto>()
             .WithSummary("A supplement's review: its state, history and what you may do now")
@@ -212,7 +212,8 @@ public static class IncidentApiEndpoints
         incidents.MapPost("/{id:guid}/narratives", AddNarrativeAsync).Produces<NarrativeDto>(StatusCodes.Status201Created)
             .WithSummary("Add a narrative (or a supplement) to the incident")
             .WithDescription("201 with the narrative; or with only { recordNumber } when your roles may add narratives but not read them. "
-                + "A supplement is written by the case's primary investigator or a supervisor.");
+                + "A supplement (asSupplement) adds to an open or closed report; who may write one is the agency's SupplementWriting setting, "
+                + "and the report's review (actions.canWriteSupplement) and GET /incidents/{id}/actions (writeSupplement) say whether you may now.");
 
         incidents.MapGet("/{id:guid}/charges", ListChargesAsync).Produces<IReadOnlyList<RecordChargeDto>>()
             .WithSummary("The charges linked to the incident");

@@ -123,7 +123,13 @@ public sealed record IncidentReviewActionsDto(
     /// <summary>Approve the pending request, which reopens the report: a holder of <c>incident.reopen</c> other than its requester.</summary>
     bool CanApproveReopenRequest, string? CannotApproveReopenRequestReason,
     /// <summary>Decline the pending request with a reason: a holder of <c>incident.reopen</c> other than its requester.</summary>
-    bool CanDeclineReopenRequest, string? CannotDeclineReopenRequestReason);
+    bool CanDeclineReopenRequest, string? CannotDeclineReopenRequestReason,
+    /// <summary>
+    /// Write a supplement on the report now (post-MVP item 3, <c>POST /incidents/{id}/narratives</c> with asSupplement): the
+    /// report is open or closed, and the agency's choice of who writes supplements admits this user. Asked of the command
+    /// itself, as <c>GET /incidents/{id}/actions</c> asks it.
+    /// </summary>
+    bool CanWriteSupplement, string? CannotWriteSupplementReason);
 
 public sealed class GetIncidentReviewValidator : AbstractValidator<GetIncidentReviewQuery>
 {
@@ -136,7 +142,8 @@ public sealed class GetIncidentReviewHandler(
     ICurrentUserContext currentUser,
     Domain.Abstractions.IModificationContext modificationContext,
     IUserLookupService users,
-    IReportReviewerScope reviewerScope)
+    IReportReviewerScope reviewerScope,
+    IServiceProvider services)
     : IRequestHandler<GetIncidentReviewQuery, IncidentReviewDto>
 {
     public async Task<IncidentReviewDto> Handle(GetIncidentReviewQuery request, CancellationToken cancellationToken)
@@ -244,6 +251,9 @@ public sealed class GetIncidentReviewHandler(
                     ? "This incident is being edited by another user. It can't be reopened until they release it."
                 : null);
 
+        // Write a supplement (post-MVP item 3): the command's own checks, on a context of their own, saving nothing.
+        var writeSupplement = await Common.Actions.TransitionChecks.CheckSupplementAsync(services, currentUser, incident.Id, cancellationToken);
+
         var actions = new IncidentReviewActionsDto(
             CanSubmit: cannotSubmit is null, CannotSubmitReason: cannotSubmit,
             CanApproveNow: canApproveNow,
@@ -258,7 +268,8 @@ public sealed class GetIncidentReviewHandler(
             CanRequestReopen: cannotRequestReopen is null, CannotRequestReopenReason: cannotRequestReopen,
             CanWithdrawReopenRequest: pendingReopen is not null && canWrite && pendingReopen.RequestedByUserId == me,
             CanApproveReopenRequest: cannotApproveReopen is null, CannotApproveReopenRequestReason: cannotApproveReopen,
-            CanDeclineReopenRequest: cannotDecideReopen is null, CannotDeclineReopenRequestReason: cannotDecideReopen);
+            CanDeclineReopenRequest: cannotDecideReopen is null, CannotDeclineReopenRequestReason: cannotDecideReopen,
+            CanWriteSupplement: writeSupplement.Allowed, CannotWriteSupplementReason: writeSupplement.Allowed ? null : writeSupplement.Reason);
 
         var userIds = incident.Reviews.Select(r => r.SubmittedByUserId)
             .Concat(incident.Reviews.Where(r => r.DecidedByUserId.HasValue).Select(r => r.DecidedByUserId!.Value))

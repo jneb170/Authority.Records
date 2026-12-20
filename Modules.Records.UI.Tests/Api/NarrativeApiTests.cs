@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -133,13 +134,19 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
     }
 
     [Fact]
-    public async Task OnAClosedReport_ASupplementIsTheCasesAndItsAuthors()
+    public async Task OnAClosedReport_ASupplementIsTheCasesAndItsAuthors_WhereTheAgencyKeepsTheCasesRule()
     {
-        // The case page is the only page that writes on a closed report: the case's investigator or a supervisor,
-        // their own supplements, never a delete. The commands now hold that rule, so the API does too.
-        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
-        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
-        using var otherSupervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Supervisor));
+        // Under the Case choice of who writes supplements (post-MVP item 3), as before it: on a closed report only the case's
+        // investigator or a supervisor writes, their own supplements, never a delete. The commands hold that rule, so the
+        // API does too.
+        var agency = Guid.NewGuid();
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.SupplementWriting, SupplementWriters.Case);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        // An agency of its own holds the default roles, where case.supervise is the administrator's and the investigations
+        // supervisor's, not the patrol supervisor's: the administrator works every case here.
+        using var supervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var otherSupervisor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
         var incidentId = await CreateCompleteIncidentAsync(officer);
         await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/open")); // the agency's case queue opens a case
         await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/close"));
@@ -166,6 +173,33 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal(HttpStatusCode.NoContent, (await supervisor.PostAsync($"/api/v1/narratives/{id}/lock")).StatusCode);
         var saved = await JsonAsync(await supervisor.SaveAsync($"/api/v1/narratives/{id}", new { title = "Follow-up", content = "Canvass done; no witnesses" }));
         Assert.Equal("Canvass done; no witnesses", saved.GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public async Task ByDefault_TheReportsWriterSupplementsItsClosedReport_AndAnOfficerOnNeitherReportNorCaseIsToldWho()
+    {
+        // The default choice (Involved, post-MVP item 3): the officer who wrote the report writes a supplement on it once it is
+        // closed, with no case; another patrol officer, whose incident.write reaches only their own reports, is refused, and the
+        // report's review and actions say so before anything is typed.
+        var agency = Guid.NewGuid();
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var otherOfficer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var incidentId = await CreateCompleteIncidentAsync(officer);
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/open"));
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/close"));
+
+        var mine = await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{incidentId}/review"));
+        Assert.True(mine.GetProperty("actions").GetProperty("canWriteSupplement").GetBoolean());
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/narratives",
+            new { title = "Supplement", content = "Owner called back with serial numbers.", asSupplement = true }), HttpStatusCode.Created);
+
+        var theirs = await JsonAsync(await otherOfficer.GetAsync($"/api/v1/incidents/{incidentId}/actions"));
+        Assert.False(theirs.GetProperty("writeSupplement").GetProperty("allowed").GetBoolean());
+        Assert.Equal("incident.supplement.writer", theirs.GetProperty("writeSupplement").GetProperty("code").GetString());
+        var refused = await Problem.ReadAsync(await otherOfficer.PostAsync($"/api/v1/incidents/{incidentId}/narratives",
+            new { title = "Supplement", content = "Text", asSupplement = true }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("incident.supplement.writer", Problem.Code(refused));
     }
 
     [Fact]
