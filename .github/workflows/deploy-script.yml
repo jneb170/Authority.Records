@@ -29,10 +29,15 @@ concurrency:
   group: deploy-script-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Runner: the jobs here run on the repository variable CI_RUNNER when it is set (the label of the
+# self-hosted runners, for example `authority-ci`), else on GitHub's `ubuntu-latest`. Deleting the variable
+# sends the next runs back to GitHub's runners. Several runners on one machine each need their own
+# DEMO_PORT and E2E_BASE (http://127.0.0.1:<DEMO_PORT>) in the runner's .env file, so parallel jobs don't
+# share the demo app's port or its databases.
 jobs:
   test:
     name: Deploy script test
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
