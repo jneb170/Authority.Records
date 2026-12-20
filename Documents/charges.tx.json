@@ -227,10 +227,10 @@
        a child and has two earlier convictions can be jailed under (c)); TRC 521.021, license required, a fine of
        up to $200 under the chapter's general penalty, 521.461 (read on texas.public.law); TRC 601.191(b) a fine
        of $175 to $350, (c) $350 to $1,000 after a conviction, fine only either way, so Class C under PC 12.41(3);
-       HSC 481.125(d) makes (a) Class C (read on texas.public.law, a copy verified 2025-05-26; H.B. 2126, 89th
-       Legislature, took testing equipment out of drug paraphernalia from 2025-09-01 by a summary of the bill,
-       which names no change of grade, but the section as amended was not read); PC 32.41(f) Class C (read
-       2026-11-25).
+       HSC 481.125(d) makes (a) Class C (read on texas.public.law, a copy verified 2025-05-26; whether the 89th
+       Legislature changed the section was not confirmed: the Texas UCR table's 12.2025 updates name H.B. 2126,
+       which as filed only struck "test" and "analyze" from (a) and (b), and its passage was not found); PC 32.41(f)
+       Class C (read 2026-11-25).
        Statute codes are the DPS list's: PC, HSC, ABC, and TRC for the Transportation Code (the list's TC is the
        Tax Code). No row has a DPS code: the list codes no Class C offense. */
 
@@ -474,10 +474,11 @@
     /* The traffic charges a Texas patrol officer writes most (post-MVP item 8, from the Patrol review's
        finding 11, 2026-12-20). Each is a misdemeanor punishable by fine only, which PC 12.41(3) classifies as
        Class C, so CCP 14.06(b) allows a citation, and TRC 543.004 makes the written notice to appear mandatory
-       for speeding, texting (545.4251) and an open container (PC 49.031). Traffic offenses carry no NIBRS code (see above). No DPS code: the DPS list
-       (version 20) codes no fine-only traffic offense, and the rows follow the owner's choice in #210 of no code
-       over the generic one (here 54999999 TRAFFIC OFFENSE CLASS C). Each row is the statute's base grade; facts
-       shown at trial (earlier convictions, an injury) can raise it, and those grades are on the DPS list.
+       for speeding, texting (545.4251) and an open container (PC 49.031). Traffic offenses carry no NIBRS code
+       (see above). No DPS code: the DPS list (version 20) codes no fine-only traffic offense, and the rows
+       follow the owner's choice in #210 of no code over the generic one (here 54999999 TRAFFIC OFFENSE CLASS C).
+       Each row is the statute's base grade; facts shown at trial (earlier convictions, an injury) can raise it,
+       and those grades are on the DPS list.
        Read on tcss.legis.texas.gov on 2026-12-20: TRC 542.401, the general penalty, a fine of $1 to $200 for a
        misdemeanor under the subtitle with no other penalty, which covers 544.007(d) (steady red signal),
        544.010 (stop sign), 545.060(a)(1) and (a)(2) (single lane; moving from it only when safe), 545.062
@@ -722,8 +723,9 @@
     /* Common Class C offenses besides traffic (post-MVP item 8), read on tcss.legis.texas.gov on 2026-12-20:
        PC 22.01(c) makes assault by threat, (a)(2), and by offensive or provocative contact, (a)(3), Class C
        (raised under (c)(1) to (c)(3) for an elderly or disabled victim, a sports participant or a pregnant
-       individual, grades the DPS list codes); PC 28.03(b)(1)(A), criminal mischief with a loss under $100, Class C; ABC 106.04, consumption by
-       a minor, punished as 106.05 is (Class C under 106.071(b)). Citation eligible under CCP 14.06(b).
+       individual, grades the DPS list codes); PC 28.03(b)(1)(A), criminal mischief with a loss under $100,
+       Class C; ABC 106.04, consumption by a minor, punished as 106.05 is (Class C under 106.071(b)). Citation
+       eligible under CCP 14.06(b).
        NIBRS: threat is 13C Intimidation and contact 13B Simple Assault (the Texas UCR table offers 13A, 13B and
        13C for the raised grades, the facts deciding); criminal mischief is 290, as the table maps the Class B
        grade 29990042; a minor's consumption is 90G Liquor Law Violations, as Minor in Possession is. */

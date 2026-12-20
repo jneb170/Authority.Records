@@ -239,6 +239,13 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Equal(
             new[] { "Driving Without License TRC 521.021", "No Insurance (FMFR) TRC 601.191", "Ran Stop Sign TRC 544.010" },
             charges.Order(StringComparer.Ordinal));
+
+        // The section the officer typed uses the same code as the catalog (TRC; on the DPS list TC is the Tax Code).
+        var typed = await db.CitationOffenseDetails.IgnoreQueryFilters().AsNoTracking()
+            .Where(d => d.CitationId == citationId)
+            .Select(d => d.ViolationSection)
+            .SingleAsync();
+        Assert.Equal("TRC 544.010; TRC 521.021; TRC 601.191", typed);
     }
 
     [Fact]

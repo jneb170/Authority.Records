@@ -107,7 +107,7 @@ statute site before relying on them.
 | Disorderly conduct: Class C, except (a)(7) and (a)(8) (firearms), Class B | PC 42.01(d) | V (2026-12-20) |
 | Public intoxication, Class C (with (e) for a person under 21); open container in a motor vehicle, Class C | PC 49.02(c), 49.031(d) | V (2026-12-20) |
 | Possession of alcohol, and consumption, by a minor: punished under 106.071, Class C under (b); a minor who is not a child with two earlier convictions, a fine of $250 to $2,000, jail up to 180 days, or both, under (c) | ABC 106.05(c), 106.04(c), 106.071 | V (2026-12-20) |
-| Using or possessing drug paraphernalia, (a): Class C. H.B. 2126 (89th Legislature) took testing equipment out of paraphernalia from 2025-09-01 (a bill summary; no change of grade named); the amended text was not read | HSC 481.125(d) | SC (2026-12-20) |
+| Using or possessing drug paraphernalia, (a): Class C. The Texas UCR table's 12.2025 updates name H.B. 2126 (89th Legislature, effective 2025-09-01) against this section; as filed it only struck "test" and "analyze" from (a) and (b). Its passage and the current text were not confirmed | HSC 481.125(d) | SC (2026-12-20) |
 
 ## Arrest and the magistrate
 

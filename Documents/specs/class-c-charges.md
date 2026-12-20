@@ -57,9 +57,10 @@ detained driver's refusal on 2026-11-26); the owner can change them:
   skill (`references/statutes-and-deadlines.md`, "Class C traffic and common offenses"). The official text was read
   for most; eight sections in long chapters (TRC 502.407, 502.471, 521.457, 521.461, 545.412, 545.413, 545.4251 and
   HSC 481.125) came from a copy of the code, because the session could not reach the statute site's whole chapter.
-  That copy is dated 2025-05-26, before the 89th Legislature's laws took effect: H.B. 2126 changed HSC 481.125 from
-  2025-09-01 (testing equipment is no longer paraphernalia, by a summary of the bill, which names no change of
-  grade), and the amended section was not read.
+  That copy is dated 2025-05-26, so the 89th Legislature's (2025) amendments to those eight sections were not
+  checked. For HSC 481.125 the Texas UCR table's 12.2025 updates name H.B. 2126 (effective 2025-09-01), which as
+  filed only struck "test" and "analyze" from (a) and (b) and left the grades alone; whether it passed was not
+  confirmed.
 - Tests: `Infrastructure.IntegrationTests/Charges/ClassCChargeSeedTests.cs`, and the demo's stop sign citation in
   `Modules.Records.UI.Tests/Demo/DemoDatasetSeedTests.cs`.
 
