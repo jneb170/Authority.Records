@@ -301,7 +301,7 @@ export const narrativesQuery = (incidentId: string) =>
       unwrap(() => api.GET('/api/v1/incidents/{id}/narratives', { signal, params: { path: { id: incidentId } } })),
   });
 
-/** Adds a report narrative (never a supplement: those are the case page's). Saved at once, as the page does. */
+/** Adds a report narrative (a supplement is `addSupplement`'s). Saved at once, as the page does. */
 export const addNarrative = (incidentId: string, title: string, content: string) =>
   unwrap(() =>
     api.POST('/api/v1/incidents/{id}/narratives', {

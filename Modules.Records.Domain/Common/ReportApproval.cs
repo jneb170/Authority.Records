@@ -230,8 +230,8 @@ public static class SupplementWriters
     public const string Case = "Case";
 
     /// <summary>
-    /// Also anyone who may edit the report (<c>incident.write</c> at a scope that covers it), and the officers named on it or on
-    /// an arrest linked to it who write reports (<c>incident.write</c>): the backup officer, the arresting officer.
+    /// Also anyone who may edit the report (<c>incident.write</c> at a scope that covers it), and the officers named on it
+    /// (reporting, assisting) who write reports (<c>incident.write</c>): the backup officer.
     /// </summary>
     public const string Involved = "Involved";
 

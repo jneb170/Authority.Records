@@ -18,10 +18,11 @@ namespace Modules.Records.Application.Narratives;
 /// at a scope that covers the case, while the case is open. Every choice keeps them.</item>
 /// <item><see cref="SupplementWriters.Involved"/> (the default): also anyone who may edit the report
 /// (<see cref="Permissions.IncidentWrite"/> at a scope that covers it), and the officers named on it (its reporting and
-/// assisting officers) or on an arrest linked to it (arresting, transporting, assisting) who write reports: they hold
-/// <see cref="Permissions.IncidentWrite"/>, at whatever scope. The default Officer role holds it at own scope, which the backup
-/// officer's report does not fall under (an assisting officer holds no grant, D21): naming them is what lets them add to
-/// it.</item>
+/// assisting officers) who write reports: they hold <see cref="Permissions.IncidentWrite"/>, at whatever scope. The default
+/// Officer role holds it at own scope, which the backup officer's report does not fall under (an assisting officer holds no
+/// grant, D21): naming them is what lets them add to it. Only the report's editors name its officers. An arrest's officers do
+/// not count, even where the arrest is linked to the report: linking an arrest needs nothing of the report, so any writer of
+/// arrests could name themselves into it (the security review of this item).</item>
 /// <item><see cref="SupplementWriters.ReportWriters"/>: also anyone who holds <see cref="Permissions.IncidentWrite"/>.</item>
 /// </list>
 /// None of them reaches a report its writer cannot see: the command reads the report through the query filters first
@@ -42,7 +43,7 @@ internal static class SupplementWriting
         /// <summary>They may edit the report itself (Involved and above).</summary>
         EditsTheReport,
 
-        /// <summary>They are named on it or on an arrest linked to it, and write reports (Involved and above).</summary>
+        /// <summary>They are named on it (reporting, assisting), and write reports (Involved and above).</summary>
         NamedOfficer,
 
         /// <summary>They write reports (ReportWriters only).</summary>
@@ -81,7 +82,7 @@ internal static class SupplementWriting
         return choice switch
         {
             SupplementWriters.ReportWriters => $"{closed}Supplements are written by those who write reports.",
-            SupplementWriters.Involved => $"{closed}Supplements on this report are written by those working its case, those who may edit it, and the officers named on it or on an arrest linked to it.",
+            SupplementWriters.Involved => $"{closed}Supplements on this report are written by those working its case, those who may edit it, and the officers named on it.",
             _ => $"{closed}Supplements on this report are written by its case's primary investigator or a supervisor, while the case is open.",
         };
     }
@@ -122,20 +123,17 @@ internal static class SupplementWriting
     }
 
     /// <summary>
-    /// The user is an officer of record on the incident (its reporting or an assisting officer) or on an arrest linked to it
-    /// that is not deleted (its arresting, transporting or an assisting officer): an agency user named by their account, never
-    /// an officer of another agency typed in by name. Read through the agency filter, as every officer row is.
+    /// The user is an officer of record on the incident (its reporting or an assisting officer): an agency user named by their
+    /// account, never an officer of another agency typed in by name. Read through the agency filter, as every officer row is.
+    /// Only the incident's own rows count: those are written by its editors alone (<c>SaveIncidentPageHandler</c>, and
+    /// <c>CreateIncidentHandler</c> for the creator of a new one), while an arrest is linked to it by any writer of the arrest.
     /// </summary>
     private static Task<bool> IsNamedOfficerAsync(IApplicationDbContext db, Guid userId, Guid incidentId, CancellationToken cancellationToken)
     {
         if (userId == Guid.Empty)
             return Task.FromResult(false);
-        var linkedArrests = db.IncidentArrestLinks
-            .Where(l => l.IncidentId == incidentId)
-            .Join(db.Arrests, l => l.ArrestId, a => a.Id, (l, a) => a.Id);
         return db.OfficersOfRecord.AsNoTracking().AnyAsync(o => o.UserId == userId
-            && ((o.OwnerType == RestrictableRecordTypes.Incident && o.OwnerId == incidentId)
-                || (o.OwnerType == RestrictableRecordTypes.Arrest && linkedArrests.Contains(o.OwnerId))),
+            && o.OwnerType == RestrictableRecordTypes.Incident && o.OwnerId == incidentId,
             cancellationToken);
     }
 }

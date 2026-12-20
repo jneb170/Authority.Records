@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Actions;
+using Modules.Records.Application.Incidents.Commands.ArchiveIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentActions;
 using Modules.Records.Application.Incidents.Review.Queries;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
@@ -15,9 +17,9 @@ namespace Infrastructure.IntegrationTests.Cases;
 
 /// <summary>
 /// Who writes supplements (post-MVP item 3, <c>Documents/specs/supplements-from-the-incident.md</c>): the agency's
-/// SupplementWriting choice, each taking in the one before it. By default (Involved) the officers named on the report or on an
-/// arrest linked to it write supplements on it, from the incident, whatever the scope of their incident.write; anyone who may
-/// edit it does too; the case's workers always do. None of them reaches a report they cannot see. A writer changes only their
+/// SupplementWriting choice, each taking in the one before it. By default (Involved) the officers named on the report write
+/// supplements on it, from the incident, whatever the scope of their incident.write (an arrest's officers do not: anyone who
+/// writes an arrest links it); anyone who may edit it does too; the case's workers always do. None of them reaches a report they cannot see. A writer changes only their
 /// own supplements, and never deletes one there. The incident's review and its actions say whether a user may write one now.
 /// </summary>
 public sealed partial class CaseManagementFlowTests
@@ -60,7 +62,7 @@ public sealed partial class CaseManagementFlowTests
             new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Supplement", "Text", AsSupplement: true)));
         Assert.Equal("incident.supplement.writer", refused.Code);
         Assert.Equal(
-            "This report is closed. Supplements on this report are written by those working its case, those who may edit it, and the officers named on it or on an arrest linked to it.",
+            "This report is closed. Supplements on this report are written by those working its case, those who may edit it, and the officers named on it.",
             refused.Message);
 
         // The screen is told the same, from the same checks, before anything is typed.
@@ -72,24 +74,47 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
-    public async Task By_default_the_officer_named_on_an_arrest_linked_to_the_report_writes_a_supplement()
+    public async Task An_officer_named_only_on_an_arrest_linked_to_the_report_writes_no_supplement_on_it()
     {
+        // Linking an arrest needs only the right to write the arrest, nothing of the report (the security review of this
+        // item): an officer's own arrest linked to any report they can read must not let them write on it.
         var incident = await CreateClosedIncidentAsync();
         var arrest = await LinkedArrestAsync(incident);
         await NameOfficerAsync(OfficerOwner.Of(arrest), OfficerOfRecordRoles.Arresting, BackupOfficer);
 
         ActAsPatrol(BackupOfficer);
-        Assert.True((await Send(new GetIncidentActionsQuery(incident.Id)))!.WriteSupplement.Allowed);
-        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Supplement", "Transported to the jail.", AsSupplement: true));
+        var offered = (await Send(new GetIncidentActionsQuery(incident.Id)))!.WriteSupplement;
+        Assert.Equal((false, "incident.supplement.writer"), (offered.Allowed, offered.Code));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Supplement", "Transported to the jail.", AsSupplement: true)));
+        Assert.Equal("incident.supplement.writer", refused.Code);
 
-        // Once the arrest is deleted it no longer ties them to the report.
+        // Named on the report itself by its writer, they do.
+        await NameOfficerAsync(OfficerOwner.Of(incident), OfficerOfRecordRoles.Assisting, BackupOfficer);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Supplement", "Transported to the jail.", AsSupplement: true));
+    }
+
+    [Fact]
+    public async Task Nobody_is_offered_a_supplement_on_an_archived_or_deleted_report()
+    {
+        var archived = await CreateClosedIncidentAsync();
+        await NameOfficerAsync(OfficerOwner.Of(archived), OfficerOfRecordRoles.Assisting, BackupOfficer);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
+        await Send(new ArchiveIncidentCommand(archived.Id));
+        ActAsPatrol(BackupOfficer);
+        Assert.False((await Send(new GetIncidentReviewQuery(archived.Id))).Actions.CanWriteSupplement);
+        Assert.False((await Send(new GetIncidentActionsQuery(archived.Id)))!.WriteSupplement.Allowed);
+
+        // A deleted report is read only by those who may see deleted reports, and offers only its restore.
+        var deleted = await CreateClosedIncidentAsync();
         await using (var db = CreateDb())
         {
-            var stored = await db.Arrests.SingleAsync(a => a.Id == arrest.Id);
-            stored.SoftDelete(Sergeant);
+            (await db.Incidents.SingleAsync(i => i.Id == deleted.Id)).SoftDelete(Sergeant);
             await db.SaveChangesAsync();
         }
-        Assert.False((await Send(new GetIncidentReviewQuery(incident.Id))).Actions.CanWriteSupplement);
+        ActAs(Sergeant, AgencyA, RoleNames.Supervisor, RoleNames.InvestigationsSupervisor);
+        var onDeleted = (await Send(new GetIncidentActionsQuery(deleted.Id)))!.WriteSupplement;
+        Assert.Equal((false, RecordActionDto.DeletedCode), (onDeleted.Allowed, onDeleted.Code));
     }
 
     [Fact]

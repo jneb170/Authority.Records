@@ -13,7 +13,7 @@ import { caseKeys, incidentNarrativesQuery } from './api';
 import { caseRoles } from './caseActions';
 
 /**
- * Who works the case for its supplements (IncidentNarrativeGuard.WorksTheCaseAsync): a case.supervise holder, or the
+ * Who works the case for its supplements (SupplementWriting.WorksTheCaseAsync on the server): a case.supervise holder, or the
  * primary investigator with case.work, while the case is not closed.
  */
 function worksTheCase(user: CurrentUser, detail: CaseDetail): boolean {

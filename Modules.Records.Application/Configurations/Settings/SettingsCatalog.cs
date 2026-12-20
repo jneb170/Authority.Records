@@ -557,7 +557,7 @@ public static class SettingsCatalog
             Title = "Who may write a supplement",
             Description = "A supplement adds to a report once it is opened, on the incident or the case, and is the only way to add " +
                           "to a closed report. Case: only the case's primary investigator or a case supervisor, while the case is open. " +
-                          "Involved: also anyone who may edit the report, and the officers named on it or on an arrest linked to it, " +
+                          "Involved: also anyone who may edit the report, and the officers named on it, " +
                           "such as the backup officer. Report writers: also anyone who writes reports and can see this one. Nobody " +
                           "writes on a report they can't see, and a writer changes only their own supplements.",
             Kind = SettingKind.Choice,

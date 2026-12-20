@@ -68,7 +68,7 @@ Locks, theme and the reference screen, under `web/src/`:
 | `theme/tokens.test.ts` | 6-109 | `block` (9), `luminance` (21), `contrast` (30) | Reads the token file and checks contrast pairs. **Checks no size.** |
 | `features/incidents/IncidentScreen.tsx` | 131-155 | `IncidentScreen` (131), `IncidentEditor` (153) | The reference screen. |
 | `features/incidents/IncidentScreen.tsx` | 460-671 | `saveBlocked` (464), `useShortcuts` (470), `LockBanner` (591), `ErrorSummary` (648), `layout` (656), `Form` (658) | Save held while a subform holds input it would strand (1.23 PR 6a); hotkeys offered by state; banner, summary, then a two-column layout: the form's sections and an aside. |
-| `features/incidents/IncidentScreen.tsx` | 668-997 | `card` (668), `cardTitle` (669), `anchorTarget` (782), `aside` (988) | Fourteen `h2` sections (Attachments since 1.8 PR 6) as cards; some headings take focus (`tabIndex={-1}`) for the readiness links. No section navigation. |
+| `features/incidents/IncidentScreen.tsx` | 668-1002 | `card` (668), `cardTitle` (669), `anchorTarget` (782), `aside` (993) | Fourteen `h2` sections (Attachments since 1.8 PR 6) as cards; some headings take focus (`tabIndex={-1}`) for the readiness links. No section navigation. |
 
 Stylesheets (ranges by hand):
 

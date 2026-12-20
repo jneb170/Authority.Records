@@ -691,8 +691,7 @@ public static class ConfigurationKeys
     /// <summary>
     /// Who may write a supplement on an opened report (post-MVP item 3, <c>Documents/specs/supplements-from-the-incident.md</c>).
     /// One of <see cref="SupplementWriters"/>, each taking in the one before it: "Case" (only those working the report's
-    /// case), "Involved" (default: also anyone who may edit the report, and the officers named on it or on an arrest linked
-    /// to it) or "ReportWriters" (also anyone who writes reports and can see it).
+    /// case), "Involved" (default: also anyone who may edit the report, and the officers named on it) or "ReportWriters" (also anyone who writes reports and can see it).
     /// </summary>
     public const string SupplementWriting = "SupplementWriting";
 

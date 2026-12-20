@@ -23,7 +23,7 @@ public sealed partial class NarrativeLink : AggregateRoot, IMultiTenant
 
     /// <summary>
     /// True when the narrative was added to an opened incident as a supplement (written from the
-    /// case page) rather than as part of the report itself (issue #123). Supplements can still be
+    /// incident or the case page) rather than as part of the report itself (issue #123). Supplements can still be
     /// written once the report is closed.
     /// </summary>
     public bool IsSupplement { get; private set; }

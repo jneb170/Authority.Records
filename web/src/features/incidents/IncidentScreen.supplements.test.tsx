@@ -14,6 +14,8 @@ const state = vi.hoisted(() => ({
   panels: [] as Record<string, unknown>[],
   canWriteSupplement: true,
   status: 'Closed',
+  reviewStatus: 'Approved' as string | null,
+  lockMode: 'view',
   posted: [] as unknown[],
 }));
 
@@ -40,7 +42,7 @@ vi.mock('../../api/agency', () => ({
 vi.mock('../../locks/useRecordLock', () => ({
   isTransient: () => false,
   useRecordLock: () => ({
-    mode: 'view',
+    mode: state.lockMode,
     takenOver: false,
     noteActivity: vi.fn(),
     startEditing: vi.fn(),
@@ -58,7 +60,7 @@ vi.mock('./api', async (original) => ({
       id: '11111111-1111-4111-8111-111111111111',
       recordNumber: 41,
       status: state.status,
-      reviewStatus: 'Approved',
+      reviewStatus: state.reviewStatus,
       isDeleted: false,
       isVoided: false,
       isLocked: false,
@@ -161,6 +163,8 @@ describe('supplements written on the incident (post-MVP item 3)', () => {
     state.posted = [];
     state.canWriteSupplement = true;
     state.status = 'Closed';
+    state.reviewStatus = 'Approved';
+    state.lockMode = 'view';
   });
 
   it('writes supplements on a closed report the server says this user may supplement, outside Modify', async () => {
@@ -202,5 +206,21 @@ describe('supplements written on the incident (post-MVP item 3)', () => {
     render(<>{renderReview?.(narrative({ supplementReviewStatus: 'Pending' }), false)}</>);
 
     expect(screen.getByText('review of Supplement')).toBeInTheDocument();
+  });
+
+  it('keeps the report’s own narratives in Modify on an open report not approved, and points to Modify outside it', async () => {
+    state.status = 'Open';
+    state.reviewStatus = 'NotRequired';
+    await owner();
+    await waitFor(() => expect((state.owner as NarrativeOwner).addLabel).toBe('Write supplement'));
+    expect(
+      screen.getByText('Write a supplement below, or press Modify to add to the report’s own narratives.'),
+    ).toBeInTheDocument();
+
+    state.owner = undefined;
+    state.lockMode = 'editing';
+    const given = await owner();
+    expect(given.addLabel).toBeUndefined();
+    expect(given.isEditing).toBe(true);
   });
 });

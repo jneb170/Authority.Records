@@ -21,9 +21,13 @@ recommendations stand under the project's rule, and the owner can change them:
      choice keeps it.
    - `Involved` (**the default**, as the Records review proposed): also anyone who may edit the report (`incident.write` at
      a scope that covers it: its writer, the unit's supervisor, Records), and the officers named on it (reporting,
-     assisting) or on an arrest linked to it (arresting, transporting, assisting) who write reports (`incident.write` at any
-     scope). The default Officer role holds `incident.write` at own scope, which a backup officer's report does not fall
-     under (an assisting officer holds no grant, D21 of roadmap 1.3): being named is what lets them add to it.
+     assisting) who write reports (`incident.write` at any scope). The default Officer role holds `incident.write` at own
+     scope, which a backup officer's report does not fall under (an assisting officer holds no grant, D21 of roadmap 1.3):
+     being named is what lets them add to it. Only the report's editors name its officers.
+     **Changed from the recommendation** (the security review): the recommendation also counted the officers named on an
+     arrest linked to the report. Linking an arrest needs only the right to write the arrest, nothing of the report, so any
+     writer of arrests could have linked one of theirs to any report they can read and written on it. An arresting officer
+     who should add to the report is named on it as an assisting officer by its writer.
    - `ReportWriters`: also anyone who holds `incident.write` and can see the report.
    No choice reaches a report the writer cannot see: the command reads it through the query filters first (agency,
    restrictions, read scope), and its own permission (`records.write`) must still cover it. Naming an officer opens no
@@ -52,7 +56,7 @@ recommendations stand under the project's rule, and the owner can change them:
   - deleting and restoring are unchanged: the report's editors on a report not closed; nobody on a closed one
     (`incident.supplement.remove`).
   A named officer is matched by account (`OfficerOfRecord.UserId`): an officer of another agency typed in by name is never
-  a user. An arrest's officers count while the arrest is linked to the incident and not deleted.
+  a user. Only the incident's own officers count, never those of an arrest linked to it ("Decisions", 1).
 - **Asking first.** `CreateNarrativeHandler` answers `ITransitionCheck` (its access check and the guard, saving nothing).
   `TransitionChecks.CheckSupplementAsync` asks it for a supplement, with the permission and scope checks the pipeline makes;
   the answer is `IncidentActionsDto.WriteSupplement` (`GET /incidents/{id}/actions`) and the incident review's
@@ -63,16 +67,17 @@ recommendations stand under the project's rule, and the owner can change them:
   (`incidentSupplementOwner`, `web/src/features/incidents/incidentNarratives.ts`): "Write supplement" (title "Supplement"),
   saved at once without the report's lock, each supplement's own lock to edit it, only one's own supplements editable, no
   delete, the supplement's review under it as before. In Modify on a draft or open report the card is the report's, as
-  before. The closed-report banner, the close confirmation, the approved-report note and the reopen request's lead no
+  before; outside it, where Modify would open the report's narratives, a line says that Modify adds to them. The closed-report banner, the close confirmation, the approved-report note and the reopen request's lead no
   longer send the user to the case page.
 - **Home.** "Supplements awaiting my review" opens the report for everyone (it opened the case for a case reader): a
   supplement written on the incident may be on a report with no case, whose case page would say there is none; the
   incident's narratives carry the supplement's review.
 - **Tests.** `Infrastructure.IntegrationTests/Cases/SupplementWritingFlowTests.cs` (each choice, the named officer on the
-  report and on a linked arrest, a deleted arrest, own-supplement edits, the restricted report, the draft, the review and the
-  actions); the case-rule tests in `IncidentLifecycleFlowTests.cs` pinned to the Case choice;
+  report but not on a linked arrest, own-supplement edits, an archived or deleted report, the restricted report, the
+  draft, the review and the actions); the case-rule tests in `IncidentLifecycleFlowTests.cs` pinned to the Case choice;
   `NarrativeApiTests` (the Case choice over HTTP, the default over HTTP with the review and the actions);
-  `IncidentScreen.supplements.test.tsx`; `HomeScreen.test.tsx`.
+  `SettingsCatalogTests` (the stored values and their reader); `IncidentScreen.supplements.test.tsx`;
+  `HomeScreen.test.tsx`.
 
 ## PR 2, planned
 
