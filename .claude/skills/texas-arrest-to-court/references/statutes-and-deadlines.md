@@ -95,7 +95,7 @@ statute site before relying on them.
 | Single lane: drive as nearly as practical entirely within one lane, (a)(1), and leave it only when that can be done safely, (a)(2); following distance: an assured clear distance, 545.062(a); turn and lane change signals, 545.104; a left turn yields to oncoming traffic, 545.152. No penalty of their own | TRC 545.060, 545.062, 545.104, 545.152 | V (2026-12-20) |
 | A licence is required to drive on a highway; carrying and showing it on demand: a fine of up to $200, more after earlier convictions | TRC 521.021, 521.025(c) | V (2026-12-20) |
 | The chapter's general penalty for a provision with no penalty of its own: a fine of up to $200 | TRC 521.461 | SC (2026-12-20) |
-| Driving while licence invalid: Class C, except as (f), (f-1) (Class B) and (f-2) (Class A) provide | TRC 521.457(e) | SC (2026-12-20) |
+| Driving while licence invalid: Class C, except as (f), (f-1) (Class B) and (f-2) (Class A) provide; (f)(2) is Class B when the driver also has no insurance (601.191), and CCP 14.06(c) and (d)(7) still allow a citation for a county resident | TRC 521.457(e), (f)(2); CCP 14.06(d)(7) | SC (2026-12-20) |
 | Driving without financial responsibility: a fine of $175 to $350, (c) $350 to $1,000 after a conviction | TRC 601.191(b), (c) | V (2026-12-20) |
 | Operating with an expired licence plate after the fifth working day; the chapter's general penalty, a fine of up to $200 | TRC 502.407(a), 502.471(c) | SC (2026-12-20) |
 | Seat belt: a person 15 or older, $25 to $50; a driver with an unbelted child younger than 17, $100 to $200 | TRC 545.413 | SC (2026-12-20) |
@@ -107,7 +107,7 @@ statute site before relying on them.
 | Disorderly conduct: Class C, except (a)(7) and (a)(8) (firearms), Class B | PC 42.01(d) | V (2026-12-20) |
 | Public intoxication, Class C (with (e) for a person under 21); open container in a motor vehicle, Class C | PC 49.02(c), 49.031(d) | V (2026-12-20) |
 | Possession of alcohol, and consumption, by a minor: punished under 106.071, Class C under (b); a minor who is not a child with two earlier convictions, a fine of $250 to $2,000, jail up to 180 days, or both, under (c) | ABC 106.05(c), 106.04(c), 106.071 | V (2026-12-20) |
-| Using or possessing drug paraphernalia, (a): Class C | HSC 481.125(d) | SC (2026-12-20) |
+| Using or possessing drug paraphernalia, (a): Class C. H.B. 2126 (89th Legislature) took testing equipment out of paraphernalia from 2025-09-01 (a bill summary; no change of grade named); the amended text was not read | HSC 481.125(d) | SC (2026-12-20) |
 
 ## Arrest and the magistrate
 

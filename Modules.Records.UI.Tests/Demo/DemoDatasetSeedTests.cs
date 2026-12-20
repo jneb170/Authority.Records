@@ -219,6 +219,29 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
     }
 
     [Fact]
+    public async Task The_stop_sign_citation_carries_its_three_traffic_charges_from_the_catalog_with_their_statutes()
+    {
+        // Post-MVP item 8: the seed's Class C traffic rows. A charge name missing from the catalog is only logged (and
+        // fails Every_seeding_step_succeeds); this pins which rows the stop links and the statutes they cite.
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var citationId = await db.Citations.IgnoreQueryFilters().AsNoTracking()
+            .Where(c => c.Description.StartsWith("Traffic stop for a stop sign violation"))
+            .Select(c => c.Id)
+            .SingleAsync();
+        var charges = await (
+            from link in db.CitationChargeLinks.IgnoreQueryFilters().AsNoTracking()
+            join charge in db.Charges.IgnoreQueryFilters().AsNoTracking() on link.ChargeId equals charge.Id
+            where link.CitationId == citationId
+            select charge.OffenseName + " " + charge.StatuteCode + " " + charge.StatuteCitation)
+            .ToListAsync();
+
+        Assert.Equal(
+            new[] { "Driving Without License TRC 521.021", "No Insurance (FMFR) TRC 601.191", "Ran Stop Sign TRC 544.010" },
+            charges.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task Nine_warrants_are_seeded_one_of_each_case_a_reader_meets()
     {
         using var scope = _host.Services.CreateScope();

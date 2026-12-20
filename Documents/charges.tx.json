@@ -227,7 +227,10 @@
        a child and has two earlier convictions can be jailed under (c)); TRC 521.021, license required, a fine of
        up to $200 under the chapter's general penalty, 521.461 (read on texas.public.law); TRC 601.191(b) a fine
        of $175 to $350, (c) $350 to $1,000 after a conviction, fine only either way, so Class C under PC 12.41(3);
-       HSC 481.125(d) makes (a) Class C (read on texas.public.law); PC 32.41(f) Class C (read 2026-11-25).
+       HSC 481.125(d) makes (a) Class C (read on texas.public.law, a copy verified 2025-05-26; H.B. 2126, 89th
+       Legislature, took testing equipment out of drug paraphernalia from 2025-09-01 by a summary of the bill,
+       which names no change of grade, but the section as amended was not read); PC 32.41(f) Class C (read
+       2026-11-25).
        Statute codes are the DPS list's: PC, HSC, ABC, and TRC for the Transportation Code (the list's TC is the
        Tax Code). No row has a DPS code: the list codes no Class C offense. */
 
@@ -471,7 +474,7 @@
     /* The traffic charges a Texas patrol officer writes most (post-MVP item 8, from the Patrol review's
        finding 11, 2026-12-20). Each is a misdemeanor punishable by fine only, which PC 12.41(3) classifies as
        Class C, so CCP 14.06(b) allows a citation, and TRC 543.004 makes the written notice to appear mandatory
-       for speeding and texting. Traffic offenses carry no NIBRS code (see above). No DPS code: the DPS list
+       for speeding, texting (545.4251) and an open container (PC 49.031). Traffic offenses carry no NIBRS code (see above). No DPS code: the DPS list
        (version 20) codes no fine-only traffic offense, and the rows follow the owner's choice in #210 of no code
        over the generic one (here 54999999 TRAFFIC OFFENSE CLASS C). Each row is the statute's base grade; facts
        shown at trial (earlier convictions, an injury) can raise it, and those grades are on the DPS list.
@@ -488,7 +491,9 @@
        Read on texas.public.law on 2026-12-20, a copy of the official text it marks verified 2025-05-26 (the
        statute site's copy of these long chapters was out of reach): 502.407, operating with an expired license
        plate after the fifth working day, a fine of up to $200 under 502.471(c); 521.457(e), driving while
-       license invalid, Class C except as (f), (f-1) and (f-2) raise it; 545.413, seat belt, (a) a person 15 or
+       license invalid, Class C except as (f), (f-1) and (f-2) raise it ((f)(2) makes it Class B when the driver
+       also has no insurance under 601.191, which CCP 14.06(c) and (d)(7) still let an officer cite for a
+       resident of the county); 545.413, seat belt, (a) a person 15 or
        older, $25 to $50, (b) a driver with an unbelted child under 17, $100 to $200; 545.412(b), child
        passenger safety seat, $25 to $250; 545.4251, electronic messaging while driving, $25 to $99 ($100 to
        $200 after a conviction), Class A under (f) for death or serious bodily injury, added by H.B. 62
