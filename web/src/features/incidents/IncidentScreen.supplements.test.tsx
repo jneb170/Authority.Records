@@ -4,7 +4,7 @@
 // children are stood in for, as in IncidentScreen.supplementReview.test.tsx; the narratives section records its owner.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { NarrativeOwner } from '../../components/NarrativesSection';
 import type { Narrative } from '../../api/narratives';
@@ -222,5 +222,42 @@ describe('supplements written on the incident (post-MVP item 3)', () => {
     const given = await owner();
     expect(given.addLabel).toBeUndefined();
     expect(given.isEditing).toBe(true);
+  });
+
+  it('keeps the kind text was typed as in the add form until it is added or discarded, across Modify', async () => {
+    state.status = 'Open';
+    state.reviewStatus = 'NotRequired';
+    state.lockMode = 'editing';
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <IncidentScreen id="11111111-1111-4111-8111-111111111111" />
+      </QueryClientProvider>,
+    );
+    // The lock's mode is read when the screen renders: a changed review read renders it again.
+    let reads = 0;
+    const rerender = () =>
+      act(() => client.setQueryData(['review', true], (read: object) => ({ ...read, reads: ++reads })));
+    await waitFor(() => expect(client.getQueryState(['review', true])?.status).toBe('success'));
+    await waitFor(() => expect((state.owner as NarrativeOwner | undefined)?.isEditing).toBe(true));
+    expect((state.owner as NarrativeOwner).addLabel).toBeUndefined();
+
+    // A report narrative typed in Modify, then the report saved: still the report's, not a supplement.
+    act(() => (state.owner as NarrativeOwner).onAddHasText?.(true));
+    state.lockMode = 'view';
+    rerender();
+    await waitFor(() => expect((state.owner as NarrativeOwner).isEditing).toBe(false));
+    expect((state.owner as NarrativeOwner).addLabel).toBeUndefined();
+
+    // Added or discarded, the card writes supplements again.
+    act(() => (state.owner as NarrativeOwner).onAddHasText?.(false));
+    await waitFor(() => expect((state.owner as NarrativeOwner).addLabel).toBe('Write supplement'));
+
+    // A supplement typed outside Modify stays one when Modify is pressed.
+    act(() => (state.owner as NarrativeOwner).onAddHasText?.(true));
+    state.lockMode = 'editing';
+    rerender();
+    await waitFor(() => expect(screen.getByText(/Write a supplement below/)).toBeInTheDocument());
+    expect((state.owner as NarrativeOwner).addLabel).toBe('Write supplement');
   });
 });

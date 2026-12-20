@@ -28,7 +28,8 @@ namespace Modules.Records.Application.Narratives;
 /// None of them reaches a report its writer cannot see: the command reads the report through the query filters first
 /// (agency, restrictions, the read scope; <c>AgencyRecordAccess</c>), and the request's own permission
 /// (<see cref="Permissions.RecordsWrite"/>) must still cover it (<c>RecordScopeBehavior</c>). Naming an officer gives them no
-/// sight of a restricted report (D21 of roadmap 1.3, as the officers of record decided it).
+/// sight of a restricted report (D21 of roadmap 1.3, as the officers of record decided it); writing a supplement makes its
+/// writer a contributor, who keeps sight of the report if it is restricted later (D21, D44), as writing any narrative does.
 /// </summary>
 internal static class SupplementWriting
 {

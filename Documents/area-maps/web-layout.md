@@ -55,7 +55,7 @@ Shared components, under `web/src/components/` (each with its `.module.css` besi
 | `SearchComboBox.tsx` | 16-133 | `SearchComboBoxProps` (16), `SearchComboBox` (54) | Search-as-you-type picker; under `LocationPicker.tsx`, `ChargePicker.tsx`. `NewLocationDialog.tsx` (`NewLocationDialog`) is the picker's create dialog. |
 | `StickyActions.tsx` | 1-14 | `StickyActions` (11) | Renders its children in the action slot through a portal, in place where there is none (no frame, a dialog). |
 | `StatusMessage.tsx` | 5-52 | `StatusKind` (5), `StatusMessageProps` (7), `StatusMessage` (21) | Alert or status, dismissible. |
-| `NarrativesSection.tsx` | 154-272 | `NarrativesSectionProps` (154), `NarrativesSection` (170) | The narratives of a report, arrest or citation: the largest shared component (1,065 lines), with its own editors and guard. |
+| `NarrativesSection.tsx` | 160-280 | `NarrativesSectionProps` (160), `NarrativesSection` (176) | The narratives of a report, arrest or citation: the largest shared component (1,074 lines), with its own editors and guard. |
 
 Locks, theme and the reference screen, under `web/src/`:
 
@@ -67,8 +67,8 @@ Locks, theme and the reference screen, under `web/src/`:
 | `theme/preferences.ts` | 5-76 | `ThemeChoice` (5), `DensityChoice` (11), `direction` (14), `applyPreferences` (42), `setDensity` (61), `usePreferences` (72) | Theme and density in `localStorage`, written to `data-theme` and `data-density` on the root; Automatic (the default, and the fallback for an unknown stored value) removes `data-density`, every other choice, Standard included, writes it. |
 | `theme/tokens.test.ts` | 6-109 | `block` (9), `luminance` (21), `contrast` (30) | Reads the token file and checks contrast pairs. **Checks no size.** |
 | `features/incidents/IncidentScreen.tsx` | 131-155 | `IncidentScreen` (131), `IncidentEditor` (153) | The reference screen. |
-| `features/incidents/IncidentScreen.tsx` | 460-671 | `saveBlocked` (464), `useShortcuts` (470), `LockBanner` (591), `ErrorSummary` (648), `layout` (656), `Form` (658) | Save held while a subform holds input it would strand (1.23 PR 6a); hotkeys offered by state; banner, summary, then a two-column layout: the form's sections and an aside. |
-| `features/incidents/IncidentScreen.tsx` | 668-1002 | `card` (668), `cardTitle` (669), `anchorTarget` (782), `aside` (993) | Fourteen `h2` sections (Attachments since 1.8 PR 6) as cards; some headings take focus (`tabIndex={-1}`) for the readiness links. No section navigation. |
+| `features/incidents/IncidentScreen.tsx` | 466-677 | `saveBlocked` (470), `useShortcuts` (476), `LockBanner` (597), `ErrorSummary` (654), `layout` (662), `Form` (664) | Save held while a subform holds input it would strand (1.23 PR 6a); hotkeys offered by state; banner, summary, then a two-column layout: the form's sections and an aside. |
+| `features/incidents/IncidentScreen.tsx` | 674-1009 | `card` (674), `cardTitle` (675), `anchorTarget` (788), `aside` (1000) | Fourteen `h2` sections (Attachments since 1.8 PR 6) as cards; some headings take focus (`tabIndex={-1}`) for the readiness links. No section navigation. |
 
 Stylesheets (ranges by hand):
 

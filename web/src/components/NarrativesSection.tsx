@@ -10,7 +10,7 @@
 // unsaved text asks first. Nothing goes to browser storage. The record's hotkeys do not reach through a narrative: Save
 // there saves the narrative, and Release (Escape by default) does nothing.
 import { PseudonymCorrection, textWithheldHint } from './PseudonymNote';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import {
   useQuery,
   useQueryClient,
@@ -149,6 +149,12 @@ export interface NarrativeOwner {
    * narrative (roadmap 2.4). Left out, no templates are offered; an empty list offers those for every report.
    */
   offenseCodes?: readonly string[];
+  /**
+   * Told when "Add a narrative" starts or stops holding typed text. A screen that gives the card another owner while it
+   * is on screen (the incident: its report narratives in Modify, its supplements outside it) keeps the owner the text
+   * was typed under until it is added or discarded, so the text is never filed as the other kind.
+   */
+  onAddHasText?: (hasText: boolean) => void;
 }
 
 export interface NarrativesSectionProps {
@@ -188,6 +194,8 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
   // Release or a lapsed lock), because adding needs the permission, not the owner's lock (the server's narrative guard
   // for every owner type).
   const [addHasText, setAddHasText] = useState(false);
+  const tellAddHasText = useEffectEvent((hasText: boolean) => owner.onAddHasText?.(hasText));
+  useEffect(() => tellAddHasText(addHasText), [addHasText]);
   const when = (utc: string) => formatInstant(utcInstant(utc), settings.timeZoneId, settings.timeDisplayFormat);
 
   if (!mayRead) return <p className={styles.muted}>Your role cannot read narratives.</p>;

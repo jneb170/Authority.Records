@@ -179,7 +179,7 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
     public async Task ByDefault_TheReportsWriterSupplementsItsClosedReport_AndAnOfficerOnNeitherReportNorCaseIsToldWho()
     {
         // The default choice (Involved, post-MVP item 3): the officer who wrote the report writes a supplement on it once it is
-        // closed, with no case; another patrol officer, whose incident.write reaches only their own reports, is refused, and the
+        // closed, without working its case; another patrol officer, whose incident.write reaches only their own reports, is refused, and the
         // report's review and actions say so before anything is typed.
         var agency = Guid.NewGuid();
         await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.None);

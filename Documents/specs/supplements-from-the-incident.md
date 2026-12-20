@@ -57,6 +57,13 @@ recommendations stand under the project's rule, and the owner can change them:
     (`incident.supplement.remove`).
   A named officer is matched by account (`OfficerOfRecord.UserId`): an officer of another agency typed in by name is never
   a user. Only the incident's own officers count, never those of an arrest linked to it ("Decisions", 1).
+- **What follows from more writers.** Two existing rules now reach everyone the choice admits, by design:
+  - a supplement's writer is a contributor to the report (D21 and D44 of roadmap 1.3), as anyone who writes a narrative on
+    a record they can see: they keep sight of it if it is restricted later. Being named on it alone gives no sight;
+  - a supplement submitted for review holds the report's close, and a closed report's archive, until a reviewer acts
+    (1.1 PR 6), whoever wrote it.
+  Under `ReportWriters` both reach every report writer who can see the report; an agency that wants neither keeps `Case`
+  or `Involved`.
 - **Asking first.** `CreateNarrativeHandler` answers `ITransitionCheck` (its access check and the guard, saving nothing).
   `TransitionChecks.CheckSupplementAsync` asks it for a supplement, with the permission and scope checks the pipeline makes;
   the answer is `IncidentActionsDto.WriteSupplement` (`GET /incidents/{id}/actions`) and the incident review's
@@ -67,13 +74,16 @@ recommendations stand under the project's rule, and the owner can change them:
   (`incidentSupplementOwner`, `web/src/features/incidents/incidentNarratives.ts`): "Write supplement" (title "Supplement"),
   saved at once without the report's lock, each supplement's own lock to edit it, only one's own supplements editable, no
   delete, the supplement's review under it as before. In Modify on a draft or open report the card is the report's, as
-  before; outside it, where Modify would open the report's narratives, a line says that Modify adds to them. The closed-report banner, the close confirmation, the approved-report note and the reopen request's lead no
+  before; outside it, where Modify would open the report's narratives, a line says that Modify adds to them. Text typed
+  in the add form keeps the kind it was typed as until it is added or discarded (`NarrativeOwner.onAddHasText`), so
+  entering or leaving Modify never files the report's own text as a supplement, or a supplement as the report's. The closed-report banner, the close confirmation, the approved-report note and the reopen request's lead no
   longer send the user to the case page.
 - **Home.** "Supplements awaiting my review" opens the report for everyone (it opened the case for a case reader): a
   supplement written on the incident may be on a report with no case, whose case page would say there is none; the
   incident's narratives carry the supplement's review.
 - **Tests.** `Infrastructure.IntegrationTests/Cases/SupplementWritingFlowTests.cs` (each choice, the named officer on the
-  report but not on a linked arrest, own-supplement edits, an archived or deleted report, the restricted report, the
+  report but not on a linked arrest, an unnamed writer of the report, a named officer whose role writes no reports,
+  own-supplement edits, an archived or deleted report, the restricted report and the writer's lasting sight of it, the
   draft, the review and the actions); the case-rule tests in `IncidentLifecycleFlowTests.cs` pinned to the Case choice;
   `NarrativeApiTests` (the Case choice over HTTP, the default over HTTP with the review and the actions);
   `SettingsCatalogTests` (the stored values and their reader); `IncidentScreen.supplements.test.tsx`;

@@ -175,6 +175,62 @@ public sealed partial class CaseManagementFlowTests
     }
 
     [Fact]
+    public async Task A_supplements_writer_is_its_contributor_and_keeps_sight_of_the_report_once_it_is_restricted()
+    {
+        // Contributors qualify to see a restricted record (D21 and D44 of roadmap 1.3): writing a supplement on a report
+        // the writer can see makes them one, as writing any narrative does. Being named alone does not (the test above).
+        var incident = await CreateClosedIncidentAsync();
+        await NameOfficerAsync(OfficerOwner.Of(incident), OfficerOfRecordRoles.Assisting, BackupOfficer);
+        ActAsPatrol(BackupOfficer);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Supplement", "Held the rear door.", AsSupplement: true));
+
+        await using (var db = CreateDb())
+        {
+            db.RecordRestrictionLedger.Add(RecordRestriction.Apply(JurisdictionId, AgencyA, RestrictableRecordTypes.Incident, incident.Id,
+                RecordRestrictions.Sensitive, "Officer-involved shooting.", Sergeant, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+        }
+        ActAs(Guid.Empty, Guid.Empty);
+        await using (var db = CreateDb())
+            await new Shared.Infrastructure.Persistence.RecordRestrictionMaintenance(db).RecomputeAsync(null, CancellationToken.None);
+
+        ActAsPatrol(BackupOfficer);
+        Assert.NotNull(await Send(new GetIncidentActionsQuery(incident.Id)));
+        ActAsPatrol(OtherOfficer);
+        Assert.Null(await Send(new GetIncidentActionsQuery(incident.Id)));
+    }
+
+    [Fact]
+    public async Task By_default_the_reports_writer_supplements_it_by_editing_it_even_when_not_named_on_it()
+    {
+        var incident = await CreateClosedIncidentAsync();
+        await using (var db = CreateDb())
+        {
+            // Their own report, without the officer row its creation wrote: only their own-scope incident.write admits them.
+            db.OfficersOfRecord.RemoveRange(db.OfficersOfRecord.Where(o => o.OwnerId == incident.Id));
+            await db.SaveChangesAsync();
+        }
+
+        ActAsPatrol(ReportingOfficer);
+        Assert.True((await Send(new GetIncidentReviewQuery(incident.Id))).Actions.CanWriteSupplement);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Supplement", "Victim called back.", AsSupplement: true));
+    }
+
+    [Fact]
+    public async Task By_default_a_named_officer_whose_role_writes_no_reports_writes_no_supplement()
+    {
+        var incident = await CreateClosedIncidentAsync();
+        await NameOfficerAsync(OfficerOwner.Of(incident), OfficerOfRecordRoles.Assisting, BackupOfficer);
+
+        ActAsWithPermissions(BackupOfficer, AgencyA,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.IncidentWrite), RoleNames.Officer);
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(
+            new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Supplement", "Text", AsSupplement: true)));
+        Assert.Equal("incident.supplement.writer", refused.Code);
+        Assert.False((await Send(new GetIncidentReviewQuery(incident.Id))).Actions.CanWriteSupplement);
+    }
+
+    [Fact]
     public async Task A_report_editor_writes_supplements_on_an_open_report_but_none_on_a_draft()
     {
         var incident = await CreateDraftIncidentAsync();

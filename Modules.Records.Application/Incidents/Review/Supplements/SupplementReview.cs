@@ -14,8 +14,8 @@ using Modules.Records.Application.Common.Scopes;
 
 namespace Modules.Records.Application.Incidents.Review.Supplements;
 
-// Supplement review (roadmap 1.1 PR 6, "Supplements" in Documents/specs/1.1-report-approval.md): a supplement written
-// on the case page is submitted, approved or returned as its report is, with its own history on its link. The rules
+// Supplement review (roadmap 1.1 PR 6, "Supplements" in Documents/specs/1.1-report-approval.md): a supplement, written
+// on the incident or the case page (post-MVP item 3), is submitted, approved or returned as its report is, with its own history on its link. The rules
 // are on the link (NarrativeLink.SupplementReview.cs); these requests load it, check who may act, and save.
 
 /// <summary>The incident and the supplement's link these requests act on.</summary>
