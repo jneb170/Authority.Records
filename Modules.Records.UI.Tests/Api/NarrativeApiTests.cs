@@ -203,6 +203,34 @@ public sealed class NarrativeApiTests(ApiTestHost host) : IClassFixture<ApiTestH
     }
 
     [Fact]
+    public async Task ASupplementWrittenOnAClosedReport_IsItsWritersToFinish_UntilSubmitted()
+    {
+        // Post-MVP item 3, PR 2: the home page's "My supplements to finish". Only supplements are reviewed here, so the report
+        // opens and closes without review and the supplement written on it waits to be submitted.
+        var agency = Guid.NewGuid();
+        await host.SetAgencySettingAsync(agency, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.Supplement);
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var otherOfficer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var incidentId = await CreateCompleteIncidentAsync(officer);
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/open"));
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/close"));
+        var supplement = await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/narratives",
+            new { title = "Supplement", content = "Owner called back with serial numbers.", asSupplement = true }), HttpStatusCode.Created);
+        var narrativeId = supplement.GetProperty("id").GetGuid();
+
+        const string route = "/api/v1/incidents/reviews/supplements/to-finish";
+        var page = await JsonAsync(await officer.GetAsync(route));
+        var item = Assert.Single(page.GetProperty("items").EnumerateArray());
+        Assert.Equal((incidentId, narrativeId), (item.GetProperty("incidentId").GetGuid(), item.GetProperty("narrativeId").GetGuid()));
+        Assert.Equal(("NotSubmitted", "Not submitted", "Supplement"),
+            (item.GetProperty("reviewStatus").GetString(), item.GetProperty("reviewStatusLabel").GetString(), item.GetProperty("title").GetString()));
+        Assert.Empty((await JsonAsync(await otherOfficer.GetAsync(route))).GetProperty("items").EnumerateArray());
+
+        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{incidentId}/supplements/{narrativeId}/review/submit"));
+        Assert.Equal(0, (await JsonAsync(await officer.GetAsync(route))).GetProperty("totalCount").GetInt32());
+    }
+
+    [Fact]
     public async Task ARoleThatMayWriteRecordsButNotIncidents_CannotChangeAnIncidentsNarratives()
     {
         // The incident page needs incident.write to edit a report; records.write alone is not enough there or here.

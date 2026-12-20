@@ -8,6 +8,7 @@ export type ReviewQueueItem = components['schemas']['ReviewQueueItemDto'];
 export type ArrestReviewQueueItem = components['schemas']['ArrestReviewQueueItemDto'];
 export type ReopenRequestQueueItem = components['schemas']['ReopenRequestQueueItemDto'];
 export type SupplementQueueItem = components['schemas']['SupplementQueueItemDto'];
+export type SupplementToFinish = components['schemas']['SupplementToFinishDto'];
 
 /** Rows a review queue shows on the home page, as the classic ReviewQueuesSection (its total is shown beside it). */
 export const queueRows = 10;
@@ -16,6 +17,7 @@ export const homeKeys = {
   awaiting: ['incidents', 'reviews', 'awaiting', 'home'] as const,
   returned: ['incidents', 'reviews', 'returned', 'home'] as const,
   supplementsAwaiting: ['incidents', 'reviews', 'supplements', 'awaiting', 'home'] as const,
+  supplementsToFinish: ['incidents', 'reviews', 'supplements', 'to-finish', 'home'] as const,
   arrestsAwaiting: ['arrests', 'reviews', 'awaiting', 'home'] as const,
   arrestsReturned: ['arrests', 'reviews', 'returned', 'home'] as const,
   reopenRequests: ['incidents', 'reopen-requests', 'awaiting', 'home'] as const,
@@ -45,6 +47,23 @@ export const awaitingSupplementReviewQuery = queryOptions({
   queryFn: ({ signal }) =>
     unwrap(() =>
       api.GET('/api/v1/incidents/reviews/supplements/awaiting', {
+        signal,
+        params: { query: { Page: 1, PageSize: queueRows } },
+      }),
+    ),
+});
+
+/**
+ * The supplements this user still owes, oldest first (records.write; post-MVP item 3, PR 2): written by them while the
+ * agency reviews supplements and not yet submitted, or returned to them (as writer or as the submitter of the returned
+ * round) with what to fix. Each opens its report, whose narratives carry the supplement's review.
+ */
+export const supplementsToFinishQuery = queryOptions({
+  queryKey: homeKeys.supplementsToFinish,
+  refetchOnMount: 'always',
+  queryFn: ({ signal }) =>
+    unwrap(() =>
+      api.GET('/api/v1/incidents/reviews/supplements/to-finish', {
         signal,
         params: { query: { Page: 1, PageSize: queueRows } },
       }),

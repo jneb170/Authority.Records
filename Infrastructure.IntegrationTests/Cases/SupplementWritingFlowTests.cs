@@ -4,6 +4,7 @@ using Modules.Records.Application.Common.Actions;
 using Modules.Records.Application.Incidents.Commands.ArchiveIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentActions;
 using Modules.Records.Application.Incidents.Review.Queries;
+using Modules.Records.Application.Incidents.Review.Supplements;
 using Modules.Records.Application.Narratives.Commands.AcquireNarrativeLock;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Narratives.Commands.SoftDeleteNarrative;
@@ -245,6 +246,24 @@ public sealed partial class CaseManagementFlowTests
         var open = await Send(new GetIncidentReviewQuery(incident.Id));
         Assert.Equal((true, null), (open.Actions.CanWriteSupplement, open.Actions.CannotWriteSupplementReason));
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Supplement", "Mailed statement received.", AsSupplement: true));
+    }
+
+    [Fact]
+    public async Task The_backup_officers_supplement_on_a_closed_report_is_theirs_to_finish_until_they_submit_it()
+    {
+        // PR 2: the home page's "My supplements to finish" brings the backup officer back to what they wrote.
+        var incident = await CreateClosedIncidentAsync();
+        await NameOfficerAsync(OfficerOwner.Of(incident), OfficerOfRecordRoles.Assisting, BackupOfficer);
+        // The product's default: incident reports and their supplements are reviewed (this harness turns review off).
+        await SetConfigAsync(ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.Default);
+
+        ActAsPatrol(BackupOfficer);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, incident.Id, "Backup statement", "Held the rear door.", AsSupplement: true));
+        var owed = Assert.Single((await Send(new GetSupplementsToFinishQuery())).Items);
+        Assert.Equal((incident.Id, "Backup statement", ReviewStatuses.NotSubmitted), (owed.IncidentId, owed.Title, owed.ReviewStatus));
+
+        await Send(new SubmitSupplementForReviewCommand(incident.Id, owed.NarrativeId));
+        Assert.Empty((await Send(new GetSupplementsToFinishQuery())).Items);
     }
 
     /// <summary>A patrol officer as the default Officer role holds incident.write: at own scope (1.3 PR 6).</summary>

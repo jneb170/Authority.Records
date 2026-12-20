@@ -192,6 +192,10 @@ public static class IncidentApiEndpoints
         incidents.MapGet("/reviews/supplements/awaiting", SupplementsAwaitingReviewAsync).Produces<PagedResult<SupplementQueueItemDto>>()
             .WithSummary("Supplements waiting for review that you may decide, oldest first")
             .WithDescription("Needs incident.approve. Leaves out supplements you wrote, changed or submitted, unless the agency allows self-approval and you wrote them.");
+        incidents.MapGet("/reviews/supplements/to-finish", SupplementsToFinishAsync).Produces<PagedResult<SupplementToFinishDto>>()
+            .WithSummary("Your supplements still to submit: written by you and not submitted, or returned to you, oldest first, with the comments")
+            .WithDescription("Needs records.write. Lists supplements on reports you can see and your records.write reaches, never on a deleted, voided or archived report. "
+                + "A returned supplement is listed for its writer and for whoever submitted the round that was returned.");
 
         incidents.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
             .WithSummary("The incident's edit lock as it stands, without taking it")
@@ -406,6 +410,9 @@ public static class IncidentApiEndpoints
 
     private static Task<PagedResult<SupplementQueueItemDto>> SupplementsAwaitingReviewAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
         sender.Send(new GetSupplementsAwaitingReviewQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);
+
+    private static Task<PagedResult<SupplementToFinishDto>> SupplementsToFinishAsync([AsParameters] ReviewQueueParameters parameters, ISender sender, CancellationToken ct) =>
+        sender.Send(new GetSupplementsToFinishQuery(parameters.Page ?? 1, parameters.PageSize ?? 25), ct);
 
     /// <summary>
     /// A supplement review step, then its review read back (204 for a role that may take the step but not read the report).
