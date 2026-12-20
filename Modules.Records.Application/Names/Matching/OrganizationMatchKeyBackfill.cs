@@ -12,9 +12,9 @@ namespace Modules.Records.Application.Names.Matching;
 /// organization form beside the one they had, and their identifier and premises rows, which no key held before. One batch at
 /// a time, each name through <see cref="NameMatchKeyReadModelSync"/>, the projection's own sync, so a name a user saves
 /// meanwhile ends with the keys of its newest save, a name whose keys already match is not written, and a second run writes
-/// nothing. Keys are a read model: no domain event and no audit row is written. When a jurisdiction is done and any name's
-/// keys were written, the next duplicate scan is asked to look at every name, so two existing records of one store reach the
-/// duplicates queue (A6); the scan otherwise reads only the names changed since its last run.
+/// nothing. Keys are a read model: no domain event and no audit row is written. When every jurisdiction is done, each one's
+/// next duplicate scan is asked to look at every name, so two existing records of one store reach the duplicates queue (A6);
+/// the scan otherwise reads only the names changed since its last run.
 /// <para>
 /// Run in system mode under the jurisdiction's tenant by the host's background step
 /// (<c>Shared.Infrastructure.Persistence.OrganizationMatchKeyBackfillRunner</c>), which gives each batch its own context.

@@ -12,9 +12,11 @@ namespace Shared.Infrastructure.Persistence;
 /// <summary>
 /// Runs <see cref="OrganizationMatchKeyBackfill"/> once (roadmap 1.13, D10, A6): every jurisdiction's organizations get the
 /// match keys PR 3b writes, in batches, each batch in its own scope and context, in system mode under the jurisdiction's
-/// tenant. A jurisdiction in which any name's keys were written asks its next duplicate scan to look at every name. When every
-/// jurisdiction is done with no name left unsettled, the step is marked done (<see cref="CompletedDataStep"/>) and never runs
-/// again; otherwise the next start runs it again, which rewrites only the keys that still differ.
+/// tenant. When every jurisdiction is done with no name left unsettled, each jurisdiction holding organizations asks its next
+/// duplicate scan to look at every name, and only then is the step marked done (<see cref="CompletedDataStep"/>), never to run
+/// again; otherwise the next start runs it again, which rewrites only the keys that still differ. The scan is asked for at
+/// the end, whatever this run wrote, so a run stopped after writing keys cannot leave a later run with nothing to write and
+/// no scan asked for: two existing records of one store reach the duplicates queue either way.
 /// <para>
 /// Until it has run, the finder looks a name up by both its organization form and the form names had before, so nothing is
 /// missed meanwhile; only the identifier and premises evidence waits for it. Best effort: a failure is logged and the next
@@ -61,6 +63,10 @@ public static class OrganizationMatchKeyBackfillRunner
             if (failed > 0)
                 return; // the next start looks again; a name already rewritten is not written again
 
+            // A6: the scan otherwise reads only names changed since its last run, and rewriting keys changes no name.
+            foreach (var jurisdictionId in jurisdictions)
+                await RequestFullScanAsync(services, jurisdictionId, cancellationToken);
+
             await using (var scope = services.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -83,7 +89,7 @@ public static class OrganizationMatchKeyBackfillRunner
         }
     }
 
-    /// <summary>One jurisdiction, batch by batch; then, when any key was written, a full duplicate scan asked for (A6).</summary>
+    /// <summary>One jurisdiction, batch by batch.</summary>
     private static async Task<(int Written, int Failed)> RunJurisdictionAsync(
         IServiceProvider services, Guid jurisdictionId, int batchSize, CancellationToken cancellationToken)
     {
@@ -107,16 +113,17 @@ public static class OrganizationMatchKeyBackfillRunner
                 break;
         }
 
-        if (written > 0)
-        {
-            await using var scope = services.CreateAsyncScope();
-            using var system = SystemAccess.Begin();
-            scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(jurisdictionId);
-            await OrganizationMatchKeyBackfill.RequestFullScanAsync(
-                scope.ServiceProvider.GetRequiredService<IApplicationDbContext>(), jurisdictionId, cancellationToken);
-        }
-
         return (written, failed);
+    }
+
+    /// <summary>Asks the jurisdiction's next duplicate scan to look at every name (A6).</summary>
+    private static async Task RequestFullScanAsync(IServiceProvider services, Guid jurisdictionId, CancellationToken cancellationToken)
+    {
+        await using var scope = services.CreateAsyncScope();
+        using var system = SystemAccess.Begin();
+        scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(jurisdictionId);
+        await OrganizationMatchKeyBackfill.RequestFullScanAsync(
+            scope.ServiceProvider.GetRequiredService<IApplicationDbContext>(), jurisdictionId, cancellationToken);
     }
 }
 

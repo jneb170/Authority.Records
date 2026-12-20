@@ -346,9 +346,9 @@ public sealed record NameDateOfBirthRequest([property: JsonConverter(typeof(Cale
 }
 
 /// <summary>
-/// An identifier other than the name's own fields (a state identification number, a second licence, a passport). A
-/// state identification number that matches another name is a 409 as on create; send the reviewed candidates and,
-/// when asked, a reason.
+/// An identifier other than the name's own fields (a state identification number, a second licence, a passport, an
+/// organization's employer or tax number). A state identification number, or an organization's identifier (roadmap 1.13),
+/// that matches another name is a 409 as on create; send the reviewed candidates and, when asked, a reason.
 /// </summary>
 public sealed record NameIdentifierRequest(
     Guid? IdentifierTypeId,

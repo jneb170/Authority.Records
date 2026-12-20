@@ -655,6 +655,67 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         Assert.True(onPerson.GetProperty("errors").TryGetProperty("Identifiers", out _), onPerson.GetRawText());
     }
 
+    [Fact]
+    public async Task AnOrganizationsEditRoutes_Are409_WhenTheyGiveItTheSamePremisesOrNumber_AndANullIdentifierIs400()
+    {
+        var agency = Guid.NewGuid();
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var fein = await host.AddPicklistItemAsync(agency, Modules.Records.Domain.Common.PicklistTypes.NameIdentifierType,
+            Modules.Records.Domain.Common.OrganizationIdentifierTypes.Fein, "Federal employer identification number");
+        var premisesType = await host.AddPicklistItemAsync(agency, Modules.Records.Domain.Common.PicklistTypes.NameAddressType,
+            Modules.Records.Domain.Common.NameAddressTypes.Premises, "Premises (where it operates)");
+        var store = await CreateLocationAsync(client, $"{Unique("Legacy")} Dr");
+        var elsewhere = await CreateLocationAsync(client, $"{Unique("Coit")} Rd");
+        var name = Unique("Kroger");
+        // A value no other test of the class gives a name, so only this test's names hold it.
+        var identifiers = new[] { new { identifierTypeId = fein, value = "96-3741852", issuingAuthority = "IRS" } };
+        var existing = await CreateNameAsync(client, new { nameType = "Business", lastOrBusinessName = name, premisesLocationId = store, identifiers });
+
+        static void IsDuplicate(JsonElement problem, Guid existing, string code)
+        {
+            Assert.Equal("name.possible-duplicate", Problem.Code(problem));
+            var match = Assert.Single(problem.GetProperty("matches").EnumerateArray(),
+                m => m.GetProperty("candidate").GetProperty("nameId").GetGuid() == existing);
+            Assert.Contains(match.GetProperty("candidate").GetProperty("evidence").EnumerateArray(), e => e.GetProperty("code").GetString() == code);
+        }
+
+        // PUT /names/{id}: the same name moved to the store.
+        var moved = await CreateNameAsync(client, new { nameType = "Business", lastOrBusinessName = name, premisesLocationId = elsewhere });
+        var move = new { nameType = "Business", lastOrBusinessName = name, primaryLocationId = store };
+        IsDuplicate(await Problem.ReadAsync(await client.SaveAsync($"/api/v1/names/{moved}", move), HttpStatusCode.Conflict), existing, "ORG_NAME_PREMISES");
+        Assert.Equal(HttpStatusCode.OK, (await client.SaveAsync($"/api/v1/names/{moved}",
+            new { move.nameType, move.lastOrBusinessName, move.primaryLocationId, reviewedMatchNameIds = new[] { existing } })).StatusCode);
+
+        // POST and PUT /names/{id}/identifiers: another name at the store given the same number, added or corrected to it.
+        var neighbour = await CreateNameAsync(client, new { nameType = "Business", lastOrBusinessName = Unique("Pharmacy"), premisesLocationId = store });
+        IsDuplicate(await Problem.ReadAsync(await client.PostAsync($"/api/v1/names/{neighbour}/identifiers",
+            new { identifierTypeId = fein, value = "963741852" }), HttpStatusCode.Conflict), existing, "ORG_ID_PREMISES");
+        var other = await JsonOkAsync(await client.PostAsync($"/api/v1/names/{neighbour}/identifiers", new { identifierTypeId = fein, value = "11-1111111" }));
+        IsDuplicate(await Problem.ReadAsync(await client.PutAsync($"/api/v1/names/{neighbour}/identifiers/{other.GetProperty("itemId").GetGuid()}",
+            new { identifierTypeId = fein, value = "963741852" }), HttpStatusCode.Conflict), existing, "ORG_ID_PREMISES");
+
+        // PUT /names/{id}/addresses: an address of no type corrected to the premises type.
+        var sameName = await CreateNameAsync(client, new { nameType = "Business", lastOrBusinessName = name });
+        var row = await JsonOkAsync(await client.PostAsync($"/api/v1/names/{sameName}/addresses", new { locationId = store }));
+        IsDuplicate(await Problem.ReadAsync(await client.PutAsync($"/api/v1/names/{sameName}/addresses/{row.GetProperty("itemId").GetGuid()}",
+            new { locationId = store, addressTypeId = premisesType }), HttpStatusCode.Conflict), existing, "ORG_NAME_PREMISES");
+
+        // An identifier list holding a null is a 400 on the field, never a server error.
+        foreach (var route in new[] { "/api/v1/names", "/api/v1/names/matches" })
+        {
+            var refused = await Problem.ReadAsync(await client.PostAsync(route,
+                new { nameType = "Business", lastOrBusinessName = Unique("Null"), identifiers = new object?[] { null } }), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(refused));
+            Assert.Contains(refused.GetProperty("errors").EnumerateObject(), e => e.Name.StartsWith("Identifiers", StringComparison.Ordinal));
+        }
+    }
+
+    private static async Task<JsonElement> JsonOkAsync(HttpResponseMessage response)
+    {
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+    }
+
     private static string Unique(string last) => $"{last}-{Guid.NewGuid():N}"[..(last.Length + 9)];
 
     private static async Task<Guid> CreateLocationAsync(ApiClient client, string street)

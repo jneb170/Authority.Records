@@ -222,11 +222,14 @@ internal sealed class NameMatchFinder
                 .Select(k => new NameMatchStateId(k.StateIdKey!, k.StateIdIssuerKey))
                 .Distinct()
                 .ToList(),
-            // An organization's premises rows not ended (roadmap 1.13, D7, D10); its primary and secondary location are the
-            // read model's own, above. An organization's identifiers, from their keys.
+            // An organization's premises rows not ended (roadmap 1.13, D7, D10). Its primary and secondary location are the
+            // read model's own (LocationIds, above), so their premises keys, whose source is the location itself, are left out
+            // here: an edit that moves the primary location replaces LocationIds and must not keep the old one as a premises
+            // row. An organization's identifiers, from their keys.
             PremisesLocationIds = isOrganization
                 ? keys
-                    .Where(k => k.KeySource == NameMatchKeyReadModel.PremisesKeySource && k.PremisesLocationId is not null
+                    .Where(k => k.KeySource == NameMatchKeyReadModel.PremisesKeySource && k.PremisesLocationId is { } location
+                                && k.SourceItemId != location
                                 && (k.PremisesToDate is null || k.PremisesToDate >= _today))
                     .Select(k => k.PremisesLocationId!.Value)
                     .Distinct()

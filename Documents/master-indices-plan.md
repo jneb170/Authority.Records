@@ -376,8 +376,9 @@ job feeding a review queue.
   `Pages/Admin/Nicknames.razor` (Admin). A search loads only the pairs it needs
   (`Names/Nicknames/NicknameLookup.cs`).
 - **Match keys**: `NameMatchKeyReadModel.KeysFor` builds primary, alias, other-date-of-birth and
-  SID rows (identifier types coded `SID` in any agency's picklist), each tied to its detail row.
-  The projector refreshes all of a name's keys on alias, date-of-birth and identifier events too;
+  SID rows (identifier types coded `SID` in any agency's picklist), each tied to its detail row,
+  and for an organization (roadmap 1.13 PR 3b) its identifier (`OrgId`) and premises (`Premises`) rows.
+  The projector refreshes all of a name's keys on alias, date-of-birth, identifier and address events too;
   the rebuild uses the same builder (`Names/Matching/NameMatchKeyLoader.cs`).
 - **Search**: `Names/Matching/NameMatchFinder.cs` holds the narrowing and scoring that
   `FindNameMatches` used to, now looking up every alias and date of birth of the probe, nickname

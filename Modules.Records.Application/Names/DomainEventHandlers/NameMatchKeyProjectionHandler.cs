@@ -8,7 +8,8 @@ namespace Modules.Records.Application.Names.DomainEventHandlers;
 
 /// <summary>
 /// Keeps <see cref="NameMatchKeyReadModel"/> in step with the Master Name Index. Every event
-/// rebuilds all of a name's keys (primary, aliases, additional dates of birth and SIDs) from the
+/// rebuilds all of a name's keys (primary, aliases, additional dates of birth, SIDs and, for an organization, its
+/// identifiers and premises: roadmap 1.13, D10) from the
 /// Name as it is now (<see cref="NameMatchKeyReadModelSync"/>), and writes nothing when they already match, so a
 /// replayed or out-of-order event is harmless.
 /// </summary>

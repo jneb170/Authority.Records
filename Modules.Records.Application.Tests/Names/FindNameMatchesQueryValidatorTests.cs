@@ -67,6 +67,7 @@ public sealed class FindNameMatchesQueryValidatorTests
         Assert.False(Valid(NameTypes.Business, Id(" ")));
         Assert.False(Valid(NameTypes.Business, Id("36-1924025", Guid.Empty)));
         Assert.False(Valid(NameTypes.Business, Id(new string('7', 51))));
+        Assert.False(Valid(NameTypes.Business, Id("36-1924025"), null!)); // a null entry in the list
 
         var ssn = _validator.Validate(new FindNameMatchesQuery(NameTypes.Business, "Acme", Identifiers: [Id("212-55-1234")]));
         Assert.False(ssn.IsValid);

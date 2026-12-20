@@ -48,7 +48,7 @@ public static class OrganizationFieldRules
         var each = System.Linq.Expressions.Expression.Lambda<Func<T, IEnumerable<OrganizationIdentifierInput>>>(
             System.Linq.Expressions.Expression.Convert(identifiers.Body, typeof(IEnumerable<OrganizationIdentifierInput>)),
             identifiers.Parameters);
-        validator.RuleForEach(each).ChildRules(item =>
+        validator.RuleForEach(each).NotNull().WithMessage("Each identifier needs a type and a number.").ChildRules(item =>
         {
             item.RuleFor(i => i.IdentifierTypeId)
                 .Must(id => id is { } type && type != Guid.Empty).WithMessage("Identifier type is required.");

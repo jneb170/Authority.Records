@@ -244,6 +244,25 @@ public sealed class OrganizationMatchingFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task MovingThePrimaryLocationAway_LeavesTheOldOneBehind_SoARenameInTheSameSaveIsNotMatchedThere()
+    {
+        var storeA = await CreateLocationAsync("Preston Rd", "Plano");
+        var storeB = await CreateLocationAsync("Coit Rd", "Plano");
+        await CreateOrgAsync("Acme Hardware", storeA);
+        var edited = await CreateOrgAsync("Zenith Tools", storeA);
+
+        // Renamed to the other store's name and moved away from it in one save: at storeB only, a chain's other place.
+        await Send(new AcquireNameLockCommand(edited));
+        await Send(Versioned(new UpdateNameDetailsCommand(
+            edited, NameTypes.Business, "Acme Hardware", null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, false, null, PrimaryLocationId: storeB)));
+
+        await using var db = CreateDb();
+        var saved = await db.Names.Where(n => n.Id == edited).Select(n => new { n.LastOrBusinessName, n.PrimaryLocationId }).SingleAsync();
+        Assert.Equal(("Acme Hardware", (Guid?)storeB), (saved.LastOrBusinessName, saved.PrimaryLocationId));
+    }
+
+    [Fact]
     public async Task AnEmployerNumberAddedLater_AtTheSamePremises_IsChecked()
     {
         var fein = await FeinTypeAsync();
@@ -270,12 +289,15 @@ public sealed class OrganizationMatchingFlowTests : MasterIndexHarness
         var second = await CreateOrgAsync("WALGREEN CO.", store);
         await CreateNameAsync("Carter", "Marcus"); // a person is never touched
 
-        // An index from before this change: no identifier or premises rows, and the last scan saw every name.
+        // An index from before this change: names keyed only by the forms names had before (WALGREENS, not WALGREEN), no
+        // identifier or premises rows, and the last scan saw every name.
         await using (var db = CreateDb())
         {
             await db.NameMatchKeyReadModels
                 .Where(k => k.KeySource == NameMatchKeyReadModel.OrganizationIdentifierKeySource || k.KeySource == NameMatchKeyReadModel.PremisesKeySource)
                 .ExecuteDeleteAsync();
+            await db.NameMatchKeyReadModels.Where(k => k.NameId == first && k.LastNameKey == "WALGREEN").ExecuteDeleteAsync();
+            Assert.Equal(["WALGREENS"], await db.NameMatchKeyReadModels.Where(k => k.NameId == first).Select(k => k.LastNameKey).ToListAsync());
             db.NameDuplicateScanStates.Add(NameDuplicateScanState.For(JurisdictionId));
             await db.SaveChangesAsync();
         }
@@ -284,13 +306,20 @@ public sealed class OrganizationMatchingFlowTests : MasterIndexHarness
         await using (var db = CreateDb())
             Assert.NotNull(await db.NameDuplicateScanStates.Select(s => s.LastScanStartedAtUtc).SingleAsync());
 
+        // Before the backfill the store is still found, and strongly: its premises are the read model's own location.
+        async Task<IReadOnlyList<Modules.Records.Application.DTOs.NameMatchCandidateDto>> FindAtStoreAsync() =>
+            await Send(new FindNameMatchesQuery(NameTypes.Business, "Walgreen Co.", LocationId: store));
+        Assert.Equal(MatchStrength.Strong, Assert.Single(await FindAtStoreAsync(), m => m.NameId == first).Strength);
+
         await OrganizationMatchKeyBackfillRunner.RunAsync(Provider, NullLogger.Instance, batchSize: 1);
 
+        Assert.Equal(MatchStrength.Strong, Assert.Single(await FindAtStoreAsync(), m => m.NameId == first).Strength);
         await using (var db = CreateDb())
         {
             var sources = await db.NameMatchKeyReadModels.Where(k => k.NameId == first).Select(k => k.KeySource).ToListAsync();
             Assert.Contains(NameMatchKeyReadModel.OrganizationIdentifierKeySource, sources);
             Assert.Contains(NameMatchKeyReadModel.PremisesKeySource, sources);
+            Assert.Contains(await db.NameMatchKeyReadModels.Where(k => k.NameId == first).Select(k => k.LastNameKey).ToListAsync(), k => k == "WALGREEN");
             Assert.True(await db.Set<CompletedDataStep>().AnyAsync(s => s.Key == OrganizationMatchKeyBackfillRunner.StepKey));
             Assert.Null(await db.NameDuplicateScanStates.Select(s => s.LastScanStartedAtUtc).SingleAsync()); // a full scan is due
         }
@@ -308,7 +337,7 @@ public sealed class OrganizationMatchingFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task Backfill_OnAnIndexAlreadyKeyed_WritesNothing_AndAsksForNoScan()
+    public async Task Backfill_OnAnIndexAlreadyKeyed_WritesNothing_ButStillAsksForTheOneFullScan()
     {
         await CreateOrgAsync("Walgreens", await CreateLocationAsync("Preston Rd", "Plano"));
         await using (var db = CreateDb())
@@ -318,10 +347,22 @@ public sealed class OrganizationMatchingFlowTests : MasterIndexHarness
         }
         await Send(new ScanNameDuplicatesCommand(FullScan: true));
 
+        await using (var db = CreateDb())
+            Assert.Equal(0, (await OrganizationMatchKeyBackfill.RunBatchAsync(db, JurisdictionId, long.MinValue, 50, CancellationToken.None)).Written);
+
+        // A run stopped after writing keys leaves the next one nothing to write, so the scan is asked for at the end either way.
         await OrganizationMatchKeyBackfillRunner.RunAsync(Provider, NullLogger.Instance);
 
-        await using var check = CreateDb();
-        Assert.NotNull(await check.NameDuplicateScanStates.Select(s => s.LastScanStartedAtUtc).SingleAsync());
-        Assert.True(await check.Set<CompletedDataStep>().AnyAsync(s => s.Key == OrganizationMatchKeyBackfillRunner.StepKey));
+        await using (var check = CreateDb())
+        {
+            Assert.Null(await check.NameDuplicateScanStates.Select(s => s.LastScanStartedAtUtc).SingleAsync());
+            Assert.True(await check.Set<CompletedDataStep>().AnyAsync(s => s.Key == OrganizationMatchKeyBackfillRunner.StepKey));
+        }
+
+        // Once done, it never runs again.
+        await Send(new ScanNameDuplicatesCommand(FullScan: true));
+        await OrganizationMatchKeyBackfillRunner.RunAsync(Provider, NullLogger.Instance);
+        await using var after = CreateDb();
+        Assert.NotNull(await after.NameDuplicateScanStates.Select(s => s.LastScanStartedAtUtc).SingleAsync());
     }
 }
