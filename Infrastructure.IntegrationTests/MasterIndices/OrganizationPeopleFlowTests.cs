@@ -17,6 +17,7 @@ using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.Names.Organizations.Contacts;
 using Modules.Records.Application.Names.Organizations.People;
 using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Application.Names.Queries.GetNameProfile;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
@@ -167,7 +168,8 @@ public sealed class OrganizationPeopleFlowTests : MasterIndexHarness
         Assert.Contains("name index", missing.Message);
 
         ActWith(Everything.Where(p => p != Permissions.NameRead).ToHashSet());
-        await Assert.ThrowsAnyAsync<Exception>(() => ContactAsync(pharmacy, person, OrganizationContactRoles.KeyHolder));
+        var unread = await Assert.ThrowsAsync<InvalidOperationException>(() => ContactAsync(pharmacy, person, OrganizationContactRoles.KeyHolder));
+        Assert.Equal(NameProfileRules.ContactNotInIndexMessage, unread.Message);
     }
 
     // ── Who is shown (D15, A3) ──────────────────────────────────────────────
@@ -246,6 +248,54 @@ public sealed class OrganizationPeopleFlowTests : MasterIndexHarness
             Assert.Equal(retired, await db.Set<NameOrganizationContact>().Where(c => c.Id == moved).Select(c => c.ContactNameId).SingleAsync());
         Assert.Equal(retired, Assert.Single(await PeopleAsync(pharmacy)).NameId);
         Assert.Equal(2, (await PeopleAsync(store)).Count);
+    }
+
+    [Fact]
+    public async Task After_a_person_merge_the_part_held_today_shows_with_its_phone_in_the_people_view_and_on_the_profile()
+    {
+        var store = await OrganizationAsync("7-Eleven");
+        var kept = await CreateNameAsync("Ybarra", "Marisol", Adult);
+        var merged = await CreateNameAsync("Ybarra", "Marisol E", Adult);
+        await ContactAsync(store, kept, OrganizationContactRoles.KeyHolder, new DateTime(2015, 1, 1), new DateTime(2019, 1, 1));
+        var current = await ContactAsync(store, merged, OrganizationContactRoles.KeyHolder, new DateTime(2020, 1, 1), phone: "972-555-0191");
+
+        var result = await Send(new MergeNamesCommand(kept, merged, [], "Same person: same licence"));
+
+        // The row naming the merged record stays (the store already lists the kept record as key holder), and it is the
+        // part held today, so it is the one shown, as the kept record's.
+        Assert.Equal(1, result.ContactsLeft);
+        var shown = Assert.Single(await PeopleAsync(store));
+        Assert.Equal((kept, (Guid?)current, true, "972-555-0191"), (shown.NameId, shown.ContactItemId, shown.IsCurrent, shown.Phone));
+        var part = Assert.Single((await Send(new GetNameProfileQuery(kept)))!.Organizations);
+        Assert.Equal((current, store, true), (part.Id, part.OrganizationNameId, part.IsCurrent));
+    }
+
+    [Fact]
+    public async Task A_merge_and_its_undoing_count_a_contact_row_only_where_the_reviewer_may_see_the_contact()
+    {
+        // UserA's report names a fourteen-year-old suspect, who becomes a juvenile-only name for everyone else.
+        ActWith(Officer);
+        var incidentId = await CreateIncidentAsync();
+        var juvenile = await CreateNameAsync("Young", "Kid", DateTime.UtcNow.Date.AddYears(-14).AddDays(-10));
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incidentId, juvenile,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Suspect")));
+        var adult = await CreateNameAsync("Ybarra", "Marisol", Adult);
+        var club = await OrganizationAsync("Plano Youth Club", OrganizationTypes.Nonprofit);
+        var otherClub = await OrganizationAsync("Plano Youth Club North", OrganizationTypes.Nonprofit);
+        await ContactAsync(club, juvenile, OrganizationContactRoles.EmergencyContact);
+        await ContactAsync(club, adult, OrganizationContactRoles.KeyHolder);
+
+        ActAs(Outsider, AgencyA);
+        ActWith(Officer.Append(Permissions.NameMerge).ToHashSet());
+        var merged = await Send(new MergeNamesCommand(otherClub, club, [], "Same club"));
+        var undone = await Send(new UnmergeNameCommand(merged.MergeId, "Two clubs"));
+
+        Assert.Equal(1, merged.DetailRowsMoved);
+        Assert.Equal((1, 0), (undone.ItemsMovedBack, undone.ItemsKept));
+        // Both rows moved and came back all the same.
+        ActAs(UserA, AgencyA);
+        ActWith(Officer);
+        Assert.Equal(2, (await PeopleAsync(club)).Count);
     }
 
     [Fact]

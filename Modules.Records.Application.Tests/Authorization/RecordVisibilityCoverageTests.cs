@@ -482,6 +482,10 @@ public sealed class RecordVisibilityCoverageTests
         ["Names/Organizations/People/GetLocationOrganizationsQuery.cs"] = 1,
         ["Names/Organizations/People/GetOrganizationPeopleQuery.cs"] = 1,
         ["Names/Organizations/People/OrganizationPeopleRules.cs"] = 1,
+        // A merge's, its undoing's and its preview's counts of organization contact rows (roadmap 1.13, D14): whether the
+        // reviewer may see each row's contact, or each organization holding a row, by the ids the rows hold. A count, never a
+        // name shown.
+        ["Names/Merging/NameMergeLinkView.cs"] = 1,
         // An administrator's one-time conversion of the name index's descriptor codes: every name's codes, nothing shown.
         ["Picklists/Commands/ConvertLegacyDescriptorCodes/ConvertLegacyDescriptorCodesHandler.cs"] = 1,
         // An order's or a warrant's parties, and a record's related people and a vehicle's owners, by the ids the record

@@ -48,7 +48,8 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         int movedBack = 0, kept = 0;
 
         // Every agency's links move back, but only those the user can see are counted (roadmap 1.3, D35): their agency's
-        // records of a type they can read. The names' own rows (detail rows, photos, employer rows) always count.
+        // records of a type they can read. The names' own rows (detail rows, photos, employer rows) always count, but an
+        // organization contact row only where the user may see its contact and its organization (roadmap 1.13, D14).
         var view = await NameMergeLinkView.LoadAsync(_db, merge.Entries.Select(e => (e.Kind, e.ItemId, e.Detail)), cancellationToken);
 
         void Count(bool moved, bool seen = true)
@@ -314,6 +315,8 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 .Where(n => n.JurisdictionId == jurisdictionId && contactOwnerIds.Contains(n.Id))
                 .Include(n => n.OrganizationContacts)
                 .ToListAsync(cancellationToken);
+        // Counted only for organizations the reviewer may see (D19), as the merge counted the rows it left.
+        var seenOwners = await NameMergeLinkView.VisibleNamesAsync(_db, contactOwnerIds, cancellationToken);
         foreach (var entry in contactEntries)
         {
             var owner = contactOwners.FirstOrDefault(o => o.OrganizationContacts.Any(c => c.Id == entry.ItemId));
@@ -322,8 +325,21 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                         && (row.IsRemoved || !owner.HoldsContact(retiredId, row.RoleCode, row.Id));
             if (moved)
                 owner!.MoveOrganizationContactLink(row!.Id, survivorId, retiredId, merge.Id, userId);
-            Count(moved);
+            Count(moved, Guid.TryParse(entry.Detail, out var ownerId) && seenOwners.Contains(ownerId));
         }
+
+        // The organization's own contact rows the merge moved count only where the reviewer may see the contact (D14, D19),
+        // as the merge's result counted them: those given back, and those that stay.
+        var contactRowIds = merge.EntriesOf(NameMergeEntryKinds.ProfileItem)
+            .Where(e => e.Detail == NameProfileItemKinds.OrganizationContact && e.ItemId is not null)
+            .Select(e => e.ItemId!.Value)
+            .ToHashSet();
+        var givenBack = retired.OrganizationContacts.Where(c => contactRowIds.Contains(c.Id)).ToList();
+        var stayed = survivor.OrganizationContacts.Where(c => contactRowIds.Contains(c.Id)).ToList();
+        var seenContacts = await NameMergeLinkView.VisibleNamesAsync(
+            _db, givenBack.Concat(stayed).Select(c => c.ContactNameId), cancellationToken);
+        var hiddenGivenBack = givenBack.Count(c => !seenContacts.Contains(c.ContactNameId));
+        var hiddenStayed = stayed.Count(c => !seenContacts.Contains(c.ContactNameId));
 
         var nowUtc = DateTime.UtcNow;
         var pairs = await _db.NameDuplicateCandidates
@@ -352,8 +368,8 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             retired.RecordNumber,
             result.FieldsRestored,
             result.FieldsKept,
-            movedBack + merge.EntriesOf(NameMergeEntryKinds.ProfileItem).Count() - result.RowsKept,
-            kept + result.RowsKept);
+            movedBack + merge.EntriesOf(NameMergeEntryKinds.ProfileItem).Count() - result.RowsKept - hiddenGivenBack,
+            kept + result.RowsKept - hiddenStayed);
     }
 
     private static List<Guid> Ids(NameMerge merge, string kind) =>

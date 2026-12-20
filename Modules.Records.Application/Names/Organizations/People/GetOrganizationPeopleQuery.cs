@@ -89,8 +89,15 @@ public sealed class GetOrganizationPeopleHandler : IRequestHandler<GetOrganizati
 
         var rows = new List<Row>();
         var contactsShown = new HashSet<(Guid, string)>();
-        // A row naming the contact directly before one a merge left naming a record merged into them, which then shows once.
-        foreach (var contact in contacts.OrderByDescending(c => names.TryGetValue(c.ContactNameId, out var n) && n.Id == c.ContactNameId))
+        // A name holds a role once (D11), but a person merge can leave a row naming a record merged into a name the
+        // organization already lists in that role (D14): the name then shows once, by the row held today, else the one naming
+        // them directly, else the one that ended last.
+        var byPreference = contacts
+            .OrderByDescending(c => c.IsCurrentOn(today))
+            .ThenByDescending(c => names.TryGetValue(c.ContactNameId, out var n) && n.Id == c.ContactNameId)
+            .ThenByDescending(c => c.ToDate ?? DateTime.MaxValue)
+            .ThenBy(c => c.Id);
+        foreach (var contact in byPreference)
         {
             if (!names.TryGetValue(contact.ContactNameId, out var name) || name.Id == organization.Id
                 || !contactsShown.Add((name.Id, contact.RoleCode)))

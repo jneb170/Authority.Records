@@ -53,13 +53,38 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
         var addresses = await nameQuery.SelectMany(n => n.Addresses).Where(i => i.RemovedAtUtc == null).ToListAsync(cancellationToken);
         var emails = await nameQuery.SelectMany(n => n.Emails).Where(i => i.RemovedAtUtc == null).ToListAsync(cancellationToken);
         var employersList = await nameQuery.SelectMany(n => n.Employers).Where(i => i.RemovedAtUtc == null).ToListAsync(cancellationToken);
-        // The parts this name plays for organizations (roadmap 1.13, D15): other organizations' contact rows naming it, through
-        // the name aggregate (its filters apply to the organization). Never this name's own contacts (A3).
-        var contactRows = await _dbContext.Names.AsNoTracking()
-            .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null && n.Id != request.NameId)
-            .SelectMany(n => n.OrganizationContacts)
-            .Where(c => c.ContactNameId == request.NameId && c.RemovedAtUtc == null)
-            .ToListAsync(cancellationToken);
+        // The parts this name plays for organizations (roadmap 1.13, D15): other organizations' contact rows naming it, or
+        // a record merged into it (a row a merge left, D14), through the name aggregate (its filters apply to the organization
+        // and to the merged records). Never this name's own contacts (A3).
+        var today = DateOnly.FromDateTime(_clock.Now);
+        var namedIds = new HashSet<Guid> { request.NameId };
+        var mergedFrom = new List<Guid> { request.NameId };
+        for (var hop = 0; hop < 5 && mergedFrom.Count > 0; hop++)
+        {
+            var into = mergedFrom;
+            mergedFrom = (await _dbContext.Names.AsNoTracking()
+                    .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId != null && into.Contains(n.MergedIntoNameId.Value))
+                    .Select(n => n.Id)
+                    .ToListAsync(cancellationToken))
+                .Where(namedIds.Add)
+                .ToList();
+        }
+        var namedIdList = namedIds.ToList();
+        var contactRows = (await _dbContext.Names.AsNoTracking()
+                .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null && !namedIdList.Contains(n.Id))
+                .SelectMany(n => n.OrganizationContacts)
+                .Where(c => namedIdList.Contains(c.ContactNameId) && c.RemovedAtUtc == null)
+                .ToListAsync(cancellationToken))
+            // One part per organization and role, as the people view shows it: the row held today, else the one naming this
+            // name directly, else the one that ended last.
+            .GroupBy(c => (c.NameId, c.RoleCode))
+            .Select(g => g
+                .OrderByDescending(c => c.IsCurrentOn(today))
+                .ThenByDescending(c => c.ContactNameId == request.NameId)
+                .ThenByDescending(c => c.ToDate ?? DateTime.MaxValue)
+                .ThenBy(c => c.Id)
+                .First())
+            .ToList();
         var contactOrganizationIds = contactRows.Select(c => c.NameId).Distinct().ToList();
         var contactOrganizations = contactOrganizationIds.Count == 0
             ? []
@@ -134,7 +159,6 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
         string? Label(Guid? id) => id is { } x && labels.TryGetValue(x, out var l) ? l.Label : null;
 
         var agencyId = _tenantProvider.GetAgencyId();
-        var today = DateOnly.FromDateTime(_clock.Now);
         var review = contactRows.Count == 0
             ? new OrganizationPeopleRules.ReviewRule(0, today, _clock.EntryZone(null))
             : await OrganizationPeopleRules.ReviewRuleAsync(_dbContext, _tenantProvider, _clock, cancellationToken);

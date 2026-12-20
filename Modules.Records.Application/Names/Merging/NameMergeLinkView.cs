@@ -74,15 +74,25 @@ internal sealed class NameMergeLinkView
     public static async Task<int> VisibleContactRowsAsync(
         IApplicationDbContext db, IReadOnlyCollection<NameOrganizationContact> rows, CancellationToken cancellationToken)
     {
-        if (rows.Count == 0)
-            return 0;
-        var contactIds = rows.Select(r => r.ContactNameId).Distinct().ToList();
-        var visible = (await db.NameReadModels.AsNoTracking()
+        var visible = await VisibleNamesAsync(db, rows.Select(r => r.ContactNameId), cancellationToken);
+        return rows.Count(r => visible.Contains(r.ContactNameId));
+    }
+
+    /// <summary>
+    /// Which of <paramref name="nameIds"/> the user may see in the name index (D19: not a juvenile-only name they do not
+    /// qualify for, not a deleted one): for counts of organization contact rows, never to show a name.
+    /// </summary>
+    public static async Task<HashSet<Guid>> VisibleNamesAsync(
+        IApplicationDbContext db, IEnumerable<Guid> nameIds, CancellationToken cancellationToken)
+    {
+        var ids = nameIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return [];
+        return (await db.NameReadModels.AsNoTracking()
             .WhereVisibleTo(db.Access)
-            .Where(n => contactIds.Contains(n.Id))
+            .Where(n => ids.Contains(n.Id))
             .Select(n => n.Id)
             .ToListAsync(cancellationToken)).ToHashSet();
-        return rows.Count(r => visible.Contains(r.ContactNameId));
     }
 
     /// <summary>Looks up, for the current user, the records behind <paramref name="links"/>.</summary>

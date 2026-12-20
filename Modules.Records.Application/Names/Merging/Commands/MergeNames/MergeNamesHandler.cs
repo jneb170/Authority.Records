@@ -1,7 +1,6 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
@@ -437,14 +436,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
 
         // Only the rows of organizations the reviewer may see are counted (D19): a hidden or deleted one's row is left all the
         // same, but saying so would say that it exists.
-        var leftOwnerIds = leftByOwner.Keys.ToList();
-        var visibleOwners = leftOwnerIds.Count == 0
-            ? []
-            : (await _db.NameReadModels.AsNoTracking()
-                .WhereVisibleTo(_db.Access)
-                .Where(n => leftOwnerIds.Contains(n.Id))
-                .Select(n => n.Id)
-                .ToListAsync(cancellationToken)).ToHashSet();
+        var visibleOwners = await NameMergeLinkView.VisibleNamesAsync(_db, leftByOwner.Keys, cancellationToken);
         var left = leftByOwner.Where(o => visibleOwners.Contains(o.Key)).Sum(o => o.Value);
 
         // The survivor's own rows naming the retired name would make it its own contact: left where they are.
