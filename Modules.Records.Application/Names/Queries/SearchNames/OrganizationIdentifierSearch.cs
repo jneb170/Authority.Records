@@ -17,6 +17,12 @@ internal static class OrganizationIdentifierSearch
     /// <summary>The longest number searched: the identifier column's length.</summary>
     public const int MaxLength = 50;
 
+    /// <summary>
+    /// The fewest letters and digits searched. The number is matched whole, and a shorter one would only make the database
+    /// narrowing below load most of the jurisdiction's identifier rows for nothing.
+    /// </summary>
+    public const int MinimumLength = 4;
+
     /// <summary>The refusal of a number written as a Social Security Number (A5).</summary>
     public const string SocialSecurityNumberMessage =
         "A number written as a Social Security Number is not searched as an organization's identifier.";

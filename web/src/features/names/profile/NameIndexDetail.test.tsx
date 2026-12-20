@@ -451,6 +451,30 @@ describe('an organization’s identifier types', () => {
     expect(screen.queryByRole('option', { name: 'State ID (SID)' })).toBeNull();
     expect(screen.queryByRole('option', { name: /Social Security/ })).toBeNull();
   });
+
+  it('says a person’s type held from before the rule must change, rather than send a correction the server refuses', async () => {
+    profile = {
+      ...empty,
+      identifiers: [
+        {
+          id: 'i1',
+          identifierTypeId: 'sid',
+          identifierTypeCode: 'SID',
+          identifierTypeLabel: 'State ID (SID)',
+          value: 'TX12345678',
+          issuingAuthority: 'TX',
+          provenance: recorded,
+        },
+      ],
+    } as NameProfile;
+    const u = userEvent.setup();
+    show(business, true);
+    await u.click(await screen.findByRole('button', { name: 'Correct State ID (SID) TX12345678' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Correct the identifier' });
+    await u.click(within(dialog).getByRole('button', { name: 'Save correction' }));
+    expect(await within(dialog).findByText(/That type is a person’s/)).toBeInTheDocument();
+    expect(saveProfileItem).not.toHaveBeenCalled();
+  });
 });
 
 describe('checks before sending', () => {

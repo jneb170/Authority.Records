@@ -163,7 +163,10 @@ public sealed class NameSearchTermTests
     [InlineData("123-45-6789", false)] // written as a Social Security Number
     [InlineData("123 45 6789", false)]
     [InlineData(null, true)]
-    public void The_Names_search_and_list_refuse_an_identifier_written_as_a_social_security_number(string? value, bool valid)
+    [InlineData("A-1-2-3", true)]       // four letters or digits, matched whole
+    [InlineData("1-2-3", false)]        // fewer: it would only load most of the jurisdiction's rows
+    [InlineData("---", false)]
+    public void The_Names_search_and_list_refuse_an_identifier_written_as_a_social_security_number_or_too_short(string? value, bool valid)
     {
         Assert.Equal(valid, new SearchNamesQueryValidator().Validate(new SearchNamesQuery(IdentifierValue: value)).IsValid);
         Assert.Equal(valid, new GetNamesPageQueryValidator().Validate(

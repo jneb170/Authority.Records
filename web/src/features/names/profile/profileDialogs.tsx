@@ -321,6 +321,20 @@ export function ItemDialog({
   const save = async (review?: Review) => {
     if (sending) return;
     const found = checkItem(kind, values, today);
+    // A row held from before the rule (roadmap 1.13, D8) keeps its stored type selected, which the server refuses on any
+    // correction: say so here, so the user chooses a type that fits or removes the row.
+    if (
+      editing.kind === 'identifiers' &&
+      editing.item &&
+      values.identifierTypeId === editing.item.identifierTypeId &&
+      refusedIdentifierType(isPerson)({
+        value: editing.item.identifierTypeCode ?? '',
+        label: editing.item.identifierTypeLabel ?? '',
+      })
+    )
+      found.identifierTypeId = isPerson
+        ? 'That type is an organization’s. Choose another type, or remove this identifier.'
+        : 'That type is a person’s. Choose an organization’s type, or remove this identifier.';
     setErrors(found);
     if (Object.keys(found).length > 0) {
       focusFirstInvalid();
@@ -563,7 +577,7 @@ function PicklistSelect({
   label: string;
   type: string;
   value: string;
-  /** Items the server refuses here, left out of the choices (a stored one stays, so a correction can keep it). */
+  /** Items the server refuses here, left out of the choices (a stored one stays shown; the dialog says if it is refused). */
   leaveOut?: (item: { value: string; label: string }) => boolean;
   /** The stored value's label, kept as an option when the agency's list lacks it. */
   stored?: string | null | undefined;
