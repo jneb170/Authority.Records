@@ -26,10 +26,13 @@ describe('itemOffers', () => {
     expect(itemOffers(handed, undefined, custodian).kinds).toEqual([]);
   });
 
-  it('offers a submission sent back to its submitter only to them, to submit again', () => {
+  it('offers a submission sent back to its submitter to them, to submit again, or to a custodian, to take in person', () => {
     const rejected = anItem({ status: 'Submitted', locationId: null, holderUserId: 'officer' });
     expect(itemOffers(rejected, undefined, officer).kinds).toEqual(['Resubmitted']);
-    expect(itemOffers(rejected, undefined, custodian).kinds).toEqual([]);
+    expect(itemOffers(rejected, undefined, custodian).kinds).toEqual(['Accepted']);
+    // Its witness confirms first, as at the drop locker.
+    const unwitnessed = { ...rejected, intakeWitnessUserId: 'inv', intakeWitnessConfirmedAtUtc: null };
+    expect(itemOffers(unwitnessed, undefined, custodian).kinds).toEqual([]);
   });
 
   it('offers a stored item’s moves and checkouts to a custodian, and nothing to an officer', () => {
@@ -81,6 +84,14 @@ describe('itemOffers', () => {
     // The person who has it, or to whom it is on its way, does not confirm it missing.
     const held = anItem({ status: 'CheckedOut', holderUserId: 'boss', pendingMissingEventId: 'ev-miss' });
     expect(itemOffers(held, chain(report), approver).kinds).not.toContain('MissingConfirmed');
+    // Only the extension of its due date goes on while the report waits, as the server allows.
+    const out = anItem({
+      status: 'CheckedOut',
+      holderUserId: 'officer',
+      dueOn: '2026-12-30',
+      pendingMissingEventId: 'ev-miss',
+    });
+    expect(itemOffers(out, chain(report), custodian).kinds).toEqual(['CheckoutExtended', 'Found']);
     const coming = anItem({ status: 'InTransit', pendingReceiverUserId: 'boss', pendingMissingEventId: 'ev-miss' });
     expect(itemOffers(coming, chain(report), approver).kinds).not.toContain('MissingConfirmed');
   });

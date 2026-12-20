@@ -210,6 +210,8 @@ function Whereabouts({
   const event = (id: string | null) => chain?.events.find((e) => e.id === id);
   const witnessEvent = event(item.pendingWitnessEventId);
   const handOff = event(item.pendingHandOffEventId);
+  // A correction may have changed whom the hand-off goes to: its endpoints, where it re-routed it, are the ones in force.
+  const handOffTo = (handOff?.correctedByEventId ? event(handOff.correctedByEventId)?.to : undefined) ?? handOff?.to;
   const missing = event(item.pendingMissingEventId);
   const holder = item.holderPartyCode
     ? endpointText(
@@ -249,9 +251,9 @@ function Whereabouts({
           <Fact label="Waiting for">
             {item.pendingReceiverUserId === user.userId
               ? 'You, to record receiving it'
-              : handOff?.to
-                ? `${endpointText(handOff.to, labels.party)}, to record receiving it`
-                : 'The person it was handed to'}
+              : handOffTo && handOffTo.userId === item.pendingReceiverUserId
+                ? `${endpointText(handOffTo, labels.party)}, to record receiving it`
+                : 'The person it was handed to, to record receiving it'}
           </Fact>
         )}
         {item.pendingWitnessUserId && (
@@ -361,6 +363,7 @@ function ChainOfCustody({ chain, when }: { chain: ChainState; when: (utc: string
               when={when}
               labels={labels}
               correctedSequence={bySequence(e.correctsEventId)}
+              correction={events.find((c) => c.id === e.correctedByEventId)}
             />
           ))}
         </ol>
@@ -374,15 +377,19 @@ function ChainEvent({
   when,
   labels,
   correctedSequence,
+  correction,
 }: {
   event: CustodyEvent;
   when: (utc: string) => string;
   labels: ReturnType<typeof useEvidenceLabels>;
   correctedSequence: number | undefined;
+  /** The correction of this event, if any: with no from and no to it sets the event aside, otherwise it re-routes it. */
+  correction: CustodyEvent | undefined;
 }) {
   const from = endpointText(e.from, labels.party);
   const to = endpointText(e.to, labels.party);
-  const setAside = Boolean(e.correctedByEventId);
+  const corrected = Boolean(e.correctedByEventId);
+  const setAside = corrected && (!correction || (!correction.from && !correction.to));
   return (
     <li className={setAside ? `${styles.event} ${styles.eventCorrected}` : styles.event}>
       <div className={styles.eventHead}>
@@ -391,12 +398,16 @@ function ChainEvent({
         <span>{when(e.occurredAtUtc)}</span>
         {e.isLateEntry && <span className={`${styles.badge} ${styles.badgeWarning}`}>Late entry</span>}
         {setAside && <span className={`${styles.badge} ${styles.badgeWarning}`}>Set aside by a correction</span>}
+        {corrected && !setAside && <span className={`${styles.badge} ${styles.badgeWarning}`}>Corrected</span>}
       </div>
       <p>
         By {personText(e.recordedByName, e.recordedByNumber)}
         {e.isLateEntry && <span className={styles.muted}> · recorded {when(e.recordedAtUtc)}</span>}
       </p>
       {e.correctsEventId && <p>Corrects event {correctedSequence ?? 'earlier in the chain'}.</p>}
+      {corrected && !setAside && correction && (
+        <p>Corrected by event {correction.sequence}: it still counts, with the from and to that event records.</p>
+      )}
       {(from || to) && (
         <p>
           {from && <>From {from}</>}
@@ -557,10 +568,14 @@ function ConfirmForm({
       await queryClient.invalidateQueries({ queryKey: evidenceKeys.all });
       onDone();
     } catch (e) {
-      const placed = placeServerErrors(e, (key) => ({ occurredat: 'when', reason: 'reason' })[key], {
-        'evidence.reason-required': 'reason',
-        'evidence.occurred-order': 'when',
-      });
+      const placed = placeServerErrors(
+        e,
+        (key) => ({ occurredat: 'when', occurredatutc: 'when', reason: 'reason' })[key],
+        {
+          'evidence.reason-required': 'reason',
+          'evidence.occurred-order': 'when',
+        },
+      );
       if (placed) {
         setErrors(placed.errors);
         setOther(placed.other);
@@ -672,7 +687,7 @@ function Notes({ item, canEdit, onSaved }: { item: EvidenceItem; canEdit: boolea
         <Form id="evidence-notes" label="Notes" onSubmit={(e) => void save(e)} className={styles.actForm}>
           <TextField
             label="Notes"
-            description="For the custodians. Not part of the chain of custody."
+            help="For the custodians. Not part of the chain of custody."
             multiline
             rows={4}
             value={value}

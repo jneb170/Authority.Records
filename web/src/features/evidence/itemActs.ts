@@ -38,7 +38,12 @@ export function itemOffers(item: EvidenceItem, chain: EvidenceChain | undefined,
         const witnessed = !item.intakeWitnessUserId || Boolean(item.intakeWitnessConfirmedAtUtc);
         if (mayAnswer && witnessed) kinds.push('Accepted');
         if (mayAnswer) kinds.push('Rejected');
-      } else if (intake && item.holderUserId === me && item.submittedByUserId === me) kinds.push('Resubmitted');
+      } else {
+        // Sent back to its submitter: they submit it again, or a custodian takes it from them in person.
+        if (intake && item.holderUserId === me && item.submittedByUserId === me) kinds.push('Resubmitted');
+        const witnessed = !item.intakeWitnessUserId || Boolean(item.intakeWitnessConfirmedAtUtc);
+        if (custody && item.submittedByUserId !== me && witnessed) kinds.push('Accepted');
+      }
       break;
     }
     case 'InStorage':
@@ -51,16 +56,17 @@ export function itemOffers(item: EvidenceItem, chain: EvidenceChain | undefined,
         if (item.holderPartyCode) {
           if (intake) kinds.push('ReturnedFromParty');
         } else if (intake && item.holderUserId === me) kinds.push('HandedOver');
-        if (custody && item.dueOn) kinds.push('CheckoutExtended');
       }
+      // A checkout's due date may be extended while a missing report waits, as the server allows.
+      if (custody && item.dueOn) kinds.push('CheckoutExtended');
       break;
     case 'InTransit':
       if (!missingReported) {
         // Only its giver withdraws a hand-off waiting to be received (D7).
         if (intake && item.pendingHandOffEventId && recordedBy(item.pendingHandOffEventId) === me)
           kinds.push('Withdrawn');
-        if (custody && item.dueOn) kinds.push('CheckoutExtended');
       }
+      if (custody && item.dueOn) kinds.push('CheckoutExtended');
       break;
     default:
       break;

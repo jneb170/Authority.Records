@@ -4,7 +4,7 @@
 // looked up as it is scanned, so a tag the user cannot open is said at once. The batch is all or nothing (up to 200 items):
 // a refusal records none and names each tag refused, which the list marks; the rest stay scanned to try again.
 import { useEffect, useRef, useState } from 'react';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Trash2, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
@@ -14,9 +14,11 @@ import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
-import { byTagQuery, maxPageSize, type BatchRefusal, type EvidenceListItem } from './api';
+import { useReportUnsaved } from '../../components/useUnsavedGuard';
+import { claimFocus } from '../../layout/focusHeading';
+import { byTagQuery, locationsQuery, maxPageSize, type BatchRefusal, type EvidenceListItem } from './api';
 import { CustodyActForm, actDone, actLabels, actPermission, type BatchKind } from './CustodyActForm';
-import { whereText } from './display';
+import { storageLocationByCode, whereText } from './display';
 import { EvidencePrintPointer, StatusBadge, useEvidenceLabels } from './EvidenceParts';
 import { TagScanField } from './TagField';
 import { addTags } from './tagInput';
@@ -52,13 +54,25 @@ export function ScanStationScreen() {
   const [done, setDone] = useState<string>();
   const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const kinds = scanKinds.filter((k) => hasPermission(user, actPermission[k]));
+  // Scanned tags are typed input, reported as unsaved as a form's are (an agency switch asks first).
+  useReportUnsaved(tags.length > 0);
 
   useEffect(() => {
     document.title = 'Scan station — Authority Records';
-    field.current?.focus();
+    // The scanner types into the tag field, so it takes focus in place of the heading, also after an in-app navigation.
+    claimFocus(field.current);
   }, []);
 
   const lookups = useQueries({ queries: tags.map((t) => byTagQuery(t)) });
+  const locations = useQuery(locationsQuery);
+  // Said as soon as the label is read: whether it chose the act's location, and why not.
+  const locationNote = (code: string) => {
+    if (!locations.data) return `Location label scanned: ${code}.`;
+    const scanned = storageLocationByCode(locations.data, code);
+    return scanned.location
+      ? `Location label scanned: ${code}.`
+      : `Location label ${code} not used: ${scanned.problem} Choose the storage location.`;
+  };
   const notFound = lookups.filter(
     (l) => l.error !== undefined && l.error !== null && isProblem(l.error, ProblemCodes.notFound),
   ).length;
@@ -116,7 +130,7 @@ export function ScanStationScreen() {
           </h2>
           <TagScanField
             label="Scan or type a tag"
-            description="Enter after each. A location’s label (LOC: and its code) chooses the location for the act."
+            help="Enter after each. A location’s label (LOC: and its code) chooses the location for the act."
             inputRef={field}
             onTags={(read) => {
               setTags((list) => addTags(list, read));
@@ -129,7 +143,7 @@ export function ScanStationScreen() {
           />
           <p className={styles.muted} role="status">
             {scanNote}
-            {scannedLocation && ` Location label scanned: ${scannedLocation.code}.`}
+            {scannedLocation && ` ${locationNote(scannedLocation.code)}`}
           </p>
           {tags.length === 0 ? (
             <p className={styles.muted}>No tag scanned yet.</p>

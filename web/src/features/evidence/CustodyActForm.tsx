@@ -31,7 +31,7 @@ import {
 } from './api';
 import { checkActTime, needsOccurrence, occurredAtIso, todayIn, type Occurrence } from './actTime';
 import { asFieldErrors, placeServerErrors, without, type Errors } from './formErrors';
-import { locationLabel } from './display';
+import { locationLabel, storageLocationByCode } from './display';
 import { weightUnits, type CustodyKind } from './labels';
 import styles from './evidence.module.css';
 
@@ -194,19 +194,14 @@ export function CustodyActForm({
   const [appliedScan, setAppliedScan] = useState<number>();
   if (scannedLocation && locations.data && scannedLocation.at !== appliedScan) {
     setAppliedScan(scannedLocation.at);
-    const found = locations.data.find((l) => l.code === scannedLocation.code && !l.isTemporary);
-    if (found) {
-      setV((prev) => ({ ...prev, location: found.id }));
-      setErrors((prev) => without(prev, 'location'));
-    } else
-      setErrors((prev) => ({
-        ...prev,
-        location: `No storage location of your agency has the code ${scannedLocation.code}.`,
-      }));
+    const scanned = storageLocationByCode(locations.data, scannedLocation.code);
+    // A refused label clears the choice, so the act is never recorded into a place the last scan did not name.
+    setV((prev) => ({ ...prev, location: scanned.location?.id ?? '' }));
+    setErrors((prev) => (scanned.problem ? { ...prev, location: scanned.problem } : without(prev, 'location')));
   }
 
-  const storage = (locations.data ?? []).filter((l) => !l.isTemporary);
-  const dropLockers = (locations.data ?? []).filter((l) => l.isTemporary);
+  const storage = (locations.data ?? []).filter((l) => !l.isTemporary && l.isActive);
+  const dropLockers = (locations.data ?? []).filter((l) => l.isTemporary && l.isActive);
   const locationOptions = (list: EvidenceLocation[]) =>
     list.map((l) => ({ id: l.id, label: locationLabel(l, locations.data ?? []) }));
   const peopleOptions = (custodiansOnly: boolean) =>
@@ -435,7 +430,13 @@ export function CustodyActForm({
             selectedKey={kind}
             onSelectionChange={(key) => {
               setKind(key as BatchKind);
-              setV((prev) => ({ ...startValues(key as BatchKind), ...prev }));
+              // Another act starts afresh but for what every act shares (when it happened, a scanned location): a
+              // value only the last act showed (who it went to, its reason) is never sent with this one.
+              setV((prev) => ({
+                ...startValues(key as BatchKind),
+                ...(prev.when ? { when: prev.when } : {}),
+                ...(prev.location ? { location: prev.location } : {}),
+              }));
               setErrors({});
               setOther([]);
             }}

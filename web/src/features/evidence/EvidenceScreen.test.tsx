@@ -39,18 +39,17 @@ const { EvidenceScreen } = await import('./EvidenceScreen');
 const { ApiProblem } = await import('../../api/problems');
 
 const item = anItem();
-const submitted = anEvent({
-  to: {
-    locationId: 'loc-drop',
-    locationPath: 'Main property room / Drop lockers',
-    userId: null,
-    userName: null,
-    userNumber: null,
-    partyCode: null,
-    partyPersonName: null,
-    partyPersonNumber: null,
-  },
-});
+const dropLockers = {
+  locationId: 'loc-drop',
+  locationPath: 'Main property room / Drop lockers',
+  userId: null,
+  userName: null,
+  userNumber: null,
+  partyCode: null,
+  partyPersonName: null,
+  partyPersonNumber: null,
+};
+const submitted = anEvent({ to: dropLockers });
 const accepted = anEvent({
   id: 'ev-2',
   sequence: 2,
@@ -125,20 +124,94 @@ describe('EvidenceScreen', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
-  it('marks an event a correction set aside, and the correction names it', async () => {
+  it('marks an event a correction re-routed as corrected, still counting, and the correction names it', async () => {
     answers.set('GET /api/v1/evidence/{id}/chain', {
       itemId: item.id,
       tagNumber: item.tagNumber,
       events: [
         submitted,
         { ...accepted, correctedByEventId: 'ev-3', isLateEntry: false },
-        anEvent({ id: 'ev-3', sequence: 3, kind: 'Corrected', correctsEventId: 'ev-2', reason: 'Wrong shelf' }),
+        anEvent({
+          id: 'ev-3',
+          sequence: 3,
+          kind: 'Corrected',
+          correctsEventId: 'ev-2',
+          reason: 'Wrong shelf',
+          from: submitted.to,
+          to: { ...dropLockers, locationId: 'loc-main', locationPath: 'Main property room' },
+        }),
+      ],
+    });
+    show();
+    const chain = await screen.findByRole('list', { name: 'Chain of custody' });
+    expect(within(chain).getByText('Corrected')).toBeInTheDocument();
+    expect(within(chain).queryByText('Set aside by a correction')).not.toBeInTheDocument();
+    expect(within(chain).getByText(/Corrected by event 3: it still counts/)).toBeInTheDocument();
+    expect(within(chain).getByText('Corrects event 2.')).toBeInTheDocument();
+  });
+
+  it('names the receiver a correction sent a waiting hand-off to, not the first one', async () => {
+    const person = (userId: string, userName: string) => ({
+      ...dropLockers,
+      locationId: null,
+      locationPath: null,
+      userId,
+      userName,
+    });
+    answers.set(
+      'GET /api/v1/evidence/{id}',
+      anItem({
+        status: 'InTransit',
+        locationId: null,
+        holderUserId: 'tech',
+        pendingReceiverUserId: 'inv-2',
+        pendingHandOffEventId: 'ev-h',
+      }),
+    );
+    answers.set('GET /api/v1/evidence/{id}/chain', {
+      itemId: item.id,
+      tagNumber: item.tagNumber,
+      events: [
+        submitted,
+        accepted,
+        anEvent({
+          id: 'ev-h',
+          sequence: 3,
+          kind: 'HandedOver',
+          correctedByEventId: 'ev-c',
+          to: person('inv-1', 'Ann First'),
+        }),
+        anEvent({
+          id: 'ev-c',
+          sequence: 4,
+          kind: 'Corrected',
+          correctsEventId: 'ev-h',
+          from: person('tech', 'Terry Technician'),
+          to: person('inv-2', 'Bo Second'),
+        }),
+      ],
+    });
+    show();
+    expect(await screen.findByText('Bo Second, to record receiving it')).toBeInTheDocument();
+    expect(screen.queryByText('Ann First, to record receiving it')).not.toBeInTheDocument();
+  });
+
+  it('marks an event a correction with no from and no to set aside', async () => {
+    const moved = anEvent({ id: 'ev-4', sequence: 3, kind: 'Moved', correctedByEventId: 'ev-5' });
+    answers.set('GET /api/v1/evidence/{id}/chain', {
+      itemId: item.id,
+      tagNumber: item.tagNumber,
+      events: [
+        submitted,
+        accepted,
+        moved,
+        anEvent({ id: 'ev-5', sequence: 4, kind: 'Corrected', correctsEventId: 'ev-4', from: null, to: null }),
       ],
     });
     show();
     const chain = await screen.findByRole('list', { name: 'Chain of custody' });
     expect(within(chain).getByText('Set aside by a correction')).toBeInTheDocument();
-    expect(within(chain).getByText('Corrects event 2.')).toBeInTheDocument();
+    expect(within(chain).getByText('Corrects event 3.')).toBeInTheDocument();
   });
 
   it('offers no act to an officer who neither holds it nor is named', async () => {
@@ -208,6 +281,20 @@ describe('EvidenceScreen', () => {
       kind: 'Accepted',
       values: { quantity: 2, packagingCode: 'PaperBag', sealNumber: 'S-100' },
     });
+  });
+
+  it('starts another act afresh: a rejection’s reason is not carried into an acceptance', async () => {
+    const u = userEvent.setup();
+    answers.set(
+      'GET /api/v1/evidence/{id}',
+      anItem({ status: 'Submitted', locationId: 'loc-drop', locationPath: 'Main property room / Drop lockers' }),
+    );
+    show();
+    await screen.findByRole('heading', { name: 'Record an act' });
+    await choose(u, /\bAct\b/, 'Reject (send back)');
+    await u.type(screen.getByRole('textbox', { name: /Reason/ }), 'No case number on the bag');
+    await choose(u, /\bAct\b/, 'Accept into storage');
+    expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveValue('');
   });
 
   it('says what the screen checks first: a checkout needs who, a purpose and a due date', async () => {

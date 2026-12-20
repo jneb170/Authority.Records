@@ -118,7 +118,7 @@ export function TakeIntoEvidenceForm({
   const pick = (items: { value: string; label: string }[] | undefined) =>
     (items ?? []).map((i) => ({ id: i.value, label: i.label }));
   const lockers = (locations.data ?? [])
-    .filter((l) => l.isTemporary)
+    .filter((l) => l.isTemporary && l.isActive)
     .map((l) => ({ id: l.id, label: locationLabel(l, locations.data ?? []) }));
   const custodians = (people.data ?? []).filter((p) => p.isCustodian).map((p) => ({ id: p.userId, label: p.name }));
   const witnesses = (people.data ?? []).map((p) => ({ id: p.userId, label: p.name }));
@@ -275,7 +275,10 @@ export function TakeIntoEvidenceForm({
           isRequired
           options={reasons.map((r) => ({ id: r, label: reasonLabels[r] }))}
           selectedKey={v.reasonCode}
-          onSelectionChange={(key) => set('reasonCode', key)}
+          onSelectionChange={(key) => {
+            set('reasonCode', key);
+            setErrors((prev) => without(prev, 'custodyReason'));
+          }}
           placeholder="Choose why the agency holds it"
           error={errors.custodyReason}
         />

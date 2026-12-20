@@ -10,6 +10,8 @@ import { readScan, readScans, type Scan } from './tagInput';
 export interface TagScanFieldProps {
   label: string;
   description?: ReactNode;
+  /** What the field is for, behind the (i) beside the label. */
+  help?: ReactNode;
   /** The tags read, upper-cased, in the order scanned. */
   onTags: (tags: string[]) => void;
   /** A location label's code; without it, a label scanned here is refused with a word on where it goes. */
@@ -26,6 +28,7 @@ export interface TagScanFieldProps {
 export function TagScanField({
   label,
   description,
+  help,
   onTags,
   onLocation,
   error,
@@ -57,6 +60,7 @@ export function TagScanField({
     <TextField
       label={label}
       description={description}
+      help={help}
       id={id}
       inputRef={inputRef}
       className={className}

@@ -283,7 +283,7 @@ function Filters({ params, onApply }: { params: EvidenceListParams; onApply: (f:
       />
       <SelectField
         label="Storage location"
-        description="With the locations inside it."
+        help="With the locations inside it."
         options={locationOptions}
         selectedKey={values.location ?? ''}
         onSelectionChange={(location) => set({ location: location || undefined })}

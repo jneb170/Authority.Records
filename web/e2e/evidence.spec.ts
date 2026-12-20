@@ -4,7 +4,7 @@
 // in on the item's page. A visitor holds the demo Supervisor's evidence permissions, custody included (the owner's
 // question 4). A visitor can never be named in an act (the agency's people leave demo visitors out), so a hand-off to
 // another user and its receipt are covered by the screens' Vitest tests, not here.
-import type { Browser, Page } from '@playwright/test';
+import type { Browser, Locator, Page } from '@playwright/test';
 import { expect, test } from './test';
 import { createIncident, signInAsVisitor, watchForErrors } from './helpers';
 
@@ -61,6 +61,12 @@ async function newVisitor(browser: Browser): Promise<Page> {
   return page;
 }
 
+/** Presses Tab until `target` has focus (at most 25 times), so a test proves the keyboard alone reaches it. */
+async function tabTo(page: Page, target: Locator) {
+  for (let i = 0; i < 25 && !(await target.evaluate((el) => el === document.activeElement)); i++)
+    await page.keyboard.press('Tab');
+  await expect(target).toBeFocused();
+}
 test('taken into evidence from the report, accepted at the scan station by a second person, checked out and in', async ({
   browser,
 }) => {
@@ -110,13 +116,14 @@ test('taken into evidence from the report, accepted at the scan station by a sec
   const scanned = custodian.getByRole('list', { name: 'Tags scanned' });
   await expect(scanned.getByText(/Drop lockers, waiting to be accepted/)).toBeVisible();
   await expect(custodian.getByRole('button', { name: /Storage location/ })).toContainText('General shelving');
+  // Tab alone reaches the seal and the act's button, past the scanned tag's link and Remove.
   const seal = custodian.getByRole('button', { name: /\bSeal\b/ });
-  await seal.focus();
+  await tabTo(custodian, seal);
   await custodian.keyboard.press('Enter');
   await expect(custodian.getByRole('option', { name: 'Intact' })).toBeFocused();
   await custodian.keyboard.press('Enter');
   await expect(seal).toContainText('Intact');
-  await custodian.getByRole('button', { name: 'Accept into storage', exact: true }).focus();
+  await tabTo(custodian, custodian.getByRole('button', { name: 'Accept into storage', exact: true }));
   await custodian.keyboard.press('Enter');
   await expect(custodian.getByText(`Tag ${tag} accepted into storage: ${tag}.`)).toBeVisible();
   await expect(tagField).toBeFocused();
@@ -165,5 +172,10 @@ test('the evidence list is reached from the navigation and opens an item', async
   await rows.first().click();
   await expect(page.getByRole('heading', { level: 1, name: /^Tag / })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Chain of custody' }).getByRole('listitem').first()).toBeVisible();
+  // Reached in the app, the scan station still gives its tag field the focus, so a scanner types into it.
+  await page.getByRole('link', { name: 'All evidence' }).click();
+  await page.getByRole('link', { name: 'Scan station' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Scan station' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: /Scan or type a tag/ })).toBeFocused();
   noErrors();
 });

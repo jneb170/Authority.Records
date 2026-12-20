@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
@@ -19,7 +20,8 @@ namespace Modules.Records.UI.Tests.Demo;
 /// Supervisor role holds every evidence permission the demo gives it; the module is on for visitors (its screens, PR 9); a second
 /// start adds nothing; and a database seeded before evidence, whose Supervisor row was already written and whose module was off
 /// (every demo database deployed before PR 9), gains the grants, the module and the evidence at its next start, since the demo
-/// switches the module back on before the seeding steps. Its own seeded host.
+/// switches the module back on before the seeding steps; while a configuration keeps the module off, only the grants are
+/// written and the evidence waits. Its own seeded host.
 /// </summary>
 public sealed class DemoEvidenceTests(DemoDatasetSeedTests.SeededHost host) : IClassFixture<DemoDatasetSeedTests.SeededHost>
 {
@@ -74,14 +76,33 @@ public sealed class DemoEvidenceTests(DemoDatasetSeedTests.SeededHost host) : IC
         await host.SendAsAsync(admin, new SetAgencyModuleCommand(ModuleCatalog.Evidence, false, evidence.Version));
         Assert.False(await ModuleOnAsync(agencyId));
 
+        // A start while the configuration keeps the module off (Demo:DisabledModules lists it): the grants are written and the
+        // evidence waits, with a warning.
+        const string offWarning = "evidence module is switched off";
+        var configuration = host.Services.GetRequiredService<IConfiguration>();
+        configuration[DemoModules.ConfigKey] = ModuleCatalog.Evidence;
+        try
+        {
+            await StartAgainAsync();
+        }
+        finally
+        {
+            configuration[DemoModules.ConfigKey] = null;
+        }
+        Assert.False(await ModuleOnAsync(agencyId));
+        Assert.Superset(DemoEvidence.SupervisorGains.ToHashSet(), (await SupervisorPermissionsAsync(agencyId)).ToHashSet());
+        Assert.Equal(0, await InScopeAsync(db => db.EvidenceItems.IgnoreQueryFilters().CountAsync(i => i.AgencyId == agencyId)));
+        var warned = host.Logs.Warnings.Count(w => w.Contains(offWarning, StringComparison.Ordinal));
+        Assert.True(warned > 0);
+
         // Its next start (a deploy, not a reset): the module is switched back on before the seeding steps, so the grants are
         // written and the items taken in at once, with no warning.
         await StartAgainAsync();
         Assert.True(await ModuleOnAsync(agencyId));
         Assert.Superset(DemoEvidence.SupervisorGains.ToHashSet(), (await SupervisorPermissionsAsync(agencyId)).ToHashSet());
         await AssertSeededAsync(agencyId);
-        Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("evidence module is switched off", StringComparison.Ordinal)
-                                                        || w.Contains("could not add the seeded evidence", StringComparison.Ordinal));
+        Assert.Equal(warned, host.Logs.Warnings.Count(w => w.Contains(offWarning, StringComparison.Ordinal)));
+        Assert.DoesNotContain(host.Logs.Warnings, w => w.Contains("could not add the seeded evidence", StringComparison.Ordinal));
     }
 
     private async Task AssertSeededAsync(Guid agencyId)

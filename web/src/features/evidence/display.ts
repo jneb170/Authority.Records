@@ -98,3 +98,18 @@ export function locationLabel(location: EvidenceLocation, all: readonly Evidence
   }
   return `${names.join(' / ')} (${location.code})`;
 }
+
+/**
+ * The storage location a scanned label (LOC: and its code) names, or why it cannot take an item: a code the agency has not
+ * got, a drop locker (a place to submit into, not to store), or a location no longer in use. The server refuses the same.
+ */
+export function storageLocationByCode(
+  locations: readonly EvidenceLocation[],
+  code: string,
+): { location: EvidenceLocation; problem?: undefined } | { location?: undefined; problem: string } {
+  const found = locations.find((l) => l.code === code);
+  if (!found) return { problem: `No location of your agency has the code ${code}.` };
+  if (found.isTemporary) return { problem: `${code} is a drop locker, not a storage location.` };
+  if (!found.isActive) return { problem: `${code} is no longer in use.` };
+  return { location: found };
+}
