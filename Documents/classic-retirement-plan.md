@@ -382,7 +382,7 @@ Nothing was run: a finding that needs the running app says so.
    skip that and leave them on `NoScreensScreen`. The `/` row sends a Super user to `/super/jurisdictions`, decided
    from the principal alone. Whether the React session and menu work for a Super user, who has no tenant, was not
    run. **An Auditor** (`:184`) holds `config.read`, so `/app/` lands them on "My shortcuts"
-   (`layout/navigation.tsx:182`), and they reach `/admin/logs` through the menu's `href` entry (`:175`). A1 proves
+   (`layout/navigation.tsx:182`; since 1.11 PR 9 their `evidence.read` lands them on Evidence), and they reach `/admin/logs` through the menu's `href` entry (`:175`). A1 proves
    both landings with an e2e test, or leaves `Index` in place.
 10. **Tests, crawl rows and requests that go with the pages.** For A1 and A2: `PageRolesBaseline.tsv` (the removed
     routes' rows), `PageRefusalTests` (15 references to the removed page types, lines 28 to 172),
