@@ -165,6 +165,7 @@ Modules.Records.Application.Evidence.Items.FindEvidenceByTagQuery	Admin,Auditor,
 Modules.Records.Application.Evidence.Items.GetEvidenceChainQuery	Admin,Auditor,Command,EvidenceTechnician,InvestigationsSupervisor,Investigator,Officer@own,Records,RecordsSupervisor,Supervisor	evidence
 Modules.Records.Application.Evidence.Items.GetEvidenceItemQuery	Admin,Auditor,Command,EvidenceTechnician,InvestigationsSupervisor,Investigator,Officer@own,Records,RecordsSupervisor,Supervisor	evidence
 Modules.Records.Application.Evidence.Items.GetEvidenceItemsPageQuery	Admin,Auditor,Command,EvidenceTechnician,InvestigationsSupervisor,Investigator,Officer@own,Records,RecordsSupervisor,Supervisor	evidence
+Modules.Records.Application.Evidence.Items.GetEvidencePeopleQuery	Admin,Auditor,Command,EvidenceTechnician,InvestigationsSupervisor,Investigator,Officer@own,Records,RecordsSupervisor,Supervisor	evidence
 Modules.Records.Application.Evidence.Items.GetMyEvidenceQuery	Admin,Auditor,Command,EvidenceTechnician,InvestigationsSupervisor,Investigator,Officer@own,Records,RecordsSupervisor,Supervisor	evidence
 Modules.Records.Application.Evidence.Locations.CreateEvidenceLocationCommand	Admin,EvidenceTechnician	evidence
 Modules.Records.Application.Evidence.Locations.DeactivateEvidenceLocationCommand	Admin,EvidenceTechnician	evidence

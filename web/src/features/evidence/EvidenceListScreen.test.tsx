@@ -1,0 +1,118 @@
+// The evidence list with the router and the HTTP client replaced: its rows, its tabs and filters in the URL, and the
+// filters each tab sends.
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { vi } from 'vitest';
+import { axe } from 'vitest-axe';
+import type { EvidenceListParams } from './api';
+import { aListItem, locations, settings } from './testEvidence';
+
+const navigate = vi.fn();
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children }: { children: ReactNode }) => <a href="/app/x">{children}</a>,
+  useNavigate: () => navigate,
+}));
+const session = { userId: 'tech', permissions: ['evidence.read', 'evidence.custody', 'picklist.read'] };
+vi.mock('../../auth/session', () => ({
+  useCurrentUser: () => session,
+  hasPermission: (u: typeof session, p: string) => u.permissions.includes(p),
+}));
+vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+
+const answers = new Map<string, unknown>();
+const sent: { method: string; path: string; init: { params?: { query?: Record<string, unknown> } } }[] = [];
+const reply = (method: string) => (path: string, init: { params?: { query?: Record<string, unknown> } }) => {
+  sent.push({ method, path, init });
+  const answer = answers.get(`${method} ${path}`);
+  return Promise.resolve({ data: answer, response: new Response(null, { status: 200 }) });
+};
+vi.mock('../../api/client', async (original) => ({
+  ...(await original<typeof import('../../api/client')>()),
+  api: { GET: reply('GET'), POST: reply('POST'), PUT: reply('PUT'), DELETE: reply('DELETE') },
+}));
+
+const { EvidenceListScreen } = await import('./EvidenceListScreen');
+const { withDefaults } = await import('./listSearch');
+
+function show(params: EvidenceListParams) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <EvidenceListScreen params={params} />
+    </QueryClientProvider>,
+  );
+}
+
+const lastListQuery = () => sent.filter((s) => s.path === '/api/v1/evidence').at(-1)?.init.params?.query;
+
+beforeEach(() => {
+  navigate.mockReset();
+  sent.length = 0;
+  answers.set('GET /api/v1/evidence-locations', locations);
+  answers.set('GET /api/v1/picklists/{type}', [{ id: 'c', value: 'GeneralEvidence', label: 'General evidence' }]);
+  answers.set('GET /api/v1/evidence', {
+    items: [
+      aListItem(),
+      aListItem({
+        id: 'id-2',
+        tagNumber: 'E26-00043',
+        status: 'CheckedOut',
+        locationId: null,
+        locationPath: null,
+        holderUserId: 'inv',
+        holderUserName: 'Ivy Investigator',
+        dueOn: '2026-12-01',
+      }),
+    ],
+    pageNumber: 1,
+    pageSize: 50,
+    totalCount: 2,
+  });
+});
+
+describe('EvidenceListScreen', () => {
+  it('lists each item’s tag, status, category and place, and says a checkout is overdue', async () => {
+    const { container } = show(withDefaults({}));
+    const table = await screen.findByRole('grid', { name: 'Evidence: All evidence' });
+    await within(table).findByText('E26-00042');
+    expect(within(table).getAllByText('General evidence').length).toBe(2);
+    expect(within(table).getByText('Main property room / General shelving')).toBeInTheDocument();
+    expect(within(table).getByText('Checked out to Ivy Investigator')).toBeInTheDocument();
+    expect(within(table).getByText('Overdue')).toBeInTheDocument();
+    expect(screen.getByText('2 items')).toBeInTheDocument();
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('asks for the user’s own items on "Held by me", and the oldest due first on "Overdue"', async () => {
+    show(withDefaults({ tab: 'mine' }));
+    await waitFor(() => expect(lastListQuery()).toMatchObject({ HeldByMe: true, Sort: 'intake', Descending: true }));
+    show(withDefaults({ tab: 'overdue' }));
+    await waitFor(() => expect(lastListQuery()).toMatchObject({ Overdue: true, Sort: 'due', Descending: false }));
+  });
+
+  it('puts a tab and the filters in the address, from the first page', async () => {
+    const u = userEvent.setup();
+    show(withDefaults({ page: 3 }));
+    await u.click(await screen.findByRole('tab', { name: 'Overdue' }));
+    const reducer = navigate.mock.calls.at(-1)?.[0].search as (p: object) => object;
+    expect(reducer({ page: 3, sort: 'tag' })).toEqual({
+      tab: 'overdue',
+      page: undefined,
+      sort: undefined,
+      desc: undefined,
+    });
+
+    await u.click(screen.getByRole('button', { name: /^Every status/ }));
+    await u.click(await screen.findByRole('option', { name: 'Checked out' }));
+    await u.click(screen.getByRole('button', { name: 'Search' }));
+    const filters = navigate.mock.calls.at(-1)?.[0].search as (p: object) => object;
+    expect(filters({ page: 3 })).toEqual({
+      status: 'CheckedOut',
+      reason: undefined,
+      location: undefined,
+      page: undefined,
+    });
+  });
+});

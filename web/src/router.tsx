@@ -17,6 +17,7 @@ import { chargeRoutes } from './features/charges/routes';
 import { arrestRoutes } from './features/arrests/routes';
 import { caseRoutes } from './features/cases/routes';
 import { citationRoutes } from './features/citations/routes';
+import { evidenceRoutes } from './features/evidence/routes';
 import { incidentRoutes } from './features/incidents/routes';
 import { locationRoutes } from './features/locations/routes';
 import { nameRoutes } from './features/names/routes';
@@ -57,6 +58,7 @@ const routeTree = rootRoute.addChildren([
     ...arrestRoutes,
     ...citationRoutes,
     ...propertyRoutes,
+    ...evidenceRoutes,
     ...relationshipRoutes,
     ...vehicleRoutes,
     ...agencyRoutes,

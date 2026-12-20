@@ -12,7 +12,7 @@ import { useController, useFieldArray, useForm, useWatch, type Control, type Fie
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { CalendarDays, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { Archive, CalendarDays, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import type { AgencySettings } from '../../api/agency';
 import { api, unwrap } from '../../api/client';
 import { locationQuery } from '../../api/lookups';
@@ -71,6 +71,7 @@ import {
   type LinkFormValues,
 } from './reportFacts';
 import styles from './property.module.css';
+import { EvidenceTagLine, TakeIntoEvidenceForm, useReportEvidence } from '../evidence/TakeIntoEvidence';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { useReportUnsaved } from '../../components/useUnsavedGuard';
 
@@ -103,6 +104,8 @@ export function IncidentPropertySection({
   const queryClient = useQueryClient();
   const { data: entries, error } = useQuery(incidentPropertyQuery(incident.id));
   const rules = incidentPropertyRules(incident, user, approval);
+  // The items this report has taken into evidence, by item number: an entry shows its tag instead of "Take into evidence".
+  const evidence = useReportEvidence('Incident', incident.id);
   const [adding, setAdding] = useState(false);
   const [addHasInput, setAddHasInput] = useState(false);
   useEffect(() => {
@@ -153,6 +156,8 @@ export function IncidentPropertySection({
               zone={zone}
               clock={settings.timeDisplayFormat}
               settings={settings}
+              held={evidence.byNumber.get(entry.itemNumber)}
+              evidenceLoading={evidence.isLoading}
               onChanged={async (text) => {
                 await refresh();
                 setDone({ kind: 'success', text });
@@ -211,11 +216,16 @@ function EntryCard({
   zone,
   clock,
   settings,
+  held,
+  evidenceLoading,
   onChanged,
 }: {
   entry: ReportProperty;
   incidentId: string;
   settings: AgencySettings;
+  /** The evidence item taken in from this entry's item on this report, where the user may see it. */
+  held: components['schemas']['EvidenceItemListItemDto'] | undefined;
+  evidenceLoading: boolean;
   rules: IncidentPropertyRules;
   today: string;
   incidentDate: string | undefined;
@@ -223,7 +233,7 @@ function EntryCard({
   clock: string;
   onChanged: (message: string) => Promise<void>;
 }) {
-  const [mode, setMode] = useState<'view' | 'facts' | 'role'>('view');
+  const [mode, setMode] = useState<'view' | 'facts' | 'role' | 'evidence'>('view');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>();
   const [confirmUnlink, setConfirmUnlink] = useState(false);
@@ -265,6 +275,7 @@ function EntryCard({
           Open property item No. {entry.itemRecordNumber}
         </Link>
       </p>
+      {held && <EvidenceTagLine item={held} />}
       {problem !== undefined && (
         <ProblemMessage error={problem} action="Could not change this entry" onDismiss={() => setProblem(undefined)} />
       )}
@@ -294,8 +305,28 @@ function EntryCard({
           }}
         />
       )}
+      {mode === 'evidence' && (
+        <TakeIntoEvidenceForm
+          ownerType="Incident"
+          ownerId={incidentId}
+          entry={{ involvementId: entry.involvementId, itemNumber: entry.itemNumber, title }}
+          settings={settings}
+          onCancel={back}
+          onTaken={async (taken) => {
+            setMode('view');
+            await onChanged(`Item ${entry.itemNumber} taken into evidence: tag ${taken.tagNumber}.`);
+          }}
+        />
+      )}
       {mode === 'view' && (
         <div className={styles.formActions}>
+          {rules.canTakeIntoEvidence(entry.roleValue) && !evidenceLoading && (!held || held.status === 'Disposed') && (
+            <Button onPress={() => setMode('evidence')} isDisabled={busy}>
+              <Archive aria-hidden="true" />
+              Take into evidence
+              <span className="sr-only"> (item {entry.itemNumber})</span>
+            </Button>
+          )}
           {rules.canEditFacts(entry.roleValue) && (
             <Button onPress={() => setMode('facts')} isDisabled={busy}>
               <Pencil aria-hidden="true" />

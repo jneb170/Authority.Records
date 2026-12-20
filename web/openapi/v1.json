@@ -6215,6 +6215,18 @@
           "citationMinimumWaivedOnEarlierHearingDemand": {
             "type": "boolean"
           },
+          "evidenceRecordsPawnshop": {
+            "type": "boolean"
+          },
+          "evidenceSeizureBases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "evidenceTagsPrePrinted": {
+            "type": "boolean"
+          },
           "hasStateCitationForm": {
             "type": "boolean"
           },
@@ -6265,7 +6277,10 @@
           "citationCorrectionReasonRequired",
           "attachmentFileKinds",
           "attachmentMaxFileMegabytes",
-          "attachmentTypeRequired"
+          "attachmentTypeRequired",
+          "evidenceTagsPrePrinted",
+          "evidenceSeizureBases",
+          "evidenceRecordsPawnshop"
         ],
         "type": "object"
       },
@@ -10942,6 +10957,26 @@
         "required": [
           "partyCode",
           "personName"
+        ],
+        "type": "object"
+      },
+      "EvidencePersonOptionDto": {
+        "properties": {
+          "isCustodian": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "isCustodian"
         ],
         "type": "object"
       },
@@ -48436,6 +48471,30 @@
           }
         },
         "summary": "What waits on you: items you hold, hand-offs to receive, submissions to accept, acts to witness, your submissions not yet accepted",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/people": {
+      "get": {
+        "description": "Active users of the agency who hold evidence.intake and evidence.read, by name, isCustodian for those who hold evidence.custody too (a submission may be handed only to them). You are not listed: a custodian checks an item out to themselves with their own userId. Whether a person may see a given item is still checked when the act is recorded.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EvidencePersonOptionDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's users an act may name: a witness, the person an item goes to, or a custodian",
         "tags": [
           "Evidence"
         ]

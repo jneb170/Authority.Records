@@ -140,6 +140,8 @@ export interface TextFieldProps extends FieldChrome {
   autoFocus?: boolean;
   /** React Aria's: the key stops here unless the handler calls `continuePropagation()`. */
   onKeyDown?: AriaTextFieldProps['onKeyDown'];
+  /** Pasted text, before the input takes it (a list of evidence tags, whose line breaks a one-line box would drop). */
+  onPaste?: AriaTextFieldProps['onPaste'];
 }
 
 export function TextField({

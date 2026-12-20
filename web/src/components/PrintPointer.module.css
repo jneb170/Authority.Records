@@ -1,0 +1,21 @@
+/* PrintPointer: shown only in print, where it is the only thing printed. Every value is a token (web/src/theme/tokens.css). */
+
+.pointer {
+  display: none;
+}
+
+@media print {
+  :global(body[data-print-pointer]) > :not(.pointer) {
+    display: none !important;
+  }
+
+  .pointer {
+    display: block;
+    padding: var(--space-5);
+    font-size: var(--font-size-400);
+  }
+
+  .pointer p + p {
+    margin-top: var(--space-3);
+  }
+}

@@ -208,8 +208,9 @@ internal static partial class DemoDataset
             await DemoMugshots.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoNarrativeTemplates.EnsureSafelyAsync(db, jurisdictionId, agencyId, logger);
             // The seeded property taken into evidence, with its chains, and the visitor's evidence grants (roadmap 1.11): after
-            // the property, before the modules are switched off. On a database that was not reset the evidence module is off
-            // already, so only the grants are written and the evidence waits for the next reset.
+            // the property, before the modules are switched off. The module was switched back on before seeding (it has its
+            // screens), so a database that was not reset gets its evidence now; only where Demo:DisabledModules lists it are
+            // just the grants written, and the evidence waits.
             await DemoEvidence.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await ApplyDemoModulesSafelyAsync(sp, logger);
             return false;

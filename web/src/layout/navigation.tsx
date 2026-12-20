@@ -5,6 +5,7 @@
 // from `href` to `to` — the only shared line a track edits here.
 import type { ReactNode } from 'react';
 import {
+  Archive,
   BarChart3,
   Blocks,
   BookOpen,
@@ -94,6 +95,8 @@ export const navigation: NavSection[] = [
       { label: 'Locations', icon: icon(MapPin), anyOf: [Permissions.locationRead], to: '/locations' },
       // A new module: React screens only, no Blazor page (roadmap 1.10).
       { label: 'Property', icon: icon(Package), anyOf: [Permissions.propertyRead], to: '/property' },
+      // A new module: React screens only, no Blazor page (roadmap 1.11).
+      { label: 'Evidence', icon: icon(Archive), anyOf: [Permissions.evidenceRead], to: '/evidence' },
       // A new module: React screens only, no Blazor page (roadmap 1.9).
       { label: 'Vehicles', icon: icon(Car), anyOf: [Permissions.vehicleRead], to: '/vehicles' },
       {

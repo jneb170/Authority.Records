@@ -8,6 +8,7 @@ using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.Incidents;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Evidence;
 
 namespace Modules.Records.Application.Configurations.Queries.GetClientSettings;
 
@@ -52,6 +53,13 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// size the route refuses. A demo account's own limit is smaller still, and its refusal says so.</param>
 /// <param name="AttachmentTypeRequired">Whether an attachment needs a type (the agency's <c>AttachmentTypeRequired</c>
 /// setting, on by default), so the upload dialog marks it required; the validator refuses one without it either way.</param>
+/// <param name="EvidenceTagsPrePrinted">Whether an evidence intake takes the number on the agency's pre-numbered bag (its
+/// <c>EvidenceTagSource</c> is <c>PrePrinted</c>, roadmap 1.11, D3), so the intake form asks for it; otherwise the next number is
+/// generated and the form leaves the tag out. The intake refuses the wrong one either way.</param>
+/// <param name="EvidenceSeizureBases">The seizure bases the agency's state records for a firearm or weapon taken into evidence
+/// (the state profile, roadmap 1.11, D2; none outside Texas), so a client never tests for a state's code.</param>
+/// <param name="EvidenceRecordsPawnshop">Whether the agency's state records if an item recorded as stolen came from a pawnshop
+/// (the state profile, roadmap 1.11, D2).</param>
 public sealed record ClientSettingsDto(
     Guid AgencyId,
     string? AgencyName,
@@ -69,7 +77,10 @@ public sealed record ClientSettingsDto(
     bool CitationCorrectionReasonRequired,
     IReadOnlyList<string> AttachmentFileKinds,
     int AttachmentMaxFileMegabytes,
-    bool AttachmentTypeRequired);
+    bool AttachmentTypeRequired,
+    bool EvidenceTagsPrePrinted,
+    IReadOnlyList<string> EvidenceSeizureBases,
+    bool EvidenceRecordsPawnshop);
 
 /// <summary>Keyboard shortcuts as the browser names them, such as <c>Alt+N</c> or <c>F2</c>.</summary>
 public sealed record ClientHotkeysDto(string New, string Modify, string Save, string Release)
@@ -111,7 +122,10 @@ public sealed class GetClientSettingsHandler(
             CitationCorrectionReasonRequired: CitationCorrectionReasonModes.IsRequired(settings.Effective(ConfigurationKeys.CitationCorrectionReason)),
             AttachmentFileKinds: attachments.FileKinds,
             AttachmentMaxFileMegabytes: Math.Min(attachments.MaxFileMegabytes, uploads.Value.MaxUploadMegabytes),
-            AttachmentTypeRequired: attachments.TypeRequired);
+            AttachmentTypeRequired: attachments.TypeRequired,
+            EvidenceTagsPrePrinted: EvidenceTagSources.FromSetting(settings.Effective(ConfigurationKeys.EvidenceTagSource)) == EvidenceTagSources.PrePrinted,
+            EvidenceSeizureBases: [.. settings.State.EvidenceSeizureBases.Select(b => b.ToString())],
+            EvidenceRecordsPawnshop: settings.State.RecordsEvidencePawnshopFlag);
     }
 
     // The shortcuts that apply to the caller: the jurisdiction's, each replaced by the caller's own where they set one (roadmap 5.3).

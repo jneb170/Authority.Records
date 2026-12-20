@@ -83,3 +83,35 @@ describe('what the incident’s Property section offers', () => {
     expect(r.reason).toMatch(/picklists/);
   });
 });
+
+describe('taking an entry’s item into evidence (roadmap 1.11, D2)', () => {
+  const officer = user('evidence.intake', 'evidence.read', 'picklist.read');
+
+  it('is offered through an entry that says the agency has the item, never a stolen or lost one', () => {
+    const r = incidentPropertyRules(incident('Open'), officer);
+    expect(['5', '6', 'FOUND', 'SAFE'].every(r.canTakeIntoEvidence)).toBe(true);
+    expect(r.canTakeIntoEvidence('7')).toBe(false);
+    expect(r.canTakeIntoEvidence('LOST')).toBe(false);
+  });
+
+  it('needs evidence.intake and picklist.read, but neither records.write nor an open report', () => {
+    expect(
+      incidentPropertyRules(
+        incident('Open'),
+        user('records.write', 'property.read', 'picklist.read'),
+      ).canTakeIntoEvidence('6'),
+    ).toBe(false);
+    expect(incidentPropertyRules(incident('Open'), user('evidence.intake')).canTakeIntoEvidence('6')).toBe(false);
+    for (const i of [
+      incident('Archived'),
+      incident('Closed', { reviewStatus: 'Approved' }),
+      incident('Open', { reviewStatus: 'Pending' }),
+    ])
+      expect(incidentPropertyRules(i, officer).canTakeIntoEvidence('6')).toBe(true);
+  });
+
+  it('is not offered on a voided or deleted report', () => {
+    expect(incidentPropertyRules(incident('Open', { isVoided: true }), officer).canTakeIntoEvidence('6')).toBe(false);
+    expect(incidentPropertyRules(incident('Open', { isDeleted: true }), officer).canTakeIntoEvidence('6')).toBe(false);
+  });
+});
