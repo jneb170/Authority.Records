@@ -45,6 +45,13 @@ public sealed record ReleaseElement(
     /// <summary>A hash of the content as it would be included; empty where nothing can be included.</summary>
     internal string Fingerprint { get; init; } = string.Empty;
 
+    /// <summary>
+    /// The label the issued copy gives the element where the clerk withheld it (in place and on the withheld list): the label
+    /// without what it says about content the requester does not get, such as a supplement's review standing (post-MVP
+    /// item 3, PR 2). Null means the label.
+    /// </summary>
+    public string? WithheldLabel { get; init; }
+
     public ReleaseElementFacts Facts => new(Key, Protection, IsFreeText, Value?.Length ?? 0, Fingerprint, ConfirmationKey);
 }
 
@@ -165,10 +172,16 @@ public sealed class IncidentReleaseBuilder(
             var (narrative, supplement) = (0, 0);
             foreach (var n in narratives)
             {
+                // Post-MVP item 3, PR 2: a supplement still in its own review says so, as the report's status does, so a
+                // copy never presents one no supervisor approved as part of the approved report. The label is not part of
+                // the element's fingerprint, so a clerk's decision on it stands; one the clerk withheld is listed without it,
+                // so the copy tells the requester nothing about a record it does not give them.
                 var label = n.IsSupplement ? $"Supplement {++supplement}" : $"Narrative {++narrative}";
-                elements.Add(new ReleaseElement($"narrative.{n.Id}", Narratives, label,
+                var standing = n.IsSupplement && ReviewStatuses.AwaitsApproval(n.SupplementReviewStatus ?? "") ? " (not approved)" : "";
+                elements.Add(new ReleaseElement($"narrative.{n.Id}", Narratives, label + standing,
                     $"{n.Title}\n{names.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}\n\n{n.Content}",
-                    IsFreeText: true, IsBasic: false, StartsUndecidedInBasic: false, ReleaseProtection.None, null, null, []));
+                    IsFreeText: true, IsBasic: false, StartsUndecidedInBasic: false, ReleaseProtection.None, null, null, [])
+                { WithheldLabel = label });
             }
         }
         else if (await db.NarrativeLinks.AsNoTracking()

@@ -195,6 +195,8 @@ internal static partial class DemoDataset
             await DemoPublicOutputs.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // Databases seeded before case management get their cases here.
             await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // A backup officer's supplement on the closed taproom report, written from the incident (post-MVP item 3, PR 2).
+            await DemoSupplements.EnsureSafelyAsync(sp, db, agencyId, logger);
             // Databases seeded before citations had to carry a court, officer and appearance (issue #124).
             await CompleteSeededCitationsSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
@@ -251,6 +253,9 @@ internal static partial class DemoDataset
             // The media blotter and public statistics (roadmap 1.21): visitors prepare and issue them.
             await DemoPublicOutputs.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await EnsureCasesSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // A backup officer's supplement on the closed taproom report, written from the incident and waiting for review
+            // (post-MVP item 3, PR 2): after the reports are closed, before the state's acceptance is recorded.
+            await DemoSupplements.EnsureSafelyAsync(sp, db, agencyId, logger);
             await DemoProtectionOrders.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             await DemoWarrants.EnsureSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
             // Last: the state accepts only opened reports, and a case closed as cleared would change one.

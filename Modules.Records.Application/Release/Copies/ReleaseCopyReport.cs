@@ -68,11 +68,12 @@ internal static class ReleaseCopyReport
                     }
                     var citation = decision.PrintedCitation ?? Cite(decision.ReasonCode!);
                     underRuling |= state.HasPublicInformationAct && ReleaseReasons.Find(state, decision.ReasonCode)?.NeedsRuling == true;
-                    withheldList.Add([element.Label, citation]);
+                    var withheldLabel = element.WithheldLabel ?? element.Label;
+                    withheldList.Add([withheldLabel, citation]);
                     if (element.IsFreeText)
-                        texts.Add(new ReportText(element.Label, null, $"[Withheld: {citation}]"));
+                        texts.Add(new ReportText(withheldLabel, null, $"[Withheld: {citation}]"));
                     else
-                        fields.Add(new ReportField(element.Label, $"[Withheld: {citation}]"));
+                        fields.Add(new ReportField(withheldLabel, $"[Withheld: {citation}]"));
                     continue;
                 }
 

@@ -15,6 +15,7 @@ using Modules.Records.Application.Incidents.Commands.UpdateIncidentDetails;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Review.Queries;
+using Modules.Records.Application.Incidents.Review.Supplements;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Commands.ReleaseIncidentLock;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
@@ -515,6 +516,38 @@ public sealed class PseudonymRecordTextTests : MasterIndexHarness
         Assert.Equal("Ask Alma Pseudovictim for her statement.",
             (await Send(new GetIncidentReviewQuery(report.IncidentId))).History.Single(h => h.Comments is not null).Comments);
         Assert.Contains(Rows(nameof(GetIncidentReviewQuery)), r => NamesPseudonym(r, report.PseudonymId));
+    }
+
+    [Fact]
+    public async Task The_supplements_owed_list_shows_the_title_and_the_reviewers_comments_with_the_victim_replaced()
+    {
+        ActAs(UserA, AgencyA);
+        var report = await ReportAsync();
+        await using (var db = CreateDb())
+        {
+            await db.AgencyConfigurations.Where(c => c.AgencyId == AgencyA && c.Key == ConfigurationKeys.ReportApprovalRequired).ExecuteDeleteAsync();
+            db.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(
+                JurisdictionId, AgencyA, ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.Supplement));
+            await db.SaveChangesAsync();
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Callback to Alma Pseudovictim", "She did not answer.", AsSupplement: true));
+        Guid narrativeId;
+        await using (var db = CreateDb())
+            narrativeId = await db.NarrativeLinks.Where(l => l.OwnerId == report.IncidentId && l.IsSupplement).Select(l => l.NarrativeId).SingleAsync();
+        var reviewId = await Send(new SubmitSupplementForReviewCommand(report.IncidentId, narrativeId));
+        ActAs(UserB, AgencyA);
+        await Send(new ReturnSupplementCommand(report.IncidentId, narrativeId, reviewId, "Try Alma Pseudovictim again tomorrow."));
+
+        ActAs(UserA, AgencyA);
+        ActWith(NonHolder);
+        _audit.Clear();
+        var owed = Assert.Single((await Send(new GetSupplementsToFinishQuery())).Items);
+        Assert.Equal(("Callback to [A.B.]", "Try [A.B.] again tomorrow."), (owed.Title, owed.ReturnComments));
+        Assert.DoesNotContain(_audit.Entries, r => NamesPseudonym(r, report.PseudonymId));
+
+        ActWith(Holder);
+        owed = Assert.Single((await Send(new GetSupplementsToFinishQuery())).Items);
+        Assert.Equal(("Callback to Alma Pseudovictim", "Try Alma Pseudovictim again tomorrow."), (owed.Title, owed.ReturnComments));
     }
 
     [Fact]

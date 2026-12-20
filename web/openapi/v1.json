@@ -22900,6 +22900,47 @@
         ],
         "type": "object"
       },
+      "PagedResultOfSupplementToFinishDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SupplementToFinishDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
       "PagedResultOfVehicleListItemDto": {
         "properties": {
           "firstItemNumber": {
@@ -34029,6 +34070,68 @@
           "isSelfApproval",
           "comments",
           "commentsHidden"
+        ],
+        "type": "object"
+      },
+      "SupplementToFinishDto": {
+        "properties": {
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNum": {
+            "type": "string"
+          },
+          "narrativeId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "returnComments": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "returnedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewStatus": {
+            "type": "string"
+          },
+          "reviewStatusLabel": {
+            "type": "string"
+          },
+          "sinceUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "writtenAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "recordNumber",
+          "incidentNum",
+          "narrativeId",
+          "title",
+          "reviewStatus",
+          "reviewStatusLabel",
+          "writtenAtUtc",
+          "sinceUtc",
+          "returnedByName",
+          "returnComments"
         ],
         "type": "object"
       },
@@ -49686,6 +49789,45 @@
           }
         },
         "summary": "Supplements waiting for review that you may decide, oldest first",
+        "tags": [
+          "Incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/reviews/supplements/to-finish": {
+      "get": {
+        "description": "Needs records.write. Lists supplements on reports you can see and your records.write reaches, never on a deleted, voided or archived report. A returned supplement is listed for its writer and for whoever submitted the round that was returned, while they may still submit it.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfSupplementToFinishDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your supplements still to submit: written by you and not submitted, or returned to you, oldest first, with the comments",
         "tags": [
           "Incidents"
         ]

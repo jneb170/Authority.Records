@@ -28,10 +28,12 @@ import {
   awaitingReviewQuery,
   awaitingSupplementReviewQuery,
   returnedToMeQuery,
+  supplementsToFinishQuery,
   type ArrestReviewQueueItem,
   type ReopenRequestQueueItem,
   type ReviewQueueItem,
   type SupplementQueueItem,
+  type SupplementToFinish,
 } from './api';
 import { MyLocks } from './MyLocks';
 import { MyRecentWork } from './MyRecentWork';
@@ -244,7 +246,8 @@ const identifier = (i: ReviewQueueItem) => i.incidentNum?.trim() || `#${i.record
 /**
  * The report review queues (roadmap 1.1), as the classic ReviewQueuesSection: reports awaiting this reviewer
  * (incident.approve), supplements awaiting this reviewer (incident.approve, 1.1 PR 6: each opens its report, whose narratives
- * carry its review; post-MVP item 3 wrote supplements on reports with no case), reports returned to this author (incident.write), arrest reports awaiting this reviewer
+ * carry its review; post-MVP item 3 wrote supplements on reports with no case), reports returned to this author (incident.write), the supplements this
+ * writer still owes, not submitted or returned (records.write with incident.read, post-MVP item 3 PR 2), arrest reports awaiting this reviewer
  * (arrest.approve, 1.1 PR 7), arrest reports returned to this author with what to fix (arrest.write, #499) and requests to reopen a closed report awaiting this decider (incident.reopen, 1.1 PR 8),
  * each only for a role its route admits. The section shows only when one of them holds a report, or a read failed.
  */
@@ -265,6 +268,10 @@ function ReviewQueues({
   const awaiting = useQuery({ ...awaitingReviewQuery, enabled: approver });
   const supplements = useQuery({ ...awaitingSupplementReviewQuery, enabled: approver });
   const returned = useQuery({ ...returnedToMeQuery, enabled: author });
+  // A supplement's writer need not write reports (a case's investigator, a named officer): records.write is what
+  // submitting one asks, and the server lists only the reports the user can read.
+  const supplementWriter = incidents && hasPermission(user, Permissions.recordsWrite);
+  const toFinish = useQuery({ ...supplementsToFinishQuery, enabled: supplementWriter });
   const arrestApprover = hasPermission(user, Permissions.arrestApprove);
   const arrests = useQuery({ ...awaitingArrestReviewQuery, enabled: arrestApprover });
   const arrestAuthor = hasPermission(user, Permissions.arrestWrite);
@@ -276,6 +283,7 @@ function ReviewQueues({
   const awaitingItems = awaiting.data?.items ?? [];
   const supplementItems = supplements.data?.items ?? [];
   const returnedItems = returned.data?.items ?? [];
+  const toFinishItems = toFinish.data?.items ?? [];
   const arrestItems = arrests.data?.items ?? [];
   const returnedArrestItems = returnedArrests.data?.items ?? [];
   const reopenItems = reopenRequests.data?.items ?? [];
@@ -283,6 +291,7 @@ function ReviewQueues({
     awaiting.error ??
     supplements.error ??
     returned.error ??
+    toFinish.error ??
     arrests.error ??
     returnedArrests.error ??
     reopenRequests.error;
@@ -290,6 +299,7 @@ function ReviewQueues({
     awaitingItems.length === 0 &&
     supplementItems.length === 0 &&
     returnedItems.length === 0 &&
+    toFinishItems.length === 0 &&
     arrestItems.length === 0 &&
     returnedArrestItems.length === 0 &&
     reopenItems.length === 0 &&
@@ -320,6 +330,13 @@ function ReviewQueues({
     { id: 'toFix', header: 'To fix', cell: (i) => i.returnComments || '—' },
     { id: 'returnedBy', header: 'Returned by', cell: (i) => i.returnedByName || '—' },
     { id: 'returned', header: 'Returned', cell: (i) => when(i.returnedAtUtc) },
+  ];
+  const toFinishColumns: DataColumn<SupplementToFinish>[] = [
+    { id: 'supplement', header: 'Supplement', isRowHeader: true, phone: 'title', cell: (i) => i.title || '—' },
+    { id: 'report', header: 'Report', cell: (i) => i.incidentNum?.trim() || `#${i.recordNumber}` },
+    { id: 'standing', header: 'Where it stands', cell: (i) => i.reviewStatusLabel },
+    { id: 'toFix', header: 'To fix', cell: (i) => i.returnComments || '—' },
+    { id: 'since', header: 'Since', cell: (i) => when(i.sinceUtc) },
   ];
   const arrestColumns: DataColumn<ArrestReviewQueueItem>[] = [
     {
@@ -433,6 +450,21 @@ function ReviewQueues({
             columns={returnedColumns}
             rows={returnedItems}
             rowKey={(i) => i.reviewId}
+            rowHref={(i) => `/app/incidents/${i.incidentId}`}
+          />
+        </div>
+      )}
+      {toFinishItems.length > 0 && (
+        <div className={styles.queue}>
+          <h3 className={styles.queueTitle}>
+            My supplements to finish <span className={styles.badge}>{toFinish.data?.totalCount}</span>
+          </h3>
+          <DataTable
+            label="My supplements to finish"
+            columns={toFinishColumns}
+            rows={toFinishItems}
+            rowKey={(i) => i.narrativeId}
+            // The report's narratives carry the supplement and its review, where it is submitted or fixed.
             rowHref={(i) => `/app/incidents/${i.incidentId}`}
           />
         </div>

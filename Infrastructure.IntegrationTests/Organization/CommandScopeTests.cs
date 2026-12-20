@@ -20,6 +20,7 @@ using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Queries.GetIncidentsPage;
 using Modules.Records.Application.Incidents.Review.Commands;
 using Modules.Records.Application.Incidents.Review.Queries;
+using Modules.Records.Application.Incidents.Review.Supplements;
 using Modules.Records.Application.Mugshots.Commands.SetPrimaryMugshot;
 using Modules.Records.Application.Mugshots.Commands.UnlinkMugshotFromOwner;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
@@ -393,6 +394,28 @@ public sealed class CommandScopeTests : OrganizationHarness
         var north = await Send(new GetIncidentReviewQuery(layout.ByA));
         Assert.True(north.Actions.CanApprove);
         await Send(new ApproveIncidentReportCommand(layout.ByA, north.PendingReviewId!.Value));
+    }
+
+    [Fact]
+    public async Task A_supplement_is_owed_only_while_the_writers_records_write_reaches_its_report()
+    {
+        var layout = await LayoutAsync();
+        await UnitsOnAsync();
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.ReportApprovalRequired, ReportApprovalTypes.Supplement));
+        await RoleHoldsAtAsync(RoleNames.Officer, PermissionScope.Unit, Permissions.RecordsWrite);
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        await Send(new OpenIncidentCommand(layout.ByA));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, layout.ByA, "Follow-up", "Spoke to the witness again.", AsSupplement: true));
+        Assert.Equal(layout.ByA, Assert.Single((await Send(new GetSupplementsToFinishQuery())).Items).IncidentId);
+
+        // Moved to Vice, and Officer A's grants on it gone: it is still theirs to read, but their records.write (unit) no
+        // longer reaches it, so they could not submit it and it is not listed.
+        AsAdminA();
+        await Send(new SetRecordOwningUnitCommand(InvolvementOwnerTypes.Incident, layout.ByA, layout.Vice));
+        await using (var db = CreateDb())
+            await db.Set<RecordAccessGrant>().Where(g => g.RecordId == layout.ByA).ExecuteDeleteAsync();
+        ActAs(OfficerA, AgencyA, RoleNames.Officer);
+        Assert.Empty((await Send(new GetSupplementsToFinishQuery())).Items);
     }
 
     [Fact]

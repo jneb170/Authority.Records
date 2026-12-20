@@ -20,6 +20,10 @@ let reopenRequests: unknown[] = [];
 let supplements: unknown[] = [];
 let failSupplements = false;
 const askedSupplements: string[] = [];
+// The supplements the user still owes (post-MVP item 3, PR 2), counted apart from the reads above, which tests list exactly.
+let toFinish: unknown[] = [];
+let failToFinish = false;
+const askedToFinish: string[] = [];
 let failAwaiting = false;
 let caseCounts: Record<string, number> = {};
 let recentWork: { drafts: unknown[]; draftCount: number; recent: unknown[] } = {
@@ -81,6 +85,13 @@ vi.mock('./api', async (original) => {
       queryFn: () => {
         askedSupplements.push('supplements-awaiting');
         return failSupplements ? Promise.reject(new Error('down')) : Promise.resolve(page(supplements));
+      },
+    },
+    supplementsToFinishQuery: {
+      ...actual.supplementsToFinishQuery,
+      queryFn: () => {
+        askedToFinish.push('supplements-to-finish');
+        return failToFinish ? Promise.reject(new Error('down')) : Promise.resolve(page(toFinish));
       },
     },
     returnedToMeQuery: {
@@ -212,6 +223,9 @@ beforeEach(() => {
   supplements = [];
   failSupplements = false;
   askedSupplements.length = 0;
+  toFinish = [];
+  failToFinish = false;
+  askedToFinish.length = 0;
   failAwaiting = false;
   caseCounts = {};
   recentWork = { drafts: [], draftCount: 0, recent: [] };
@@ -548,6 +562,75 @@ describe('the home page', () => {
     mount();
     expect(await screen.findByText(/Could not load the review queues/)).toBeInTheDocument();
     expect(askedSupplements).toEqual(['supplements-awaiting']);
+  });
+
+  it('lists the supplements the user still owes, where each stands and what to fix, each opening its report', async () => {
+    toFinish = [
+      {
+        incidentId: 'i8',
+        recordNumber: 10008,
+        incidentNum: '26-000008',
+        narrativeId: 'n8',
+        title: 'Backup officer statement',
+        reviewStatus: 'NotSubmitted',
+        reviewStatusLabel: 'Not submitted',
+        writtenAtUtc: '2026-11-27T15:00:00Z',
+        sinceUtc: '2026-11-27T15:00:00Z',
+        returnedByName: null,
+        returnComments: null,
+      },
+      {
+        incidentId: 'i9',
+        recordNumber: 10009,
+        incidentNum: '',
+        narrativeId: 'n9',
+        title: 'Lab result',
+        reviewStatus: 'Returned',
+        reviewStatusLabel: 'Returned',
+        writtenAtUtc: '2026-11-26T15:00:00Z',
+        sinceUtc: '2026-11-27T18:30:00Z',
+        returnedByName: 'Sgt. Ortiz',
+        returnComments: 'Add the lab case number.',
+      },
+    ];
+    permissions = [...everything, 'records.write'];
+    const { container } = mount();
+    const table = await screen.findByRole('grid', { name: 'My supplements to finish' });
+    expect(screen.getByRole('heading', { level: 3, name: /My supplements to finish/ })).toHaveTextContent('2');
+    expect(within(table).getByText('Backup officer statement')).toBeInTheDocument();
+    expect(within(table).getByText('Not submitted')).toBeInTheDocument();
+    // A report with no incident number is named by its record number.
+    expect(within(table).getByText('#10009')).toBeInTheDocument();
+    expect(within(table).getByText('Add the lab case number.')).toBeInTheDocument();
+    expect(within(table).getAllByText(/12:30/).length).toBeGreaterThan(0);
+    const rows = within(table)
+      .getAllByRole('row')
+      .filter((r) => r.getAttribute('data-href'));
+    expect(rows.map((r) => r.getAttribute('data-href'))).toEqual(['/app/incidents/i8', '/app/incidents/i9']);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('asks for the supplements to finish only with records.write and incident.read, and says so when they cannot be read', async () => {
+    // A writer of supplements need not write reports (a case's investigator): records.write is what submitting asks.
+    permissions = ['records.read', 'incident.read', 'records.write'];
+    const { unmount } = mount();
+    await waitFor(() => expect(askedToFinish).toEqual(['supplements-to-finish']));
+    unmount();
+
+    askedToFinish.length = 0;
+    permissions = [...everything];
+    const second = mount();
+    await waitFor(() => expect(asked).toContain('recent-work'));
+    second.unmount();
+    permissions = ['records.read', 'records.write', 'arrest.read', 'arrest.write'];
+    mount();
+    await waitFor(() => expect(asked).toContain('recent-work'));
+    expect(askedToFinish).toEqual([]);
+
+    permissions = ['records.read', 'incident.read', 'records.write'];
+    failToFinish = true;
+    mount();
+    expect(await screen.findByText(/Could not load the review queues/)).toBeInTheDocument();
   });
 
   it('does not ask an author who may not approve for the reports awaiting review', async () => {
