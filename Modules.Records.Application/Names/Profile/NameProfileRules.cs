@@ -125,6 +125,69 @@ internal static class NameProfileRules
     }
 
     /// <summary>
+    /// An identifier type fits the kind of name it is put on (roadmap 1.13, D8): on an organization the NCIC person identifier
+    /// values of the defaults are refused, on a person an organization's four (<see cref="OrganizationIdentifierTypes"/>); a
+    /// type an agency added itself fits either. Checked when a row is added or changed, so a row held before the rule is kept
+    /// until it is corrected.
+    /// </summary>
+    public static async Task EnsureIdentifierTypeFitsNameAsync(
+        IApplicationDbContext db,
+        string nameType,
+        Guid identifierTypeId,
+        CancellationToken cancellationToken)
+    {
+        var value = await db.PicklistItems.AsNoTracking()
+            .Where(p => p.Id == identifierTypeId)
+            .Select(p => p.Value)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (value is null)
+            return;
+
+        if (nameType == NameTypes.Business && OrganizationIdentifierTypes.IsPersonValue(value))
+            throw new DomainException(PersonIdentifierTypeCode,
+                "That identifier type is a person's. For an organization, choose its federal employer identification number, "
+                + "state taxpayer number, sales tax permit number, or a business, alcohol or other license or permit number.");
+        if (nameType == NameTypes.Person && OrganizationIdentifierTypes.IsOrganizationValue(value))
+            throw new DomainException(OrganizationIdentifierTypeCode,
+                "That identifier type is an organization's. A person's identifiers are the NCIC ones, or a type your agency added.");
+    }
+
+    /// <summary>The refusal of a person's identifier type on an organization (D8).</summary>
+    public const string PersonIdentifierTypeCode = "name.identifier.person-type";
+
+    /// <summary>The refusal of an organization's identifier type on a person (D8).</summary>
+    public const string OrganizationIdentifierTypeCode = "name.identifier.organization-type";
+
+    /// <summary>
+    /// Of <paramref name="identifierTypeIds"/> (items of any agency in the jurisdiction, since a name's rows are shared), the
+    /// ones that are an organization's identifier types (D8).
+    /// </summary>
+    public static async Task<IReadOnlySet<Guid>> OrganizationIdentifierTypeIdsAsync(
+        IApplicationDbContext db, IEnumerable<Guid> identifierTypeIds, CancellationToken cancellationToken)
+    {
+        var ids = identifierTypeIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return new HashSet<Guid>();
+
+        var types = await db.PicklistItems.AsNoTracking()
+            .Where(p => ids.Contains(p.Id) && p.PicklistType == PicklistTypes.NameIdentifierType)
+            .Select(p => new { p.Id, p.Value })
+            .ToListAsync(cancellationToken);
+        return types.Where(t => OrganizationIdentifierTypes.IsOrganizationValue(t.Value)).Select(t => t.Id).ToHashSet();
+    }
+
+    /// <summary>The user's agency's active item of <paramref name="picklistType"/> with <paramref name="value"/>, or null.</summary>
+    public static async Task<Guid?> ActiveItemIdAsync(
+        IApplicationDbContext db, ITenantProvider tenantProvider, string picklistType, string value, CancellationToken cancellationToken)
+    {
+        var agencyId = tenantProvider.GetAgencyId();
+        return await db.PicklistItems.AsNoTracking()
+            .Where(p => p.AgencyId == agencyId && p.PicklistType == picklistType && p.Value == value && p.IsActive)
+            .Select(p => (Guid?)p.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// A correction's item is on the name, before anything else about it is checked, so an item id that is not answers
     /// as the domain answers it (<c>name.profile.notfound</c>), whatever the caller may read.
     /// </summary>

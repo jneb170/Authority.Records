@@ -313,6 +313,10 @@ public sealed record CreateNameRequest(
 /// the server in full. Otherwise ignored.</param>
 /// <param name="ExpectedVersion">The <c>version</c> the name was read with. A save over a newer version is a 409
 /// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
+/// <param name="KeepPriorNameUntil">For an organization this save renames, keep its present name as a prior name ending on this
+/// date (<c>2026-06-30</c>, not after today in the agency's time zone), in the same save (roadmap 1.13, D6): the alias's
+/// type is the agency's prior name (<c>PriorName</c>; 422 <c>name.prior-name.type</c> when the agency switched it off).
+/// Ignored when the name does not change; a 400 on this field for a person. Left out, nothing is kept.</param>
 public sealed record UpdateNameRequest(
     string? NameType,
     string? LastOrBusinessName,
@@ -350,7 +354,8 @@ public sealed record UpdateNameRequest(
     IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
     string? NotDuplicateReason = null,
     Guid? ExpectedVersion = null,
-    Guid? SocialSecurityNumberProposalId = null)
+    Guid? SocialSecurityNumberProposalId = null,
+    DateOnly? KeepPriorNameUntil = null)
 {
     public UpdateNameDetailsCommand ToCommand(Guid id) => new(
         id, NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, MiddleName,
@@ -362,7 +367,7 @@ public sealed record UpdateNameRequest(
         PrimaryLocationId, SecondaryLocationId,
         PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
         EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
-        ReviewedMatchNameIds, NotDuplicateReason, ExpectedVersion);
+        ReviewedMatchNameIds, NotDuplicateReason, ExpectedVersion, KeepPriorNameUntil);
 
     /// <summary>Never prints the SSN, licence or FBI number, so the request is safe in a log or exception message.</summary>
     public override string ToString() => $"{nameof(UpdateNameRequest)} {{ NameType = {NameType} }}";

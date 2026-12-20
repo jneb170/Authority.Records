@@ -290,12 +290,19 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         Guid? skinToneId = null,
         bool isUnidentified = false,
         string? fingerprintClassification = null,
-        string? modusOperandi = null)
+        string? modusOperandi = null,
+        DateTime? keepPriorNameUntil = null,
+        Guid? priorNameTypeId = null,
+        IReadOnlySet<Guid>? organizationIdentifierTypeIds = null)
     {
         EnsureCanModify(context);
         EnsureUnidentifiedIsPerson(nameType, isUnidentified);
         EnsureTypeChangeKeepsNoPersonDetail(nameType);
-        EnsureTypeChangeKeepsNoOrganizationDetail(nameType);
+        EnsureTypeChangeKeepsNoOrganizationDetail(nameType, organizationIdentifierTypeIds);
+        var priorName = PriorNameToKeep(nameType, lastOrBusinessName, keepPriorNameUntil);
+        if (priorName is not null && priorNameTypeId is null)
+            throw new DomainException("name.prior-name.type",
+                "The earlier name cannot be kept: this agency has no \"Maiden or Prior Name\" alias type switched on.");
         if (dateOfBirth is { } dob && dob.Date != DateOfBirth?.Date &&
             _additionalDatesOfBirth.Any(d => !d.IsRemoved && d.DateOfBirth == dob.Date))
             throw new DomainException("name.dob.additional",
@@ -343,6 +350,12 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         IsUnidentified        = isUnidentified;
         FingerprintClassification = NormalizeFingerprintClassification(fingerprintClassification);
         ModusOperandi         = newModusOperandi;
+
+        // The organization's earlier name, kept in the same save as a prior name ending on the date given (roadmap 1.13, D6), so
+        // the rename and its history cannot part. A current alias of that name already records it and is left as it is.
+        if (priorName is { } prior && !_aliases.Any(a => !a.IsRemoved && a.IsSameAs(prior, null, null)))
+            Added(_aliases, new NameAlias(Id, JurisdictionId, context.UserId, source: null, priorNameTypeId!.Value, prior, null, null,
+                fromDate: null, toDate: keepPriorNameUntil), context);
 
         AddDomainEvent(new NameDetailsUpdatedDomainEvent(
             Id, NameType, LastOrBusinessName, FirstName, MiddleName,
@@ -470,30 +483,45 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
 
     // ── Repeating detail: aliases, dates of birth, identifiers, SMT, addresses, emails, employers ──
 
-    /// <summary>Adds an alias. The same name already on record (ignoring case) is returned instead.</summary>
+    /// <summary>
+    /// Adds an alias, with the dates it was used when known (roadmap 1.13, D6). The same name already on record (ignoring
+    /// case) is returned instead when no dates are given or they are its own; given other dates (none, sent as such,
+    /// included), it is refused as already on the name (a name has one row: <see cref="UpdateAlias"/> corrects its dates),
+    /// never returned with the dates sent dropped.
+    /// </summary>
+    /// <param name="dates">The dates the name was used, when the caller sent them; null when it sent none.</param>
     public NameAlias AddAlias(
         Guid? aliasTypeId, string lastOrBusinessName, string? firstName, string? middleName,
-        SourceReport? source, IModificationContext context)
+        SourceReport? source, IModificationContext context, (DateTime? FromDate, DateTime? ToDate)? dates = null)
     {
         EnsureCanEditProfile(NameProfileItemKinds.Alias, context);
+        var (fromDate, toDate) = dates ?? (null, null);
+        NameProfileItem.EnsureDateRange(fromDate, toDate);
 
         var existing = _aliases.FirstOrDefault(a => !a.IsRemoved && a.IsSameAs(lastOrBusinessName, firstName, middleName));
         if (existing is not null)
+        {
+            if (dates is not null && (existing.FromDate != fromDate?.Date || existing.ToDate != toDate?.Date))
+                throw Duplicate(NameProfileItemKinds.Alias);
             return existing;
+        }
 
-        var alias = new NameAlias(Id, JurisdictionId, context.UserId, source, aliasTypeId, lastOrBusinessName, firstName, middleName);
+        var alias = new NameAlias(Id, JurisdictionId, context.UserId, source, aliasTypeId, lastOrBusinessName, firstName, middleName,
+            fromDate, toDate);
         return Added(_aliases, alias, context);
     }
 
+    /// <param name="dates">The dates the name was used, both replaced; null keeps the stored ones (roadmap 1.13, D6), so a
+    /// caller that never sends them clears nothing.</param>
     public void UpdateAlias(
         Guid aliasId, Guid? aliasTypeId, string lastOrBusinessName, string? firstName, string? middleName,
-        SourceReport? source, IModificationContext context)
+        SourceReport? source, IModificationContext context, (DateTime? FromDate, DateTime? ToDate)? dates = null)
     {
         EnsureCanEditProfile(NameProfileItemKinds.Alias, context);
         var alias = Current(_aliases, aliasId);
         if (_aliases.Any(a => !a.IsRemoved && a.Id != aliasId && a.IsSameAs(lastOrBusinessName, firstName, middleName)))
             throw Duplicate(NameProfileItemKinds.Alias);
-        alias.Update(aliasTypeId, lastOrBusinessName, firstName, middleName, source);
+        alias.Update(aliasTypeId, lastOrBusinessName, firstName, middleName, source, dates);
         Changed(alias, context);
     }
 
@@ -716,10 +744,13 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     }
 
     /// <summary>
-    /// An organization cannot become a person while it holds a type or a closed date, which a person record would hide
-    /// (roadmap 1.13, D2). Its contacts, organization identifiers and victim links add their own refusals (PRs 4, 3a, 6).
+    /// An organization cannot become a person while it holds a type, a closed date or an organization identifier, which a
+    /// person record would hide or refuse (roadmap 1.13, D2, D8). Its contacts and victim links add their own refusals (PRs 4,
+    /// 6).
     /// </summary>
-    private void EnsureTypeChangeKeepsNoOrganizationDetail(string nameType)
+    /// <param name="organizationIdentifierTypeIds">The jurisdiction's identifier type items that are an organization's
+    /// (<see cref="OrganizationIdentifierTypes"/>), with this name's identifiers loaded; null when the caller checks none.</param>
+    private void EnsureTypeChangeKeepsNoOrganizationDetail(string nameType, IReadOnlySet<Guid>? organizationIdentifierTypeIds)
     {
         if (NameType != NameTypes.Business || nameType == NameTypes.Business)
             return;
@@ -727,6 +758,26 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         if (OrganizationTypeCode is not null || ClosedOn is not null)
             throw new DomainException("name.type.organization-detail",
                 "Clear this organization's type and closed date before making the name a person.");
+        if (organizationIdentifierTypeIds is not null &&
+            _identifiers.Any(i => !i.IsRemoved && organizationIdentifierTypeIds.Contains(i.IdentifierTypeId)))
+            throw new DomainException("name.type.organization-detail",
+                "Remove this organization's employer identification, taxpayer, sales tax permit and license numbers before making the name a person.");
+    }
+
+    /// <summary>
+    /// The organization's present name, to keep as a prior name, when <paramref name="keepPriorNameUntil"/> is given and the
+    /// save renames it (roadmap 1.13, D6): null when none is asked for or the name does not change (letter case and the spaces
+    /// around it aside). Refused for a person, and for an end date in the future.
+    /// </summary>
+    private string? PriorNameToKeep(string nameType, string lastOrBusinessName, DateTime? keepPriorNameUntil)
+    {
+        if (keepPriorNameUntil is not { } until)
+            return null;
+        if (NameType != NameTypes.Business || nameType != NameTypes.Business)
+            throw new DomainException("name.prior-name.organization-only",
+                "Only an organization keeps its earlier name as a prior name when it is renamed.");
+        NameProfileItem.EnsureDateRange(null, until);
+        return SameText(LastOrBusinessName, lastOrBusinessName) ? null : LastOrBusinessName;
     }
 
     /// <summary>The stored code for <paramref name="organizationTypeCode"/>: null when none, refused on a person or when unknown.</summary>

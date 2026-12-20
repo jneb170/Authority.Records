@@ -10,6 +10,12 @@ namespace Modules.Records.Application.Names.Commands.UpdateNameDetails;
 /// stops the save with a <c>PossibleDuplicateNameException</c>. To save anyway, send the command again
 /// with the candidates the user reviewed in <see cref="ReviewedMatchNameIds"/> and, where asked for,
 /// <see cref="NotDuplicateReason"/>. A blocking match cannot be saved past.
+/// <para>
+/// <see cref="KeepPriorNameUntil"/> (roadmap 1.13, D6): for an organization the save renames, its present name is kept in the
+/// same save as a prior name ending on that date. Null keeps nothing, as the classic page and older callers send; ignored
+/// when the name does not change; refused for a person. An organization holding an organization identifier (D8) cannot be
+/// made a person.
+/// </para>
 /// </summary>
 [RequiresPermission(Permissions.NameWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.Name, SubjectKey = nameof(NameId))]
@@ -52,4 +58,5 @@ public sealed record UpdateNameDetailsCommand(
     string? NotDuplicateReason = null,
     // 1.25 PR 5: the version of the name the screen read; a save over a newer one is refused. Required by the validator
     // (RecordVersionRules, 1.25 cleanup B).
-    Guid? ExpectedVersion = null) : IRequest;
+    Guid? ExpectedVersion = null,
+    DateOnly? KeepPriorNameUntil = null) : IRequest;

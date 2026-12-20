@@ -44,11 +44,12 @@ public sealed class GetNamesPageHandler : IRequestHandler<GetNamesPageQuery, Pag
         var match = request.Criteria.NeedsMatcher()
             ? await NameMatchContext.ReadAsync(_dbContext, jurisdictionId, _time, cancellationToken)
             : null;
+        var identifierNameIds = await request.Criteria.IdentifierNameIdsAsync(_dbContext, jurisdictionId, cancellationToken);
         var query = screen.Findable(_dbContext.NameReadModels
                 .AsNoTracking()
                 .WhereVisibleTo(_dbContext.Access)
                 .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null))
-            .ApplySearch(request.Criteria, match);
+            .ApplySearch(request.Criteria, match, identifierNameIds);
 
         var (rows, totalCount, page) = await Sort(query, request.SortField, request.SortDescending, request.Criteria.SoundsLikeOnly(match))
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);

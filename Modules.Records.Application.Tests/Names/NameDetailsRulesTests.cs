@@ -112,6 +112,20 @@ public sealed class NameDetailsRulesTests
         }
     }
 
+    [Fact]
+    public void KeepingAPriorName_IsAnOrganizationsOnly_AndEndsOnADayThatHasCome()
+    {
+        // 03:00 UTC on 25 November is still 24 November in Central time.
+        var validator = new UpdateNameDetailsCommandValidator(TestAgencyClocks.Central(new DateTime(2026, 11, 25, 3, 0, 0, DateTimeKind.Utc)));
+        var business = ToUpdate(Business());
+
+        Assert.True(validator.Validate(business with { KeepPriorNameUntil = new DateOnly(2026, 11, 24) }).IsValid);
+        Assert.Equal(nameof(UpdateNameDetailsCommand.KeepPriorNameUntil), Assert.Single(
+            validator.Validate(business with { KeepPriorNameUntil = new DateOnly(2026, 11, 25) }).Errors).PropertyName);
+        Assert.Equal(nameof(UpdateNameDetailsCommand.KeepPriorNameUntil), Assert.Single(
+            validator.Validate(ToUpdate(Person()) with { KeepPriorNameUntil = new DateOnly(2026, 11, 1) }).Errors).PropertyName);
+    }
+
     /// <summary>A person with every field the page can fill, as NameCreate sends it.</summary>
     private static CreateNameCommand Person() => new(
         NameTypes.Person, "Okafor", "Ada", "N",

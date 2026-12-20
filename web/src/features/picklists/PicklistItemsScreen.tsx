@@ -341,8 +341,8 @@ function ItemTable({
             <Pencil aria-hidden="true" />
             Change <span className="sr-only">{i.label}</span>
           </Button>
-          {/* An item the server never lets an agency switch off (a NIBRS type of loss, an NCIC condition or caution) is
-              not offered the switch; one that is somehow off can still be switched on. */}
+          {/* An item the server never lets an agency switch off (a NIBRS type of loss, an NCIC condition or caution, the
+              premises address type) is not offered the switch; one that is somehow off can still be switched on. */}
           {!(i.isActive && i.cannotBeSwitchedOff) && (
             <Button
               onPress={() => onToggle(i)}

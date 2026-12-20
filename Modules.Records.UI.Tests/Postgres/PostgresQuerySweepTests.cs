@@ -355,6 +355,27 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             n => n.LastOrBusinessName == "Lone Star Credit Union");
         runs += 4;
 
+        // An organization's identifier (roadmap 1.13 PR 3a): the LIKE prefilter on the upper-cased value (PostgreSQL's LIKE
+        // minds letter case), then the exact match, through the POST body and the Names search page. A permit stored in lower
+        // case is found written in upper case with other separators; a part of it is not.
+        using (var writer = await SignedInAsync(OfficerEmail))
+        {
+            var permit = (await SendAsync(OfficerEmail, new GetPicklistItemsQuery(PicklistTypes.NameIdentifierType)))
+                .Single(i => i.Value == OrganizationIdentifierTypes.SalesTaxPermit).Id;
+            var shop = (await ReadOkAsync(await writer.PostAsync("/api/v1/names",
+                    new { nameType = "Business", lastOrBusinessName = "Sweep Permit Supply" }), "POST /api/v1/names", HttpStatusCode.Created))
+                .GetProperty("name").GetProperty("id").GetGuid();
+            await ReadOkAsync(await writer.PostAsync($"/api/v1/names/{shop}/identifiers",
+                new { identifierTypeId = permit, value = "mb-3120-77x", issuingAuthority = "TX" }), "POST identifiers");
+
+            var found = PageItems(await ReadOkAsync(await client.PostAsync("/api/v1/names/search", new { identifierValue = "MB 312077X" }),
+                "POST /api/v1/names/search (identifierValue)"));
+            Assert.Equal(shop, Assert.Single(found).GetProperty("id").GetGuid());
+            Assert.Equal(shop, Assert.Single(await SendAsync(DemoEmail, new SearchNamesQuery(IdentifierValue: "Mb3120-77X"))).Id);
+            Assert.Empty(await SendAsync(DemoEmail, new SearchNamesQuery(IdentifierValue: "312077")));
+            runs += 3;
+        }
+
         output.WriteLine($"Name list and name search: {runs} requests.");
     }
 

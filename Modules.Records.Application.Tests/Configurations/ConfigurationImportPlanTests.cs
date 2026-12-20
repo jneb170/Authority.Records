@@ -390,6 +390,43 @@ public sealed class ConfigurationImportPlanTests
     }
 
     [Fact]
+    public void A_file_from_before_the_organization_defaults_keeps_premises_on_and_follows_the_file_for_the_rest()
+    {
+        // Roadmap 1.13, A8: a file exported before PR 3a leaves out the new defaults. Premises stays on (rules hang on it), the
+        // new alias types follow the file, and the identifier types are an official list the import never touches.
+        var stored = new List<StoredPicklistItem>
+        {
+            new(PicklistTypes.NameAddressType, "Home", "Home", 0, true, false),
+            new(PicklistTypes.NameAddressType, NameAddressTypes.Premises, "Premises (where it operates)", 5, true, true),
+            new(PicklistTypes.AliasType, "Alias", "Alias (AKA)", 0, true, false),
+            new(PicklistTypes.AliasType, AliasTypes.TradeName, "Trade name (DBA)", 5, true, false),
+            new(PicklistTypes.NameIdentifierType, OrganizationIdentifierTypes.Fein, "Federal employer identification number", 16, true, false),
+        };
+        var preview = Plan(WithSections(picklists:
+            [
+                new ExportedPicklist(PicklistTypes.NameAddressType, null, false, [new ExportedPicklistItem("Home", "Home", 0, true)]),
+                new ExportedPicklist(PicklistTypes.AliasType, null, false, [new ExportedPicklistItem("Alias", "Alias (AKA)", 0, true)]),
+                new ExportedPicklist(PicklistTypes.NameIdentifierType, null, true, []),
+            ]), Target(Stored(), items: stored));
+
+        var premises = Row(preview, $"{PicklistTypes.NameAddressType}: {NameAddressTypes.Premises}");
+        Assert.Equal(ImportRowKind.Skipped, premises.Kind);
+        Assert.Equal("The address type of an organization's premises: it stays on.", premises.Reason);
+        Assert.Equal(ImportRowKind.Deactivate, Row(preview, $"{PicklistTypes.AliasType}: {AliasTypes.TradeName}").Kind);
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, PicklistTypes.NameIdentifierType).Kind);
+
+        // A file that switches it off is refused for that row, in the same words.
+        var off = Plan(WithSections(picklists:
+            [
+                new ExportedPicklist(PicklistTypes.NameAddressType, null, false,
+                    [new ExportedPicklistItem(NameAddressTypes.Premises, "Premises", 5, false)]),
+            ]), Target(Stored(), items: stored));
+        var refused = Row(off, $"{PicklistTypes.NameAddressType}: {NameAddressTypes.Premises}");
+        Assert.Equal((ImportRowKind.Refused, "The address type of an organization's premises: it cannot be switched off. Its label can change."),
+            (refused.Kind, refused.Reason));
+    }
+
+    [Fact]
     public void A_retired_organization_list_in_an_older_file_is_skipped_not_refused()
     {
         // Roadmap 1.13, D4: a file exported before the lists were retired names them with "Gang" on. Skipped, so the rest of the

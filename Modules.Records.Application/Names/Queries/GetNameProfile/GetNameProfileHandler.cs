@@ -117,7 +117,9 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
             aliases
                 .OrderBy(a => a.LastOrBusinessName).ThenBy(a => a.FirstName)
                 .Select(a => new NameAliasDto(a.Id, a.AliasTypeId, Label(a.AliasTypeId),
-                    a.LastOrBusinessName, a.FirstName, a.MiddleName, Of(a)))
+                    a.LastOrBusinessName, a.FirstName, a.MiddleName, Of(a),
+                    a.AliasTypeId is { } typeId && labels.TryGetValue(typeId, out var aliasType) ? aliasType.Value : null,
+                    a.FromDate, a.ToDate))
                 .ToList(),
             datesOfBirth
                 .OrderBy(d => d.DateOfBirth)

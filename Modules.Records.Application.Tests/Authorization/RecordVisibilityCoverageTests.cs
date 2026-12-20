@@ -501,6 +501,23 @@ public sealed class RecordVisibilityCoverageTests
         }
     }
 
+    /// <summary>
+    /// The Names search by an organization's identifier (roadmap 1.13 PR 3a) finds candidate ids through the name aggregate,
+    /// which the scan below does not watch. Like the name matcher's word sets, they only narrow a query that applies the
+    /// pseudonym rule, so they are read only through <c>NameSearchCriteria</c>, and only by handlers that apply it.
+    /// </summary>
+    [Fact]
+    public void The_organization_identifier_search_is_read_only_by_handlers_that_apply_the_pseudonym_rule()
+    {
+        var sources = Sources().ToList();
+        Assert.Equal(["Names/Queries/SearchNames/NameSearchCriteria.cs"],
+            sources.Where(s => s.Code.Contains("OrganizationIdentifierSearch.NameIdsAsync(", StringComparison.Ordinal)).Select(s => s.Path));
+        var callers = sources.Where(s => s.Code.Contains(".IdentifierNameIdsAsync(", StringComparison.Ordinal)).ToList();
+        Assert.Equal(["Names/Queries/GetNamesPage/GetNamesPageHandler.cs", "Names/Queries/SearchNames/SearchNamesHandler.cs"],
+            callers.Select(s => s.Path).Order(StringComparer.Ordinal));
+        Assert.All(callers, s => Assert.Matches(AppliesPseudonymRule, s.Code));
+    }
+
     [Fact]
     public void Every_lookup_of_the_name_index_by_what_the_caller_typed_applies_the_pseudonym_rule_unless_listed()
     {

@@ -109,6 +109,16 @@ public sealed class UpdateNameDetailsCommandValidator : AbstractValidator<Update
             .Equal(false).WithMessage("Only a person can be marked unidentified.")
             .When(x => x.NameType != NameTypes.Person);
 
+        // An organization's earlier name, kept when it is renamed (roadmap 1.13, D6): an organization's only, ending on a day
+        // that has come in the agency's zone.
+        RuleFor(x => x.KeepPriorNameUntil)
+            .Null().WithMessage("Only an organization keeps its earlier name as a prior name when it is renamed.")
+            .When(x => x.NameType != NameTypes.Business);
+        RuleFor(x => x.KeepPriorNameUntil)
+            .Must(until => until is not { } d || d <= DateOnly.FromDateTime(agencyClock.Now))
+            .WithMessage("The prior name cannot end on a date that has not come yet.")
+            .When(x => x.NameType == NameTypes.Business);
+
         RuleFor(x => x.NotDuplicateReason)
             .MaximumLength(CreateNameCommand.MaxNotDuplicateReasonLength)
             .WithMessage($"The reason must not exceed {CreateNameCommand.MaxNotDuplicateReasonLength} characters.")

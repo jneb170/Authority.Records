@@ -67,6 +67,13 @@ public enum AuditIdentifier
     /// investigator who types the name as it was searched finds the row.
     /// </summary>
     SearchTerm,
+
+    /// <summary>
+    /// An organization's identifier (roadmap 1.13, D8): a federal employer identification number, a state taxpayer number, a
+    /// sales tax permit or a business license number, or a search that may be one. A sole proprietor's tax number can be the
+    /// owner's Social Security number (A5), so it never sits readable in the trail.
+    /// </summary>
+    OrganizationIdentifier,
 }
 
 /// <summary>

@@ -245,6 +245,15 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         // The review list's row: no type, and the suggestion a person can accept.
         var reviewRow = await db.NameReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(n => n.Id == organizations["Lone Star Credit Union"].Id);
         Assert.Equal(OrganizationTypes.FinancialInstitution, reviewRow.ToDto().SuggestedOrganizationType);
+
+        // The pharmacy's legal name and its dated trade name (roadmap 1.13 PR 3a, D6), of the agency's alias types.
+        var walgreens = organizations["Walgreens"].Id;
+        var otherNames = await db.Names.IgnoreQueryFilters().AsNoTracking().Where(n => n.Id == walgreens).SelectMany(n => n.Aliases)
+            .Join(db.PicklistItems.IgnoreQueryFilters(), a => a.AliasTypeId, t => (Guid?)t.Id, (a, t) => new { t.Value, a.LastOrBusinessName, a.FromDate, a.ToDate })
+            .ToListAsync();
+        Assert.Equal(
+            new[] { (AliasTypes.LegalName, "Walgreen Co.", (DateTime?)null, (DateTime?)null), (AliasTypes.TradeName, "Walgreens Pharmacy", new DateTime(2012, 4, 1), null) },
+            otherNames.Select(a => (a.Value, a.LastOrBusinessName, a.FromDate, a.ToDate)).OrderBy(a => a.Value, StringComparer.Ordinal));
     }
 
     [Fact]

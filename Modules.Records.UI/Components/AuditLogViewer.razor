@@ -622,6 +622,7 @@ else if (_result is not null)
             AuditIdentifier.SerialNumber => "Serial number or VIN",
             AuditIdentifier.CourtDocumentNumber => "Warrant or court document number",
             AuditIdentifier.SearchTerm => "Name or text searched (where it was withheld)",
+            AuditIdentifier.OrganizationIdentifier => "Organization's tax, permit or license number",
             _ => kind.ToString(),
         }))
         .ToList();

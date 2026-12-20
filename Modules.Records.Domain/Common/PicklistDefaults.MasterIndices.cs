@@ -148,7 +148,8 @@ public static partial class PicklistDefaults
                 ("YEL", "Yellow"),
             ],
             // NCIC person identifier fields, then the MNU miscellaneous-number prefixes the
-            // skill lists. The full MNU prefix list is in the NCIC Code Manual.
+            // skill lists (the full MNU prefix list is in the NCIC Code Manual), then an
+            // organization's four (roadmap 1.13, D8: OrganizationIdentifierTypes).
             PicklistTypes.NameIdentifierType =>
             [
                 ("OLN", "Operator's licence or state ID number"),
@@ -167,14 +168,22 @@ public static partial class PicklistDefaults
                 ("PP",  "Passport number"),
                 ("SS",  "Selective Service number"),
                 ("VA",  "Veterans Administration claim number"),
+                (OrganizationIdentifierTypes.Fein,            "Federal employer identification number"),
+                (OrganizationIdentifierTypes.StateTaxpayerId, "State taxpayer number"),
+                (OrganizationIdentifierTypes.SalesTaxPermit,  "Sales tax permit number"),
+                (OrganizationIdentifierTypes.BusinessLicence, "Business, alcohol or other license or permit number"),
             ],
+            // An organization's legal and trade names (roadmap 1.13, D6) after a person's.
             PicklistTypes.AliasType =>
             [
                 ("Alias",       "Alias (AKA)"),
-                ("PriorName",   "Maiden or Prior Name"),
+                (AliasTypes.PriorName, "Maiden or Prior Name"),
                 ("Moniker",     "Nickname or Moniker"),
                 ("Misspelling", "Misspelling"),
+                (AliasTypes.LegalName, "Legal name"),
+                (AliasTypes.TradeName, "Trade name (DBA)"),
             ],
+            // Premises: where an organization operates (roadmap 1.13, D7), never switched off (PicklistItem.IsAlwaysOn).
             PicklistTypes.NameAddressType =>
             [
                 ("Home",      "Home"),
@@ -182,6 +191,7 @@ public static partial class PicklistDefaults
                 ("Work",      "Work"),
                 ("Temporary", "Temporary"),
                 ("Transient", "Homeless or Transient"),
+                (NameAddressTypes.Premises, "Premises (where it operates)"),
             ],
 
             // ── Master Location Index ───────────────────────────────────────────

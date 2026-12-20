@@ -396,6 +396,75 @@ public sealed class NameProfileApiTests(ApiTestHost host) : IClassFixture<ApiTes
         Assert.DoesNotContain(licence, new Modules.Records.UI.Api.NameSearchRequest(DriversLicenseNumber: licence).ToString());
     }
 
+    /// <summary>
+    /// Roadmap 1.13 PR 3a (D6): an alias's dates. A body carrying either date (even as null) replaces both; a body carrying
+    /// neither, as the classic panel and older clients send, keeps the stored ones.
+    /// </summary>
+    [Fact]
+    public async Task AnAliasesDates_AreKeptByABodyWithNeither_AndReplacedByOneWithEither()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var nameId = await CreateBusinessAsync(officer);
+        var trade = await host.AddPicklistItemAsync(agency, PicklistTypes.AliasType, AliasTypes.TradeName, "Trade name (DBA)");
+        var path = $"/api/v1/names/{nameId}/aliases";
+
+        var added = await JsonAsync(await officer.PostAsync(path,
+            new { aliasTypeId = trade, lastOrBusinessName = "Main St Pharmacy", fromDate = "2012-04-01", toDate = "2019-12-31" }));
+        var itemId = added.GetProperty("itemId").GetGuid();
+        static (string?, string?, string?) Shown(JsonElement profile, Guid itemId)
+        {
+            var alias = Single(profile, "aliases", itemId);
+            static string? Date(JsonElement e) => e.ValueKind == JsonValueKind.Null ? null : e.GetDateTime().ToString("yyyy-MM-dd");
+            return (alias.GetProperty("aliasTypeCode").GetString(), Date(alias.GetProperty("fromDate")), Date(alias.GetProperty("toDate")));
+        }
+        Assert.Equal((AliasTypes.TradeName, "2012-04-01", "2019-12-31"), Shown(added.GetProperty("profile"), itemId));
+
+        var kept = await JsonAsync(await officer.PutAsync($"{path}/{itemId}", new { aliasTypeId = trade, lastOrBusinessName = "Main Street Pharmacy" }));
+        Assert.Equal((AliasTypes.TradeName, "2012-04-01", "2019-12-31"), Shown(kept.GetProperty("profile"), itemId));
+
+        // Added again with other dates (none, sent as such, included): refused, never answered with them dropped.
+        var again = await Problem.ReadAsync(await officer.PostAsync(path,
+            new { aliasTypeId = trade, lastOrBusinessName = "Main Street Pharmacy", toDate = (string?)null }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("name.profile.duplicate", Problem.Code(again));
+        Assert.Equal(itemId, (await JsonAsync(await officer.PostAsync(path,
+            new { aliasTypeId = trade, lastOrBusinessName = "Main Street Pharmacy" }))).GetProperty("itemId").GetGuid());
+
+        var replaced = await JsonAsync(await officer.PutAsync($"{path}/{itemId}",
+            new { aliasTypeId = trade, lastOrBusinessName = "Main Street Pharmacy", toDate = (string?)null }));
+        Assert.Equal((AliasTypes.TradeName, null, null), Shown(replaced.GetProperty("profile"), itemId));
+
+        var backwards = await Problem.ReadAsync(await officer.PutAsync($"{path}/{itemId}",
+            new { lastOrBusinessName = "Main Street Pharmacy", fromDate = "2020-01-01", toDate = "2019-01-01" }), HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(backwards));
+        Assert.True(backwards.GetProperty("errors").TryGetProperty("ToDate", out _), backwards.GetRawText());
+    }
+
+    /// <summary>Roadmap 1.13 PR 3a (D8): an identifier type must fit the kind of name, refused with its own code.</summary>
+    [Fact]
+    public async Task AnIdentifierType_ThatDoesNotFitTheName_Is422WithItsCode()
+    {
+        var agency = Guid.NewGuid();
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var person = await CreatePersonAsync(officer);
+        var business = await CreateBusinessAsync(officer);
+        var fein = await host.AddPicklistItemAsync(agency, PicklistTypes.NameIdentifierType, OrganizationIdentifierTypes.Fein, "Federal employer identification number");
+        var sid = await host.AddPicklistItemAsync(agency, PicklistTypes.NameIdentifierType, "SID", "State identification number");
+
+        var onPerson = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/names/{person}/identifiers",
+            new { identifierTypeId = fein, value = "12-3456789", issuingAuthority = "IRS" }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("name.identifier.organization-type", Problem.Code(onPerson));
+        var onBusiness = await Problem.ReadAsync(await officer.PostAsync($"/api/v1/names/{business}/identifiers",
+            new { identifierTypeId = sid, value = "TX12345678", issuingAuthority = "TX" }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("name.identifier.person-type", Problem.Code(onBusiness));
+        Assert.DoesNotContain("12-3456789", onPerson.GetRawText());
+
+        var saved = await JsonAsync(await officer.PostAsync($"/api/v1/names/{business}/identifiers",
+            new { identifierTypeId = fein, value = "12-3456789", issuingAuthority = "IRS" }));
+        Assert.Equal(OrganizationIdentifierTypes.Fein,
+            Single(saved.GetProperty("profile"), "identifiers", saved.GetProperty("itemId").GetGuid()).GetProperty("identifierTypeCode").GetString());
+    }
+
     /// <summary>A name with a proposed SSN waiting on it: created, then created again with the same FBI number, which the
     /// agency's automatic linking ends on the first, leaving the different SSN as a proposal.</summary>
     private async Task<(Guid NameId, string Last, Guid ProposalId)> NameWithProposedSsnAsync(ApiClient client, string? storedSsn, string proposedSsn)

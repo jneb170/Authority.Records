@@ -294,7 +294,8 @@ builder takes the recommendation and notes it in the PR. These should be answere
   whether an older configuration file may switch off the `Premises` address type (recommended: no, always on);
   whether a tax number that may be a Social Security number is accepted as an identifier (recommended: yes for now,
   decided again in 1.6 PR 3); and whether a person's page should leave out their key-holder roles at a religious
-  organization, an association or a school (recommended: no, as specified). None holds PR 2.
+  organization, an association or a school (recommended: no, as specified). None holds PR 2. PR 3a was built (20 December)
+  with the first two as recommended, unanswered (the specification's "As built: PR 3a"); the third stays open for PR 4.
 - **1.12 PR 10:** "no migration" cannot hold (unmapping a column changes the model); and the unreadable
   coordinate text needs a home before PR 11 drops the column.
 - **1.23 PR 6:** its first step finds what Save does while a subform is open and dirty; if it would drop the
@@ -479,8 +480,7 @@ Spec `Documents/specs/1.13-organization-index.md`. Shares `Locations`, `Names` a
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.13-pr3a](1.13-pr3a.md) | names over time, premises and identifiers | M | Opus `xhigh` |  | 1.13 PR 2 |
-| [1.13-pr3b](1.13-pr3b.md) | matching | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a |
+| [1.13-pr3b](1.13-pr3b.md) | matching | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (both built) |
 | [1.13-pr4](1.13-pr4.md) | contacts, the people view and organizations at a location | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (not 3b) |
 | [1.13-pr5](1.13-pr5.md) | the React organization screens | L | Opus `high` | proposed | 1.13 PR 2, 3a, 3b and 4 |
 | [1.13-pr6](1.13-pr6.md) | organizations as NIBRS victims | M | Opus `xhigh` |  | 1.13 PR 2 |

@@ -424,6 +424,9 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         { AuditIdentifier.MiscellaneousNumber, "MNU-998877", "idt-hrctfqdn-pltpcfcgdblqjcpsqthslflg" },
         { AuditIdentifier.UserName, "officer@example.com", "idt-hrctfqdn-sbksrqfhdmqfpgjqrffjhkbg" },
         { AuditIdentifier.CourtDocumentNumber, "2026-CR-0001", "idt-hrctfqdn-ssldcqrmkdgrlsdpkrpdjhmd" },
+        { AuditIdentifier.OrganizationIdentifier, "12-3456789", "idt-hrctfqdn-nmqtbhmlrkfbblmrpqnsbmsd" },
+        // Written another way, the same number: its token is the same.
+        { AuditIdentifier.OrganizationIdentifier, " 123456789 ", "idt-hrctfqdn-nmqtbhmlrkfbblmrpqnsbmsd" },
     };
 
     private static string? Purpose(Modules.Records.Application.ReadModels.AuditLogReadModel row) => Field(row, "purpose");

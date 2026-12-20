@@ -21,13 +21,29 @@ public sealed class NameProfileCommandValidatorTests
     [Fact]
     public void Alias_RequiresALastName_AndAcceptsAFullSource()
     {
-        var validator = new SaveNameAliasCommandValidator();
+        var validator = new SaveNameAliasCommandValidator(TestAgencyClocks.Utc());
 
         Assert.True(validator.Validate(new SaveNameAliasCommand(NameId, null, null, "Smyth", null, null,
             InvolvementOwnerTypes.Arrest, Guid.NewGuid())).IsValid);
         Assert.False(validator.Validate(new SaveNameAliasCommand(NameId, null, null, " ", null, null)).IsValid);
         Assert.False(validator.Validate(new SaveNameAliasCommand(Guid.Empty, null, null, "Smyth", null, null)).IsValid);
         Assert.False(validator.Validate(new SaveNameAliasCommand(NameId, null, null, new string('x', 251), null, null)).IsValid);
+    }
+
+    [Fact]
+    public void AliasDates_AreNotAfterTheAgencysToday_AndTheEndNotBeforeTheStart()
+    {
+        // 03:00 UTC on 2 March is still 1 March in Central time: the agency's 2 March has not come yet.
+        var validator = new SaveNameAliasCommandValidator(TestAgencyClocks.Central(new DateTime(2026, 3, 2, 3, 0, 0, DateTimeKind.Utc)));
+        SaveNameAliasCommand With(DateTime? from, DateTime? to) =>
+            new(NameId, null, null, "Acme Holdings", null, null, Dates: new AliasDates(from, to));
+
+        Assert.True(validator.Validate(With(new DateTime(2019, 3, 1), new DateTime(2026, 3, 1))).IsValid);
+        Assert.True(validator.Validate(With(null, null)).IsValid);
+        Assert.True(validator.Validate(new SaveNameAliasCommand(NameId, null, null, "Acme Holdings", null, null)).IsValid);
+        Assert.Equal("ToDate", Assert.Single(validator.Validate(With(null, new DateTime(2026, 3, 2))).Errors).PropertyName);
+        Assert.Equal("FromDate", Assert.Single(validator.Validate(With(new DateTime(2026, 3, 2), null)).Errors).PropertyName);
+        Assert.Equal("ToDate", Assert.Single(validator.Validate(With(new DateTime(2020, 1, 2), new DateTime(2020, 1, 1))).Errors).PropertyName);
     }
 
     [Theory]

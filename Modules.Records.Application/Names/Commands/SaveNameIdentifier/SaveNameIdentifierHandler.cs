@@ -32,6 +32,7 @@ public sealed class SaveNameIdentifierHandler : IRequestHandler<SaveNameIdentifi
         await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.NameIdentifierType,
             request.IdentifierTypeId, existing?.IdentifierTypeId, "identifier type", cancellationToken);
         await NameProfileRules.EnsureNotSocialSecurityTypeAsync(_dbContext, request.IdentifierTypeId, cancellationToken);
+        await NameProfileRules.EnsureIdentifierTypeFitsNameAsync(_dbContext, name.NameType, request.IdentifierTypeId, cancellationToken);
         var source = await NameProfileRules.ResolveSourceAsync(_dbContext, request.SourceOwnerType, request.SourceOwnerId, cancellationToken);
 
         // The SID this row held before the change, if it was one: a correction replaces it.

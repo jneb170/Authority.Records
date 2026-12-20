@@ -540,6 +540,73 @@ public sealed class NameApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
         }
     }
 
+    /// <summary>
+    /// Roadmap 1.13 PR 3a (D6): an organization renamed with <c>keepPriorNameUntil</c> keeps its earlier name as a prior name
+    /// ending that day; a person is refused the field.
+    /// </summary>
+    [Fact]
+    public async Task Renaming_AnOrganization_WithKeepPriorNameUntil_KeepsTheEarlierName()
+    {
+        var agency = Guid.NewGuid();
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        await host.AddPicklistItemAsync(agency, Modules.Records.Domain.Common.PicklistTypes.AliasType,
+            Modules.Records.Domain.Common.AliasTypes.PriorName, "Maiden or Prior Name");
+        var last = Unique("Bank");
+        var id = await CreateNameAsync(client, new { nameType = "Business", lastOrBusinessName = last });
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/names/{id}/lock")).StatusCode);
+
+        var saved = await client.SaveAsync($"/api/v1/names/{id}",
+            new { nameType = "Business", lastOrBusinessName = $"{last} & Trust", keepPriorNameUntil = "2024-06-30" });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+
+        var profile = await (await client.GetAsync($"/api/v1/names/{id}/profile")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        var alias = Assert.Single(profile.GetProperty("aliases").EnumerateArray());
+        Assert.Equal((last, "PriorName", new DateTime(2024, 6, 30)),
+            (alias.GetProperty("lastOrBusinessName").GetString(), alias.GetProperty("aliasTypeCode").GetString(), alias.GetProperty("toDate").GetDateTime()));
+
+        var personId = await CreateNameAsync(client, new { nameType = "Person", lastOrBusinessName = Unique("Okafor"), firstName = "Ada" });
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/names/{personId}/lock")).StatusCode);
+        var person = await Problem.ReadAsync(await client.SaveAsync($"/api/v1/names/{personId}",
+            new { nameType = "Person", lastOrBusinessName = Unique("Okafor"), firstName = "Ada", keepPriorNameUntil = "2024-06-30" }), HttpStatusCode.BadRequest);
+        Assert.True(person.GetProperty("errors").TryGetProperty("KeepPriorNameUntil", out _), person.GetRawText());
+    }
+
+    /// <summary>
+    /// Roadmap 1.13 PR 3a (D8, A5): the Names search finds an organization by its identifier in the POST body only, exact on
+    /// the value written any way; the GET list takes none, and a value in the shape of a Social Security number is refused.
+    /// </summary>
+    [Fact]
+    public async Task TheNamesSearchBody_FindsAnOrganizationByItsIdentifier_AndTheListNeverTakesOne()
+    {
+        var agency = Guid.NewGuid();
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var fein = await host.AddPicklistItemAsync(agency, Modules.Records.Domain.Common.PicklistTypes.NameIdentifierType,
+            Modules.Records.Domain.Common.OrganizationIdentifierTypes.Fein, "Federal employer identification number");
+        // Only this test of the class gives a name an organization identifier, so a fixed value finds only its name.
+        const string digits = "741852963", written = "74-1852963";
+        var id = await CreateNameAsync(client, new { nameType = "Business", lastOrBusinessName = Unique("Pharmacy") });
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/names/{id}/identifiers",
+            new { identifierTypeId = fein, value = written, issuingAuthority = "IRS" })).StatusCode);
+
+        var found = await (await client.PostAsync("/api/v1/names/search", new { identifierValue = digits }))
+            .Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(id, Assert.Single(found.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+
+        // The GET takes no identifier: sent in the query string, it narrows nothing.
+        var otherLast = Unique("Other");
+        var otherId = await CreateNameAsync(client, new { nameType = "Business", lastOrBusinessName = otherLast });
+        var listed = await (await client.GetAsync($"/api/v1/names?nameContains={otherLast}&identifierValue={digits}"))
+            .Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json);
+        Assert.Equal(otherId, Assert.Single(listed.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.DoesNotContain(digits, new Modules.Records.UI.Api.NameSearchRequest(IdentifierValue: digits).ToString());
+
+        var ssn = await Problem.ReadAsync(await client.PostAsync("/api/v1/names/search", new { identifierValue = "123-45-6789" }),
+            HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(ssn));
+        Assert.True(ssn.GetProperty("errors").TryGetProperty("IdentifierValue", out _), ssn.GetRawText());
+        Assert.DoesNotContain("123-45-6789", ssn.GetRawText());
+    }
+
     private static string Unique(string last) => $"{last}-{Guid.NewGuid():N}"[..(last.Length + 9)];
 
     private static async Task<Guid> CreateLocationAsync(ApiClient client, string street)

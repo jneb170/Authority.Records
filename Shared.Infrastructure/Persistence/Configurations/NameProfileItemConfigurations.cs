@@ -13,6 +13,9 @@ internal sealed class NameAliasConfiguration : IEntityTypeConfiguration<NameAlia
         builder.Property(x => x.LastOrBusinessName).HasMaxLength(250).IsRequired();
         builder.Property(x => x.FirstName).HasMaxLength(100).IsRequired(false);
         builder.Property(x => x.MiddleName).HasMaxLength(100).IsRequired(false);
+        // The dates the name was used (roadmap 1.13, D6): calendar dates, as an address's.
+        builder.Property(x => x.FromDate).IsRequired(false);
+        builder.Property(x => x.ToDate).IsRequired(false);
     }
 }
 
