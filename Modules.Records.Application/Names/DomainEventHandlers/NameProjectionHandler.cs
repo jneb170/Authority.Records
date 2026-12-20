@@ -18,6 +18,7 @@ public sealed class NameProjectionHandler :
     INotificationHandler<NameSoftDeletedDomainEvent>,
     INotificationHandler<NameRestoredDomainEvent>,
     INotificationHandler<NameDescriptorsRecordedDomainEvent>,
+    INotificationHandler<NameOrganizationDetailsChangedDomainEvent>,
     INotificationHandler<LockAcquiredDomainEvent<Name>>,
     INotificationHandler<RecordContentChangedDomainEvent<Name>>,
     INotificationHandler<LockReleasedDomainEvent<Name>>,
@@ -47,6 +48,9 @@ public sealed class NameProjectionHandler :
     // A dated description may or may not have changed the current one (a backdated entry doesn't); the sync copies
     // the current one.
     public Task Handle(NameDescriptorsRecordedDomainEvent notification, CancellationToken cancellationToken)
+        => SyncAsync(notification.NameId, cancellationToken);
+
+    public Task Handle(NameOrganizationDetailsChangedDomainEvent notification, CancellationToken cancellationToken)
         => SyncAsync(notification.NameId, cancellationToken);
 
     public Task Handle(LockAcquiredDomainEvent<Name> notification, CancellationToken cancellationToken)

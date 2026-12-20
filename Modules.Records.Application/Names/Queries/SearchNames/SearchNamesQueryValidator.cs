@@ -1,3 +1,4 @@
+using Modules.Records.Application.Names.Organizations;
 using FluentValidation;
 using Modules.Records.Application.Names.Matching;
 
@@ -14,5 +15,6 @@ public sealed class SearchNamesQueryValidator : AbstractValidator<SearchNamesQue
         RuleFor(x => x.NameContains).MaximumLength(100)
             .Must(t => NameSearchTerm.WordCount(t) <= NameSearchTerm.MaxWords)
             .WithMessage($"Enter at most {NameSearchTerm.MaxWords} words.");
+        RuleFor(x => x.OrganizationType).OrganizationType();
     }
 }

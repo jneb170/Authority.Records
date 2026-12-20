@@ -1,3 +1,4 @@
+using Modules.Records.Application.Picklists;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -27,6 +28,7 @@ public sealed class UpdatePicklistItemHandler : IRequestHandler<UpdatePicklistIt
                 cancellationToken)
             ?? throw new InvalidOperationException("Picklist item not found.");
 
+        PicklistItemRules.EnsureNotRetired(item.PicklistType);
         item.UpdateLabel(request.Label);
         item.UpdateSortOrder(request.SortOrder);
 

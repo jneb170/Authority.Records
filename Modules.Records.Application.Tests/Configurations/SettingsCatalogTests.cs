@@ -586,6 +586,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.TimeDisplayFormat, "12h" }, { ConfigurationKeys.TimeDisplayFormat, "12H" },
         { ConfigurationKeys.NameDuplicateIdentifierMatch, "RequireReason" }, { ConfigurationKeys.NameDuplicateIdentifierMatch, "Allow" },
         { ConfigurationKeys.NameDuplicateStrongMatch, "RequireReason" }, { ConfigurationKeys.NameDuplicateStrongMatch, "Skip" },
+        // What a new organization must carry (roadmap 1.13, D18), read by CreateName and SaveOrganizationDetails through AgencySettings.
+        { ConfigurationKeys.OrganizationRequiredFields, null }, { ConfigurationKeys.OrganizationRequiredFields, " phone, type " },
+        { ConfigurationKeys.OrganizationRequiredFields, "none" }, { ConfigurationKeys.OrganizationRequiredFields, "Type,Email" },
         { ConfigurationKeys.CaseFilingChecklistMode, "Block" }, { ConfigurationKeys.CaseFilingChecklistMode, "Stop" },
         { ConfigurationKeys.PropertyDuplicateMatch, null }, { ConfigurationKeys.PropertyDuplicateMatch, " Advise " }, { ConfigurationKeys.PropertyDuplicateMatch, "Block" },
         { ConfigurationKeys.PropertyStolenNotice, null }, { ConfigurationKeys.PropertyStolenNotice, " AgencyName " }, { ConfigurationKeys.PropertyStolenNotice, "Everything" },
@@ -644,6 +647,9 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.NameDuplicateStrongMatch:
                 Assert.Equal(NameDuplicateStrongMatchModes.RequiresReason(stored), resolved == NameDuplicateStrongMatchModes.RequireReason); break;
             case ConfigurationKeys.CaseFilingChecklistMode: Assert.Equal(CaseFilingChecklistModes.Blocks(stored), resolved == CaseFilingChecklistModes.Block); break;
+            case ConfigurationKeys.OrganizationRequiredFields:
+                // The handlers parse the resolved value again: it must give the same list the stored value does.
+                Assert.Equal(OrganizationRequiredFields.FromSetting(stored), OrganizationRequiredFields.FromSetting(resolved)); break;
             case ConfigurationKeys.PropertyDuplicateMatch: Assert.Equal(PropertyDuplicateMatchModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.PropertyStolenNotice: Assert.Equal(PropertyStolenNoticeModes.Resolve(stored), resolved); break;
             case ConfigurationKeys.ProtectionOrderExpiringSoonDays:
@@ -922,6 +928,7 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.LockTakeoverRoles, "admin, supervisor")]
     [InlineData(ConfigurationKeys.IncidentRequiredFields, "narrative,occurredon,location")]
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "officeridentifier;violationstatute")]
+    [InlineData(ConfigurationKeys.OrganizationRequiredFields, " type ")]
     [InlineData(ConfigurationKeys.MapStartCoordinates, " 39.82830, -98.5795 ")]
     [InlineData(ConfigurationKeys.IncidentFormat, " yyyy-xxxxxx ")]
     [InlineData(ConfigurationKeys.ReportWeekStartsOn, "sunday")]
@@ -937,6 +944,8 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.LockTakeoverRoles, "None")]
     [InlineData(ConfigurationKeys.IncidentRequiredFields, "OccurredOn,Location")]
     [InlineData(ConfigurationKeys.CitationIssueRequiredFields, "ViolationStatute,OfficerIdentifier,VehiclePlate")]
+    [InlineData(ConfigurationKeys.OrganizationRequiredFields, "None")]
+    [InlineData(ConfigurationKeys.OrganizationRequiredFields, "Type,Phone")]
     [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "61")]
     [InlineData(ConfigurationKeys.MapStartCoordinates, "39.8283,-98.5796")]
     [InlineData(ConfigurationKeys.ReportFiscalYearStartMonth, "1")]

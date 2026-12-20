@@ -1,0 +1,89 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
+using Modules.Records.Domain.Common;
+using Shared.Infrastructure.Persistence;
+
+namespace Modules.Records.UI.Demo;
+
+/// <summary>
+/// The demo's organizations (roadmap 1.13, "How the demo keeps working"): the businesses its reports already name, each at
+/// its seeded place, and one of each kind the organization type is for, so the Names list's type filter, a closed store and
+/// the "type not recorded" review list all have something to show.
+/// <list type="bullet">
+/// <item>Walgreens, the burglary victim, 7-Eleven, the robbery victim, and Walmart Neighborhood Market, the shoplifting victim:
+/// businesses, each with its store as premises (its primary location);</item>
+/// <item>the city's library services at Harrington Library (government), a community bank, the senior high school of the
+/// independent school district and a church, with no premises seeded;</item>
+/// <item>a video store that closed last year;</item>
+/// <item>a credit union whose type is not recorded, the review list's row, which the list suggests is a financial
+/// institution (D20) and nothing records until a person saves it.</item>
+/// </list>
+/// Each goes through the create command a user's entry does (and a closed date through the organization save), so every rule
+/// applies. Each is added only when the jurisdiction has no organization of that name, so a visitor's changes are kept and a
+/// restart adds nothing twice. Runs before the NIBRS segments, while the reports are drafts, so a later step can link a
+/// business victim to its organization (PR 6). PRs 3a and 4 add the names over time, identifiers and contacts.
+/// </summary>
+internal static class DemoOrganizations
+{
+    private sealed record OrganizationSeed(string Name, string? Type, string? PremisesPlace, string? Phone = null, bool ClosedLastYear = false);
+
+    private static readonly OrganizationSeed[] Seeds =
+    [
+        new("Walgreens", OrganizationTypes.Business, "Walgreens", "972-555-0180"),
+        new("7-Eleven", OrganizationTypes.Business, "7-Eleven", "972-555-0181"),
+        new("Walmart Neighborhood Market", OrganizationTypes.Business, "Walmart Neighborhood Market", "972-555-0182"),
+        new("City of Plano Library Services", OrganizationTypes.Government, "Harrington Library", "972-555-0183"),
+        new("Prairie Creek Community Bank", OrganizationTypes.FinancialInstitution, null, "972-555-0184"),
+        new("Plano Senior High School", OrganizationTypes.School, null, "972-555-0185"),
+        new("Grace Fellowship Church", OrganizationTypes.Religious, null),
+        new("Downtown Plano Video", OrganizationTypes.Business, null, ClosedLastYear: true),
+        new("Lone Star Credit Union", null, null),
+    ];
+
+    public static async Task EnsureSafelyAsync(IServiceProvider sp, AppDbContext db, Guid jurisdictionId, ILogger logger)
+    {
+        var sender = sp.GetRequiredService<ISender>();
+        var today = DateOnly.FromDateTime(sp.GetRequiredService<IAgencyWallClock>().Now);
+        foreach (var seed in Seeds)
+        {
+            try
+            {
+                if (await db.Names.IgnoreQueryFilters().AsNoTracking().AnyAsync(n =>
+                        n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Business && n.LastOrBusinessName == seed.Name))
+                    continue;
+
+                Guid? premises = seed.PremisesPlace is null
+                    ? null
+                    : await db.Locations.AsNoTracking()
+                        .Where(l => l.JurisdictionId == jurisdictionId && l.CommonPlaceName == seed.PremisesPlace)
+                        .OrderBy(l => l.CreatedAt)
+                        .Select(l => (Guid?)l.Id)
+                        .FirstOrDefaultAsync();
+
+                var created = await sender.Send(new CreateNameCommand(
+                    NameTypes.Business, seed.Name, null, null, null, null, null, null, null, null, null, null, null, null,
+                    null, null, null, null, false, null,
+                    PrimaryPhone: seed.Phone,
+                    OrganizationType: seed.Type,
+                    PremisesLocationId: premises));
+
+                if (seed.ClosedLastYear)
+                {
+                    var name = await db.Names.AsNoTracking()
+                        .Where(n => n.JurisdictionId == jurisdictionId && n.RecordNumber == created.RecordNumber)
+                        .Select(n => new { n.Id, n.ContentVersion })
+                        .SingleAsync();
+                    await sender.Send(new SaveOrganizationDetailsCommand(
+                        name.Id, seed.Type, new DateOnly(today.Year - 1, 8, 31), name.ContentVersion));
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Demo dataset: could not add the organization {Organization}.", seed.Name);
+            }
+        }
+    }
+}

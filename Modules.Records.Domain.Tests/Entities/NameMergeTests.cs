@@ -202,6 +202,44 @@ public sealed class NameMergeTests
         Assert.Equal("name.merge.field", ex.Code);
     }
 
+    // Roadmap 1.13, D14: an organization's type and closed date are merge fields of an organization only.
+    [Fact]
+    public void OrganizationFields_AreAnOrganizationsOnly()
+    {
+        Assert.All(new[] { NameMergeFields.OrganizationTypeCode, NameMergeFields.ClosedOn }, key =>
+        {
+            Assert.True(NameMergeFields.Find(key)!.OrganizationOnly);
+            Assert.Contains(NameMergeFields.For(NameTypes.Business), f => f.Key == key);
+            Assert.DoesNotContain(NameMergeFields.For(NameTypes.Person), f => f.Key == key);
+        });
+        Assert.DoesNotContain(NameMergeFields.All, f => f.PersonOnly && f.OrganizationOnly);
+
+        var ex = Assert.Throws<DomainException>(() => Merge(Person("Doe", "John"), Person("Doe", "Jon"), NameMergeFields.OrganizationTypeCode));
+        Assert.Equal("name.merge.field", ex.Code);
+    }
+
+    [Fact]
+    public void Merge_TakesAnOrganizationsTypeAndClosedDate_WhenChosen_AndUnmergeGivesThemBack()
+    {
+        var survivor = Business("Walgreens");
+        var retired = new Name(JurisdictionId, AgencyId, NameTypes.Business, "Walgreens #4412", null, null,
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null,
+            organizationTypeCode: OrganizationTypes.HealthCare);
+        retired.SetOrganizationDetails(OrganizationTypes.HealthCare, new DateOnly(2025, 6, 30), new DateOnly(2026, 12, 1), Context);
+
+        var merge = Merge(survivor, retired, NameMergeFields.OrganizationTypeCode, NameMergeFields.ClosedOn);
+
+        Assert.Equal(OrganizationTypes.HealthCare, survivor.OrganizationTypeCode);
+        Assert.Equal(new DateOnly(2025, 6, 30), survivor.ClosedOn);
+        Assert.Equal("HealthCare", survivor.MergeValue(NameMergeFields.OrganizationTypeCode));
+        Assert.Equal("2025-06-30", survivor.MergeValue(NameMergeFields.ClosedOn));
+
+        survivor.Unmerge(retired, merge, "Two stores", Context, Timeout);
+        Assert.Null(survivor.OrganizationTypeCode);
+        Assert.Null(survivor.ClosedOn);
+        Assert.Equal(OrganizationTypes.HealthCare, retired.OrganizationTypeCode);
+    }
+
     [Fact]
     public void Merge_RefusesANameLockedByAnotherUser()
     {

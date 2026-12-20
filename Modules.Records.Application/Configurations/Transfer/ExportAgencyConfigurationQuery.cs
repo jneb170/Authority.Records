@@ -3,6 +3,7 @@ using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Configurations.Transfer;
 
@@ -74,6 +75,8 @@ public sealed class ExportAgencyConfigurationHandler : IRequestHandler<ExportAge
             sections.Add(ConfigurationSections.Picklists);
             picklists = configuration.PicklistItems.Select(i => i.Type)
                 .Concat(configuration.PicklistRequired.Keys)
+                // A retired list is left out (roadmap 1.13, D4): an import skips it, so a file never carries its items.
+                .Where(type => !PicklistTypes.Retired.SwitchedOff.Contains(type))
                 .Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal)
                 .Select(type => new ExportedPicklist(

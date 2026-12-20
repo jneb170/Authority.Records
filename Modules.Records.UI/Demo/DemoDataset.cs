@@ -199,6 +199,8 @@ internal static partial class DemoDataset
             await DemoSupplements.EnsureSafelyAsync(sp, db, agencyId, logger);
             // Databases seeded before citations had to carry a court, officer and appearance (issue #124).
             await CompleteSeededCitationsSafelyAsync(sp, db, jurisdictionId, agencyId, logger);
+            // The organizations (roadmap 1.13): the reports' businesses and one of each kind, before the NIBRS segments.
+            await DemoOrganizations.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoVehicles.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
@@ -239,7 +241,9 @@ internal static partial class DemoDataset
 
             // The NIBRS segments, the property and the vehicles are part of the original reports, so they go in while the reports are
             // drafts: an approved report changes only in an amendment (roadmap 1.1 PR 3), and the demo shows none. Then
-            // the reports are approved, closed or submitted, and the opened ones get their cases.
+            // the reports are approved, closed or submitted, and the opened ones get their cases. The organizations go first
+            // (roadmap 1.13), so a business victim can be linked to its organization while its report is a draft.
+            await DemoOrganizations.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoNibrs.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoProperty.EnsureSafelyAsync(sp, db, jurisdictionId, logger);
             await DemoVehicles.EnsureSafelyAsync(sp, db, jurisdictionId, logger);

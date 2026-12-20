@@ -1,3 +1,4 @@
+using Modules.Records.Application.Picklists;
 using Modules.Records.Application.Configurations;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,7 @@ public sealed class SeedDefaultPicklistItemsHandler : IRequestHandler<SeedDefaul
 
     public async Task Handle(SeedDefaultPicklistItemsCommand request, CancellationToken cancellationToken)
     {
+        PicklistItemRules.EnsureNotRetired(request.PicklistType);
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
         var agencyId = _tenantProvider.GetAgencyId();
         // Protection order types and conditions follow the agency's state (roadmap 1.18, D8): a Texas agency gets the

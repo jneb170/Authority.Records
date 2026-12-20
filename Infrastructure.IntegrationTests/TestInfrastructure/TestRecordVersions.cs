@@ -5,6 +5,7 @@ using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
+using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
 using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.PropertyItems.Commands.UpdatePropertyItemDetails;
 using Modules.Records.Application.Vehicles.Commands;
@@ -37,6 +38,8 @@ public static class TestRecordVersions
         SaveCitationPageCommand { ExpectedVersion: null } c =>
             (c with { ExpectedVersion = Version(db.Citations, c.CitationId) } as T)!,
         UpdateNameDetailsCommand { ExpectedVersion: null } c =>
+            (c with { ExpectedVersion = Version(db.Names, c.NameId) } as T)!,
+        SaveOrganizationDetailsCommand { ExpectedVersion: null } c =>
             (c with { ExpectedVersion = Version(db.Names, c.NameId) } as T)!,
         UpdateLocationDetailsCommand { ExpectedVersion: null } c =>
             (c with { ExpectedVersion = Version(db.Locations, c.LocationId) } as T)!,

@@ -600,6 +600,21 @@ public static class SettingsCatalog
             ToCanonical = Trim,
             Check = ChoiceCheck(ConfigurationKeys.NameDuplicateStrongMatch, NameDuplicateStrongMatchModes.All),
         },
+        new()
+        {
+            Key = ConfigurationKeys.OrganizationRequiredFields,
+            Area = SettingAreas.Names,
+            Title = "Required for a new organization",
+            Description = "What a new organization must carry when it is created from the organization screens or an API client that asks " +
+                          "for the check: its type, its premises (the address where it operates) or a phone number. A later save is " +
+                          "refused only for clearing a required type, never for a field it did not touch.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = OrganizationRequiredFields.All.Select(c => new SettingChoice(c, OrganizationRequiredFields.Label(c))).ToList(),
+            DefaultFor = _ => OrganizationRequiredFields.DefaultValue,
+            ToCanonical = v => OrganizationRequiredFields.TryParse(v, out var codes, out _) ? JoinOrNone(codes, OrganizationRequiredFields.None) : v,
+            Check = v => OrganizationRequiredFields.TryParse(v, out _, out var error) ? null : $"OrganizationRequiredFields: {error}",
+            ResolveWith = (stored, _state) => JoinOrNone(OrganizationRequiredFields.FromSetting(stored), OrganizationRequiredFields.None),
+        },
 
         // ---- Property (1.10) ----
         new()

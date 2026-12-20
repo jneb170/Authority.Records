@@ -1,4 +1,6 @@
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
 
@@ -320,6 +322,100 @@ public sealed class NameTests
         Assert.Equal("Acme Corporation", name.LastOrBusinessName);
         Assert.Null(name.FirstName);
         Assert.Null(name.MiddleName);
+    }
+
+    // ── Organizations (roadmap 1.13, D2, D5) ─────────────────────────────────
+
+    private static readonly DateOnly AgencyToday = new(2026, 12, 1);
+
+    private static Name CreateTestOrganization(string? type = null) =>
+        new(TestJurisdictionId, TestAgencyId, NameTypes.Business, "Walgreens",
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null,
+            organizationTypeCode: type);
+
+    [Fact]
+    public void Constructor_KeepsAnOrganizationsType_AsStored_AndRefusesOneOnAPerson_OrAnUnknownCode()
+    {
+        Assert.Equal(OrganizationTypes.FinancialInstitution, CreateTestOrganization("financialinstitution").OrganizationTypeCode);
+        Assert.Null(CreateTestOrganization().OrganizationTypeCode);
+        Assert.Null(CreateTestOrganization().ClosedOn);
+
+        var person = Assert.Throws<DomainException>(() => new Name(TestJurisdictionId, TestAgencyId, NameTypes.Person, "Doe",
+            "John", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null,
+            organizationTypeCode: OrganizationTypes.Business));
+        Assert.Equal("name.organization.person-only", person.Code);
+        Assert.Equal("name.organization.type",
+            Assert.Throws<DomainException>(() => CreateTestOrganization("Gang")).Code);
+    }
+
+    [Fact]
+    public void SetOrganizationDetails_SetsAndClearsBoth_RaisingOneEvent_AndNothingWhenUnchanged()
+    {
+        var name = CreateTestOrganization();
+        var context = CreateContext();
+
+        Assert.True(name.SetOrganizationDetails(OrganizationTypes.School, AgencyToday, AgencyToday, context));
+        Assert.Equal(OrganizationTypes.School, name.OrganizationTypeCode);
+        Assert.Equal(AgencyToday, name.ClosedOn);
+        var changed = Assert.Single(name.DomainEvents.OfType<NameOrganizationDetailsChangedDomainEvent>());
+        Assert.Equal((OrganizationTypes.School, (DateOnly?)AgencyToday, (string?)null, (DateOnly?)null),
+            (changed.OrganizationTypeCode, changed.ClosedOn, changed.PreviousOrganizationTypeCode, changed.PreviousClosedOn));
+
+        Assert.False(name.SetOrganizationDetails("SCHOOL", AgencyToday, AgencyToday, context));
+        Assert.Single(name.DomainEvents.OfType<NameOrganizationDetailsChangedDomainEvent>());
+
+        Assert.True(name.SetOrganizationDetails(null, null, AgencyToday, context));
+        Assert.Null(name.OrganizationTypeCode);
+        Assert.Null(name.ClosedOn);
+    }
+
+    [Fact]
+    public void SetOrganizationDetails_RefusesAPerson_AnUnknownType_AndAClosedDateAfterToday()
+    {
+        var context = CreateContext();
+        Assert.Equal("name.organization.person-only", Assert.Throws<DomainException>(() =>
+            CreateTestPerson().SetOrganizationDetails(OrganizationTypes.Business, null, AgencyToday, context)).Code);
+        Assert.Equal("name.organization.type", Assert.Throws<DomainException>(() =>
+            CreateTestOrganization().SetOrganizationDetails("Gang", null, AgencyToday, context)).Code);
+        Assert.Equal("name.organization.closed-future", Assert.Throws<DomainException>(() =>
+            CreateTestOrganization().SetOrganizationDetails(null, AgencyToday.AddDays(1), AgencyToday, context)).Code);
+    }
+
+    [Fact]
+    public void UpdateDetails_RefusesMakingAnOrganizationAPerson_WhileItHoldsATypeOrAClosedDate()
+    {
+        var context = CreateContext();
+        foreach (var (type, closed) in new (string?, DateOnly?)[] { (OrganizationTypes.Business, null), (null, AgencyToday) })
+        {
+            var name = CreateTestOrganization();
+            name.SetOrganizationDetails(type, closed, AgencyToday, context);
+            var ex = Assert.Throws<DomainException>(() => name.UpdateDetails(NameTypes.Person, "Walgreens", "Ann", null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, context));
+            Assert.Equal("name.type.organization-detail", ex.Code);
+            Assert.Equal(NameTypes.Business, name.NameType);
+        }
+
+        // Once both are cleared it can; and a person made an organization has its type not recorded.
+        var cleared = CreateTestOrganization(OrganizationTypes.Business);
+        cleared.SetOrganizationDetails(null, null, AgencyToday, context);
+        cleared.UpdateDetails(NameTypes.Person, "Walgreens", "Ann", null,
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, context);
+        Assert.Equal(NameTypes.Person, cleared.NameType);
+        cleared.UpdateDetails(NameTypes.Business, "Walgreens", null, null,
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, context);
+        Assert.Null(cleared.OrganizationTypeCode);
+    }
+
+    [Fact]
+    public void UpdateDetails_NeverChangesAnOrganizationsTypeOrClosedDate()
+    {
+        var context = CreateContext();
+        var name = CreateTestOrganization(OrganizationTypes.Religious);
+        name.SetOrganizationDetails(OrganizationTypes.Religious, AgencyToday, AgencyToday, context);
+        name.UpdateDetails(NameTypes.Business, "Grace Fellowship Church", null, null,
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null, context);
+        Assert.Equal(OrganizationTypes.Religious, name.OrganizationTypeCode);
+        Assert.Equal(AgencyToday, name.ClosedOn);
     }
 
     [Fact]

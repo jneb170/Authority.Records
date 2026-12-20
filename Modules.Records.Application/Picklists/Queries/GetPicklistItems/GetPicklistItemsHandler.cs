@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Picklists.Queries.GetPicklistItems;
 
@@ -44,8 +45,10 @@ public sealed class GetPicklistItemsHandler : IRequestHandler<GetPicklistItemsQu
             .ThenBy(p => p.Label)
             .ToListAsync(cancellationToken);
 
-        // On-demand seeding: seed system defaults if no items exist at all for this agency/type
-        if (items.Count == 0 && !request.ActiveOnly)
+        // On-demand seeding: seed system defaults if no items exist at all for this agency/type. A retired list has none
+        // and refuses seeding (roadmap 1.13, A2): its switched-off items are read as they are.
+        var seedable = !PicklistTypes.Retired.SwitchedOff.Contains(request.PicklistType);
+        if (items.Count == 0 && !request.ActiveOnly && seedable)
         {
             // Check without active filter
             var hasAny = await _dbContext.PicklistItems
@@ -71,7 +74,7 @@ public sealed class GetPicklistItemsHandler : IRequestHandler<GetPicklistItemsQu
                     .ToListAsync(cancellationToken);
             }
         }
-        else if (items.Count == 0 && request.ActiveOnly)
+        else if (items.Count == 0 && request.ActiveOnly && seedable)
         {
             // Seed on-demand for active-only requests too (normal select scenario)
             await _mediator.Send(

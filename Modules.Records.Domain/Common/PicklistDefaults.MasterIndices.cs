@@ -72,12 +72,6 @@ public static partial class PicklistDefaults
                 ("Towed",          "Towed"),
                 ("CrashInvolved",  "Involved in Crash"),
             ],
-            PicklistTypes.OrganizationInvolvementRole =>
-            [
-                ("VictimBusiness", "Victim Business"),
-                ("SuspectGroup",   "Suspect Group"),
-                ("Employer",       "Employer"),
-            ],
 
             // ── Master Name Index ───────────────────────────────────────────────
             // NCIC SEX (person files). The Interstate Identification Index uses X for unknown.
@@ -440,15 +434,8 @@ public static partial class PicklistDefaults
                 ("XX", "Not Reported"),
             ],
 
-            // ── Master Organization Index ───────────────────────────────────────
-            PicklistTypes.OrganizationType =>
-            [
-                ("Gang",           "Gang"),
-                ("Club",           "Club"),
-                ("School",         "School"),
-                ("GovernmentBody", "Government Body"),
-                ("OtherAgency",    "Other Agency"),
-            ],
+            // The retired OrganizationType and OrganizationInvolvementRole lists (roadmap 1.13, D4) have no defaults, so no
+            // agency is seeded with them.
 
             // VehicleMake, VehicleStyle, PlateType, ScarMarkTattooType, ScarMarkTattooLocation,
             // GunType, GunMake and ArticleType: the skill gives only samples of these NCIC

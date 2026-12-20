@@ -165,6 +165,13 @@ internal static partial class ConfigurationImportPlan
             ImportRow TypeRow(ImportRowKind kind, string? reason, string? current = null, string? incoming = null) =>
                 new(ConfigurationSections.Picklists, type, type, kind, current, incoming, reason);
 
+            // A retired list (roadmap 1.13, D4): a file exported before it was retired would switch its items back on.
+            if (PicklistTypes.Retired.SwitchedOff.Contains(type))
+            {
+                rows.Add(TypeRow(ImportRowKind.Skipped,
+                    "A retired list: its items stay switched off, and a configuration file never changes it."));
+                continue;
+            }
             if (!PicklistTypes.All.Contains(type))
             {
                 rows.Add(TypeRow(ImportRowKind.Refused, $"{type} is not a picklist."));

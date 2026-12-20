@@ -17,6 +17,28 @@ public static class PicklistTypes
         /// with their ids. No longer an editable picklist.
         /// </summary>
         public const string InvestigativeUnit = "InvestigativeUnit";
+
+        /// <summary>
+        /// Retired (roadmap 1.13, D3, D4): "Gang, club, school, government body, other agency". No record read it, and a
+        /// "Gang" organization type in every agency's picklists was a designation waiting for a screen. An organization's
+        /// type is now a fixed code (<see cref="OrganizationTypes"/>). Its items stay in the table, switched off.
+        /// </summary>
+        public const string OrganizationType = "OrganizationType";
+
+        /// <summary>
+        /// Retired (roadmap 1.13, D4): "Victim business, suspect group, employer". No record read it; an organization on a
+        /// report keeps its <see cref="NameInvolvementRole"/>. Its items stay in the table, switched off.
+        /// </summary>
+        public const string OrganizationInvolvementRole = "OrganizationInvolvementRole";
+
+        /// <summary>
+        /// The retired lists whose items are kept, switched off (roadmap 1.13, D4, A2): every picklist command that adds,
+        /// changes, switches on or seeds an item, or sets the list's "required" setting, refuses them
+        /// (<c>picklist.retired</c>), a configuration import skips them and an export leaves them out, and a start-up step
+        /// switches off any item of them found on (<c>RetiredOrganizationPicklists</c>). Switching one off stays allowed.
+        /// </summary>
+        public static readonly IReadOnlySet<string> SwitchedOff =
+            new HashSet<string>(StringComparer.Ordinal) { OrganizationType, OrganizationInvolvementRole };
     }
 
     /// <summary>Kind of work logged on a case: victim contact, canvass, lab submission and so on.</summary>
@@ -61,7 +83,6 @@ public static class PicklistTypes
     public const string NameInvolvementRole         = "NameInvolvementRole";         // Victim, Suspect, Witness, ...
     public const string LocationInvolvementRole     = "LocationInvolvementRole";     // Occurred at, arrest location, ...
     public const string VehicleInvolvementRole      = "VehicleInvolvementRole";      // Suspect vehicle, towed, crash, ... (no Stolen or Recovered: property)
-    public const string OrganizationInvolvementRole = "OrganizationInvolvementRole"; // Victim business, suspect group, ...
 
     // Master Name Index (phase 2)
     public const string Ethnicity              = "Ethnicity";              // NCIC ETN (same values as NIBRS)
@@ -120,9 +141,6 @@ public static class PicklistTypes
     // Attachments (roadmap 1.8, D5): what a file on a record is, required by default (AttachmentTypeRequired).
     public const string AttachmentType = "AttachmentType";
 
-    // Master Organization Index (phase 6)
-    public const string OrganizationType = "OrganizationType"; // Gang, club, school, government body, other agency
-
     /// <summary>All known picklist types in a consistent order for admin UIs.</summary>
     public static readonly IReadOnlyList<string> All =
     [
@@ -153,7 +171,6 @@ public static class PicklistTypes
         NameInvolvementRole,
         LocationInvolvementRole,
         VehicleInvolvementRole,
-        OrganizationInvolvementRole,
         Ethnicity,
         SkinTone,
         NameIdentifierType,
@@ -192,6 +209,5 @@ public static class PicklistTypes
         EvidenceExternalParty,
         EvidenceCheckoutPurpose,
         AttachmentType,
-        OrganizationType
     ];
 }

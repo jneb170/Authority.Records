@@ -14,6 +14,7 @@ using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
 using Modules.Records.Application.PropertyItems;
@@ -238,6 +239,13 @@ public sealed record CreatedRecordResponse(long RecordNumber);
 /// </summary>
 /// <param name="DateOfBirth">A date (<c>1990-05-01</c>); a time or offset after it is ignored.</param>
 /// <param name="DeceasedDate">A date, like <see cref="DateOfBirth"/>.</param>
+/// <param name="OrganizationType">For an organization (<c>Business</c>), its type: one of <c>GET /names/organization-types</c>
+/// (roadmap 1.13). Refused on a person.</param>
+/// <param name="PremisesLocationId">For an organization, where it operates: a location in the jurisdiction's Master Location
+/// Index, kept as its primary address. Refused on a person.</param>
+/// <param name="CheckOrganizationFields">For an organization, check what the agency's <c>OrganizationRequiredFields</c>
+/// setting requires (its type by default), as the organization screens do; each missing one is a 400 on its field. Left out
+/// or null, nothing is checked, so a client that knows none of these fields is never refused.</param>
 public sealed record CreateNameRequest(
     string? NameType,
     string? LastOrBusinessName,
@@ -271,7 +279,10 @@ public sealed record CreateNameRequest(
     string? FingerprintClassification = null,
     string? ModusOperandi = null,
     IReadOnlyList<Guid>? ReviewedMatchNameIds = null,
-    string? NotDuplicateReason = null)
+    string? NotDuplicateReason = null,
+    string? OrganizationType = null,
+    Guid? PremisesLocationId = null,
+    bool? CheckOrganizationFields = null)
 {
     public CreateNameCommand ToCommand() => new(
         NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, MiddleName,
@@ -282,7 +293,8 @@ public sealed record CreateNameRequest(
         SocialSecurityNumber, IsCitizen, DeceasedDate,
         PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
         EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
-        ReviewedMatchNameIds, NotDuplicateReason);
+        ReviewedMatchNameIds, NotDuplicateReason,
+        OrganizationType, PremisesLocationId, CheckOrganizationFields ?? false);
 
     /// <summary>Never prints the SSN, licence or FBI number, so the request is safe in a log or exception message.</summary>
     public override string ToString() => $"{nameof(CreateNameRequest)} {{ NameType = {NameType} }}";
@@ -354,6 +366,27 @@ public sealed record UpdateNameRequest(
 
     /// <summary>Never prints the SSN, licence or FBI number, so the request is safe in a log or exception message.</summary>
     public override string ToString() => $"{nameof(UpdateNameRequest)} {{ NameType = {NameType} }}";
+}
+
+/// <summary>
+/// An organization's type and closed date (roadmap 1.13, D2, D5), saved under the name's lock. Both are replaced: one left
+/// out is cleared. Only this route changes them; <c>PUT /names/{id}</c> leaves them as they are.
+/// </summary>
+/// <param name="OrganizationType">One of <c>GET /names/organization-types</c>, or null for "type not recorded".</param>
+/// <param name="ClosedOn">When the organization closed or stopped operating (<c>2025-06-30</c>), not after today in the
+/// agency's time zone; null while it operates. A closed organization stays searchable and linkable.</param>
+/// <param name="CheckOrganizationFields">Refuse clearing the type when the agency's <c>OrganizationRequiredFields</c> setting
+/// requires it, as the organization screens do. Nothing else is checked on a save. Left out or null, nothing is.</param>
+/// <param name="ExpectedVersion">The <c>version</c> the name was read with. A save over a newer version is a 409
+/// <c>concurrency</c>. Required: left out, the save is a 400 <c>validation</c> naming <c>ExpectedVersion</c>.</param>
+public sealed record SaveOrganizationDetailsRequest(
+    string? OrganizationType = null,
+    DateOnly? ClosedOn = null,
+    bool? CheckOrganizationFields = null,
+    Guid? ExpectedVersion = null)
+{
+    public SaveOrganizationDetailsCommand ToCommand(Guid id) =>
+        new(id, OrganizationType, ClosedOn, ExpectedVersion, CheckOrganizationFields ?? false);
 }
 
 /// <summary>

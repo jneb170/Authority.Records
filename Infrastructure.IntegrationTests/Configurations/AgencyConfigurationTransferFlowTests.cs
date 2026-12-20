@@ -302,6 +302,29 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task An_export_leaves_out_the_retired_organization_lists()
+    {
+        // Roadmap 1.13 PR 2 (D4): their items stay in the table, switched off, but a new file never carries them, so no import
+        // can offer them back (an older file's are skipped).
+        _tenant.AgencyId = AgencyA;
+        await using (var db = CreateContext())
+        {
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.ArrestType, "ONVIEW", "On view", 1));
+            db.PicklistItems.Add(new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.Retired.OrganizationType, "Gang", "Gang", 1));
+            var off = new PicklistItem(JurisdictionId, AgencyA, PicklistTypes.Retired.OrganizationInvolvementRole, "Owner", "Owner", 1);
+            off.Deactivate();
+            db.PicklistItems.Add(off);
+            db.PicklistSettings.Add(new PicklistSetting(JurisdictionId, AgencyA, PicklistTypes.Retired.OrganizationType, true));
+            await db.SaveChangesAsync();
+        }
+
+        var document = await ExportAsync(new AdminUser());
+
+        Assert.Contains(document.Picklists!, p => p.Type == PicklistTypes.ArrestType);
+        Assert.All(PicklistTypes.Retired.SwitchedOff, type => Assert.DoesNotContain(document.Picklists!, p => p.Type == type));
+    }
+
+    [Fact]
     public async Task Picklists_and_roles_travel_and_absent_items_are_switched_off_not_deleted()
     {
         _tenant.AgencyId = AgencyA;

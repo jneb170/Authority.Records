@@ -1,3 +1,4 @@
+using Modules.Records.Application.Picklists;
 using Microsoft.EntityFrameworkCore;
 using MediatR;
 using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
@@ -22,6 +23,8 @@ public sealed class CreatePicklistItemHandler : IRequestHandler<CreatePicklistIt
 
     public async Task<Guid> Handle(CreatePicklistItemCommand request, CancellationToken cancellationToken)
     {
+        PicklistItemRules.EnsureNotRetired(request.PicklistType);
+
         // A list's defaults are seeded when it is first read; an item added to a list nobody has read yet would otherwise
         // stand alone, and the defaults would never come (a read seeds them only while the list is empty). The Picklists page
         // always reads first; an HTTP client need not (1.25 PR 14). Seeding first also refuses a default's code below.

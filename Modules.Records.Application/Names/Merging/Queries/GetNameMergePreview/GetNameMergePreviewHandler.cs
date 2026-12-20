@@ -166,7 +166,7 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
     private async Task<IReadOnlyList<NameMergeFieldDto>> FieldsAsync(Name first, Name second, CancellationToken cancellationToken)
     {
         var differing = NameMergeFields.For(first.NameType)
-            .Where(f => first.NameType == second.NameType || !f.PersonOnly)
+            .Where(f => first.NameType == second.NameType || (!f.PersonOnly && !f.OrganizationOnly))
             .Select(f => (Field: f, First: first.MergeValue(f.Key), Second: second.MergeValue(f.Key)))
             .Where(x => !string.Equals(x.First, x.Second, StringComparison.Ordinal))
             .ToList();
@@ -228,6 +228,8 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
                     : value;
             case NameMergeFieldKinds.Flag:
                 return value == "true" ? "Yes" : "No";
+            case NameMergeFieldKinds.OrganizationType:
+                return OrganizationTypes.Label(value);
             case NameMergeFieldKinds.Protected:
                 var digits = new string(value.Where(char.IsDigit).ToArray());
                 return digits.Length >= 4 ? $"•••-••-{digits[^4..]}" : "•••-••-••••";

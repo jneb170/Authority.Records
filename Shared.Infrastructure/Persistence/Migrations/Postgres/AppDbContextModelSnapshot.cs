@@ -1241,6 +1241,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateOnly?>("ClosedOn")
+                        .HasColumnType("date");
+
                     b.Property<Guid>("ContentVersion")
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
@@ -1338,6 +1341,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("OrganizationTypeCode")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
                     b.Property<string>("OtherPhone")
                         .HasMaxLength(25)
                         .HasColumnType("character varying(25)");
@@ -1431,6 +1438,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("JurisdictionId", "SuffixId");
 
                     b.HasIndex("JurisdictionId", "WeightLbs");
+
+                    b.HasIndex("JurisdictionId", "NameType", "OrganizationTypeCode");
 
                     b.ToTable("NameReadModels", (string)null);
                 });
@@ -6891,6 +6900,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid>("AgencyId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateOnly?>("ClosedOn")
+                        .HasColumnType("date");
+
                     b.Property<Guid>("ContentVersion")
                         .HasColumnType("uuid");
 
@@ -6998,6 +7010,10 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<string>("OrganizationTypeCode")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
 
                     b.Property<string>("OtherPhone")
                         .HasMaxLength(25)

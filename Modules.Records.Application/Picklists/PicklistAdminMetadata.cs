@@ -63,7 +63,6 @@ public static class PicklistAdminMetadata
         PicklistTypes.PropertyInvolvementRole => "What happened to property on a report. The six NIBRS types of loss (stolen, recovered, seized, damaged, burned, counterfeited) are fixed; local roles such as found or safekeeping are not reported to NIBRS.",
         PicklistTypes.PropertyValueSource => "Whose estimate a property value on a report is: owner, officer, receipt, insurer.",
         PicklistTypes.VehicleInvolvementRole => "The role a vehicle plays on a report: suspect vehicle, victim vehicle, towed and so on. A stolen or recovered vehicle is entered as property naming the vehicle, so Stolen and Recovered are refused here.",
-        PicklistTypes.OrganizationInvolvementRole => "The role an organization plays on a report: victim business, suspect group, employer.",
         PicklistTypes.Ethnicity => "NCIC and NIBRS ethnicity codes (H, N, U).",
         PicklistTypes.SkinTone => "NCIC skin tone codes (SKN).",
         PicklistTypes.NameIdentifierType => "Identifier types for a person: NCIC OLN, SOC, SID, FBI and miscellaneous-number (MNU) prefixes.",
@@ -87,7 +86,6 @@ public static class PicklistAdminMetadata
         PicklistTypes.GunType => "NCIC gun type codes (TYP). Load them from the NCIC code table on the list's page.",
         PicklistTypes.GunMake => "NCIC gun make codes (MAK). Load them from the NCIC code table on the list's page.",
         PicklistTypes.ArticleType => "NCIC article type codes (TYP). Load them from the NCIC code table on the list's page.",
-        PicklistTypes.OrganizationType => "Kinds of organization: gang, club, school, government body, other agency.",
         PicklistTypes.CaseActivityType => "Kinds of logged case work and tasks: victim contact, canvass, lab submission and so on.",
         PicklistTypes.ProsecutorOffice => "Prosecutor's offices the agency files cases with, such as the county or district attorney.",
         PicklistTypes.FilingChecklistItem => "What a prosecutor's filing packet must include beyond what the RMS generates: probable cause affidavit, lab results, media index and so on.",
@@ -117,7 +115,7 @@ public static class PicklistAdminMetadata
             or PicklistTypes.PremiseType or PicklistTypes.CoordinateSource
             => "mli",
         PicklistTypes.NameInvolvementRole or PicklistTypes.LocationInvolvementRole
-            or PicklistTypes.VehicleInvolvementRole or PicklistTypes.OrganizationInvolvementRole
+            or PicklistTypes.VehicleInvolvementRole
             or PicklistTypes.PropertyInvolvementRole or PicklistTypes.PropertyValueSource
             => "involvement",
         PicklistTypes.VehicleColor or PicklistTypes.VehicleMake or PicklistTypes.VehicleStyle or PicklistTypes.PlateType
@@ -129,8 +127,6 @@ public static class PicklistAdminMetadata
         PicklistTypes.EvidenceCategory or PicklistTypes.EvidencePackaging or PicklistTypes.EvidenceExternalParty
             or PicklistTypes.EvidenceCheckoutPurpose
             => "evidence",
-        PicklistTypes.OrganizationType
-            => "moi",
         PicklistTypes.ArrestType or PicklistTypes.Court or PicklistTypes.ViolationSourceType or PicklistTypes.ViolationGroup
             or PicklistTypes.SpeedBand or PicklistTypes.MovementViolation or PicklistTypes.ParkingViolation
             or PicklistTypes.EnvironmentFactor or PicklistTypes.CollisionConfiguration or PicklistTypes.IncidentSeverity
@@ -154,7 +150,6 @@ public static class PicklistAdminMetadata
         "mvi" => "Master Vehicle Index",
         "mpi" => "Master Property Index",
         "evidence" => "Property and Evidence",
-        "moi" => "Master Organization Index",
         _ => "Other Picklists"
     };
 
@@ -167,7 +162,6 @@ public static class PicklistAdminMetadata
         "mvi" => "Vehicle descriptors and statuses, using NCIC codes where they exist.",
         "mpi" => "Property, drug and firearm descriptors, using NIBRS and NCIC codes.",
         "evidence" => "Evidence custody values: categories, packaging, outside parties and check-out purposes.",
-        "moi" => "Organization types such as gangs, clubs and schools.",
         _ => "Additional dropdown sets that do not fit the main operational buckets yet."
     };
 
@@ -180,7 +174,6 @@ public static class PicklistAdminMetadata
         "mvi" => "MVI",
         "mpi" => "MPI",
         "evidence" => "Evidence",
-        "moi" => "MOI",
         _ => "Other"
     };
 
@@ -193,7 +186,6 @@ public static class PicklistAdminMetadata
         "mvi" => 4,
         "mpi" => 5,
         "evidence" => 6,
-        "moi" => 7,
         _ => 8
     };
 

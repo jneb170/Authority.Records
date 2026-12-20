@@ -390,6 +390,31 @@ public sealed class ConfigurationImportPlanTests
     }
 
     [Fact]
+    public void A_retired_organization_list_in_an_older_file_is_skipped_not_refused()
+    {
+        // Roadmap 1.13, D4: a file exported before the lists were retired names them with "Gang" on. Skipped, so the rest of the
+        // file still imports and nothing switches an item back on.
+        var stored = new List<StoredPicklistItem>
+        {
+            new(PicklistTypes.Retired.OrganizationType, "Gang", "Gang", 1, false, false),
+            new(PicklistTypes.ArrestType, "ONVIEW", "On view", 1, true, false),
+        };
+        var preview = Plan(WithSections(picklists:
+            [
+                new ExportedPicklist(PicklistTypes.Retired.OrganizationType, true, false, [new ExportedPicklistItem("Gang", "Gang", 1, true)]),
+                new ExportedPicklist(PicklistTypes.Retired.OrganizationInvolvementRole, null, false,
+                    [new ExportedPicklistItem("SuspectGroup", "Suspect Group", 1, true)]),
+                new ExportedPicklist(PicklistTypes.ArrestType, null, false, [new ExportedPicklistItem("ONVIEW", "On view", 1, true)]),
+            ]), Target(Stored(), items: stored));
+
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, PicklistTypes.Retired.OrganizationType).Kind);
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, PicklistTypes.Retired.OrganizationInvolvementRole).Kind);
+        Assert.DoesNotContain(preview.Rows, r => r.Key.StartsWith(PicklistTypes.Retired.OrganizationType + ":", StringComparison.Ordinal));
+        Assert.DoesNotContain(preview.Rows, r => r.Kind == ImportRowKind.Refused);
+        Assert.True(preview.CanImport);
+    }
+
+    [Fact]
     public void A_section_the_importer_may_not_change_is_skipped_whole()
     {
         var preview = Plan(WithSections(picklists: [new ExportedPicklist(PicklistTypes.ArrestType, null, false, [])], roles: []),

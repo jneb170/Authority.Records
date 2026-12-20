@@ -1,3 +1,4 @@
+using Modules.Records.Domain.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Modules.Records.Domain.Entities;
@@ -56,6 +57,10 @@ internal sealed class NameConfiguration : IEntityTypeConfiguration<Name>
         builder.Property(x => x.IsUnidentified).HasDefaultValue(false);
         builder.Property(x => x.FingerprintClassification).HasMaxLength(Name.FingerprintClassificationMaxLength).IsRequired(false);
         builder.Property(x => x.ModusOperandi).HasMaxLength(Name.ModusOperandiMaxLength).IsRequired(false);
+
+        // Organization-only (roadmap 1.13, D2, D5): a fixed code, null for "type not recorded", and a calendar date.
+        builder.Property(x => x.OrganizationTypeCode).HasMaxLength(OrganizationTypes.MaxLength).IsRequired(false);
+        builder.Property(x => x.ClosedOn).IsRequired(false);
 
         builder.Ignore(x => x.CurrentDescriptors);
         builder.Ignore(x => x.DescriptorTimeline);

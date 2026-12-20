@@ -3,6 +3,7 @@ using FluentValidation;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Organizations;
 
 namespace Modules.Records.Application.Names.Validators;
 
@@ -114,5 +115,14 @@ public sealed class CreateNameCommandValidator : AbstractValidator<CreateNameCom
         RuleFor(x => x.IsUnidentified)
             .Equal(false).WithMessage("Only a person can be marked unidentified.")
             .When(x => x.NameType != NameTypes.Person);
+
+        // An organization's own fields (roadmap 1.13, D2, D7).
+        RuleFor(x => x.OrganizationType).OrganizationType();
+        RuleFor(x => x.OrganizationType)
+            .Must(string.IsNullOrWhiteSpace).WithMessage("Only an organization has a type.")
+            .When(x => x.NameType == NameTypes.Person);
+        RuleFor(x => x.PremisesLocationId)
+            .Null().WithMessage("Only an organization has premises. A person's address is added to the name once it is created.")
+            .When(x => x.NameType == NameTypes.Person);
     }
 }

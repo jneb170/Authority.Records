@@ -1,3 +1,4 @@
+using Modules.Records.Application.Names.Organizations;
 using FluentValidation;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Names.Matching;
@@ -15,6 +16,9 @@ public sealed class GetNamesPageQueryValidator : AbstractValidator<GetNamesPageQ
         RuleFor(x => x.Criteria!.NameContains).MaximumLength(100)
             .Must(t => NameSearchTerm.WordCount(t) <= NameSearchTerm.MaxWords)
             .WithMessage($"Enter at most {NameSearchTerm.MaxWords} words.")
+            .When(x => x.Criteria is not null);
+        RuleFor(x => x.Criteria!.OrganizationType).OrganizationType()
+            .OverridePropertyName("OrganizationType")
             .When(x => x.Criteria is not null);
     }
 }
