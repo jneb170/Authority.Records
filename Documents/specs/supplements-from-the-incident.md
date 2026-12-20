@@ -102,7 +102,8 @@ Lane 5 of the demo sprint: what follows from supplements being everyone's.
   the user who wrote it (its link's creator), and while `Returned` by its writer and by whoever submitted the round that was
   returned, as a returned report is its creator's and its last submitter's; with the reviewer's comments and name. A
   submitter who is not one of its writers submitted it as a supervisor, so it is theirs only while their `case.supervise`
-  still covers the report, as submitting asks. Read from the links (the aggregate), only on reports the user can
+  still covers the report, as submitting asks. Someone who only changed a supplement's text (in Modify) may submit it too, but it is not
+  listed for them: it stays its writer's to finish. Read from the links (the aggregate), only on reports the user can
   see (`WhereVisibleTo`) and their `records.write` reaches (the scope submitting asks), in the agency, never on a voided or
   archived report (where supplements are not reviewed) and never a deleted supplement. Titles and comments are screened for
   victim pseudonyms as the other queues are. The home page shows it in "Reports needing you" for `records.write` with

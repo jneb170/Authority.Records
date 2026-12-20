@@ -46,7 +46,7 @@ internal static class DemoSupplements
                 .Where(i => i.AgencyId == agencyId && i.IncidentNum == ReportNumber && !i.IsDeleted)
                 .Select(i => (Guid?)i.Id)
                 .FirstOrDefaultAsync();
-            if (incidentId is not { } id || await WrittenAsync(db, id) is not null)
+            if (incidentId is not { } id)
                 return;
 
             var officer = await sp.GetRequiredService<UserManager<ApplicationUser>>().FindByEmailAsync(DemoOfficers.Ramirez.Email);
@@ -55,10 +55,12 @@ internal static class DemoSupplements
                 logger.LogWarning("Demo dataset: Ofc. Ramirez's account is missing, so the taproom report has no backup officer's supplement.");
                 return;
             }
+            var officerId = Guid.Parse(officer.Id);
+            if (await WrittenAsync(db, id, officerId) is not null)
+                return;
             // Named on the report as its assisting officer is what lets him write it. A database seeded before the officers of
             // record were (and not reset since) does not name him: it gets the supplement at its next reset, not a warning at
             // every start.
-            var officerId = Guid.Parse(officer.Id);
             if (!await db.OfficersOfRecord.IgnoreQueryFilters().AsNoTracking()
                     .AnyAsync(o => o.UserId == officerId && o.OwnerType == RestrictableRecordTypes.Incident && o.OwnerId == id))
             {
@@ -75,7 +77,7 @@ internal static class DemoSupplements
 
             await sender.Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, id, Title, Text, AsSupplement: true));
             // Submitted where the agency reviews supplements (the demo keeps the default); otherwise it needs no review.
-            if (await WrittenAsync(db, id) is { ReviewStatus: ReviewStatuses.NotSubmitted } written)
+            if (await WrittenAsync(db, id, officerId) is { ReviewStatus: ReviewStatuses.NotSubmitted } written)
                 await sender.Send(new SubmitSupplementForReviewCommand(id, written.NarrativeId));
         }
         catch (Exception ex)
@@ -84,13 +86,15 @@ internal static class DemoSupplements
         }
     }
 
-    /// <summary>The seeded supplement on the report, deleted or not, with its review state; null if it was never written.</summary>
-    private static async Task<(Guid NarrativeId, string ReviewStatus)?> WrittenAsync(AppDbContext db, Guid incidentId)
+    /// <summary>
+    /// The officer's supplement on the report, deleted or not, with its review state; null if he never wrote one. Found by its
+    /// writer, whom nobody else can be, not its title, which a visitor working the case may change.
+    /// </summary>
+    private static async Task<(Guid NarrativeId, string ReviewStatus)?> WrittenAsync(AppDbContext db, Guid incidentId, Guid officerId)
     {
         var found = await db.NarrativeLinks.IgnoreQueryFilters().AsNoTracking()
-            .Where(l => l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == incidentId && l.IsSupplement)
-            .Join(db.Narratives.IgnoreQueryFilters().AsNoTracking().Where(n => n.Title == Title),
-                l => l.NarrativeId, n => n.Id, (l, n) => new { l.NarrativeId, l.ReviewStatus })
+            .Where(l => l.OwnerType == NarrativeOwnerTypes.Incident && l.OwnerId == incidentId && l.IsSupplement && l.LinkedByUserId == officerId)
+            .Select(l => new { l.NarrativeId, l.ReviewStatus })
             .FirstOrDefaultAsync();
         return found is null ? null : (found.NarrativeId, found.ReviewStatus);
     }
