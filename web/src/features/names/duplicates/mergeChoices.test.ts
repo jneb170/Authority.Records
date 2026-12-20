@@ -105,8 +105,12 @@ describe('mergeChoices', () => {
     );
     expect(contactsLeftText(result)).toBeUndefined();
     expect(contactsLeftText({ ...result, contactsLeft: 1 })).toBe(
-      '1 organization contact stays naming No. 10002 because the organization already lists No. 10000 in that role, ' +
-        'or is No. 10000. It shows as No. 10000.',
+      '1 organization contact stays naming No. 10002, because its organization already lists No. 10000 in that role ' +
+        'or is No. 10000 itself.',
+    );
+    expect(contactsLeftText({ ...result, contactsLeft: 2 })).toBe(
+      '2 organization contacts stay naming No. 10002, because their organizations already list No. 10000 in that role ' +
+        'or are No. 10000 itself.',
     );
   });
 

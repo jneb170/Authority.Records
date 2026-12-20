@@ -66,6 +66,25 @@ internal sealed class NameMergeLinkView
             .Where(f => f.AgencyId == agencyId && incidents.Any(i => i.Id == f.IncidentId) && cases.Any(c => c.Id == f.CaseId));
     }
 
+    /// <summary>
+    /// How many of an organization's contact rows (roadmap 1.13, D14) name someone the user may see in the name index. A
+    /// contact is a second name, read only through the people view (A3), so a row naming a name hidden from the user (a
+    /// juvenile-only person, D19) is moved by a merge but neither counted in its preview nor in its result.
+    /// </summary>
+    public static async Task<int> VisibleContactRowsAsync(
+        IApplicationDbContext db, IReadOnlyCollection<NameOrganizationContact> rows, CancellationToken cancellationToken)
+    {
+        if (rows.Count == 0)
+            return 0;
+        var contactIds = rows.Select(r => r.ContactNameId).Distinct().ToList();
+        var visible = (await db.NameReadModels.AsNoTracking()
+            .WhereVisibleTo(db.Access)
+            .Where(n => contactIds.Contains(n.Id))
+            .Select(n => n.Id)
+            .ToListAsync(cancellationToken)).ToHashSet();
+        return rows.Count(r => visible.Contains(r.ContactNameId));
+    }
+
     /// <summary>Looks up, for the current user, the records behind <paramref name="links"/>.</summary>
     public static async Task<NameMergeLinkView> LoadAsync(
         IApplicationDbContext db,

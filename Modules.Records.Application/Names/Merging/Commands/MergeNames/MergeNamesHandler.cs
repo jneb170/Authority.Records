@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
@@ -253,6 +254,15 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             merge.Entries.Select(e => (e.Kind, e.ItemId, e.Detail)).Concat(left), cancellationToken);
         var reportLinks = merge.Entries.Count(e => NameMergeEntryKinds.IsReportLink(e.Kind) && view.Sees(e));
         var involvementsLeft = left.Count(l => view.Sees(l.Kind, l.ItemId, l.Detail));
+        // Detail rows moved, a contact row only where the reviewer may see its contact (D14, D19), as the preview counts them.
+        var movedRows = merge.EntriesOf(NameMergeEntryKinds.ProfileItem).ToList();
+        var movedContactIds = movedRows
+            .Where(e => e.Detail == NameProfileItemKinds.OrganizationContact && e.ItemId is not null)
+            .Select(e => e.ItemId!.Value)
+            .ToHashSet();
+        var detailRowsMoved = movedRows.Count - movedContactIds.Count
+            + await NameMergeLinkView.VisibleContactRowsAsync(
+                _db, survivor.OrganizationContacts.Where(c => movedContactIds.Contains(c.Id)).ToList(), cancellationToken);
 
         merge.Complete(reviewerAgencyId, linksByAgency);
         _db.NameMerges.Add(merge);
@@ -274,7 +284,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             survivor.RecordNumber,
             retired.RecordNumber,
             merge.EntriesOf(NameMergeEntryKinds.Field).Count(),
-            merge.EntriesOf(NameMergeEntryKinds.ProfileItem).Count(),
+            detailRowsMoved,
             reportLinks,
             photosMoved,
             involvementsLeft,
@@ -392,7 +402,8 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
     /// A merged name that is an organization's contact (roadmap 1.13, D14): other organizations' contact rows naming it now
     /// name the survivor, removed rows too, so the organization's history points at the surviving record. A move that would
     /// make the survivor its own contact, or give an organization the survivor twice in one role, leaves the row naming the
-    /// retired name (which shows as the survivor) and counts it, as the NIBRS link move does. Returns how many were left.
+    /// retired name (which shows as the survivor) and counts it, as the NIBRS link move does. Returns how many were left of
+    /// those the reviewer may see.
     /// </summary>
     private async Task<int> MoveOrganizationContactReferencesAsync(
         Guid jurisdictionId, Name survivor, Guid retiredId, NameMerge merge, Guid userId, CancellationToken cancellationToken)
@@ -408,14 +419,14 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             .Include(n => n.OrganizationContacts)
             .ToListAsync(cancellationToken);
 
-        var left = 0;
+        var leftByOwner = new Dictionary<Guid, int>();
         foreach (var owner in owners)
         {
             foreach (var row in owner.OrganizationContacts.Where(c => c.ContactNameId == retiredId).ToList())
             {
                 if (!row.IsRemoved && owner.HoldsContact(survivorId, row.RoleCode, row.Id))
                 {
-                    left++;
+                    leftByOwner[owner.Id] = leftByOwner.GetValueOrDefault(owner.Id) + 1;
                     continue;
                 }
 
@@ -423,6 +434,18 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
                 merge.Record(NameMergeEntryKinds.OrganizationContactReference, row.Id, owner.Id.ToString("D"));
             }
         }
+
+        // Only the rows of organizations the reviewer may see are counted (D19): a hidden or deleted one's row is left all the
+        // same, but saying so would say that it exists.
+        var leftOwnerIds = leftByOwner.Keys.ToList();
+        var visibleOwners = leftOwnerIds.Count == 0
+            ? []
+            : (await _db.NameReadModels.AsNoTracking()
+                .WhereVisibleTo(_db.Access)
+                .Where(n => leftOwnerIds.Contains(n.Id))
+                .Select(n => n.Id)
+                .ToListAsync(cancellationToken)).ToHashSet();
+        var left = leftByOwner.Where(o => visibleOwners.Contains(o.Key)).Sum(o => o.Value);
 
         // The survivor's own rows naming the retired name would make it its own contact: left where they are.
         left += survivor.OrganizationContacts.Count(c => !c.IsRemoved && c.ContactNameId == retiredId);

@@ -78,14 +78,15 @@ public static class OrganizationContactRoles
 
     /// <summary>
     /// The date a contact became due for review (D13): <paramref name="reviewMonths"/> after it was last reviewed, or after it
-    /// was recorded when never reviewed; null when the agency reviews none (0 months) or it is not due by
-    /// <paramref name="today"/>. Shown, never hidden: a stale key holder is still the best lead.
+    /// was recorded (<paramref name="recordedOn"/>, the reading agency's date of that instant) when never reviewed; null when
+    /// the agency reviews none (0 months) or it is not due by <paramref name="today"/>. Shown, never hidden: a stale key
+    /// holder is still the best lead.
     /// </summary>
-    public static DateOnly? DueForReviewSince(DateOnly? reviewedOn, DateTime recordedAtUtc, int reviewMonths, DateOnly today)
+    public static DateOnly? DueForReviewSince(DateOnly? reviewedOn, DateOnly recordedOn, int reviewMonths, DateOnly today)
     {
         if (reviewMonths <= 0)
             return null;
-        var due = (reviewedOn ?? DateOnly.FromDateTime(recordedAtUtc)).AddMonths(reviewMonths);
+        var due = (reviewedOn ?? recordedOn).AddMonths(reviewMonths);
         return due <= today ? due : null;
     }
 }

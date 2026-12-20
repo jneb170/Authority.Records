@@ -59,9 +59,17 @@ public sealed class NameOrganizationContact : NameProfileItem
     public bool IsSameAs(Guid contactNameId, string roleCode) =>
         ContactNameId == contactNameId && string.Equals(RoleCode, roleCode, StringComparison.Ordinal);
 
-    internal void Update(Guid contactNameId, string roleCode, DateTime? fromDate, DateTime? toDate, string? phone, SourceReport? source)
+    /// <summary>
+    /// A correction of the row. When it names another person the review date becomes <paramref name="today"/>: the one
+    /// correcting it vouches for the new name, and the old name's review says nothing about it (D13).
+    /// </summary>
+    internal void Update(
+        Guid contactNameId, string roleCode, DateTime? fromDate, DateTime? toDate, string? phone, SourceReport? source, DateOnly today)
     {
+        var otherName = contactNameId != ContactNameId;
         Set(contactNameId, roleCode, fromDate, toDate, phone);
+        if (otherName)
+            ReviewedOn = today;
         TakeSource(source);
     }
 
@@ -78,24 +86,28 @@ public sealed class NameOrganizationContact : NameProfileItem
     }
 
     /// <summary>
-    /// A merge kept this row once for the same contact in the same role on both records (D14): it takes the earlier start
-    /// and the later review of the two. Returns false when neither changes.
+    /// A merge kept this row once for the same contact in the same role on both records (D14): it takes the earlier start,
+    /// the later end (no end, a part still held, outlasts any) and the later review of the two. Returns false when none
+    /// changes.
     /// </summary>
     internal bool KeepOnceWith(NameOrganizationContact other)
     {
         var fromDate = Earlier(FromDate, other.FromDate);
+        var toDate = ToDate is null || other.ToDate is null ? null : ToDate > other.ToDate ? ToDate : other.ToDate;
         var reviewedOn = Later(ReviewedOn, other.ReviewedOn);
-        if (fromDate == FromDate && reviewedOn == ReviewedOn)
+        if (fromDate == FromDate && toDate == ToDate && reviewedOn == ReviewedOn)
             return false;
         FromDate = fromDate;
+        ToDate = toDate;
         ReviewedOn = reviewedOn;
         return true;
     }
 
-    /// <summary>An unmerge puts back the start and review dates a merge changed (D14).</summary>
-    internal void RestoreDates(DateTime? fromDate, DateOnly? reviewedOn)
+    /// <summary>An unmerge puts back the start, end and review dates a merge changed (D14).</summary>
+    internal void RestoreDates(DateTime? fromDate, DateTime? toDate, DateOnly? reviewedOn)
     {
         FromDate = fromDate;
+        ToDate = toDate;
         ReviewedOn = reviewedOn;
     }
 

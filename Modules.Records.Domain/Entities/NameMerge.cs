@@ -263,8 +263,8 @@ public static class NameMergeEntryKinds
 
     /// <summary>
     /// A survivor's contact row that a merge kept once for the same contact in the same role on both organizations, taking
-    /// the earlier start and the later review (roadmap 1.13, D14). Previous and merged values hold the row's start and
-    /// review dates before and after, for the unmerge.
+    /// the earlier start, the later end and the later review (roadmap 1.13, D14). Previous and merged values hold the row's
+    /// start, review and end dates before and after, for the unmerge.
     /// </summary>
     public const string KeptContact = "KeptContact";
 

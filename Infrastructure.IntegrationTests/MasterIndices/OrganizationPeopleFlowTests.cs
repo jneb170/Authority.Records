@@ -10,6 +10,7 @@ using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.SaveNameAddress;
 using Modules.Records.Application.Names.Commands.SaveNameEmployer;
+using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Commands.UnmergeName;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
@@ -201,12 +202,15 @@ public sealed class OrganizationPeopleFlowTests : MasterIndexHarness
         var preview = await Send(new GetNameMergePreviewQuery(await NumberOfAsync(club), await NumberOfAsync(otherClub)));
         Assert.NotNull(preview);
         Assert.DoesNotContain(juvenileText, JsonSerializer.Serialize(preview));
+        // Nor does it count the juvenile's row among the club's detail rows: three rows, two the reviewer may see.
+        Assert.Equal(2, preview.First.DetailRows);
         Assert.Empty((await Send(new GetNameProfileQuery(adult)))!.Organizations.Where(o => o.OrganizationNameId != club));
 
-        // The author still sees the juvenile.
+        // The author still sees the juvenile, and the merge preview counts the row.
         ActAs(UserA, AgencyA);
-        ActWith(Officer);
+        ActWith(Officer.Append(Permissions.NameMerge).ToHashSet());
         Assert.Contains(await PeopleAsync(club), p => p.NameId == juvenile);
+        Assert.Equal(3, (await Send(new GetNameMergePreviewQuery(await NumberOfAsync(club), await NumberOfAsync(otherClub))))!.First.DetailRows);
     }
 
     [Fact]
@@ -266,6 +270,73 @@ public sealed class OrganizationPeopleFlowTests : MasterIndexHarness
         Assert.Equal(2, (await PeopleAsync(bookstore)).Count);
     }
 
+    [Fact]
+    public async Task Undoing_an_organization_merge_is_refused_while_the_type_it_restores_cannot_hold_a_role_added_since()
+    {
+        var church = await OrganizationAsync("Grace Fellowship", OrganizationTypes.Religious);
+        var bookstore = await OrganizationAsync("Grace Fellowship Books", OrganizationTypes.Business);
+        var result = await Send(new MergeNamesCommand(church, bookstore, [NameMergeFields.OrganizationTypeCode], "Same organization"));
+        // Now a business, the church took an owner, which a religious organization does not hold.
+        await ContactAsync(church, await CreateNameAsync("Hutchins", "Glen", Adult), OrganizationContactRoles.Owner);
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() => Send(new UnmergeNameCommand(result.MergeId, "Two organizations")));
+
+        Assert.Equal("name.merge.contact-role", refused.Code);
+        await using var db = CreateDb();
+        Assert.Equal(church, await db.Names.IgnoreQueryFilters().Where(n => n.Id == bookstore).Select(n => n.MergedIntoNameId).SingleAsync());
+    }
+
+    [Fact]
+    public async Task Contacts_left_by_a_merge_are_counted_only_for_organizations_the_reviewer_may_see()
+    {
+        var survivor = await CreateNameAsync("Ybarra", "Marisol", Adult);
+        var retired = await CreateNameAsync("Ybarra", "Marisol E", Adult);
+        var seen = await OrganizationAsync("7-Eleven");
+        var deleted = await OrganizationAsync("Old Video");
+        foreach (var organization in new[] { seen, deleted })
+        {
+            await ContactAsync(organization, survivor, OrganizationContactRoles.Manager);
+            await ContactAsync(organization, retired, OrganizationContactRoles.Manager);
+        }
+        await Send(new SoftDeleteNameCommand(deleted));
+
+        var result = await Send(new MergeNamesCommand(survivor, retired, [], "Same person: same licence"));
+
+        // Both rows naming the retired record stay; only the one the reviewer may see is counted.
+        Assert.Equal(1, result.ContactsLeft);
+        await using var db = CreateDb();
+        Assert.Equal(2, await db.Set<NameOrganizationContact>().CountAsync(c => c.ContactNameId == retired && c.RemovedAtUtc == null));
+    }
+
+    // ── Paging and dates ────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task The_people_view_pages_without_repeating_a_row_and_a_part_not_yet_started_is_not_current()
+    {
+        var pharmacy = await OrganizationAsync("Walgreens");
+        var people = new List<Guid>();
+        foreach (var given in new[] { "Ana", "Ben", "Cruz" })
+        {
+            var person = await CreateNameAsync("Ybarra", given, Adult);
+            people.Add(person);
+            await ContactAsync(pharmacy, person, OrganizationContactRoles.KeyHolder);
+        }
+        var starting = await ContactAsync(pharmacy, people[0], OrganizationContactRoles.EmergencyContact);
+        // A start after the agency's today (a row typed in late, or one whose start a merge kept) is not held yet.
+        await using (var db = CreateDb())
+            await db.Set<NameOrganizationContact>().Where(c => c.Id == starting)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.FromDate, DateTime.UtcNow.Date.AddDays(10)));
+
+        var pageOne = (await Send(new GetOrganizationPeopleQuery(pharmacy, 1, 2)))!;
+        var pageTwo = (await Send(new GetOrganizationPeopleQuery(pharmacy, 2, 2)))!;
+
+        Assert.Equal(4, pageOne.TotalCount);
+        var rows = pageOne.Items.Concat(pageTwo.Items).ToList();
+        Assert.Equal(4, rows.Select(r => r.ContactItemId).Distinct().Count());
+        Assert.False(rows.Single(r => r.ContactItemId == starting).IsCurrent);
+        Assert.All(rows.Where(r => r.ContactItemId != starting), r => Assert.True(r.IsCurrent));
+    }
+
     // ── Sources and recorders (D15) ─────────────────────────────────────────
 
     [Fact]
@@ -319,14 +390,21 @@ public sealed class OrganizationPeopleFlowTests : MasterIndexHarness
         var pharmacy = await OrganizationAsync("Walgreens");
         var person = await CreateNameAsync("Hutchins", "Glen", Adult);
         var contact = await ContactAsync(pharmacy, person, OrganizationContactRoles.EmergencyContact);
-        var recorded = DateTime.UtcNow.AddMonths(-14);
+        // Recorded at 03:30 UTC, still the evening before in the agency's zone: the review counts from that evening's date.
+        var recorded = DateTime.SpecifyKind(DateTime.UtcNow.Date.AddMonths(-14).AddHours(3).AddMinutes(30), DateTimeKind.Utc);
         await BackdateAsync(contact, recorded);
+        DateOnly AgencyDateOf(DateTime utc)
+        {
+            using var scope = Provider.CreateScope();
+            var zone = scope.ServiceProvider.GetRequiredService<IAgencyWallClock>().EntryZone(null);
+            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, zone));
+        }
 
         // Agency A never asks for a review; agency B keeps the default twelve months.
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.OrganizationContactReviewMonths, "0"));
         Assert.Null(Assert.Single(await PeopleAsync(pharmacy)).DueForReviewSince);
         ActAs(UserB, AgencyB);
-        Assert.Equal(DateOnly.FromDateTime(recorded).AddMonths(12), Assert.Single(await PeopleAsync(pharmacy)).DueForReviewSince);
+        Assert.Equal(AgencyDateOf(recorded).AddMonths(12), Assert.Single(await PeopleAsync(pharmacy)).DueForReviewSince);
         Assert.NotNull(Assert.Single((await Send(new GetNameProfileQuery(person)))!.Organizations).DueForReviewSince);
 
         await Send(new ReviewOrganizationContactCommand(pharmacy, contact));
@@ -375,6 +453,20 @@ public sealed class OrganizationPeopleFlowTests : MasterIndexHarness
         Assert.All(new[] { pharmacy, clinic, keyHolder, emergency }, id => Assert.True(Names(row, id)));
         Assert.False(Names(row, formerKeyHolder));
         Assert.False(Names(row, manager));
+
+        // An organization whose secondary location is the store is there; one merged into another record is not, nor the
+        // record it was merged into, which kept its own premises (the merge chose no field).
+        var annex = await OrganizationAsync("Walgreens Annex", OrganizationTypes.Business);
+        await using (var db = CreateDb())
+        {
+            await db.Names.Where(n => n.Id == annex).ExecuteUpdateAsync(u => u.SetProperty(n => n.SecondaryLocationId, (Guid?)store));
+            await db.NameReadModels.Where(n => n.Id == annex).ExecuteUpdateAsync(u => u.SetProperty(n => n.SecondaryLocationId, (Guid?)store));
+        }
+        var survivor = await OrganizationAsync("Walgreens Pharmacy", premises: await CreateLocationAsync("Elm St", "Plano"));
+        var merged = await OrganizationAsync("Walgreens #4412", premises: store);
+        await Send(new MergeNamesCommand(survivor, merged, [], "Same store"));
+        var ids = (await Send(new GetLocationOrganizationsQuery(store)))!.Page.Items.Select(o => o.NameId).ToHashSet();
+        Assert.Equal(new HashSet<Guid> { annex, clinic, pharmacy }, ids);
 
         // A reader who may not read names gets an empty page, and a location that is not there is null.
         ActWith(Everything.Where(p => p != Permissions.NameRead).ToHashSet());

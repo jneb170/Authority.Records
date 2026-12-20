@@ -107,7 +107,7 @@ public sealed class NameOrganizationContactTests
         var other = Add(organization, Guid.NewGuid(), OrganizationContactRoles.KeyHolder);
 
         Assert.Equal("name.profile.duplicate", Assert.Throws<DomainException>(() =>
-            organization.UpdateOrganizationContact(other.Id, person, OrganizationContactRoles.KeyHolder, null, null, null, null, Context)).Code);
+            organization.UpdateOrganizationContact(other.Id, person, OrganizationContactRoles.KeyHolder, null, null, null, null, Today, Context)).Code);
     }
 
     [Fact]
@@ -211,13 +211,29 @@ public sealed class NameOrganizationContactTests
     [Fact]
     public void DueForReview_CountsFromTheLastReview_OrTheRecordingWhenNeverReviewed()
     {
-        var recorded = new DateTime(2025, 9, 20, 15, 0, 0, DateTimeKind.Utc);
+        var recorded = new DateOnly(2025, 9, 20);
 
         Assert.Equal(new DateOnly(2026, 9, 20), OrganizationContactRoles.DueForReviewSince(null, recorded, 12, Today));
         Assert.Null(OrganizationContactRoles.DueForReviewSince(new DateOnly(2026, 1, 5), recorded, 12, Today));
         Assert.Equal(new DateOnly(2026, 7, 5), OrganizationContactRoles.DueForReviewSince(new DateOnly(2026, 1, 5), recorded, 6, Today));
         // 0 months: never due.
         Assert.Null(OrganizationContactRoles.DueForReviewSince(null, recorded, 0, Today));
+    }
+
+    [Fact]
+    public void CorrectingAContactToAnotherPerson_SetsTheReviewToToday_AndOtherCorrectionsKeepIt()
+    {
+        var organization = Organization();
+        var row = Add(organization, Guid.NewGuid(), OrganizationContactRoles.KeyHolder);
+        organization.ReviewOrganizationContact(row.Id, new DateOnly(2025, 1, 10), Context);
+
+        organization.UpdateOrganizationContact(row.Id, row.ContactNameId, OrganizationContactRoles.KeyHolder,
+            new DateTime(2021, 3, 1), null, "972-555-0191", null, Today, Context);
+        Assert.Equal(new DateOnly(2025, 1, 10), row.ReviewedOn);
+
+        organization.UpdateOrganizationContact(row.Id, Guid.NewGuid(), OrganizationContactRoles.KeyHolder,
+            new DateTime(2021, 3, 1), null, "972-555-0191", null, Today, Context);
+        Assert.Equal(Today, row.ReviewedOn);
     }
 
     // ── Merge, unmerge and relink (D14) ─────────────────────────────────────
@@ -263,6 +279,69 @@ public sealed class NameOrganizationContactTests
         Assert.Equal(new DateTime(2022, 5, 1), mine.FromDate);
         Assert.Equal(new DateOnly(2025, 1, 10), mine.ReviewedOn);
         Assert.Same(theirs, Assert.Single(retired.OrganizationContacts));
+    }
+
+    [Fact]
+    public void Merge_KeepsTheLaterEnd_ARoleStillHeldOutlastingAnEndedOne_AndUnmergeRestoresIt()
+    {
+        var survivor = Organization("Walgreens");
+        var retired = Organization("Walgreens #4412");
+        var person = Guid.NewGuid();
+        var mine = Add(survivor, person, OrganizationContactRoles.Manager, new DateTime(2019, 1, 1), new DateTime(2023, 4, 30));
+        Add(retired, person, OrganizationContactRoles.Manager, new DateTime(2023, 5, 1));
+
+        var merge = Merge(survivor, retired);
+
+        Assert.Equal(new DateTime(2019, 1, 1), mine.FromDate);
+        Assert.Null(mine.ToDate);
+        Assert.True(mine.IsCurrentOn(Today));
+
+        survivor.Unmerge(retired, merge, "Two stores", Context, Timeout);
+
+        Assert.Equal(new DateTime(2023, 4, 30), mine.ToDate);
+    }
+
+    [Fact]
+    public void Merge_OfTwoEndedRows_KeepsTheLaterEnd()
+    {
+        var survivor = Organization("Walgreens");
+        var retired = Organization("Walgreens #4412");
+        var person = Guid.NewGuid();
+        var mine = Add(survivor, person, OrganizationContactRoles.Manager, new DateTime(2019, 1, 1), new DateTime(2020, 6, 30));
+        Add(retired, person, OrganizationContactRoles.Manager, new DateTime(2020, 7, 1), new DateTime(2022, 2, 28));
+
+        Merge(survivor, retired);
+
+        Assert.Equal(new DateTime(2022, 2, 28), mine.ToDate);
+    }
+
+    [Fact]
+    public void Unmerge_IsRefused_WhenTheTypeItRestoresCannotHoldARoleAddedSince()
+    {
+        var survivor = Organization("Grace Fellowship", OrganizationTypes.Religious);
+        var retired = Organization("Grace Fellowship Bookstore", OrganizationTypes.Business);
+        var merge = Merge(survivor, retired, NameMergeFields.OrganizationTypeCode);
+        // Since the merge, the survivor (now a business) took an owner, which a religious organization does not hold.
+        Add(survivor, Guid.NewGuid(), OrganizationContactRoles.Owner);
+
+        var ex = Assert.Throws<DomainException>(() => survivor.Unmerge(retired, merge, "Two places", Context, Timeout));
+
+        Assert.Equal("name.merge.contact-role", ex.Code);
+        Assert.False(merge.IsUndone);
+        Assert.Equal(survivor.Id, retired.MergedIntoNameId);
+    }
+
+    [Fact]
+    public void Unmerge_IsRefused_WhenARowGivenBackWasCorrectedToARoleTheRetiredTypeCannotHold()
+    {
+        var survivor = Organization("Walgreens", OrganizationTypes.Business);
+        var retired = Organization("Walgreens Community Room", OrganizationTypes.Other);
+        var row = Add(retired, Guid.NewGuid(), OrganizationContactRoles.KeyHolder);
+        var merge = Merge(survivor, retired);
+        survivor.UpdateOrganizationContact(row.Id, row.ContactNameId, OrganizationContactRoles.Manager, null, null, null, null, Today, Context);
+
+        Assert.Equal("name.merge.contact-role", Assert.Throws<DomainException>(() =>
+            survivor.Unmerge(retired, merge, "Two places", Context, Timeout)).Code);
     }
 
     [Fact]

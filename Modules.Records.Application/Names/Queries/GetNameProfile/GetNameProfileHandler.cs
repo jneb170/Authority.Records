@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Organizations.People;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.History;
@@ -134,10 +135,9 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
 
         var agencyId = _tenantProvider.GetAgencyId();
         var today = DateOnly.FromDateTime(_clock.Now);
-        var reviewMonths = contactRows.Count == 0
-            ? 0
-            : (await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken))
-                .EffectiveInt(ConfigurationKeys.OrganizationContactReviewMonths);
+        var review = contactRows.Count == 0
+            ? new OrganizationPeopleRules.ReviewRule(0, today, _clock.EntryZone(null))
+            : await OrganizationPeopleRules.ReviewRuleAsync(_dbContext, _tenantProvider, _clock, cancellationToken);
         // Who recorded a contact is shown only to the agency that recorded it (D15).
         OrganizationRowProvenanceDto ContactProvenance(NameOrganizationContact c)
         {
@@ -214,7 +214,7 @@ public sealed class GetNameProfileHandler : IRequestHandler<GetNameProfileQuery,
                     x.Organization.OrganizationTypeCode, x.Organization.ClosedOn,
                     x.Row.RoleCode, OrganizationContactRoles.Label(x.Row.RoleCode),
                     x.Row.FromDate, x.Row.ToDate, x.Row.IsCurrentOn(today), x.Row.Phone, x.Row.ReviewedOn,
-                    OrganizationContactRoles.DueForReviewSince(x.Row.ReviewedOn, x.Row.RecordedAtUtc, reviewMonths, today),
+                    review.DueSince(x.Row),
                     ContactProvenance(x.Row)))
                 .ToList());
     }

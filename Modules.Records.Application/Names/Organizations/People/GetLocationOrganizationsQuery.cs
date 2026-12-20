@@ -55,7 +55,8 @@ public sealed class GetLocationOrganizationsHandler : IRequestHandler<GetLocatio
                 .AnyAsync(l => l.Id == locationId && l.JurisdictionId == jurisdictionId, cancellationToken))
             return null;
 
-        var (reviewMonths, today) = await OrganizationPeopleRules.ReviewRuleAsync(_db, _tenantProvider, _clock, cancellationToken);
+        var review = await OrganizationPeopleRules.ReviewRuleAsync(_db, _tenantProvider, _clock, cancellationToken);
+        var today = review.Today;
         var todayDate = today.ToDateTime(TimeOnly.MinValue);
 
         // Premises rows at the location in force today, through the name aggregate (its filters apply to the organization).
@@ -116,7 +117,7 @@ public sealed class GetLocationOrganizationsHandler : IRequestHandler<GetLocatio
                     contact.Id, name.Id, name.RecordNumber, name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName,
                     contact.RoleCode, OrganizationContactRoles.Label(contact.RoleCode),
                     contact.Phone, name.PrimaryPhone, contact.ReviewedOn,
-                    OrganizationContactRoles.DueForReviewSince(contact.ReviewedOn, contact.RecordedAtUtc, reviewMonths, today)));
+                    review.DueSince(contact)));
             }
 
             return new LocationOrganizationDto(

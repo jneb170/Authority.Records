@@ -8,6 +8,7 @@ using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Names.Organizations.People;
 
@@ -79,14 +80,14 @@ public sealed class GetOrganizationPeopleHandler : IRequestHandler<GetOrganizati
 
         var names = await OrganizationPeopleRules.NamesNowAsync(_db, jurisdictionId,
             contacts.Select(c => c.ContactNameId).Concat(employees.Select(e => e.NameId)), cancellationToken);
-        var sources = await OrganizationPeopleRules.SourceScreen.LoadAsync(_db, _currentUser,
-            contacts.Select(c => (c.SourceOwnerType, c.SourceOwnerId)).Concat(employees.Select(e => (e.SourceOwnerType, e.SourceOwnerId))),
-            cancellationToken);
-        var (reviewMonths, today) = await OrganizationPeopleRules.ReviewRuleAsync(_db, _tenantProvider, _clock, cancellationToken);
+        var review = await OrganizationPeopleRules.ReviewRuleAsync(_db, _tenantProvider, _clock, cancellationToken);
+        var today = review.Today;
         var agencyId = _tenantProvider.GetAgencyId();
-        bool Current(DateTime? toDate) => toDate is not { } to || DateOnly.FromDateTime(to) >= today;
+        // Held today: started by today (or no start recorded) and not ended before it, as a contact row's IsCurrentOn.
+        bool Current(DateTime? fromDate, DateTime? toDate) =>
+            (toDate is not { } to || DateOnly.FromDateTime(to) >= today) && (fromDate is not { } from || DateOnly.FromDateTime(from) <= today);
 
-        var rows = new List<OrganizationPersonDto>();
+        var rows = new List<Row>();
         var contactsShown = new HashSet<(Guid, string)>();
         // A row naming the contact directly before one a merge left naming a record merged into them, which then shows once.
         foreach (var contact in contacts.OrderByDescending(c => names.TryGetValue(c.ContactNameId, out var n) && n.Id == c.ContactNameId))
@@ -94,29 +95,19 @@ public sealed class GetOrganizationPeopleHandler : IRequestHandler<GetOrganizati
             if (!names.TryGetValue(contact.ContactNameId, out var name) || name.Id == organization.Id
                 || !contactsShown.Add((name.Id, contact.RoleCode)))
                 continue;
-            rows.Add(new OrganizationPersonDto(
-                OrganizationPersonKinds.Contact, contact.Id,
-                name.Id, name.RecordNumber, name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName,
-                contact.RoleCode, OrganizationContactRoles.Label(contact.RoleCode), null,
-                contact.FromDate, contact.ToDate, Current(contact.ToDate),
-                contact.Phone, contact.ReviewedOn,
-                OrganizationContactRoles.DueForReviewSince(contact.ReviewedOn, contact.RecordedAtUtc, reviewMonths, today),
-                sources.Provenance(contact.RecordedAtUtc, contact.RecordedByAgencyId == agencyId ? contact.RecordedByUserId : null,
-                    contact.SourceOwnerType, contact.SourceOwnerId, contact.ContactNameId, name.Id)));
+            rows.Add(new Row(OrganizationPersonKinds.Contact, contact, name, contact.RoleCode, null,
+                contact.FromDate, contact.ToDate, Current(contact.FromDate, contact.ToDate)));
         }
 
-        foreach (var employee in employees)
+        // The same person with the same occupation and dates shows once (two employer rows a person merge left on one record).
+        var employeesShown = new HashSet<(Guid, string?, DateTime?, DateTime?)>();
+        foreach (var employee in employees.OrderBy(e => e.RecordedAtUtc).ThenBy(e => e.Id))
         {
-            if (!names.TryGetValue(employee.NameId, out var name) || name.Id == organization.Id)
+            if (!names.TryGetValue(employee.NameId, out var name) || name.Id == organization.Id
+                || !employeesShown.Add((name.Id, employee.Occupation?.Trim().ToUpperInvariant(), employee.FromDate, employee.ToDate)))
                 continue;
-            // An employer row records no agency, so who recorded it is not shown here; the person's own page shows it.
-            rows.Add(new OrganizationPersonDto(
-                OrganizationPersonKinds.Employee, null,
-                name.Id, name.RecordNumber, name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName,
-                null, null, employee.Occupation,
-                employee.FromDate, employee.ToDate, Current(employee.ToDate),
-                null, null, null,
-                sources.Provenance(employee.RecordedAtUtc, null, employee.SourceOwnerType, employee.SourceOwnerId, employee.NameId, name.Id)));
+            rows.Add(new Row(OrganizationPersonKinds.Employee, employee, name, null, employee.Occupation,
+                employee.FromDate, employee.ToDate, Current(employee.FromDate, employee.ToDate)));
         }
 
         var roleOrder = OrganizationContactRoles.All.ToList();
@@ -125,15 +116,48 @@ public sealed class GetOrganizationPeopleHandler : IRequestHandler<GetOrganizati
             .ThenBy(r => r.Role is null ? int.MaxValue : roleOrder.IndexOf(r.Role))
             .ThenByDescending(r => r.IsCurrent)
             .ThenByDescending(r => r.FromDate ?? DateTime.MinValue)
-            .ThenBy(r => r.LastOrBusinessName, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(r => r.FirstName, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(r => r.RecordNumber)
-            .ThenBy(r => r.ContactItemId)
+            .ThenBy(r => r.Name.LastOrBusinessName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.Name.FirstName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(r => r.Name.RecordNumber)
+            .ThenBy(r => r.Item.Id) // a stable order, so no row shows on two pages or none
             .ToList();
 
         var lastPage = Math.Max(1, (int)Math.Ceiling(ordered.Count / (double)request.PageSize));
         var page = Math.Clamp(request.PageNumber, 1, lastPage);
+        var shown = ordered.Skip((page - 1) * request.PageSize).Take(request.PageSize).ToList();
+
+        // Only the page's sources are screened.
+        var sources = await OrganizationPeopleRules.SourceScreen.LoadAsync(_db, _currentUser,
+            shown.Select(r => (r.Item.SourceOwnerType, r.Item.SourceOwnerId)), cancellationToken);
+        var items = shown.Select(r =>
+        {
+            var name = r.Name;
+            if (r.Item is NameOrganizationContact contact)
+                return new OrganizationPersonDto(
+                    OrganizationPersonKinds.Contact, contact.Id,
+                    name.Id, name.RecordNumber, name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName,
+                    contact.RoleCode, OrganizationContactRoles.Label(contact.RoleCode), null,
+                    contact.FromDate, contact.ToDate, r.IsCurrent,
+                    contact.Phone, contact.ReviewedOn,
+                    review.DueSince(contact),
+                    sources.Provenance(contact.RecordedAtUtc, contact.RecordedByAgencyId == agencyId ? contact.RecordedByUserId : null,
+                        contact.SourceOwnerType, contact.SourceOwnerId, contact.ContactNameId, name.Id));
+            // An employer row records no agency, so who recorded it is not shown here; the person's own page shows it.
+            var employee = (NameEmployer)r.Item;
+            return new OrganizationPersonDto(
+                OrganizationPersonKinds.Employee, null,
+                name.Id, name.RecordNumber, name.NameType, name.LastOrBusinessName, name.FirstName, name.MiddleName,
+                null, null, employee.Occupation,
+                employee.FromDate, employee.ToDate, r.IsCurrent,
+                null, null, null,
+                sources.Provenance(employee.RecordedAtUtc, null, employee.SourceOwnerType, employee.SourceOwnerId, employee.NameId, name.Id));
+        }).ToList();
+
         return new PagedResult<OrganizationPersonDto>(
-            ordered.Skip((page - 1) * request.PageSize).Take(request.PageSize).ToList(), ordered.Count, page, request.PageSize);
+            items, ordered.Count, page, request.PageSize);
     }
+
+    private sealed record Row(
+        string Kind, NameProfileItem Item, OrganizationPeopleRules.ShownName Name, string? Role, string? Occupation,
+        DateTime? FromDate, DateTime? ToDate, bool IsCurrent);
 }

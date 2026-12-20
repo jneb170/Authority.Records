@@ -57,15 +57,18 @@ public sealed class SaveNameOrganizationContactHandler : IRequestHandler<SaveNam
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyWallClock _clock;
 
     public SaveNameOrganizationContactHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        IAgencyWallClock clock)
     {
         _dbContext           = dbContext;
         _tenantProvider      = tenantProvider;
         _modificationContext = modificationContext;
+        _clock               = clock;
     }
 
     public async Task<Guid> Handle(SaveNameOrganizationContactCommand request, CancellationToken cancellationToken)
@@ -83,7 +86,7 @@ public sealed class SaveNameOrganizationContactHandler : IRequestHandler<SaveNam
         if (request.ItemId is { } itemId)
         {
             name.UpdateOrganizationContact(itemId, request.ContactNameId, request.Role, request.FromDate, request.ToDate,
-                request.Phone, source, _modificationContext);
+                request.Phone, source, DateOnly.FromDateTime(_clock.Now), _modificationContext);
             id = itemId;
         }
         else

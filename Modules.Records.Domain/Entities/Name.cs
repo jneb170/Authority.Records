@@ -712,7 +712,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     /// <summary>Corrects a contact (D11), under the same rules as <see cref="AddOrganizationContact"/>.</summary>
     public void UpdateOrganizationContact(
         Guid itemId, Guid contactNameId, string role, DateTime? fromDate, DateTime? toDate, string? phone,
-        SourceReport? source, IModificationContext context)
+        SourceReport? source, DateOnly today, IModificationContext context)
     {
         EnsureCanEditProfile(NameProfileItemKinds.OrganizationContact, context);
         var item = Current(_organizationContacts, itemId);
@@ -721,7 +721,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         EnsureContactRoleAllowed(OrganizationTypeCode, roleCode);
         if (_organizationContacts.Any(c => !c.IsRemoved && c.Id != itemId && c.IsSameAs(contactNameId, roleCode)))
             throw DuplicateContact(roleCode);
-        item.Update(contactNameId, roleCode, fromDate, toDate, phone, source);
+        item.Update(contactNameId, roleCode, fromDate, toDate, phone, source, today);
         Changed(item, context);
     }
 
@@ -1097,15 +1097,15 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
             AddDomainEvent(new NameProfileItemRemovedDomainEvent(Id, item.Kind, item.Id, context.UserId));
         }
 
-        // D14: a contact the merge kept once gets back the start and review dates it had, unless they changed since; a
+        // D14: a contact the merge kept once gets back the start, end and review dates it had, unless they changed since; a
         // retired organization's contact naming this one, which the merge removed, is put back on it.
         foreach (var entry in merge.EntriesOf(NameMergeEntryKinds.KeptContact))
         {
             var item = _organizationContacts.FirstOrDefault(c => c.Id == entry.ItemId);
             if (item is null || item.IsRemoved || ContactDates(item) != entry.MergedValue)
                 continue;
-            var (fromDate, reviewedOn) = ParseContactDates(entry.PreviousValue);
-            item.RestoreDates(fromDate, reviewedOn);
+            var (fromDate, reviewedOn, toDate) = ParseContactDates(entry.PreviousValue);
+            item.RestoreDates(fromDate, toDate, reviewedOn);
             AddDomainEvent(new NameProfileItemChangedDomainEvent(Id, item.Kind, item.Id, context.UserId));
         }
 
@@ -1127,6 +1127,14 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
             item.Unremove();
             AddDomainEvent(new NameProfileItemAddedDomainEvent(Id, item.Kind, item.Id, item.SourceOwnerType, item.SourceOwnerId, context.UserId));
         }
+
+        // D12: each organization, as the unmerge leaves it, must hold only roles its type allows. The survivor's type may go
+        // back to one that holds building contacts only while it now lists an owner, and a row given back may have been
+        // corrected to such a role since the merge. Nothing is saved when this refuses.
+        if (NameType == NameTypes.Business)
+            EnsureContactRolesFit(OrganizationTypeCode, _organizationContacts, "name.merge.contact-role");
+        if (retired.NameType == NameTypes.Business)
+            retired.EnsureContactRolesFit(retired.OrganizationTypeCode, retired._organizationContacts, "name.merge.contact-role");
 
         retired.MergedIntoNameId = null;
         retired.MergedAtUtc = null;
@@ -1341,18 +1349,25 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         }
     }
 
-    /// <summary>A contact row's start and review dates as a merge records them: "yyyy-MM-dd|yyyy-MM-dd", an empty part for none.</summary>
+    /// <summary>
+    /// A contact row's start, review and end dates as a merge records them: "yyyy-MM-dd|yyyy-MM-dd|yyyy-MM-dd", an empty part
+    /// for none.
+    /// </summary>
     private static string ContactDates(NameOrganizationContact contact) =>
-        $"{contact.FromDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}|{contact.ReviewedOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+        $"{contact.FromDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}"
+        + $"|{contact.ReviewedOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}"
+        + $"|{contact.ToDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
 
-    private static (DateTime? FromDate, DateOnly? ReviewedOn) ParseContactDates(string? value)
+    private static (DateTime? FromDate, DateOnly? ReviewedOn, DateTime? ToDate) ParseContactDates(string? value)
     {
         var parts = (value ?? string.Empty).Split('|');
         DateTime? fromDate = parts.Length > 0 && DateTime.TryParseExact(parts[0], "yyyy-MM-dd", CultureInfo.InvariantCulture,
             DateTimeStyles.None, out var from) ? from : null;
         DateOnly? reviewedOn = parts.Length > 1 && DateOnly.TryParseExact(parts[1], "yyyy-MM-dd", CultureInfo.InvariantCulture,
             DateTimeStyles.None, out var reviewed) ? reviewed : null;
-        return (fromDate, reviewedOn);
+        DateTime? toDate = parts.Length > 2 && DateTime.TryParseExact(parts[2], "yyyy-MM-dd", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var to) ? to : null;
+        return (fromDate, reviewedOn, toDate);
     }
 
     /// <summary>On unmerge, a row that came from the retired record goes back to it. False when it is no longer here.</summary>

@@ -6,6 +6,7 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 
 namespace Modules.Records.Application.Names.Organizations.People;
 
@@ -66,12 +67,26 @@ internal static class OrganizationPeopleRules
         return shown;
     }
 
-    /// <summary>The reading agency's months before a contact is due for review (A9), and its today.</summary>
-    public static async Task<(int Months, DateOnly Today)> ReviewRuleAsync(
+    /// <summary>The reading agency's months before a contact is due for review (A9), its today and its zone.</summary>
+    public static async Task<ReviewRule> ReviewRuleAsync(
         IApplicationDbContext db, ITenantProvider tenantProvider, IAgencyWallClock clock, CancellationToken cancellationToken)
     {
         var settings = await AgencySettings.ReadAsync(db, tenantProvider.GetAgencyId(), cancellationToken);
-        return (settings.EffectiveInt(ConfigurationKeys.OrganizationContactReviewMonths), DateOnly.FromDateTime(clock.Now));
+        return new ReviewRule(
+            settings.EffectiveInt(ConfigurationKeys.OrganizationContactReviewMonths), DateOnly.FromDateTime(clock.Now), clock.EntryZone(null));
+    }
+
+    /// <summary>
+    /// The reading agency's review rule (D13, A9): <see cref="Months"/> before a contact is due, counted in its own calendar
+    /// (<see cref="Zone"/>), so a row recorded late in the evening counts from that evening's date, not the next UTC day.
+    /// </summary>
+    public sealed record ReviewRule(int Months, DateOnly Today, TimeZoneInfo Zone)
+    {
+        public DateOnly? DueSince(NameOrganizationContact contact) =>
+            OrganizationContactRoles.DueForReviewSince(contact.ReviewedOn, RecordedOn(contact.RecordedAtUtc), Months, Today);
+
+        private DateOnly RecordedOn(DateTime recordedAtUtc) =>
+            DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(recordedAtUtc, DateTimeKind.Utc), Zone));
     }
 
     /// <summary>
