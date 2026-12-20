@@ -82,13 +82,14 @@ internal sealed class NameConfiguration : IEntityTypeConfiguration<Name>
         builder.HasMany(x => x.Addresses).WithOne().HasForeignKey(x => x.NameId).OnDelete(DeleteBehavior.Cascade);
         builder.HasMany(x => x.Emails).WithOne().HasForeignKey(x => x.NameId).OnDelete(DeleteBehavior.Cascade);
         builder.HasMany(x => x.Employers).WithOne().HasForeignKey(x => x.NameId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(x => x.OrganizationContacts).WithOne().HasForeignKey(x => x.NameId).OnDelete(DeleteBehavior.Cascade);
         builder.HasMany(x => x.DescriptorHistory).WithOne().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Cascade);
 
         foreach (var navigation in new[]
                  {
                      nameof(Name.Aliases), nameof(Name.AdditionalDatesOfBirth), nameof(Name.Identifiers),
                      nameof(Name.ScarsMarksTattoos), nameof(Name.Addresses), nameof(Name.Emails),
-                     nameof(Name.Employers), nameof(Name.DescriptorHistory)
+                     nameof(Name.Employers), nameof(Name.OrganizationContacts), nameof(Name.DescriptorHistory)
                  })
         {
             builder.Navigation(navigation).UsePropertyAccessMode(PropertyAccessMode.Field);

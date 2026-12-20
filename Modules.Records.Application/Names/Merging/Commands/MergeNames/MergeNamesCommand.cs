@@ -40,6 +40,11 @@ public sealed record MergeNamesCommand(
 /// report already lists the survivor in that role; the retired record still opens and points at the
 /// survivor.
 /// </param>
+/// <param name="ContactsLeft">
+/// Organization contact rows left naming the retired name (roadmap 1.13, D14) because the organization already lists the
+/// survivor in that role, or is the survivor; they show as the survivor. A change to the shared name index, so counted
+/// whoever merges.
+/// </param>
 public sealed record MergeNamesResult(
     Guid MergeId,
     long SurvivorRecordNumber,
@@ -48,7 +53,8 @@ public sealed record MergeNamesResult(
     int DetailRowsMoved,
     int ReportLinksMoved,
     int PhotosMoved,
-    int InvolvementsLeft);
+    int InvolvementsLeft,
+    int ContactsLeft);
 
 public sealed class MergeNamesCommandValidator : AbstractValidator<MergeNamesCommand>
 {

@@ -18,7 +18,7 @@ Under `Modules.Records.Domain/`:
 | `Entities/Location.cs` | 91-210 | `Location` (91), `UpdateDetails` (129), `AcquireLock` (173), `SoftDelete` (195), `Restore` (203) | **No factory**: a public constructor. It and `UpdateDetails` set every field (the latter under the lock) and raise `LocationCreatedDomainEvent` or `LocationDetailsUpdatedDomainEvent` (every field). |
 | `Common/HundredBlock.cs` | 19-146 | `Mask` (30), `WithoutUnit` (86), `BlockOf` (134) | "1200 block of N Main St"; no number: the street alone. |
 | `Entities/Incident.cs` | 46-354 | `LocationId` (47), `SetLocation` (346) | A report points at a location by id, no copy; `Arrest.cs` and `Citation.cs` have the same pair. A place's role on a report: `LocationInvolvement.cs`. |
-| `Entities/Name.cs` | 94-407 | `PrimaryLocationId` (94), `SecondaryLocationId` (97), `SetLocations` (376) | A person's addresses; dated ones in `NameAddress.cs`, an organization's premises among them (the `Premises` address type, always on: `PicklistItem.IsAlwaysOn`, roadmap 1.13 D7). |
+| `Entities/Name.cs` | 94-414 | `PrimaryLocationId` (94), `SecondaryLocationId` (97), `SetLocations` (383) | A person's addresses; dated ones in `NameAddress.cs`, an organization's premises among them (the `Premises` address type, always on: `PicklistItem.IsAlwaysOn`, roadmap 1.13 D7). |
 
 Under `Modules.Records.Application/`:
 
@@ -44,7 +44,7 @@ Under `Shared.Infrastructure/` and `Modules.Records.UI/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Persistence/Configurations/LocationConfiguration.cs` | 9-42 | `Configure` (9), `HasIdentityOptions` (16), `Coordinates` (31), `HasIndex` (37) | Numbers from 20000; five indexes led by `JurisdictionId`. `LocationReadModelConfiguration.cs`: the same columns, and for 1.14's search `(JurisdictionId, RecordNumber)` and `text_pattern_ops` on `Zip` and `StreetNumber` (with trigram indexes on `lower()` of the address, city and place name in the `AddSearchIndexes` migration). |
-| `Api/LocationApiEndpoints.cs` | 28-162 | `MapLocationApi` (28), `ListAsync` (76), `CreateAsync` (98), `SaveAsync` (109), `Locked` (137), `LocationListParameters` (153) | Routes to 72; then thin handlers, writes under the lock. |
+| `Api/LocationApiEndpoints.cs` | 29-175 | `MapLocationApi` (29), `ListAsync` (84), `CreateAsync` (111), `SaveAsync` (122), `Locked` (150), `LocationListParameters` (166) | Routes to 80 (`GET /locations/{id}/organizations`, roadmap 1.13 D16, among them); then thin handlers, writes under the lock. |
 | `Api/ApiContracts.cs` | 454-505 | `LocationRequest` (454), `UpdateLocationRequest` (483), `ToCommand` (470) | The bodies. |
 | `Demo/DemoDataset.cs` | 477-568 | `Places` (481), `RelocateLegacyPlacesAsync` (553) | Seeded places; old rows found by exact coordinate text. `CreateLocationAsync` (1017). |
 

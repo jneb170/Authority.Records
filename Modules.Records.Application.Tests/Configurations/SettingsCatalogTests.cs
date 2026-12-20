@@ -346,6 +346,11 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.AuditIdentifierLookupsPerHour, "-1" }, { ConfigurationKeys.AuditIdentifierLookupsPerHour, "x" },
         { ConfigurationKeys.PseudonymOnScreens, null }, { ConfigurationKeys.PseudonymOnScreens, " off " }, { ConfigurationKeys.PseudonymOnScreens, "x" },
         // Roadmap 1.5: never past the CJIS 12 hours.
+        // When an organization's contact is due for review (roadmap 1.13, D13, A9), read by the people view, the location's
+        // organizations and the person's profile through AgencySettings.
+        { ConfigurationKeys.OrganizationContactReviewMonths, null }, { ConfigurationKeys.OrganizationContactReviewMonths, " 06 " },
+        { ConfigurationKeys.OrganizationContactReviewMonths, "0" }, { ConfigurationKeys.OrganizationContactReviewMonths, "61" },
+        { ConfigurationKeys.OrganizationContactReviewMonths, "-1" }, { ConfigurationKeys.OrganizationContactReviewMonths, "yearly" },
         { ConfigurationKeys.SessionAbsoluteLimitHours, null }, { ConfigurationKeys.SessionAbsoluteLimitHours, " 08 " },
         { ConfigurationKeys.SessionAbsoluteLimitHours, "13" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "0" }, { ConfigurationKeys.SessionAbsoluteLimitHours, "x" },
         // Roadmap 1.5 PR 3a: never past the CJIS 30 minutes.
@@ -568,6 +573,7 @@ public sealed class SettingsCatalogTests
                 return await Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.IsOnAsync(db, agencyId, ct)
                     ? Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.On
                     : Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.Off;
+            case ConfigurationKeys.OrganizationContactReviewMonths:
             case ConfigurationKeys.SessionAbsoluteLimitHours:
             case ConfigurationKeys.SessionIdleLockMinutes:
             case ConfigurationKeys.PasswordMinimumLength:

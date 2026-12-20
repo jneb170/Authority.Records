@@ -14,6 +14,7 @@ using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Locations.Queries.GetLocationMapSettings;
 using Modules.Records.Application.Locations.Queries.GetLocationByRecordNumber;
 using Modules.Records.Application.Locations.Queries.GetLocationsPage;
+using Modules.Records.Application.Names.Organizations.People;
 
 namespace Modules.Records.UI.Api;
 
@@ -39,6 +40,13 @@ public static class LocationApiEndpoints
                 + "which proxy logs and browser history keep. Nothing is changed.");
         locations.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<LocationDto>()
             .WithSummary("One location");
+        locations.MapGet("/{id:guid}/organizations", GetOrganizationsAsync).Produces<PagedResult<LocationOrganizationDto>>()
+            .WithSummary("Organizations here: the open organizations whose premises is the location today, with their key holders and emergency contacts")
+            .WithDescription("Roadmap 1.13. An organization's premises is its primary or secondary location, or an address of the Premises type in "
+                + "force today. Each lists its current KeyHolder and EmergencyContact contacts, with the row's after-hours phone (phone) and the "
+                + "contact's own (namePhone), and dueForReviewSince under your agency's OrganizationContactReviewMonths. Names pass the name "
+                + "index's filter, so a role without name.read gets an empty page. "
+                + $"page is 1-based; pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
         locations.MapGet("/map-settings", (ISender sender, CancellationToken ct) => sender.Send(new GetLocationMapSettingsQuery(), ct))
             .WithSummary("What a location map needs: the jurisdiction's Google Maps browser key (null: no map), and where the map starts")
             .WithDescription("For users who may read locations, as the location pages give it. The start point is the agency's MapStartCoordinates, else the center of the United States.");
@@ -88,6 +96,11 @@ public static class LocationApiEndpoints
     private static async Task<IResult> GetAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetLocationByIdQuery(id), ct) is { } location
             ? TypedResults.Ok(location)
+            : ApiProblems.NotFound("location", "jurisdiction");
+
+    private static async Task<IResult> GetOrganizationsAsync(Guid id, int? page, int? pageSize, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetLocationOrganizationsQuery(id, page ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct) is { } organizations
+            ? TypedResults.Ok(organizations.Page)
             : ApiProblems.NotFound("location", "jurisdiction");
 
     private static async Task<IResult> GetByRecordNumberAsync(long recordNumber, ISender sender, CancellationToken ct) =>

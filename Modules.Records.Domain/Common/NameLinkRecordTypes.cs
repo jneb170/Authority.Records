@@ -39,6 +39,9 @@ public static class NameLinkRecordTypes
     /// <summary>A name's employer row naming a business in the index. Moved by a merge only.</summary>
     public const string Employer = "Employer";
 
+    /// <summary>An organization's contact row naming a person or organization in the index (roadmap 1.13, D14). Moved by a merge only.</summary>
+    public const string OrganizationContact = "OrganizationContact";
+
     /// <summary>A party (restrained or protected) on a protection order (roadmap 1.18).</summary>
     public const string ProtectionOrderParty = "ProtectionOrderParty";
 
@@ -65,6 +68,7 @@ public static class NameLinkRecordTypes
         IncidentOffender => "NIBRS offender",
         Mugshot => "photo",
         Employer => "employer entry",
+        OrganizationContact => "organization contact entry",
         _ => "record"
     };
 }

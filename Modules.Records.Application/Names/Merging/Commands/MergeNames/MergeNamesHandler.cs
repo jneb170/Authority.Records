@@ -243,6 +243,8 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         await MoveVehiclePersonLinksAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
         var photosMoved = await MovePhotosAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
         await MoveEmployerReferencesAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
+        var contactsLeft = await MoveOrganizationContactReferencesAsync(
+            jurisdictionId, survivor, retiredId, merge, userId, cancellationToken);
         await ResolveDuplicatePairsAsync(jurisdictionId, survivorId, retiredId, userId, cancellationToken);
 
         // The result counts only the links the reviewer can see (their agency, a record they can read; D35), as the
@@ -275,7 +277,8 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
             merge.EntriesOf(NameMergeEntryKinds.ProfileItem).Count(),
             reportLinks,
             photosMoved,
-            involvementsLeft);
+            involvementsLeft,
+            contactsLeft);
     }
 
     /// <summary>
@@ -383,6 +386,47 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
                 merge.Record(NameMergeEntryKinds.EmployerReference, row.Id, owner.Id.ToString("D"));
             }
         }
+    }
+
+    /// <summary>
+    /// A merged name that is an organization's contact (roadmap 1.13, D14): other organizations' contact rows naming it now
+    /// name the survivor, removed rows too, so the organization's history points at the surviving record. A move that would
+    /// make the survivor its own contact, or give an organization the survivor twice in one role, leaves the row naming the
+    /// retired name (which shows as the survivor) and counts it, as the NIBRS link move does. Returns how many were left.
+    /// </summary>
+    private async Task<int> MoveOrganizationContactReferencesAsync(
+        Guid jurisdictionId, Name survivor, Guid retiredId, NameMerge merge, Guid userId, CancellationToken cancellationToken)
+    {
+        var survivorId = survivor.Id;
+        // Every organization's, those hidden from the reviewer included (as the employer rows above): a row left naming the
+        // retired name would split its history. Nothing of those organizations is shown or counted beyond the rows left.
+        var owners = await _db.Names
+            .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility])
+            .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null
+                        && n.Id != survivorId && n.Id != retiredId
+                        && n.OrganizationContacts.Any(c => c.ContactNameId == retiredId))
+            .Include(n => n.OrganizationContacts)
+            .ToListAsync(cancellationToken);
+
+        var left = 0;
+        foreach (var owner in owners)
+        {
+            foreach (var row in owner.OrganizationContacts.Where(c => c.ContactNameId == retiredId).ToList())
+            {
+                if (!row.IsRemoved && owner.HoldsContact(survivorId, row.RoleCode, row.Id))
+                {
+                    left++;
+                    continue;
+                }
+
+                owner.MoveOrganizationContactLink(row.Id, retiredId, survivorId, merge.Id, userId);
+                merge.Record(NameMergeEntryKinds.OrganizationContactReference, row.Id, owner.Id.ToString("D"));
+            }
+        }
+
+        // The survivor's own rows naming the retired name would make it its own contact: left where they are.
+        left += survivor.OrganizationContacts.Count(c => !c.IsRemoved && c.ContactNameId == retiredId);
+        return left;
     }
 
     /// <summary>The merged pair is resolved; other open pairs of the retired name close.</summary>

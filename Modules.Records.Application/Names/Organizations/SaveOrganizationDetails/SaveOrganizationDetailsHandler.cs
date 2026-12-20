@@ -31,7 +31,9 @@ public sealed class SaveOrganizationDetailsHandler : IRequestHandler<SaveOrganiz
     public async Task Handle(SaveOrganizationDetailsCommand request, CancellationToken cancellationToken)
     {
         var jurisdictionId = _tenantProvider.GetJurisdictionId();
+        // Its contacts are read so a type that allows fewer roles is refused while it holds another (roadmap 1.13, D12).
         var name = await _dbContext.Names
+            .Include(n => n.OrganizationContacts)
             .FirstOrDefaultAsync(n => n.Id == request.NameId && n.JurisdictionId == jurisdictionId, cancellationToken)
             ?? throw new InvalidOperationException("Name record not found.");
 

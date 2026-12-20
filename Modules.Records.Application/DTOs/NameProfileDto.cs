@@ -5,6 +5,8 @@ namespace Modules.Records.Application.DTOs;
 /// description history, newest first. Picklist labels, addresses and report numbers are
 /// resolved for display. A source report the reader's agency cannot see shows its type only.
 /// </summary>
+/// <param name="Organizations">The parts this name plays for organizations (roadmap 1.13, D15): the contact rows of other
+/// organizations naming it. Never an organization's own contacts, which only the people view reads (A3).</param>
 public sealed record NameProfileDto(
     Guid NameId,
     IReadOnlyList<NameAliasDto> Aliases,
@@ -14,7 +16,8 @@ public sealed record NameProfileDto(
     IReadOnlyList<NameAddressDto> Addresses,
     IReadOnlyList<NameEmailDto> Emails,
     IReadOnlyList<NameEmployerDto> Employers,
-    IReadOnlyList<NameDescriptorEntryDto> DescriptorHistory);
+    IReadOnlyList<NameDescriptorEntryDto> DescriptorHistory,
+    IReadOnlyList<NameOrganizationRoleDto> Organizations);
 
 /// <summary>Who recorded a detail, when, and the report it came from.</summary>
 public sealed record NameDetailProvenanceDto(

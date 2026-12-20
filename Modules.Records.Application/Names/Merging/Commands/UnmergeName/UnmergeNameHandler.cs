@@ -298,6 +298,33 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             Count(moved);
         }
 
+        // Contact rows of other organizations the merge pointed at the survivor (roadmap 1.13, D14) point back at the restored
+        // name, hidden organizations included as above, unless the row was changed to name someone else since, or the
+        // organization now lists the restored name in that role.
+        var contactEntries = merge.EntriesOf(NameMergeEntryKinds.OrganizationContactReference).ToList();
+        var contactOwnerIds = contactEntries
+            .Select(e => Guid.TryParse(e.Detail, out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+        var contactOwners = contactOwnerIds.Count == 0
+            ? []
+            : await _db.Names
+                .IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility])
+                .Where(n => n.JurisdictionId == jurisdictionId && contactOwnerIds.Contains(n.Id))
+                .Include(n => n.OrganizationContacts)
+                .ToListAsync(cancellationToken);
+        foreach (var entry in contactEntries)
+        {
+            var owner = contactOwners.FirstOrDefault(o => o.OrganizationContacts.Any(c => c.Id == entry.ItemId));
+            var row = owner?.OrganizationContacts.First(c => c.Id == entry.ItemId);
+            var moved = owner is { IsRetired: false } && row?.ContactNameId == survivorId && owner.Id != retiredId
+                        && (row.IsRemoved || !owner.HoldsContact(retiredId, row.RoleCode, row.Id));
+            if (moved)
+                owner!.MoveOrganizationContactLink(row!.Id, survivorId, retiredId, merge.Id, userId);
+            Count(moved);
+        }
+
         var nowUtc = DateTime.UtcNow;
         var pairs = await _db.NameDuplicateCandidates
             .Where(c => c.JurisdictionId == jurisdictionId

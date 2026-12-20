@@ -53,6 +53,7 @@ internal static class NameProfileRules
             NameProfileItemKinds.Address => query.Include(n => n.Addresses),
             NameProfileItemKinds.Email => query.Include(n => n.Emails),
             NameProfileItemKinds.Employer => query.Include(n => n.Employers),
+            NameProfileItemKinds.OrganizationContact => query.Include(n => n.OrganizationContacts),
             _ => throw new InvalidOperationException($"Unknown kind of name detail '{kind}'.")
         };
 
@@ -213,6 +214,31 @@ internal static class NameProfileRules
             || !await db.Locations.AnyAsync(l => l.Id == locationId && l.JurisdictionId == jurisdictionId, cancellationToken))
             throw new InvalidOperationException("Location record not found.");
     }
+
+    /// <summary>
+    /// An organization's contact is any active name of the jurisdiction, a person or an organization (roadmap 1.13, D11): not
+    /// merged into another record, not deleted, and one the user may see (the name index's filters, so a name that is only a
+    /// juvenile subject the user may not see is not found). Choosing one needs <c>name.read</c>, as an employer does; the
+    /// contact a row already names (<paramref name="held"/>) is kept without it. Refused as the name not being in the index.
+    /// </summary>
+    public static async Task EnsureContactNameAsync(
+        IApplicationDbContext db,
+        ITenantProvider tenantProvider,
+        Guid contactNameId,
+        CancellationToken cancellationToken,
+        Guid? held = null)
+    {
+        if (held == contactNameId)
+            return;
+
+        var jurisdictionId = tenantProvider.GetJurisdictionId();
+        if (!db.Access.CanReadNames || !await db.Names.AnyAsync(
+                n => n.Id == contactNameId && n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null, cancellationToken))
+            throw new InvalidOperationException(ContactNotInIndexMessage);
+    }
+
+    /// <summary>The refusal of a contact that is not an active name the user may choose.</summary>
+    public const string ContactNotInIndexMessage = "The contact must be a person or organization in the name index.";
 
     /// <param name="held">The businesses the name already lists as employers: kept without <c>name.read</c>. A newly
     /// chosen one needs it (roadmap 1.3, 1.25 PR 12a), and is refused as the business not being in the index.</param>

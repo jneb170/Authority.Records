@@ -7858,6 +7858,69 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("NameNicknames", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameOrganizationContact", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContactNameId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("FromDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("NameId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RecordedByAgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RemovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RemovedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("ReviewedOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("RoleCode")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid?>("SourceOwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceOwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("ToDate")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContactNameId");
+
+                    b.HasIndex("NameId");
+
+                    b.ToTable("NameOrganizationContacts", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameProposedUpdate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -13172,6 +13235,21 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Modules.Records.Domain.Entities.NameOrganizationContact", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany()
+                        .HasForeignKey("ContactNameId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Modules.Records.Domain.Entities.Name", null)
+                        .WithMany("OrganizationContacts")
+                        .HasForeignKey("NameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Records.Domain.Entities.NameProposedUpdate", b =>
                 {
                     b.HasOne("Modules.Records.Domain.Entities.Name", null)
@@ -15201,6 +15279,8 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("Employers");
 
                     b.Navigation("Identifiers");
+
+                    b.Navigation("OrganizationContacts");
 
                     b.Navigation("ScarsMarksTattoos");
                 });

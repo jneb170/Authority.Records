@@ -35,6 +35,7 @@ import {
 import type { MergeSearch } from './duplicatesSearch';
 import { EvidenceList } from './Evidence';
 import {
+  contactsLeftText,
   defaultSurvivor,
   fieldsFromRetired,
   involvementsLeftText,
@@ -294,6 +295,7 @@ function MergePair({
         >
           <p>{mergeResultText(result)}</p>
           {involvementsLeftText(result) && <p>{involvementsLeftText(result)}</p>}
+          {contactsLeftText(result) && <p>{contactsLeftText(result)}</p>}
         </StatusMessage>
       </div>
     );

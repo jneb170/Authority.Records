@@ -269,9 +269,10 @@ public sealed class RecordVisibilityCoverageTests
         // ReadToDecide itself: incidents, arrests, citations, cases and names, read to decide only.
         ["Common/Extensions/AgencyScopeExtensions.cs"] = 5,
         // A business merged, or its merge undone: the employer rows of every name naming it move, hidden names' included
-        // (D15, as D44 for records), and nothing of those names is shown.
-        ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 1,
-        ["Names/Merging/Commands/UnmergeName/UnmergeNameHandler.cs"] = 1,
+        // (D15, as D44 for records), and so do the contact rows of every organization naming a merged name (roadmap 1.13,
+        // D14); nothing of those names is shown.
+        ["Names/Merging/Commands/MergeNames/MergeNamesHandler.cs"] = 2,
+        ["Names/Merging/Commands/UnmergeName/UnmergeNameHandler.cs"] = 2,
         // A name a record already holds and keeps unchanged (a protection order's party, a warrant's subject) is found past
         // D15 when the record is saved again, restored or reactivated: keeping it shows the caller nothing of the name.
         ["Names/Merging/ActiveNames.cs"] = 1,
@@ -470,10 +471,17 @@ public sealed class RecordVisibilityCoverageTests
         // counting or reading a row (the box's name groups, the Names search and list).
         ["Names/Matching/NameSearchMatcher.cs"] = 3,
         // The name's own page, by id or record number, keeps the true name (the owner's ruling, 1.19 decision 1), and so does
-        // its profile's employer list (names by the ids the profile holds).
+        // its profile's employer list and its organizations (names by the ids the profile holds).
         ["Names/Queries/GetNameById/GetNameByIdHandler.cs"] = 2,
         ["Names/Queries/GetNameByRecordNumber/GetNameByRecordNumberHandler.cs"] = 2,
-        ["Names/Queries/GetNameProfile/GetNameProfileHandler.cs"] = 1,
+        ["Names/Queries/GetNameProfile/GetNameProfileHandler.cs"] = 2,
+        // An organization's people and a location's organizations (roadmap 1.13, D15, D16): the organization by its id or the
+        // location's, and its contacts and employees by the ids its rows hold, each shown as the name's own page shows it,
+        // with the row's source screened by the row's own person; the person's profile lists the organizations naming it by
+        // the ids those rows hold.
+        ["Names/Organizations/People/GetLocationOrganizationsQuery.cs"] = 1,
+        ["Names/Organizations/People/GetOrganizationPeopleQuery.cs"] = 1,
+        ["Names/Organizations/People/OrganizationPeopleRules.cs"] = 1,
         // An administrator's one-time conversion of the name index's descriptor codes: every name's codes, nothing shown.
         ["Picklists/Commands/ConvertLegacyDescriptorCodes/ConvertLegacyDescriptorCodesHandler.cs"] = 1,
         // An order's or a warrant's parties, and a record's related people and a vehicle's owners, by the ids the record

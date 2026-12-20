@@ -7,6 +7,9 @@ using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Common.Text;
 using Modules.Records.Application.Names.Commands.RecordNameDescriptors;
 using Modules.Records.Application.Names.DriversLicenseScan;
+using Modules.Records.Application.Names.Organizations.Contacts;
+using Modules.Records.Application.Names.Organizations.People;
+using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Names.Commands.RemoveNameProfileItem;
 using Modules.Records.Application.Names.Commands.ResolveNameProposedUpdate;
 using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
@@ -27,7 +30,8 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// A name's profile over HTTP (1.25 PR 12a, slice E): the repeating detail (aliases, other dates of birth, identifiers,
-/// scars, marks and tattoos, addresses, e-mail addresses, employers), the dated description, and the proposed updates
+/// scars, marks and tattoos, addresses, e-mail addresses, employers, and an organization's contacts and people, roadmap
+/// 1.13), the dated description, and the proposed updates
 /// other records left on the name. Each route sends the request the name page's profile panel and proposed-updates
 /// card send (<c>NameProfileService</c>, <c>NameService</c>), so the name's edit rules, the duplicate check on a state
 /// identification number and the SSN refusal are the commands'.
@@ -53,7 +57,9 @@ internal static class NameProfileApiEndpoints
         names.MapGet("/{id:guid}/profile", GetProfileAsync).Produces<NameProfileDto>()
             .WithSummary("The name's aliases, other dates of birth, identifiers, scars, marks and tattoos, addresses, e-mail addresses, employers and dated description")
             .WithDescription("An address's text and record number are left out for a reader who may not read locations, and a source report "
-                + "another agency's or another type's reader may not see shows its type only.");
+                + "another agency's or another type's reader may not see shows its type only. organizations lists the parts the name "
+                + "plays for organizations you may see (roadmap 1.13), each with its own recorder only for your agency's rows; an "
+                + "organization's own contacts are never here (GET /names/{id}/people).");
 
         Item<NameAliasRequest>(names, "aliases", NameProfileItemKinds.Alias, "an alias",
             (id, itemId, r) => new SaveNameAliasCommand(id, itemId, r.AliasTypeId, r.LastOrBusinessName ?? string.Empty, r.FirstName, r.MiddleName,
@@ -81,6 +87,28 @@ internal static class NameProfileApiEndpoints
         Item<NameEmployerRequest>(names, "employers", NameProfileItemKinds.Employer, "an employer",
             (id, itemId, r) => new SaveNameEmployerCommand(id, itemId, r.EmployerName ?? string.Empty, r.EmployerNameId, r.Occupation, r.FromDate, r.ToDate),
             "employerNameId links a business in the Master Name Index; choosing a new one needs name.read.");
+        Item<NameOrganizationContactRequest>(names, "contacts", NameProfileItemKinds.OrganizationContact, "a contact to the organization",
+            (id, itemId, r) => new SaveNameOrganizationContactCommand(id, itemId, r.ContactNameId ?? Guid.Empty, r.Role ?? string.Empty,
+                r.FromDate, r.ToDate, r.Phone),
+            "Organizations only (roadmap 1.13). contactNameId is a person or another organization in the Master Name Index; "
+            + "choosing a new one needs name.read. role is one of Owner, Officer, Manager, Employee, KeyHolder, EmergencyContact, "
+            + "RegisteredAgent or SecurityOrAlarm; a religious organization, nonprofit, school, other or unclassified one takes "
+            + "only KeyHolder, EmergencyContact, SecurityOrAlarm and RegisteredAgent (422 name.organization.contact-role). The same "
+            + "name in the same role with other dates or phone is refused (422 name.profile.duplicate): correct that row. phone is "
+            + "the after-hours number when it differs from the contact's own. The profile answered never lists the organization's "
+            + "contacts: read them with GET /names/{id}/people.");
+        names.MapPost("/{id:guid}/contacts/{itemId:guid}/review", ReviewContactAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Mark an organization's contact reviewed today")
+            .WithDescription("A contact is due for review the agency's OrganizationContactReviewMonths after it was last reviewed, "
+                + "or recorded when never reviewed (roadmap 1.13). Under the organization's lock rules, as every detail.");
+        names.MapGet("/{id:guid}/people", GetPeopleAsync).Produces<PagedResult<OrganizationPersonDto>>()
+            .WithSummary("The organization's people: its contacts, current and past, then the names whose employer is it")
+            .WithDescription("Roadmap 1.13. A name you may not see is left out with its row, and one merged into another record shows as that "
+                + "record. A source report shows its type only when you may not see it, and not at all when its type is not yours to read "
+                + "or the person is a victim with a pseudonym there. recordedByUserId is null for a contact another agency recorded, "
+                + "and for every employer row. Employers are listed only for a business, financial institution, government body, "
+                + "law enforcement agency or health care organization. An empty page for a person. "
+                + $"page is 1-based; pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400.");
 
         names.MapPut("/{id:guid}/descriptors", RecordDescriptorsAsync).Produces<NameDescriptorsResponse>()
             .WithSummary("Record the name's description (height, weight, hair, eyes, skin tone) as of a date")
@@ -137,6 +165,16 @@ internal static class NameProfileApiEndpoints
     private static async Task<IResult> GetProfileAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetNameProfileQuery(id), ct) is { } profile
             ? TypedResults.Ok(profile)
+            : ApiProblems.NotFound("name", "jurisdiction");
+
+    private static async Task<IResult> ReviewContactAsync(
+        Guid id, Guid itemId, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        await WriteAsync(c => sender.Send(new ReviewOrganizationContactCommand(id, itemId), c), id, sender, users, user, ct)
+        ?? TypedResults.NoContent();
+
+    private static async Task<IResult> GetPeopleAsync(Guid id, int? page, int? pageSize, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetOrganizationPeopleQuery(id, page ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct) is { } people
+            ? TypedResults.Ok(people)
             : ApiProblems.NotFound("name", "jurisdiction");
 
     private static async Task<IResult> SaveItemAsync(
@@ -390,6 +428,22 @@ public sealed record NameEmployerRequest(
     string? Occupation = null,
     [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? FromDate = null,
     [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? ToDate = null);
+
+/// <summary>
+/// A contact of an organization (roadmap 1.13): a name in the Master Name Index, its role, the dates it held it, and the
+/// after-hours phone when it differs from the name's own.
+/// </summary>
+public sealed record NameOrganizationContactRequest(
+    Guid? ContactNameId,
+    string? Role,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? FromDate = null,
+    [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? ToDate = null,
+    string? Phone = null)
+{
+    /// <summary>Never prints the phone.</summary>
+    public override string ToString() =>
+        $"{nameof(NameOrganizationContactRequest)} {{ ContactNameId = {ContactNameId}, Role = {Role} }}";
+}
 
 /// <summary>The name's description as of <see cref="EffectiveDate"/>; at least one descriptor.</summary>
 public sealed record NameDescriptorsRequest(

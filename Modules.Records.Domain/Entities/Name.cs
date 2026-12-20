@@ -147,6 +147,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     private readonly List<NameAddress> _addresses = new();
     private readonly List<NameEmail> _emails = new();
     private readonly List<NameEmployer> _employers = new();
+    private readonly List<NameOrganizationContact> _organizationContacts = new();
     private readonly List<NameDescriptorEntry> _descriptorHistory = new();
 
     // Every row, removed ones included. Load them (Include) before calling a method that
@@ -158,6 +159,12 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     public IReadOnlyList<NameAddress> Addresses => _addresses;
     public IReadOnlyList<NameEmail> Emails => _emails;
     public IReadOnlyList<NameEmployer> Employers => _employers;
+
+    /// <summary>
+    /// An organization's contacts (roadmap 1.13, D11), removed ones included. Read through the people view only (A3), which
+    /// filters and audits each contact's name.
+    /// </summary>
+    public IReadOnlyList<NameOrganizationContact> OrganizationContacts => _organizationContacts;
 
     /// <summary>Dated descriptions, in the order recorded. Use <see cref="DescriptorTimeline"/> for date order.</summary>
     public IReadOnlyList<NameDescriptorEntry> DescriptorHistory => _descriptorHistory;
@@ -382,8 +389,9 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
 
     /// <summary>
     /// Sets an organization's type and closed date (roadmap 1.13, D2, D5), both replaced: null clears. Refused on a person,
-    /// for a code that is not one of <see cref="OrganizationTypes"/>, and for a closed date after
-    /// <paramref name="agencyToday"/> (today in the agency's time zone). Returns false, raising nothing, when neither changed.
+    /// for a code that is not one of <see cref="OrganizationTypes"/>, for a closed date after <paramref name="agencyToday"/>
+    /// (today in the agency's time zone), and for a type that does not allow a contact role the organization holds (D12; load
+    /// its contacts). Returns false, raising nothing, when neither changed.
     /// </summary>
     public bool SetOrganizationDetails(string? organizationTypeCode, DateOnly? closedOn, DateOnly agencyToday, IModificationContext context)
     {
@@ -393,6 +401,10 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         var type = OrganizationTypeFor(NameType, organizationTypeCode);
         if (closedOn is { } closed && closed > agencyToday)
             throw new DomainException("name.organization.closed-future", "An organization cannot have closed on a date that has not come yet.");
+        // D12: a type that holds building contacts only is refused while a contact in another role is held. The caller loads
+        // the contacts.
+        if (type != OrganizationTypeCode)
+            EnsureContactRolesFit(type, _organizationContacts, ContactRoleNotAllowedCode);
 
         if (type == OrganizationTypeCode && closedOn == ClosedOn)
             return false;
@@ -673,6 +685,68 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     }
 
     /// <summary>
+    /// Adds a contact to an organization (roadmap 1.13, D11): a person or organization of the index, other than this one, in
+    /// one of <see cref="OrganizationContactRoles"/> its type allows (D12). The same name in the same role is one row: sent
+    /// again with the same dates and phone, that row is returned; with others, refused (correct that row instead).
+    /// </summary>
+    /// <param name="recordedByAgencyId">The recording user's agency, the only one shown who recorded the row (D15).</param>
+    public NameOrganizationContact AddOrganizationContact(
+        Guid contactNameId, string role, DateTime? fromDate, DateTime? toDate, string? phone, Guid recordedByAgencyId,
+        SourceReport? source, IModificationContext context)
+    {
+        EnsureCanEditProfile(NameProfileItemKinds.OrganizationContact, context);
+        var contact = new NameOrganizationContact(
+            Id, JurisdictionId, context.UserId, recordedByAgencyId, source, contactNameId, role, fromDate, toDate, phone);
+        EnsureContactRoleAllowed(OrganizationTypeCode, contact.RoleCode);
+        if (_organizationContacts.FirstOrDefault(c => !c.IsRemoved && c.IsSameAs(contact.ContactNameId, contact.RoleCode)) is { } existing)
+        {
+            if (existing.FromDate == contact.FromDate && existing.ToDate == contact.ToDate
+                && string.Equals(existing.Phone, contact.Phone, StringComparison.Ordinal))
+                return existing;
+            throw DuplicateContact(contact.RoleCode);
+        }
+
+        return Added(_organizationContacts, contact, context);
+    }
+
+    /// <summary>Corrects a contact (D11), under the same rules as <see cref="AddOrganizationContact"/>.</summary>
+    public void UpdateOrganizationContact(
+        Guid itemId, Guid contactNameId, string role, DateTime? fromDate, DateTime? toDate, string? phone,
+        SourceReport? source, IModificationContext context)
+    {
+        EnsureCanEditProfile(NameProfileItemKinds.OrganizationContact, context);
+        var item = Current(_organizationContacts, itemId);
+        var roleCode = OrganizationContactRoles.Find(role)
+            ?? throw new DomainException(NameOrganizationContact.UnknownRoleCode, $"'{role}' is not a contact role.");
+        EnsureContactRoleAllowed(OrganizationTypeCode, roleCode);
+        if (_organizationContacts.Any(c => !c.IsRemoved && c.Id != itemId && c.IsSameAs(contactNameId, roleCode)))
+            throw DuplicateContact(roleCode);
+        item.Update(contactNameId, roleCode, fromDate, toDate, phone, source);
+        Changed(item, context);
+    }
+
+    /// <summary>
+    /// Records that someone confirmed a contact on <paramref name="today"/>, the agency's today (D13). False, raising
+    /// nothing, when it was already reviewed that day.
+    /// </summary>
+    public bool ReviewOrganizationContact(Guid itemId, DateOnly today, IModificationContext context)
+    {
+        EnsureCanEditProfile(NameProfileItemKinds.OrganizationContact, context);
+        var item = Current(_organizationContacts, itemId);
+        if (!item.MarkReviewed(today))
+            return false;
+        Changed(item, context);
+        return true;
+    }
+
+    /// <summary>
+    /// True when this organization holds <paramref name="contactNameId"/> in <paramref name="roleCode"/> on a row other than
+    /// <paramref name="exceptItemId"/>: a link move that would list them twice leaves its row where it is (D14).
+    /// </summary>
+    public bool HoldsContact(Guid contactNameId, string roleCode, Guid exceptItemId) =>
+        _organizationContacts.Any(c => !c.IsRemoved && c.Id != exceptItemId && c.IsSameAs(contactNameId, roleCode));
+
+    /// <summary>
     /// Removes a row of repeating detail. The row is kept with who removed it and when, and no
     /// longer shows as current detail. Removing a row that is already removed does nothing.
     /// </summary>
@@ -699,6 +773,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         NameProfileItemKinds.Address => _addresses,
         NameProfileItemKinds.Email => _emails,
         NameProfileItemKinds.Employer => _employers,
+        NameProfileItemKinds.OrganizationContact => _organizationContacts,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown kind of name detail.")
     };
 
@@ -722,10 +797,46 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         EnsureCanModify(context);
         if (NameProfileItemKinds.IsPersonOnly(kind))
             EnsurePerson($"{NameProfileItemKinds.Describe(kind)} entries");
+        if (NameProfileItemKinds.IsOrganizationOnly(kind) && NameType != NameTypes.Business)
+            throw new DomainException("name.profile.organization-only", $"Only an organization has {NameProfileItemKinds.Describe(kind)}s.");
     }
 
     private static DomainException Duplicate(string kind) =>
         new("name.profile.duplicate", $"That {NameProfileItemKinds.Describe(kind)} is already on this name.");
+
+    private static DomainException DuplicateContact(string roleCode) =>
+        new("name.profile.duplicate",
+            $"That name is already a contact of this organization as {OrganizationContactRoles.Label(roleCode).ToLowerInvariant()}. "
+            + "Correct that entry instead.");
+
+    /// <summary>
+    /// An organization of <paramref name="organizationType"/> may hold a contact in <paramref name="roleCode"/> (D12): a
+    /// religious organization, a club or association, a school, an "other" one or one whose type is not recorded holds
+    /// building contacts only.
+    /// </summary>
+    private static void EnsureContactRoleAllowed(string? organizationType, string roleCode)
+    {
+        if (!OrganizationContactRoles.Allows(organizationType, roleCode))
+            throw new DomainException(ContactRoleNotAllowedCode,
+                $"{(organizationType is null ? "An organization whose type is not recorded" : "A " + OrganizationTypes.Label(organizationType).ToLowerInvariant())} "
+                + "holds building contacts only: a key holder, an emergency contact, a security or alarm contact or its registered agent.");
+    }
+
+    /// <summary>
+    /// The current contacts' roles all fit <paramref name="organizationType"/> (D12): a type that holds building contacts only
+    /// is refused while the organization holds an owner, officer, manager or employee.
+    /// </summary>
+    private void EnsureContactRolesFit(string? organizationType, IEnumerable<NameOrganizationContact> contacts, string code)
+    {
+        if (contacts.FirstOrDefault(c => !c.IsRemoved && !OrganizationContactRoles.Allows(organizationType, c.RoleCode)) is { } held)
+            throw new DomainException(code,
+                $"This organization lists a contact as {OrganizationContactRoles.Label(held.RoleCode).ToLowerInvariant()}, which "
+                + $"{(organizationType is null ? "an organization whose type is not recorded" : "a " + OrganizationTypes.Label(organizationType).ToLowerInvariant())} "
+                + "does not hold: it holds building contacts only. Remove that contact first.");
+    }
+
+    /// <summary>The refusal of a contact role the organization's type does not allow (D12).</summary>
+    public const string ContactRoleNotAllowedCode = "name.organization.contact-role";
 
     /// <summary>
     /// A person cannot become a business while it still holds detail only a person can have,
@@ -744,9 +855,9 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
     }
 
     /// <summary>
-    /// An organization cannot become a person while it holds a type, a closed date or an organization identifier, which a
-    /// person record would hide or refuse (roadmap 1.13, D2, D8). Its contacts and victim links add their own refusals (PRs 4,
-    /// 6).
+    /// An organization cannot become a person while it holds a type, a closed date, an organization identifier or a contact,
+    /// which a person record would hide or refuse (roadmap 1.13, D2, D8, D11). The caller loads the identifiers and contacts
+    /// when the type changes. Its victim links add their own refusal (PR 6).
     /// </summary>
     /// <param name="organizationIdentifierTypeIds">The jurisdiction's identifier type items that are an organization's
     /// (<see cref="OrganizationIdentifierTypes"/>), with this name's identifiers loaded; null when the caller checks none.</param>
@@ -762,6 +873,9 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
             _identifiers.Any(i => !i.IsRemoved && organizationIdentifierTypeIds.Contains(i.IdentifierTypeId)))
             throw new DomainException("name.type.organization-detail",
                 "Remove this organization's employer identification, taxpayer, sales tax permit and license numbers before making the name a person.");
+        if (_organizationContacts.Any(c => !c.IsRemoved))
+            throw new DomainException("name.type.organization-detail",
+                "Remove this organization's contacts before making the name a person.");
     }
 
     /// <summary>
@@ -867,6 +981,17 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
                 changes[field.Key] = (before, after);
         }
 
+        // D12, D14: the survivor's type, as merged, must allow every contact role it ends up with (its own and those it takes;
+        // a contact naming the survivor itself is removed, not taken).
+        if (NameType == NameTypes.Business)
+        {
+            var mergedType = changes.TryGetValue(NameMergeFields.OrganizationTypeCode, out var typeChange)
+                ? OrganizationTypes.Find(typeChange.After)
+                : OrganizationTypeCode;
+            EnsureContactRolesFit(mergedType,
+                _organizationContacts.Concat(retired._organizationContacts.Where(c => c.ContactNameId != Id)), "name.merge.contact-role");
+        }
+
         foreach (var (key, change) in changes)
             merge.RecordField(key, change.Before, change.After);
 
@@ -892,6 +1017,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
             (mine, theirs) => mine.ToDate is null && theirs.ToDate is null && mine.IsSameAs(theirs.LocationId, theirs.AddressTypeId), merge);
         TakeItems(_emails, retired._emails, (mine, theirs) => mine.IsSameAs(theirs.Address), merge);
         TakeItems(_employers, retired._employers, (_, _) => false, merge);
+        TakeOrganizationContacts(retired, merge, context);
 
         // Losing values are kept: a name or date of birth that is no longer primary on either
         // record becomes an alias or an additional date of birth here.
@@ -971,6 +1097,28 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
             AddDomainEvent(new NameProfileItemRemovedDomainEvent(Id, item.Kind, item.Id, context.UserId));
         }
 
+        // D14: a contact the merge kept once gets back the start and review dates it had, unless they changed since; a
+        // retired organization's contact naming this one, which the merge removed, is put back on it.
+        foreach (var entry in merge.EntriesOf(NameMergeEntryKinds.KeptContact))
+        {
+            var item = _organizationContacts.FirstOrDefault(c => c.Id == entry.ItemId);
+            if (item is null || item.IsRemoved || ContactDates(item) != entry.MergedValue)
+                continue;
+            var (fromDate, reviewedOn) = ParseContactDates(entry.PreviousValue);
+            item.RestoreDates(fromDate, reviewedOn);
+            AddDomainEvent(new NameProfileItemChangedDomainEvent(Id, item.Kind, item.Id, context.UserId));
+        }
+
+        foreach (var entry in merge.EntriesOf(NameMergeEntryKinds.RemovedContact))
+        {
+            var item = retired._organizationContacts.FirstOrDefault(c => c.Id == entry.ItemId);
+            if (item is null || !item.IsRemoved)
+                continue;
+            item.Unremove();
+            retired.AddDomainEvent(new NameProfileItemAddedDomainEvent(
+                retired.Id, item.Kind, item.Id, item.SourceOwnerType, item.SourceOwnerId, context.UserId));
+        }
+
         foreach (var entry in merge.EntriesOf(NameMergeEntryKinds.RemovedDateOfBirth))
         {
             var item = _additionalDatesOfBirth.FirstOrDefault(d => d.Id == entry.ItemId);
@@ -1005,6 +1153,27 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
 
         item.PointEmployerAt(toNameId);
         AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.Employer, item.Id, fromNameId, toNameId, mergeId, null, userId));
+    }
+
+    /// <summary>
+    /// Points this organization's contact row at the name that survived a merge, or back at the restored one on unmerge
+    /// (roadmap 1.13, D14). Index upkeep: the row names the same contact, so the lock is not needed. The caller leaves a row
+    /// where it is when the move would make the organization its own contact or list the name twice in the role
+    /// (<see cref="HoldsContact"/>).
+    /// </summary>
+    public void MoveOrganizationContactLink(Guid contactItemId, Guid fromNameId, Guid toNameId, Guid? mergeId, Guid userId)
+    {
+        EnsureNotRetired();
+        var item = _organizationContacts.FirstOrDefault(c => c.Id == contactItemId)
+            ?? throw new DomainException("name.profile.notfound", "That contact entry is not on this name.");
+        NameLinkRules.EnsureMove(item.ContactNameId, fromNameId, toNameId, "organization contact entry");
+        if (toNameId == Id)
+            throw new DomainException(NameOrganizationContact.SelfCode, "An organization cannot be its own contact.");
+        if (!item.IsRemoved && HoldsContact(toNameId, item.RoleCode, item.Id))
+            throw DuplicateContact(item.RoleCode);
+
+        item.PointContactAt(toNameId);
+        AddDomainEvent(new NameLinkMovedDomainEvent(NameLinkRecordTypes.OrganizationContact, item.Id, fromNameId, toNameId, mergeId, null, userId));
     }
 
     /// <summary>A field's value as a merge records it: ids as "D" GUIDs, dates as yyyy-MM-dd, invariant numbers.</summary>
@@ -1136,6 +1305,56 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
         }
     }
 
+    /// <summary>
+    /// The retired organization's current contacts move here as every detail row does (D14), except: one naming this
+    /// organization itself is removed (it would be its own contact), and one this organization already holds for the same
+    /// name in the same role stays on the retired record while this one's row takes the earlier start and the later review.
+    /// The merge records each, for the unmerge.
+    /// </summary>
+    private void TakeOrganizationContacts(Name retired, NameMerge merge, IModificationContext context)
+    {
+        foreach (var item in retired._organizationContacts.Where(c => !c.IsRemoved).ToList())
+        {
+            if (item.ContactNameId == Id)
+            {
+                item.MarkRemoved(context.UserId);
+                merge.Record(NameMergeEntryKinds.RemovedContact, item.Id, item.Kind);
+                retired.AddDomainEvent(new NameProfileItemRemovedDomainEvent(retired.Id, item.Kind, item.Id, context.UserId));
+                continue;
+            }
+
+            if (_organizationContacts.FirstOrDefault(c => !c.IsRemoved && c.IsSameAs(item.ContactNameId, item.RoleCode)) is { } mine)
+            {
+                var before = ContactDates(mine);
+                if (mine.KeepOnceWith(item))
+                {
+                    merge.RecordRowValues(NameMergeEntryKinds.KeptContact, mine.Id, before, ContactDates(mine));
+                    AddDomainEvent(new NameProfileItemChangedDomainEvent(Id, mine.Kind, mine.Id, context.UserId));
+                }
+                continue;
+            }
+
+            retired._organizationContacts.Remove(item);
+            item.MoveTo(Id);
+            _organizationContacts.Add(item);
+            merge.Record(NameMergeEntryKinds.ProfileItem, item.Id, item.Kind);
+        }
+    }
+
+    /// <summary>A contact row's start and review dates as a merge records them: "yyyy-MM-dd|yyyy-MM-dd", an empty part for none.</summary>
+    private static string ContactDates(NameOrganizationContact contact) =>
+        $"{contact.FromDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}|{contact.ReviewedOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+
+    private static (DateTime? FromDate, DateOnly? ReviewedOn) ParseContactDates(string? value)
+    {
+        var parts = (value ?? string.Empty).Split('|');
+        DateTime? fromDate = parts.Length > 0 && DateTime.TryParseExact(parts[0], "yyyy-MM-dd", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var from) ? from : null;
+        DateOnly? reviewedOn = parts.Length > 1 && DateOnly.TryParseExact(parts[1], "yyyy-MM-dd", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var reviewed) ? reviewed : null;
+        return (fromDate, reviewedOn);
+    }
+
     /// <summary>On unmerge, a row that came from the retired record goes back to it. False when it is no longer here.</summary>
     private bool GiveBack(string kind, Guid itemId, Name retired)
     {
@@ -1148,6 +1367,7 @@ public sealed class Name : LockableAggregateRoot<Name>, IMultiTenant
             NameProfileItemKinds.Address => Give(_addresses, retired._addresses),
             NameProfileItemKinds.Email => Give(_emails, retired._emails),
             NameProfileItemKinds.Employer => Give(_employers, retired._employers),
+            NameProfileItemKinds.OrganizationContact => Give(_organizationContacts, retired._organizationContacts),
             _ => false
         };
 

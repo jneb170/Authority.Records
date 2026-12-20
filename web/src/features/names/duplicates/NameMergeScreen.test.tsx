@@ -121,6 +121,7 @@ const result: MergeResult = {
   reportLinksMoved: 3,
   photosMoved: 0,
   involvementsLeft: 1,
+  contactsLeft: 0,
 };
 
 function mount(search: MergeSearch = { first: 10005, second: 10001 }) {

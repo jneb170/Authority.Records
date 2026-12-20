@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
 namespace Shared.Infrastructure.Persistence.Configurations;
@@ -85,6 +86,25 @@ internal sealed class NameEmployerConfiguration : IEntityTypeConfiguration<NameE
 
         builder.HasOne<Name>().WithMany().HasForeignKey(x => x.EmployerNameId).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => x.EmployerNameId);
+    }
+}
+
+/// <summary>An organization's contact (roadmap 1.13, D11): another name of the index in a fixed role.</summary>
+internal sealed class NameOrganizationContactConfiguration : IEntityTypeConfiguration<NameOrganizationContact>
+{
+    public void Configure(EntityTypeBuilder<NameOrganizationContact> builder)
+    {
+        builder.ConfigureNameProfileItem("NameOrganizationContacts");
+        builder.Property(x => x.ContactNameId).IsRequired();
+        builder.Property(x => x.RoleCode).HasMaxLength(OrganizationContactRoles.MaxLength).IsRequired();
+        builder.Property(x => x.FromDate).IsRequired(false);
+        builder.Property(x => x.ToDate).IsRequired(false);
+        builder.Property(x => x.Phone).HasMaxLength(NameOrganizationContact.PhoneMaxLength).IsRequired(false);
+        builder.Property(x => x.ReviewedOn).IsRequired(false);
+        builder.Property(x => x.RecordedByAgencyId).IsRequired();
+
+        builder.HasOne<Name>().WithMany().HasForeignKey(x => x.ContactNameId).IsRequired().OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => x.ContactNameId);
     }
 }
 

@@ -93,6 +93,7 @@ const empty: NameProfile = {
   emails: [],
   employers: [],
   descriptorHistory: [],
+  organizations: [],
 };
 const person = { id: 'n1', recordNumber: 10000, nameType: 'Person', lastOrBusinessName: 'Carter' } as unknown as Name;
 const business = { ...person, nameType: 'Business', lastOrBusinessName: 'Walgreen Co.' } as Name;

@@ -338,6 +338,17 @@ public static class ConfigurationKeys
     public const string OrganizationRequiredFields = "OrganizationRequiredFields";
 
     /// <summary>
+    /// How many months after its last review (or after it was recorded, when never reviewed) an organization's contact is
+    /// shown as due for review (roadmap 1.13, D13, owner decision 7): a whole number from 0 to
+    /// <see cref="MaxOrganizationContactReviewMonths"/>, 0 for never. A due contact is shown, never hidden. Worked out with the
+    /// reading agency's value, since a contact is the jurisdiction's and the setting each agency's (A9).
+    /// </summary>
+    public const string OrganizationContactReviewMonths = "OrganizationContactReviewMonths";
+
+    public const int DefaultOrganizationContactReviewMonths = 12;
+    public const int MaxOrganizationContactReviewMonths = 60;
+
+    /// <summary>
     /// What creating a property item does when an existing item in the jurisdiction is a strong or
     /// very strong match on serial number or owner-applied number (roadmap 1.10, D9). One of
     /// <see cref="PropertyDuplicateMatchModes"/>: "Advise" creates and returns the candidates;
