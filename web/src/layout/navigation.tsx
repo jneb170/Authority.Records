@@ -86,6 +86,8 @@ export const navigation: NavSection[] = [
       { label: 'Arrests', icon: icon(Gavel), anyOf: [Permissions.arrestRead], to: '/arrests' },
       { label: 'Citations', icon: icon(Ticket), anyOf: [Permissions.citationRead], to: '/citations' },
       { label: 'Names', icon: icon(Users), anyOf: [Permissions.nameRead], to: '/names' },
+      // Roadmap 1.13 PR 5a: the Names list of organizations (an organization is a name, D1), under name.read as Names.
+      { label: 'Organizations', icon: icon(Building), anyOf: [Permissions.nameRead], to: '/organizations' },
       {
         label: 'Possible duplicate names',
         icon: icon(UsersRound),

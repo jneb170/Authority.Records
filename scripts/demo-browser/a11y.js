@@ -166,6 +166,12 @@ const DEFAULT_PAGES = [
     { route: '/app/names', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a photo")'], waitFor: '[role="dialog"]', as: 'name add photo' },
     { route: '/app/names', clicks: ['[role="row"][data-href]', 'button:has-text("Move to another name")'], waitFor: 'form[aria-label^="Move "]', as: 'name move linked record' },
     { route: '/app/names/new' },
+    // Roadmap 1.13 PR 5a: a new organization (type first, premises, identifiers), the organizations list with the
+    // suggestion column, the classify screen, and the type and closed date dialog on an organization's profile.
+    { route: '/app/names/new?type=Business', as: 'new organization' },
+    { route: '/app/names?type=Business&org=none', as: 'organizations not classified' },
+    { route: '/app/names/classify' },
+    { route: '/app/names?type=Business', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Change type or closed date")'], waitFor: '[role="dialog"]', as: 'organization type dialog' },
     // Classic retirement B9: the possible duplicate queue (empty on a fresh demo; then the scan's outcome above it) and
     // the merge screen, empty and comparing two seeded names.
     { route: '/app/names/duplicates' },

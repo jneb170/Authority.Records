@@ -139,6 +139,27 @@ public sealed class OrganizationNameApiTests(ApiTestHost host) : IClassFixture<A
         Assert.Equal("forbidden", Problem.Code(refused));
     }
 
+    [Fact]
+    public async Task The_client_settings_say_what_a_new_organization_must_carry()
+    {
+        // Each agency its own, since the tests of a class share one database.
+        var agency = Guid.NewGuid();
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        async Task<string?[]> RequiredAsync() =>
+            (await (await client.GetAsync("/api/v1/agency/settings")).Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json))
+                .GetProperty("organizationRequiredFields").EnumerateArray().Select(c => c.GetString()).ToArray();
+
+        // The type alone until the agency chooses (OrganizationRequiredFields.Default).
+        Assert.Equal(["Type"], await RequiredAsync());
+
+        // As the catalog resolves it: the codes in their own order, whatever the stored case and order.
+        await host.SetAgencySettingAsync(agency, Modules.Records.Domain.Common.ConfigurationKeys.OrganizationRequiredFields, "phone, premises");
+        Assert.Equal(["Premises", "Phone"], await RequiredAsync());
+
+        await host.SetAgencySettingAsync(agency, Modules.Records.Domain.Common.ConfigurationKeys.OrganizationRequiredFields, "None");
+        Assert.Empty(await RequiredAsync());
+    }
+
     private static string Unique(string last) => $"{last}-{Guid.NewGuid():N}"[..(last.Length + 9)];
 
     private static async Task<Guid> VersionAsync(ApiClient client, Guid id) =>

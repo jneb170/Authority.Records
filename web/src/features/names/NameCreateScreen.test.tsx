@@ -16,6 +16,7 @@ const settings = {
   lockTimeoutSeconds: 600,
   narrativeLockTimeoutSeconds: 600,
   hotkeys: { new: 'Alt+N', modify: 'Alt+M', save: 'Alt+S', release: 'Alt+R' },
+  organizationRequiredFields: ['Type'] as string[],
 };
 const allPermissions = ['name.read', 'name.write', 'records.read'];
 const user = { userId: 'me', permissions: allPermissions };
@@ -42,12 +43,30 @@ vi.mock('../../auth/session', () => ({
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
+  picklistQuery: (type: string) => ({
+    queryKey: ['picklists', type],
+    queryFn: () => Promise.resolve(type === 'NameIdentifierType' ? identifierTypes : []),
+  }),
+  organizationTypesQuery: {
+    queryKey: ['names', 'organization-types'],
+    queryFn: () => Promise.resolve(organizationTypes),
+  },
   createName: (...args: unknown[]) => createName(...args) as unknown,
   findMatches: (...args: unknown[]) => findMatches(...args) as unknown,
   readLicenceScan: (...args: unknown[]) => readLicenceScan(...args) as unknown,
   addLicenceAddress: (...args: unknown[]) => addLicenceAddress(...args) as unknown,
 }));
+
+const organizationTypes = [
+  { code: 'Business', label: 'Business' },
+  { code: 'FinancialInstitution', label: 'Financial institution' },
+  { code: 'Other', label: 'Other' },
+];
+const identifierTypes = [
+  { id: 'fein', value: 'FEIN', label: 'Federal employer identification number' },
+  { id: 'oln', value: 'OLN', label: 'Operator license number' },
+  { id: 'soc', value: 'SOC', label: 'Social Security number' },
+];
 
 const { NameCreateScreen } = await import('./NameCreateScreen');
 
@@ -83,6 +102,7 @@ beforeEach(() => {
   readLicenceScan.mockReset();
   addLicenceAddress.mockReset();
   user.permissions = allPermissions;
+  settings.organizationRequiredFields = ['Type'];
 });
 
 describe('the new-name form', () => {
@@ -547,5 +567,141 @@ describe('Scan licence', () => {
     await u.click(screen.getByRole('button', { name: 'Read scan' }));
     await screen.findByText('1 Example Way, Sampletown 00000');
     expect((await axe(container)).violations).toEqual([]);
+  });
+});
+
+describe('a new organization (roadmap 1.13 PR 5a)', () => {
+  const asOrganization = async (u: ReturnType<typeof userEvent.setup>) => {
+    await u.click(screen.getByRole('button', { name: /Name type/ }));
+    await u.click(screen.getByRole('option', { name: 'Organization' }));
+  };
+  const created = { recordNumber: 10060, linkedToExisting: false, detailsProposed: [], name: { id: 'org' } };
+
+  it('asks the type first, then the name, and passes axe', async () => {
+    const u = userEvent.setup();
+    const { container } = show();
+    await asOrganization(u);
+    const type = await screen.findByRole('button', { name: /Organization type/ });
+    const name = screen.getByRole('textbox', { name: /Organization name/ });
+    expect(type.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Premises' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Identifiers' })).toBeInTheDocument();
+    // D3: the type's help says a gang is not recorded here.
+    expect(type).toHaveAccessibleDescription(/criminal street gang is not recorded here/);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('holds a new organization to the type the agency requires, before sending', async () => {
+    const u = userEvent.setup();
+    show();
+    await asOrganization(u);
+    await u.type(screen.getByRole('textbox', { name: /Organization name/ }), 'Quick Stop');
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    expect(
+      await screen.findByRole('link', { name: /Organization type: This agency requires an organization’s type\./ }),
+    ).toBeInTheDocument();
+    expect(createName).not.toHaveBeenCalled();
+  });
+
+  it('asks for premises and a phone only where the agency requires them', async () => {
+    settings.organizationRequiredFields = ['Premises', 'Phone'];
+    const u = userEvent.setup();
+    show();
+    await asOrganization(u);
+    await u.type(screen.getByRole('textbox', { name: /Organization name/ }), 'Quick Stop');
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    expect(await screen.findByRole('link', { name: /Premises: This agency requires/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Primary phone: This agency requires a phone number/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Organization type:/ })).toBeNull();
+    expect(createName).not.toHaveBeenCalled();
+  });
+
+  it('sends the type, the identifiers and the check, and offers only an organization’s identifier types', async () => {
+    createName.mockResolvedValue(created);
+    const u = userEvent.setup();
+    show();
+    await asOrganization(u);
+    await u.click(await screen.findByRole('button', { name: /Organization type/ }));
+    await u.click(screen.getByRole('option', { name: 'Financial institution' }));
+    await u.type(screen.getByRole('textbox', { name: /Organization name/ }), 'Lone Star Credit Union');
+    await u.click(screen.getByRole('button', { name: 'Add an identifier' }));
+    await u.click(screen.getByRole('button', { name: /Identifier 1 type/ }));
+    expect(screen.queryByRole('option', { name: /Operator license/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /Social Security/ })).toBeNull();
+    await u.click(screen.getByRole('option', { name: /Federal employer/ }));
+    await u.type(screen.getByRole('textbox', { name: /Identifier 1 number/ }), '75-1234567');
+    // An entry left empty is not sent.
+    await u.click(screen.getByRole('button', { name: 'Add an identifier' }));
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    await waitFor(() => expect(createName).toHaveBeenCalled());
+    expect(createName.mock.calls[0]?.[0]).toMatchObject({
+      nameType: 'Business',
+      lastOrBusinessName: 'Lone Star Credit Union',
+      organizationType: 'FinancialInstitution',
+      premisesLocationId: null,
+      identifiers: [{ identifierTypeId: 'fein', value: '75-1234567', issuingAuthority: null }],
+      checkOrganizationFields: true,
+      firstName: null,
+    });
+    // The search before create weighs the identifier too (D9).
+    await waitFor(() =>
+      expect(findMatches.mock.calls.at(-1)?.[0]).toMatchObject({
+        nameType: 'Business',
+        identifiers: [{ identifierTypeId: 'fein', value: '75-1234567' }],
+      }),
+    );
+  });
+
+  it('refuses an identifier written as a Social Security number on its own field', async () => {
+    const u = userEvent.setup();
+    show();
+    await asOrganization(u);
+    await u.click(await screen.findByRole('button', { name: /Organization type/ }));
+    await u.click(screen.getByRole('option', { name: 'Business' }));
+    await u.type(screen.getByRole('textbox', { name: /Organization name/ }), 'Joe’s Pawn');
+    await u.click(screen.getByRole('button', { name: 'Add an identifier' }));
+    await u.type(screen.getByRole('textbox', { name: /Identifier 1 number/ }), '123-45-6789');
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    expect(
+      await screen.findByRole('link', { name: /Identifiers: Identifier 1 needs attention\./ }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Identifier 1 number/ })).toHaveAccessibleDescription(
+      /never an organization’s identifier/,
+    );
+    expect(createName).not.toHaveBeenCalled();
+  });
+
+  it('puts the server’s required-field refusal on the type', async () => {
+    settings.organizationRequiredFields = [];
+    createName.mockRejectedValueOnce(
+      new ApiProblem(400, {
+        code: 'validation',
+        errors: { OrganizationType: ['This agency requires an organization’s type.'] },
+      } as never),
+    );
+    const u = userEvent.setup();
+    show();
+    await asOrganization(u);
+    await u.type(screen.getByRole('textbox', { name: /Organization name/ }), 'Quick Stop');
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    expect(await screen.findByRole('button', { name: /Organization type/ })).toHaveAccessibleDescription(
+      /This agency requires an organization’s type\./,
+    );
+  });
+
+  it('sends a person with no organization parts', async () => {
+    createName.mockResolvedValue(created);
+    const u = userEvent.setup();
+    show({ last: 'Carter' });
+    await u.click(screen.getByRole('button', { name: /Create name/ }));
+    await waitFor(() => expect(createName).toHaveBeenCalled());
+    expect(createName.mock.calls[0]?.[0]).toMatchObject({
+      nameType: 'Person',
+      organizationType: null,
+      premisesLocationId: null,
+      identifiers: null,
+    });
   });
 });

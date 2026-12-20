@@ -93,6 +93,11 @@ export function nameFormSchema(today: string) {
       // is a location in the jurisdiction (UpdateNameDetailsHandler.EnsureNewAddressesExistAsync).
       primaryLocationId: z.string(),
       secondaryLocationId: z.string(),
+      // A new organization's type, premises and identifiers (roadmap 1.13 PR 5a; D2, D7, D8): the create form's only. The
+      // profile changes the type through its own save (OrganizationPanel) and the identifiers as profile entries.
+      organizationType: z.string(),
+      premisesLocationId: z.string(),
+      identifiers: z.array(z.object({ identifierTypeId: z.string(), value: z.string(), issuingAuthority: z.string() })),
     })
     .superRefine((v, ctx) => {
       // NameDetailsRules.AddDeceasedAfterBirthRule.
@@ -106,6 +111,55 @@ export function nameFormSchema(today: string) {
 }
 
 export type NameFormValues = z.infer<ReturnType<typeof nameFormSchema>>;
+export type IdentifierValues = NameFormValues['identifiers'][number];
+
+/** OrganizationIdentifierInput.MaxCount: the most identifiers a new organization is sent with. */
+export const maxIdentifiers = 10;
+/** The identifier and issuing authority columns' widths (OrganizationFieldRules). */
+export const identifierMaxLength = 50;
+export const issuingAuthorityMaxLength = 50;
+
+/** A value written as a Social Security number (OrganizationIdentifierSearch.LooksLikeSocialSecurityNumber, A5). */
+const socialSecurityShape = /^\s*\d{3}[- ]\d{2}[- ]\d{4}\s*$/;
+
+/** An identifier entry nothing was typed in: left out of the request rather than refused. */
+export const isBlankIdentifier = (i: IdentifierValues) =>
+  !i.identifierTypeId && !i.value.trim() && !i.issuingAuthority.trim();
+
+/** Each identifier entry's errors, by field, as OrganizationFieldRules.AddOrganizationIdentifierRules checks them. */
+export function identifierErrors(rows: IdentifierValues[]): Partial<Record<keyof IdentifierValues, string>>[] {
+  return rows.map((i) => {
+    const errors: Partial<Record<keyof IdentifierValues, string>> = {};
+    if (isBlankIdentifier(i)) return errors;
+    if (!i.identifierTypeId) errors.identifierTypeId = 'Identifier type is required.';
+    if (!i.value.trim()) errors.value = 'Identifier number is required.';
+    else if (i.value.trim().length > identifierMaxLength)
+      errors.value = `Identifier number must not exceed ${identifierMaxLength} characters.`;
+    else if (socialSecurityShape.test(i.value))
+      errors.value = 'A number written as a Social Security Number is never an organization’s identifier.';
+    if (i.issuingAuthority.trim().length > issuingAuthorityMaxLength)
+      errors.issuingAuthority = `Issuing authority must not exceed ${issuingAuthorityMaxLength} characters.`;
+    return errors;
+  });
+}
+
+/**
+ * What the agency's OrganizationRequiredFields ask of a new organization (roadmap 1.13, D18), as CreateNameHandler checks
+ * them when the create sends CheckOrganizationFields, with its words: the type, the premises, any one phone.
+ */
+export function organizationRequiredErrors(
+  v: Pick<NameFormValues, 'organizationType' | 'premisesLocationId' | 'primaryPhone' | 'workPhone' | 'otherPhone'>,
+  required: readonly string[],
+): Partial<Record<'organizationType' | 'premisesLocationId' | 'primaryPhone', string>> {
+  const errors: Partial<Record<'organizationType' | 'premisesLocationId' | 'primaryPhone', string>> = {};
+  if (required.includes('Type') && !v.organizationType)
+    errors.organizationType = 'This agency requires an organization’s type.';
+  if (required.includes('Premises') && !v.premisesLocationId)
+    errors.premisesLocationId = 'This agency requires an organization’s premises: the address where it operates.';
+  if (required.includes('Phone') && ![v.primaryPhone, v.workPhone, v.otherPhone].some((p) => p.trim() !== ''))
+    errors.primaryPhone = 'This agency requires a phone number for an organization.';
+  return errors;
+}
 
 /**
  * The fields a business holds: its type, its name, the phones and the addresses. Every other field is person-only, hidden for a
@@ -122,18 +176,43 @@ const businessFields = new Set<string>([
   'otherPhoneExtension',
   'primaryLocationId',
   'secondaryLocationId',
+  'organizationType',
+  'premisesLocationId',
+  'identifiers',
 ]);
 
 /**
  * The form's resolver: the schema, except that a business is not held to the person-only fields' rules. Those fields
  * are hidden for a business and go as null, so an error on one could neither be seen nor fixed.
  */
-export function nameFormResolver(today: string): Resolver<NameFormValues> {
+export function nameFormResolver(
+  today: string,
+  /** On create only: the agency's OrganizationRequiredFields, checked for an organization as the server will (D18). */
+  organizationRequired: readonly string[] = [],
+): Resolver<NameFormValues> {
   const inner = zodResolver(nameFormSchema(today));
   return async (values, context, options) => {
     const result = await inner(values, context, options);
-    if (values.nameType !== 'Business' || Object.keys(result.errors).length === 0) return result;
-    const errors = Object.fromEntries(Object.entries(result.errors).filter(([f]) => businessFields.has(f)));
+    if (values.nameType !== 'Business') return result;
+    const required = Object.fromEntries(
+      Object.entries(organizationRequiredErrors(values, organizationRequired)).map(([f, message]) => [
+        f,
+        { type: 'required', message },
+      ]),
+    );
+    // OrganizationFieldRules.AddOrganizationIdentifierRules: one message for the list, naming the entry, so the error
+    // summary links to it; each entry's own fields say what is wrong with them (identifierErrors). Set here, not in the
+    // schema, whose resolver would file it under the list's `root`, which the summary does not read.
+    const firstBad = identifierErrors(values.identifiers).findIndex((e) => Object.keys(e).length > 0);
+    const identifiers =
+      firstBad >= 0 ? { identifiers: { type: 'custom', message: `Identifier ${firstBad + 1} needs attention.` } } : {};
+    const errors = {
+      ...Object.fromEntries(
+        Object.entries(result.errors).filter(([f]) => businessFields.has(f) && f !== 'identifiers'),
+      ),
+      ...required,
+      ...identifiers,
+    };
     return Object.keys(errors).length > 0
       ? { values: {}, errors: errors as FieldErrors<NameFormValues> }
       : // The raw values: details() trims and drops the person-only fields itself.
@@ -179,6 +258,9 @@ export const nameFormLabels: Record<keyof NameFormValues, string> = {
   modusOperandi: 'Modus operandi',
   primaryLocationId: 'Primary address',
   secondaryLocationId: 'Secondary address',
+  organizationType: 'Organization type',
+  premisesLocationId: 'Premises',
+  identifiers: 'Identifiers',
 };
 
 /** The validators' property names, lower-cased (serverFieldKey) → the form's fields. */
@@ -216,7 +298,18 @@ export const serverFields: Record<string, keyof NameFormValues> = {
   modusoperandi: 'modusOperandi',
   primarylocationid: 'primaryLocationId',
   secondarylocationid: 'secondaryLocationId',
+  organizationtype: 'organizationType',
+  premiseslocationid: 'premisesLocationId',
 };
+
+/**
+ * A server property name → the form's field: `serverFields`, and an identifier's error (`Identifiers[1].Value`) on the
+ * identifiers, whose own fields say which.
+ */
+export function formFieldOf(serverName: string): keyof NameFormValues | undefined {
+  if (/^identifiers\b/i.test(serverName)) return 'identifiers';
+  return serverFields[serverName.split('.').pop()?.toLowerCase() ?? ''];
+}
 
 const str = (v: string | null | undefined) => v ?? '';
 
@@ -259,8 +352,15 @@ export function valuesOf(name: Name): NameFormValues {
     modusOperandi: str(name.modusOperandi),
     primaryLocationId: str(name.primaryLocationId),
     secondaryLocationId: str(name.secondaryLocationId),
+    // Never sent by a save (toUpdateRequest): the profile changes them through their own requests.
+    organizationType: '',
+    premisesLocationId: '',
+    identifiers: [],
   };
 }
+
+/** An identifier entry with nothing in it yet. */
+export const emptyIdentifier = (): IdentifierValues => ({ identifierTypeId: '', value: '', issuingAuthority: '' });
 
 /** Empty values for a new name (a person, as on the Blazor create page). */
 export function emptyValues(): NameFormValues {
@@ -369,18 +469,31 @@ export function toUpdateRequest(
   } satisfies Required<UpdateNameRequest>;
 }
 
+/** The identifiers a new organization is sent with: the entries typed in, trimmed (roadmap 1.13, D8). */
+export function identifiersOf(values: Pick<NameFormValues, 'nameType' | 'identifiers'>) {
+  if (values.nameType !== 'Business') return null;
+  const rows = values.identifiers
+    .filter((i) => !isBlankIdentifier(i))
+    .map((i) => ({
+      identifierTypeId: i.identifierTypeId || null,
+      value: i.value.trim(),
+      issuingAuthority: orNull(i.issuingAuthority),
+    }));
+  return rows.length > 0 ? rows : null;
+}
+
 export function toCreateRequest(values: NameFormValues, review?: DuplicateReview) {
+  const organization = values.nameType === 'Business';
   return {
     ...details(values, null),
     reviewedMatchNameIds: review?.reviewedMatchNameIds ?? null,
     notDuplicateReason: review?.notDuplicateReason ?? null,
-    // An organization's type and premises (roadmap 1.13): the screen has no field for them until 1.13 PR 5, so it sends
-    // none and does not ask for the agency's required organization fields, which would refuse every new organization.
-    organizationType: null,
-    premisesLocationId: null,
-    // An organization's identifiers saved with it (roadmap 1.13 PR 3b): no screen asks for them yet (1.13 PR 5).
-    identifiers: null,
-    checkOrganizationFields: false,
+    // An organization's type first, its premises (its primary location) and identifiers (roadmap 1.13 PR 5a; D2, D7, D8),
+    // checked against the agency's required organization fields (D18). A person sends none, and the check does nothing.
+    organizationType: organization ? orNull(values.organizationType) : null,
+    premisesLocationId: organization ? orNull(values.premisesLocationId) : null,
+    identifiers: identifiersOf(values),
+    checkOrganizationFields: true,
   } satisfies Required<CreateNameRequest>;
 }
 

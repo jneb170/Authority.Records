@@ -60,6 +60,8 @@ public sealed record GetClientSettingsQuery : IRequest<ClientSettingsDto>;
 /// (the state profile, roadmap 1.11, D2; none outside Texas), so a client never tests for a state's code.</param>
 /// <param name="EvidenceRecordsPawnshop">Whether the agency's state records if an item recorded as stolen came from a pawnshop
 /// (the state profile, roadmap 1.11, D2).</param>
+/// <param name="OrganizationRequiredFields">What a new organization must carry when the screen asks the server to check it
+/// (<c>OrganizationRequiredFields</c> codes: Type, Premises, Phone; none when the agency requires none; roadmap 1.13, D18).</param>
 public sealed record ClientSettingsDto(
     Guid AgencyId,
     string? AgencyName,
@@ -80,7 +82,8 @@ public sealed record ClientSettingsDto(
     bool AttachmentTypeRequired,
     bool EvidenceTagsPrePrinted,
     IReadOnlyList<string> EvidenceSeizureBases,
-    bool EvidenceRecordsPawnshop);
+    bool EvidenceRecordsPawnshop,
+    IReadOnlyList<string> OrganizationRequiredFields);
 
 /// <summary>Keyboard shortcuts as the browser names them, such as <c>Alt+N</c> or <c>F2</c>.</summary>
 public sealed record ClientHotkeysDto(string New, string Modify, string Save, string Release)
@@ -125,7 +128,8 @@ public sealed class GetClientSettingsHandler(
             AttachmentTypeRequired: attachments.TypeRequired,
             EvidenceTagsPrePrinted: EvidenceTagSources.FromSetting(settings.Effective(ConfigurationKeys.EvidenceTagSource)) == EvidenceTagSources.PrePrinted,
             EvidenceSeizureBases: [.. settings.State.EvidenceSeizureBases.Select(b => b.ToString())],
-            EvidenceRecordsPawnshop: settings.State.RecordsEvidencePawnshopFlag);
+            EvidenceRecordsPawnshop: settings.State.RecordsEvidencePawnshopFlag,
+            OrganizationRequiredFields: OrganizationRequiredFields.FromSetting(settings.Effective(ConfigurationKeys.OrganizationRequiredFields)));
     }
 
     // The shortcuts that apply to the caller: the jurisdiction's, each replaced by the caller's own where they set one (roadmap 5.3).

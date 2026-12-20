@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
-import { IdCard, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Building2, IdCard, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
@@ -41,10 +41,12 @@ import {
   nameListQuery,
   NamePicklists,
   NameSort,
+  organizationTypeNotRecorded,
   type Name,
   type NameLicenceSearch,
   type NameListParams,
 } from './api';
+import { useOrganizationTypes } from './organizations/organizationTypes';
 import {
   ageOn,
   calendarDate,
@@ -149,9 +151,13 @@ export function NameListScreen({
   }, [deletedInState, navigate]);
   const searched = licence !== undefined || hasFilters(params);
 
+  // The "Organizations" entry opens this list for organizations (roadmap 1.13 PR 5a): it says so.
+  const organizations = params.type === 'Business';
+  const unclassified = organizations && params.org === organizationTypeNotRecorded;
+  const { labelOf: typeLabel } = useOrganizationTypes();
   useEffect(() => {
-    document.title = 'Names — Authority Records';
-  }, []);
+    document.title = `${organizations ? 'Organizations' : 'Names'} — Authority Records`;
+  }, [organizations]);
 
   // The profile's breadcrumb comes back to this search (listSearch.ts).
   useEffect(() => rememberNameSearch(user.userId, { search, typed }), [user.userId, search, typed]);
@@ -214,7 +220,33 @@ export function NameListScreen({
       header: 'Type',
       sortKey: NameSort.type,
       phone: 'badge',
-      cell: (n) => <span className={styles.typeBadge}>{n.nameType}</span>,
+      cell: (n) => <span className={styles.typeBadge}>{n.nameType === 'Business' ? 'Organization' : 'Person'}</span>,
+    },
+    // An organization's own type and whether it closed (roadmap 1.13, D2, D5), "type not recorded" until a person
+    // classifies it (D20).
+    {
+      id: 'orgType',
+      header: 'Organization type',
+      cell: (n) =>
+        n.nameType !== 'Business' ? (
+          '—'
+        ) : (
+          <span className={styles.orgType}>
+            <span>{n.organizationType ? typeLabel(n.organizationType) : 'Type not recorded'}</span>
+            {n.closedOn && <span className={styles.muted}>Closed on {formatDate(calendarDate(n.closedOn))}</span>}
+          </span>
+        ),
+    },
+    // D20: what its name suggests, never written until a person saves it (the classify screen).
+    {
+      id: 'suggested',
+      header: 'Suggested type',
+      cell: (n) =>
+        n.suggestedOrganizationType ? (
+          typeLabel(n.suggestedOrganizationType)
+        ) : (
+          <span className={styles.muted}>No suggestion</span>
+        ),
     },
     {
       id: 'dob',
@@ -250,14 +282,26 @@ export function NameListScreen({
     },
   ];
 
+  // A list of organizations has no person's columns; the suggestion shows only beside the unclassified ones.
+  const personOnly = new Set(['photo', 'first', 'middle', 'dob', 'age']);
+  const shown = columns.filter(
+    (c) =>
+      (c.id !== 'suggested' || unclassified) &&
+      (c.id !== 'orgType' || params.type !== 'Person') &&
+      (!organizations || !personOnly.has(c.id)),
+  );
   const filterCount = countFilters(params);
 
   return (
     <>
       <PageHeader
         eyebrow="Master name index"
-        title="Names"
-        meta="Find a person or business before you enter one."
+        title={organizations ? 'Organizations' : 'Names'}
+        meta={
+          organizations
+            ? 'Find an organization before you enter one: a business, school, bank, church, government office or agency.'
+            : 'Find a person or organization before you enter one.'
+        }
         actions={
           <>
             {/* Only a search the list runs: an identifier is never sent (the server logs an export's filters), and an
@@ -269,6 +313,12 @@ export function NameListScreen({
                 exportList={exportNameList(params, range.from, range.to)}
                 fallbackName="names.csv"
               />
+            )}
+            {organizations && canCreate && (
+              <Link className={styles.secondaryLink} to="/names/classify">
+                <Building2 aria-hidden="true" />
+                Classify organizations
+              </Link>
             )}
             {canCreate && (
               <Link className={styles.primaryLink} to="/names/new" search={seed} state={seedTyped}>
@@ -350,7 +400,7 @@ export function NameListScreen({
           )}
           <DataTable
             label={searched ? 'Names found' : 'Recently added names'}
-            columns={columns}
+            columns={shown}
             rows={page?.items ?? []}
             rowKey={(n) => n.id}
             rowHref={(n) => `/app/names/${n.id}`}
@@ -497,6 +547,7 @@ function LicenceSearchForm({
 type FilterValues = Omit<NameListParams, 'sort' | 'desc' | 'page' | 'size'>;
 const refineKeys = [
   'type',
+  'org',
   'sex',
   'race',
   'hair',
@@ -543,6 +594,8 @@ function inRange(value: string, min: number, max: number) {
 function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: FilterValues) => void }) {
   const [q, setQ] = useState(params.q ?? '');
   const [type, setType] = useState(params.type ?? '');
+  const [org, setOrg] = useState(params.org ?? '');
+  const { types: organizationTypes, error: organizationTypesError } = useOrganizationTypes();
   const [sex, setSex] = useState(params.sex ?? '');
   const [race, setRace] = useState(params.race ?? '');
   const [hair, setHair] = useState(params.hair ?? '');
@@ -567,7 +620,7 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
     const n = wholeNumber(v);
     return n !== undefined && n <= 120 ? n : undefined;
   };
-  const typedRefine = [type, sex, race, hair, eye, dobFrom, dobTo, ageMin, ageMax, hMin, hMax, wMin, wMax].some(
+  const typedRefine = [type, org, sex, race, hair, eye, dobFrom, dobTo, ageMin, ageMax, hMin, hMax, wMin, wMax].some(
     (v) => v !== '',
   );
   const picklistFailed = [sexes, races, hairs, eyes].some((p) => p.error);
@@ -606,6 +659,8 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
     onApply({
       q: q.trim() || undefined,
       type: type === 'Person' || type === 'Business' ? type : undefined,
+      // An organization's type only with organizations (api.ts, organizationFilter).
+      org: type === 'Business' && org ? org : undefined,
       sex: sex || undefined,
       race: race || undefined,
       hair: hair || undefined,
@@ -621,7 +676,19 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
     });
   };
   const clear = () => {
-    for (const set of [setQ, setType, setSex, setRace, setHair, setEye, setDobFrom, setDobTo, setAgeMin, setAgeMax])
+    for (const set of [
+      setQ,
+      setType,
+      setOrg,
+      setSex,
+      setRace,
+      setHair,
+      setEye,
+      setDobFrom,
+      setDobTo,
+      setAgeMin,
+      setAgeMax,
+    ])
       set('');
     for (const set of [setHMin, setHMax, setWMin, setWMax]) set('');
     // Every key set to undefined: the route merges the change into the current search, so a missing key would keep it.
@@ -677,13 +744,29 @@ function SearchForm({ params, onApply }: { params: NameListParams; onApply: (f: 
           <SelectField
             label="Type"
             options={[
-              { id: '', label: 'People and businesses' },
+              { id: '', label: 'People and organizations' },
               { id: 'Person', label: 'Person' },
-              { id: 'Business', label: 'Business' },
+              { id: 'Business', label: 'Organization' },
             ]}
             selectedKey={type}
             onSelectionChange={setType}
           />
+          {type === 'Business' && (
+            <SelectField
+              label="Organization type"
+              options={[
+                { id: '', label: 'Any type' },
+                { id: organizationTypeNotRecorded, label: 'Type not recorded' },
+                ...organizationTypes.map((t) => ({ id: t.code, label: t.label })),
+              ]}
+              // A code from an address the list no longer offers is kept as itself, so the search still says what it holds.
+              selectedKey={org}
+              onSelectionChange={setOrg}
+              description={
+                organizationTypesError ? 'The types could not be loaded: reload the page to try again.' : undefined
+              }
+            />
+          )}
           <SelectField label="Sex" options={sexes.options} selectedKey={sex} onSelectionChange={setSex} />
           <SelectField label="Race" options={races.options} selectedKey={race} onSelectionChange={setRace} />
           <SelectField label="Hair" options={hairs.options} selectedKey={hair} onSelectionChange={setHair} />

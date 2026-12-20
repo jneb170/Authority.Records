@@ -377,19 +377,19 @@ describe('the name editor', () => {
     expect(screen.queryByRole('button', { name: 'Delete name' })).toBeNull();
   });
 
-  it('asks before turning a person into a business, and keeps the person if cancelled', async () => {
+  it('asks before turning a person into an organization, and keeps the person if cancelled', async () => {
     const u = await open();
     const type = () => screen.getByRole('button', { name: /Name type/ });
     await u.click(type());
-    await u.click(screen.getByRole('option', { name: 'Business' }));
-    expect(screen.getByRole('alertdialog', { name: 'Change this name to a business?' })).toBeInTheDocument();
+    await u.click(screen.getByRole('option', { name: 'Organization' }));
+    expect(screen.getByRole('alertdialog', { name: 'Change this name to an organization?' })).toBeInTheDocument();
     await u.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('textbox', { name: /First name/ })).toBeInTheDocument();
     await u.click(type());
-    await u.click(screen.getByRole('option', { name: 'Business' }));
-    await u.click(screen.getByRole('button', { name: 'Change to a business' }));
+    await u.click(screen.getByRole('option', { name: 'Organization' }));
+    await u.click(screen.getByRole('button', { name: 'Change to an organization' }));
     expect(screen.queryByRole('textbox', { name: /First name/ })).toBeNull();
-    expect(screen.getByRole('textbox', { name: /Business name/ })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Organization name/ })).toBeInTheDocument();
   });
 
   it('offers no change to a person for an organization with a type or a closed date (1.13, D2)', async () => {

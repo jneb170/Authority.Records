@@ -6250,6 +6250,12 @@
           "nonexistentLocalTime": {
             "type": "string"
           },
+          "organizationRequiredFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "state": {
             "type": "string"
           },
@@ -6280,7 +6286,8 @@
           "attachmentTypeRequired",
           "evidenceTagsPrePrinted",
           "evidenceSeizureBases",
-          "evidenceRecordsPawnshop"
+          "evidenceRecordsPawnshop",
+          "organizationRequiredFields"
         ],
         "type": "object"
       },
