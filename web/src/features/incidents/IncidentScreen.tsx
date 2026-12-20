@@ -855,6 +855,12 @@ function IncidentEditor({
                 Write a supplement below, or press Modify to add to the report&rsquo;s own narratives.
               </p>
             )}
+            {writesSupplements && editing && editability.sections.narratives && (
+              <p className={styles.muted}>
+                Your supplement is still below. Write it, or clear its text, to change the report&rsquo;s own
+                narratives.
+              </p>
+            )}
             <NarrativesSection
               owner={{
                 ...(writesSupplements

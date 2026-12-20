@@ -76,7 +76,8 @@ recommendations stand under the project's rule, and the owner can change them:
   delete, the supplement's review under it as before. In Modify on a draft or open report the card is the report's, as
   before; outside it, where Modify would open the report's narratives, a line says that Modify adds to them. Text typed
   in the add form keeps the kind it was typed as until it is added or discarded (`NarrativeOwner.onAddHasText`), so
-  entering or leaving Modify never files the report's own text as a supplement, or a supplement as the report's. The closed-report banner, the close confirmation, the approved-report note and the reopen request's lead no
+  entering or leaving Modify never files the report's own text as a supplement, or a supplement as the report's; a
+  supplement held into Modify says so above the form. With nothing typed, the form starts afresh for the other kind. The closed-report banner, the close confirmation, the approved-report note and the reopen request's lead no
   longer send the user to the case page.
 - **Home.** "Supplements awaiting my review" opens the report for everyone (it opened the case for a case reader): a
   supplement written on the incident may be on a report with no case, whose case page would say there is none; the

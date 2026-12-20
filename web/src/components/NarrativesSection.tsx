@@ -266,6 +266,9 @@ export function NarrativesSection({ owner, user, settings, addTitleId, headingId
       )}
       {(isEditing || addHasText) && mayWrite && (
         <AddNarrative
+          // A new form when the owner gives another kind of narrative (the incident's supplements outside Modify, its own
+          // narratives in it), so the form starts from that kind's title; typed text keeps its owner (`onAddHasText`).
+          key={owner.addLabel ?? ''}
           owner={owner}
           titleId={addTitleId}
           onActivity={onActivity}

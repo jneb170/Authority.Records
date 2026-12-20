@@ -257,7 +257,8 @@ describe('supplements written on the incident (post-MVP item 3)', () => {
     act(() => (state.owner as NarrativeOwner).onAddHasText?.(true));
     state.lockMode = 'editing';
     rerender();
-    await waitFor(() => expect(screen.getByText(/Write a supplement below/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Your supplement is still below/)).toBeInTheDocument());
+    expect(screen.queryByText(/press Modify to add/)).toBeNull();
     expect((state.owner as NarrativeOwner).addLabel).toBe('Write supplement');
   });
 });

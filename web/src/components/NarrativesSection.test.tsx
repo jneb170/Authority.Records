@@ -722,3 +722,48 @@ describe('a supplement under review (1.1 PR 6)', () => {
     expect(screen.queryByText('Review of Mine')).toBeNull();
   });
 });
+
+describe('NarrativesSection given another kind of owner', () => {
+  // The incident's card is given its supplements outside Modify and its own narratives in it (post-MVP item 3).
+  it('starts the add form afresh with that kind’s title, and reports nothing typed', async () => {
+    const told = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const card = (kind: Partial<NarrativeOwner>) => (
+      <QueryClientProvider client={client}>
+        <h2 id="sec-narratives" tabIndex={-1}>
+          Narratives
+        </h2>
+        <NarrativesSection
+          owner={{
+            list: { queryKey: ['owners', 'o1', 'narratives'], queryFn: () => mock.list() as Promise<Narrative[]> },
+            add: mock.add,
+            mayWrite: true,
+            mayDelete: false,
+            isEditing: true,
+            onActivity: () => undefined,
+            noun: 'report',
+            onAddHasText: told,
+            ...kind,
+          }}
+          user={user}
+          settings={settings()}
+          addTitleId="new-narrative-title"
+          headingId="sec-narratives"
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(card({ addLabel: 'Write supplement', defaultTitle: 'Supplement' }));
+    await screen.findByRole('form', { name: 'Write supplement' });
+    expect(screen.getByRole('textbox', { name: /^Title/ })).toHaveValue('Supplement');
+
+    rerender(card({}));
+    await screen.findByRole('form', { name: 'Add a narrative' });
+    expect(screen.getByRole('textbox', { name: /^Title/ })).toHaveValue('');
+    expect(told).not.toHaveBeenCalledWith(true);
+
+    rerender(card({ addLabel: 'Write supplement', defaultTitle: 'Supplement' }));
+    await screen.findByRole('form', { name: 'Write supplement' });
+    expect(screen.getByRole('textbox', { name: /^Title/ })).toHaveValue('Supplement');
+    expect(told).not.toHaveBeenCalledWith(true);
+  });
+});
