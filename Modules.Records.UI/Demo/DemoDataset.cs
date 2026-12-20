@@ -636,7 +636,8 @@ internal static partial class DemoDataset
 
     // DPS offense codes (list version 20) used by the seeded incidents and arrests, with the generic
     // charges.tx.json row to fall back on. Class C offenses (disorderly conduct, theft under $100,
-    // paraphernalia) are not itemised in the DPS list and keep the generic rows.
+    // paraphernalia, the traffic charges) are not itemised in the DPS list and keep the generic rows, which cite
+    // their statutes (post-MVP item 8).
     private const string BurglaryOfBuilding = "dps:22990001|Burglary";          // PC 30.02(c)(1), state jail felony
     private const string CriminalTrespass = "dps:57070020|Criminal Trespass";   // PC 30.05(d)(1), Class B
     private const string Robbery = "dps:12990003|Robbery";                      // PC 29.02(b), 2nd degree felony
@@ -789,7 +790,7 @@ internal static partial class DemoDataset
     [
         new("brooks-insurance", "brooks", "collision", "5th-main", Days(12) + Hours(6),
             "No proof of financial responsibility after a collision at 15th St & K Ave.", ["No Insurance (FMFR)"],
-            "TC 601.191", "chen"),
+            "TRC 601.191", "chen"),
         // Not public intoxication: CCP 14.06(b) does not allow a citation in place of arrest for PC 49.02.
         new("simmons-dc", "simmons", "taproom", "taproom", Days(4),
             "Disorderly conduct: subject shouted profanities at patrons in the parking lot of The Fillmore Pub after a fight, tending to incite another.", ["Disorderly Conduct"],
@@ -798,8 +799,8 @@ internal static partial class DemoDataset
             "Theft of merchandise valued at $64.18 from Walmart Neighborhood Market.", ["Theft Under $100"],
             "PC 31.03(e)(1)", "chen"),
         new("morales-stop", "morales", null, "oak-center", Days(5) + Hours(9),
-            "Traffic stop for a stop sign violation at 14th St & H Ave. Driver unlicensed and uninsured.", ["Driving Without License", "No Insurance (FMFR)"],
-            "TC 544.010; TC 521.021; TC 601.191", "chen"),
+            "Traffic stop for a stop sign violation at 14th St & H Ave. Driver unlicensed and uninsured.", ["Ran Stop Sign", "Driving Without License", "No Insurance (FMFR)"],
+            "TRC 544.010; TRC 521.021; TRC 601.191", "chen"),
         new("bennett-mip", "bennett", null, "park", Days(10) + Hours(3),
             "Minor in possession of alcohol at Haggard Park after hours.", ["Minor in Possession of Alcohol"],
             "ABC 106.05", "ramirez"),

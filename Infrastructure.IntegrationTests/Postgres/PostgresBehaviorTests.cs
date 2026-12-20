@@ -440,7 +440,8 @@ public sealed class PostgresBehaviorTests : IDisposable
                 new SeedChargesCommand(File.ReadAllText(ChargeSeedFile.Path)), CancellationToken.None);
         }
 
-        // The seed's sections are all lower case, so this row shows the column is lower-cased too.
+        // This row's section has an upper-case letter where the search below has a lower-case one, so it shows the
+        // column is lower-cased too.
         await using (var write = Database.CreateAppContext())
         {
             await new CreateChargeHandler(write, tenant).Handle(
