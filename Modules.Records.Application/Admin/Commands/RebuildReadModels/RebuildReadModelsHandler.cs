@@ -138,7 +138,7 @@ public sealed class RebuildReadModelsHandler
             .ExecuteDeleteAsync(cancellationToken);
 
         // ── 2. Rebuild Names (global filter excludes soft-deleted) ───────────
-        // With the aliases, dates of birth and identifiers the match keys are built from.
+        // With the aliases, dates of birth, identifiers and addresses the match keys are built from.
         var names = await _db.Names
             .AsNoTracking()
             .Where(n => n.JurisdictionId == jid)
@@ -174,8 +174,8 @@ public sealed class RebuildReadModelsHandler
             .ExecuteDeleteAsync(cancellationToken);
 
         // ── 2a. Rebuild name match keys (search before create) ───────────────
-        var stateIdTypeIds = await NameMatchKeyLoader.StateIdTypeIdsAsync(_db, jid, cancellationToken);
-        var nameMatchKeys = names.Where(n => !n.IsRetired).SelectMany(n => NameMatchKeyReadModel.KeysFor(n, stateIdTypeIds)).ToList();
+        var keyTypes = await NameMatchKeyLoader.TypesAsync(_db, jid, cancellationToken);
+        var nameMatchKeys = names.Where(n => !n.IsRetired).SelectMany(n => NameMatchKeyReadModel.KeysFor(n, keyTypes)).ToList();
         // A name's keys are one set, written whole by its projection (NameMatchKeyProjectionHandler) from the name as
         // it stands, so a name a projection gave keys again since the clear keeps that set, and the rebuild's keys for
         // it (from its earlier read) are not added.

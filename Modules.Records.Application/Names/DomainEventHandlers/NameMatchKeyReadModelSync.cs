@@ -7,8 +7,8 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Application.Names.DomainEventHandlers;
 
 /// <summary>
-/// Writes a name's match keys (<see cref="NameMatchKeyReadModel"/>: primary, aliases, additional dates of birth and
-/// identifiers) from the name as it stands now. Every projection calls this with the name's id and nothing else from
+/// Writes a name's match keys (<see cref="NameMatchKeyReadModel"/>: primary, aliases, additional dates of birth,
+/// identifiers and an organization's premises) from the name as it stands now. Every projection calls this with the name's id and nothing else from
 /// the event, and nothing is written when the keys already match, so an event the outbox delivers late, twice or out
 /// of order is harmless. A deleted name, and one merged into another, has no keys.
 /// <para>
@@ -21,9 +21,14 @@ namespace Modules.Records.Application.Names.DomainEventHandlers;
 /// </summary>
 internal static class NameMatchKeyReadModelSync
 {
+    /// <param name="types">
+    /// The picklist items the keys read, when the caller loaded them for the name's jurisdiction (the organization keys'
+    /// backfill, which syncs many names); read for the name otherwise.
+    /// </param>
     /// <returns>Whether this sync wrote the name's keys (false when they already matched the name).</returns>
     /// <exception cref="NameMatchKeysUnsettledException">The name was saved during every attempt.</exception>
-    public static async Task<bool> SyncAsync(IApplicationDbContext db, Guid nameId, CancellationToken cancellationToken)
+    public static async Task<bool> SyncAsync(
+        IApplicationDbContext db, Guid nameId, CancellationToken cancellationToken, NameMatchKeyTypes? types = null)
     {
         var wrote = false;
         for (var attempt = 1; ; attempt++)
@@ -44,8 +49,8 @@ internal static class NameMatchKeyReadModelSync
             IReadOnlyList<NameMatchKeyReadModel> desired = [];
             if (!name.IsDeleted && !name.IsRetired)
             {
-                var stateIdTypeIds = await NameMatchKeyLoader.StateIdTypeIdsAsync(db, name.JurisdictionId, cancellationToken);
-                desired = NameMatchKeyReadModel.KeysFor(name, stateIdTypeIds);
+                types ??= await NameMatchKeyLoader.TypesAsync(db, name.JurisdictionId, cancellationToken);
+                desired = NameMatchKeyReadModel.KeysFor(name, types);
             }
 
             var existing = await db.NameMatchKeyReadModels
@@ -74,8 +79,8 @@ internal static class NameMatchKeyReadModelSync
                 wrote = true;
             }
 
-            // The second look: the keys come from the name, its aliases, its other dates of birth and its
-            // identifiers, and a change to any of them is an event of the name or a new content version.
+            // The second look: the keys come from the name, its aliases, its other dates of birth, its
+            // identifiers and its addresses, and a change to any of them is an event of the name or a new content version.
             var current = await db.Names
                 .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
                 .Where(n => n.Id == nameId)

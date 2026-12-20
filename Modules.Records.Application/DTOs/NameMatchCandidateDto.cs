@@ -6,8 +6,9 @@ namespace Modules.Records.Application.DTOs;
 
 /// <summary>
 /// An existing name that may be the person or business being entered, with the evidence for
-/// and against. Deliberately carries no SSN or licence number: the evidence says that they
-/// match, never what they are.
+/// and against. Deliberately carries no SSN, licence number or organization identifier: the
+/// evidence says that they match, never what they are. <see cref="ClosedOn"/> is when an
+/// organization closed (roadmap 1.13, D5); a closed one is listed after the open ones.
 /// </summary>
 public sealed record NameMatchCandidateDto(
     Guid NameId,
@@ -20,7 +21,8 @@ public sealed record NameMatchCandidateDto(
     int Score,
     MatchStrength Strength,
     bool HasConflicts,
-    IReadOnlyList<MatchEvidenceDto> Evidence) : IAuditSubject
+    IReadOnlyList<MatchEvidenceDto> Evidence,
+    DateOnly? ClosedOn = null) : IAuditSubject
 {
     /// <summary>The candidate name, for the audit row of the match search that returned it (roadmap 1.4).</summary>
     public AuditSubject GetAuditSubject() => new(AuditSubjects.Name, NameId, RecordNumber);
@@ -36,7 +38,8 @@ public sealed record NameMatchCandidateDto(
         result.Score,
         result.Strength,
         result.HasConflicts,
-        result.Evidence.Select(MatchEvidenceDto.From).ToList());
+        result.Evidence.Select(MatchEvidenceDto.From).ToList(),
+        candidate.NameType == Domain.Common.NameTypes.Business ? candidate.ClosedOn : null);
 }
 
 public sealed record MatchEvidenceDto(string Code, MatchStrength Strength, int Points, string Description)

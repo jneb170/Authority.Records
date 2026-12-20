@@ -26,6 +26,7 @@ internal sealed class NameMatchFinder
 
     private readonly IApplicationDbContext _db;
     private readonly bool _wholeIndex;
+    private readonly DateOnly _today;
 
     /// <param name="db">The caller's context.</param>
     /// <param name="wholeIndex">
@@ -33,10 +34,17 @@ internal sealed class NameMatchFinder
     /// counts what the caller may not open without showing it (a court order's candidates, D8 of the 3.3 specification; the
     /// warrant and order checks on a name, <see cref="HiddenNameMatches"/>).
     /// </param>
-    public NameMatchFinder(IApplicationDbContext db, bool wholeIndex = false)
+    /// <param name="today">
+    /// The agency's date, which an organization's premises row must not have ended before to count (roadmap 1.13, D7). Left
+    /// out (the jurisdiction's duplicate scan, which has no agency), the day before today in UTC, the earliest date any
+    /// agency can be on: a row that ended on the agency's yesterday may then count for some hours, which only shows a
+    /// candidate, never hides one.
+    /// </param>
+    public NameMatchFinder(IApplicationDbContext db, bool wholeIndex = false, DateOnly? today = null)
     {
         _db = db;
         _wholeIndex = wholeIndex;
+        _today = today ?? DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
     }
 
     /// <summary>Candidates with positive evidence, best first.</summary>
@@ -60,10 +68,12 @@ internal sealed class NameMatchFinder
 
         var detail = await DetailKeysAsync(ids, cancellationToken);
 
+        // A closed organization stays a match, listed after the open ones (roadmap 1.13, D5).
         return candidates
             .Select(c => new ScoredCandidate(c, NameMatcher.Compare(probe, ProfileOf(c, detail[c.Id]), nicknames)))
             .Where(x => x.Result.IsCandidate)
-            .OrderByDescending(x => x.Result.Score)
+            .OrderBy(x => x.Candidate.NameType == NameTypes.Business && x.Candidate.ClosedOn is not null)
+            .ThenByDescending(x => x.Result.Score)
             .ThenByDescending(x => x.Result.Strength)
             .ThenBy(x => x.Candidate.LastOrBusinessName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(x => x.Candidate.FirstName, StringComparer.OrdinalIgnoreCase)
@@ -174,9 +184,10 @@ internal sealed class NameMatchFinder
         return keys.ToLookup(k => k.NameId);
     }
 
-    private static NameMatchProfile ProfileOf(NameReadModel n, IEnumerable<NameMatchKeyReadModel> detail)
+    private NameMatchProfile ProfileOf(NameReadModel n, IEnumerable<NameMatchKeyReadModel> detail)
     {
         var keys = detail.ToList();
+        var isOrganization = n.NameType == NameTypes.Business;
         return new NameMatchProfile
         {
             NameType = n.NameType,
@@ -198,7 +209,7 @@ internal sealed class NameMatchFinder
             // alias surname matches on either part as it does for the primary name.
             Aliases = keys
                 .Where(k => k.KeySource == NameMatchKeyReadModel.AliasKeySource)
-                .Select(k => new NameMatchAlias(k.LastNameKey, k.FirstNameKey))
+                .Select(k => new NameMatchAlias(k.LastNameKey, k.FirstNameKey, IsKey: true))
                 .Distinct()
                 .ToList(),
             AdditionalDatesOfBirth = keys
@@ -210,9 +221,47 @@ internal sealed class NameMatchFinder
                 .Where(k => k.KeySource == NameMatchKeyReadModel.StateIdKeySource && k.StateIdKey != null)
                 .Select(k => new NameMatchStateId(k.StateIdKey!, k.StateIdIssuerKey))
                 .Distinct()
-                .ToList()
+                .ToList(),
+            // An organization's premises rows not ended (roadmap 1.13, D7, D10). Its primary and secondary location are the
+            // read model's own (LocationIds, above), so their premises keys, whose source is the location itself, are left out
+            // here: an edit that moves the primary location replaces LocationIds and must not keep the old one as a premises
+            // row. An organization's identifiers, from their keys.
+            PremisesLocationIds = isOrganization
+                ? keys
+                    .Where(k => k.KeySource == NameMatchKeyReadModel.PremisesKeySource && k.PremisesLocationId is { } location
+                                && k.SourceItemId != location
+                                && (k.PremisesToDate is null || k.PremisesToDate >= _today))
+                    .Select(k => k.PremisesLocationId!.Value)
+                    .Distinct()
+                    .ToList()
+                : [],
+            OrganizationIdentifiers = isOrganization
+                ? keys
+                    .Where(k => k.KeySource == NameMatchKeyReadModel.OrganizationIdentifierKeySource && k.OrganizationIdentifierKey != null)
+                    .Select(k => OrganizationIdentifierOf(k.OrganizationIdentifierKey!, k.OrganizationIdentifierIssuerKey))
+                    .OfType<NameMatchOrganizationIdentifier>()
+                    .Distinct()
+                    .ToList()
+                : []
         };
     }
+
+    /// <summary>An organization identifier back from its key ("FEIN:123456789"); null for a key of another shape.</summary>
+    private static NameMatchOrganizationIdentifier? OrganizationIdentifierOf(string key, string? issuer)
+    {
+        var colon = key.IndexOf(':');
+        return colon <= 0 || colon == key.Length - 1
+            ? null
+            : new NameMatchOrganizationIdentifier(key[..colon], key[(colon + 1)..], issuer);
+    }
+
+    /// <summary>The keys a probe's organization identifiers are looked up by (D10).</summary>
+    private static List<string> OrganizationIdentifierKeys(NameMatchProfile probe) =>
+        probe.OrganizationIdentifiers
+            .Select(i => NameMatchKeyReadModel.OrganizationIdentifierKeyOf(i.TypeCode, i.Number))
+            .OfType<string>()
+            .Distinct()
+            .ToList();
 
     private async Task<HashSet<Guid>> FindCandidateIdsAsync(
         Guid jurisdictionId,
@@ -245,6 +294,11 @@ internal sealed class NameMatchFinder
             await AddAsync(ids, keys.Where(k => sids.Contains(k.StateIdKey!)), cancellationToken);
 
         await AddSsnMatchesAsync(ids, probe, jurisdictionId, cancellationToken);
+
+        // An organization's identifiers (roadmap 1.13, D9, D10): the same number counts whatever the names.
+        var organizationIds = isBusiness ? OrganizationIdentifierKeys(probe) : [];
+        if (organizationIds.Count > 0)
+            await AddAsync(ids, keys.Where(k => organizationIds.Contains(k.OrganizationIdentifierKey!)), cancellationToken);
 
         // An unidentified name's name is a placeholder: it is matched on identifiers only, and
         // unidentified names are never found by name.
@@ -332,24 +386,36 @@ internal sealed class NameMatchFinder
     /// The probe's name, then its aliases. For each, the whole surname is looked up before its
     /// parts, so a common part ("LLC", "AUTO", or a common half of a hyphenated surname) cannot
     /// fill the cap ahead of the exact name. A business name is compared whole (NameMatcher), so
-    /// its parts are not looked up.
+    /// its parts are not looked up: its joined forms are, the organization form and the one names
+    /// had before (roadmap 1.13, D10, A6), so a name whose keys were written before either is found.
+    /// A stored key (an alias of a profile read from the index) is looked up as it is.
     /// </summary>
     private static List<NameVariant> NameVariants(NameMatchProfile probe, bool isBusiness)
     {
         var variants = new List<NameVariant>();
-        foreach (var (last, first) in probe.Aliases
-                     .Select(a => (a.LastOrBusinessName, a.FirstName))
-                     .Prepend((probe.LastOrBusinessName, probe.FirstName)))
+        foreach (var (last, first, isKey) in probe.Aliases
+                     .Select(a => (a.LastOrBusinessName, a.FirstName, a.IsKey))
+                     .Prepend((probe.LastOrBusinessName, probe.FirstName, false)))
         {
+            if (isBusiness)
+            {
+                var joined = isKey
+                    ? new[] { (last ?? string.Empty).Trim() }.Where(f => f.Length > 0).ToList()
+                    : NameMatchKeyReadModel.OrganizationJoinedForms(last).ToList();
+                if (joined.Count > 0)
+                    variants.Add(new NameVariant([joined], string.Empty));
+                continue;
+            }
+
             var forms = MatchNormalizer.NameForms(last);
             if (forms.Count == 0)
                 continue;
 
             var groups = new List<List<string>> { forms.Take(1).ToList() };
-            if (!isBusiness && forms.Count > 1)
+            if (forms.Count > 1)
                 groups.Add(forms.Skip(1).ToList());
 
-            variants.Add(new NameVariant(groups, isBusiness ? string.Empty : MatchNormalizer.Name(first)));
+            variants.Add(new NameVariant(groups, MatchNormalizer.Name(first)));
         }
 
         return variants;

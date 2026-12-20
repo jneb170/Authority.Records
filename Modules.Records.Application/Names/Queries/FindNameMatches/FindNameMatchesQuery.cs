@@ -2,6 +2,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Names.Organizations;
 
 namespace Modules.Records.Application.Names.Queries.FindNameMatches;
 
@@ -12,7 +13,9 @@ namespace Modules.Records.Application.Names.Queries.FindNameMatches;
 /// name type and last or business name are required. Existing names are matched on their
 /// aliases, other dates of birth and SIDs too, and first names on nicknames.
 /// <see cref="IsUnidentified"/> says the name being entered stands for an unidentified person,
-/// which is then matched on identifiers only.
+/// which is then matched on identifiers only. An organization is matched on its premises
+/// (<see cref="LocationId"/>) and its <see cref="Identifiers"/> too (roadmap 1.13, D9), and a closed one
+/// is listed after the open ones (D5).
 /// </summary>
 [RequiresPermission(Permissions.NameRead)]
 [Audited(AuditKind.Search)]
@@ -30,7 +33,8 @@ public sealed record FindNameMatchesQuery(
     Guid? LocationId = null,
     Guid? ExcludeNameId = null,
     bool IsUnidentified = false,
-    int MaxResults = FindNameMatchesQuery.DefaultMaxResults) : IRequest<IReadOnlyList<NameMatchCandidateDto>>
+    int MaxResults = FindNameMatchesQuery.DefaultMaxResults,
+    IReadOnlyList<OrganizationIdentifierInput>? Identifiers = null) : IRequest<IReadOnlyList<NameMatchCandidateDto>>
 {
     public const int DefaultMaxResults = 25;
     public const int MaxAllowedResults = 100;

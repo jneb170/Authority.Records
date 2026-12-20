@@ -14,6 +14,7 @@ using Modules.Records.Application.Involvements.ReportProperty;
 using Modules.Records.Application.Locations.Commands.CreateLocation;
 using Modules.Records.Application.Locations.Commands.UpdateLocationDetails;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Names.Organizations;
 using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Queries.FindNameMatches;
@@ -246,6 +247,10 @@ public sealed record CreatedRecordResponse(long RecordNumber);
 /// <param name="CheckOrganizationFields">For an organization, check what the agency's <c>OrganizationRequiredFields</c>
 /// setting requires (its type by default), as the organization screens do; each missing one is a 400 on its field. Left out
 /// or null, nothing is checked, so a client that knows none of these fields is never refused.</param>
+/// <param name="Identifiers">For an organization, its identifiers (at most 10): each a type from the agency's identifier type
+/// picklist (never the Social Security number type), the number and who issued it. They are saved on the new organization and
+/// matched first (roadmap 1.13, D9): the same employer identification or state taxpayer number at the same premises is a strong
+/// match, so a 409. Refused on a person.</param>
 public sealed record CreateNameRequest(
     string? NameType,
     string? LastOrBusinessName,
@@ -282,7 +287,8 @@ public sealed record CreateNameRequest(
     string? NotDuplicateReason = null,
     string? OrganizationType = null,
     Guid? PremisesLocationId = null,
-    bool? CheckOrganizationFields = null)
+    bool? CheckOrganizationFields = null,
+    IReadOnlyList<OrganizationIdentifierInput>? Identifiers = null)
 {
     public CreateNameCommand ToCommand() => new(
         NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, MiddleName,
@@ -294,7 +300,7 @@ public sealed record CreateNameRequest(
         PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
         EthnicityId, SkinToneId, IsUnidentified, FingerprintClassification, ModusOperandi,
         ReviewedMatchNameIds, NotDuplicateReason,
-        OrganizationType, PremisesLocationId, CheckOrganizationFields ?? false);
+        OrganizationType, PremisesLocationId, CheckOrganizationFields ?? false, Identifiers);
 
     /// <summary>Never prints the SSN, licence or FBI number, so the request is safe in a log or exception message.</summary>
     public override string ToString() => $"{nameof(CreateNameRequest)} {{ NameType = {NameType} }}";
@@ -406,8 +412,10 @@ public sealed record CreateNameResponse(long RecordNumber, bool LinkedToExisting
 /// "Search before create": what is known about the person or business about to be entered. Sent in a POST body
 /// rather than the query string, because it may carry an SSN or a licence number.
 /// </summary>
+/// <param name="LocationId">The address: for an organization, its premises, where a chain's places are told apart.</param>
 /// <param name="ExcludeNameId">The name being edited, so it does not match itself.</param>
 /// <param name="MaxResults">1 to 100; 25 when left out.</param>
+/// <param name="Identifiers">For an organization, its identifiers, as on create (at most 10). Refused on a person.</param>
 public sealed record FindNameMatchesRequest(
     string? NameType,
     string? LastOrBusinessName,
@@ -422,13 +430,14 @@ public sealed record FindNameMatchesRequest(
     Guid? LocationId = null,
     Guid? ExcludeNameId = null,
     bool IsUnidentified = false,
-    int? MaxResults = null)
+    int? MaxResults = null,
+    IReadOnlyList<OrganizationIdentifierInput>? Identifiers = null)
 {
     public FindNameMatchesQuery ToQuery() => new(
         NameType ?? string.Empty, LastOrBusinessName ?? string.Empty, FirstName, DateOfBirth, SexId,
         DriversLicenseNumber, DriversLicenseStateId, FbiNumber, SocialSecurityNumber, Phone, LocationId,
         ExcludeNameId, IsUnidentified,
-        MaxResults ?? FindNameMatchesQuery.DefaultMaxResults);
+        MaxResults ?? FindNameMatchesQuery.DefaultMaxResults, Identifiers);
 
     /// <summary>Never prints the SSN, licence or FBI number, so the request is safe in a log or exception message.</summary>
     public override string ToString() => $"{nameof(FindNameMatchesRequest)} {{ NameType = {NameType} }}";

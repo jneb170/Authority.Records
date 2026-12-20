@@ -52,4 +52,25 @@ public sealed class FindNameMatchesQueryValidatorTests
         Assert.DoesNotContain("998877", text);
         Assert.DoesNotContain("554433", text);
     }
+
+    [Fact]
+    public void Identifiers_AreForAnOrganizationOnly_AtMostTen_EachWithATypeAndANumberThatIsNoSsn()
+    {
+        static Modules.Records.Application.Names.Organizations.OrganizationIdentifierInput Id(string? value, Guid? type = null) =>
+            new(type ?? Guid.Parse("00000000-0000-4000-8000-000000000001"), value);
+        bool Valid(string nameType, params Modules.Records.Application.Names.Organizations.OrganizationIdentifierInput[] ids) =>
+            _validator.Validate(new FindNameMatchesQuery(nameType, "Acme", Identifiers: ids)).IsValid;
+
+        Assert.True(Valid(NameTypes.Business, Id("36-1924025"), Id("361924025")));
+        Assert.False(Valid(NameTypes.Person, Id("36-1924025")));
+        Assert.False(Valid(NameTypes.Business, Enumerable.Range(0, 11).Select(i => Id($"TX{i:D4}")).ToArray()));
+        Assert.False(Valid(NameTypes.Business, Id(" ")));
+        Assert.False(Valid(NameTypes.Business, Id("36-1924025", Guid.Empty)));
+        Assert.False(Valid(NameTypes.Business, Id(new string('7', 51))));
+        Assert.False(Valid(NameTypes.Business, Id("36-1924025"), null!)); // a null entry in the list
+
+        var ssn = _validator.Validate(new FindNameMatchesQuery(NameTypes.Business, "Acme", Identifiers: [Id("212-55-1234")]));
+        Assert.False(ssn.IsValid);
+        Assert.All(ssn.Errors, e => Assert.DoesNotContain("1234", e.ErrorMessage));
+    }
 }

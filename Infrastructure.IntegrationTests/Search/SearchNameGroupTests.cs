@@ -215,7 +215,7 @@ public sealed class SearchNameGroupTests : MasterIndexHarness
             db.Names.Add(stranger);
             await db.SaveChangesAsync();
             db.NameReadModels.Add(NameReadModel.From(stranger, null));
-            db.NameMatchKeyReadModels.AddRange(NameMatchKeyReadModel.KeysFor(stranger, []));
+            db.NameMatchKeyReadModels.AddRange(NameMatchKeyReadModel.KeysFor(stranger, NameMatchKeyTypes.None));
             await db.SaveChangesAsync();
         }
         await using (var db = CreateDb())

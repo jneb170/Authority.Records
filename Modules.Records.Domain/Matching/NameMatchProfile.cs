@@ -21,8 +21,17 @@ public sealed class NameMatchProfile
     public string? SocialSecurityNumber { get; init; }
     public IReadOnlyCollection<string?> Phones { get; init; } = [];
 
-    /// <summary>Master Location Index ids of the name's addresses.</summary>
+    /// <summary>Master Location Index ids of the name's addresses: its primary and secondary location.</summary>
     public IReadOnlyCollection<Guid> LocationIds { get; init; } = [];
+
+    /// <summary>
+    /// An organization's current premises beyond <see cref="LocationIds"/> (roadmap 1.13, D7): the locations of its address
+    /// rows of the premises type that have not ended. Its premises are these and <see cref="LocationIds"/>.
+    /// </summary>
+    public IReadOnlyCollection<Guid> PremisesLocationIds { get; init; } = [];
+
+    /// <summary>An organization's identifiers of the four organization types (D8), by type code.</summary>
+    public IReadOnlyCollection<NameMatchOrganizationIdentifier> OrganizationIdentifiers { get; init; } = [];
 
     /// <summary>
     /// The name stands for a person who has not been identified ("John Doe"). Its name is a
@@ -43,7 +52,20 @@ public sealed class NameMatchProfile
 }
 
 /// <summary>An alias or prior name on a profile.</summary>
-public sealed record NameMatchAlias(string LastOrBusinessName, string? FirstName);
+/// <param name="IsKey">
+/// The name is a stored match key (letters only, already normalized), as a profile read from the index holds it: compared
+/// as it is, never normalized again (<see cref="MatchNormalizer.OrganizationNameForms"/> is not idempotent).
+/// </param>
+public sealed record NameMatchAlias(string LastOrBusinessName, string? FirstName, bool IsKey = false);
+
+/// <summary>
+/// An organization's identifier (roadmap 1.13, D8): its type code (one of <see cref="Common.OrganizationIdentifierTypes.All"/>),
+/// the number and who issued it, as entered or as a key holds them. Its <see cref="ToString"/> leaves the number out.
+/// </summary>
+public sealed record NameMatchOrganizationIdentifier(string TypeCode, string Number, string? IssuingAuthority)
+{
+    public override string ToString() => $"{nameof(NameMatchOrganizationIdentifier)} ({TypeCode})";
+}
 
 /// <summary>
 /// A state identification number and who issued it (a state code or name, as entered). Its

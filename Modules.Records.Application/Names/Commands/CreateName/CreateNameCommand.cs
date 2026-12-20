@@ -2,6 +2,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Names.Organizations;
 
 namespace Modules.Records.Application.Names.Commands.CreateName;
 
@@ -17,7 +18,9 @@ namespace Modules.Records.Application.Names.Commands.CreateName;
 /// An organization (a name of type <c>Business</c>, roadmap 1.13) may carry its type (<see cref="OrganizationType"/>,
 /// D2) and its premises (<see cref="PremisesLocationId"/>, D7: its primary location). With
 /// <see cref="CheckOrganizationFields"/> the agency's <c>OrganizationRequiredFields</c> are checked (D18); a caller that
-/// does not send it, as the classic page never did, is not.
+/// does not send it, as the classic page never did, is not. Its <see cref="Identifiers"/> (D8) are saved on it and, with its
+/// premises, matched on (D9): the same name, or the same federal employer identification number or state taxpayer number, at
+/// the same premises is a strong match, confirmed as a person's is.
 /// </para>
 /// </summary>
 [RequiresPermission(Permissions.NameWrite)]
@@ -58,7 +61,8 @@ public sealed record CreateNameCommand(
     string? NotDuplicateReason = null,
     string? OrganizationType = null,
     Guid? PremisesLocationId = null,
-    bool CheckOrganizationFields = false) : IRequest<CreateNameResult>, IRateLimitedCommand
+    bool CheckOrganizationFields = false,
+    IReadOnlyList<OrganizationIdentifierInput>? Identifiers = null) : IRequest<CreateNameResult>, IRateLimitedCommand
 {
     public const int MaxNotDuplicateReasonLength = 500;
 }

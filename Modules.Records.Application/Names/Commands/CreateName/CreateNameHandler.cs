@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Names.Matching;
+using Modules.Records.Application.Names.Profile;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -20,12 +21,15 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyWallClock _agencyClock;
 
-    public CreateNameHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public CreateNameHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext, IAgencyWallClock agencyClock)
     {
         _dbContext           = dbContext;
         _tenantProvider      = tenantProvider;
         _modificationContext = modificationContext;
+        _agencyClock         = agencyClock;
     }
 
     public async Task<CreateNameResult> Handle(CreateNameCommand request, CancellationToken cancellationToken)
@@ -38,6 +42,7 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
             return linked;
 
         await EnsureOrganizationFieldsAsync(request, jurisdictionId, agencyId, cancellationToken);
+        await EnsureIdentifierTypesAsync(request, cancellationToken);
         var overridden = await CheckForDuplicatesAsync(request, jurisdictionId, agencyId, cancellationToken);
 
         var name = new Name(
@@ -79,6 +84,10 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
         // An organization's premises are its primary location (roadmap 1.13, D7).
         if (request.PremisesLocationId is { } premises)
             name.SetLocations(premises, secondaryLocationId: null, _modificationContext);
+
+        // Its identifiers (D8), as the identifier save adds them: the same type, number and issuer twice is one row.
+        foreach (var identifier in request.Identifiers ?? [])
+            name.AddIdentifier(identifier.IdentifierTypeId!.Value, identifier.Value!, identifier.IssuingAuthority, source: null, _modificationContext);
 
         _dbContext.Names.Add(name);
 
@@ -127,6 +136,21 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
             throw new ValidationException(failures);
     }
 
+    /// <summary>
+    /// Each identifier's type is an active item of the agency's identifier type picklist, never the Social Security type, and
+    /// one an organization holds (D8), as the identifier save checks it.
+    /// </summary>
+    private async Task EnsureIdentifierTypesAsync(CreateNameCommand request, CancellationToken cancellationToken)
+    {
+        foreach (var typeId in (request.Identifiers ?? []).Select(i => i.IdentifierTypeId!.Value).Distinct())
+        {
+            await NameProfileRules.EnsurePicklistItemAsync(_dbContext, _tenantProvider, PicklistTypes.NameIdentifierType,
+                typeId, unchangedItemId: null, "identifier type", cancellationToken);
+            await NameProfileRules.EnsureNotSocialSecurityTypeAsync(_dbContext, typeId, cancellationToken);
+            await NameProfileRules.EnsureIdentifierTypeFitsNameAsync(_dbContext, request.NameType, typeId, cancellationToken);
+        }
+    }
+
     /// <summary>The most candidates listed when a create is stopped.</summary>
     internal const int MaxListedMatches = 10;
 
@@ -153,10 +177,15 @@ public sealed class CreateNameHandler : IRequestHandler<CreateNameCommand, Creat
             FbiNumber = isPerson ? request.FbiNumber : null,
             SocialSecurityNumber = isPerson ? request.SocialSecurityNumber : null,
             Phones = [request.PrimaryPhone, request.WorkPhone, request.OtherPhone],
-            IsUnidentified = isPerson && request.IsUnidentified
+            IsUnidentified = isPerson && request.IsUnidentified,
+            // An organization's premises and identifiers (roadmap 1.13, D9): the same name or company-wide number there is strong.
+            LocationIds = !isPerson && request.PremisesLocationId is { } premises ? [premises] : [],
+            OrganizationIdentifiers = isPerson
+                ? []
+                : await OrganizationMatchInputs.ProbeIdentifiersAsync(_dbContext, jurisdictionId, request.Identifiers, cancellationToken)
         };
 
-        var scored = await new NameMatchFinder(_dbContext)
+        var scored = await new NameMatchFinder(_dbContext, today: DateOnly.FromDateTime(_agencyClock.Now))
             .FindAsync(jurisdictionId, probe, excludeNameId: null, cancellationToken);
         if (scored.Count == 0)
             return [];

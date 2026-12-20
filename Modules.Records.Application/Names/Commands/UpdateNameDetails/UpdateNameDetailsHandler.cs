@@ -16,15 +16,18 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyWallClock _agencyClock;
 
     public UpdateNameDetailsHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        IAgencyWallClock agencyClock)
     {
         _dbContext           = dbContext;
         _tenantProvider      = tenantProvider;
         _modificationContext = modificationContext;
+        _agencyClock         = agencyClock;
     }
 
     public async Task Handle(UpdateNameDetailsCommand request, CancellationToken cancellationToken)
@@ -110,7 +113,7 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
         // After the domain rules (lock, lifecycle) have accepted the edit, before anything is saved.
         await EnsureNewAddressesExistAsync(request, heldLocationIds, jurisdictionId, cancellationToken);
 
-        var duplicates = new NameEditDuplicateCheck(_dbContext, _tenantProvider);
+        var duplicates = new NameEditDuplicateCheck(_dbContext, _tenantProvider, DateOnly.FromDateTime(_agencyClock.Now));
         var stored = await duplicates.StoredProfileAsync(jurisdictionId, name.Id, cancellationToken);
         var agencyId = _tenantProvider.GetAgencyId();
         // Compared with the stored profile, or the name's own fields when the index has no entry, so
@@ -151,8 +154,9 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
 
     /// <summary>
     /// What the name will be matched on after this edit: the edited fields, as a create would probe
-    /// them, with the aliases, other dates of birth and SIDs the record already has (this command does
-    /// not change them).
+    /// them, with the aliases, other dates of birth and SIDs the record already has, and an organization's
+    /// premises rows and identifiers (this command does not change them). An organization's primary and
+    /// secondary location are its premises too (roadmap 1.13, D7), so moving them is matched on (D9).
     /// </summary>
     private static NameMatchProfile EditedProfile(NameMatchProfile? stored, UpdateNameDetailsCommand r)
     {
@@ -176,7 +180,9 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
             IsUnidentified = isPerson && r.IsUnidentified,
             Aliases = stored?.Aliases ?? [],
             AdditionalDatesOfBirth = isPerson ? stored?.AdditionalDatesOfBirth ?? [] : [],
-            StateIds = stored?.StateIds ?? []
+            StateIds = stored?.StateIds ?? [],
+            PremisesLocationIds = isPerson ? [] : stored?.PremisesLocationIds ?? [],
+            OrganizationIdentifiers = isPerson ? [] : stored?.OrganizationIdentifiers ?? []
         };
     }
 }

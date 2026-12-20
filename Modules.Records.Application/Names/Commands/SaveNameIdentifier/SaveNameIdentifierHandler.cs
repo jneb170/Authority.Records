@@ -14,15 +14,18 @@ public sealed class SaveNameIdentifierHandler : IRequestHandler<SaveNameIdentifi
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly IAgencyWallClock _agencyClock;
 
     public SaveNameIdentifierHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        IAgencyWallClock agencyClock)
     {
         _dbContext           = dbContext;
         _tenantProvider      = tenantProvider;
         _modificationContext = modificationContext;
+        _agencyClock         = agencyClock;
     }
 
     public async Task<Guid> Handle(SaveNameIdentifierCommand request, CancellationToken cancellationToken)
@@ -42,6 +45,15 @@ public sealed class SaveNameIdentifierHandler : IRequestHandler<SaveNameIdentifi
             ? new NameMatchStateId(existing.Value, existing.IssuingAuthority)
             : null;
 
+        // An organization's identifiers of the four organization types (roadmap 1.13, D9), before and after the change: adding
+        // or correcting one is matched on as a create is, so a FEIN given after the create meets the same check.
+        var organizationTypes = OrganizationMatchInputs.IsOrganization(name.NameType)
+            ? await NameMatchKeyLoader.OrganizationIdentifierTypesAsync(_dbContext, jurisdictionId, cancellationToken)
+            : new Dictionary<Guid, string>();
+        var touchesOrganizationIdentifier = organizationTypes.ContainsKey(request.IdentifierTypeId)
+                                            || (existing is not null && organizationTypes.ContainsKey(existing.IdentifierTypeId));
+        var organizationIdsBefore = OrganizationMatchInputs.IdentifiersOf(name, organizationTypes);
+
         Guid id;
         if (request.ItemId is { } itemId)
         {
@@ -53,8 +65,12 @@ public sealed class SaveNameIdentifierHandler : IRequestHandler<SaveNameIdentifi
             id = name.AddIdentifier(request.IdentifierTypeId, request.Value, request.IssuingAuthority, source, _modificationContext).Id;
         }
 
-        if (replacedSid is not null || sidTypeIds.Contains(request.IdentifierTypeId))
-            await CheckForDuplicatesAsync(request, name, jurisdictionId, replacedSid, sidTypeIds.Contains(request.IdentifierTypeId), cancellationToken);
+        if (replacedSid is not null || sidTypeIds.Contains(request.IdentifierTypeId) || touchesOrganizationIdentifier)
+            await CheckForDuplicatesAsync(request, name, jurisdictionId, replacedSid, sidTypeIds.Contains(request.IdentifierTypeId),
+                touchesOrganizationIdentifier
+                    ? (organizationIdsBefore, OrganizationMatchInputs.IdentifiersOf(name, organizationTypes))
+                    : null,
+                cancellationToken);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
         return id;
@@ -62,15 +78,20 @@ public sealed class SaveNameIdentifierHandler : IRequestHandler<SaveNameIdentifi
 
     /// <summary>
     /// A SID is fingerprint-backed, matched like the FBI number: one the edit gives the name that another
-    /// name already holds is checked as on create (issue #128), before anything is saved.
+    /// name already holds is checked as on create (issue #128), before anything is saved. So is an
+    /// organization's identifier (roadmap 1.13, D9), compared as the name's rows held them before the change
+    /// and hold them after (<paramref name="organizationIds"/>).
     /// </summary>
     private async Task CheckForDuplicatesAsync(
         SaveNameIdentifierCommand request, Name name, Guid jurisdictionId, NameMatchStateId? replacedSid, bool isSid,
+        (IReadOnlyList<NameMatchOrganizationIdentifier> Before, IReadOnlyList<NameMatchOrganizationIdentifier> After)? organizationIds,
         CancellationToken cancellationToken)
     {
-        var duplicates = new NameEditDuplicateCheck(_dbContext, _tenantProvider);
+        var duplicates = new NameEditDuplicateCheck(_dbContext, _tenantProvider, DateOnly.FromDateTime(_agencyClock.Now));
         var stored = await duplicates.StoredProfileAsync(jurisdictionId, name.Id, cancellationToken);
         var before = stored ?? NameEditDuplicateCheck.PrimaryProfileOf(name);
+        if (organizationIds is { } ids)
+            before = NameEditDuplicateCheck.With(before, organizationIdentifiers: ids.Before);
 
         var stateIds = before.StateIds.ToList();
         if (replacedSid is not null)
@@ -83,7 +104,7 @@ public sealed class SaveNameIdentifierHandler : IRequestHandler<SaveNameIdentifi
         if (isSid)
             stateIds.Add(new NameMatchStateId(request.Value, request.IssuingAuthority));
 
-        var after = NameEditDuplicateCheck.WithStateIds(before, stateIds);
+        var after = NameEditDuplicateCheck.With(before, stateIds: stateIds, organizationIdentifiers: organizationIds?.After);
         var agencyId = _tenantProvider.GetAgencyId();
         var overridden = await duplicates.CheckAsync(
             jurisdictionId, agencyId, name.Id, before, after,

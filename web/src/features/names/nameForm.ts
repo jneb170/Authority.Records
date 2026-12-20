@@ -378,6 +378,8 @@ export function toCreateRequest(values: NameFormValues, review?: DuplicateReview
     // none and does not ask for the agency's required organization fields, which would refuse every new organization.
     organizationType: null,
     premisesLocationId: null,
+    // An organization's identifiers saved with it (roadmap 1.13 PR 3b): no screen asks for them yet (1.13 PR 5).
+    identifiers: null,
     checkOrganizationFields: false,
   } satisfies Required<CreateNameRequest>;
 }
