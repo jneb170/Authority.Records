@@ -40,6 +40,9 @@ advisor decides. This is engineering, not legal advice.
   `CitationTexasPrintModelBuilder.CompactRaceDisplay`), cut to twelve characters, with "Hispanic" printed whole for
   an agency that added such an item to its race list.
 - The React citation screen asks Sex and Race (`web/src/features/citations/DefendantSection.tsx:364-374`).
+- The citation also holds NIBRS arrestee answers for a citation in place of arrest, a race and an ethnicity among them
+  (`Citation.NibrsRace`, `NibrsEthnicity`, `Modules.Records.Domain/Entities/Citation.cs:402-412`). They are what is
+  reported to the state, in NIBRS codes, and are not printed on the form.
 - Nothing in the code holds a compliment or complaint contact, and the Texas form prints none.
 
 ## Decisions
@@ -57,23 +60,25 @@ Made by the attack on 20 December 2026; the owner's answer to its question 2 is 
    new `StateProfile` member; Texas, citing Transportation Code 543.202(a); none elsewhere), the form's RACE box
    prints the category worked out from the two codes: Hispanic or Latino when the ethnicity is `H`, whatever the
    race; otherwise Asian or Pacific Islander for race `A` or `P`, Alaska native or American Indian for `I`, Black
-   for `B`, White for `W`; blank for unknown or unanswered. The words printed are fitted to the box (the builder
+   for `B`, White for `W`; blank for unknown or unanswered. The box holds about twelve characters today, so where
+   the words do not fit the form prints a short form of them, which the PR lists under "As built" (the builder
    checks the form's master, `Documents/TexasCitation/`). An agency's own added race item still prints as its label.
    Outside Texas nothing changes and no Texas statute is cited.
 3. **A description of the person, not the stop's answer.** This is the defendant as the record describes them. The
    stop's race or ethnicity (1.17 D12) is what the driver stated or the officer determined; neither fills the other,
-   and they may differ.
+   and they may differ. The citation's NIBRS arrestee race and ethnicity are a third thing, the answer reported to
+   the state: this PR neither reads nor fills them, and changes nothing about how they are entered.
 4. **Not needed to issue, unless the agency says so.** `CitationIssueRequirements` gains the agency-chosen element
    `DefendantRaceOrEthnicity` (a race or an ethnicity that gives a category), not in `RecommendedOptional`: citations
    issue as they do today until an agency adds it to `CitationIssueRequiredFields`.
 5. **The complaint line.** Three settings in the Citations area, each empty by default: the compliment and complaint
    telephone number, mailing address and e-mail address (keys in `ConfigurationKeys`, declared in `SettingsCatalog`
-   with their shapes checked there; `LegalBasisFor` cites art. 2B.0053(b)(4) for a Texas agency and nothing
-   elsewhere). When any is set, the Texas form prints one line with those that are set, worded "Compliments or
+   with their shapes checked there; offered only where the state has the duty, through `AppliesIn` as
+   `CitationFineAlternativesNotice` is, which today is Texas; `LegalBasisFor` cites art. 2B.0053(b)(4)). When any is set, the Texas form prints one line with those that are set, worded "Compliments or
    complaints:". The demo agency gets made-up values that cannot be dialled or mailed.
 6. **The API and the screens.** The shared snapshot contracts gain `EthnicityId`; the citation's `DefendantSection`
    and the arrest screen's person block gain Ethnicity beside Race; `web/openapi/v1.json` and
-   `web/src/api/schema.gen.ts` are regenerated.
+   `web/src/api/schema.gen.ts` are regenerated (only the first is committed).
 
 ## Tests
 
