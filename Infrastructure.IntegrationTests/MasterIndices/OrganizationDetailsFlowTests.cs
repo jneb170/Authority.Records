@@ -5,6 +5,7 @@ using Modules.Records.Application.Names.Commands.AcquireNameLock;
 using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.Names.Organizations.GetOrganizationTypes;
 using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
 using Modules.Records.Application.Names.Queries.GetNameById;
@@ -199,6 +200,40 @@ public sealed class OrganizationDetailsFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task The_merge_preview_shows_the_types_by_label_and_only_between_two_organizations()
+    {
+        var survivor = await CreateOrganizationAsync("Downtown Video", OrganizationTypes.HealthCare);
+        var retired = await CreateOrganizationAsync("Downtown Plano Video", OrganizationTypes.Business);
+        await Send(Versioned(new SaveOrganizationDetailsCommand(retired, OrganizationTypes.Business, new DateOnly(2025, 8, 31), null)));
+
+        var preview = (await Send(new GetNameMergePreviewQuery(await NumberOfAsync(survivor), await NumberOfAsync(retired))))!;
+        var type = Assert.Single(preview.Fields, f => f.Key == NameMergeFields.OrganizationTypeCode);
+        Assert.Equal(("Organization type", "Health care", "Business"), (type.Label, type.FirstDisplay, type.SecondDisplay));
+        var closed = Assert.Single(preview.Fields, f => f.Key == NameMergeFields.ClosedOn);
+        Assert.Equal((true, false), (closed.FirstIsEmpty, closed.SecondIsEmpty));
+
+        // A person and an organization: neither field is offered.
+        var person = await CreateNameAsync("Reyes", "Anthony");
+        var mixed = (await Send(new GetNameMergePreviewQuery(await NumberOfAsync(person), await NumberOfAsync(retired))))!;
+        Assert.DoesNotContain(mixed.Fields, f => f.Key is NameMergeFields.OrganizationTypeCode or NameMergeFields.ClosedOn);
+    }
+
+    [Fact]
+    public async Task Premises_in_another_jurisdiction_are_refused()
+    {
+        var elsewhere = new Location(Guid.NewGuid(), "Main St", "Dallas", streetNumber: "100");
+        await using (var db = CreateDb())
+        {
+            db.Locations.Add(elsewhere);
+            await db.SaveChangesAsync();
+        }
+
+        var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(Organization("Walmart Neighborhood Market", OrganizationTypes.Business) with { PremisesLocationId = elsewhere.Id }));
+        Assert.Equal(nameof(CreateNameCommand.PremisesLocationId), Assert.Single(error.Errors).PropertyName);
+    }
+
+    [Fact]
     public async Task The_types_are_listed_with_their_labels()
     {
         var types = await Send(new GetOrganizationTypesQuery());
@@ -217,6 +252,12 @@ public sealed class OrganizationDetailsFlowTests : MasterIndexHarness
             Organization(name, type, phone) with { PremisesLocationId = premises, CheckOrganizationFields = check })).RecordNumber;
         await using var db = CreateDb();
         return await db.Names.Where(n => n.RecordNumber == recordNumber).Select(n => n.Id).SingleAsync();
+    }
+
+    private async Task<long> NumberOfAsync(Guid id)
+    {
+        await using var db = CreateDb();
+        return await db.Names.Where(n => n.Id == id).Select(n => n.RecordNumber).SingleAsync();
     }
 
     private async Task<(string? Type, DateOnly? ClosedOn)> StoredAsync(Guid id)
