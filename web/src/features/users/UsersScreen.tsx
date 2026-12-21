@@ -320,7 +320,7 @@ function UserTable({
             <span className={styles.muted}>Not locked</span>
           )}
           {isSelf(u) ? (
-            <a href="/account/set-password" className={styles.accountLink}>
+            <a href="/account/set-password" className={`standaloneLink ${styles.accountLink}`}>
               Change your password
             </a>
           ) : (
@@ -341,7 +341,7 @@ function UserTable({
           <span className={styles.cellActions}>
             <span className={`${styles.badge} ${styles.badgeOn}`}>On</span>
             {isSelf(u) ? (
-              <a href="/account/mfa" className={styles.accountLink}>
+              <a href="/account/mfa" className={`standaloneLink ${styles.accountLink}`}>
                 Manage yours <span className="sr-only">(two-step sign-in)</span>
               </a>
             ) : (
