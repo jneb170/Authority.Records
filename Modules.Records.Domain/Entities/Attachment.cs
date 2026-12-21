@@ -170,7 +170,8 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
 
     /// <summary>
     /// Changes the label of the file (D7): its type, title, description and taken-at. The file itself never changes. Refused
-    /// on a removed attachment. Nothing is recorded when nothing changes.
+    /// on a removed attachment. Nothing is recorded when nothing changes. A new title or description withdraws a clearance
+    /// (D13): the holder cleared the file as it read then, and typed text is where a victim's name is most likely written.
     /// </summary>
     public void UpdateDetails(AttachmentDetails details, Guid userId)
     {
@@ -182,13 +183,19 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
         if (typeCode == TypeCode && title == Title && description == Description && details.TakenAtUtc == TakenAtUtc)
             return;
 
+        var textChanged = title != Title || description != Description;
         TypeCode = typeCode;
         Title = title;
         Description = description;
         TakenAtUtc = details.TakenAtUtc;
         AddDomainEvent(new AttachmentDetailsChangedDomainEvent(
             Id, OwnerType, OwnerId, Sequence, TypeCode, Title, Description, TakenAtUtc, userId));
+        if (textChanged && ClearedOfProtectedNamesAtUtc is not null)
+            WithdrawClearance(ClearanceWithdrawnByEditReason, userId);
     }
+
+    /// <summary>Why a clearance was withdrawn by a change to the file's title or description (D13).</summary>
+    public const string ClearanceWithdrawnByEditReason = "The title or description changed after the file was cleared.";
 
     /// <summary>
     /// Takes an attachment added in error off its record (D8): a soft delete with a reason. The row and the file stay, seen

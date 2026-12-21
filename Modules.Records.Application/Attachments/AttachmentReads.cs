@@ -71,7 +71,7 @@ internal static class AttachmentReads
             if (withholding.Withholds(a))
                 return AttachmentDto.WithheldFrom(a);
             withholding.RecordShown(a);
-            return AttachmentDto.From(a, names, withholding.MayNameProtectedVictim(a));
+            return AttachmentDto.From(a, names, withholding.MayNameProtectedVictim(a), withholding.PseudonymsRecordedUpToUtc(a));
         }).ToList();
     }
 }

@@ -31,6 +31,14 @@ public sealed class ClearAttachmentOfProtectedNamesHandler(
         if (!withholding.MayNameProtectedVictim(attachment))
             throw new DomainException("attachment.clear.cleared", "This file has already been cleared since the last pseudonym was recorded.");
 
+        // The holder weighed the victims known when they looked; one recorded since is not covered (D13).
+        var seenUpTo = request.PseudonymsRecordedUpToUtc.Kind == DateTimeKind.Local
+            ? request.PseudonymsRecordedUpToUtc.ToUniversalTime()
+            : DateTime.SpecifyKind(request.PseudonymsRecordedUpToUtc, DateTimeKind.Utc);
+        if (withholding.PseudonymsRecordedUpToUtc(attachment) is not { } latest || latest > seenUpTo)
+            throw new DomainException("attachment.clear.changed",
+                "A victim pseudonym was recorded on this file's report after you looked at it. Look at the file again before clearing it.");
+
         withholding.RecordShown(attachment);
         attachment.ClearOfProtectedNames(tenant.GetUserId(), DateTime.UtcNow);
         db.ExemptNextSaveFromReviewFreeze(ReviewFreezeExemptions.AttachmentClearing);

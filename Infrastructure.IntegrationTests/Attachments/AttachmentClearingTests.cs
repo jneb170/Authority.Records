@@ -90,7 +90,8 @@ public sealed class AttachmentClearingTests : MasterIndexHarness, IAsyncLifetime
     private async Task<AttachmentDto> ListedAsync(string ownerType, Guid ownerId) =>
         Assert.Single((await Send(new GetAttachmentsByOwnerQuery(ownerType, ownerId))).Items);
 
-    private Task ClearAsync(Guid attachmentId) => Send(new ClearAttachmentOfProtectedNamesCommand(attachmentId));
+    /// <summary>A clearing that has weighed every pseudonym recorded so far.</summary>
+    private Task ClearAsync(Guid attachmentId) => Send(new ClearAttachmentOfProtectedNamesCommand(attachmentId, DateTime.UtcNow));
 
     private Task UnclearAsync(Guid attachmentId) =>
         Send(new UnclearAttachmentOfProtectedNamesCommand(attachmentId, "The second photo shows the victim's face."));
@@ -152,6 +153,54 @@ public sealed class AttachmentClearingTests : MasterIndexHarness, IAsyncLifetime
         Assert.All(changes, r => Assert.Equal(AgencyA, r.AgencyId));
         Assert.Equal("Warning", changes[2].Severity);
         Assert.Contains("victim's face", changes[2].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_clearing_weighs_the_pseudonyms_the_holder_saw_and_one_recorded_since_refuses_it()
+    {
+        var report = await ReportAsync();
+        var file = await AddAsync(AttachmentOwnerTypes.Incident, report.IncidentId);
+        var first = await PseudonymAsync(report.VictimInvolvement);
+        var seen = (await ListedAsync(AttachmentOwnerTypes.Incident, report.IncidentId)).PseudonymsRecordedUpToUtc;
+        await using (var db = CreateDb())
+            Assert.Equal(await db.VictimPseudonyms.Where(p => p.Id == first).Select(p => p.RecordedAtUtc).SingleAsync(), seen);
+
+        // Another victim's pseudonym, recorded after the holder looked.
+        var second = await CreateNameAsync("Secondvictim", "Bea", Adult);
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, second,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await PseudonymAsync(involvement, "E.F.");
+
+        Assert.Equal("attachment.clear.changed", await RefusedCodeAsync(() =>
+            Send(new ClearAttachmentOfProtectedNamesCommand(file.Id, seen!.Value))));
+        var now = (await ListedAsync(AttachmentOwnerTypes.Incident, report.IncidentId)).PseudonymsRecordedUpToUtc;
+        Assert.True(now > seen);
+        await Send(new ClearAttachmentOfProtectedNamesCommand(file.Id, now!.Value));
+
+        // Cleared, there is nothing to weigh, and a reader without the permission is never told the time.
+        Assert.Null((await ListedAsync(AttachmentOwnerTypes.Incident, report.IncidentId)).PseudonymsRecordedUpToUtc);
+    }
+
+    [Fact]
+    public async Task A_new_title_or_description_withdraws_the_clearance_and_a_new_type_does_not()
+    {
+        var report = await ReportAsync();
+        var file = await AddAsync(AttachmentOwnerTypes.Incident, report.IncidentId);
+        await PseudonymAsync(report.VictimInvolvement);
+        await ClearAsync(file.Id);
+
+        // Anyone who may edit the file, the permission or not: the holder cleared it as it read then.
+        ActWith(NonHolder);
+        var cleared = await ListedAsync(AttachmentOwnerTypes.Incident, report.IncidentId);
+        var retyped = await Send(new UpdateAttachmentDetailsCommand(file.Id, "DiagramOrSketch", cleared.Title!, null, null, cleared.Version));
+        Assert.NotNull(retyped.ClearedAtUtc);
+        await Send(new UpdateAttachmentDetailsCommand(file.Id, "DiagramOrSketch", "Alma at the door", null, null, retyped.Version));
+        Assert.True((await ListedAsync(AttachmentOwnerTypes.Incident, report.IncidentId)).Withheld);
+
+        await using var db = CreateDb();
+        var withdrawn = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(r => r.AggregateId == file.Id && r.ActionType == "ClearanceWithdrawn");
+        Assert.Contains(Attachment.ClearanceWithdrawnByEditReason, withdrawn.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -283,11 +332,11 @@ public sealed class AttachmentClearingTests : MasterIndexHarness, IAsyncLifetime
         ActWith(Holder);
         var pseudonymId = await PseudonymAsync(report.VictimInvolvement);
 
+        // Left out, not listed as withheld, and no warning: either would mark the person as a protected victim (D12 b).
         ActWith(NonHolder);
-        var withheld = await ListedAsync(AttachmentOwnerTypes.Name, report.VictimNameId);
-        Assert.True(withheld.Withheld);
-        Assert.Null(withheld.Title);
-        Assert.Equal(file.Reference, withheld.Reference);
+        var list = await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Name, report.VictimNameId));
+        Assert.Empty(list.Items);
+        Assert.False(list.NewFilesWithheld);
         await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new GetAttachmentQuery(file.Id)));
         await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new GetAttachmentContentQuery(file.Id)));
         // Another name's files are untouched.
@@ -297,7 +346,7 @@ public sealed class AttachmentClearingTests : MasterIndexHarness, IAsyncLifetime
         // A holder whose grant does not reach the report: withheld too.
         ActAs(OtherUser, AgencyA);
         ActWith(Holder, OwnOnly);
-        Assert.True((await ListedAsync(AttachmentOwnerTypes.Name, report.VictimNameId)).Withheld);
+        Assert.Empty((await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Name, report.VictimNameId))).Items);
 
         // A holder covering it sees the file, marked, and the view names the pseudonym on its row.
         ActAs(UserA, AgencyA);
@@ -329,7 +378,7 @@ public sealed class AttachmentClearingTests : MasterIndexHarness, IAsyncLifetime
         Assert.True(shown.MayNameProtectedVictim);
 
         ActWith(NonHolder);
-        Assert.True((await ListedAsync(AttachmentOwnerTypes.Name, survivor)).Withheld);
+        Assert.Empty((await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Name, survivor))).Items);
         await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new GetAttachmentQuery(file.Id)));
     }
 
@@ -363,6 +412,6 @@ public sealed class AttachmentClearingTests : MasterIndexHarness, IAsyncLifetime
         ActWith(Holder);
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.PseudonymOnScreens, "On"));
         ActWith(NonHolder);
-        Assert.True((await ListedAsync(AttachmentOwnerTypes.Name, report.VictimNameId)).Withheld);
+        Assert.Empty((await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Name, report.VictimNameId))).Items);
     }
 }

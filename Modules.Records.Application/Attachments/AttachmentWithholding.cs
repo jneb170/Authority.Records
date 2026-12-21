@@ -172,7 +172,16 @@ internal sealed class AttachmentWithholding
     /// dialog warns of before the file is sent; nothing about the pseudonym itself goes out.
     /// </summary>
     public bool WithholdsNewFile(string ownerType, Guid ownerId) =>
-        _undecided || (_protected.TryGetValue((ownerType, ownerId), out var protection) && !protection.CallerSees);
+        // Never on a name: the warning would tell the caller the person is a protected victim (see LeavesOut).
+        ownerType != AttachmentOwnerTypes.Name
+        && (_undecided || (_protected.TryGetValue((ownerType, ownerId), out var protection) && !protection.CallerSees));
+
+    /// <summary>
+    /// The file is withheld from the caller and is on a name: a list leaves it out, not as a withheld row (D12 b, the owner's
+    /// ruling of 21 December 2026). A withheld row on a name would answer "is this person a protected victim?", the question
+    /// 1.14 D12 keeps every name search from answering; a report's withheld rows say nothing a reader of the report lacks.
+    /// </summary>
+    public bool LeavesOut(Attachment attachment) => attachment.OwnerType == AttachmentOwnerTypes.Name && Withholds(attachment);
 
     /// <summary>Refuses a request about a file withheld from the caller (D12: 404 to the client, a <c>Denied</c> row).</summary>
     public void EnsureNotWithheld(Attachment attachment)
@@ -199,6 +208,16 @@ internal sealed class AttachmentWithholding
     /// it offers a holder the clearing (D13).
     /// </summary>
     public bool MayNameProtectedVictim(Attachment attachment) => !_undecided && ProtectionOf(attachment) is { CallerSees: true };
+
+    /// <summary>
+    /// The time the latest pseudonym in force on the file's report was recorded, for a caller shown a clearable file that would
+    /// otherwise be withheld (<see cref="MayNameProtectedVictim"/>): what a clearance weighs, sent back with it (D13). Null
+    /// otherwise.
+    /// </summary>
+    public DateTime? PseudonymsRecordedUpToUtc(Attachment attachment) =>
+        MayNameProtectedVictim(attachment) && AttachmentOwnerTypes.Clearable.Contains(attachment.OwnerType)
+            ? ProtectionOf(attachment)!.LatestRecordedAtUtc
+            : null;
 
     /// <summary>A pseudonym is in force on the file's report, cleared or not: there is something a clearance weighs (D13).</summary>
     public bool IsUnderPseudonym(Attachment attachment) =>

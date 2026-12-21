@@ -7,5 +7,7 @@ public sealed class ClearAttachmentOfProtectedNamesValidator : AbstractValidator
     public ClearAttachmentOfProtectedNamesValidator()
     {
         RuleFor(x => x.AttachmentId).NotEmpty().WithMessage("Choose the attachment to clear.");
+        RuleFor(x => x.PseudonymsRecordedUpToUtc).NotEmpty()
+            .WithMessage("Give the time of the latest pseudonym you weighed, as the file showed it (pseudonymsRecordedUpToUtc).");
     }
 }

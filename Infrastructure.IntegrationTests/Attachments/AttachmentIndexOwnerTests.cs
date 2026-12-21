@@ -189,6 +189,23 @@ public sealed class AttachmentIndexOwnerTests : MasterIndexHarness, IAsyncLifeti
     }
 
     [Fact]
+    public async Task A_lock_past_its_timeout_is_no_bar()
+    {
+        var locationId = await CreateLocationAsync("Elm St");
+        ActAs(OtherUser, AgencyA);
+        await Send(new AcquireLocationLockCommand(locationId));
+        ActAs(UserA, AgencyA);
+        Assert.Equal("record.locked", (await Assert.ThrowsAsync<DomainException>(() => AddAsync(AttachmentOwnerTypes.Location, locationId))).Code);
+
+        // Taken two days ago and never released: past any agency's timeout.
+        await using (var db = CreateDb())
+            await db.Locations.IgnoreQueryFilters().Where(l => l.Id == locationId)
+                .ExecuteUpdateAsync(set => set.SetProperty(l => l.LockedAtUtc, (DateTime?)DateTime.UtcNow.AddDays(-2)));
+
+        Assert.Equal("LOC-A1", (await AddAsync(AttachmentOwnerTypes.Location, locationId)).Reference);
+    }
+
+    [Fact]
     public async Task A_deleted_index_record_or_a_merged_name_takes_no_file()
     {
         var locationId = await CreateLocationAsync("Elm St");

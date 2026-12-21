@@ -2169,6 +2169,13 @@
               "string"
             ]
           },
+          "pseudonymsRecordedUpToUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "reference": {
             "type": "string"
           },
@@ -6185,6 +6192,21 @@
           "key",
           "source",
           "sourceChargeLinkId"
+        ],
+        "type": "object"
+      },
+      "ClearProtectedNamesRequest": {
+        "properties": {
+          "pseudonymsRecordedUpToUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "pseudonymsRecordedUpToUtc"
         ],
         "type": "object"
       },
@@ -44737,7 +44759,7 @@
     },
     "/api/v1/attachments/{id}/clear-protected-names": {
       "post": {
-        "description": "Needs records.pseudonym covering the file's report. An incident's or a case's file only, while a victim pseudonym is in force on its incident (mayNameProtectedVictim): users without records.pseudonym then see it, until a pseudonym is recorded on the report after the clearance. A name's file (it stands for the victim), an arrest's, a removed one, one with nothing to clear or already cleared are refused (422). A file withheld from you is a 404. Allowed while the report waits for review: it changes who may see the file, not the report.",
+        "description": "Needs records.pseudonym covering the file's report. An incident's or a case's file only, while a victim pseudonym is in force on its incident (mayNameProtectedVictim): users without records.pseudonym then see it, until a pseudonym is recorded on the report after the clearance. A name's file (it stands for the victim), an arrest's, a removed one, one with nothing to clear or already cleared are refused (422). { \"pseudonymsRecordedUpToUtc\": ... } is the file's value as you saw it: a pseudonym recorded since refuses the clearing (422 attachment.clear.changed). A file withheld from you is a 404. Allowed while the report waits for review: it changes who may see the file, not the report.",
         "parameters": [
           {
             "in": "path",
@@ -44749,9 +44771,35 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ClearProtectedNamesRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
           },
           "403": {
             "content": {

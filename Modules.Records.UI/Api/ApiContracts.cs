@@ -1542,3 +1542,10 @@ public sealed record UpdatePicklistItemRequest(string Label, int SortOrder)
 
 /// <summary>Whether the record pages that use a picklist require a value from it (roadmap 1.25 PR 14).</summary>
 public sealed record SetPicklistSettingRequest([property: JsonRequired] bool IsRequired);
+
+/// <summary>
+/// Clearing a file of protected names (roadmap 1.8, D13): the file's <c>pseudonymsRecordedUpToUtc</c> as the holder saw it.
+/// Left out, the clearing is a 400 <c>validation</c>; older than the latest pseudonym in force, a 422
+/// <c>attachment.clear.changed</c>.
+/// </summary>
+public sealed record ClearProtectedNamesRequest(DateTimeOffset? PseudonymsRecordedUpToUtc);

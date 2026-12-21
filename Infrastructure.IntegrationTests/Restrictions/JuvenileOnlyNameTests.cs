@@ -3,6 +3,8 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Attachments.Queries.GetAttachment;
+using Modules.Records.Application.Attachments.Queries.GetAttachmentsByOwner;
 using Shared.Infrastructure.Attachments;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -330,6 +332,13 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
         var shown = await RowsAsync(Reader.Holder);
         Assert.NotEmpty(shown);
         Assert.All(shown, r => Assert.False(r.RecordRestricted));
+
+        // To the outsider the name and its files are not there.
+        ActAsReader(Reader.Outsider);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Name, people.Juvenile)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new GetAttachmentQuery(file.Id)));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Name,
+            people.Juvenile, await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Another")));
     }
 
     [Theory]

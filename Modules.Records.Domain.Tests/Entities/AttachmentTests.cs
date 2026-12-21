@@ -324,4 +324,22 @@ public sealed class AttachmentTests
 
         Assert.Equal("attachment.move", Assert.Throws<DomainException>(() => Create().MoveToName(survivor, 1, mergeId, UserId)).Code);
     }
+
+    [Fact]
+    public void A_new_title_or_description_withdraws_a_clearance_and_a_new_type_or_time_does_not()
+    {
+        var attachment = Create(AttachmentOwnerTypes.Incident);
+        attachment.ClearOfProtectedNames(UserId, DateTime.UtcNow);
+        attachment.ClearDomainEvents();
+
+        attachment.UpdateDetails(new AttachmentDetails("Receipt", attachment.Title, attachment.Description, null), UserId);
+        Assert.NotNull(attachment.ClearedOfProtectedNamesAtUtc);
+        Assert.IsType<AttachmentDetailsChangedDomainEvent>(Assert.Single(attachment.DomainEvents));
+
+        attachment.UpdateDetails(new AttachmentDetails("Receipt", "Named in the title", attachment.Description, null), UserId);
+        Assert.Null(attachment.ClearedOfProtectedNamesAtUtc);
+        Assert.Null(attachment.ClearedOfProtectedNamesByUserId);
+        var withdrawn = Assert.IsType<AttachmentClearanceWithdrawnDomainEvent>(attachment.DomainEvents.Last());
+        Assert.Equal(Attachment.ClearanceWithdrawnByEditReason, withdrawn.WithdrawnReason);
+    }
 }

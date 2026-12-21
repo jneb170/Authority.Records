@@ -259,7 +259,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             await anonymous.SendAsync(HttpMethod.Patch, $"/api/v1/attachments/{id}", new { typeCode = Photo, title = "Anyone", expectedVersion = 1 }),
             await anonymous.SendAsync(HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "Signed out" }),
             await anonymous.PostAsync($"/api/v1/attachments/{id}/restore"),
-            await anonymous.PostAsync($"/api/v1/attachments/{id}/clear-protected-names"),
+            await anonymous.PostAsync($"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z" }),
             await anonymous.PostAsync($"/api/v1/attachments/{id}/unclear-protected-names", new { reason = "Signed out" }),
             await anonymous.GetAsync($"/api/v1/names/{Guid.NewGuid()}/attachments"),
         })
@@ -285,7 +285,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             await other.SendAsync(HttpMethod.Patch, $"/api/v1/attachments/{id}", new { typeCode = Photo, title = "Mine now", expectedVersion = 1 }),
             await other.SendAsync(HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "Not ours to keep" }),
             await other.PostAsync($"/api/v1/attachments/{id}/restore"),
-            await other.PostAsync($"/api/v1/attachments/{id}/clear-protected-names"),
+            await other.PostAsync($"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z" }),
             await other.PostAsync($"/api/v1/attachments/{id}/unclear-protected-names", new { reason = "Not ours to judge" }),
         })
         {
@@ -364,19 +364,24 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         Assert.False(shownList.GetProperty("newFilesWithheld").GetBoolean());
         Assert.False(Assert.Single(shownList.GetProperty("items").EnumerateArray()).GetProperty("withheld").GetBoolean());
         Assert.Equal(HttpStatusCode.OK, (await clerk.GetAsync($"/api/v1/attachments/{id}/content")).StatusCode);
-        Assert.True((await JsonAsync(await clerk.GetAsync($"/api/v1/attachments/{id}"))).GetProperty("mayNameProtectedVictim").GetBoolean());
+        var marked = await JsonAsync(await clerk.GetAsync($"/api/v1/attachments/{id}"));
+        Assert.True(marked.GetProperty("mayNameProtectedVictim").GetBoolean());
+        var seen = new { pseudonymsRecordedUpToUtc = marked.GetProperty("pseudonymsRecordedUpToUtc").GetString() };
 
-        // D13: only a holder clears it, and then every reader sees it.
+        // D13: only a holder clears it, having weighed the pseudonyms the file showed, and then every reader sees it.
         var clear = $"/api/v1/attachments/{id}/clear-protected-names";
         var unclear = $"/api/v1/attachments/{id}/unclear-protected-names";
-        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await officer.PostAsync(clear), HttpStatusCode.Forbidden)));
-        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync(clear)).StatusCode);
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await officer.PostAsync(clear, seen), HttpStatusCode.Forbidden)));
+        Assert.True(HasError(await Problem.ReadAsync(await clerk.PostAsync(clear), HttpStatusCode.BadRequest), "PseudonymsRecordedUpToUtc"));
+        Assert.Equal("attachment.clear.changed", Problem.Code(await Problem.ReadAsync(
+            await clerk.PostAsync(clear, new { pseudonymsRecordedUpToUtc = "2026-01-01T00:00:00Z" }), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync(clear, seen)).StatusCode);
         var cleared = await JsonAsync(await clerk.GetAsync($"/api/v1/attachments/{id}"));
         Assert.False(cleared.GetProperty("mayNameProtectedVictim").GetBoolean());
         Assert.NotEqual(JsonValueKind.Null, cleared.GetProperty("clearedAtUtc").ValueKind);
         Assert.Equal(HttpStatusCode.OK, (await officer.GetAsync($"/api/v1/attachments/{id}/content")).StatusCode);
         Assert.Equal("attachment.clear.cleared",
-            Problem.Code(await Problem.ReadAsync(await clerk.PostAsync(clear), HttpStatusCode.UnprocessableEntity)));
+            Problem.Code(await Problem.ReadAsync(await clerk.PostAsync(clear, seen), HttpStatusCode.UnprocessableEntity)));
 
         // Withdrawing it needs a reason, and withholds it again.
         Assert.True(HasError(await Problem.ReadAsync(await clerk.PostAsync(unclear), HttpStatusCode.BadRequest), "Reason"));
@@ -616,7 +621,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             (HttpMethod.Post, $"/api/v1/attachments/{id}/download", null),
             (HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "No token here" }),
             (HttpMethod.Post, $"/api/v1/attachments/{id}/restore", null),
-            (HttpMethod.Post, $"/api/v1/attachments/{id}/clear-protected-names", null),
+            (HttpMethod.Post, $"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z" }),
             (HttpMethod.Post, $"/api/v1/attachments/{id}/unclear-protected-names", new { reason = "No token here" }),
             (HttpMethod.Post, $"/api/v1/names/{Guid.NewGuid()}/attachments", Form(Jpeg())),
         })
