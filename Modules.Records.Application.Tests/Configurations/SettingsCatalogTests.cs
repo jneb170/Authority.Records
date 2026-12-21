@@ -1,5 +1,6 @@
 using Modules.Records.Application.Attachments;
 using Modules.Records.Domain.Evidence;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Application.Release;
 using Modules.Records.Application.Reports;
 using Modules.Records.Application.Vehicles;
@@ -155,6 +156,9 @@ public sealed class SettingsCatalogTests
     [InlineData(ConfigurationKeys.BlotterTimePrecision)]
     [InlineData(ConfigurationKeys.PublicOutputIssueSeparation)]
     [InlineData(ConfigurationKeys.PublicStatisticsRestrictedRecords)]
+    [InlineData(ConfigurationKeys.FieldContactReview)]
+    [InlineData(ConfigurationKeys.FieldContactDisposalConfirmation)]
+    [InlineData(ConfigurationKeys.FieldContactSearchPurpose)]
     public void A_choice_offers_exactly_its_modes(string key)
     {
         IReadOnlyList<string> modes = key switch
@@ -184,6 +188,9 @@ public sealed class SettingsCatalogTests
             ConfigurationKeys.BlotterTimePrecision => ReportSettingValues.TimePrecisions,
             ConfigurationKeys.PublicOutputIssueSeparation => ReportSettingValues.Separations,
             ConfigurationKeys.PublicStatisticsRestrictedRecords => ReportSettingValues.RestrictedRecordChoices,
+            ConfigurationKeys.FieldContactReview => FieldContactReviewModes.Modes,
+            ConfigurationKeys.FieldContactDisposalConfirmation => FieldContactDisposalConfirmations.All,
+            ConfigurationKeys.FieldContactSearchPurpose => FieldContactSearchPurposes.All,
             _ => CaseFilingChecklistModes.All,
         };
         var definition = SettingsCatalog.Get(key);
@@ -667,6 +674,21 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.EvidenceCategoryClasses, null }, { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=firearm, Bike parts=General" },
         { ConfigurationKeys.EvidenceCategoryClasses, "None" }, { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Gun" },
         { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Firearm,firearm=General" },
+        // Field contacts (roadmap 1.17): every reader goes through the domain's FieldContactSettings.
+        { ConfigurationKeys.FieldContactBasisRequiredKinds, null }, { ConfigurationKeys.FieldContactBasisRequiredKinds, " consensual " },
+        { ConfigurationKeys.FieldContactBasisRequiredKinds, "None" }, { ConfigurationKeys.FieldContactBasisRequiredKinds, "Observation,Interview" },
+        { ConfigurationKeys.FieldContactBasisRequiredKinds, "" }, { ConfigurationKeys.FieldContactBasisRequiredKinds, "2" },
+        { ConfigurationKeys.FieldContactJuvenileRestrictionRoles, null }, { ConfigurationKeys.FieldContactJuvenileRestrictionRoles, "None" },
+        { ConfigurationKeys.FieldContactJuvenileRestrictionRoles, "companion" }, { ConfigurationKeys.FieldContactJuvenileRestrictionRoles, "Passenger,Witness" },
+        { ConfigurationKeys.FieldContactReview, null }, { ConfigurationKeys.FieldContactReview, " All " }, { ConfigurationKeys.FieldContactReview, "Stops" },
+        { ConfigurationKeys.FieldContactRetentionMonths, null }, { ConfigurationKeys.FieldContactRetentionMonths, " 24 " },
+        { ConfigurationKeys.FieldContactRetentionMonths, "11" }, { ConfigurationKeys.FieldContactRetentionMonths, "61" },
+        { ConfigurationKeys.FieldContactJuvenileRetentionMonths, null }, { ConfigurationKeys.FieldContactJuvenileRetentionMonths, "6" },
+        { ConfigurationKeys.FieldContactJuvenileRetentionMonths, "5" }, { ConfigurationKeys.FieldContactJuvenileRetentionMonths, "61" },
+        { ConfigurationKeys.FieldContactDisposalConfirmation, null }, { ConfigurationKeys.FieldContactDisposalConfirmation, " SameUserMayConfirm " },
+        { ConfigurationKeys.FieldContactDisposalConfirmation, "Nobody" },
+        { ConfigurationKeys.FieldContactSearchPurpose, null }, { ConfigurationKeys.FieldContactSearchPurpose, "Required" },
+        { ConfigurationKeys.FieldContactSearchPurpose, "required" },
         // The NIBRS submission's settings (roadmap 1.15), read by its preparation through NibrsSettings. A start month after
         // the current month is refused when set, so never stored: the reader need not know the clock.
         { ConfigurationKeys.NibrsSubmissionStartMonth, null }, { ConfigurationKeys.NibrsSubmissionStartMonth, " 2026-01 " },
@@ -731,6 +753,17 @@ public sealed class SettingsCatalogTests
             }
             case ConfigurationKeys.EvidenceCategoryClasses:
                 Assert.Equal(EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)), resolved); break;
+            case ConfigurationKeys.FieldContactBasisRequiredKinds:
+                Assert.Equal(string.Join(",", FieldContactSettings.BasisRequiredKinds.FromSetting(stored)), resolved); break;
+            case ConfigurationKeys.FieldContactJuvenileRestrictionRoles:
+                Assert.Equal(string.Join(",", FieldContactSettings.JuvenileRestrictionRoles.FromSetting(stored)), resolved); break;
+            case ConfigurationKeys.FieldContactReview: Assert.Equal(FieldContactSettings.Review(stored), resolved); break;
+            case ConfigurationKeys.FieldContactRetentionMonths:
+                Assert.Equal(FieldContactSettings.RetentionMonths(stored).ToString(), resolved); break;
+            case ConfigurationKeys.FieldContactJuvenileRetentionMonths:
+                Assert.Equal(FieldContactSettings.JuvenileRetentionMonths(stored).ToString(), resolved); break;
+            case ConfigurationKeys.FieldContactDisposalConfirmation: Assert.Equal(FieldContactSettings.DisposalConfirmation(stored), resolved); break;
+            case ConfigurationKeys.FieldContactSearchPurpose: Assert.Equal(FieldContactSettings.SearchPurpose(stored), resolved); break;
             case ConfigurationKeys.NibrsSubmissionStartMonth:
                 Assert.Equal(NibrsSettings.TryParseStartMonth(stored, out var first) ? NibrsSettings.StartMonth(first) : null, resolved); break;
             case ConfigurationKeys.NibrsHoldReportsWithErrors:

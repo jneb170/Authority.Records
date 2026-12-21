@@ -188,7 +188,9 @@ public sealed class FieldContactTests
         Refused(Details() with { Persons = [Unidentified(null)] }, "Describe a person who is not identified.");
         Refused(Details() with { Persons = [Unidentified("   ")] }, "Describe a person who is not identified.");
         Refused(Details() with { Persons = [new() { Role = FieldContactPersonRole.Contacted, NameId = Guid.NewGuid() }] },
-            "A person with a name record is kept with a copy of it.");
+            "A person with a name record is kept with a copy of it, and nobody else is.");
+        Refused(Details() with { Persons = [Identified(Person()) with { NameId = null }] },
+            "A person with a name record is kept with a copy of it, and nobody else is.");
         Refused(Details() with { Persons = [Unidentified() with { NameId = Guid.Empty }] }, "The person's name record is not known.");
         Refused(Details() with { Persons = [Unidentified() with { Role = default }] }, "Say what each person was to the contact.");
         Refused(Details() with { Persons = [Identified(Person(type: NameTypes.Business))] }, "A business cannot be a person on a contact.");
@@ -281,7 +283,9 @@ public sealed class FieldContactTests
         Refused(Details() with { Vehicles = [new() { PlateNumber = "--" }] }, "A plate number must have at least one letter or digit.");
         Refused(Details() with { Vehicles = [new() { PlateNumber = new string('A', VehicleNumbers.PlateMaxLength + 1) }] },
             $"A plate number cannot have more than {VehicleNumbers.PlateMaxLength} letters and digits.");
-        Refused(Details() with { Vehicles = [new() { VehicleId = Guid.NewGuid() }] }, "A vehicle with a record is kept with a copy of it.");
+        Refused(Details() with { Vehicles = [new() { VehicleId = Guid.NewGuid() }] }, "A vehicle with a record is kept with a copy of it, and no other is.");
+        Refused(Details() with { Vehicles = [new() { Snapshot = ReportVehicleSnapshot.Of(Accord(), null, User) }] },
+            "A vehicle with a record is kept with a copy of it, and no other is.");
         Refused(Details() with { Vehicles = [new() { VehicleId = Guid.Empty, Description = "Dark pickup" }] }, "The vehicle record is not known.");
     }
 

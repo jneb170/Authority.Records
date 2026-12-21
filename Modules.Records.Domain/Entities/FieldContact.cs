@@ -373,8 +373,8 @@ public sealed class FieldContactPerson
             throw FieldContact.Invalid("Say what each person was to the contact.");
         if (input.NameId == Guid.Empty)
             throw FieldContact.Invalid("The person's name record is not known.");
-        if (input.NameId is not null && input.Snapshot is null)
-            throw FieldContact.Invalid("A person with a name record is kept with a copy of it.");
+        if (input.NameId is null != input.Snapshot is null)
+            throw FieldContact.Invalid("A person with a name record is kept with a copy of it, and nobody else is.");
         if (input.Snapshot?.IsBusiness == true)
             throw FieldContact.Invalid("A business cannot be a person on a contact.");
         var description = FieldContact.Clean(input.DescriptionAtTime, FieldContact.DescriptionMaxLength, "The description at the time");
@@ -425,8 +425,8 @@ public sealed class FieldContactVehicle
         ArgumentNullException.ThrowIfNull(input);
         if (input.VehicleId == Guid.Empty)
             throw FieldContact.Invalid("The vehicle record is not known.");
-        if (input.VehicleId is not null && input.Snapshot is null)
-            throw FieldContact.Invalid("A vehicle with a record is kept with a copy of it.");
+        if (input.VehicleId is null != input.Snapshot is null)
+            throw FieldContact.Invalid("A vehicle with a record is kept with a copy of it, and no other is.");
 
         var plate = VehicleNumbers.NormalizePlate(input.PlateNumber);
         var state = FieldContact.Clean(input.PlateStateCode, VehiclePlate.CodeMaxLength, "The plate's state")?.ToUpperInvariant();

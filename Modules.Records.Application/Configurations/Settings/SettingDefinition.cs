@@ -319,6 +319,9 @@ public static class SettingAreas
     public const string Warrants = "Warrants";
     public const string Cases = "Cases";
     public const string Citations = "Citations";
+
+    /// <summary>Field interviews and stops (roadmap 1.17): the basis, the review, juveniles and retention.</summary>
+    public const string FieldContacts = "Field contacts";
     public const string PrintsAndExports = "Prints and exports";
     public const string RecordsRelease = "Records release";
     public const string CourtOrders = "Court orders";
@@ -350,5 +353,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, SignInAndSessions, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, SignInAndSessions, Audit, System];
 }

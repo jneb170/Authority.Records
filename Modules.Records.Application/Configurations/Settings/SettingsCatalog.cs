@@ -13,6 +13,7 @@ using Modules.Records.Application.Reports;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Warrants;
 using Modules.Records.Domain.Evidence;
+using Modules.Records.Domain.FieldContacts;
 
 namespace Modules.Records.Application.Configurations.Settings;
 
@@ -127,6 +128,20 @@ public static class SettingsCatalog
         var list = codes.ToList();
         return list.Count == 0 ? none : string.Join(",", list);
     }
+
+    /// <summary>The kinds of field contact (roadmap 1.17, D2), as a person reads them.</summary>
+    private static IReadOnlyList<SettingChoice> FieldContactKinds => Choices(
+        (nameof(FieldContactKind.Observation), "Observation"),
+        (nameof(FieldContactKind.Consensual), "Consensual encounter"),
+        (nameof(FieldContactKind.Detention), "Detention"),
+        (nameof(FieldContactKind.MotorVehicleStop), "Motor vehicle stop"));
+
+    /// <summary>A list with a legal floor in its stored form: the codes in order with the floor added, or the text as typed when it cannot be read.</summary>
+    private static string FloorListCanonical<TValue>(FieldContactValueList<TValue> list, string value) where TValue : struct, Enum =>
+        list.TryParse(value, out var values, out _) ? FieldContactValueList<TValue>.Write(values) : value;
+
+    private static Func<string, string?> FloorListCheck<TValue>(string key, FieldContactValueList<TValue> list) where TValue : struct, Enum =>
+        v => list.TryParse(v, out _, out var error) ? null : $"{key}: {error}";
 
     private static List<SettingDefinition> Build() =>
     [
@@ -753,6 +768,135 @@ public static class SettingsCatalog
             Check = v => EvidenceCategoryClasses.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.EvidenceCategoryClasses}: {error}",
             ResolveWith = (stored, _state) => EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)),
             Permission = Abstractions.Permissions.EvidenceManage,
+        },
+
+        // ---- Field contacts (1.17, Settings) ----
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactBasisRequiredKinds,
+            Area = SettingAreas.FieldContacts,
+            Title = "Field contacts that need a legal basis",
+            Description = "The kinds of field contact that cannot be submitted without saying what justified them. A detention and a " +
+                          "motor vehicle stop always need it. The change applies to contacts submitted from then on.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = FieldContactKinds,
+            DefaultFor = _ => FieldContactValueList<FieldContactKind>.Write(FieldContactSettings.BasisRequiredKinds.Default),
+            ToCanonical = v => FloorListCanonical(FieldContactSettings.BasisRequiredKinds, v),
+            Check = FloorListCheck(ConfigurationKeys.FieldContactBasisRequiredKinds, FieldContactSettings.BasisRequiredKinds),
+            LegalBasisFor = _ => "A detention or a stop is a seizure under the Fourth Amendment and needs reasonable suspicion or probable cause, " +
+                                 "so its basis is always asked for.",
+            ResolveWith = (stored, _state) => FieldContactValueList<FieldContactKind>.Write(FieldContactSettings.BasisRequiredKinds.FromSetting(stored)),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactJuvenileRestrictionRoles,
+            Area = SettingAreas.FieldContacts,
+            Title = "Roles that make a field contact a juvenile record",
+            Description = "What a person under the adult criminal age was to the contact for it to become a juvenile record, which only " +
+                          "users who hold the juvenile records permission, or who took part in the contact, can see. The person " +
+                          "contacted and a driver are always included. Leave out Passenger to keep a stop with a child passenger open " +
+                          "to patrol.",
+            Kind = SettingKind.ChoiceList,
+            AllowedValues = PicklistDefaults.For(PicklistTypes.FieldContactPersonRole).Select(r => new SettingChoice(r.Value, r.Label)).ToList(),
+            DefaultFor = _ => FieldContactValueList<FieldContactPersonRole>.Write(FieldContactSettings.JuvenileRestrictionRoles.Default),
+            ToCanonical = v => FloorListCanonical(FieldContactSettings.JuvenileRestrictionRoles, v),
+            Check = FloorListCheck(ConfigurationKeys.FieldContactJuvenileRestrictionRoles, FieldContactSettings.JuvenileRestrictionRoles),
+            LegalBasisFor = s => s.IsTexas
+                ? "A child's records are confidential (Texas Family Code 58.008), so a contact about a child, or with a child driving, is always a juvenile record."
+                : "A contact about a person under the adult criminal age, or with one driving, is always a juvenile record.",
+            ResolveWith = (stored, _state) =>
+                FieldContactValueList<FieldContactPersonRole>.Write(FieldContactSettings.JuvenileRestrictionRoles.FromSetting(stored)),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactReview,
+            Area = SettingAreas.FieldContacts,
+            Title = "Field contacts a supervisor reviews",
+            Description = "Which submitted field contacts go to the review queue. A contact waiting for review is complete and can be " +
+                          "seen and counted like any other: a review is a check, not an approval. A notable stop is one with a search, " +
+                          "force or an arrest.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((FieldContactReviewModes.None, "None"),
+                                    (FieldContactReviewModes.DetentionsAndNotableStops, "Detentions, and stops with a search, force or an arrest"),
+                                    (FieldContactReviewModes.DetentionsAndStops, "Detentions and every motor vehicle stop"),
+                                    (FieldContactReviewModes.AllContacts, "Every contact")),
+            DefaultFor = _ => FieldContactReviewModes.Default,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.FieldContactReview, FieldContactReviewModes.Modes),
+            ResolveWith = (stored, _state) => FieldContactSettings.Review(stored),
+        },
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactRetentionMonths,
+            Area = SettingAreas.FieldContacts,
+            Title = "How long a field contact is kept (months)",
+            Description = "Months from the date of a field contact until it expires, unless it is on hold or tied to a report. An expired " +
+                          "contact leaves every list and search, and can then be disposed of, which removes the people, vehicles and place " +
+                          "for good; it is never removed by itself. A juvenile's contact expires after the shorter of this period and the " +
+                          "juvenile one. The audit log still ties a person to a contact's number until its own retention removes the entry. " +
+                          "Not acted on yet. Needs fieldcontact.manage as well.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = FieldContactSettings.MinRetentionMonths,
+            Maximum = FieldContactSettings.MaxRetentionMonths,
+            DefaultFor = _ => ConfigurationKeys.DefaultFieldContactRetentionMonths.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(FieldContactSettings.MinRetentionMonths, FieldContactSettings.MaxRetentionMonths,
+                $"FieldContactRetentionMonths must be a whole number of months between {FieldContactSettings.MinRetentionMonths} and {FieldContactSettings.MaxRetentionMonths}."),
+            ResolveWith = (stored, _state) => FieldContactSettings.RetentionMonths(stored).ToString(),
+            // A shorter period makes contacts ready for a removal that cannot be undone, so the people who answer for the
+            // contacts' retention change it, not the administrator of the settings alone (as the evidence policy settings).
+            Permission = Abstractions.Permissions.FieldContactManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactJuvenileRetentionMonths,
+            Area = SettingAreas.FieldContacts,
+            Title = "How long a juvenile's field contact is kept (months)",
+            Description = "Months from the date of a juvenile's field contact until it expires. The shorter of this period and the one " +
+                          "for every field contact applies, so a longer one here changes nothing. The audit log still ties a person to a " +
+                          "contact's number until its own retention removes the entry. Not acted on yet. Needs fieldcontact.manage as well.",
+            Kind = SettingKind.WholeNumber,
+            Minimum = FieldContactSettings.MinJuvenileRetentionMonths,
+            Maximum = FieldContactSettings.MaxJuvenileRetentionMonths,
+            DefaultFor = _ => ConfigurationKeys.DefaultFieldContactJuvenileRetentionMonths.ToString(),
+            ToCanonical = WholeNumber,
+            Check = WholeNumberCheck(FieldContactSettings.MinJuvenileRetentionMonths, FieldContactSettings.MaxJuvenileRetentionMonths,
+                $"FieldContactJuvenileRetentionMonths must be a whole number of months between {FieldContactSettings.MinJuvenileRetentionMonths} and {FieldContactSettings.MaxJuvenileRetentionMonths}."),
+            ResolveWith = (stored, _state) => FieldContactSettings.JuvenileRetentionMonths(stored).ToString(),
+            Permission = Abstractions.Permissions.FieldContactManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactDisposalConfirmation,
+            Area = SettingAreas.FieldContacts,
+            Title = "Who may confirm a disposal of field contacts",
+            Description = "AnotherUser: the disposal of expired field contacts is confirmed by someone other than the person who proposed " +
+                          "it, because it cannot be undone. SameUserMayConfirm: for a records unit of one. What a disposal cannot reach is " +
+                          "the audit log, which still ties a person to a contact's number until its own retention removes the entry. Not " +
+                          "acted on yet. Needs fieldcontact.manage as well.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((FieldContactDisposalConfirmations.AnotherUser, "Someone other than the person who proposed it"),
+                                    (FieldContactDisposalConfirmations.SameUserMayConfirm, "The person who proposed it may confirm it")),
+            DefaultFor = _ => FieldContactDisposalConfirmations.AnotherUser,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.FieldContactDisposalConfirmation, FieldContactDisposalConfirmations.All),
+            ResolveWith = (stored, _state) => FieldContactSettings.DisposalConfirmation(stored),
+            // As CourtOrderConfirmation: it switches a two-person rule off, so admin.config alone does not change it.
+            Permission = Abstractions.Permissions.FieldContactManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.FieldContactSearchPurpose,
+            Area = SettingAreas.FieldContacts,
+            Title = "Purpose of a field contact search",
+            Description = "Required: a search of the field contacts asks why it is made, and the answer is kept with the search in the " +
+                          "audit log. Off: it does not ask. Not acted on yet.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((FieldContactSearchPurposes.Off, "Not asked"), (FieldContactSearchPurposes.Required, "Required")),
+            DefaultFor = _ => FieldContactSearchPurposes.Off,
+            ToCanonical = Trim,
+            Check = ChoiceCheck(ConfigurationKeys.FieldContactSearchPurpose, FieldContactSearchPurposes.All),
+            ResolveWith = (stored, _state) => FieldContactSettings.SearchPurpose(stored),
         },
 
         // ---- Vehicles (1.9) ----

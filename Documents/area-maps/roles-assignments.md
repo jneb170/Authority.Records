@@ -17,7 +17,7 @@ Under `Modules.Records.Application/Abstractions/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `RoleNames.cs` | 14-107 | `Super` (16), `CaseHolders` (68), `All` (71), `Agency` (78), `DisplayName` (106) | Role keys, code constants: thirteen agency roles and Super. |
-| `PermissionCatalog.cs` | 4-224 | `AgencyPermissions` (13), `Requires` (165), `DescribeRole` (224) | **The catalogue**: each permission's area and text; what it requires (D34). |
+| `PermissionCatalog.cs` | 4-231 | `AgencyPermissions` (13), `Requires` (172), `DescribeRole` (231) | **The catalogue**: each permission's area and text; what it requires (D34). |
 | `IAgencyRolePermissions.cs` | 12-160 | `For` (19), `ActiveRoles` (28), `NameOf` (35), `GrantedBy` (60), `KeptGrantsFor` (80), `ScopesGrantedBy` (103), `RolesIn` (119), `Invalidate` (132), `IsGrantedToUser` (144) | What roles grant in an agency (a retired role's kept grants, for giving it, `KeptGrantsFor`); the walks enumerate `Super` and the agency's active roles (`ActiveRoles`, 1.3R PR 3a), not `RoleNames.All`. |
 | `IUserOrganization.cs` | 17-62 | `UserOrganization` (17), `For` (45), `TodayIn` (51), `ScopesByUnit` (59) | A user's units and subtrees on an agency-local date. |
 | `ICurrentUserContext.cs`, `IUserDirectory.cs`, `IUserRecordAccess.cs`, `RolePermissions.Legacy.cs`, `RolePermissions.AsOfRoleEditor.cs` | The caller (`IsInRole`, no role list); the accounts database; the earlier role sets (D26), and the defaults frozen as roles became data (1.3R R9). |
