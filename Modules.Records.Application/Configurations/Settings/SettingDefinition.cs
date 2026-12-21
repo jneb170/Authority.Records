@@ -108,8 +108,8 @@ public sealed record SettingDefinition
     public Func<string, SettingContext, string?>? CheckForAgency { get; init; }
 
     /// <summary>
-    /// What the application uses for a stored value (null when unset), mirroring the key's reader exactly, including
-    /// where the reader is more lenient than <see cref="Check"/>. Unset: a stored value that passes
+    /// What the application uses for a stored value (null when unset): the readers act on this answer, so it says so where a
+    /// value stored before a rule existed is honored although <see cref="Check"/> would refuse it. Unset: a stored value that passes
     /// <see cref="Check"/> (canonical), otherwise the default.
     /// </summary>
     public Func<string?, StateProfile, string?>? ResolveWith { get; init; }

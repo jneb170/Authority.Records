@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin;
 using Modules.Records.Application.Configurations.Settings;
@@ -18,7 +17,7 @@ public interface IAuditReferenceReads
 }
 
 /// <summary>
-/// Reads the setting through a short-lived context, past the tenant filters with the agency named (the answer is shared by
+/// Reads the setting through a short-lived context, past the jurisdiction filter with the agency named (the answer is shared by
 /// every user of the agency, so it must not depend on whose request loaded it), and keeps it in the cache.
 /// </summary>
 internal sealed class AuditReferenceReads(IApplicationDbContextFactory contexts, AuditReferenceReadCache cache) : IAuditReferenceReads
@@ -30,18 +29,11 @@ internal sealed class AuditReferenceReads(IApplicationDbContextFactory contexts,
         if (cache.TryGet(agencyId, out var recorded, out var generation))
             return recorded;
 
-        string[] keys = [.. AuditSettings.Keys];
         bool value;
         await using (var lease = contexts.Create())
         {
-            // Past the tenant and deleted-row filters only, with the agency named and deleted rows left out by hand.
-            var rows = await lease.Context.AgencyConfigurations
-                .IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
-                .AsNoTracking()
-                .Where(c => c.AgencyId == agencyId && !c.IsDeleted && keys.Contains(c.Key))
-                .Select(c => new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt))
-                .ToListAsync(cancellationToken);
-            value = AuditSettings.From(AgencySettings.From(rows)).RecordReferenceReads;
+            var settings = await AgencySettings.ReadAsync(lease.Context, agencyId, anyJurisdiction: true, cancellationToken);
+            value = AuditSettings.From(settings).RecordReferenceReads;
         }
         cache.Set(agencyId, value, generation);
         return value;

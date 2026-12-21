@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Picklists.Ncic;
 using Modules.Records.Application.Names.Merging;
@@ -67,12 +68,8 @@ internal static class VehicleRules
     /// <summary>Today in the agency's zone, the bound for every vehicle date.</summary>
     public static async Task<DateTime> AgencyTodayAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        var zoneId = await db.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.TimeZoneId)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-        return IncidentNibrsSupport.ToAgencyDate(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(zoneId));
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        return IncidentNibrsSupport.ToAgencyDate(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)));
     }
 
     /// <summary>
