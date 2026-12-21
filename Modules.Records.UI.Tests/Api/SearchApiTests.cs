@@ -239,8 +239,9 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         var account = await UserAsync(RoleNames.Officer);
         using var officer = await host.SignedInAsync(account);
         var word = UniqueWord();
-        var hardware = await CreateOrganizationAsync(officer, $"{word} Hardware", "Business");
-        var academy = await CreateOrganizationAsync(officer, $"{word} Academy", null);
+        // The closed one is first by name, so its place after the open one is the closed date's doing.
+        var hardware = await CreateOrganizationAsync(officer, $"{word} Appliances", "Business");
+        var academy = await CreateOrganizationAsync(officer, $"{word} Studio", null);
         var version = (await JsonAsync(await officer.GetAsync($"/api/v1/names/{hardware}"))).GetProperty("version").GetGuid();
         await JsonAsync(await officer.PutAsync($"/api/v1/names/{hardware}/organization",
             new { organizationType = "Business", closedOn = "2025-08-31", expectedVersion = version }));

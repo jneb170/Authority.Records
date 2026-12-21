@@ -304,6 +304,39 @@ public sealed class SearchNameGroupTests : MasterIndexHarness
         Assert.Equal([telephone], IdsOf(await SearchAsync("AT&T"), SearchKinds.Organization));
         var theCompany = await OrganizationAsync("The Company Store");
         Assert.Equal([theCompany], IdsOf(await SearchAsync("The Company"), SearchKinds.Organization));
+
+        // A legal-form word is kept where the rest is too short to search by (A5): "The A" is not "A" alone.
+        var alamo = await OrganizationAsync("The Alamo Grill");
+        await OrganizationAsync("Acme Supply");
+        Assert.Equal([alamo], IdsOf(await SearchAsync("The A"), SearchKinds.Organization));
+
+        // The Names list of every type keeps the person's reading; a filter that keeps organizations alone reads the
+        // organization's, as the list of organizations does.
+        var everyType = await NamesListAsync("Walgreen Co.");
+        Assert.Contains(company, everyType);
+        Assert.DoesNotContain(store, everyType);
+        Assert.Equal([company, store], (await Send(new GetNamesPageQuery(
+            new NameSearchCriteria(NameContains: "Walgreen Co.", OrganizationTypeNotRecorded: true), PageSize: 100))).Items.Select(n => n.Id));
+    }
+
+    [Fact]
+    public async Task An_organization_is_found_by_a_trade_name_of_several_words_typed_whole()
+    {
+        var holdings = await OrganizationAsync("JD Holdings LLC");
+        await Send(new SaveNameAliasCommand(holdings, null, null, "Joe's Diner", null, null));
+        var garage = await OrganizationAsync("Joe's Garage");
+
+        // A business's alias is keyed by its joined forms only (1.13 PR 3b), so no word but the first starts one of its keys:
+        // the words typed together start the plain joined form or equal the organization's.
+        Assert.Equivalent(new[] { garage, holdings }, IdsOf(await SearchAsync("Joe's"), SearchKinds.Organization), strict: true);
+        foreach (var term in new[] { "Joe's Diner", "Joes Diner LLC", "Joe Diner", "joe's din" })
+        {
+            Assert.Equal([holdings], IdsOf(await SearchAsync(term), SearchKinds.Organization));
+            Assert.Equal([holdings], await NamesListAsync(term, NameTypes.Business));
+        }
+
+        // A person's reading has no joined form: the Names list of every type does not find the trade name's words apart.
+        Assert.DoesNotContain(holdings, await NamesListAsync("Joe's Diner"));
     }
 
     [Fact]

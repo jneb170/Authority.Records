@@ -105,6 +105,8 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
             // organization form, which a key must equal.
             ($"The {Of("NameReadModels", "LastOrBusinessName", "name", 4580)} Co.", SearchKinds.Organization, SearchVolumeFixture.IdOf("name", 4580)),
             (Of("NameReadModels", "LastOrBusinessName", "name", 4580) + "s", SearchKinds.Organization, null),
+            // Two words: each word's set also holds the keys the words joined start or equal (an alias's), the plan only.
+            ($"{Of("NameReadModels", "LastOrBusinessName", "name", 4580)} Pharmacy", SearchKinds.Organization, null),
             ("Johnson P", SearchKinds.Person, null),
             (Of("NameReadModels", "LastOrBusinessName", "name", g)[..^1] + "x", SearchKinds.Person, null),
         ];

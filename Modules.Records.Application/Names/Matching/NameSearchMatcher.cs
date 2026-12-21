@@ -89,13 +89,14 @@ internal sealed record NameSearchTerm(
     /// <summary>
     /// The term as an organization's name is matched (roadmap 1.13, D9; 1.14 PR 6): without its legal-form and article
     /// words ("Walgreen Co." is matched as "Walgreen"), as the organization keys are written without them, unless the term
-    /// is nothing else ("The Company"). Each word is then looked up by its organization forms
+    /// is nothing else ("The Company"), or nothing else holds two letters or digits: "The A" is not matched as "A" alone,
+    /// a word that short being refused as a term of its own (A5). Each word is then looked up by its organization forms
     /// (<see cref="NameSearchWord.KeysFor"/>).
     /// </summary>
     public NameSearchTerm ForOrganizations()
     {
         var kept = Words.Where(w => !w.IsOrganizationNoise).ToList();
-        return kept.Count == 0 || kept.Count == Words.Count ? this : this with { Words = kept };
+        return kept.Count == Words.Count || !kept.Any(w => w.Lower.Count(char.IsLetterOrDigit) >= 2) ? this : this with { Words = kept };
     }
 
     /// <summary>The term for names of <paramref name="nameType"/>: an organization's reading for businesses alone, else as read.</summary>
@@ -160,7 +161,7 @@ internal sealed record NameSearchTerm(
     }
 
     /// <summary>An organization form under this many letters is not looked up (<see cref="NameSearchWord.OrganizationKeys"/>).</summary>
-    private const int OrganizationFormMinimumLetters = 3;
+    internal const int OrganizationFormMinimumLetters = 3;
 
     /// <summary>Split on any white space (a pasted non-breaking space or line break too) and on commas.</summary>
     private static string[] Split(string text)
@@ -215,8 +216,10 @@ internal sealed record NameMatchContext(IApplicationDbContext Db, Guid Jurisdict
 /// unidentified is found by its record number and date of birth only, as the duplicate check treats it. Where only
 /// businesses are searched (the box's organizations group, a Names search or list of organizations), a word is looked up
 /// by its organization forms and the legal-form and article words are left out (roadmap 1.13, D9; 1.14 PR 6:
-/// <see cref="NameSearchTerm.ForOrganizations"/>), so "Walgreen Co." finds "Walgreens #4412". Visibility,
-/// jurisdiction and merges are the caller's query's.
+/// <see cref="NameSearchTerm.ForOrganizations"/>), so "Walgreen Co." finds "Walgreens #4412", and a term of two or more
+/// words also matches a key that its words joined start or equal, as a business's alias is keyed joined only ("Joe's
+/// Diner" finds the trade name JOESDINER that no single word of it starts). Visibility, jurisdiction and merges are the
+/// caller's query's.
 /// </summary>
 internal static class NameSearchMatcher
 {
@@ -227,9 +230,12 @@ internal static class NameSearchMatcher
         if (term.RecordNumber is { } number)
             return query.Where(n => n.RecordNumber == number);
         term = term.For(nameType);
+        var joined = JoinedSet(context, term, nameType, equal: false);
         foreach (var word in term.Words)
         {
             var set = WordSet(context, word, nameType, soundsLike: context.SoundsLike);
+            if (joined is not null)
+                set = set.Union(joined);
             query = query.Where(n => set.Contains(n.Id));
         }
 
@@ -264,7 +270,8 @@ internal static class NameSearchMatcher
         if (term.RecordNumber is not null || term.Words.Count == 0)
             return null;
         term = term.For(nameType);
-        var equal = InAll(term.Words.Select(w => EqualSet(context, w, nameType)).ToList());
+        var joined = JoinedSet(context, term, nameType, equal: true);
+        var equal = InAll(term.Words.Select(w => joined is null ? EqualSet(context, w, nameType) : EqualSet(context, w, nameType).Union(joined)).ToList());
         if (!SoundsLikeApplies(context, term, nameType))
             return Ranked(equal, null);
         return Ranked(equal, InAll(term.Words.Select(w => WordSet(context, w, nameType, soundsLike: false)).ToList()));
@@ -374,6 +381,32 @@ internal static class NameSearchMatcher
         }
 
         return SearchPredicates.Union(sets)!;
+    }
+
+    /// <summary>
+    /// The organizations one of whose keys the term's words, joined, start (its plain form) or equal (its organization form;
+    /// with <paramref name="equal"/>, both equal, the best rank). A business's alias is keyed by its joined forms only
+    /// (<see cref="NameMatchKeyReadModel.OrganizationJoinedForms"/>, 1.13 PR 3b), so "Joe's Diner" or "Walgreens Pharmacy"
+    /// typed whole meets JOESDINER or WALGREENSPHARMACY, which no word of it starts. Null unless only businesses are
+    /// searched and two or more words hold a letter: one word is already looked up by its own start.
+    /// </summary>
+    private static IQueryable<Guid>? JoinedSet(NameMatchContext context, NameSearchTerm term, string? nameType, bool equal)
+    {
+        if (nameType != NameTypes.Business || term.Words.Count(w => w.Key.Length > 0) < 2)
+            return null;
+        var text = string.Join(' ', term.Words.Select(w => w.Lower));
+        var plain = MatchNormalizer.Name(text);
+        var organization = MatchNormalizer.OrganizationName(text);
+        var keys = Keys(context, nameType);
+        var sets = new List<IQueryable<Guid>>
+        {
+            equal
+                ? keys.Where(k => k.LastNameKey == plain).Select(k => k.NameId)
+                : keys.Where(k => EF.Functions.Like(k.LastNameKey, plain + "%")).Select(k => k.NameId),
+        };
+        if (organization.Length >= NameSearchTerm.OrganizationFormMinimumLetters && organization != plain)
+            sets.Add(keys.Where(k => k.LastNameKey == organization).Select(k => k.NameId));
+        return SearchPredicates.Union(sets);
     }
 
     /// <summary>The names one of whose keys the word equals (in any of its forms, an organization's too), the best rank (D4).</summary>
