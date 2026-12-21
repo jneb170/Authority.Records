@@ -108,6 +108,36 @@ public sealed class AgencySettingResetFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task The_settings_view_says_where_each_value_came_from()
+    {
+        // Roadmap 3.11 PR 1 (D29, D30): "Set by" is where the value in use came from. Who changed a value is stamped by the
+        // audit interceptor, which this context has not: ConfigurationApiTests covers it on the real host.
+        await SetAsync(ConfigurationKeys.CaseStalledAfterDays, "14");
+        await using (var context = CreateContext())
+        {
+            // Under the Texas floor of 17: refused, and the reader uses the floor.
+            context.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, AgencyId, ConfigurationKeys.AdultCriminalAge, "16"));
+            // Stored before the 60-second minimum: refused, but the lock code still uses it.
+            context.AgencyConfigurations.Add(new Modules.Records.Domain.Entities.AgencyConfiguration(JurisdictionId, AgencyId, ConfigurationKeys.LockTimeoutSeconds, "30"));
+            await context.SaveChangesAsync();
+        }
+
+        await using var db = CreateContext();
+        var view = await new GetAgencySettingsHandler(db, _tenant, new DefaultRoles(), new AdminUser())
+            .Handle(new GetAgencySettingsQuery(), CancellationToken.None);
+        var settings = view.Areas.SelectMany(a => a.Settings).ToDictionary(s => s.Key);
+
+        Assert.Equal(SettingSource.Agency, settings[ConfigurationKeys.CaseStalledAfterDays].Source);
+        Assert.Equal(SettingSource.Default, settings[ConfigurationKeys.CaseSupplementIntervalDays].Source);
+        Assert.Equal(SettingSource.State, settings[ConfigurationKeys.CitationFineAlternativesNotice].Source);
+
+        var age = settings[ConfigurationKeys.AdultCriminalAge];
+        Assert.Equal((SettingStatus.Refused, "17", SettingSource.State), (age.Status, age.EffectiveValue, age.Source));
+        var lockTimeout = settings[ConfigurationKeys.LockTimeoutSeconds];
+        Assert.Equal((SettingStatus.Refused, "30", SettingSource.Agency), (lockTimeout.Status, lockTimeout.EffectiveValue, lockTimeout.Source));
+    }
+
+    [Fact]
     public async Task A_setting_for_another_states_form_can_only_be_reset()
     {
         // Stored while the agency was in Texas, then the agency moved.
