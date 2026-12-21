@@ -108,7 +108,7 @@ internal static class AttachmentServing
     /// <summary>
     /// The record number of the record the file is on, as the caller sees it (the owner check passed): an incident's, arrest's
     /// or citation's own, deleted ones included for a caller who may see them; a case's incident's, from the case row the case
-    /// page shows. Null when it cannot be read.
+    /// page shows; a name's, location's, property item's or vehicle's own (PR 4c). Null when it cannot be read.
     /// </summary>
     public static Task<long?> OwnerRecordNumberAsync(IApplicationDbContext db, Attachment attachment, CancellationToken cancellationToken)
     {
@@ -123,6 +123,15 @@ internal static class AttachmentServing
                 .Where(c => c.Id == id).Select(c => (long?)c.RecordNumber).FirstOrDefaultAsync(cancellationToken),
             AttachmentOwnerTypes.Case => db.CaseReadModels.AsNoTracking().WhereVisibleTo(db.Access)
                 .Where(c => c.Id == id).Select(c => (long?)c.IncidentRecordNumber).FirstOrDefaultAsync(cancellationToken),
+            // An index record by its own number, never by a person's name (D17).
+            AttachmentOwnerTypes.Name => db.Names.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(n => n.Id == id).Select(n => (long?)n.RecordNumber).FirstOrDefaultAsync(cancellationToken),
+            AttachmentOwnerTypes.Location => db.Locations.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(l => l.Id == id).Select(l => (long?)l.RecordNumber).FirstOrDefaultAsync(cancellationToken),
+            AttachmentOwnerTypes.Property => db.PropertyItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(p => p.Id == id).Select(p => (long?)p.RecordNumber).FirstOrDefaultAsync(cancellationToken),
+            AttachmentOwnerTypes.Vehicle => db.Vehicles.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                .Where(v => v.Id == id).Select(v => (long?)v.RecordNumber).FirstOrDefaultAsync(cancellationToken),
             _ => Task.FromResult<long?>(null),
         };
     }

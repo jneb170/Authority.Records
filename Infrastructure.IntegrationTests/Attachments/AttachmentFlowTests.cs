@@ -334,15 +334,13 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_index_record_takes_no_file_in_the_first_half()
+    public async Task An_unknown_owner_type_takes_no_file_and_lists_none()
     {
         var nameId = await CreateNameAsync("DOE", "JANE");
 
-        var refused = await Assert.ThrowsAsync<ValidationException>(() => AddAsync(nameId, "Photo", ownerType: AttachmentOwnerTypes.Name));
-        Assert.Contains(refused.Errors, e => e.ErrorMessage.Contains("Files on this kind of record come later"));
+        var refused = await Assert.ThrowsAsync<ValidationException>(() => AddAsync(nameId, "Photo", ownerType: "Warrant"));
+        Assert.Contains(refused.Errors, e => e.ErrorMessage == AttachmentOwnerRules.UnsupportedOwnerMessage);
         Assert.Empty(_store.Files);
-        // Its list is there for the second half, empty.
-        Assert.Empty(await ListAsync(nameId, ownerType: AttachmentOwnerTypes.Name));
         await Assert.ThrowsAsync<ValidationException>(() => Send(new GetAttachmentsByOwnerQuery("Warrant", nameId)));
     }
 
@@ -583,7 +581,9 @@ public sealed class AttachmentFlowTests : MasterIndexHarness, IAsyncLifetime
     {
         var itemId = Guid.NewGuid();
 
-        await Assert.ThrowsAsync<ValidationException>(() => AddAsync(itemId, "Serial plate", ownerType: AttachmentOwnerTypes.Property));
+        // An item the index does not hold: not found, as one the user may not see.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => AddAsync(itemId, "Serial plate", ownerType: AttachmentOwnerTypes.Property));
+        Assert.Empty(_store.Files);
 
         await using var db = CreateDb();
         var row = Assert.Single(await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()

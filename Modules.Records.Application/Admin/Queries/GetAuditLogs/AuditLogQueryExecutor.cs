@@ -648,7 +648,10 @@ internal static class AuditLogQueryExecutor
             var files = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Jurisdiction, QueryFilterNames.Agency])
                 .Where(a => attachmentIds.Contains(a.Id))
                 .Select(a => new { a.Id, a.OwnerType, a.OwnerId }).ToListAsync(cancellationToken);
-            owners.AddRange(files.Where(f => RestrictableTypes.Contains(f.OwnerType)).Select(f => (f.Id, f.OwnerId)));
+            // A name's file is about the name (PR 4c): a row about one on a name that is only a juvenile subject the reader may
+            // not see is withheld as a row about the name is (D15).
+            owners.AddRange(files.Where(f => RestrictableTypes.Contains(f.OwnerType) || f.OwnerType == AttachmentOwnerTypes.Name)
+                .Select(f => (f.Id, f.OwnerId)));
             var onCases = files.Where(f => f.OwnerType == AttachmentOwnerTypes.Case).ToList();
             caseFileIds.UnionWith(onCases.Select(f => f.Id));
             var fileCases = onCases.Select(f => f.OwnerId).Distinct().ToList();

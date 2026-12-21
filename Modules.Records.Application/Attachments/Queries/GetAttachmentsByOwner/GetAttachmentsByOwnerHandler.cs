@@ -19,10 +19,11 @@ public sealed class GetAttachmentsByOwnerHandler(IApplicationDbContext db, ICurr
             .OrderBy(a => a.Sequence)
             .ToListAsync(cancellationToken);
         // Decided for an empty list too: the upload dialog warns before a first file that it would be withheld (A1). A file that
-        // may name a protected victim is listed as withheld, never left out: the list says it is there (D12).
+        // may name a protected victim on a report is listed as withheld, never left out: the list says it is there (D12 a).
+        // A protected victim's name's files are left out instead (D12 b): a withheld row there would mark the person.
         var withholding = await AttachmentWithholding.ForOwnersAsync(db, currentUser, [(request.OwnerType, request.OwnerId)], cancellationToken);
         return new AttachmentListDto(
-            await AttachmentReads.ToDtosAsync(attachments, withholding, users, cancellationToken),
+            await AttachmentReads.ToDtosAsync(attachments.Where(a => !withholding.LeavesOut(a)).ToList(), withholding, users, cancellationToken),
             withholding.WithholdsNewFile(request.OwnerType, request.OwnerId));
     }
 }
