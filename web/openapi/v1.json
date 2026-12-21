@@ -3063,6 +3063,20 @@
           "Unknown"
         ]
       },
+      "CancelEvidenceInventoryRequest": {
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
       "CaseActivityDto": {
         "properties": {
           "id": {
@@ -10523,6 +10537,452 @@
           "sourceRecordNumber",
           "copiedAtUtc",
           "vehicleDetailsWithheld"
+        ],
+        "type": "object"
+      },
+      "EvidenceInventoryDto": {
+        "properties": {
+          "cancelReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cancelledAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "closedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "completedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "conductorName": {
+            "type": "string"
+          },
+          "conductorUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "expectedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EvidenceInventoryKind"
+          },
+          "lines": {
+            "$ref": "#/components/schemas/PagedResultOfEvidenceInventoryLineDto"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locationPath": {
+            "type": "string"
+          },
+          "openedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "openedByName": {
+            "type": "string"
+          },
+          "openedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "show": {
+            "$ref": "#/components/schemas/EvidenceInventoryShow"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EvidenceInventoryStatus"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/EvidenceInventoryTotalsDto"
+          },
+          "witnessName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "witnessUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "kind",
+          "status",
+          "locationId",
+          "locationPath",
+          "openedByUserId",
+          "openedByName",
+          "openedAtUtc",
+          "conductorUserId",
+          "conductorName",
+          "witnessUserId",
+          "witnessName",
+          "completedAtUtc",
+          "cancelledAtUtc",
+          "closedByName",
+          "cancelReason",
+          "expectedCount",
+          "totals",
+          "show",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "EvidenceInventoryItemDto": {
+        "properties": {
+          "categoryCode": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locationIdNow": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationIdThen": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationPathNow": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationPathThen": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "statusNow": {
+            "$ref": "#/components/schemas/EvidenceStatus"
+          },
+          "statusThen": {
+            "$ref": "#/components/schemas/EvidenceStatus"
+          }
+        },
+        "required": [
+          "id",
+          "categoryCode",
+          "statusThen",
+          "locationIdThen",
+          "locationPathThen",
+          "statusNow",
+          "locationIdNow",
+          "locationPathNow"
+        ],
+        "type": "object"
+      },
+      "EvidenceInventoryKind": {
+        "enum": [
+          "Inventory",
+          "Audit"
+        ]
+      },
+      "EvidenceInventoryLineDto": {
+        "properties": {
+          "item": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceInventoryItemDto"
+              }
+            ]
+          },
+          "recordedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedByName": {
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/EvidenceInventoryResult"
+          },
+          "scannedLocationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scannedLocationPath": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sequence": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "tagNumber": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sequence",
+          "tagNumber",
+          "result",
+          "scannedLocationId",
+          "scannedLocationPath",
+          "recordedAtUtc",
+          "recordedByName",
+          "item"
+        ],
+        "type": "object"
+      },
+      "EvidenceInventoryListItemDto": {
+        "properties": {
+          "cancelledAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "completedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "conductorName": {
+            "type": "string"
+          },
+          "conductorUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "discrepancyCount": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "expectedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EvidenceInventoryKind"
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locationPath": {
+            "type": "string"
+          },
+          "openedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EvidenceInventoryStatus"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "kind",
+          "status",
+          "locationId",
+          "locationPath",
+          "conductorUserId",
+          "conductorName",
+          "openedAtUtc",
+          "completedAtUtc",
+          "cancelledAtUtc",
+          "expectedCount",
+          "discrepancyCount"
+        ],
+        "type": "object"
+      },
+      "EvidenceInventoryOpened": {
+        "properties": {
+          "expectedCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "recordNumber",
+          "expectedCount"
+        ],
+        "type": "object"
+      },
+      "EvidenceInventoryResult": {
+        "enum": [
+          "Expected",
+          "Found",
+          "FoundElsewhere",
+          "Unexpected",
+          "UnknownTag",
+          "MovedDuringCount",
+          "Missing"
+        ]
+      },
+      "EvidenceInventoryScansRecorded": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "linesAdded": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceInventoryTagDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "linesAdded",
+          "tags"
+        ],
+        "type": "object"
+      },
+      "EvidenceInventoryShow": {
+        "enum": [
+          "Discrepancies",
+          "StillToFind",
+          "MovedDuringCount",
+          "Found",
+          "All"
+        ]
+      },
+      "EvidenceInventoryStatus": {
+        "enum": [
+          "Open",
+          "Completed",
+          "Cancelled"
+        ]
+      },
+      "EvidenceInventoryTagDto": {
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/EvidenceInventoryResult"
+          },
+          "tagNumber": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tagNumber",
+          "result"
+        ],
+        "type": "object"
+      },
+      "EvidenceInventoryTotalsDto": {
+        "properties": {
+          "discrepancies": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "found": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "foundElsewhere": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "missing": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "movedDuringCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "stillToFind": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "unexpected": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "unknownTag": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "stillToFind",
+          "found",
+          "foundElsewhere",
+          "unexpected",
+          "unknownTag",
+          "movedDuringCount",
+          "missing",
+          "discrepancies"
         ],
         "type": "object"
       },
@@ -22693,6 +23153,43 @@
         ],
         "type": "object"
       },
+      "OpenEvidenceInventoryRequest": {
+        "properties": {
+          "conductorUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EvidenceInventoryKind"
+              }
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "witnessUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "locationId"
+        ],
+        "type": "object"
+      },
       "OrgUnitDto": {
         "properties": {
           "code": {
@@ -23251,6 +23748,88 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/CourtOrderListItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfEvidenceInventoryLineDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceInventoryLineDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfEvidenceInventoryListItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceInventoryListItemDto"
             },
             "type": "array"
           },
@@ -28717,6 +29296,28 @@
           "securityAddendumSigned",
           "noOtherUseOfData",
           "expectedVersion"
+        ],
+        "type": "object"
+      },
+      "RecordInventoryScansRequest": {
+        "properties": {
+          "locationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "locationId",
+          "tags"
         ],
         "type": "object"
       },
@@ -49672,6 +50273,267 @@
         ]
       }
     },
+    "/api/v1/evidence-inventories": {
+      "get": {
+        "description": "Every filter is optional: status, kind, and locationId (counts of that location and of every one beneath it). sort is opened (the default, newest first) or number. pageSize defaults to 50; over 200 is a 400. Audits are listed only with evidence.audit (kind=Audit without it is a 403), and inventories with evidence.read of the whole agency, with evidence.custody, or as the person who opened, conducts or witnesses them.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "Status",
+            "schema": {
+              "$ref": "#/components/schemas/EvidenceInventoryStatus"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Kind",
+            "schema": {
+              "$ref": "#/components/schemas/EvidenceInventoryKind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "LocationId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Descending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfEvidenceInventoryListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the agency's evidence counts: inventories, and audits with evidence.audit",
+        "tags": [
+          "Evidence"
+        ]
+      },
+      "post": {
+        "description": "kind Inventory needs evidence.custody, Audit evidence.audit. It records every item the system places there now (expectedCount). You conduct it unless conductorUserId names someone who may; witnessUserId names a second person, never the conductor. Neither the conductor nor the witness of an audit has recorded a custody event on an item of these locations since their last completed audit, checked again on completion (422 evidence-inventory.not-independent). One count at a time of a location, those above it and those beneath it: 409 evidence-inventory.open.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenEvidenceInventoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceInventoryOpened"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Open a count of a storage location and every location beneath it",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-inventories/{id}": {
+      "get": {
+        "description": "show is Discrepancies (found elsewhere, unexpected, unknown and missing), StillToFind, MovedDuringCount, Found or All, by tag. Each tag once, as its last scan or the completion left it. item is null for an unknown tag, and for an item you may not see, which shows as its tag only; it says where the system had the item then and where it is now.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "show",
+            "schema": {
+              "$ref": "#/components/schemas/EvidenceInventoryShow"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceInventoryDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One evidence count: its totals and a page of its tags, the discrepancies unless asked otherwise",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-inventories/{id}/cancel": {
+      "post": {
+        "description": "Anyone who may run a count of its kind. Its lines stay, and it does not count as a completed audit.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelEvidenceInventoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Cancel an open count, with the reason",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-inventories/{id}/complete": {
+      "post": {
+        "description": "It moves no item: resolve each discrepancy with ordinary custody acts. Only an audit's conductor completes it. Nothing is added to it after.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Complete a count: what was expected and not scanned is missing, or moved during the count",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence-inventories/{id}/scans": {
+      "post": {
+        "description": "locationId is where the tags were scanned: the counted location or one beneath it. Each tag is compared with where the system places its item now: Found, FoundElsewhere (in another counted location), Unexpected (placed outside them, or nowhere) or UnknownTag (none of the agency's). Sending a batch again adds nothing. Only an audit's conductor scans it.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordInventoryScansRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceInventoryScansRecorded"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Record up to 200 tags scanned in one of the counted locations",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
     "/api/v1/evidence-locations": {
       "get": {
         "description": "Each level by its order, then code. depth is 0 at the top; labelBarcode is what the location's label encodes (LOC: and the code). Inactive locations only with includeInactive=true.",
@@ -49802,7 +50664,7 @@
     },
     "/api/v1/evidence-locations/{id}/move": {
       "post": {
-        "description": "A parentId of null moves it to the top. Refused while it or a location beneath it holds items.",
+        "description": "A parentId of null moves it to the top. Refused while it or a location beneath it holds items, or is being counted.",
         "parameters": [
           {
             "in": "path",

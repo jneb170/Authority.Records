@@ -191,6 +191,11 @@ public sealed class RecordVisibilityCoverageTests
         ["Evidence/Items/EvidenceTagNumbers.cs"] = 1,
         ["Evidence/Items/EvidenceReportGuard.cs"] = 1,
         ["Evidence/Locations/EvidenceLocationRequests.cs"] = 1,
+        // A count of a storage location (1.11 PR 6, D19) compares every item the system places there, whoever may see it: one left
+        // out would go missing with nobody told. Its lines keep the tag; the read shows the rest of an item only through
+        // WhereVisibleTo (D24). An audit's independence check answers with a rule's code.
+        ["Evidence/Inventories/EvidenceInventoryRequests.cs"] = 2,
+        ["Evidence/Inventories/EvidenceInventoryRules.cs"] = 2,
         // The incident, arrest and citation read models handed to another user's access as the sources its restriction test looks
         // a record's unit up in, as AppDbContext.Access hands its own: that test decides whether a person an act names may see the
         // item (D24), and nothing of those rows is shown.
