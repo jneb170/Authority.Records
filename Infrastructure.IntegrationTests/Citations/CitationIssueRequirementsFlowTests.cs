@@ -136,25 +136,32 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
     }
 
     [Fact]
-    public async Task AgencySetting_RaceOrEthnicity_CountsARaceOtherThanUnknown_OrHispanicOrLatino()
+    public async Task AgencySetting_RaceOrEthnicity_IsMetOnlyByOneOfTheStatutesCategories()
     {
         // The readiness projection (CitationIssueReadiness.FactsRows) reads the codes in the database, as
-        // CitationRaceOrEthnicity.IsKnown does in memory.
+        // CitationRaceOrEthnicity.GivesCategory does in memory: held to it for every pair below.
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationIssueRequiredFields, "ViolationStatute,OfficerIdentifier,DefendantRaceOrEthnicity"));
-        Guid white, unknownRace, hispanic, notHispanic;
+        var races = new (string Code, string Label)[] { ("W", "White"), ("A", "Asian"), ("U", "Unknown"), ("O", "Other (agency's own)") };
+        var ethnicities = new (string Code, string Label)[] { ("H", "Hispanic or Latino"), ("N", "Not Hispanic or Latino"), ("U", "Unknown") };
+        var raceIds = new Dictionary<string, Guid>();
+        var ethnicityIds = new Dictionary<string, Guid>();
         using (var scope = _provider.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var items = new[]
+            var order = 0;
+            foreach (var (code, label) in races)
             {
-                new PicklistItem(_jurisdictionId, _agencyId, PicklistTypes.Race, "W", "White", sortOrder: 1),
-                new PicklistItem(_jurisdictionId, _agencyId, PicklistTypes.Race, "U", "Unknown", sortOrder: 2),
-                new PicklistItem(_jurisdictionId, _agencyId, PicklistTypes.Ethnicity, "H", "Hispanic or Latino", sortOrder: 1),
-                new PicklistItem(_jurisdictionId, _agencyId, PicklistTypes.Ethnicity, "N", "Not Hispanic or Latino", sortOrder: 2),
-            };
-            db.PicklistItems.AddRange(items);
+                var item = new PicklistItem(_jurisdictionId, _agencyId, PicklistTypes.Race, code, label, sortOrder: ++order);
+                db.PicklistItems.Add(item);
+                raceIds[code] = item.Id;
+            }
+            foreach (var (code, label) in ethnicities)
+            {
+                var item = new PicklistItem(_jurisdictionId, _agencyId, PicklistTypes.Ethnicity, code, label, sortOrder: ++order);
+                db.PicklistItems.Add(item);
+                ethnicityIds[code] = item.Id;
+            }
             await db.SaveChangesAsync();
-            (white, unknownRace, hispanic, notHispanic) = (items[0].Id, items[1].Id, items[2].Id, items[3].Id);
         }
 
         var citationId = await CreateCitationAsync();
@@ -165,12 +172,21 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
             return (await Send(new GetCitationIssueProblemsQuery(citationId)))!.Select(p => p.Code).ToList();
         }
 
-        Assert.Equal([CitationIssueRequirements.DefendantRaceOrEthnicity], await ProblemsWith(null, null));
-        Assert.Equal([CitationIssueRequirements.DefendantRaceOrEthnicity], await ProblemsWith(unknownRace, notHispanic));
-        Assert.Equal([CitationIssueRequirements.DefendantRaceOrEthnicity], await ProblemsWith(null, notHispanic));
-        Assert.Empty(await ProblemsWith(white, null));
-        Assert.Empty(await ProblemsWith(unknownRace, hispanic));
+        string?[] raceCodes = [null, .. races.Select(r => r.Code)];
+        string?[] ethnicityCodes = [null, .. ethnicities.Select(e => e.Code)];
+        var met = 0;
+        foreach (var race in raceCodes)
+        foreach (var ethnicity in ethnicityCodes)
+        {
+            var problems = await ProblemsWith(race is null ? null : raceIds[race], ethnicity is null ? null : ethnicityIds[ethnicity]);
+            var expected = CitationRaceOrEthnicity.GivesCategory(race, ethnicity) ? [] : new List<string> { CitationIssueRequirements.DefendantRaceOrEthnicity };
+            Assert.True(expected.SequenceEqual(problems), $"race {race ?? "none"}, ethnicity {ethnicity ?? "none"}: {string.Join(", ", problems)}");
+            met += expected.Count == 0 ? 1 : 0;
+        }
+        // W and A with any ethnicity (8), and H with no race, U or O (3).
+        Assert.Equal(11, met);
 
+        await ProblemsWith(raceIds["W"], null);
         await Send(new IssueCitationCommand(citationId));
         Assert.True(await IsIssuedAsync(citationId));
     }

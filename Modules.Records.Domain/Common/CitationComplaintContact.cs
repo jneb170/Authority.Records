@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Modules.Records.Domain.Common;
@@ -27,13 +28,15 @@ public static partial class CitationComplaintContact
     }
 
     /// <summary>
-    /// One line of text: not blank, within the length, with no line breaks or other control characters and no invisible
-    /// formatting characters (such as a right-to-left override, which would print the address in another order).
+    /// One line of text: not blank, within the length, with no line breaks (control characters and Unicode's line and
+    /// paragraph separators alike) and no invisible formatting characters (such as a right-to-left override, which would
+    /// print the address in another order).
     /// </summary>
     public static bool IsMailingAddress(string? value) =>
         !string.IsNullOrWhiteSpace(value)
         && value.Length <= ConfigurationKeys.MaxCitationComplaintMailingAddressLength
-        && !value.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
+        && !value.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) is UnicodeCategory.Format
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
 
     /// <summary>
     /// One address, local part @ domain with a dot in it: no spaces, control or invisible formatting characters, no second

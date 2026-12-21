@@ -121,8 +121,9 @@ PR 1 (#PRNUMBER), on `master` `77db7c4`.
   (race `U` with no Hispanic ethnicity) or unanswered prints blank; an agency-added race item (a code that is not
   NCIC's) prints its label, as before. Outside Texas the box prints the race's label as it always did.
 - **The issue element.** `DefendantRaceOrEthnicity` ("Defendant's race or ethnicity") in `CitationIssueRequirements.Optional`
-  after the date of birth, not recommended. It is met by a race other than `U` (an agency-added item included) or the
-  ethnicity `H`; a business defendant never needs it. The citation screen takes the person to the Race field.
+  after the date of birth, not recommended. It is met as decision 4 says, by a race and ethnicity that give one of the
+  five categories (race `A`, `P`, `I`, `B` or `W`, or the ethnicity `H`): an agency's own race item without `H` does not
+  meet it, since the form would print a word that is none of the five. A business defendant never needs it. The citation screen takes the person to the Race field.
 - **The complaint line.** `CitationComplaintPhone` (at most 30 characters: three to fifteen digits with spaces, dashes,
   dots or brackets, an optional leading +, an extension as "ext. 12" or "x12"), `CitationComplaintMailingAddress`
   (one line, at most 150) and `CitationComplaintEmail` (one address, at most 100), each `IdentifiesAgency` (never
@@ -131,7 +132,8 @@ PR 1 (#PRNUMBER), on `master` `77db7c4`.
   `CitationComplaintContact`. Each resolves to nothing outside such a state, whatever is stored, so a value kept from
   before a move out of Texas never prints. The line prints last in the NOTICE TO DEFENDANT box (beside the form on
   Letter, under it on the 4-inch strip), not on the form's face: "**Compliments or complaints:** Telephone
-  972-555-0100; mail ...; e-mail ....", with only those set; with none set and no other notice, the box is not
+  972-555-0100; mail ...; e-mail ...", with only those set and no closing period (it would read as part of the e-mail
+  address); with none set and no other notice, the box is not
   printed. All three at their longest still fit the Letter page beside the longest offense. The demo agency's values
   are 972-555-0100, a ZIP code of 00000 and an address at `police.example`.
 - **The print's settings.** `GetCitationPrintNoticesHandler` now reads every setting it prints through `AgencySettings`

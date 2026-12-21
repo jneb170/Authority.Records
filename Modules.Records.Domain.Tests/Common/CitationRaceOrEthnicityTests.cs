@@ -47,15 +47,25 @@ public sealed class CitationRaceOrEthnicityTests
 
     [Theory]
     [InlineData("W", null, true)]
+    [InlineData("P", "N", true)]
     [InlineData(null, "H", true)]
     [InlineData("U", "H", true)]
-    [InlineData("O", null, true)]
+    [InlineData("O", "H", true)]
+    [InlineData("O", null, false)]
+    [InlineData("O", "N", false)]
     [InlineData("U", "N", false)]
     [InlineData(null, "N", false)]
     [InlineData(null, "U", false)]
+    [InlineData("U", null, false)]
     [InlineData(null, null, false)]
-    public void IsKnown_ARaceOtherThanUnknown_OrHispanicOrLatino(string? race, string? ethnicity, bool expected)
-        => Assert.Equal(expected, CitationRaceOrEthnicity.IsKnown(race, ethnicity));
+    public void GivesCategory_ARaceOfTheFive_OrHispanicOrLatino(string? race, string? ethnicity, bool expected)
+        => Assert.Equal(expected, CitationRaceOrEthnicity.GivesCategory(race, ethnicity));
+
+    [Fact]
+    public void CategoryRaces_AreTheRacesThatGiveACategoryOnTheirOwn() =>
+        Assert.Equal(
+            CitationRaceOrEthnicity.NcicRaces.Where(r => CitationRaceOrEthnicity.Category(r, null) is not null).OrderBy(r => r),
+            CitationRaceOrEthnicity.CategoryRaces.OrderBy(r => r));
 
     [Fact]
     public void IsNcicRace_TheSixCodes_NotAnAgencysOwn()

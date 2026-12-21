@@ -353,13 +353,44 @@ public class CitationTexasPdfDocumentTests
         Assert.False(SampleModel().HasNotices);
     }
 
-    [Fact]
-    public void ComplaintContacts_AloneStillPrintTheNoticesBox()
+    private static string PrintedText(CitationTexasPrintModel model, CitationPrintSize size)
     {
-        var model = SampleModel() with { ComplaintContacts = "Telephone 972-555-0100." };
+        using var document = UglyToad.PdfPig.PdfDocument.Open(new CitationTexasPdfDocument(model, size).GeneratePdf());
+        return string.Join("\n", document.GetPages().Select(p => string.Join(" ", p.GetWords().Select(w => w.Text))));
+    }
+
+    [Theory]
+    [InlineData(CitationPrintSize.Letter)]
+    [InlineData(CitationPrintSize.FourInch)]
+    public void ComplaintContacts_AloneStillPrintTheNoticesBox(CitationPrintSize size)
+    {
+        var model = SampleModel() with { ComplaintContacts = "Telephone 972-555-0100; e-mail complaints@example.org" };
 
         Assert.True(model.HasNotices);
-        Assert.Single(new CitationTexasPdfDocument(model, CitationPrintSize.Letter).GenerateImages());
+        Assert.Single(new CitationTexasPdfDocument(model, size).GenerateImages());
+        var text = PrintedText(model, size);
+        Assert.Contains("NOTICE TO DEFENDANT", text);
+        Assert.Contains("Compliments or complaints: Telephone 972-555-0100; e-mail complaints@example.org", text);
+        Assert.DoesNotContain("Compliments or complaints", PrintedText(SampleModel(), size));
+    }
+
+    // Transportation Code 543.202(a): each category's printed form fits the RACE box whole beside a three-digit age, height
+    // and weight; a value too long for its box would print cut short with an ellipsis.
+    [Theory]
+    [InlineData("Am Ind/AK", CitationPrintSize.Letter)]
+    [InlineData("Am Ind/AK", CitationPrintSize.FourInch)]
+    [InlineData("Asian/PI", CitationPrintSize.FourInch)]
+    [InlineData("Hispanic", CitationPrintSize.FourInch)]
+    [InlineData("Black", CitationPrintSize.FourInch)]
+    [InlineData("White", CitationPrintSize.FourInch)]
+    public void RaceBox_PrintsEachCategoryWhole(string race, CitationPrintSize size)
+    {
+        var text = PrintedText(SampleModel() with { Race = race, Age = "105", Height = "611", Weight = "999" }, size);
+
+        Assert.Contains(race, text);
+        Assert.Contains("105", text);
+        Assert.Contains("611", text);
+        Assert.Contains("999", text);
     }
 
     [Fact]

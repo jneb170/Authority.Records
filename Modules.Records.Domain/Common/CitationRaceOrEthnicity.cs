@@ -55,14 +55,16 @@ public static class CitationRaceOrEthnicity
         };
     }
 
+    /// <summary>The race codes that give a category of their own (<see cref="Category"/>), for a database query.</summary>
+    public static readonly IReadOnlyList<string> CategoryRaces = ["A", "P", "I", "B", "W"];
+
     /// <summary>
-    /// Whether the record says the defendant's race or ethnicity: a race other than unknown (an agency's own race item
-    /// included, which the form prints as its label) or Hispanic or Latino ethnicity. What the agency-chosen issue element
-    /// <see cref="CitationIssueRequirements.DefendantRaceOrEthnicity"/> asks for; <c>CitationIssueReadiness</c> restates it
-    /// for the database.
+    /// Whether the race and ethnicity give one of the statute's categories (<see cref="Category"/> is not null): what the
+    /// agency-chosen issue element <see cref="CitationIssueRequirements.DefendantRaceOrEthnicity"/> asks for. An agency's
+    /// own race item does not meet it without Hispanic or Latino ethnicity, since it is none of the five.
+    /// <c>CitationIssueReadiness</c> restates it for the database.
     /// </summary>
-    public static bool IsKnown(string? raceCode, string? ethnicityCode) =>
-        ethnicityCode == HispanicOrLatinoEthnicity || (raceCode is not null && raceCode != UnknownRace);
+    public static bool GivesCategory(string? raceCode, string? ethnicityCode) => Category(raceCode, ethnicityCode) is not null;
 
     /// <summary>Whether the race code is one of NCIC's, as opposed to an item an agency added to its race list.</summary>
     public static bool IsNcicRace(string? raceCode) => raceCode is not null && NcicRaces.Contains(raceCode);

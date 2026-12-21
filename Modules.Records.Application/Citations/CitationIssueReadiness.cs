@@ -70,9 +70,9 @@ internal static class CitationIssueReadiness
             HasDefendantSignature = db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && !string.IsNullOrWhiteSpace(o.DefendantSignatureText)),
             DefendantIsBusiness = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id && s.NameType == NameTypes.Business),
             DefendantDemandedEarlierHearing = db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && o.DefendantDemandedEarlierHearing),
-            // CitationRaceOrEthnicity.IsKnown, for the database: a race other than unknown, or Hispanic or Latino ethnicity.
+            // CitationRaceOrEthnicity.GivesCategory, for the database: a race that gives a category, or Hispanic or Latino ethnicity.
             HasDefendantRaceOrEthnicity = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id
-                && (db.PicklistItems.Any(p => p.Id == s.RaceId && p.Value != CitationRaceOrEthnicity.UnknownRace)
+                && (db.PicklistItems.Any(p => p.Id == s.RaceId && CitationRaceOrEthnicity.CategoryRaces.Contains(p.Value))
                     || db.PicklistItems.Any(p => p.Id == s.EthnicityId && p.Value == CitationRaceOrEthnicity.HispanicOrLatinoEthnicity))),
         };
     }

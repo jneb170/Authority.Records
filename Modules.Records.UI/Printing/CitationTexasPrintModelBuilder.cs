@@ -473,7 +473,7 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
     /// <summary>
     /// The agency's compliment and complaint contacts that are set (Texas: Code of Criminal Procedure art. 2B.0053(b)(4)),
     /// each with what it is, in the order telephone, mail, e-mail: "Telephone 972-555-0100; mail PO Box 100, Example, TX
-    /// 75000; e-mail complaints@example.gov". Empty when none is set, or the agency's state has no such duty.
+    /// 75000; e-mail complaints@example.org". Empty when none is set, or the agency's state has no such duty.
     /// </summary>
     internal static string ComplaintContactsDisplay(CitationPrintNoticesDto notices)
     {
@@ -486,7 +486,8 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
             parts.Add("e-mail " + notices.ComplaintEmail.Trim());
         if (parts.Count == 0)
             return string.Empty;
-        var line = string.Join("; ", parts) + ".";
+        // No closing period: it would read as part of the e-mail address.
+        var line = string.Join("; ", parts);
         return char.ToUpperInvariant(line[0]) + line[1..];
     }
 

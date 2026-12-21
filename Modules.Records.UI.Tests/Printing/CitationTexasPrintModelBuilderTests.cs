@@ -521,7 +521,7 @@ public class CitationTexasPrintModelBuilderTests
 
         var model = (await builder.BuildAsync(citation.RecordNumber))!;
 
-        Assert.Equal("Telephone 972-555-0100; e-mail complaints@example.org.", model.ComplaintContacts);
+        Assert.Equal("Telephone 972-555-0100; e-mail complaints@example.org", model.ComplaintContacts);
         Assert.True(model.HasNotices);
     }
 
@@ -529,10 +529,10 @@ public class CitationTexasPrintModelBuilderTests
     public void ComplaintContacts_AllThree_AndNone()
     {
         Assert.Equal(
-            "Telephone 311; mail PO Box 100, Example, TX 75000; e-mail complaints@example.org.",
+            "Telephone 311; mail PO Box 100, Example, TX 75000; e-mail complaints@example.org",
             CitationTexasPrintModelBuilder.ComplaintContactsDisplay(
                 new(null, null, false, "311", "PO Box 100, Example, TX 75000", "complaints@example.org")));
-        Assert.Equal("Mail PO Box 100.", CitationTexasPrintModelBuilder.ComplaintContactsDisplay(new(null, null, ComplaintMailingAddress: "PO Box 100")));
+        Assert.Equal("Mail PO Box 100", CitationTexasPrintModelBuilder.ComplaintContactsDisplay(new(null, null, ComplaintMailingAddress: "PO Box 100")));
         Assert.Equal(string.Empty, CitationTexasPrintModelBuilder.ComplaintContactsDisplay(new(null, null, ComplaintPhone: " ")));
     }
 

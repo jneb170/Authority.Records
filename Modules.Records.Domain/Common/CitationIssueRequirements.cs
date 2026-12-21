@@ -48,8 +48,8 @@ public static class CitationIssueRequirements
     public const string OfficerIdentifier   = "OfficerIdentifier";
     public const string OfficerUnit         = "OfficerUnit";
     public const string DefendantDateOfBirth = "DefendantDateOfBirth";
-    /// <summary>The defendant's race or ethnicity is known (<see cref="CitationRaceOrEthnicity.IsKnown"/>); not recommended, so
-    /// citations issue without it until an agency adds it.</summary>
+    /// <summary>The defendant's race and ethnicity give one of the state list's categories
+    /// (<see cref="CitationRaceOrEthnicity.GivesCategory"/>); not recommended, so citations issue without it until an agency adds it.</summary>
     public const string DefendantRaceOrEthnicity = "DefendantRaceOrEthnicity";
     public const string DriversLicense      = "DriversLicense";
     public const string VehiclePlate        = "VehiclePlate";
