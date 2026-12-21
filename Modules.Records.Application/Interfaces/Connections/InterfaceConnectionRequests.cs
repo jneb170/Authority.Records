@@ -171,7 +171,9 @@ public sealed class CreateInterfaceConnectionValidator : AbstractValidator<Creat
         RuleFor(x => x.ConnectorKey).NotEmpty().WithMessage("Choose a connector.")
             .MaximumLength(InterfaceConnection.ConnectorKeyMaxLength);
         RuleFor(x => x.Name).NotEmpty().WithMessage("Give the connection a name.")
-            .MaximumLength(InterfaceConnection.NameMaxLength);
+            .MaximumLength(InterfaceConnection.NameMaxLength)
+            .Must(name => name is null || InterfaceConnection.UnsafeInName(name.Trim()) is null)
+            .WithMessage(x => $"A connection's name cannot hold {InterfaceConnection.UnsafeInName(x.Name.Trim())}.");
     }
 }
 
@@ -181,7 +183,9 @@ public sealed class RenameInterfaceConnectionValidator : AbstractValidator<Renam
     {
         RuleFor(x => x.ConnectionId).NotEmpty();
         RuleFor(x => x.Name).NotEmpty().WithMessage("Give the connection a name.")
-            .MaximumLength(InterfaceConnection.NameMaxLength);
+            .MaximumLength(InterfaceConnection.NameMaxLength)
+            .Must(name => name is null || InterfaceConnection.UnsafeInName(name.Trim()) is null)
+            .WithMessage(x => $"A connection's name cannot hold {InterfaceConnection.UnsafeInName(x.Name.Trim())}.");
     }
 }
 
@@ -299,7 +303,12 @@ internal static class InterfaceConnectionRules
             CanGoLive: !d.ReachesRealSystem || liveTraffic, d.Maximum.Description);
     }
 
-    /// <summary>What still stands between the connection and going live, in plain words; empty when an activation would pass.</summary>
+    /// <summary>
+    /// What about the connection itself still stands between it and going live (or going live again), in plain words:
+    /// its status, its connector, the host's switch, its agreement and the agreement's review. Not who may do it: the
+    /// second-person rule (<c>secondPersonRequired</c>) depends on the caller, and an activation from live is refused by
+    /// its status.
+    /// </summary>
     public static IReadOnlyList<string> BeforeLive(
         InterfaceConnection connection, IInterfaceConnector? connector, bool liveTraffic, DateOnly agencyToday)
     {

@@ -67,6 +67,19 @@ public sealed class InterfaceConnectionTests
         Assert.Equal("interface.connection.name", Code(() => Create(new string('n', InterfaceConnection.NameMaxLength + 1))));
     }
 
+    [Theory]
+    [InlineData("Bench\" went live \"")]
+    [InlineData("Bench\u202Ehcneb")]
+    [InlineData("Bench\nLive")]
+    public void A_connections_name_holds_nothing_that_could_make_its_audit_row_read_as_other_text(string name)
+    {
+        // Its rows print it between double quotes, as a role's (1.3R, R4).
+        var refusal = Assert.Throws<DomainException>(() => Create(name));
+        Assert.Equal("interface.connection.name", refusal.Code);
+        Assert.StartsWith("A connection's name cannot hold", refusal.Message);
+        Assert.Equal("County jail's push", Create("County jail's push").Name);
+    }
+
     [Fact]
     public void A_connection_needs_a_connector_and_an_agency()
     {

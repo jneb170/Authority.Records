@@ -297,14 +297,23 @@ public sealed class InterfaceConnection : AggregateRoot, IMultiTenant, IAgencyOw
     public override void SoftDelete(Guid userId) =>
         throw new DomainException("interface.connection.never-deleted", "A connection is never deleted. Retire it instead.");
 
-    /// <summary>The name trimmed, 1 to <see cref="NameMaxLength"/> characters.</summary>
+    /// <summary>
+    /// The name trimmed, 1 to <see cref="NameMaxLength"/> characters, holding nothing a role's name may not (1.3R, R4,
+    /// <see cref="AgencyRole.UnsafeCharacter"/>): its audit rows and history print it between double quotes, so a quote or
+    /// an invisible character inside could make a row read as other text.
+    /// </summary>
     public static string CheckedName(string? name)
     {
         var trimmed = name?.Trim();
         if (string.IsNullOrEmpty(trimmed) || trimmed.Length > NameMaxLength)
             throw new DomainException("interface.connection.name", $"Give the connection a name of 1 to {NameMaxLength} characters.");
+        if (UnsafeInName(trimmed) is { } unsafeText)
+            throw new DomainException("interface.connection.name", $"A connection's name cannot hold {unsafeText}.");
         return trimmed;
     }
+
+    /// <summary>What in a name it may not hold, in words, or null (<see cref="CheckedName"/>).</summary>
+    public static string? UnsafeInName(string name) => AgencyRole.UnsafeCharacter(name);
 
     /// <summary>
     /// The agreement with its text trimmed, its ORI in capitals and, when only the date signed is given, its next review
