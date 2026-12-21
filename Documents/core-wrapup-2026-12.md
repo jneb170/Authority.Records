@@ -39,6 +39,7 @@
 > - [1.26.md](rulings/1.26.md): agency configuration and setup
 > - [1.27.md](rulings/1.27.md): victim pseudonyms on internal records
 > - [1.28.md](rulings/1.28.md): custom report builder
+> - [1G.0.md](rulings/1G.0.md): the interface engine (and 1G.7, jail booking)
 > - [1G.1.md](rulings/1G.1.md): NCIC, TCIC and TLETS
 > - [1G.2.md](rulings/1G.2.md): CAD interface
 > - [1G.3.md](rulings/1G.3.md): Texas NIBRS certification
@@ -89,7 +90,15 @@ classic-page retirement and tiers 2 and up.
 | 1.23 field-usable layout | M | 2 | 3/9 | 33% |
 | 1G.1, 1G.3, 1G.4, 1G.5 | XL | 8 each | not built (gated) | 0% |
 | 1G.2, 1G.6 | L | 4 each | not built (gated) | 0% |
+| 1G.0 interface engine (added 21 December; not in the total below) | XL | 8 | 0/13 | 0% |
+| 1G.7 jail booking (added 21 December; not in the total below) | L | 4 | not built (gated) | 0% |
 | **Total** | | 156 | | **46.9%** (63.1% without 1G, weight 116) |
+
+**New base from 21 December.** The owner added 1G.0 and 1G.7 to tier 1G on 20 December (`rulings/1G.0.md`), so the
+all-core weight is 168, not 156 (the weights are the attack's question 8, taken as recommended unless the owner says
+otherwise). A figure on the old base is multiplied by 156 / 168: the 19 December 46.9% is about 43.5% on the new base. The
+figure without 1G (weight 116) does not move. A 1G.0 PR is 8 / 13 / 168 = +0.37 of a point; 1G.7 stays at 0% until a
+jail system accepts its messages, as the other gated items do. Use 168 in the update rule below.
 
 **Update rule (one minute per merge).** When a build PR merges: add 1 to that item's "built" (the packet is deleted
 in the same PR, so `ls Documents/build-packets/<item>-pr*.md` gives the remaining count; total stays the same unless a
