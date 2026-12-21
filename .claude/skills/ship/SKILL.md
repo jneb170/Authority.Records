@@ -78,6 +78,10 @@ grep -E '^(Passed!|Failed!)|^\s+Failed |Error Message:|error |Aborted|No test ma
 That prints per project the `Passed!` or `Failed!` line with its counts, and per failing test its name and first error
 lines. Read the log itself, by range, only for a failure.
 
+**Before every push**, the first one and every fix, run `python3 scripts/check-area-maps.py` and fix what it
+reports. It takes seconds; in CI its failure stops `Build & unit tests`, and every .NET test shard with it, so one
+moved line costs a whole run.
+
 Fix every build error and failing test before going further. If the SDK truly cannot
 be installed, say so in the PR description and rely on CI, but do not claim tests pass.
 
