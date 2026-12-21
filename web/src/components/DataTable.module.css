@@ -114,11 +114,17 @@
   white-space: nowrap;
 }
 
-/* A column of controls or of several lines wraps inside its column and is never cut (DataColumn.wraps). */
+/* A column of controls or of several lines wraps inside its column and is never cut (DataColumn.wraps). A button's
+   label wraps too (Button is nowrap), or a long one would run over the next column. */
 .wrapper[data-layout='table'] .wraps {
   overflow: visible;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.wrapper[data-layout='table'] .wraps button {
+  white-space: normal;
+  text-align: start;
 }
 
 /* In the table the stripe and the hover are painted on the cells, so the last row's corner cells can follow the
@@ -129,6 +135,11 @@
 
 .wrapper[data-layout='table'] .tr[data-hovered] > .td {
   background: var(--color-row-hover);
+}
+
+/* The wrapper's own border closes the table: a last cell's straight border would show past the rounded corners. */
+.wrapper[data-layout='table'] .tr:last-child > .td {
+  border-bottom: 0;
 }
 
 .wrapper[data-layout='table'] .tr:last-child > .td:first-child {
