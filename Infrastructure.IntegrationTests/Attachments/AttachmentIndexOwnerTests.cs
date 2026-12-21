@@ -290,6 +290,18 @@ public sealed class AttachmentIndexOwnerTests : MasterIndexHarness, IAsyncLifeti
         ActAs(UserB, AgencyB);
         Assert.Equal([theirs.Id], (await ListAsync(AttachmentOwnerTypes.Name, retired)).Select(a => a.Id));
         Assert.Empty(await ListAsync(AttachmentOwnerTypes.Name, survivor));
+
+        // The numbers the merge gave on the survivor stay spent (D4): agency B's next there is its second, agency A's its fourth.
+        Assert.Equal("NAME-A2", (await AddAsync(AttachmentOwnerTypes.Name, survivor, "Agency B's next")).Reference);
+        ActAs(UserA, AgencyA);
+        Assert.Equal("NAME-A4", (await AddAsync(AttachmentOwnerTypes.Name, survivor, "Agency A's next")).Reference);
+
+        // Merged again, each file goes past every number spent there.
+        await Send(new MergeNamesCommand(survivor, retired, [], "Same person after all"));
+        Assert.Equal(["NAME-A1", "NAME-A4", "NAME-A5", "NAME-A6"],
+            (await ListAsync(AttachmentOwnerTypes.Name, survivor)).Select(a => a.Reference).Order());
+        ActAs(UserB, AgencyB);
+        Assert.Equal(["NAME-A2", "NAME-A3"], (await ListAsync(AttachmentOwnerTypes.Name, survivor)).Select(a => a.Reference).Order());
     }
 
     private async Task<long> NumberOfAsync(Guid nameId)

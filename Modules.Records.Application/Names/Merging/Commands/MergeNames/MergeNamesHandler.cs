@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
@@ -388,14 +389,17 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         if (files.All(a => a.OwnerId != retiredId))
             return;
 
-        var nextOf = files.Where(a => a.OwnerId == survivorId)
-            .GroupBy(a => a.AgencyId)
-            .ToDictionary(g => g.Key, g => g.Max(a => a.Sequence) + 1);
+        // Each agency's next number on the survivor: past its files there and past those an earlier merge moved there and an
+        // unmerge took back, so no reference is reused (D4).
+        var nextOf = (await NameAttachmentSequences.SpentOnSurvivorAsync(_db, survivorId, everyAgency: true, cancellationToken))
+            .ToDictionary(s => s.Key, s => s.Value + 1);
+        foreach (var onSurvivor in files.Where(a => a.OwnerId == survivorId).GroupBy(a => a.AgencyId))
+            nextOf[onSurvivor.Key] = Math.Max(nextOf.GetValueOrDefault(onSurvivor.Key, 1), onSurvivor.Max(a => a.Sequence) + 1);
         foreach (var file in files.Where(a => a.OwnerId == retiredId).OrderBy(a => a.AgencyId).ThenBy(a => a.Sequence))
         {
             var sequence = nextOf.GetValueOrDefault(file.AgencyId, 1);
             nextOf[file.AgencyId] = sequence + 1;
-            var detail = file.Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var detail = NameAttachmentSequences.Detail(file.Sequence, sequence);
             file.MoveToName(survivorId, sequence, merge.Id, userId);
             merge.Record(NameMergeEntryKinds.Attachment, file.Id, detail);
         }

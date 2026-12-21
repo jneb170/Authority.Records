@@ -1,4 +1,9 @@
+using Infrastructure.IntegrationTests.Attachments;
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Shared.Infrastructure.Attachments;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Records.Application.Abstractions;
@@ -73,6 +78,12 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
     private static readonly Guid Holder = Guid.NewGuid();
 
     public enum Reader { Outsider, Author, Contributor, Holder }
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        services.AddSingleton<IRecordFileStore>(new MemoryRecordFileStore());
+        services.AddSingleton<IAttachmentScanner, NoAttachmentScanner>();
+    }
 
     private sealed record People(
         Guid IncidentId, Guid ArrestId, string JuvenileFirst,
@@ -290,6 +301,35 @@ public sealed class JuvenileOnlyNameTests : MasterIndexHarness
             Assert.Equal(AuditLogQueryExecutor.RestrictedMessage, r.Message);
             Assert.Equal(string.Empty, r.Payload);
         });
+    }
+
+    [Fact]
+    public async Task The_audit_viewer_withholds_the_rows_of_a_file_on_a_hidden_name_as_the_names_own()
+    {
+        // Roadmap 1.8 PR 4c, D34: a name's file is about the name.
+        var people = await ReportAsync();
+        await using var uploads = new TestUploads();
+        var file = await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Name, people.Juvenile,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Tattoo, left forearm"));
+
+        async Task<List<AuditLogEntryDto>> RowsAsync(Reader reader)
+        {
+            ActAsReader(reader);
+            return (await WithAsync(Permissions.AuditRead, () => Send(new GetJurisdictionAuditLogsQuery(
+                new AuditLogSearchRequest(RecordType: AuditSubjects.Attachment, PageSize: 200))))).Items
+                .Where(r => r.AggregateId == file.Id).ToList();
+        }
+
+        var hidden = await RowsAsync(Reader.Outsider);
+        Assert.NotEmpty(hidden);
+        Assert.All(hidden, r =>
+        {
+            Assert.True(r.RecordRestricted);
+            Assert.Equal(AuditLogQueryExecutor.RestrictedMessage, r.Message);
+        });
+        var shown = await RowsAsync(Reader.Holder);
+        Assert.NotEmpty(shown);
+        Assert.All(shown, r => Assert.False(r.RecordRestricted));
     }
 
     [Theory]

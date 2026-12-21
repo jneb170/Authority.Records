@@ -27,7 +27,7 @@ public sealed class ClearAttachmentOfProtectedNamesHandler(
             throw new DomainException("attachment.removed", "This attachment has been removed. Restore it before clearing it.");
         if (!withholding.IsUnderPseudonym(attachment))
             throw new DomainException("attachment.clear.nothing",
-                "No victim pseudonym is in force on this file's report, so it is not withheld and there is nothing to clear.");
+                "No victim pseudonym withholds this file, so there is nothing to clear.");
         if (!withholding.MayNameProtectedVictim(attachment))
             throw new DomainException("attachment.clear.cleared", "This file has already been cleared since the last pseudonym was recorded.");
 

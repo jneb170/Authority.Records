@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
@@ -290,8 +291,7 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             foreach (var entry in fileEntries)
             {
                 var file = files.FirstOrDefault(a => a.Id == entry.ItemId);
-                var sequence = int.TryParse(entry.Detail, System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture, out var was) ? was : 0;
+                var sequence = NameAttachmentSequences.OldSequence(entry.Detail);
                 var moved = file is { OwnerType: AttachmentOwnerTypes.Name } && file.OwnerId == survivorId && sequence > 0;
                 if (moved)
                     file!.MoveToName(retiredId, sequence, merge.Id, userId);

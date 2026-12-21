@@ -148,12 +148,19 @@ public sealed class AddAttachmentHandler(
 
     /// <summary>
     /// The next number of the agency's attachments on the record, removed ones counted, so a reference ("INC-A3") is never
-    /// reused (D4). Another agency's files on the record are not seen (the agency filter) and do not count (D11).
+    /// reused (D4). Another agency's files on the record are not seen (the agency filter) and do not count (D11). On a name,
+    /// the numbers a merge gave files that an unmerge took back away count too (D35).
     /// </summary>
-    private async Task<int> NextSequenceAsync(string ownerType, Guid ownerId, CancellationToken cancellationToken) =>
-        (await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+    private async Task<int> NextSequenceAsync(string ownerType, Guid ownerId, CancellationToken cancellationToken)
+    {
+        var highest = await db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete])
             .Where(a => a.OwnerType == ownerType && a.OwnerId == ownerId)
-            .MaxAsync(a => (int?)a.Sequence, cancellationToken) ?? 0) + 1;
+            .MaxAsync(a => (int?)a.Sequence, cancellationToken) ?? 0;
+        if (ownerType == AttachmentOwnerTypes.Name)
+            highest = Math.Max(highest, (await NameAttachmentSequences.SpentOnSurvivorAsync(db, ownerId, everyAgency: false, cancellationToken))
+                .Values.DefaultIfEmpty(0).Max());
+        return highest + 1;
+    }
 
     private Task<bool> SequenceTakenByAnotherAsync(Attachment attachment, CancellationToken cancellationToken) =>
         db.Attachments.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).AsNoTracking()

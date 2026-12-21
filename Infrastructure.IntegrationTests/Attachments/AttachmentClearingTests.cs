@@ -19,11 +19,13 @@ using Modules.Records.Application.Citations.Commands.CreateCitation;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.Attachments;
+using Shared.Infrastructure.Persistence;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
 namespace Infrastructure.IntegrationTests.Attachments;
@@ -307,6 +309,44 @@ public sealed class AttachmentClearingTests : MasterIndexHarness, IAsyncLifetime
         Assert.Equal(file.Title, (await Send(new GetAttachmentQuery(file.Id))).Title);
         Assert.Contains(AuditSubject.ById(AuditSubjects.VictimPseudonym, pseudonymId),
             Assert.Single(_audit.Entries, e => e.RequestName == nameof(GetAttachmentQuery)).Subjects);
+    }
+
+    [Fact]
+    public async Task A_victims_name_merged_into_another_record_protects_the_survivors_files()
+    {
+        // The pseudonym is on the victim's first record; a later record of the same person survives the merge (1.14 D12).
+        var report = await ReportAsync();
+        await PseudonymAsync(report.VictimInvolvement);
+        var survivor = await CreateNameAsync("Pseudovictim", "Alma", Adult);
+        var file = await AddAsync(AttachmentOwnerTypes.Name, survivor, "Injury photo");
+        ActWith(NonHolder);
+        Assert.False((await ListedAsync(AttachmentOwnerTypes.Name, survivor)).Withheld);
+
+        ActWith(Holder);
+        await Send(new MergeNamesCommand(survivor, report.VictimNameId, [], "Same person: date of birth and address"));
+        var shown = await ListedAsync(AttachmentOwnerTypes.Name, survivor);
+        Assert.False(shown.Withheld);
+        Assert.True(shown.MayNameProtectedVictim);
+
+        ActWith(NonHolder);
+        Assert.True((await ListedAsync(AttachmentOwnerTypes.Name, survivor)).Withheld);
+        await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new GetAttachmentQuery(file.Id)));
+    }
+
+    [Fact]
+    public async Task Two_names_of_one_merge_chain_asked_together_each_carry_the_earlier_ones_pseudonyms()
+    {
+        var report = await ReportAsync();
+        var pseudonymId = await PseudonymAsync(report.VictimInvolvement);
+        var survivor = await CreateNameAsync("Pseudovictim", "Alma", Adult);
+        await Send(new MergeNamesCommand(survivor, report.VictimNameId, [], "Same person"));
+
+        using var scope = Provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var protecting = await ScreenPseudonyms.PseudonymsProtectingAsync(db, [report.VictimNameId, survivor], CancellationToken.None);
+
+        Assert.Equal([(pseudonymId, report.IncidentId)], protecting[report.VictimNameId]);
+        Assert.Equal([(pseudonymId, report.IncidentId)], protecting[survivor]);
     }
 
     [Fact]

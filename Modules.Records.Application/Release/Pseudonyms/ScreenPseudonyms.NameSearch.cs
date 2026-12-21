@@ -85,10 +85,12 @@ internal sealed partial class ScreenPseudonyms
         IApplicationDbContext db, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
     {
         var access = db.Access;
-        // Each name merged, at any link, into one of these: the record it stands for now.
-        var rootOf = nameIds.Distinct().ToDictionary(id => id, id => id);
-        var frontier = rootOf.Keys.ToList();
-        for (var hops = 0; frontier.Count > 0 && hops < MaxMerges; hops++)
+        // Each name merged, at any link, into one of these: the requested records it stands for now. A set, since two requested
+        // names can be links of one chain (one merged into the other), and a pseudonym on the earlier protects both.
+        var rootsOf = nameIds.Distinct().ToDictionary(id => id, id => new HashSet<Guid> { id });
+        var frontier = rootsOf.Keys.ToList();
+        // A requested name found again below another is walked a second time, so its own chain takes the later root too.
+        for (var hops = 0; frontier.Count > 0 && hops < 2 * MaxMerges; hops++)
         {
             var batch = frontier;
             var merged = await db.Names.AsNoTracking().ReadToDecide(access)
@@ -97,11 +99,17 @@ internal sealed partial class ScreenPseudonyms
                 .ToListAsync(cancellationToken);
             frontier = [];
             foreach (var name in merged)
-                if (rootOf.TryAdd(name.Id, rootOf[name.Into]))
+            {
+                if (!rootsOf.TryGetValue(name.Id, out var roots))
+                    rootsOf[name.Id] = roots = [];
+                var before = roots.Count;
+                roots.UnionWith(rootsOf[name.Into]);
+                if (roots.Count > before)
                     frontier.Add(name.Id);
+            }
         }
 
-        var names = rootOf.Keys.ToList();
+        var names = rootsOf.Keys.ToList();
         var pseudonyms = InForce(db);
         var involvements = db.NameInvolvements.AsNoTracking().ReadToDecide(access)
             .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident);
@@ -114,7 +122,8 @@ internal sealed partial class ScreenPseudonyms
             .ToListAsync(cancellationToken);
 
         return found
-            .GroupBy(p => rootOf[p.NameId])
+            .SelectMany(p => rootsOf[p.NameId].Select(root => (Root: root, p.Id, p.OwnerId)))
+            .GroupBy(p => p.Root)
             .ToDictionary(
                 g => g.Key,
                 g => (IReadOnlyList<(Guid PseudonymId, Guid IncidentId)>)g.Select(p => (p.Id, p.OwnerId)).Distinct().ToList());
