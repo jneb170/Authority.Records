@@ -57,37 +57,47 @@ test('the navigation is a modal drawer on a narrow screen (D12)', async ({ page,
   noErrors();
 });
 
-test('a dialog fits a short screen with its buttons in view, and is a sheet on a phone (D13, R4)', async ({
+test('a tall dialog fits a short screen, scrolls and keeps its buttons in view, a sheet on a phone (D13, R4)', async ({
   page,
   viewport,
-}, testInfo) => {
+}) => {
   await signInAsVisitor(page);
-  await page.goto('/app/locations');
-  await expect(page.getByRole('heading', { level: 1, name: 'Locations' })).toBeVisible();
-  // A location nobody has locked, a different one per project, as the projects may run side by side.
-  const which = ['desktop', 'phone', 'tablet', 'laptop'].indexOf(testInfo.project.name) + 6;
-  await page.locator('[role="row"][data-href]').filter({ hasText: 'Not locked' }).nth(which).click();
-  await page.getByRole('button', { name: /^Modify/ }).click();
-  await page.getByRole('textbox', { name: /Common place name/ }).fill('A change I have not saved');
-
+  // The incident's Add a vehicle dialog (a FormDialog with about ten fields) opens without the report's lock.
+  await page.goto('/app/incidents?q=26-004595');
+  await page.locator('[role="row"][data-href]').first().click();
   const width = viewport?.width ?? 1280;
-  await page.setViewportSize({ width, height: 320 });
-  await page.getByRole('button', { name: /^Release/ }).click();
-  const dialog = page.getByRole('alertdialog', { name: 'Discard your changes?' });
-  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  const height = 320;
+  await page.setViewportSize({ width, height });
+  await page.getByRole('button', { name: 'Add a vehicle' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a vehicle to the report' });
+  const add = dialog.getByRole('button', { name: 'Add to report' });
+  await expect(add).toBeVisible();
+
   const box = await dialog.boundingBox();
   if (!box) throw new Error('the dialog has no box');
   expect(box.y).toBeGreaterThanOrEqual(0);
-  expect(box.y + box.height).toBeLessThanOrEqual(320 + 1);
-  await expect(dialog.getByRole('button', { name: 'Discard and release' })).toBeInViewport({ ratio: 1 });
+  expect(box.y + box.height).toBeLessThanOrEqual(height + 1);
+  // Taller than the screen, so the box scrolls, and its buttons are in view at the top, by Tab and at the end.
+  expect(await dialog.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(true);
+  await expect(add).toBeInViewport({ ratio: 1 });
+  const driver = dialog.getByRole('textbox', { name: 'Driver' });
+  await driver.focus();
+  await expect(add).toBeInViewport({ ratio: 1 });
+  // The field Tab reached is above the stuck button row, not under it.
+  const field = await driver.boundingBox();
+  const row = await add.boundingBox();
+  if (!field || !row) throw new Error('no box');
+  expect(field.y + field.height).toBeLessThanOrEqual(row.y);
+  await dialog.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(add).toBeInViewport({ ratio: 1 });
   if (width <= 640) {
     // A sheet: the full width, on the bottom edge.
     expect(Math.abs(box.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(box.width - width)).toBeLessThanOrEqual(1);
-    expect(Math.abs(box.y + box.height - 320)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.y + box.height - height)).toBeLessThanOrEqual(1);
   }
-  await dialog.getByRole('button', { name: 'Discard and release' }).click();
-  await expect(page.getByRole('button', { name: /^Modify/ })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
 });
 
 test('one agency: the header names it, with no agency selector (classic B0, D16)', async ({ page }) => {

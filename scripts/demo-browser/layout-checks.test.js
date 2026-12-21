@@ -226,16 +226,18 @@ test.describe('the rules in a browser', () => {
     assert.deepEqual(await run('<main><input style="font-size:14px"></main>', ['R3'], false), []);
   });
 
-  test('R4: a dialog taller than the viewport fails, one that scrolls its body passes', async () => {
+  test('R4: a dialog taller than the viewport fails, one that scrolls its body or keeps its row stuck passes', async () => {
     const tall = `<div role="dialog" aria-modal="true" id="tall" aria-labelledby="t" style="position:fixed;top:0;height:1200px;width:300px">
       <h2 id="t">Tall</h2><div style="height:1100px">body</div><button>OK</button></div>`;
     assert.deepEqual(targets(await run(tall, ['R4']), 'R4'), ['div[role=dialog]#tall "Tall"']);
     const fits = `<div role="dialog" aria-modal="true" style="position:fixed;top:0;max-height:700px;width:300px;display:flex;flex-direction:column">
       <div style="overflow-y:auto;flex:1"><div style="height:1100px">body</div></div><button>OK</button></div>`;
     assert.deepEqual(await run(fits, ['R4']), []);
-    const scrolls = `<div role="dialog" aria-modal="true" style="position:fixed;top:0;height:700px;width:300px;overflow-y:auto">
-      <div style="height:1100px">body</div><button>OK</button></div>`;
-    assert.deepEqual(await run(scrolls, ['R4']), []);
+    // A box that scrolls itself scrolls its buttons away unless its button row is stuck to its bottom edge (1.23 PR 4).
+    const scrolls = (row) => `<div role="dialog" aria-modal="true" id="self" aria-label="Self" style="position:fixed;top:0;height:700px;width:300px;overflow-y:auto">
+      <div style="height:1100px">body</div><div style="${row}"><button>OK</button></div></div>`;
+    assert.deepEqual(targets(await run(scrolls(''), ['R4']), 'R4'), ['div[role=dialog]#self "Self"']);
+    assert.deepEqual(await run(scrolls('position:sticky;bottom:0;background:#fff'), ['R4']), []);
     // A wrapper that scrolls the whole dialog keeps it inside the viewport but scrolls its buttons away.
     const wrapper = (footer) => `<div style="position:fixed;top:0;max-height:700px;overflow-y:auto;width:320px">
       <section role="dialog" id="wrapped" aria-label="Wrapped"><div style="height:1100px">body</div>

@@ -1,7 +1,16 @@
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { Dialog, Modal } from 'react-aria-components';
 import { Menu, X } from 'lucide-react';
-import { focusWhenPresent } from '../components/focusAfterDialog';
+import { focusAfterDialog, focusWhenPresent } from '../components/focusAfterDialog';
 import { ActionSlot, ModalOverlay } from './actionSlot';
 import styles from './AppFrame.module.css';
 
@@ -25,13 +34,18 @@ export const DRAWER_QUERY = '(max-width: 52rem)';
 
 /** Whether a media query matches, kept current. False where the browser has no `matchMedia` (a component test). */
 function useMediaQuery(query: string): boolean {
-  return useSyncExternalStore(
-    (changed) => {
+  // One subscription per query, not one per render.
+  const subscribe = useCallback(
+    (changed: () => void) => {
       if (typeof window.matchMedia !== 'function') return () => {};
       const list = window.matchMedia(query);
       list.addEventListener('change', changed);
       return () => list.removeEventListener('change', changed);
     },
+    [query],
+  );
+  return useSyncExternalStore(
+    subscribe,
     () => typeof window.matchMedia === 'function' && window.matchMedia(query).matches,
   );
 }
@@ -65,6 +79,13 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
   // A window widened past the breakpoint shows the sidebar: the drawer has nothing left to cover.
   if (navOpen && !narrow) setNavOpen(false);
   const close = () => setNavOpen(false);
+  const menuRef = useRef<HTMLButtonElement>(null);
+  // Escape, Close or the scrim: the focus goes back to Menu. React Aria gives it back to what had it when the drawer
+  // opened, which is the page itself where a tap does not focus a button (Safari), so it is put on Menu after that.
+  const dismiss = () => {
+    setNavOpen(false);
+    focusAfterDialog(() => menuRef.current);
+  };
   const brand = (
     <div className={styles.brand}>
       <span className={styles.brandMark} aria-hidden="true">
@@ -88,7 +109,7 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
         </nav>
       )}
       {narrow && navOpen && (
-        <NavDrawerDialog brand={brand} onClose={close}>
+        <NavDrawerDialog brand={brand} onClose={dismiss}>
           {navLinks}
         </NavDrawerDialog>
       )}
@@ -102,6 +123,7 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
         >
           {/* It only opens: the open drawer covers it, and has its own Close button (D12). */}
           <button
+            ref={menuRef}
             type="button"
             className={styles.menuButton}
             aria-label="Menu"
@@ -125,8 +147,8 @@ export function AppFrame({ nav, header, banner, children, currentPath }: AppFram
 
 /**
  * The navigation as a modal drawer (D12), over the whole viewport, header included: React Aria contains the focus,
- * closes it on Escape or a press outside, makes the page behind inert and keeps it from scrolling, and gives the focus
- * back to the Menu button when it closes. Opening it puts the focus on its first link. A link followed to another page
+ * closes it on Escape or a press outside, makes the page behind inert and keeps it from scrolling; `onClose` gives the
+ * focus back to the Menu button. The head (the brand and Close) stays in view while the links scroll. Opening it puts the focus on its first link. A link followed to another page
  * closes it, and that page's heading takes the focus, as after any navigation (useFocusOnNavigate).
  */
 function NavDrawerDialog({ brand, onClose, children }: { brand: ReactNode; onClose: () => void; children: ReactNode }) {
@@ -148,7 +170,7 @@ function NavDrawerDialog({ brand, onClose, children }: { brand: ReactNode; onClo
               <X aria-hidden="true" />
             </button>
           </div>
-          <nav ref={navRef} aria-label="Primary" id="app-sidebar">
+          <nav ref={navRef} aria-label="Primary" id="app-sidebar" className={styles.drawerNav}>
             {children}
           </nav>
         </Dialog>

@@ -167,10 +167,10 @@
 }
 
 .drawerDialog {
+  display: flex;
+  flex-direction: column;
   height: 100%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: var(--space-2) var(--space-3) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  padding-top: var(--space-2);
   background: var(--color-nav-bg);
   color: var(--color-nav-text);
   border-right: var(--border-width) solid var(--color-border);
@@ -180,10 +180,20 @@
 
 .drawerHead {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  margin-bottom: var(--space-3);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+/* The links scroll under the head, which keeps Close in view. */
+.drawerNav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--space-3) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
 }
 
 .drawerHead .brand {

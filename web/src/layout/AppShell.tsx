@@ -140,7 +140,7 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   );
 }
 
-/** A navigation link to a screen in this app. It closes the phone drawer when followed. */
+/** A navigation link to a screen in this app. It closes the drawer (52 rem and below) when followed. */
 function AppNavLink({ to, current, children }: { to: string; current: boolean; children: ReactNode }) {
   const close = useCloseNavDrawer();
   return (
