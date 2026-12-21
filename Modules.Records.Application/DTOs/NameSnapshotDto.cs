@@ -32,4 +32,5 @@ public sealed record NameSnapshotDto(
     NameSnapshotAddressDto? PrimaryAddress = null,
     NameSnapshotAddressDto? SecondaryAddress = null,
     DateTime? LastCopiedAtUtc = null,
-    Guid? LastCopiedByUserId = null);
+    Guid? LastCopiedByUserId = null,
+    Guid? EthnicityId = null);

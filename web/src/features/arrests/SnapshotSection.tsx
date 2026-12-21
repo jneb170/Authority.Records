@@ -233,6 +233,13 @@ export function SnapshotSection({
               picklist={ArrestPicklists.race}
               loadedId={loaded.sRaceId}
             />
+            <PicklistField
+              {...common}
+              name="sEthnicityId"
+              label="Ethnicity"
+              picklist={ArrestPicklists.ethnicity}
+              loadedId={loaded.sEthnicityId}
+            />
             <FormHeightField {...common} name="sHeight" />
             <FormTextField {...common} name="sWeightLbs" label="Weight (lbs)" maxLength={4} inputMode="numeric" mono />
             <PicklistField
@@ -364,6 +371,7 @@ const personOnlyFields = [
   'sDeceasedDate',
   'sSexId',
   'sRaceId',
+  'sEthnicityId',
   'sHeight',
   'sWeightLbs',
   'sHairColorId',

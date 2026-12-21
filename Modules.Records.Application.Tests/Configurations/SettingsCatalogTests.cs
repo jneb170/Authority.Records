@@ -264,6 +264,9 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.TimeZoneId, null }, { ConfigurationKeys.TimeZoneId, "America/Denver" }, { ConfigurationKeys.TimeZoneId, "Mountain Standard Time" }, { ConfigurationKeys.TimeZoneId, "Mars/Olympus" },
         { ConfigurationKeys.IncidentDuplicateWindowMinutes, null }, { ConfigurationKeys.IncidentDuplicateWindowMinutes, "090" }, { ConfigurationKeys.IncidentDuplicateWindowMinutes, "2000" },
         { ConfigurationKeys.CitationFineAlternativesNotice, null }, { ConfigurationKeys.CitationFineAlternativesNotice, " Ask the court about payment plans. " }, { ConfigurationKeys.CitationFineAlternativesNotice, "  " },
+        { ConfigurationKeys.CitationComplaintPhone, null }, { ConfigurationKeys.CitationComplaintPhone, " (972) 555-0100 ext. 4 " }, { ConfigurationKeys.CitationComplaintPhone, "call us" }, { ConfigurationKeys.CitationComplaintPhone, " " },
+        { ConfigurationKeys.CitationComplaintMailingAddress, null }, { ConfigurationKeys.CitationComplaintMailingAddress, " PO Box 100, Example, TX 75000 " }, { ConfigurationKeys.CitationComplaintMailingAddress, "PO Box 100\nExample" }, { ConfigurationKeys.CitationComplaintMailingAddress, new string('A', 151) },
+        { ConfigurationKeys.CitationComplaintEmail, null }, { ConfigurationKeys.CitationComplaintEmail, " complaints@example.org " }, { ConfigurationKeys.CitationComplaintEmail, "a@b.org, c@d.org" }, { ConfigurationKeys.CitationComplaintEmail, "complaints" },
         { ConfigurationKeys.CitationCorrectionReason, null }, { ConfigurationKeys.CitationCorrectionReason, " Optional " }, { ConfigurationKeys.CitationCorrectionReason, "optional" }, { ConfigurationKeys.CitationCorrectionReason, "Never" },
         { FilingCustodyDays, null }, { FilingCustodyDays, "5" }, { FilingCustodyDays, "45" },
         { ConfigurationKeys.MaintenanceNoticeMessage, null }, { ConfigurationKeys.MaintenanceNoticeMessage, " Restart at 09:07 " }, { ConfigurationKeys.MaintenanceNoticeMessage, " " }, { ConfigurationKeys.MaintenanceNoticeMessage, new string('M', 301) },
@@ -414,21 +417,85 @@ public sealed class SettingsCatalogTests
     /// </summary>
     [Theory]
     [MemberData(nameof(StoredValues))]
-    public async Task Each_reader_does_what_the_catalog_says(string key, string? stored)
+    public Task Each_reader_does_what_the_catalog_says(string key, string? stored) =>
+        ReaderDoesWhatTheCatalogSaysAsync(key, stored, agencyState: null);
+
+    /// <summary>
+    /// The same for an agency outside Texas, whose defaults and floors differ and which has no Texas notice: a reader that
+    /// resolved a value without the agency's own state would answer with Texas's.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(StoredValues))]
+    public Task Each_reader_does_what_the_catalog_says_outside_Texas(string key, string? stored) =>
+        ReaderDoesWhatTheCatalogSaysAsync(key, stored, agencyState: "OK");
+
+    /// <summary>
+    /// The readers' answers to values the settings page refuses today and an older version or an import may have stored,
+    /// written out: the readers take the catalog's answer (roadmap 3.11 PR 2), so comparing the two cannot show a changed
+    /// answer. These are the answers the readers gave when each parsed the row itself.
+    /// </summary>
+    [Theory]
+    [InlineData(ConfigurationKeys.LockTimeoutSeconds, "30", "TX", "30")]
+    [InlineData(ConfigurationKeys.LockTimeoutSeconds, "0", "TX", "600")]
+    [InlineData(ConfigurationKeys.LockTimeoutSeconds, "86401", "TX", "86401")]
+    [InlineData(ConfigurationKeys.NarrativeLockTimeoutSeconds, "30", "TX", "30")]
+    [InlineData(ConfigurationKeys.NarrativeLockTimeoutSeconds, "x", "TX", "14400")]
+    [InlineData(ConfigurationKeys.LockTakeoverRoles, "admin; Records", "TX", "Admin,Records")]
+    [InlineData(ConfigurationKeys.LockTakeoverRoles, "Nobody,Admin", "TX", "Supervisor,Admin")]
+    [InlineData(ConfigurationKeys.LockTakeoverRoles, "none", "TX", "None")]
+    [InlineData(ConfigurationKeys.AdultCriminalAge, "16", "TX", "17")]
+    [InlineData(ConfigurationKeys.AdultCriminalAge, "40", "TX", "17")]
+    [InlineData(ConfigurationKeys.AdultCriminalAge, "17", "OK", "17")]
+    [InlineData(ConfigurationKeys.AdultCriminalAge, null, "OK", "18")]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "3", "TX", "10")]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "61", "TX", "10")]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "3", "OK", "3")]
+    [InlineData(ConfigurationKeys.CaseClosureApproval, "selfapproval", "TX", "Supervisor")]
+    [InlineData(ConfigurationKeys.CaseClosureApproval, " SelfApproval ", "TX", "SelfApproval")]
+    [InlineData(ConfigurationKeys.CaseIntakeMode, "manual", "TX", "Queue")]
+    [InlineData(ConfigurationKeys.CaseStalledAfterDays, "366", "TX", "30")]
+    [InlineData(ConfigurationKeys.CaseSupplementIntervalDays, "0", "TX", "0")]
+    [InlineData(ConfigurationKeys.CaseFilingInCustodyDays, "31", "TX", "0")]
+    [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, " 090 ", "TX", "90")]
+    [InlineData(ConfigurationKeys.IncidentDuplicateWindowMinutes, "1441", "TX", "60")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, "Weather", "TX", "OccurredOn,Location,Narrative")]
+    [InlineData(ConfigurationKeys.IncidentRequiredFields, ",", "TX", "None")]
+    [InlineData(ConfigurationKeys.TimeZoneId, "Mountain Standard Time", "TX", "America/Denver")]
+    [InlineData(ConfigurationKeys.TimeZoneId, "Mars/Olympus", "TX", "America/Chicago")]
+    [InlineData(ConfigurationKeys.ExportMaxRows, "99", "TX", "10000")]
+    [InlineData(ConfigurationKeys.AgencyOri, " tx1234567 ", "TX", "TX1234567")]
+    [InlineData(ConfigurationKeys.AgencyOri, "TX-12345", "TX", null)]
+    [InlineData(ConfigurationKeys.NibrsReportsCargoTheft, "Maybe", "TX", "Yes")]
+    public async Task A_stored_value_is_answered_as_it_was_when_each_reader_parsed_it(string key, string? stored, string agencyState, string? expected)
     {
         await using var db = RecordPageSaveTestDbContextFactory.Create();
         var agencyId = Guid.NewGuid();
-        var state = StateProfile.Texas;
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AgencyState, agencyState));
+        if (stored is not null)
+            db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, key, stored));
+        await db.SaveChangesAsync();
+
+        Assert.Equal(expected, await ReadAsync(db, agencyId, key));
+    }
+
+    private static async Task ReaderDoesWhatTheCatalogSaysAsync(string key, string? stored, string? agencyState)
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        var state = StateProfile.FromConfigValue(agencyState);
         var settingKey = key.Split('@')[0];
         if (stored is not null)
-        {
             db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, settingKey, stored));
-            await db.SaveChangesAsync();
-        }
+        if (agencyState is not null && key != ConfigurationKeys.AgencyState)
+            db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AgencyState, agencyState));
+        await db.SaveChangesAsync();
         if (key == ConfigurationKeys.AgencyState)
             state = StateProfile.FromConfigValue(stored);
 
         var expected = SettingsCatalog.Get(settingKey).Resolve(stored, state);
+        // The reader gives the holidays as a list, empty both for "None" and for a state with no optional holidays.
+        if (key == ConfigurationKeys.ReleaseObservedOptionalHolidays)
+            expected ??= ReleaseSettingValues.None;
         var actual = await ReadAsync(db, agencyId, key);
 
         Assert.Equal(expected, actual);
@@ -475,6 +542,20 @@ public sealed class SettingsCatalogTests
                 return (await new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesHandler(
                         db, new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid()))
                     .Handle(new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesQuery(), ct)).FineAlternatives;
+            case ConfigurationKeys.CitationComplaintPhone:
+            case ConfigurationKeys.CitationComplaintMailingAddress:
+            case ConfigurationKeys.CitationComplaintEmail:
+            {
+                var notices = await new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesHandler(
+                        db, new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid()))
+                    .Handle(new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesQuery(), ct);
+                return key switch
+                {
+                    ConfigurationKeys.CitationComplaintPhone => notices.ComplaintPhone,
+                    ConfigurationKeys.CitationComplaintMailingAddress => notices.ComplaintMailingAddress,
+                    _ => notices.ComplaintEmail,
+                };
+            }
             case ConfigurationKeys.PrintHeaderText:
             {
                 var header = (await Modules.Records.Application.Printing.PrintSettings.ReadAsync(db, new NoNameDirectory(), agencyId, ct)).HeaderText;
@@ -1044,6 +1125,86 @@ public sealed class SettingsCatalogTests
         Assert.Equal(Modules.Records.Application.Configurations.Queries.GetAgencySettings.SettingStatus.Refused, notice.Status);
         Assert.Null(notice.EffectiveValue);
     }
+
+    [Theory]
+    [InlineData(ConfigurationKeys.CitationComplaintPhone, "972-555-0100")]
+    [InlineData(ConfigurationKeys.CitationComplaintMailingAddress, "PO Box 100, Example, CO 80000")]
+    [InlineData(ConfigurationKeys.CitationComplaintEmail, "complaints@example.org")]
+    public async Task A_complaint_contact_is_texas_only_and_prints_nowhere_else(string key, string value)
+    {
+        var definition = SettingsCatalog.Get(key);
+        Assert.True(definition.Applies(StateProfile.Texas));
+        Assert.False(definition.Applies(StateProfile.FromConfigValue("CO")));
+        Assert.True(definition.IdentifiesAgency);
+        Assert.Contains("art. 2B.0053(b)(4)", definition.LegalBasisFor!(StateProfile.Texas));
+        Assert.Null(definition.LegalBasisFor(StateProfile.FromConfigValue("CO")));
+        Assert.Null(definition.Default(StateProfile.Texas));
+
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AgencyState, "CO"));
+        await db.SaveChangesAsync();
+        var tenant = new TestTenantProvider(Guid.NewGuid(), agencyId, Guid.NewGuid());
+
+        var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            new SetAgencyConfigurationHandler(db, tenant, new DefaultAgencyRoles())
+                .Handle(new SetAgencyConfigurationCommand(key, value), CancellationToken.None));
+        Assert.Contains("not used by an agency in Colorado", error.Message);
+
+        // A value stored while the agency was in Texas prints nothing once it is not.
+        db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, key, value));
+        await db.SaveChangesAsync();
+        var notices = await new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesHandler(db, tenant)
+            .Handle(new Modules.Records.Application.Citations.Queries.GetCitationPrintNotices.GetCitationPrintNoticesQuery(), CancellationToken.None);
+        Assert.Null(notices.ComplaintPhone);
+        Assert.Null(notices.ComplaintMailingAddress);
+        Assert.Null(notices.ComplaintEmail);
+    }
+
+    [Theory]
+    [InlineData("972-555-0100", true)]
+    [InlineData("(972) 555-0100", true)]
+    [InlineData("+1 972.555.0100", true)]
+    [InlineData("972-555-0100 ext. 12", true)]
+    [InlineData("972-555-0100x12", true)]
+    [InlineData("311", true)]
+    [InlineData("31", false)]
+    [InlineData("1234567890123456", false)]
+    [InlineData("972-555-CALL", false)]
+    [InlineData("972-555-0100 or 0101", false)]
+    [InlineData("972\n555-0100", false)]
+    [InlineData("", false)]
+    public void The_complaint_telephone_number_is_digits_with_separators(string value, bool accepted)
+    {
+        var refusal = SettingsCatalog.Get(ConfigurationKeys.CitationComplaintPhone).Validate(value);
+        Assert.Equal(accepted, refusal is null);
+        if (!accepted)
+            Assert.StartsWith("Compliment and complaint telephone number is", refusal);
+    }
+
+    [Theory]
+    [InlineData("complaints@example.org", true)]
+    [InlineData("o'brien.complaints@police.example", true)]
+    [InlineData("complaints@example", false)]
+    [InlineData("complaints", false)]
+    [InlineData("a@b.org, c@d.org", false)]
+    [InlineData("Complaints <complaints@example.org>", false)]
+    [InlineData("complaints@@example.org", false)]
+    [InlineData("complaints@-example.org", false)]
+    [InlineData("compl\u200Baints@example.org", false)]
+    public void The_complaint_email_address_is_one_address(string value, bool accepted) =>
+        Assert.Equal(accepted, SettingsCatalog.Get(ConfigurationKeys.CitationComplaintEmail).Validate(value) is null);
+
+    [Theory]
+    [InlineData("Office of Professional Standards, PO Box 100, Example, TX 75000", true)]
+    [InlineData("PO Box 100\nExample, TX 75000", false)]
+    [InlineData("PO Box 100\tExample", false)]
+    [InlineData("PO Box \u202E001", false)]
+    [InlineData("Office of Professional Standards\u2028PO Box 100", false)]
+    [InlineData("   ", false)]
+    public void The_complaint_mailing_address_is_one_line(string value, bool accepted) =>
+        Assert.Equal(accepted,
+            SettingsCatalog.Get(ConfigurationKeys.CitationComplaintMailingAddress).Validate(value) is null);
 
     private sealed class NoRoles : IAgencyRolePermissions
     {

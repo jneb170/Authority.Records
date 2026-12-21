@@ -33,8 +33,8 @@ public static class NibrsArresteeSources
     /// The arrest's suggestions as the record stands in this context: its name snapshot (tracked
     /// changes included) or else its linked name, its arrest type and its charges. For a caller who
     /// may not read names (roadmap 1.3) nothing comes from the name index: the snapshot's age, sex and
-    /// race (the arrest's own record of the person, which it shows such a caller) but no ethnicity, and
-    /// no descriptor at all without a snapshot. So no save copies name data for them, and the refill
+    /// race (the arrest's own record of the person, which it shows such a caller) but not its ethnicity
+    /// (see <see cref="DescriptorsAsync"/>), and no descriptor at all without a snapshot. So no save copies name data for them, and the refill
     /// still keeps a followed age in step with the arrest date.
     /// <paramref name="chargeIds"/> overrides the stored charge links when a save is changing them.
     /// </summary>
@@ -135,7 +135,10 @@ public static class NibrsArresteeSources
     /// <summary>
     /// The person's descriptors as NIBRS codes: age on the arrest date (no infant codes for an
     /// arrestee) and sex and race when they are valid NIBRS codes (stored as NCIC codes, the same
-    /// letters). The snapshot has no ethnicity, so it comes from the linked name.
+    /// letters). The ethnicity comes from the linked name, not the snapshot: the snapshot has held one only since the
+    /// citation race-or-ethnicity PR, which left the NIBRS arrestee answers as they were
+    /// (<c>Documents/specs/citation-race-or-ethnicity.md</c>, decision 3). Whether the suggestion should follow the
+    /// snapshot's ethnicity, as it follows its race, is the owner's call.
     /// </summary>
     private static async Task<Person> DescriptorsAsync(
         IApplicationDbContext db, Guid? nameId, string nameType, Guid? sexId, Guid? raceId, DateTime? dateOfBirth, DateOnly onDate,

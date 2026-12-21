@@ -2116,6 +2116,26 @@
               "string"
             ]
           },
+          "clearedAtUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clearedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clearedByUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "contentType": {
             "type": [
               "null",
@@ -2141,6 +2161,10 @@
           "isRemoved": {
             "type": "boolean"
           },
+          "mayNameProtectedVictim": {
+            "default": false,
+            "type": "boolean"
+          },
           "originalFileName": {
             "type": [
               "null",
@@ -2153,6 +2177,19 @@
           },
           "ownerType": {
             "type": "string"
+          },
+          "previousReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pseudonymsRecordedUpToUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "reference": {
             "type": "string"
@@ -5810,6 +5847,24 @@
       },
       "CitationPrintNoticesDto": {
         "properties": {
+          "complaintEmail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complaintMailingAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complaintPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "fineAlternatives": {
             "type": [
               "null",
@@ -5821,6 +5876,10 @@
               "null",
               "string"
             ]
+          },
+          "raceOrEthnicityCategory": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
@@ -6170,6 +6229,21 @@
           "key",
           "source",
           "sourceChargeLinkId"
+        ],
+        "type": "object"
+      },
+      "ClearProtectedNamesRequest": {
+        "properties": {
+          "pseudonymsRecordedUpToUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "pseudonymsRecordedUpToUtc"
         ],
         "type": "object"
       },
@@ -18567,6 +18641,11 @@
               "integer"
             ]
           },
+          "attachments": {
+            "default": 0,
+            "format": "int32",
+            "type": "integer"
+          },
           "citations": {
             "format": "int32",
             "type": [
@@ -19487,6 +19566,13 @@
               "string"
             ]
           },
+          "ethnicityId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "eyeColorId": {
             "format": "uuid",
             "type": [
@@ -19698,6 +19784,13 @@
             ]
           },
           "driversLicenseStateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ethnicityId": {
             "format": "uuid",
             "type": [
               "null",
@@ -43957,7 +44050,7 @@
         ]
       },
       "put": {
-        "description": "Needs arrest.write. The arrest's edit rules apply: free on a draft, your lock afterwards (409); a closed arrest's are not changed. Blank fields take the arrest's suggestions: without name.read nothing from the name index, only the arrest's own record of the person (no ethnicity). Required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422.",
+        "description": "Needs arrest.write. The arrest's edit rules apply: free on a draft, your lock afterwards (409); a closed arrest's are not changed. Blank fields take the arrest's suggestions: without name.read nothing from the name index, only the arrest's own record of the person (its age, sex and race, not its ethnicity). Required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422.",
         "parameters": [
           {
             "in": "path",
@@ -44722,6 +44815,87 @@
         ]
       }
     },
+    "/api/v1/attachments/{id}/clear-protected-names": {
+      "post": {
+        "description": "Needs records.pseudonym covering the file's report. An incident's or a case's file only, while a victim pseudonym is in force on its incident (mayNameProtectedVictim): users without records.pseudonym then see it, until a pseudonym is recorded on the report after the clearance. A name's file (it stands for the victim), an arrest's, a removed one, one with nothing to clear or already cleared are refused (422). { \"pseudonymsRecordedUpToUtc\": ... } is the file's value as you saw it: a pseudonym recorded since refuses the clearing (422 attachment.clear.changed). A file withheld from you is a 404. Allowed while the report waits for review: it changes who may see the file, not the report.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ClearProtectedNamesRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Confirm a file withheld for a protected victim neither names nor shows one",
+        "tags": [
+          "Attachments"
+        ]
+      }
+    },
     "/api/v1/attachments/{id}/content": {
       "get": {
         "description": "JPEG, PNG, WebP and GIF only, by what the file's bytes are; any other kind is a 404 here and is downloaded instead. Needs records.read and the record the file is on; a view of a restricted record's file is recorded as an open of the record. Sent with Cache-Control no-store, nosniff, a sandboxing Content-Security-Policy and Cross-Origin-Resource-Policy same-origin. The file is checked against its SHA-256 before the first byte: one that fails is a 500 attachment-integrity with nothing of it sent, and one that fails while it is sent is cut off.",
@@ -44921,6 +45095,87 @@
           }
         },
         "summary": "Restore a removed attachment",
+        "tags": [
+          "Attachments"
+        ]
+      }
+    },
+    "/api/v1/attachments/{id}/unclear-protected-names": {
+      "post": {
+        "description": "{ \"reason\": \"...\" }, 5 to 500 characters. Needs records.pseudonym covering the file's report. The file is withheld again from users without records.pseudonym wherever a pseudonym is in force on its report. A file not cleared is refused (422).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReasonRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Withdraw a file's clearance, with the reason",
         "tags": [
           "Attachments"
         ]
@@ -47168,7 +47423,7 @@
     },
     "/api/v1/citations/print-notices": {
       "get": {
-        "description": "Both are null outside Texas: another state's citation never carries a Texas notice.",
+        "description": "The two notices are null outside Texas: another state's citation never carries a Texas notice. raceOrEthnicityCategory says whether the RACE box prints the state's combined race-or-ethnicity category, and the three compliment and complaint contacts are the agency's, each null when not set or outside a state whose law asks for them.",
         "responses": {
           "200": {
             "content": {
@@ -48000,7 +48255,7 @@
         ]
       },
       "put": {
-        "description": "Needs citation.write. The citation's edit rules apply: free on a draft, your lock afterwards (409); an issued citation can still be corrected. Blank fields take the citation's suggestions: without name.read nothing from the name index, only the citation's own record of the person (no ethnicity). Required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422. typeOfArrest is always S for a citation and must be left blank.",
+        "description": "Needs citation.write. The citation's edit rules apply: free on a draft, your lock afterwards (409); an issued citation can still be corrected. Blank fields take the citation's suggestions: without name.read nothing from the name index, only the citation's own record of the person (its age, sex and race, not its ethnicity). Required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422. typeOfArrest is always S for a citation and must be left blank.",
         "parameters": [
           {
             "in": "path",
@@ -55400,6 +55655,175 @@
         ]
       }
     },
+    "/api/v1/locations/{id}/attachments": {
+      "get": {
+        "description": "Needs records.read and the location; one you may not see is a 404. Your agency's files only. A file that may name a protected victim is listed as withheld (its id, sequence, reference, type and date added; every other value null) when your records.pseudonym does not cover its report. includeRemoved lists removed files too, for a holder of records.delete. newFilesWithheld says that a file you add here now would be withheld from you at once: the upload dialog says so before the file is sent.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeRemoved",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentListDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "The location's attachments, in sequence order",
+        "tags": [
+          "Attachments"
+        ]
+      },
+      "post": {
+        "description": "multipart/form-data: one file part named file and, as text, typeCode (an AttachmentType picklist code), title (1 to 120 characters, one line), description (up to 2,000) and takenAt (an instant with its offset, not in the future), in any order. What the file is is decided by its bytes, never its name or declared type. Needs records.write and the location's own write rules. 201 with the attachment (shown as withheld when it may name a protected victim and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that is not the form (400 invalid-upload), a takenAt without its offset (400 validation on TakenAtUtc), a file over the server's 100 MB (413 too-large), a third upload of yours at once or past the server's 8 (429 upload-busy), and a body still arriving after 900 seconds (408 upload-timeout). Then, audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 attachment-kind-not-allowed), the record full (422 attachment-limit-reached), the details (400 validation), the record's lock (409) and lifecycle (422). GET /agency/settings gives attachmentFileKinds and attachmentMaxFileMegabytes.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachmentUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentDto"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request Timeout"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Payload Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Attach a file to the location",
+        "tags": [
+          "Attachments"
+        ]
+      }
+    },
     "/api/v1/locations/{id}/lock": {
       "delete": {
         "parameters": [
@@ -57067,6 +57491,175 @@
         "summary": "Correct an alias on the name",
         "tags": [
           "Names"
+        ]
+      }
+    },
+    "/api/v1/names/{id}/attachments": {
+      "get": {
+        "description": "Needs records.read and the name; one you may not see is a 404. Your agency's files only. A file that may name a protected victim is listed as withheld (its id, sequence, reference, type and date added; every other value null) when your records.pseudonym does not cover its report. includeRemoved lists removed files too, for a holder of records.delete. newFilesWithheld says that a file you add here now would be withheld from you at once: the upload dialog says so before the file is sent.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeRemoved",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentListDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "The name's attachments, in sequence order",
+        "tags": [
+          "Attachments"
+        ]
+      },
+      "post": {
+        "description": "multipart/form-data: one file part named file and, as text, typeCode (an AttachmentType picklist code), title (1 to 120 characters, one line), description (up to 2,000) and takenAt (an instant with its offset, not in the future), in any order. What the file is is decided by its bytes, never its name or declared type. Needs records.write and the name's own write rules. 201 with the attachment (shown as withheld when it may name a protected victim and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that is not the form (400 invalid-upload), a takenAt without its offset (400 validation on TakenAtUtc), a file over the server's 100 MB (413 too-large), a third upload of yours at once or past the server's 8 (429 upload-busy), and a body still arriving after 900 seconds (408 upload-timeout). Then, audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 attachment-kind-not-allowed), the record full (422 attachment-limit-reached), the details (400 validation), the record's lock (409) and lifecycle (422). GET /agency/settings gives attachmentFileKinds and attachmentMaxFileMegabytes.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachmentUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentDto"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request Timeout"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Payload Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Attach a file to the name",
+        "tags": [
+          "Attachments"
         ]
       }
     },
@@ -60541,6 +61134,175 @@
         "summary": "Save the item's details (requires the lock while someone else may hold it); 200 with the fields that changed and the cross-references",
         "tags": [
           "Property"
+        ]
+      }
+    },
+    "/api/v1/property/{id}/attachments": {
+      "get": {
+        "description": "Needs records.read and the property item; one you may not see is a 404. Your agency's files only. A file that may name a protected victim is listed as withheld (its id, sequence, reference, type and date added; every other value null) when your records.pseudonym does not cover its report. includeRemoved lists removed files too, for a holder of records.delete. newFilesWithheld says that a file you add here now would be withheld from you at once: the upload dialog says so before the file is sent.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeRemoved",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentListDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "The property item's attachments, in sequence order",
+        "tags": [
+          "Attachments"
+        ]
+      },
+      "post": {
+        "description": "multipart/form-data: one file part named file and, as text, typeCode (an AttachmentType picklist code), title (1 to 120 characters, one line), description (up to 2,000) and takenAt (an instant with its offset, not in the future), in any order. What the file is is decided by its bytes, never its name or declared type. Needs records.write and the property item's own write rules. 201 with the attachment (shown as withheld when it may name a protected victim and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that is not the form (400 invalid-upload), a takenAt without its offset (400 validation on TakenAtUtc), a file over the server's 100 MB (413 too-large), a third upload of yours at once or past the server's 8 (429 upload-busy), and a body still arriving after 900 seconds (408 upload-timeout). Then, audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 attachment-kind-not-allowed), the record full (422 attachment-limit-reached), the details (400 validation), the record's lock (409) and lifecycle (422). GET /agency/settings gives attachmentFileKinds and attachmentMaxFileMegabytes.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachmentUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentDto"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request Timeout"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Payload Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Attach a file to the property item",
+        "tags": [
+          "Attachments"
         ]
       }
     },
@@ -65357,6 +66119,175 @@
         "summary": "Save the vehicle's details (requires the lock while someone else may hold it); 200 with the fields that changed and the cross-references",
         "tags": [
           "Vehicles"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/attachments": {
+      "get": {
+        "description": "Needs records.read and the vehicle; one you may not see is a 404. Your agency's files only. A file that may name a protected victim is listed as withheld (its id, sequence, reference, type and date added; every other value null) when your records.pseudonym does not cover its report. includeRemoved lists removed files too, for a holder of records.delete. newFilesWithheld says that a file you add here now would be withheld from you at once: the upload dialog says so before the file is sent.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeRemoved",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentListDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "The vehicle's attachments, in sequence order",
+        "tags": [
+          "Attachments"
+        ]
+      },
+      "post": {
+        "description": "multipart/form-data: one file part named file and, as text, typeCode (an AttachmentType picklist code), title (1 to 120 characters, one line), description (up to 2,000) and takenAt (an instant with its offset, not in the future), in any order. What the file is is decided by its bytes, never its name or declared type. Needs records.write and the vehicle's own write rules. 201 with the attachment (shown as withheld when it may name a protected victim and your records.pseudonym does not cover the report). Refused before anything runs, with no audit row: a body that is not the form (400 invalid-upload), a takenAt without its offset (400 validation on TakenAtUtc), a file over the server's 100 MB (413 too-large), a third upload of yours at once or past the server's 8 (429 upload-busy), and a body still arriving after 900 seconds (408 upload-timeout). Then, audited: a file over the agency's limit or a demo account's (413 too-large), a kind the agency does not take (415 attachment-kind-not-allowed), the record full (422 attachment-limit-reached), the details (400 validation), the record's lock (409) and lifecycle (422). GET /agency/settings gives attachmentFileKinds and attachmentMaxFileMegabytes.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachmentUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentDto"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request Timeout"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Payload Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Attach a file to the vehicle",
+        "tags": [
+          "Attachments"
         ]
       }
     },

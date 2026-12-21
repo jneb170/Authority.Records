@@ -9,9 +9,11 @@ using Microsoft.Net.Http.Headers;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Attachments.Commands.AddAttachment;
+using Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Commands.DownloadAttachment;
 using Modules.Records.Application.Attachments.Commands.RemoveAttachment;
 using Modules.Records.Application.Attachments.Commands.RestoreAttachment;
+using Modules.Records.Application.Attachments.Commands.UnclearAttachmentOfProtectedNames;
 using Modules.Records.Application.Attachments.Queries.GetAttachment;
 using Modules.Records.Application.Attachments.Queries.GetAttachmentContent;
 using Modules.Records.Application.Attachments.Queries.GetAttachmentsByOwner;
@@ -23,8 +25,9 @@ namespace Modules.Records.UI.Api;
 
 /// <summary>
 /// Files on records over HTTP (roadmap 1.8, PR 5, "HTTP API"): the list and the upload under each report owner
-/// (<c>/incidents</c>, <c>/arrests</c>, <c>/citations</c>, <c>/cases</c>; the index records' come with PR 4c, A1), and a file's
-/// details, edit, content, download, removal and restore under <c>/attachments/{id}</c>. Each route sends the MediatR request
+/// (<c>/incidents</c>, <c>/arrests</c>, <c>/citations</c>, <c>/cases</c>, and since PR 4c <c>/names</c>, <c>/locations</c>,
+/// <c>/property</c> and <c>/vehicles</c>), and a file's details, edit, content, download, removal, restore and clearing under
+/// <c>/attachments/{id}</c>. Each route sends the MediatR request
 /// of PR 4a or 4b and decides nothing itself: the owner check, the pseudonym rule, the permissions, the owner's lock and
 /// lifecycle, the agency's limits and kinds, the demo's, the scan, the hash and the audit are the requests'.
 /// </summary>
@@ -63,6 +66,10 @@ public static class AttachmentApiEndpoints
         Owner(api, "arrests", AttachmentOwnerTypes.Arrest, "arrest", uploads);
         Owner(api, "citations", AttachmentOwnerTypes.Citation, "citation", uploads);
         Owner(api, "cases", AttachmentOwnerTypes.Case, "case", uploads);
+        Owner(api, "names", AttachmentOwnerTypes.Name, "name", uploads);
+        Owner(api, "locations", AttachmentOwnerTypes.Location, "location", uploads);
+        Owner(api, "property", AttachmentOwnerTypes.Property, "property item", uploads);
+        Owner(api, "vehicles", AttachmentOwnerTypes.Vehicle, "vehicle", uploads);
 
         var attachments = api.MapGroup("/attachments").WithTags("Attachments");
 
@@ -134,6 +141,43 @@ public static class AttachmentApiEndpoints
             .WithSummary("Restore a removed attachment")
             .WithDescription("Needs records.delete and the record's write rules. Refused (422 attachment-limit-reached) when the record "
                 + "already holds as many attachments as the agency allows.");
+
+        attachments.MapPost("/{id:guid}/clear-protected-names", async (Guid id,
+                    [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ClearProtectedNamesRequest? request, ISender sender,
+                    CancellationToken ct) =>
+            {
+                await sender.Send(new ClearAttachmentOfProtectedNamesCommand(id, request?.PseudonymsRecordedUpToUtc?.UtcDateTime ?? default), ct);
+                return TypedResults.NoContent();
+            })
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithSummary("Confirm a file withheld for a protected victim neither names nor shows one")
+            .WithDescription("Needs records.pseudonym covering the file's report. An incident's or a case's file only, while a victim "
+                + "pseudonym is in force on its incident (mayNameProtectedVictim): users without records.pseudonym then see it, until "
+                + "a pseudonym is recorded on the report after the clearance. A name's file (it stands for the victim), an arrest's, a "
+                + "removed one, one with nothing to clear or already cleared are refused (422). { \"pseudonymsRecordedUpToUtc\": ... } is "
+                + "the file's value as you saw it: a pseudonym recorded since refuses the clearing (422 attachment.clear.changed). "
+                + "A file withheld from you is a 404. "
+                + "Allowed while the report waits for review: it changes who may see the file, not the report.");
+
+        attachments.MapPost("/{id:guid}/unclear-protected-names", async (Guid id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ReasonRequest? request, ISender sender,
+                    CancellationToken ct) =>
+            {
+                await sender.Send(new UnclearAttachmentOfProtectedNamesCommand(id, request?.Reason ?? string.Empty), ct);
+                return TypedResults.NoContent();
+            })
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .WithSummary("Withdraw a file's clearance, with the reason")
+            .WithDescription("{ \"reason\": \"...\" }, 5 to 500 characters. Needs records.pseudonym covering the file's report. The file is "
+                + "withheld again from users without records.pseudonym wherever a pseudonym is in force on its report. A file not "
+                + "cleared is refused (422).");
 
         return attachments;
     }
@@ -318,12 +362,19 @@ public static class AttachmentApiEndpoints
         }
     }
 
-    /// <summary>The record whose lock a change to its files needs: an arrest's or a citation's past draft (D6); an incident's for its read.</summary>
+    /// <summary>
+    /// The record whose lock refuses a change to its files: an arrest's or a citation's past draft (D6), an incident's for its
+    /// read, and a name's, location's, property item's or vehicle's while another user holds it (PR 4c).
+    /// </summary>
     private static LockedRecord? LockedOwner(string ownerType, Guid ownerId, ISender sender) => ownerType switch
     {
         AttachmentOwnerTypes.Incident => IncidentApiEndpoints.Locked(ownerId, sender),
         AttachmentOwnerTypes.Arrest => ArrestApiEndpoints.Locked(ownerId, sender),
         AttachmentOwnerTypes.Citation => CitationApiEndpoints.Locked(ownerId, sender),
+        AttachmentOwnerTypes.Name => NameApiEndpoints.Locked(ownerId, sender),
+        AttachmentOwnerTypes.Location => LocationApiEndpoints.Locked(ownerId, sender),
+        AttachmentOwnerTypes.Property => PropertyApiEndpoints.Locked(ownerId, sender),
+        AttachmentOwnerTypes.Vehicle => VehicleApiEndpoints.Locked(ownerId, sender),
         _ => null,
     };
 

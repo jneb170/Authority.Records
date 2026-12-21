@@ -11,8 +11,8 @@ with up to three review rounds, one of them on a model other than Opus. The stop
 
 ## Progress
 
-- [ ] **PR 1: ethnicity on the citation's defendant, the combined category on the Texas form, the complaint line.**
-      Opus 5.5 `xhigh`. Packet: [`citation-race-or-ethnicity.md`](../build-packets/citation-race-or-ethnicity.md).
+- [x] **PR 1: ethnicity on the citation's defendant, the combined category on the Texas form, the complaint line.**
+      Opus 5.5 `xhigh`. Built: #817 (see "As built" below; the packet is gone).
 
 ## What the law says (read 20 December 2026)
 
@@ -100,3 +100,48 @@ Made by the attack on 20 December 2026; the owner's answer to its question 2 is 
   it (1.17 A14).
 - A printed written warning, which would carry the same complaint line (1.17 A14).
 - Any change to what an arrest prints or reports: its NIBRS arrestee ethnicity is a separate answer and stays one.
+
+## As built
+
+PR 1 (#817), on `master` `77db7c4`.
+
+- **The ethnicity.** `EthnicityId` (nullable) on `CitationNameSnapshot` and `ArrestNameSnapshot`, beside `RaceId`, in
+  every copy from the name and every save, and on `NameSnapshotInput`, `NameSnapshotDto` and `NameSnapshotRequest`
+  (left out, it is cleared, as every other snapshot field is). Each save holds it to the agency's `Ethnicity` picklist
+  as the race is held to `Race`. Migration `CitationAndArrestSnapshotEthnicity` adds the two columns; earlier rows read
+  null. On a Texas agency's print the RACE box follows decision 2 for every citation, an issued one reprinted included:
+  a race `A`, `P` or `I` that printed as its label cut to twelve characters now prints its category's short form, and
+  race `U` now prints blank. The demo's seeded citations keep their defendants' ethnicity on a re-save.
+- **The category.** `CitationRaceOrEthnicity` (`Modules.Records.Domain/Common`) works it out from the two codes, as
+  decision 2 says; codes compare exactly (the picklist stores NCIC's capitals). `StateProfile` gains
+  `CitationRaceOrEthnicityAuthority` (Texas: Transportation Code sec. 543.202(a)) and `HasCitationRaceOrEthnicityList`;
+  `GetCitationPrintNoticesQuery`'s `RaceOrEthnicityCategory` carries it to the print, which reads the codes through the
+  new `GetPicklistItemCodesByIdsQuery` (`picklist.read`).
+- **The RACE box.** The words do not fit, so the box prints a short form: `Am Ind/AK`, `Asian/PI`, `Black`, `White`,
+  `Hispanic`. To fit the longest, the defendant row's relative widths moved from AGE 1.0, RACE 1.2, HT 0.9, WT 0.9 to
+  AGE 0.85, RACE 1.6, HT 0.7, WT 0.85 (checked on a rendered 4-inch strip with a three-digit age and weight). Unknown
+  (race `U` with no Hispanic ethnicity) or unanswered prints blank; an agency-added race item (a code that is not
+  NCIC's) prints its label, as before. Outside Texas the box prints the race's label as it always did.
+- **The issue element.** `DefendantRaceOrEthnicity` ("Defendant's race or ethnicity") in `CitationIssueRequirements.Optional`
+  after the date of birth, not recommended. In a state with the combined list (Texas) it is met as decision 4 says, by a
+  race and ethnicity that give one of the five categories (race `A`, `P`, `I`, `B` or `W`, or the ethnicity `H`): an
+  agency's own race item without `H` does not meet it, since the form would print a word that is none of the five.
+  Decision 4 does not say what it means elsewhere; there (`CitationIssuePolicy.RaceOrEthnicityFromStateList` false) any
+  stated race or ethnicity meets it: a race other than `U`, the agency's own items included, or the ethnicity `H` or
+  `N`. A business defendant never needs it. The citation screen takes the person to the Race field.
+- **The complaint line.** `CitationComplaintPhone` (at most 30 characters: three to fifteen digits with spaces, dashes,
+  dots or brackets, an optional leading +, an extension as "ext. 12" or "x12"), `CitationComplaintMailingAddress`
+  (one line, at most 150) and `CitationComplaintEmail` (one address, at most 100), each `IdentifiesAgency` (never
+  exported, an import leaves it), `UnsetMeans` "Not printed", applying where
+  `StateProfile.CitationComplaintContactAuthority` is set (Texas: art. 2B.0053(b)(4)); the shapes are in
+  `CitationComplaintContact`. Each resolves to nothing outside such a state, whatever is stored, so a value kept from
+  before a move out of Texas never prints. The line prints last in the NOTICE TO DEFENDANT box (beside the form on
+  Letter, under it on the 4-inch strip), not on the form's face: "**Compliments or complaints:** Telephone
+  972-555-0100; mail ...; e-mail ...", with only those set and no closing period (it would read as part of the e-mail
+  address); with none set and no other notice, the box is not
+  printed. All three at their longest still fit the Letter page beside the longest offense. The demo agency's values
+  are 972-555-0100, a ZIP code of 00000 and an address at `police.example`.
+- **The print's settings.** `GetCitationPrintNoticesHandler` now reads every setting it prints through `AgencySettings`
+  (the fine alternatives notice resolves as before).
+- **The screens.** Ethnicity beside Race in the citation's defendant section and the arrest's person block, and in
+  the citation's read view.

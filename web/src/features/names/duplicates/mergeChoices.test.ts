@@ -27,6 +27,7 @@ const side = (over: Partial<MergeSide> = {}): MergeSide => ({
   involvements: 3,
   nibrsSegments: 1,
   photos: 1,
+  attachments: 0,
   detailRows: 4,
   protectionOrders: null,
   warrants: null,

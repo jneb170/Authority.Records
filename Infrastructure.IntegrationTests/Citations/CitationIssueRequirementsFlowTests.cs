@@ -19,6 +19,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Persistence;
 
@@ -132,6 +133,70 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
 
         Assert.Equal(CitationIssueRequirements.VehiclePlate, Assert.Single(ex.Problems).Code);
+    }
+
+    [Theory]
+    [InlineData("TX")]
+    [InlineData("CO")]
+    public async Task AgencySetting_RaceOrEthnicity_NeedsTheStatesCategory_OrAStatedOneElsewhere(string state)
+    {
+        // The readiness projection (CitationIssueReadiness.FactsRows) reads the codes in the database, as
+        // CitationRaceOrEthnicity.GivesCategory (Texas, whose citation prints one of five categories) or IsStated (a state
+        // with no combined list) does in memory: held to it for every pair below.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, state));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationIssueRequiredFields, "ViolationStatute,OfficerIdentifier,DefendantRaceOrEthnicity"));
+        var texas = StateProfile.FromConfigValue(state).HasCitationRaceOrEthnicityList;
+        Assert.Equal(state == "TX", texas);
+        var races = new (string Code, string Label)[] { ("W", "White"), ("A", "Asian"), ("U", "Unknown"), ("O", "Other (agency's own)") };
+        var ethnicities = new (string Code, string Label)[] { ("H", "Hispanic or Latino"), ("N", "Not Hispanic or Latino"), ("U", "Unknown") };
+        var raceIds = new Dictionary<string, Guid>();
+        var ethnicityIds = new Dictionary<string, Guid>();
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var order = 0;
+            foreach (var (code, label) in races)
+            {
+                var item = new PicklistItem(_jurisdictionId, _agencyId, PicklistTypes.Race, code, label, sortOrder: ++order);
+                db.PicklistItems.Add(item);
+                raceIds[code] = item.Id;
+            }
+            foreach (var (code, label) in ethnicities)
+            {
+                var item = new PicklistItem(_jurisdictionId, _agencyId, PicklistTypes.Ethnicity, code, label, sortOrder: ++order);
+                db.PicklistItems.Add(item);
+                ethnicityIds[code] = item.Id;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var citationId = await CreateCitationAsync();
+        var save = CompleteSave(citationId);
+        async Task<List<string>> ProblemsWith(Guid? race, Guid? ethnicity)
+        {
+            await Send(Versioned(save with { AtTimeOfName = save.AtTimeOfName! with { RaceId = race, EthnicityId = ethnicity } }));
+            return (await Send(new GetCitationIssueProblemsQuery(citationId)))!.Select(p => p.Code).ToList();
+        }
+
+        string?[] raceCodes = [null, .. races.Select(r => r.Code)];
+        string?[] ethnicityCodes = [null, .. ethnicities.Select(e => e.Code)];
+        var met = 0;
+        foreach (var race in raceCodes)
+        foreach (var ethnicity in ethnicityCodes)
+        {
+            var problems = await ProblemsWith(race is null ? null : raceIds[race], ethnicity is null ? null : ethnicityIds[ethnicity]);
+            var meets = texas ? CitationRaceOrEthnicity.GivesCategory(race, ethnicity) : CitationRaceOrEthnicity.IsStated(race, ethnicity);
+            var expected = meets ? [] : new List<string> { CitationIssueRequirements.DefendantRaceOrEthnicity };
+            Assert.True(expected.SequenceEqual(problems), $"race {race ?? "none"}, ethnicity {ethnicity ?? "none"}: {string.Join(", ", problems)}");
+            met += expected.Count == 0 ? 1 : 0;
+        }
+        // Texas: W and A with any ethnicity (8), and H with no race, U or O (3). Elsewhere: W, A and O with any ethnicity
+        // (12), and H or N with no race or U (4).
+        Assert.Equal(texas ? 11 : 16, met);
+
+        await ProblemsWith(raceIds["W"], null);
+        await Send(new IssueCitationCommand(citationId));
+        Assert.True(await IsIssuedAsync(citationId));
     }
 
     [Fact]

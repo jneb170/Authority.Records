@@ -3,6 +3,7 @@ using Modules.Records.Application.Names.Merging;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Charges;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -337,15 +338,9 @@ public static class CaseFilingSupport
     public static async Task<(bool ChecklistBlocks, int InCustodyDays)> GetSettingsAsync(
         IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        string[] keys = [ConfigurationKeys.CaseFilingChecklistMode, ConfigurationKeys.CaseFilingInCustodyDays];
-        var values = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
-            .Select(c => new { c.Key, c.Value })
-            .ToListAsync(cancellationToken);
-        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value?.Trim();
-
-        var days = int.TryParse(Value(ConfigurationKeys.CaseFilingInCustodyDays), out var d) && d is >= 0 and <= 30 ? d : ConfigurationKeys.DefaultCaseFilingInCustodyDays;
-        return (CaseFilingChecklistModes.Blocks(Value(ConfigurationKeys.CaseFilingChecklistMode)), days);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        return (CaseFilingChecklistModes.Blocks(settings.Effective(ConfigurationKeys.CaseFilingChecklistMode)),
+            settings.EffectiveInt(ConfigurationKeys.CaseFilingInCustodyDays));
     }
 
     /// <summary>Saves a filing change, turning a lost race into a message.</summary>
