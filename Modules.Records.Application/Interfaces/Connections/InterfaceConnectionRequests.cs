@@ -70,7 +70,10 @@ public sealed record InterfaceAgreementDto(
 /// </summary>
 /// <param name="ConnectorAvailable">False when its connector is no longer in this release or not offered to the agency's state.</param>
 /// <param name="AgreementMissing">What the agreement lacks, when the connector needs one (D3); empty otherwise.</param>
-/// <param name="AgreementReviewIsDue">The agreement's review date has passed (CJIS CA-3 c): it cannot go live until the review is recorded.</param>
+/// <param name="AgreementReviewIsDue">
+/// The agreement's review date has passed (CJIS CA-3 c), on a connection not retired: a live one keeps running and should be
+/// reviewed; one whose connector needs an agreement cannot go live again until the review is recorded (<paramref name="BeforeLive"/>).
+/// </param>
 public sealed record InterfaceConnectionDto(
     Guid Id,
     string Name,
@@ -90,7 +93,10 @@ public sealed record InterfaceConnectionDto(
 /// <summary>One change in a connection's history (D2): when, by whom, what.</summary>
 public sealed record InterfaceConnectionChangeDto(DateTime ChangedAtUtc, Guid ChangedByUserId, string ChangedBy, string Kind, string Summary);
 
-/// <summary>The agreement as a request sends it (D3). A review date left out is three years after the date signed.</summary>
+/// <summary>
+/// The agreement as a request sends it (D3). A review date left out is three years after the date signed; the date signed is
+/// today or earlier and the review date at most three years from today, on the agency's date (CJIS CA-3 c).
+/// </summary>
 public sealed record InterfaceAgreementInput(
     [property: AuditRedact(AuditMask.FreeText)] string? OtherParty,
     string? OtherPartyOri,
@@ -272,10 +278,10 @@ internal static class InterfaceConnectionRules
 
     /// <summary>
     /// Whether the agreement's review date has passed, on the agency's date (CJIS CA-3 c): the same test
-    /// <see cref="InterfaceConnection.Activate"/> refuses on.
+    /// <see cref="InterfaceConnection.Activate"/> refuses on. Never for a retired connection, which runs under nothing.
     /// </summary>
     public static bool ReviewIsDue(InterfaceConnection connection, DateOnly agencyToday) =>
-        connection.AgreementReviewDue is { } due && due < agencyToday;
+        connection.Status != InterfaceConnectionStatus.Retired && connection.AgreementReviewDue is { } due && due < agencyToday;
 
     /// <summary>Today in the agency's time zone.</summary>
     public static DateOnly AgencyToday(AgencySettings settings, TimeProvider clock) =>
@@ -452,13 +458,12 @@ public sealed class RecordInterfaceAgreementHandler(
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
         var connector = InterfaceConnectionRules.Available(registry, connection.ConnectorKey, settings.State);
         var input = request.Agreement;
-        var reviewDue = input.ReviewDue ?? input.SignedOn?.AddYears(InterfaceConnection.DefaultReviewYears);
         connection.RecordAgreement(
             new InterfaceAgreement(input.OtherParty, input.OtherPartyOri, input.DestinationKind, input.KindConfirmedBy, input.SignedOn,
-                reviewDue, input.VendorCloud, input.SecurityAddendumSigned, input.NoOtherUseOfData),
-            // With its connector gone the agreement is kept complete as recorded: only a connection that runs needs it.
+                input.ReviewDue, input.VendorCloud, input.SecurityAddendumSigned, input.NoOtherUseOfData),
+            // With its connector gone the agreement is not held to completeness: only a connection that runs needs it.
             connector is { Descriptor.NeedsAgreement: true } ? connector.Descriptor.DestinationKind : null,
-            tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+            InterfaceConnectionRules.AgencyToday(settings, clock), tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync(cancellationToken);
         return connection.Version;
     }

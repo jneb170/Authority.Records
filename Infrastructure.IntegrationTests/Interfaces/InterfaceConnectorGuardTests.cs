@@ -95,6 +95,24 @@ public sealed class InterfaceConnectorGuardTests
         Assert.Contains("loopback", refusal.Message);
     }
 
+    [Fact]
+    public void A_message_type_goes_one_way_and_a_connector_declares_the_catalogs_own()
+    {
+        Assert.All(InterfaceMessageTypes.All,
+            t => Assert.True(t.Direction is InterfaceDirection.Inbound or InterfaceDirection.Outbound, $"{t.Key} goes {t.Direction}"));
+
+        // A copy that claims another direction is judged by the catalog's entry, and refused.
+        var turned = LoopbackConnector.Declared with
+        {
+            Direction = InterfaceDirection.Inbound,
+            DestinationKind = InterfaceDestinationKind.ReceivesNothing,
+            MessageTypes = [InterfaceMessageTypes.LoopbackTest with { Direction = InterfaceDirection.Inbound }],
+        };
+        Assert.Contains(turned.Problems(), p => p.Contains("differs from the catalog"));
+        Assert.Contains((LoopbackConnector.Declared with { ReachesRealSystem = true, NeedsAgreement = true }).Problems(),
+            p => p.Contains("runs inside this server"));
+    }
+
     private sealed class Declared(InterfaceConnectorDescriptor descriptor) : IInterfaceConnector
     {
         public InterfaceConnectorDescriptor Descriptor => descriptor;

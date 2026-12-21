@@ -195,6 +195,10 @@ builder.Services.AddTestClock(builder.Environment);
 
 var app = builder.Build();
 
+// Roadmap 1G.0 (D1): the connector registry is built now, so a connector whose descriptor is incomplete, or a key used twice,
+// stops the host at start (and a deploy rolls back) rather than failing the first interface request.
+app.Services.GetRequiredService<Modules.Records.Application.Interfaces.IInterfaceConnectorRegistry>();
+
 // First, so every response (error pages, static files, redirects) carries the headers (issue #133).
 app.UseMiddleware<SecurityHeadersMiddleware>();
 

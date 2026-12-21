@@ -76,8 +76,9 @@ public static class InterfaceApiEndpoints
             .Produces<InterfaceConnectionDto>()
             .WithSummary("Record the information exchange agreement a connection runs under")
             .WithDescription("Needs interface.configure. Replaces the whole agreement: the other party and its ORI, what the other party "
-                + "is in law (it must be the connector's kind of destination) and who of the agency confirmed it, the date signed and the "
-                + "next review (three years after signing when left out) and, for a vendor's cloud, the CJIS Security Addendum and no "
+                + "is in law (it must be the connector's kind of destination) and who of the agency confirmed it, the date signed (today "
+                + "or earlier) and the next review (three years after signing when left out, and never more than three years from "
+                + "today: interface.agreement.review-due) and, for a vendor's cloud, the CJIS Security Addendum and no "
                 + "other use of the data. A connector to another party's system goes live only with it complete; a live or paused "
                 + "connection's agreement cannot be left incomplete.");
 

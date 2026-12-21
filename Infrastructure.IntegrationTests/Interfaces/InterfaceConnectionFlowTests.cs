@@ -228,6 +228,82 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task The_agreements_dates_are_judged_on_the_agencys_date_not_the_servers()
+    {
+        // 03:00 UTC on 22 December is 21:00 on 21 December in Chicago: the agency is still on the 21st.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.TimeZoneId, "America/Chicago"));
+        _host.LiveTraffic = true;
+        _clock.Now = new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero);
+        var connection = await InTestAsync("test-jail");
+
+        var refusal = await Assert.ThrowsAsync<DomainException>(() => Send(new RecordInterfaceAgreementCommand(
+            connection.Id, Agreement(signed: new DateOnly(2026, 12, 22)), connection.Version)));
+        Assert.Equal("interface.agreement.signed-on", refusal.Code);
+
+        await Send(new RecordInterfaceAgreementCommand(
+            connection.Id, Agreement(signed: new DateOnly(2023, 12, 21), review: new DateOnly(2026, 12, 21)), connection.Version));
+        connection = await Send(new GetInterfaceConnectionQuery(connection.Id));
+        Assert.False(connection.AgreementReviewIsDue);
+        await Send(new ActivateInterfaceConnectionCommand(connection.Id, connection.Version));
+        connection = await Send(new GetInterfaceConnectionQuery(connection.Id));
+        Assert.Equal(InterfaceConnectionStatus.Live, connection.Status);
+        await Send(new PauseInterfaceConnectionCommand(connection.Id, connection.Version));
+
+        // 01:00 on the 22nd in Chicago: the review date has passed.
+        _clock.Now = new DateTimeOffset(2026, 12, 22, 7, 0, 0, TimeSpan.Zero);
+        connection = await Send(new GetInterfaceConnectionQuery(connection.Id));
+        Assert.True(connection.AgreementReviewIsDue);
+        refusal = await Assert.ThrowsAsync<DomainException>(() => Send(new ActivateInterfaceConnectionCommand(connection.Id, connection.Version)));
+        Assert.Equal("interface.agreement-review-due", refusal.Code);
+    }
+
+    [Fact]
+    public async Task A_live_connections_agreement_stays_complete_but_one_whose_connector_is_gone_is_not_held_to_it()
+    {
+        _host.LiveTraffic = true;
+        var connection = await InTestAsync("test-jail");
+        await Send(new RecordInterfaceAgreementCommand(connection.Id, Agreement(), connection.Version));
+        connection = await Send(new GetInterfaceConnectionQuery(connection.Id));
+        await Send(new ActivateInterfaceConnectionCommand(connection.Id, connection.Version));
+        connection = await Send(new GetInterfaceConnectionQuery(connection.Id));
+
+        foreach (var incomplete in new[]
+                 {
+                     Agreement() with { OtherPartyOri = null },
+                     Agreement() with { DestinationKind = InterfaceDestinationKind.Prosecutor },
+                 })
+        {
+            var refusal = await Assert.ThrowsAsync<DomainException>(
+                () => Send(new RecordInterfaceAgreementCommand(connection.Id, incomplete, connection.Version)));
+            Assert.Equal("interface.agreement-missing", refusal.Code);
+        }
+        Assert.Equal("TX2270000", (await Send(new GetInterfaceConnectionQuery(connection.Id))).Agreement.OtherPartyOri);
+
+        await using (var db = CreateDb())
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "UPDATE \"InterfaceConnections\" SET \"ConnectorKey\" = 'withdrawn' WHERE \"Id\" = {0}", connection.Id);
+        }
+        await Send(new RecordInterfaceAgreementCommand(connection.Id, Agreement() with { OtherPartyOri = null }, connection.Version));
+        Assert.Null((await Send(new GetInterfaceConnectionQuery(connection.Id))).Agreement.OtherPartyOri);
+    }
+
+    [Fact]
+    public async Task Switching_the_second_person_rule_needs_interface_activate_and_the_others_interface_configure()
+    {
+        // D35: who may switch the rule off decides who may put a change live alone, so admin.config is not enough.
+        ActWith(new HashSet<string> { Permissions.AdminConfig, Permissions.InterfaceRead, Permissions.InterfaceConfigure });
+        await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(
+            () => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.InterfaceSecondPersonActivates, "On")));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.InterfaceSendTries, "5"));
+
+        ActWith(new HashSet<string> { Permissions.AdminConfig, Permissions.InterfaceRead, Permissions.InterfaceActivate });
+        await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(
+            () => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.InterfaceSendTries, "6")));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.InterfaceSecondPersonActivates, "On"));
+    }
+
+    [Fact]
     public async Task With_the_second_person_rule_on_the_last_editor_cannot_put_a_change_live()
     {
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.InterfaceSecondPersonActivates, "On"));

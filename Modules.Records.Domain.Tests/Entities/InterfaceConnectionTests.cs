@@ -157,7 +157,7 @@ public sealed class InterfaceConnectionTests
         Assert.Equal("interface.agreement-missing", missing.Code);
         Assert.Contains("the other party's ORI", missing.Message);
 
-        connection.RecordAgreement(Complete(), InterfaceDestinationKind.Jail, Admin, Now);
+        connection.RecordAgreement(Complete(), InterfaceDestinationKind.Jail, Today, Admin, Now);
         connection.Activate(Activation(needsAgreement: true));
         Assert.Equal(InterfaceConnectionStatus.Live, connection.Status);
     }
@@ -184,7 +184,7 @@ public sealed class InterfaceConnectionTests
     public void An_agreement_past_its_review_date_keeps_the_connection_from_going_live()
     {
         var connection = InTest();
-        connection.RecordAgreement(Complete(review: new DateOnly(2026, 12, 20)), InterfaceDestinationKind.Jail, Admin, Now);
+        connection.RecordAgreement(Complete(review: new DateOnly(2026, 12, 20)), InterfaceDestinationKind.Jail, Today, Admin, Now);
 
         Assert.Equal("interface.agreement-review-due", Code(() => connection.Activate(Activation(needsAgreement: true))));
         connection.Activate(Activation(needsAgreement: true, today: new DateOnly(2026, 12, 20)));
@@ -195,13 +195,13 @@ public sealed class InterfaceConnectionTests
     public void A_live_connection_keeps_a_complete_agreement()
     {
         var connection = InTest();
-        connection.RecordAgreement(Complete(), InterfaceDestinationKind.Jail, Admin, Now);
+        connection.RecordAgreement(Complete(), InterfaceDestinationKind.Jail, Today, Admin, Now);
         connection.Activate(Activation(needsAgreement: true));
 
         Assert.Equal("interface.agreement-missing",
-            Code(() => connection.RecordAgreement(Complete() with { OtherPartyOri = null }, InterfaceDestinationKind.Jail, Admin, Now)));
+            Code(() => connection.RecordAgreement(Complete() with { OtherPartyOri = null }, InterfaceDestinationKind.Jail, Today, Admin, Now)));
         // A connector that needs none takes any agreement.
-        connection.RecordAgreement(Complete() with { OtherPartyOri = null }, null, Admin, Now);
+        connection.RecordAgreement(Complete() with { OtherPartyOri = null }, null, Today, Admin, Now);
         Assert.Null(connection.AgreementOtherPartyOri);
     }
 
@@ -212,7 +212,7 @@ public sealed class InterfaceConnectionTests
 
         connection.RecordAgreement(
             Complete() with { OtherParty = "  Example County  ", KindConfirmedBy = " ", SecurityAddendumSigned = true, NoOtherUseOfData = true },
-            null, OtherAdmin, Now);
+            null, Today, OtherAdmin, Now);
 
         Assert.Equal("Example County", connection.AgreementOtherParty);
         Assert.Equal("TX2270000", connection.AgreementOtherPartyOri);
@@ -230,11 +230,11 @@ public sealed class InterfaceConnectionTests
     public void An_agreement_that_does_not_change_records_nothing()
     {
         var connection = Create();
-        connection.RecordAgreement(Complete(), null, Admin, Now);
+        connection.RecordAgreement(Complete(), null, Today, Admin, Now);
         var changes = connection.Changes.Count;
         connection.ClearDomainEvents();
 
-        connection.RecordAgreement(Complete() with { OtherPartyOri = "TX2270000" }, null, OtherAdmin, Now);
+        connection.RecordAgreement(Complete() with { OtherPartyOri = "TX2270000" }, null, Today, OtherAdmin, Now);
 
         Assert.Equal(changes, connection.Changes.Count);
         Assert.Empty(connection.DomainEvents);
@@ -246,13 +246,35 @@ public sealed class InterfaceConnectionTests
     {
         var connection = Create();
 
-        Assert.Equal("interface.agreement.ori", Code(() => connection.RecordAgreement(Complete() with { OtherPartyOri = "TX22" }, null, Admin, Now)));
+        Assert.Equal("interface.agreement.ori", Code(() => connection.RecordAgreement(Complete() with { OtherPartyOri = "TX22" }, null, Today, Admin, Now)));
         Assert.Equal("interface.agreement.review-due", Code(() => connection.RecordAgreement(
-            Complete(signed: new DateOnly(2026, 6, 1), review: new DateOnly(2026, 6, 1)), null, Admin, Now)));
+            Complete(signed: new DateOnly(2026, 6, 1), review: new DateOnly(2026, 6, 1)), null, Today, Admin, Now)));
         Assert.Equal("interface.agreement.other-party", Code(() => connection.RecordAgreement(
-            Complete() with { OtherParty = new string('p', InterfaceConnection.OtherPartyMaxLength + 1) }, null, Admin, Now)));
+            Complete() with { OtherParty = new string('p', InterfaceConnection.OtherPartyMaxLength + 1) }, null, Today, Admin, Now)));
         Assert.Equal("interface.agreement.kind", Code(() => connection.RecordAgreement(
-            Complete() with { DestinationKind = (InterfaceDestinationKind)999 }, null, Admin, Now)));
+            Complete() with { DestinationKind = (InterfaceDestinationKind)999 }, null, Today, Admin, Now)));
+    }
+
+    [Fact]
+    public void An_agreement_is_dated_no_later_than_today_and_reviewed_within_three_years_of_today()
+    {
+        // CJIS CA-3 c: reviewed at least every three years, so no review date further off than that; and an agreement is
+        // recorded once it is signed. Measured from today, so a review can move the date more than three years past signing.
+        var connection = Create();
+
+        Assert.Equal("interface.agreement.signed-on", Code(() => connection.RecordAgreement(
+            Complete(signed: Today.AddDays(1), review: Today.AddYears(1)), null, Today, Admin, Now)));
+        Assert.Equal("interface.agreement.signed-on", Code(() => connection.RecordAgreement(
+            Complete(signed: DateOnly.MaxValue) with { ReviewDue = null }, null, Today, Admin, Now)));
+        Assert.Equal("interface.agreement.review-due", Code(() => connection.RecordAgreement(
+            Complete(signed: new DateOnly(2015, 1, 1), review: new DateOnly(2099, 12, 31)), null, Today, Admin, Now)));
+        Assert.Equal("interface.agreement.review-due", Code(() => connection.RecordAgreement(
+            Complete(review: Today.AddYears(3).AddDays(1)), null, Today, Admin, Now)));
+
+        connection.RecordAgreement(Complete(signed: new DateOnly(2020, 3, 1), review: Today.AddYears(3)), null, Today, Admin, Now);
+        Assert.Equal(Today.AddYears(3), connection.AgreementReviewDue);
+        connection.RecordAgreement(Complete(signed: Today) with { ReviewDue = null }, null, Today, Admin, Now);
+        Assert.Equal(Today.AddYears(3), connection.AgreementReviewDue);
     }
 
     [Fact]
@@ -286,7 +308,7 @@ public sealed class InterfaceConnectionTests
 
         Assert.Equal(InterfaceConnectionStatus.Retired, connection.Status);
         Assert.Equal("interface.connection.retired", Code(() => connection.Rename("Again", Admin, Now)));
-        Assert.Equal("interface.connection.retired", Code(() => connection.RecordAgreement(Complete(), null, Admin, Now)));
+        Assert.Equal("interface.connection.retired", Code(() => connection.RecordAgreement(Complete(), null, Today, Admin, Now)));
         Assert.Equal("interface.connection.retired", Code(() => connection.Activate(Activation())));
         Assert.Equal("interface.connection.retired", Code(() => connection.Pause(Admin, Now)));
         Assert.Equal("interface.connection.retired", Code(() => connection.Retire(Admin, Now)));

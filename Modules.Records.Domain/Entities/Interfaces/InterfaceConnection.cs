@@ -202,12 +202,14 @@ public sealed class InterfaceConnection : AggregateRoot, IMultiTenant, IAgencyOw
     /// <summary>
     /// Records the agreement (D3). <paramref name="requiredFor"/> is the connector's kind of destination when the connector
     /// needs one (null otherwise): a live or paused connection then keeps a complete agreement, so a change cannot leave it
-    /// running without one. An agreement that does not change records nothing.
+    /// running without one. <paramref name="agencyToday"/> bounds its dates (<see cref="Checked"/>). An agreement that does
+    /// not change records nothing.
     /// </summary>
-    public void RecordAgreement(InterfaceAgreement agreement, InterfaceDestinationKind? requiredFor, Guid byUserId, DateTime atUtc)
+    public void RecordAgreement(
+        InterfaceAgreement agreement, InterfaceDestinationKind? requiredFor, DateOnly agencyToday, Guid byUserId, DateTime atUtc)
     {
         EnsureNotRetired();
-        var next = Checked(agreement);
+        var next = Checked(agreement, agencyToday);
         var before = Agreement;
         if (next == before)
             return;
@@ -304,8 +306,14 @@ public sealed class InterfaceConnection : AggregateRoot, IMultiTenant, IAgencyOw
         return trimmed;
     }
 
-    /// <summary>The agreement with its text trimmed and its ORI in capitals; refuses text over its length.</summary>
-    public static InterfaceAgreement Checked(InterfaceAgreement agreement)
+    /// <summary>
+    /// The agreement with its text trimmed, its ORI in capitals and, when only the date signed is given, its next review
+    /// <see cref="DefaultReviewYears"/> after it. Refuses text over its length, a date signed after
+    /// <paramref name="agencyToday"/>, and a next review that is not after the date signed or is more than
+    /// <see cref="DefaultReviewYears"/> after today (CJIS CA-3 c: an agreement is reviewed at least that often, and an agency
+    /// may review it sooner, never later).
+    /// </summary>
+    public static InterfaceAgreement Checked(InterfaceAgreement agreement, DateOnly agencyToday)
     {
         var party = Blank(agreement.OtherParty);
         if (party is { Length: > OtherPartyMaxLength })
@@ -318,9 +326,15 @@ public sealed class InterfaceConnection : AggregateRoot, IMultiTenant, IAgencyOw
             throw new DomainException("interface.agreement.confirmed-by", $"Who confirmed it is at most {ConfirmedByMaxLength} characters.");
         if (!Enum.IsDefined(agreement.DestinationKind))
             throw new DomainException("interface.agreement.kind", "Choose what the other party is in law.");
-        if (agreement.SignedOn is { } signed && agreement.ReviewDue is { } due && due <= signed)
+        if (agreement.SignedOn > agencyToday)
+            throw new DomainException("interface.agreement.signed-on", "The date signed is today or earlier: record an agreement once it is signed.");
+        var reviewDue = agreement.ReviewDue ?? agreement.SignedOn?.AddYears(DefaultReviewYears);
+        if (agreement.SignedOn is { } signed && reviewDue is { } due && due <= signed)
             throw new DomainException("interface.agreement.review-due", "The next review comes after the date signed.");
-        return new InterfaceAgreement(party, ori, agreement.DestinationKind, confirmedBy, agreement.SignedOn, agreement.ReviewDue,
+        if (reviewDue > agencyToday.AddYears(DefaultReviewYears))
+            throw new DomainException("interface.agreement.review-due",
+                $"The next review is at most {DefaultReviewYears} years from today (CJIS CA-3).");
+        return new InterfaceAgreement(party, ori, agreement.DestinationKind, confirmedBy, agreement.SignedOn, reviewDue,
             agreement.VendorCloud,
             // The vendor's promises mean nothing for a system that is not a vendor's cloud.
             agreement.VendorCloud && agreement.SecurityAddendumSigned,

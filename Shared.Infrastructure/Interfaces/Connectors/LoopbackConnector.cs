@@ -10,9 +10,6 @@ public enum LoopbackAnswer
     /// <summary>Takes it and answers.</summary>
     Answer,
 
-    /// <summary>Takes it and answers twice; the second answer changes nothing.</summary>
-    AnswerTwice,
-
     /// <summary>Takes it, then answers after <see cref="LoopbackStep.Delay"/>: past the send's time-out the send has timed out, though the message arrived.</summary>
     AnswerSlowly,
 
@@ -46,8 +43,10 @@ public sealed record LoopbackReceipt(Guid MessageId, string MessageType, int Mes
 /// The loopback connector (roadmap 1G.0, the specification's "Testing plan"): a connector whose other side is inside this
 /// server. Nothing it is sent leaves the host, so it needs no agreement (D3), works while real traffic is off (D5), and is
 /// the agency's test bench and the fake every engine test sends to. Its other side follows a script per connection (answer,
-/// refuse, time out, answer twice, answer slowly; <see cref="Script"/>), answers every message not scripted, records what
-/// it took with the clock it was given, and keeps a message once however often it is handed over.
+/// refuse, time out, answer slowly; <see cref="Script"/>), answers every message not scripted, records what it took with the
+/// clock it was given, and keeps a message once however often it is handed over: a second hand-over is answered as already
+/// held. An answer that arrives apart from its send, and so can arrive twice, comes with PR 12b's delivery worker, which adds
+/// that step to the script.
 /// </summary>
 /// <remarks>
 /// What it holds is in memory only, for the last <see cref="KeptPerConnection"/> messages of each connection, and is gone on
@@ -106,7 +105,7 @@ public sealed class LoopbackConnector(TimeProvider clock, ILogger<LoopbackConnec
         var step = NextStep(context.ConnectionId);
         var outcome = step.Answer switch
         {
-            LoopbackAnswer.Answer or LoopbackAnswer.AnswerTwice => Take(delivery, context),
+            LoopbackAnswer.Answer => Take(delivery, context),
             LoopbackAnswer.AnswerSlowly when step.Delay < context.Timeout => Take(delivery, context),
             LoopbackAnswer.AnswerSlowly => TookButTimedOut(delivery, context),
             LoopbackAnswer.NoAnswer => InterfaceDeliveryOutcome.Retry(InterfaceFailureCause.NoAnswer, "The other system did not answer."),

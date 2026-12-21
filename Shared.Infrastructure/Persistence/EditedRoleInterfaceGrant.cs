@@ -16,7 +16,10 @@ namespace Shared.Infrastructure.Persistence;
 /// migration found for <c>reports.run</c>;</item>
 /// <item>an edited Records, Records supervisor, Supervisor or Investigator role gets <c>call.remarks</c>, as its default holds
 /// it: restricted access (<see cref="RolePermissions.RestrictedAccess"/>), which no administrator holds by default, so nobody
-/// could add it to the role (as the 1.15 step gave <c>nibrs.submit</c>); with <c>call.read</c>, which it requires (D35).</item>
+/// could add it to the role (as the 1.15 step gave <c>nibrs.submit</c>); with <c>call.read</c>, which it requires (D35). A
+/// role that also holds <c>admin.users</c> or <c>admin.roles</c> is left without it, with a warning (<see cref="KeptApart"/>):
+/// restricted access is kept apart from managing users and roles ("User administration and restricted access", 1.3R), as
+/// <see cref="EditedRoleEvidenceGrant"/> keeps disposal approval, and the agency decides on its Roles page.</item>
 /// </list>
 /// What the other roles' defaults gained is not restricted access, and the administrator, holding it after this step, accepts
 /// it on the Roles page, where it shows as added to the default since (1.3R, R9).
@@ -52,11 +55,17 @@ public static class EditedRoleInterfaceGrant
         .. RemarksRoles.SelectMany(role => new (string, string, string?)[] { (role, Permissions.CallRead, null), (role, Permissions.CallRemarks, null) }),
     ];
 
+    /// <summary>The permissions kept apart from each given: restricted access from managing users and roles.</summary>
+    internal static readonly IReadOnlyDictionary<string, string[]> KeptApart = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        [Permissions.CallRemarks] = [Permissions.AdminUsers, Permissions.AdminRoles],
+    };
+
     public static Task RunAsync(IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
         => OneTimeDataStep.RunAsync(services, logger, StepKey, "Giving edited roles the interface engine's permissions (roadmap 1G.0 PR 1)",
             async (db, tenant, ct) =>
             {
-                var granted = await EditedRoleDefaultsGrant.GrantAsync(db, tenant, logger, Grants, ct);
+                var granted = await EditedRoleDefaultsGrant.GrantAsync(db, tenant, logger, Grants, ct, notWith: KeptApart);
                 foreach (var (role, added) in granted)
                     logger.LogWarning(
                         "Gave {Permissions} to the edited {Role} role of agency {AgencyId} (roadmap 1G.0 PR 1).",

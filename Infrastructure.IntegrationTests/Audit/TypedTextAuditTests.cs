@@ -252,6 +252,30 @@ public sealed class TypedTextAuditTests
     }
 
     [Fact]
+    public void The_name_an_agency_gives_an_interface_connection_is_masked_in_its_rows()
+    {
+        // Roadmap 1G.0, D2: typed by the agency's administrator, as a role's name is, so its payload and message are scrubbed.
+        foreach (var type in new[]
+                 {
+                     typeof(InterfaceConnectionCreatedDomainEvent), typeof(InterfaceConnectionChangedDomainEvent),
+                     typeof(InterfaceConnectionStatusChangedDomainEvent),
+                 })
+            Assert.Contains("ConnectionName", AuditLogEntryFactory.TypedTextProperties(type));
+
+        const string Masked = "Duplicate of a report for [SSN], called back on [PHONE]";
+        var id = Guid.NewGuid();
+        var agency = Guid.NewGuid();
+        Assert.Equal($"Interface connection \"{Masked}\" made for the connector loopback, in set-up.",
+            Message(new InterfaceConnectionCreatedDomainEvent(id, agency, "loopback", Typed)));
+        Assert.Equal($"Interface connection \"{Masked}\": renamed.",
+            Message(new InterfaceConnectionChangedDomainEvent(id, agency, Typed, "renamed")));
+        Assert.Equal($"Interface connection \"{Masked}\": set-up to test.",
+            Message(new InterfaceConnectionStatusChangedDomainEvent(
+                id, agency, Typed, Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionStatus.Setup,
+                Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionStatus.Test)));
+    }
+
+    [Fact]
     public void A_role_changes_confirmation_is_named_ahead_of_a_list_too_long_for_the_message()
     {
         // Roadmap 1.3R, R10: the row names what was confirmed, however many permissions the change lists.
@@ -270,7 +294,7 @@ public sealed class TypedTextAuditTests
         // Any reason the factory puts in a message goes through Scrubbed(...). A new message that interpolates one
         // directly fails here, whichever event it is for.
         var source = File.ReadAllText(Path.Combine(SolutionRoot(), "Shared.Infrastructure", "Audit", "AuditLogEntryFactory.cs"));
-        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference|RoleDisplayName|RoleDescription";
+        const string names = "Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|RoleDescription|ConnectionName|AttachmentTitle|AttachmentDescription";
 
         var direct = Regex.Matches(source, @"\{[A-Za-z_][\w.]*\.(" + names + @")\}")
             .Concat(Regex.Matches(source, @"\+\s*[A-Za-z_][\w.]*\.(" + names + @")\b"))
