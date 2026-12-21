@@ -581,9 +581,8 @@ Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which delete
 ## Not packeted, and why
 
 - **1G.0 Interface engine** (and 1G.7, with the no-vendor parts of 4.6, 1G.2, 1G.3, 1G.6, 1G.1, 1G.4 and 1G.5):
-  specified and attacked on 21 December ([1G.0-attack-notes](1G.0-attack-notes.md), eight questions open for the owner;
-  four change an approval of 20 December, are not taken by default, and hold back the PRs the specification names
-  under "Waits for an answer"). No packets yet: each PR's scope is its Progress line in
+  specified and attacked on 21 December ([1G.0-attack-notes](1G.0-attack-notes.md), eight questions, all answered as
+  recommended on 21 December, `Documents/rulings/1G.0.md`; no PR waits for an answer). No packets yet: each PR's scope is its Progress line in
   `Documents/specs/1G.0-interface-engine.md`, built in that list's build order (PR 3 comes directly before PR 11), and
   the session that builds PR 1 writes the packets for PRs 2 to 5b.
 - **3.11 Customization layers** (tier 3): specified and attacked on 21 December
