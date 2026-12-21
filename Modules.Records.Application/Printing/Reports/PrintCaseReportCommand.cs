@@ -204,7 +204,7 @@ public sealed class PrintCaseReportHandler(
                 incidentFilesLeftOut = true;
                 notIncluded.Add(IncidentFilesNotIncluded);
             }
-            built.Add(AttachmentPrintSection.Build(files, p, pseudonyms));
+            built.Add(AttachmentPrintSection.Build(files, p, pseudonyms, caseFilesOnly: incidentFilesLeftOut));
         }
 
         if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)

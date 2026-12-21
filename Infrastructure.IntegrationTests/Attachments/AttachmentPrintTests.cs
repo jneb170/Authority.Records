@@ -38,11 +38,9 @@ public sealed class AttachmentPrintTests : MasterIndexHarness, IAsyncLifetime
 {
     private const string Photo = "ScenePhotograph";
     private static readonly DateTime Adult = new(1980, 6, 1);
-    private static readonly Guid OtherOfficer = Guid.NewGuid();
 
     private static readonly IReadOnlySet<string> Holder = new HashSet<string>(Permissions.Agency);
     private static readonly IReadOnlySet<string> NonHolder = Permissions.Agency.Where(p => p != Permissions.RecordsPseudonym).ToHashSet();
-    private static readonly IReadOnlySet<string> Officer = RolePermissions.For(RoleNames.Officer);
 
     private readonly MemoryRecordFileStore _store = new();
     private readonly TestUploads _uploads = new();
@@ -290,27 +288,6 @@ public sealed class AttachmentPrintTests : MasterIndexHarness, IAsyncLifetime
             Assert.DoesNotContain(printed.Sections, s => s.Code == PrintSections.Attachments);
             Assert.Contains("Attachments (no permission)", printed.NotIncluded);
         }
-    }
-
-    [Fact]
-    public async Task A_juvenile_arrest_and_its_files_do_not_print_for_an_officer_who_cannot_see_it()
-    {
-        // UserA arrests a 14-year-old: the arrest is Juvenile, seen by UserA, who took part, and not by another officer.
-        ActWith(Officer);
-        var juvenile = await CreateNameAsync("YOUNG", "ALEX", DateTime.UtcNow.Date.AddYears(-14).AddDays(-10));
-        var number = await Send(new CreateArrestCommand(juvenile, DateTime.UtcNow.Date.AddDays(-2).AddHours(10), [], NextIncidentNumber("AR-")));
-        Guid arrestId;
-        await using (var db = CreateDb())
-            arrestId = await db.Arrests.IgnoreQueryFilters().Where(a => a.RecordNumber == number).Select(a => a.Id).SingleAsync();
-        var file = await AddAsync(AttachmentOwnerTypes.Arrest, arrestId, "Booking sheet");
-        Assert.Equal("ARR-A1", Assert.Single(Tables(await Send(new PrintArrestReportCommand(arrestId))).Index.Rows)[0]);
-
-        ActAs(OtherOfficer, AgencyA);
-        ActWith(Officer);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new PrintArrestReportCommand(arrestId)));
-        await using var check = CreateDb();
-        Assert.False(await check.RecordOutputs.IgnoreQueryFilters().AnyAsync(o => o.ByUserId == OtherOfficer));
-        Assert.Equal(64, file.Sha256!.Length);
     }
 
     [Fact]

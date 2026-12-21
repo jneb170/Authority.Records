@@ -20,13 +20,26 @@ internal static class AttachmentPrintSection
     /// <summary>Said once above the index, so no reader takes it for the files.</summary>
     public const string Lead = "Files are listed, not printed. Each SHA-256 was taken when its file was added: a copy whose SHA-256 matches is that file, unaltered.";
 
+    /// <summary>
+    /// Said first on a case print whose reader may not see the incident, so the section on its own page is not taken for all
+    /// the files there are. It says nothing of whether the incident has any.
+    /// </summary>
+    public const string CaseFilesOnly = "Only the case's own files are listed: the incident's are not available to you.";
+
+    /// <summary>What the section says when the case has no files and the incident's were not read.</summary>
+    public const string NoCaseFiles = "The case has no files attached.";
+
     /// <param name="rows">The files in the order to print them (for a case, its own, then its incident's).</param>
     /// <param name="pseudonyms">A victim's pseudonym in force replaces their name in a title, as in every free text the print holds.</param>
-    public static ReportSection Build(IReadOnlyList<AttachmentIndexRow> rows, ReportPrinter p, PseudonymSubstitution pseudonyms)
+    /// <param name="caseFilesOnly">A case print whose reader may not see the incident: the rows are the case's own only.</param>
+    public static ReportSection Build(IReadOnlyList<AttachmentIndexRow> rows, ReportPrinter p, PseudonymSubstitution pseudonyms,
+        bool caseFilesOnly = false)
     {
+        ReportBlock[] first = caseFilesOnly ? [new ReportNote(CaseFilesOnly)] : [];
         if (rows.Count == 0)
-            return new ReportSection(PrintSections.Attachments, Title, [new ReportNote(NoFiles)]);
+            return new ReportSection(PrintSections.Attachments, Title, [.. first, new ReportNote(caseFilesOnly ? NoCaseFiles : NoFiles)]);
         return new ReportSection(PrintSections.Attachments, Title, [
+            .. first,
             new ReportNote(Lead),
             new ReportTable(["Reference", "Type", "Title", "Kind", "Size", "Added"],
                 rows.Select(r => (IReadOnlyList<string?>)(r.Withheld

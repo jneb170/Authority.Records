@@ -51,10 +51,15 @@ public static class RecordFileKinds
 
     /// <summary>
     /// What a file is, in words, from its sniffed content type ("JPEG image", "PDF"), as the attachments section says it and
-    /// the prints' attachment index prints it (roadmap 1.8, D25); the kind itself for a content type no kind has, and
-    /// "File" when neither is known.
+    /// the prints' attachment index prints it (roadmap 1.8, D25); its kind in words for a content type no kind has
+    /// ("Image", "PDF"), and "File" for a kind with no words here, so a print never shows a code.
     /// </summary>
     public static string Describe(string? contentType, string? kind) =>
         contentType is not null && ByContentType.TryGetValue(contentType, out var entry) ? entry.Words
-        : string.IsNullOrWhiteSpace(kind) ? "File" : kind;
+        : kind switch
+        {
+            Image => "Image",
+            Pdf => "PDF",
+            _ => "File",
+        };
 }

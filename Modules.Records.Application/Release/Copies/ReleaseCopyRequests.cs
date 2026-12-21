@@ -129,7 +129,8 @@ public sealed record ReleasePseudonymBasisDto(string Code, string Label);
 /// How many files the incident holds that the preparer may see listed (roadmap 1.8, D28): a withheld one counts, a removed one
 /// does not. None of them is ever in a copy; when there are any, <paramref name="Warnings"/> says so (unless the copy is
 /// refused, <paramref name="Refusal"/>, which already says to answer without it). Null when the preparer
-/// may not list the incident's files (no <c>records.read</c>), so nothing is said of how many it holds.
+/// may not list the incident's files (no <c>records.read</c>, or an incident they may not access), so nothing is said of
+/// how many it holds.
 /// </param>
 public sealed record ReleaseCopyDto(
     Guid Id,

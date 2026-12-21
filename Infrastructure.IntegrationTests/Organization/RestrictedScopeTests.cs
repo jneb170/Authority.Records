@@ -382,9 +382,12 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         var printed = await Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(CaseId: caseId));
         // Its attachments index (roadmap 1.8, D25) lists the case's own file only: the incident's are named as left out, and
         // nothing of them prints.
-        var files = printed.Sections.Single(s => s.Code == PrintSections.Attachments).Blocks
-            .OfType<Modules.Records.Application.Printing.Reports.ReportTable>().First();
+        var section = printed.Sections.Single(s => s.Code == PrintSections.Attachments);
+        var files = section.Blocks.OfType<Modules.Records.Application.Printing.Reports.ReportTable>().First();
         Assert.Equal(["CASE-A1"], files.Rows.Select(r => r[0]));
+        // The section says so itself, on whatever page it falls.
+        Assert.Equal(new Modules.Records.Application.Printing.Reports.ReportNote(
+            Modules.Records.Application.Printing.Reports.AttachmentPrintSection.CaseFilesOnly), section.Blocks[0]);
         Assert.Contains(Modules.Records.Application.Printing.Reports.PrintCaseReportHandler.IncidentFilesNotIncluded, printed.NotIncluded);
         Assert.DoesNotContain(Infrastructure.IntegrationTests.Printing.RecordPrintFlowTests.AllText(printed),
             t => t.Contains("SECRETTITLE", StringComparison.Ordinal) || t.Contains("INC-A", StringComparison.Ordinal));
