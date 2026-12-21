@@ -506,4 +506,62 @@ public class CitationTexasPrintModelBuilderTests
         Assert.Equal(StateProfile.TexasCitationFineAlternativesNotice, model.FineAlternativesNotice);
         Assert.Equal(StateProfile.TexasCitationFirearmAdmonishment, model.FirearmAdmonishment);
     }
+
+    private static readonly Guid EthnicityId = Guid.NewGuid();
+
+    /// <summary>The RACE box of a citation whose defendant has the race and ethnicity given, as codes and labels.</summary>
+    private static async Task<string> RaceBoxAsync(bool combinedList, (string Code, string Label)? race, (string Code, string Label)? ethnicity)
+    {
+        var name = new NameSnapshotDto(
+            SourceNameId: null, SourceNameRecordNumber: null, NameType: NameTypes.Person, LastOrBusinessName: "Alvarez",
+            RaceId: race is null ? null : RaceId, EthnicityId: ethnicity is null ? null : EthnicityId);
+        var labels = new Dictionary<Guid, string>();
+        var codes = new Dictionary<Guid, string>();
+        if (race is { } r) (labels[RaceId], codes[RaceId]) = (r.Label, r.Code);
+        if (ethnicity is { } e) (labels[EthnicityId], codes[EthnicityId]) = (e.Label, e.Code);
+
+        var citation = NewCitation(name: name);
+        var builder = new CitationTexasPrintModelBuilder(
+            new FakeCitationService(citation) { Notices = new(null, null, RaceOrEthnicityCategory: combinedList) },
+            new FakePicklistService(labels, codes),
+            new FakeLocationService());
+        return (await builder.BuildAsync(citation.RecordNumber))!.Race;
+    }
+
+    [Theory]
+    // Transportation Code 543.202(a): Hispanic or Latino whatever the race; otherwise the race's category.
+    [InlineData("W", "White", "H", "Hispanic or Latino", "Hispanic")]
+    [InlineData("B", "Black", "H", "Hispanic or Latino", "Hispanic")]
+    [InlineData("U", "Unknown", "H", "Hispanic or Latino", "Hispanic")]
+    [InlineData("W", "White", "N", "Not Hispanic or Latino", "White")]
+    [InlineData("B", "Black", "U", "Unknown", "Black")]
+    [InlineData("A", "Asian", "N", "Not Hispanic or Latino", "Asian/PI")]
+    [InlineData("P", "Native Hawaiian or Other Pacific Islander", "N", "Not Hispanic or Latino", "Asian/PI")]
+    [InlineData("I", "American Indian or Alaskan Native", "N", "Not Hispanic or Latino", "Am Ind/AK")]
+    // The agency relabelled White: the category is read from the code.
+    [InlineData("W", "Caucasian", "N", "Not Hispanic or Latino", "White")]
+    // Unknown gives no category: the box is left blank rather than printing "Unknown".
+    [InlineData("U", "Unknown", "N", "Not Hispanic or Latino", "")]
+    [InlineData("U", "Unknown", "U", "Unknown", "")]
+    // An item the agency added to its race list prints as its label, as before.
+    [InlineData("HI", "Hispanic", "N", "Not Hispanic or Latino", "Hispanic")]
+    [InlineData("M", "Middle Eastern", "N", "Not Hispanic or Latino", "Middle Easte")]
+    public async Task RaceBox_PrintsTheStatesCombinedCategory(string raceCode, string raceLabel, string ethnicityCode, string ethnicityLabel, string expected)
+        => Assert.Equal(expected, await RaceBoxAsync(combinedList: true, (raceCode, raceLabel), (ethnicityCode, ethnicityLabel)));
+
+    [Fact]
+    public async Task RaceBox_EthnicityAlone_OrNothing()
+    {
+        Assert.Equal("Hispanic", await RaceBoxAsync(combinedList: true, null, ("H", "Hispanic or Latino")));
+        Assert.Equal(string.Empty, await RaceBoxAsync(combinedList: true, null, ("N", "Not Hispanic or Latino")));
+        Assert.Equal(string.Empty, await RaceBoxAsync(combinedList: true, null, null));
+    }
+
+    [Fact]
+    public async Task RaceBox_WithoutTheStatesList_PrintsTheRaceLabelAsBefore()
+    {
+        // A state with no combined list on file: the race label, and the ethnicity is not read.
+        Assert.Equal("White", await RaceBoxAsync(combinedList: false, ("W", "White"), ("H", "Hispanic or Latino")));
+        Assert.Equal("Unknown", await RaceBoxAsync(combinedList: false, ("U", "Unknown"), null));
+    }
 }

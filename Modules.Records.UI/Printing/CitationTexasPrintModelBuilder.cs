@@ -82,6 +82,14 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
         var issueProblems = await _citationService.GetIssueProblemsAsync(citation.Id) ?? [];
         var notices = await _citationService.GetPrintNoticesAsync();
 
+        // The state's combined category is worked out from the codes, not the labels an agency may have changed.
+        var codeIds = new[] { name?.RaceId, name?.EthnicityId }.Where(id => id.HasValue).Select(id => id!.Value).Distinct().ToArray();
+        var codes = notices.RaceOrEthnicityCategory && codeIds.Length > 0
+            ? await _picklistService.GetItemCodesByIdsAsync(codeIds)
+            : new Dictionary<Guid, string>();
+        var raceCode = name?.RaceId is Guid raceCodeId ? codes.GetValueOrDefault(raceCodeId) : null;
+        var ethnicityCode = name?.EthnicityId is Guid ethnicityCodeId ? codes.GetValueOrDefault(ethnicityCodeId) : null;
+
         // A blank section falls back to the linked charge's statute and section; its box comes from the
         // charge when the charge says (State Statute), otherwise from the officer's own tick. The issue rule
         // counts the same fallback, so what prints is what was checked.
@@ -125,7 +133,7 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
             CityState = CompactAddress(name?.PrimaryAddress?.Address, includeStreet: false),
             Age = AgeDisplay(name?.DateOfBirth, citation.IssueDate),
             BirthDate = DateOnlyDisplay(name?.DateOfBirth),
-            Race = CompactRaceDisplay(raceLabel),
+            Race = RaceDisplay(notices.RaceOrEthnicityCategory, raceCode, raceLabel, ethnicityCode),
             Sex = Display(sexLabel),
             Height = name?.HeightInches?.ToString() ?? string.Empty,
             Weight = name?.WeightLbs?.ToString() ?? string.Empty,
@@ -295,6 +303,25 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
             return signature;
 
         return string.IsNullOrWhiteSpace(signature) ? $"#{badge}" : $"{signature}  #{badge}";
+    }
+
+    /// <summary>
+    /// The RACE box. Where the state has a combined list for its citations (Texas, Transportation Code sec. 543.202(a)),
+    /// the category the race and ethnicity codes give, as the box prints it (<see cref="CitationRaceOrEthnicity.PrintedForm"/>);
+    /// blank when they give none, unless the race is an item the agency added to its list, which prints as its label.
+    /// Elsewhere, and for an agency's own race item, the race label as the form has always printed it.
+    /// </summary>
+    internal static string RaceDisplay(bool combinedList, string? raceCode, string? raceLabel, string? ethnicityCode)
+    {
+        if (combinedList)
+        {
+            if (CitationRaceOrEthnicity.Category(raceCode, ethnicityCode) is { } category)
+                return CitationRaceOrEthnicity.PrintedForm(category);
+            if (raceCode is null || CitationRaceOrEthnicity.IsNcicRace(raceCode))
+                return string.Empty;
+        }
+
+        return CompactRaceDisplay(raceLabel);
     }
 
     private static string CompactRaceDisplay(string? raceLabel)

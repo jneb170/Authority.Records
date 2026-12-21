@@ -5806,6 +5806,10 @@
               "null",
               "string"
             ]
+          },
+          "raceOrEthnicityCategory": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
@@ -19472,6 +19476,13 @@
               "string"
             ]
           },
+          "ethnicityId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "eyeColorId": {
             "format": "uuid",
             "type": [
@@ -19683,6 +19694,13 @@
             ]
           },
           "driversLicenseStateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ethnicityId": {
             "format": "uuid",
             "type": [
               "null",

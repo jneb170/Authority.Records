@@ -267,16 +267,18 @@ public sealed class CitationTexasPdfDocument : IDocument
         col.Item().Element(c => Field(c, "CITY - STATE", _model.CityState));
 
         // AGE / BIRTH DATE / RACE / SEX / HT. / WT. on ONE line, matching the master. BIRTH DATE uses a
-        // two-line stacked label (BIRTH over DATE) sitting left of its fill.
+        // two-line stacked label (BIRTH over DATE) sitting left of its fill. RACE is wider than the master's so its
+        // longest printed category ("Am Ind/AK", CitationRaceOrEthnicity.PrintedForm) fits; AGE, HT. and WT. hold at
+        // most three digits and gave it the room.
         col.Item().Row(row =>
         {
             row.Spacing(4);
-            row.RelativeItem(1.0f).Element(c => Field(c, "AGE", _model.Age));
+            row.RelativeItem(0.85f).Element(c => Field(c, "AGE", _model.Age));
             row.RelativeItem(1.7f).Element(c => StackedLabelField(c, "BIRTH", "DATE", _model.BirthDate));
-            row.RelativeItem(1.2f).Element(c => Field(c, "RACE", _model.Race));
+            row.RelativeItem(1.6f).Element(c => Field(c, "RACE", _model.Race));
             row.RelativeItem(1.2f).Element(c => Field(c, "SEX", _model.Sex));
-            row.RelativeItem(0.9f).Element(c => Field(c, "HT.", _model.Height));
-            row.RelativeItem(0.9f).Element(c => Field(c, "WT.", _model.Weight));
+            row.RelativeItem(0.7f).Element(c => Field(c, "HT.", _model.Height));
+            row.RelativeItem(0.85f).Element(c => Field(c, "WT.", _model.Weight));
         });
 
         // DRIV. / LIC. No. stacked label; STATE and KIND are sub-labels under the same continuing line,
