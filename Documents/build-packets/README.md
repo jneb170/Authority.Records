@@ -586,8 +586,8 @@ Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which delete
   `Documents/specs/1G.0-interface-engine.md`, built in that list's build order (PR 3 comes directly before PR 11), and
   the session that builds PR 1 writes the packets for PRs 2 to 5b.
 - **3.11 Customization layers** (tier 3): specified and attacked on 21 December
-  ([3.11-attack-notes](3.11-attack-notes.md), eight questions open for the owner; two change an approval of
-  20 December, are not taken by default, and hold back PRs 5 and 8). No packets yet: each PR's scope is its Progress
+  ([3.11-attack-notes](3.11-attack-notes.md); its eight questions were answered on 21 December, all as recommended,
+  `Documents/rulings/3.11.md`, so no PR waits for an answer). No packets yet: each PR's scope is its Progress
   line in `Documents/specs/3.11-customization-layers.md`, built in that list's build order after the interface
   engine's first release, and the session that builds PR 1 writes the packets for PRs 2 to 4a.
 - **3.2 Legacy import** is tier 3 (and its first slice is the Fable item, draft #411).
