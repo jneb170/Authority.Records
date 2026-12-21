@@ -345,6 +345,11 @@ public static class CourtOrderStoreCatalog
         new("IssuedPublicOutputCells", CourtOrderStoreClass.NoPersonData),
         // The one-time data steps the application has run at start-up (1.3 PR 4c, fourth part): a key and a time.
         new("CompletedDataSteps", CourtOrderStoreClass.NoPersonData),
+        // The interface engine's connections and their history (roadmap 1G.0, D36): an agency's set-up of a connector, its
+        // status and agreement, and who changed it when. The other party's name and who confirmed its kind are typed text
+        // about an organization and an agency employee, never a record or a person in one.
+        new("InterfaceConnections", CourtOrderStoreClass.NoPersonData),
+        new("InterfaceConnectionChanges", CourtOrderStoreClass.NoPersonData),
     ];
 
     private static readonly IReadOnlyDictionary<string, CourtOrderStore> ByTable =

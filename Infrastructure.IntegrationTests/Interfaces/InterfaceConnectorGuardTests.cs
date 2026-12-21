@@ -1,0 +1,102 @@
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Interfaces;
+using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.Interfaces;
+using Shared.Infrastructure.Interfaces.Connectors;
+
+namespace Infrastructure.IntegrationTests.Interfaces;
+
+/// <summary>
+/// Guards on the product's connectors (roadmap 1G.0, D1 and the testing plan): every connector in the code is registered,
+/// passes the connector contract through a test class of its own, and declares itself completely; the registry stops a
+/// host that offers an incomplete connector or one key twice.
+/// </summary>
+public sealed class InterfaceConnectorGuardTests
+{
+    private static readonly Type[] ConnectorTypes = typeof(InterfaceConnectorRegistry).Assembly.GetTypes()
+        .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IInterfaceConnector).IsAssignableFrom(t))
+        .ToArray();
+
+    private static ServiceProvider Host()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddInterfaceConnectors();
+        return services.BuildServiceProvider();
+    }
+
+    [Fact]
+    public void Every_connector_in_the_code_is_registered()
+    {
+        using var host = Host();
+        var registered = host.GetRequiredService<IInterfaceConnectorRegistry>().All.Select(c => c.GetType()).ToHashSet();
+
+        Assert.NotEmpty(ConnectorTypes);
+        Assert.All(ConnectorTypes, type => Assert.True(registered.Contains(type),
+            $"{type.Name} is not registered: add it to InterfaceConnectorRegistration.AddInterfaceConnectors."));
+    }
+
+    [Fact]
+    public void Every_connector_that_sends_passes_the_contract_in_a_test_class_of_its_own()
+    {
+        var tested = typeof(InterfaceConnectorGuardTests).Assembly.GetTypes()
+            .Where(t => t is { IsClass: true, IsAbstract: false } && t.IsSubclassOf(typeof(InterfaceConnectorContract)))
+            .Select(t => ((InterfaceConnectorContract)Activator.CreateInstance(t)!).ConnectorType)
+            .ToHashSet();
+
+        Assert.All(ConnectorTypes.Where(t => typeof(IInterfaceSender).IsAssignableFrom(t)), type => Assert.True(tested.Contains(type),
+            $"{type.Name} has no contract tests: derive a test class from InterfaceConnectorContract for it."));
+    }
+
+    [Fact]
+    public void A_connector_that_declares_sending_can_send()
+    {
+        using var host = Host();
+
+        Assert.All(host.GetRequiredService<IInterfaceConnectorRegistry>().All
+                .Where(c => c.Descriptor.Direction is InterfaceDirection.Outbound or InterfaceDirection.Both),
+            connector => Assert.IsAssignableFrom<IInterfaceSender>(connector));
+    }
+
+    [Fact]
+    public void Every_registered_connector_declares_itself_completely_under_a_key_of_its_own()
+    {
+        using var host = Host();
+        var registry = host.GetRequiredService<IInterfaceConnectorRegistry>();
+
+        Assert.All(registry.All, connector => Assert.Empty(connector.Descriptor.Problems()));
+        Assert.Equal(registry.All.Count, registry.All.Select(c => c.Descriptor.Key).Distinct(StringComparer.Ordinal).Count());
+        Assert.Same(registry.Find(LoopbackConnector.ConnectorKey), host.GetRequiredService<LoopbackConnector>());
+        Assert.Null(registry.Find("LOOPBACK"));
+        Assert.Null(registry.Find(null));
+    }
+
+    [Fact]
+    public void Registering_the_connectors_twice_offers_each_once()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddInterfaceConnectors();
+        services.AddInterfaceConnectors();
+        using var host = services.BuildServiceProvider();
+
+        Assert.Single(host.GetRequiredService<IInterfaceConnectorRegistry>().All);
+    }
+
+    [Fact]
+    public void The_registry_refuses_an_incomplete_connector_or_a_key_used_twice()
+    {
+        var incomplete = new Declared(LoopbackConnector.Declared with { Key = "two-way", ReachesRealSystem = true, NeedsAgreement = false });
+        var twice = new Declared(LoopbackConnector.Declared);
+
+        var refusal = Assert.Throws<InvalidOperationException>(() => new InterfaceConnectorRegistry([incomplete]));
+        Assert.Contains("needs the agreement", refusal.Message);
+        refusal = Assert.Throws<InvalidOperationException>(() => new InterfaceConnectorRegistry([twice, new Declared(LoopbackConnector.Declared)]));
+        Assert.Contains("loopback", refusal.Message);
+    }
+
+    private sealed class Declared(InterfaceConnectorDescriptor descriptor) : IInterfaceConnector
+    {
+        public InterfaceConnectorDescriptor Descriptor => descriptor;
+    }
+}

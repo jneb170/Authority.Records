@@ -85,6 +85,17 @@ public static class PermissionCatalog
         new(Permissions.NibrsReport, "On every record", "Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue"),
         new(Permissions.NibrsSubmit, "On every record", "Prepare, download and send the agency's monthly NIBRS submission and record the state's responses; the file holds every reported record's data, restricted records included"),
 
+        new(Permissions.InterfaceRead, "Interfaces", "See the connections to other systems, their status and history, and the message monitor, without what a message carries"),
+        new(Permissions.InterfaceConfigure, "Interfaces", "Set up connections to other systems and change their details, agreements, mappings, crosswalks, rules and settings, as drafts"),
+        new(Permissions.InterfaceActivate, "Interfaces", "Turn a connection on, pause it or retire it, and put a mapping or a rule live"),
+        new(Permissions.InterfaceKeys, "Interfaces", "Make, replace and revoke the keys other systems use, and set stored secrets; a key is shown once"),
+        new(Permissions.InterfaceReview, "Interfaces", "Work the review queue of what other systems sent; accepting also needs the record's own permission"),
+        new(Permissions.InterfaceReplay, "Interfaces", "Process a received message again, or send a message again"),
+        new(Permissions.InterfaceContent, "Interfaces", "Open what a message carried, for records you may see; each open is logged"),
+        new(Permissions.InterfaceAudit, "Interfaces", "See and print what left the agency through its interfaces, and what was held back and why"),
+        new(Permissions.CallRead, "Calls for service", "See the calls for service dispatch sent, and start a report from a call"),
+        new(Permissions.CallRemarks, "Calls for service", "See a call's remarks and its caller, on the call's own page; each view is logged"),
+
         new(Permissions.ReportsRun, "Reports", "Run the standard reports and reports shared with you, and see the analytics page; counts include only the records you may open"),
         new(Permissions.ReportsBuild, "Reports", "Build, save and share custom reports and code groups"),
         new(Permissions.ReportsOfficer, "Reports", "See report figures for each officer or investigator, such as citations by officer"),
@@ -133,6 +144,12 @@ public static class PermissionCatalog
         // must see every item of a request, and a custodian the item they move.
         Permissions.EvidenceIntake, Permissions.EvidenceCustody, Permissions.EvidenceApproveDisposition, Permissions.EvidenceHold,
         Permissions.EvidenceAudit, Permissions.EvidenceManage,
+        // The interface engine (roadmap 1G.0, D35): every act on connections, keys, messages and the ledger is on
+        // connections the actor must be able to see; working the review queue is not (its reviewers see what they review),
+        // and a call's remarks are on a call the reader must be able to see.
+        Permissions.InterfaceConfigure, Permissions.InterfaceActivate, Permissions.InterfaceKeys, Permissions.InterfaceReplay,
+        Permissions.InterfaceContent, Permissions.InterfaceAudit,
+        Permissions.CallRemarks,
     };
 
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> RequiresByPermission = BuildRequires();

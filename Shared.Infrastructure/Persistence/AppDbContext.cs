@@ -144,6 +144,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ReleaseRequest> ReleaseRequests => Set<ReleaseRequest>();
     public DbSet<SavedReport> SavedReports => Set<SavedReport>();
     public DbSet<NarrativeTemplate> NarrativeTemplates => Set<NarrativeTemplate>();
+    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection>();
+    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange>();
     public DbSet<ReportCodeGroup> ReportCodeGroups => Set<ReportCodeGroup>();
     public DbSet<PreparedPublicOutput> PreparedPublicOutputs => Set<PreparedPublicOutput>();
     public DbSet<IssuedPublicOutput> IssuedPublicOutputs => Set<IssuedPublicOutput>();

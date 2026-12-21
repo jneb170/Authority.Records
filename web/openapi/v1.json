@@ -6625,6 +6625,18 @@
         ],
         "type": "object"
       },
+      "ConnectionVersionRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "CorrectCustodyEventRequest": {
         "properties": {
           "from": {
@@ -8141,6 +8153,27 @@
           "localNum",
           "description",
           "cfsNum"
+        ],
+        "type": "object"
+      },
+      "CreateInterfaceConnectionRequest": {
+        "properties": {
+          "connectorKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "connectorKey",
+          "name"
         ],
         "type": "object"
       },
@@ -14375,6 +14408,382 @@
           "hiddenArchivedCount"
         ],
         "type": "object"
+      },
+      "InterfaceAgreementDto": {
+        "properties": {
+          "destinationKind": {
+            "$ref": "#/components/schemas/InterfaceDestinationKind"
+          },
+          "kindConfirmedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "noOtherUseOfData": {
+            "type": "boolean"
+          },
+          "otherParty": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherPartyOri": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewDue": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "securityAddendumSigned": {
+            "type": "boolean"
+          },
+          "signedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vendorCloud": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "otherParty",
+          "otherPartyOri",
+          "destinationKind",
+          "kindConfirmedBy",
+          "signedOn",
+          "reviewDue",
+          "vendorCloud",
+          "securityAddendumSigned",
+          "noOtherUseOfData"
+        ],
+        "type": "object"
+      },
+      "InterfaceConnectionChangeDto": {
+        "properties": {
+          "changedAtUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "changedBy": {
+            "type": "string"
+          },
+          "changedByUserId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "changedAtUtc",
+          "changedByUserId",
+          "changedBy",
+          "kind",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "InterfaceConnectionDto": {
+        "properties": {
+          "agreement": {
+            "$ref": "#/components/schemas/InterfaceAgreementDto"
+          },
+          "agreementMissing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agreementReviewIsDue": {
+            "type": "boolean"
+          },
+          "beforeLive": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "connector": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceConnectorDto"
+              }
+            ]
+          },
+          "connectorAvailable": {
+            "type": "boolean"
+          },
+          "connectorKey": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "outstandingSteps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "secondPersonRequired": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InterfaceConnectionStatus"
+          },
+          "statusLabel": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "connector",
+          "connectorKey",
+          "connectorAvailable",
+          "status",
+          "statusLabel",
+          "agreement",
+          "agreementMissing",
+          "agreementReviewIsDue",
+          "outstandingSteps",
+          "beforeLive",
+          "secondPersonRequired",
+          "version"
+        ],
+        "type": "object"
+      },
+      "InterfaceConnectionStatus": {
+        "enum": [
+          "Setup",
+          "Test",
+          "Live",
+          "Paused",
+          "Retired"
+        ]
+      },
+      "InterfaceConnectionSummaryDto": {
+        "properties": {
+          "agreementReviewDue": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "agreementReviewIsDue": {
+            "type": "boolean"
+          },
+          "connectorKey": {
+            "type": "string"
+          },
+          "connectorName": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InterfaceConnectionStatus"
+          },
+          "statusLabel": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "connectorKey",
+          "connectorName",
+          "status",
+          "statusLabel",
+          "agreementReviewDue",
+          "agreementReviewIsDue",
+          "version"
+        ],
+        "type": "object"
+      },
+      "InterfaceConnectorDto": {
+        "properties": {
+          "canGoLive": {
+            "type": "boolean"
+          },
+          "carries": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "destinationKind": {
+            "$ref": "#/components/schemas/InterfaceDestinationKind"
+          },
+          "destinationKindLabel": {
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/InterfaceDirection"
+          },
+          "key": {
+            "type": "string"
+          },
+          "messageTypes": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceMessageTypeDto"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "needsAgreement": {
+            "type": "boolean"
+          },
+          "reachesRealSystem": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "systemKind": {
+            "$ref": "#/components/schemas/InterfaceSystemKind"
+          },
+          "transport": {
+            "$ref": "#/components/schemas/InterfaceTransport"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "description",
+          "systemKind",
+          "direction",
+          "messageTypes",
+          "transport",
+          "destinationKind",
+          "destinationKindLabel",
+          "state",
+          "reachesRealSystem",
+          "needsAgreement",
+          "canGoLive",
+          "carries"
+        ],
+        "type": "object"
+      },
+      "InterfaceDestinationKind": {
+        "enum": [
+          "Unspecified",
+          "ReceivesNothing",
+          "OwnSystem",
+          "Jail",
+          "Prosecutor",
+          "StateCrimeReporting",
+          "StateRepository",
+          "Magistrate",
+          "MunicipalOrJusticeCourt",
+          "CriminalCourt",
+          "JuvenileJustice",
+          "OtherCriminalJusticeAgency",
+          "ChildProtectiveServices",
+          "StateRegistry",
+          "SharedIndex",
+          "VictimNotification"
+        ]
+      },
+      "InterfaceDirection": {
+        "enum": [
+          "Unspecified",
+          "Inbound",
+          "Outbound",
+          "Both"
+        ]
+      },
+      "InterfaceMessageTypeDto": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/InterfaceDirection"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "version",
+          "direction",
+          "name",
+          "description"
+        ],
+        "type": "object"
+      },
+      "InterfaceSystemKind": {
+        "enum": [
+          "Unspecified",
+          "TestBench",
+          "Dispatch",
+          "Jail",
+          "Prosecutor",
+          "Court",
+          "StateCrimeReporting",
+          "StateSwitch",
+          "CriminalHistory",
+          "Crash"
+        ]
+      },
+      "InterfaceTransport": {
+        "enum": [
+          "Unspecified",
+          "InProcess",
+          "FileUpload",
+          "HttpsIn",
+          "HttpsOut"
+        ]
       },
       "InvolvementDto": {
         "properties": {
@@ -28215,6 +28624,87 @@
         ],
         "type": "object"
       },
+      "RecordInterfaceAgreementRequest": {
+        "properties": {
+          "destinationKind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceDestinationKind"
+              }
+            ]
+          },
+          "expectedVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kindConfirmedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "noOtherUseOfData": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "otherParty": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "otherPartyOri": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reviewDue": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "securityAddendumSigned": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "signedOn": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "vendorCloud": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "required": [
+          "otherParty",
+          "otherPartyOri",
+          "destinationKind",
+          "kindConfirmedBy",
+          "signedOn",
+          "reviewDue",
+          "vendorCloud",
+          "securityAddendumSigned",
+          "noOtherUseOfData",
+          "expectedVersion"
+        ],
+        "type": "object"
+      },
       "RecordLockResponse": {
         "properties": {
           "canTakeOver": {
@@ -29906,6 +30396,25 @@
         },
         "required": [
           "toRecordNumber"
+        ],
+        "type": "object"
+      },
+      "RenameInterfaceConnectionRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "expectedVersion"
         ],
         "type": "object"
       },
@@ -54047,6 +54556,411 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections": {
+      "get": {
+        "description": "Needs interface.read. Retired connections only with includeRetired=true. agreementReviewIsDue is true once the agreement's review date has passed, on the agency's date.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "includeRetired",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InterfaceConnectionSummaryDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The agency's connections to other systems",
+        "tags": [
+          "Interfaces"
+        ]
+      },
+      "post": {
+        "description": "Needs interface.configure. connectorKey is one of GET /interfaces/connectors; name is 1 to 100 characters. A connection is never live when made, and never deleted.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInterfaceConnectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceConnectionDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Set up a connection to a connector, in set-up",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}": {
+      "get": {
+        "description": "Needs interface.read. outstandingSteps lists, in plain words, what it needs before it can start testing; beforeLive what stands between it and going live.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceConnectionDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One connection, with its agreement and what it still needs",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/activate": {
+      "post": {
+        "description": "Needs interface.activate. Refused (422) for a connector that reaches a real system while this server allows no real traffic (interface.live-traffic-off), without a complete agreement or with one past its review date where the connector needs one (interface.agreement-missing, interface.agreement-review-due), and to the person who last changed it when the agency requires a second person (interface.second-person).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceConnectionDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Put a connection live, from test or paused",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/agreement": {
+      "put": {
+        "description": "Needs interface.configure. Replaces the whole agreement: the other party and its ORI, what the other party is in law (it must be the connector's kind of destination) and who of the agency confirmed it, the date signed and the next review (three years after signing when left out) and, for a vendor's cloud, the CJIS Security Addendum and no other use of the data. A connector to another party's system goes live only with it complete; a live or paused connection's agreement cannot be left incomplete.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordInterfaceAgreementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceConnectionDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Record the information exchange agreement a connection runs under",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/history": {
+      "get": {
+        "description": "Needs interface.read. Every change to it: when, by whom, and what, in plain words.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InterfaceConnectionChangeDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A connection's history, newest first",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/name": {
+      "put": {
+        "description": "Needs interface.configure. Refused once it is retired.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameInterfaceConnectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceConnectionDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Rename a connection",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/pause": {
+      "post": {
+        "description": "Needs interface.activate.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceConnectionDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Pause a live connection",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/retire": {
+      "post": {
+        "description": "Needs interface.activate. It keeps its history; nothing about it changes again, and it is never deleted.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceConnectionDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Retire a connection for good",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/start-testing": {
+      "post": {
+        "description": "Needs interface.configure. Refused while outstandingSteps lists anything.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceConnectionDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Move a connection from set-up to test",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connectors": {
+      "get": {
+        "description": "Needs interface.read. Every connector in this release but another state's. canGoLive is false for one that reaches a real outside system while this server allows no real traffic: a connection to it stays in test.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InterfaceConnectorDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The connectors the agency may set up",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/involvements/{involvementId}/pseudonym": {
       "post": {
         "description": "Needs records.pseudonym, records.read and incident.read. The person must be on an incident you can read, in a role that is not an offender's (Deceased, Driver, MissingPerson, Owner, ParentGuardian, Passenger, ReportingParty, Victim, Witness); another role, or one the agency defined, is a 422. pseudonym is 1 to 100 characters and may not be or contain the person's recorded name, middle name or alias. basis is the law it rests on (Texas: SexOffense, StalkingRecordingIndecentAssault, FamilyViolence, Trafficking; elsewhere StateLaw with basisCitation). formReceivedOn (required) is the day the form arrived. One pseudonym in force per entry: a person entered twice on the incident (in two roles) has a pseudonym on each entry that needs one.",
@@ -66461,6 +67375,9 @@
     },
     {
       "name": "Search"
+    },
+    {
+      "name": "Interfaces"
     }
   ]
 }

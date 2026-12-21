@@ -1085,6 +1085,56 @@ public static class ConfigurationKeys
     /// differ, so the quarterly refresh updates both.
     /// </summary>
     public const string BannedPasswordListVersion = "2026-12-12";
+
+    // ---- Interfaces (roadmap 1G.0, the specification's "Settings"; D34) ----
+    // What the law or the CJIS Security Policy fixes is not a setting: a key's 365-day ceiling (IA-5 f), the 90-day rule
+    // for an unused key (AC-2(3)), the release table's first limit, TLS on every hop and AES-256 for stored content.
+
+    /// <summary>Days a message's content is kept before it is deleted (D32): 30 to 365, default 90.</summary>
+    public const string InterfaceContentDays = "InterfaceContentDays";
+    public const int DefaultInterfaceContentDays = 90;
+    public const int MinInterfaceContentDays = 30;
+    public const int MaxInterfaceContentDays = 365;
+
+    /// <summary>Hours an old key still works after a rotation (D28): 0 to 72, default 24.</summary>
+    public const string InterfaceKeyGraceHours = "InterfaceKeyGraceHours";
+    public const int DefaultInterfaceKeyGraceHours = 24;
+    public const int MinInterfaceKeyGraceHours = 0;
+    public const int MaxInterfaceKeyGraceHours = 72;
+
+    /// <summary>
+    /// Days before a key must be replaced (D29): 30 to 365, default 365. The ceiling is the CJIS Security Policy's
+    /// (IA-5 f: authenticators changed annually); an agency may choose fewer, never more.
+    /// </summary>
+    public const string InterfaceKeyLifetimeDays = "InterfaceKeyLifetimeDays";
+    public const int DefaultInterfaceKeyLifetimeDays = 365;
+    public const int MinInterfaceKeyLifetimeDays = 30;
+    public const int MaxInterfaceKeyLifetimeDays = 365;
+
+    /// <summary>Tries before a message is marked failed (D9, D27): 3 to 20, default 10.</summary>
+    public const string InterfaceSendTries = "InterfaceSendTries";
+    public const int DefaultInterfaceSendTries = 10;
+    public const int MinInterfaceSendTries = 3;
+    public const int MaxInterfaceSendTries = 20;
+
+    /// <summary>Minutes a connection goes without an answer before the in-app alert (D27): 1 to 60, default 5.</summary>
+    public const string InterfaceNoAnswerAlertMinutes = "InterfaceNoAnswerAlertMinutes";
+    public const int DefaultInterfaceNoAnswerAlertMinutes = 5;
+    public const int MinInterfaceNoAnswerAlertMinutes = 1;
+    public const int MaxInterfaceNoAnswerAlertMinutes = 60;
+
+    /// <summary>Minutes before the review queue's oldest item is flagged: 5 to 1,440, default 30.</summary>
+    public const string InterfaceQueueFlagMinutes = "InterfaceQueueFlagMinutes";
+    public const int DefaultInterfaceQueueFlagMinutes = 30;
+    public const int MinInterfaceQueueFlagMinutes = 5;
+    public const int MaxInterfaceQueueFlagMinutes = 1440;
+
+    /// <summary>
+    /// Whether a second person must put a change live (D35): <c>On</c> or <c>Off</c> (default). On: the person who last
+    /// changed a connection (and, from later PRs, a mapping or a rule) cannot put it live.
+    /// </summary>
+    public const string InterfaceSecondPersonActivates = "InterfaceSecondPersonActivates";
+    public const string DefaultInterfaceSecondPersonActivates = "Off";
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.CaseIntakeMode"/>.</summary>

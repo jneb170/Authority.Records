@@ -77,7 +77,13 @@ restricted access, because the register names people a court has ordered the age
 monthly NIBRS submission: prepare, download, send, load the state's responses; 1.15 PR 3; restricted access and
 agency-wide only, since the file carries every reported record's data whoever may open it; held by Records and the
 records supervisor, and given once to edited records roles holding `nibrs.report` by the start-up step
-`EditedRecordsRoleNibrsSubmitGrant`), `case.read`,
+`EditedRecordsRoleNibrsSubmitGrant`), the interface engine's `interface.read`, `.configure`, `.activate`, `.keys`,
+`.review`, `.replay`, `.content` and `.audit` and the calls' `call.read` and `call.remarks` (1G.0 PR 1, module
+`interfaces`, switchable: Admin holds every `interface.*` and `call.read`; Command, the records supervisor and the auditor
+read connections and what left; Records, the records supervisor and the patrol supervisor work the review queue; most
+roles read calls; `call.remarks`, a call's remarks and its caller, is restricted access, held by Records, the records
+supervisor, the patrol supervisor and the investigator; edited roles get what nobody could otherwise give them from the
+start-up step `EditedRoleInterfaceGrant`), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
 `audit.read`, `audit.manage` (1.4 PR 5c: the audit settings, and the audit-read and integrity rows of the log; Admin

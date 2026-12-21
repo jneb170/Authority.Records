@@ -49,6 +49,7 @@ public static class ModuleCatalog
     public const string Release = "release";
     public const string CourtOrders = "court-orders";
     public const string Reports = "reports";
+    public const string Interfaces = "interfaces";
 
     /// <summary>Every module, in the order the administrator sees them.</summary>
     public static readonly IReadOnlyList<ModuleInfo> All =
@@ -78,6 +79,10 @@ public static class ModuleCatalog
         new(CourtOrders, "Court orders", ["court-order"], Switchable: false, [], "Expunction, nondisclosure and sealing orders the agency received, the records each covers and what was done."),
         // Roadmap 1.21 and 1.28 (D27). Depends on no module: a report over a switched-off module's records leaves that part out.
         new(Reports, "Reports and statistics", ["reports"], Switchable: true, [], "Standard reports, the analytics page, custom reports, and the media blotter and public statistics."),
+        // Roadmap 1G.0 (D35). Switchable, depending on none: what other systems sent is accepted through the records' own
+        // requests, which their own modules decide. Switched off, no connection moves anything and nothing of it is shown.
+        new(Interfaces, "Interfaces", ["interface", "call"], Switchable: true, [],
+            "Connections to other systems (dispatch, the jail, the prosecutor, the state), their review queue and monitor, what left the agency, and the calls for service dispatch sent."),
     ];
 
     private static readonly IReadOnlyDictionary<string, ModuleInfo> ByKey =

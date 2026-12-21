@@ -1,0 +1,159 @@
+using System.Net;
+using System.Text.Json;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using static Modules.Records.UI.Tests.Api.ApiRecords;
+
+namespace Modules.Records.UI.Tests.Api;
+
+/// <summary>
+/// The interface engine's connections over HTTP (roadmap 1G.0 PR 1) against the real host: the connectors offered, a
+/// connection made in set-up, renamed, its agreement recorded, moved to test, put live, paused and retired, each change
+/// answering the connection with its new version and its history newest first; and the refusals (401, 403 by role, 404 for
+/// another agency's connection, 400 without the antiforgery token or a valid body, 409 for a stale version, 422 with the
+/// domain's code). The enumerations are strings, and every change is in the audit trail with the connection's name scrubbed.
+/// </summary>
+public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
+{
+    private const string Connections = "/api/v1/interfaces/connections";
+
+    private static string Unique() => Guid.NewGuid().ToString("N")[..10];
+
+    private static async Task<JsonElement> CreateAsync(ApiClient client, string name) =>
+        await JsonAsync(await client.PostAsync(Connections, new { connectorKey = "loopback", name }), HttpStatusCode.Created);
+
+    private static long Version(JsonElement connection) => connection.GetProperty("version").GetInt64();
+
+    [Fact]
+    public async Task A_connection_is_made_in_set_up_tested_put_live_paused_and_retired_with_its_history()
+    {
+        var agency = Guid.NewGuid();
+        var account = await host.CreateUserAsync(RoleNames.Admin, agency);
+        using var admin = await host.SignedInAsync(account);
+
+        var connectors = await JsonAsync(await admin.GetAsync("/api/v1/interfaces/connectors"));
+        var loopback = Assert.Single(connectors.EnumerateArray(), c => c.GetProperty("key").GetString() == "loopback");
+        Assert.Equal("TestBench", loopback.GetProperty("systemKind").GetString());
+        Assert.Equal("Outbound", loopback.GetProperty("direction").GetString());
+        Assert.Equal("InProcess", loopback.GetProperty("transport").GetString());
+        Assert.Equal("OwnSystem", loopback.GetProperty("destinationKind").GetString());
+        Assert.True(loopback.GetProperty("canGoLive").GetBoolean());
+        Assert.False(loopback.GetProperty("needsAgreement").GetBoolean());
+
+        var name = $"Bench {Unique()}";
+        var response = await admin.PostAsync(Connections, new { connectorKey = "loopback", name });
+        var created = await JsonAsync(response, HttpStatusCode.Created);
+        var id = created.GetProperty("id").GetGuid();
+        Assert.Equal($"{Connections}/{id}", response.Headers.Location?.OriginalString);
+        Assert.Equal("Setup", created.GetProperty("status").GetString());
+        Assert.Equal("Set-up", created.GetProperty("statusLabel").GetString());
+        Assert.Equal(["start testing it"], created.GetProperty("beforeLive").EnumerateArray().Select(s => s.GetString()));
+
+        var renamed = await JsonAsync(await admin.PutAsync($"{Connections}/{id}/name", new { name = $"{name} 2", expectedVersion = Version(created) }));
+        Assert.Equal($"{name} 2", renamed.GetProperty("name").GetString());
+        Assert.True(Version(renamed) > Version(created));
+
+        var agreed = await JsonAsync(await admin.PutAsync($"{Connections}/{id}/agreement", new
+        {
+            otherParty = "The agency itself", otherPartyOri = "tx0000000", destinationKind = "OwnSystem", kindConfirmedBy = "Pat Records",
+            signedOn = "2026-06-01", expectedVersion = Version(renamed),
+        }));
+        var agreement = agreed.GetProperty("agreement");
+        Assert.Equal("TX0000000", agreement.GetProperty("otherPartyOri").GetString());
+        Assert.Equal("2029-06-01", agreement.GetProperty("reviewDue").GetString());
+        Assert.Equal("OwnSystem", agreement.GetProperty("destinationKind").GetString());
+
+        var testing = await JsonAsync(await admin.PostAsync($"{Connections}/{id}/start-testing", new { expectedVersion = Version(agreed) }));
+        Assert.Equal("Test", testing.GetProperty("status").GetString());
+        var live = await JsonAsync(await admin.PostAsync($"{Connections}/{id}/activate", new { expectedVersion = Version(testing) }));
+        Assert.Equal("Live", live.GetProperty("status").GetString());
+        var paused = await JsonAsync(await admin.PostAsync($"{Connections}/{id}/pause", new { expectedVersion = Version(live) }));
+        Assert.Equal("Paused", paused.GetProperty("status").GetString());
+
+        // A change sent with a version already passed is a conflict to reload.
+        var stale = await admin.PostAsync($"{Connections}/{id}/activate", new { expectedVersion = Version(live) });
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(stale, HttpStatusCode.Conflict)));
+
+        var retired = await JsonAsync(await admin.PostAsync($"{Connections}/{id}/retire", new { expectedVersion = Version(paused) }));
+        Assert.Equal("Retired", retired.GetProperty("status").GetString());
+        var again = await admin.PostAsync($"{Connections}/{id}/activate", new { expectedVersion = Version(retired) });
+        Assert.Equal("interface.connection.retired", Problem.Code(await Problem.ReadAsync(again, HttpStatusCode.UnprocessableEntity)));
+
+        Assert.Empty((await JsonAsync(await admin.GetAsync(Connections))).EnumerateArray());
+        Assert.Single((await JsonAsync(await admin.GetAsync($"{Connections}?includeRetired=true"))).EnumerateArray());
+
+        var history = (await JsonAsync(await admin.GetAsync($"{Connections}/{id}/history"))).EnumerateArray().ToList();
+        Assert.Equal(["StatusChanged", "StatusChanged", "StatusChanged", "StatusChanged", "AgreementChanged", "Renamed", "Created"],
+            history.Select(h => h.GetProperty("kind").GetString()));
+        Assert.All(history, h => Assert.Equal(account.UserId, h.GetProperty("changedByUserId").GetGuid()));
+        Assert.Equal("Paused to retired.", history[0].GetProperty("summary").GetString());
+
+        // Each change is in the audit trail, as administration, naming the connection and never its agreement's values.
+        var rows = await host.AuditRowsForAsync(account.UserId);
+        Assert.Equal(["Created", "StatusChanged", "StatusChanged", "StatusChanged", "StatusChanged", "Updated", "Updated"],
+            rows.Where(r => r.Category == AuditCategories.Change && r.RecordType == "InterfaceConnection" && r.AggregateId == id)
+                .Select(r => r.ActionType).Order(StringComparer.Ordinal));
+        Assert.Contains(rows, r => r.RequestName == "ActivateInterfaceConnectionCommand");
+        Assert.DoesNotContain(rows, r => r.Message.Contains("TX0000000", StringComparison.Ordinal) || r.Payload.Contains("Pat Records", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Connections_are_closed_to_other_roles_and_agencies_and_refuse_what_is_not_valid()
+    {
+        var agency = Guid.NewGuid();
+        using var admin = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        using var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        using var auditor = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Auditor, agency));
+        using var outsider = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, Guid.NewGuid()));
+        var name = $"Bench {Unique()}";
+        var created = await CreateAsync(admin, name);
+        var id = created.GetProperty("id").GetGuid();
+
+        using var anonymous = host.NewClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(Connections)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/interfaces/connectors")).StatusCode);
+
+        // Officers and records clerks hold no interface permission; an auditor reads and changes nothing.
+        foreach (var client in new[] { officer, records })
+        {
+            Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await client.GetAsync(Connections), HttpStatusCode.Forbidden)));
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"{Connections}/{id}")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(Connections, new { connectorKey = "loopback", name = "Mine" })).StatusCode);
+        }
+        Assert.Equal(id, (await JsonAsync(await auditor.GetAsync($"{Connections}/{id}"))).GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await auditor.PostAsync($"{Connections}/{id}/start-testing", new { expectedVersion = Version(created) })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await auditor.PostAsync(Connections, new { connectorKey = "loopback", name = "Mine" })).StatusCode);
+
+        // Another agency's administrator: the connection does not exist for them.
+        foreach (var path in new[] { $"{Connections}/{id}", $"{Connections}/{id}/history", $"{Connections}/{Guid.NewGuid()}" })
+        {
+            var response = await outsider.GetAsync(path);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(response, HttpStatusCode.NotFound)));
+            Assert.DoesNotContain(name, body, StringComparison.Ordinal);
+        }
+        var notTheirs = await outsider.PostAsync($"{Connections}/{id}/retire", new { expectedVersion = Version(created) });
+        Assert.Equal("not-found", Problem.Code(await Problem.ReadAsync(notTheirs, HttpStatusCode.NotFound)));
+        Assert.DoesNotContain(id, (await JsonAsync(await outsider.GetAsync($"{Connections}?includeRetired=true"))).EnumerateArray()
+            .Select(c => c.GetProperty("id").GetGuid()));
+
+        // Antiforgery, validation and an unknown connector, before anything is recorded.
+        var withoutToken = await admin.SendAsync(HttpMethod.Post, Connections, new { connectorKey = "loopback", name = "Tokenless" }, withToken: false);
+        Assert.Equal("antiforgery", Problem.Code(await Problem.ReadAsync(withoutToken, HttpStatusCode.BadRequest)));
+        var invalid = await Problem.ReadAsync(await admin.PostAsync(Connections, new { connectorKey = "", name = new string('n', 101) }),
+            HttpStatusCode.BadRequest);
+        Assert.Equal("validation", Problem.Code(invalid));
+        Assert.Equal(["ConnectorKey", "Name"], invalid.GetProperty("errors").EnumerateObject().Select(e => e.Name).Order());
+        var unknown = await admin.PostAsync(Connections, new { connectorKey = "no-such-system", name = "Nothing" });
+        Assert.Equal("interface.connector.unavailable", Problem.Code(await Problem.ReadAsync(unknown, HttpStatusCode.UnprocessableEntity)));
+        var noVersion = await admin.PostAsync($"{Connections}/{id}/start-testing", new { });
+        Assert.Equal(HttpStatusCode.BadRequest, noVersion.StatusCode);
+        var badOri = await admin.PutAsync($"{Connections}/{id}/agreement", new { otherPartyOri = "TX22", expectedVersion = Version(created) });
+        Assert.Equal("validation", Problem.Code(await Problem.ReadAsync(badOri, HttpStatusCode.BadRequest)));
+
+        Assert.Single((await JsonAsync(await admin.GetAsync(Connections))).EnumerateArray());
+        Assert.Equal("Setup", (await JsonAsync(await admin.GetAsync($"{Connections}/{id}"))).GetProperty("status").GetString());
+    }
+}

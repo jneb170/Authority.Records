@@ -20,6 +20,7 @@ relevant area map (`Documents/area-maps/`), not here. Read files by range: `grep
 | A command, query, validator, read model, projection or pipeline behavior | `Documents/architecture/application.md` |
 | An agency setting | `Documents/architecture/agency-settings.md` |
 | Search across indices (`Modules.Records.Application/Search/`, roadmap 1.14) | `Documents/specs/1.14-search-across-indices.md`, its "As built" sections |
+| The interface engine: connections to outside systems, connectors (`Interfaces/`, roadmap 1G.0) | `Documents/specs/1G.0-interface-engine.md`, its "As built" section (and `Documents/area-maps/interfaces.md`) |
 | EF Core, migrations, the outbox, domain event dispatching, jurisdiction services, dependency injection | `Documents/architecture/infrastructure.md` |
 | Audit of requests, access audit, the output log | `Documents/architecture/audit.md` (and `Documents/area-maps/audit-access.md`) |
 | Sign-in, sessions, roles, accounts, authorization | `Documents/architecture/identity-and-access.md` (and `Documents/area-maps/roles-assignments.md`) |
