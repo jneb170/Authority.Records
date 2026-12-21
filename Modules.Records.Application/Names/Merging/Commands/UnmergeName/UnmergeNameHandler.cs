@@ -276,6 +276,29 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         }
         kept += photoIds.Count - photos.Count;
 
+        // The files the merge moved go back under the references they had (roadmap 1.8, D35), every agency's; only the user's
+        // agency's are counted (D11). One moved on since (a later merge of the survivor) stays where it is.
+        var fileEntries = merge.EntriesOf(NameMergeEntryKinds.Attachment).Where(e => e.ItemId is not null).ToList();
+        if (fileEntries.Count > 0)
+        {
+            var fileIds = fileEntries.Select(e => e.ItemId!.Value).ToList();
+            var files = await _db.Attachments
+                .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                .Where(a => a.JurisdictionId == jurisdictionId && fileIds.Contains(a.Id))
+                .ToListAsync(cancellationToken);
+            var agencyId = _tenantProvider.GetAgencyId();
+            foreach (var entry in fileEntries)
+            {
+                var file = files.FirstOrDefault(a => a.Id == entry.ItemId);
+                var sequence = int.TryParse(entry.Detail, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var was) ? was : 0;
+                var moved = file is { OwnerType: AttachmentOwnerTypes.Name } && file.OwnerId == survivorId && sequence > 0;
+                if (moved)
+                    file!.MoveToName(retiredId, sequence, merge.Id, userId);
+                Count(moved, file?.AgencyId == agencyId);
+            }
+        }
+
         var employerEntries = merge.EntriesOf(NameMergeEntryKinds.EmployerReference).ToList();
         var ownerIds = employerEntries
             .Select(e => Guid.TryParse(e.Detail, out var id) ? id : Guid.Empty)

@@ -74,6 +74,52 @@ internal sealed partial class ScreenPseudonyms
         return new NameSearchScreen(db, user, uncovered, protectedNames);
     }
 
+    /// <summary>
+    /// For each name among <paramref name="nameIds"/>, the agency's pseudonyms in force that make it a protected name, as
+    /// <see cref="ProtectedNamesAsync"/> takes them read backwards: those whose own name, or whose involvement's current name,
+    /// is the name or one merged into it (at any link of the chain). Each with the incident it is recorded on. Read to decide,
+    /// as ids only. Roadmap 1.8, D12 b: a protected name's files are withheld from a user whose <c>records.pseudonym</c> does not
+    /// cover those incidents.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<(Guid PseudonymId, Guid IncidentId)>>> PseudonymsProtectingAsync(
+        IApplicationDbContext db, IReadOnlyCollection<Guid> nameIds, CancellationToken cancellationToken)
+    {
+        var access = db.Access;
+        // Each name merged, at any link, into one of these: the record it stands for now.
+        var rootOf = nameIds.Distinct().ToDictionary(id => id, id => id);
+        var frontier = rootOf.Keys.ToList();
+        for (var hops = 0; frontier.Count > 0 && hops < MaxMerges; hops++)
+        {
+            var batch = frontier;
+            var merged = await db.Names.AsNoTracking().ReadToDecide(access)
+                .Where(n => n.MergedIntoNameId != null && batch.Contains(n.MergedIntoNameId.Value))
+                .Select(n => new { n.Id, Into = n.MergedIntoNameId!.Value })
+                .ToListAsync(cancellationToken);
+            frontier = [];
+            foreach (var name in merged)
+                if (rootOf.TryAdd(name.Id, rootOf[name.Into]))
+                    frontier.Add(name.Id);
+        }
+
+        var names = rootOf.Keys.ToList();
+        var pseudonyms = InForce(db);
+        var involvements = db.NameInvolvements.AsNoTracking().ReadToDecide(access)
+            .Where(i => i.OwnerType == InvolvementOwnerTypes.Incident);
+        var found = await pseudonyms.Where(p => names.Contains(p.NameId))
+            .Select(p => new { p.Id, p.OwnerId, p.NameId })
+            .Concat(from p in pseudonyms
+                    join i in involvements on p.InvolvementId equals i.Id
+                    where names.Contains(i.NameId)
+                    select new { p.Id, p.OwnerId, i.NameId })
+            .ToListAsync(cancellationToken);
+
+        return found
+            .GroupBy(p => rootOf[p.NameId])
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<(Guid PseudonymId, Guid IncidentId)>)g.Select(p => (p.Id, p.OwnerId)).Distinct().ToList());
+    }
+
     /// <summary>The agency's pseudonyms in force on incidents, read to decide.</summary>
     private static IQueryable<VictimPseudonym> InForce(IApplicationDbContext db) =>
         db.VictimPseudonyms.AsNoTracking().ReadToDecide(db.Access)

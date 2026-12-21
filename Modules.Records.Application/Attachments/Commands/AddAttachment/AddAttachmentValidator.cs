@@ -11,8 +11,8 @@ using Modules.Records.Domain.Entities;
 namespace Modules.Records.Application.Attachments.Commands.AddAttachment;
 
 /// <summary>
-/// What an upload must be before anything about its record is asked (roadmap 1.8, "Upload" step 2): an owner type of the
-/// first half (A1), a label (<see cref="AttachmentDetailRules"/>), a file within the agency's size and, for a demo account,
+/// What an upload must be before anything about its record is asked (roadmap 1.8, "Upload" step 2): one of the eight owner
+/// types (D3; the index records since PR 4c), a label (<see cref="AttachmentDetailRules"/>), a file within the agency's size and, for a demo account,
 /// the demo's (A6, D29), whose bytes are a kind the agency takes (D9). Nothing here depends on the record, so a record the user
 /// may not see is still answered "not found" by the handler, and nothing is written or sent (A11).
 /// </summary>
@@ -31,7 +31,7 @@ public sealed class AddAttachmentValidator : AbstractValidator<AddAttachmentComm
         IOptions<DemoRateLimitOptions> demo)
     {
         RuleFor(x => x.OwnerType)
-            .Must(t => AttachmentOwnerTypes.Reports.Contains(t))
+            .Must(AttachmentOwnerTypes.IsKnown)
             .WithMessage(AttachmentOwnerRules.UnsupportedOwnerMessage);
         RuleFor(x => x.OwnerId).NotEmpty().WithMessage("Choose the record to attach the file to.");
 

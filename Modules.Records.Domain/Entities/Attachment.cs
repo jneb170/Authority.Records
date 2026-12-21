@@ -14,9 +14,9 @@ namespace Modules.Records.Domain.Entities;
 /// stay. Made by <see cref="Factories.AttachmentFactory"/>.
 /// </summary>
 /// <remarks>
-/// The clearing columns (D13) and <see cref="PreviousReference"/> (D35) are in the table from the start, so the second half
-/// of 1.8 adds no migration for them; the methods that set them come with PR 4c (amendment A1), and until then they are
-/// always empty.
+/// The clearing columns (D13) and <see cref="PreviousReference"/> (D35) were in the table from the start (PR 3), so PR 4c,
+/// which adds the methods that set them (<see cref="ClearOfProtectedNames"/>, <see cref="WithdrawClearance"/>,
+/// <see cref="MoveToName"/>), added no migration.
 /// </remarks>
 public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
 {
@@ -83,13 +83,19 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>One of <see cref="AttachmentScanStatuses"/> (D18).</summary>
     public string ScanStatus { get; private set; } = AttachmentScanStatuses.NotScanned;
 
-    /// <summary>Who confirmed the file names and shows no protected victim (D13). Set from PR 4c; empty until then.</summary>
+    /// <summary>Who confirmed the file names and shows no protected victim (D13); empty when it was never cleared or the clearance was withdrawn.</summary>
     public Guid? ClearedOfProtectedNamesByUserId { get; private set; }
 
-    /// <summary>When the file was cleared (D13). Set from PR 4c; empty until then.</summary>
+    /// <summary>
+    /// When the file was cleared (D13). A clearance counts only while no victim pseudonym on its report was recorded after it
+    /// (<c>AttachmentWithholding</c> decides at read time); the time stays as recorded either way.
+    /// </summary>
     public DateTime? ClearedOfProtectedNamesAtUtc { get; private set; }
 
-    /// <summary>The reference the attachment had before a name merge moved it to the survivor (D35). Set from PR 4c.</summary>
+    /// <summary>
+    /// The reference the attachment had before it last moved to another name record (D35): a merge moving it to the survivor,
+    /// or the merge's undoing moving it back. Empty for a file that never moved.
+    /// </summary>
     public string? PreviousReference { get; private set; }
 
     public DateTime? RemovedAtUtc { get; private set; }
@@ -192,13 +198,7 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
     {
         if (IsRemoved)
             throw new DomainException("attachment.removed", "This attachment has already been removed.");
-        var text = reason?.Trim() ?? string.Empty;
-        if (text.Length < RemovedReasonMinLength)
-            throw new DomainException("attachment.reason", $"Say why the attachment is being removed, in at least {RemovedReasonMinLength} characters.");
-        if (text.Length > RemovedReasonMaxLength)
-            throw new DomainException("attachment.reason", $"The reason cannot be longer than {RemovedReasonMaxLength} characters.");
-        if (HasControlCharacter(text, multiLine: true))
-            throw new DomainException("attachment.reason", "The reason cannot hold control characters or text-direction marks.");
+        var text = CheckedReason(reason, "the attachment is being removed");
 
         base.SoftDelete(userId);
         RemovedAtUtc = DateTime.UtcNow;
@@ -219,6 +219,79 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
         RemovedReason = null;
         AddDomainEvent(new AttachmentRestoredDomainEvent(Id, OwnerType, OwnerId, Sequence, userId));
     }
+
+    /// <summary>
+    /// A holder of <c>records.pseudonym</c> confirms the file neither names nor shows a protected victim (D13), so it is no
+    /// longer withheld from users without the permission, until a pseudonym is recorded on its report after <paramref name="nowUtc"/>.
+    /// Only an incident's or a case's file (<see cref="AttachmentOwnerTypes.Clearable"/>): a name's stands for the victim
+    /// (D12 b), a citation's is never withheld, and an arrest can gain a report after the clearance (PR 4c's builder decision).
+    /// Refused on a removed attachment. Clearing again moves the clearance's time.
+    /// </summary>
+    public void ClearOfProtectedNames(Guid userId, DateTime nowUtc)
+    {
+        if (!AttachmentOwnerTypes.Clearable.Contains(OwnerType))
+            throw new DomainException(ClearOwnerCode, ClearOwnerMessage(OwnerType));
+        if (IsRemoved)
+            throw new DomainException("attachment.removed", "This attachment has been removed. Restore it before clearing it.");
+        if (nowUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("The clearance's time must be UTC.", nameof(nowUtc));
+
+        ClearedOfProtectedNamesByUserId = userId;
+        ClearedOfProtectedNamesAtUtc = nowUtc;
+        AddDomainEvent(new AttachmentClearedOfProtectedNamesDomainEvent(Id, OwnerType, OwnerId, Sequence, userId));
+    }
+
+    /// <summary>
+    /// Takes a clearance back (D13), with a reason of 5 to 500 characters: the file is withheld again from users without
+    /// <c>records.pseudonym</c> wherever a pseudonym is in force on its report.
+    /// </summary>
+    public void WithdrawClearance(string reason, Guid userId)
+    {
+        if (ClearedOfProtectedNamesAtUtc is null)
+            throw new DomainException("attachment.not-cleared", "This attachment has not been cleared.");
+        var text = CheckedReason(reason, "the clearance is being withdrawn");
+
+        ClearedOfProtectedNamesByUserId = null;
+        ClearedOfProtectedNamesAtUtc = null;
+        AddDomainEvent(new AttachmentClearanceWithdrawnDomainEvent(Id, OwnerType, OwnerId, Sequence, text, userId));
+    }
+
+    /// <summary>
+    /// Moves a name's file to another name record (D35): a merge moving it to the survivor, with the next sequence of its
+    /// agency's files there, or the merge's undoing moving it back to the sequence it had. The reference it had is kept in
+    /// <see cref="PreviousReference"/>; nothing else changes, a removed file included.
+    /// </summary>
+    public void MoveToName(Guid nameId, int sequence, Guid mergeId, Guid userId)
+    {
+        if (OwnerType != AttachmentOwnerTypes.Name)
+            throw new DomainException("attachment.move", "Only a name's attachments move with a merge.");
+        if (nameId == Guid.Empty)
+            throw new ArgumentException("The name is required.", nameof(nameId));
+        if (sequence < 1)
+            throw new ArgumentOutOfRangeException(nameof(sequence), sequence, "An attachment's sequence starts at 1.");
+        if (nameId == OwnerId)
+            return;
+
+        var fromOwner = OwnerId;
+        var fromSequence = Sequence;
+        PreviousReference = Reference;
+        OwnerId = nameId;
+        Sequence = sequence;
+        AddDomainEvent(new AttachmentMovedDomainEvent(Id, OwnerType, OwnerId, Sequence, fromOwner, fromSequence, mergeId, userId));
+    }
+
+    /// <summary>The code of a refused clearance on an owner whose files cannot be cleared.</summary>
+    public const string ClearOwnerCode = "attachment.clear.owner";
+
+    /// <summary>Why a file on <paramref name="ownerType"/> cannot be cleared (D12, D13).</summary>
+    public static string ClearOwnerMessage(string ownerType) => ownerType switch
+    {
+        AttachmentOwnerTypes.Name =>
+            "A file on a name that stands for a protected victim stays withheld from users who may not see the victim's name, so it can't be cleared.",
+        AttachmentOwnerTypes.Arrest =>
+            "An arrest's files can't be cleared, because the reports an arrest is linked to can change. Attach a file that should be seen to its incident or case.",
+        _ => "Files on this kind of record are never withheld for a protected victim, so there is nothing to clear.",
+    };
 
     /// <summary>An attachment is removed with a reason, never deleted without one.</summary>
     public override void SoftDelete(Guid userId) =>
@@ -262,6 +335,19 @@ public sealed class Attachment : AggregateRoot, IMultiTenant, IAgencyOwned
             throw new DomainException("attachment.file-name",
                 $"The file's name cannot be longer than {OriginalFileNameMaxLength} characters. Rename it and upload it again.");
         return cleaned;
+    }
+
+    /// <summary>A removal's or a withdrawal's reason: typed text of 5 to 500 characters, with no control character.</summary>
+    private static string CheckedReason(string? reason, string what)
+    {
+        var text = reason?.Trim() ?? string.Empty;
+        if (text.Length < RemovedReasonMinLength)
+            throw new DomainException("attachment.reason", $"Say why {what}, in at least {RemovedReasonMinLength} characters.");
+        if (text.Length > RemovedReasonMaxLength)
+            throw new DomainException("attachment.reason", $"The reason cannot be longer than {RemovedReasonMaxLength} characters.");
+        if (HasControlCharacter(text, multiLine: true))
+            throw new DomainException("attachment.reason", "The reason cannot hold control characters or text-direction marks.");
+        return text;
     }
 
     private static bool IsWellFormedSha256(string? sha256) =>

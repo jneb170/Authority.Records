@@ -289,14 +289,22 @@ public static class NameMergeEntryKinds
     /// </summary>
     public const string VehiclePerson = "VehiclePerson";
 
+    /// <summary>
+    /// A file on the retired name moved to the survivor (roadmap 1.8, D35); the entry's item is the attachment and its detail
+    /// the sequence it had, so the unmerge puts it back under the same reference. Left out of every count a user sees: the
+    /// file may be another agency's, which no other agency may know of (D11).
+    /// </summary>
+    public const string Attachment = "Attachment";
+
     /// <summary>The kinds counted where a user sees how many changes a merge recorded.</summary>
-    public static bool IsCounted(string kind) => kind is not (ProtectionOrderParty or WarrantSubject or VehiclePerson);
+    public static bool IsCounted(string kind) => kind is not (ProtectionOrderParty or WarrantSubject or VehiclePerson or Attachment);
 
     public static readonly IReadOnlyList<string> All =
     [
         Field, ProfileItem, AddedAlias, AddedDateOfBirth, RemovedDateOfBirth,
         Arrest, Citation, CaseFiling, Involvement, PropertyOwner, VehicleDriver, VehicleOwner, IncidentVictim, IncidentOffender, Mugshot,
-        EmployerReference, ProtectionOrderParty, WarrantSubject, VehiclePerson, OrganizationContactReference, KeptContact, RemovedContact
+        EmployerReference, ProtectionOrderParty, WarrantSubject, VehiclePerson, OrganizationContactReference, KeptContact, RemovedContact,
+        Attachment
     ];
 
     public static bool IsSupported(string? kind) => kind is not null && All.Contains(kind);

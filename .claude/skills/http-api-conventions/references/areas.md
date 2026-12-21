@@ -203,11 +203,12 @@ The general rules in `SKILL.md` apply to all of them.
 
 ## Attachments (roadmap 1.8 PR 5)
 
-- **Routes.** Each report owner (`incidents`, `arrests`, `citations`, `cases`; the index records' come with PR 4c) has
+- **Routes.** Each owner (`incidents`, `arrests`, `citations`, `cases`, and since PR 4c `names`, `locations`, `property`, `vehicles`) has
   `GET /{owners}/{id}/attachments?includeRemoved=` and the multipart `POST` there; a file has `GET`, `PATCH` (the four
   details at `expectedVersion`, required) and `DELETE` (`{ reason }`) at `/attachments/{id}`, with `GET .../content`
-  (images inline), `POST .../download` (a numbered output) and `POST .../restore`. Every route only sends the request of
-  PR 4a or 4b. The specification's "As built: PR 5" has the rest.
+  (images inline), `POST .../download` (a numbered output) and `POST .../restore`, and `POST .../clear-protected-names` and
+  `POST .../unclear-protected-names` (`{ reason }`), both 204 (PR 4c, D13). Every route only sends the request of PR 4a, 4b
+  or 4c. The specification's "As built: PR 5" and "As built: PR 4c" have the rest.
 - **The list answers `{ items, newFilesWithheld }`**, not a bare array: `newFilesWithheld` says a file the caller adds there
   now would be withheld from them at once (D12), for the upload dialog's warning before the file is sent.
 - **Serving.** Content and download set D17's headers (`no-store`, `nosniff`, `FileContentSecurityPolicy`,

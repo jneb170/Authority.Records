@@ -163,9 +163,13 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
             ? await _db.Warrants.WhereVisibleTo(access).CountAsync(w => w.SubjectNameId == name.Id, cancellationToken)
             : null;
 
+        // The reviewer's agency's files only (the agency filter), as the name's attachments list shows them (roadmap 1.8, D35).
+        var attachments = await _db.Attachments.CountAsync(
+            a => a.OwnerType == AttachmentOwnerTypes.Name && a.OwnerId == name.Id, cancellationToken);
+
         return new NameMergeSideDto(
             name.Id, name.RecordNumber, name.NameType, DisplayName(name), name.DateOfBirth,
-            arrests, citations, filings, involvements, nibrsSegments, photos, detailRows, protectionOrders, warrants);
+            arrests, citations, filings, involvements, nibrsSegments, photos, detailRows, protectionOrders, warrants, attachments);
     }
 
     private async Task<IReadOnlyList<NameMergeFieldDto>> FieldsAsync(Name first, Name second, CancellationToken cancellationToken)
