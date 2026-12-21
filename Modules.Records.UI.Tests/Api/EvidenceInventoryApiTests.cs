@@ -116,6 +116,7 @@ public sealed class EvidenceInventoryApiTests(ApiTestHost host) : IClassFixture<
 
         var listed = Assert.Single((await JsonAsync(await agency.Tech.GetAsync($"{Route}?status=Completed&kind=Inventory&sort=number"))).GetProperty("items").EnumerateArray());
         Assert.Equal((id, 3), (listed.GetProperty("id").GetGuid(), listed.GetProperty("discrepancyCount").GetInt32()));
+        Assert.Equal(count.GetProperty("closedByName").GetString(), listed.GetProperty("closedByName").GetString());
 
         // Counting changed nothing: the item is where its chain says.
         Assert.Equal(2, (await JsonAsync(await agency.Tech.GetAsync($"/api/v1/evidence/{misplaced}/chain"))).GetProperty("events").GetArrayLength());
@@ -155,7 +156,7 @@ public sealed class EvidenceInventoryApiTests(ApiTestHost host) : IClassFixture<
         var row = Assert.Single(await host.AuditRowsForAsync(agency.AuditorAccount.UserId), r => r.RequestName == "GetEvidenceInventoryQuery");
         Assert.Equal(new HashSet<Guid?> { id, plain }, (await host.AuditSubjectsAsync(row.Id)).Select(s => s.RecordId).ToHashSet());
 
-        // The technician, who sees the item, does not learn of the audit.
+        // The technician, who sees the item, cannot read the audit.
         Assert.Equal("not-found", await CodeAsync(await agency.Tech.GetAsync($"{Route}/{id}"), HttpStatusCode.NotFound));
         Assert.Empty((await JsonAsync(await agency.Tech.GetAsync(Route))).GetProperty("items").EnumerateArray());
         Assert.Equal("forbidden", await CodeAsync(await agency.Tech.GetAsync($"{Route}?kind=Audit"), HttpStatusCode.Forbidden));
@@ -199,6 +200,10 @@ public sealed class EvidenceInventoryApiTests(ApiTestHost host) : IClassFixture<
             Assert.Equal("not-found", await CodeAsync(await client.PostAsync($"{Route}/{audit}/complete"), HttpStatusCode.NotFound));
         else if (role != RoleNames.Auditor)
             Assert.Equal("evidence-inventory.not-conductor", await CodeAsync(await client.PostAsync($"{Route}/{audit}/complete"), (HttpStatusCode)422));
+
+        // Whoever may audit cancels an inventory in the way of one, as those who may run it do.
+        Assert.Equal(inventories || audits ? HttpStatusCode.NoContent : reads ? HttpStatusCode.Forbidden : HttpStatusCode.NotFound,
+            (await client.PostAsync($"{Route}/{theirs}/cancel", new { reason = "In the way" })).StatusCode);
     }
 
     [Theory]

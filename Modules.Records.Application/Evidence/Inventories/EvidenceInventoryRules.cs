@@ -37,16 +37,16 @@ internal static class EvidenceInventoryRules
     }
 
     /// <summary>
-    /// The agency's counts the caller may read: audits with <c>evidence.audit</c>; inventories with <c>evidence.read</c> of the whole
-    /// agency, with <c>evidence.custody</c>, or as the person who opened, conducts or witnesses it. A reader of their own items only
-    /// is not told what the property room was missing.
+    /// The agency's counts the caller may read: audits with <c>evidence.audit</c>; inventories with that, with <c>evidence.read</c> of
+    /// the whole agency, with <c>evidence.custody</c>, or as the person who opened, conducts or witnesses it. A reader of their own
+    /// items only is not told what the property room was missing.
     /// </summary>
     public static IQueryable<EvidenceInventory> Readable(IApplicationDbContext db, ICurrentUserContext user, Guid agencyId, Guid userId)
     {
         if (agencyId == Guid.Empty)
             return db.EvidenceInventories.Where(_ => false);
         var audits = user.HasPermission(Permissions.EvidenceAudit);
-        var inventories = user.ScopeOf(Permissions.EvidenceRead) == PermissionScope.Agency || user.HasPermission(Permissions.EvidenceCustody);
+        var inventories = audits || user.ScopeOf(Permissions.EvidenceRead) == PermissionScope.Agency || user.HasPermission(Permissions.EvidenceCustody);
         return db.EvidenceInventories.Where(c => c.AgencyId == agencyId
             && ((c.Kind == EvidenceInventoryKind.Audit && audits)
                 || (c.Kind == EvidenceInventoryKind.Inventory
@@ -57,11 +57,28 @@ internal static class EvidenceInventoryRules
     public static async Task<EvidenceInventory> FindToRunAsync(IApplicationDbContext db, ICurrentUserContext user, IAgencyModules modules,
         Guid agencyId, Guid userId, Guid inventoryId, CancellationToken cancellationToken)
     {
-        var count = await Readable(db, user, agencyId, userId).FirstOrDefaultAsync(c => c.Id == inventoryId, cancellationToken)
-            ?? throw new InvalidOperationException(NotFoundMessage);
+        var count = await FindAsync(db, user, agencyId, userId, inventoryId, cancellationToken);
         EnsureMayRun(user, modules, agencyId, count.Kind);
         return count;
     }
+
+    /// <summary>
+    /// The count, tracked, for someone who may cancel it: who may run one of its kind and, for an inventory, whoever may audit. Only
+    /// one count of a location is open at a time, so a custodian's inventory left open would otherwise keep every audit out.
+    /// </summary>
+    public static async Task<EvidenceInventory> FindToCancelAsync(IApplicationDbContext db, ICurrentUserContext user, IAgencyModules modules,
+        Guid agencyId, Guid userId, Guid inventoryId, CancellationToken cancellationToken)
+    {
+        var count = await FindAsync(db, user, agencyId, userId, inventoryId, cancellationToken);
+        if (!user.HasPermission(Permissions.EvidenceAudit))
+            EnsureMayRun(user, modules, agencyId, count.Kind);
+        return count;
+    }
+
+    private static async Task<EvidenceInventory> FindAsync(IApplicationDbContext db, ICurrentUserContext user, Guid agencyId, Guid userId,
+        Guid inventoryId, CancellationToken cancellationToken) =>
+        await Readable(db, user, agencyId, userId).FirstOrDefaultAsync(c => c.Id == inventoryId, cancellationToken)
+            ?? throw new InvalidOperationException(NotFoundMessage);
 
     /// <summary>
     /// Whether a count is open of the location at <paramref name="path"/>, one above it or one beneath it (D19). An agency has few

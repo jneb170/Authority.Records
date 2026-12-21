@@ -101,8 +101,8 @@ public static class EvidenceApiEndpoints
             .WithSummary("One page of the agency's evidence counts: inventories, and audits with evidence.audit")
             .WithDescription("Every filter is optional: status, kind, and locationId (counts of that location and of every one beneath it). sort is "
                 + $"opened (the default, newest first) or number. pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. "
-                + "Audits are listed only with evidence.audit (kind=Audit without it is a 403), and inventories with evidence.read of the whole "
-                + "agency, with evidence.custody, or as the person who opened, conducts or witnesses them.");
+                + "Audits are listed only with evidence.audit (kind=Audit without it is a 403), and inventories with that, with evidence.read of the "
+                + "whole agency, with evidence.custody, or as the person who opened, conducts or witnesses them.");
         counts.MapPost("/", async (OpenEvidenceInventoryRequest body, ISender sender, CancellationToken ct) =>
             {
                 var opened = await sender.Send(new OpenEvidenceInventoryCommand(
@@ -112,7 +112,7 @@ public static class EvidenceApiEndpoints
             .WithSummary("Open a count of a storage location and every location beneath it")
             .WithDescription("kind Inventory needs evidence.custody, Audit evidence.audit. It records every item the system places there now "
                 + "(expectedCount). You conduct it unless conductorUserId names someone who may; witnessUserId names a second person, never "
-                + "the conductor. Neither the conductor nor the witness of an audit has recorded a custody event on an item of these "
+                + "the conductor; they are not asked to confirm it. Neither the conductor nor the witness of an audit has recorded a custody event on an item of these "
                 + "locations since their last completed audit, checked again on completion (422 evidence-inventory.not-independent). One "
                 + "count at a time of a location, those above it and those beneath it: 409 evidence-inventory.open.");
         counts.MapGet("/{id:guid}", async (Guid id, EvidenceInventoryShow? show, int? page, int? pageSize, ISender sender, CancellationToken ct) =>
@@ -143,7 +143,8 @@ public static class EvidenceApiEndpoints
                 return TypedResults.NoContent();
             })
             .WithSummary("Cancel an open count, with the reason")
-            .WithDescription("Anyone who may run a count of its kind. Its lines stay, and it does not count as a completed audit.");
+            .WithDescription("Anyone who may run a count of its kind and, for an inventory, anyone with evidence.audit, since an inventory left open keeps an "
+                + "audit of the location out. Its lines stay, and it does not count as a completed audit.");
     }
 
     private static void MapItems(RouteGroupBuilder items)

@@ -139,7 +139,7 @@ public sealed class EvidenceInventory : AggregateRoot, IMultiTenant, IAgencyOwne
     public Guid ConductorUserId { get; private set; }
     public string ConductorName { get; private set; } = string.Empty;
 
-    /// <summary>A second person present, when one was named.</summary>
+    /// <summary>A second person present, as whoever opened it named them: they record no confirmation, unlike a custody act's witness.</summary>
     public Guid? WitnessUserId { get; private set; }
     public string? WitnessName { get; private set; }
 
@@ -303,8 +303,8 @@ public sealed class EvidenceInventory : AggregateRoot, IMultiTenant, IAgencyOwne
     }
 
     /// <summary>
-    /// Cancels an open count, with the reason: its lines stay, and it says nothing of what was not scanned. Anyone who may run a
-    /// count of its kind (the handler checks), so one its conductor left behind does not block the location.
+    /// Cancels an open count, with the reason: its lines stay, and it says nothing of what was not scanned. Not its conductor's alone
+    /// (the handler checks who may), so one left behind does not block the location.
     /// </summary>
     public void Cancel(string? reason, EvidencePerson by, DateTime nowUtc)
     {

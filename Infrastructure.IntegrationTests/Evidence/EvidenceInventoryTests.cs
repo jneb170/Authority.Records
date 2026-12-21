@@ -426,7 +426,7 @@ public abstract class EvidenceInventoryScenarios : IDisposable
         var inventory = (await OpenAsync(Tech, EvidenceInventoryKind.Inventory, room.Shelf, conductor: Tech2)).Id;
         Assert.Equal(Tech2.Person.Name, (await ReadAsync(Auditor, inventory))!.ConductorName);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ScanAsync(Auditor, inventory, room.Shelf, ["EV-1"]));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CancelAsync(Auditor, inventory));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => CompleteAsync(Auditor, inventory));
 
         // Another agency's are never found.
         Assert.Null(await ReadAsync(OtherTech, inventory));
@@ -447,6 +447,12 @@ public abstract class EvidenceInventoryScenarios : IDisposable
         Assert.Empty(await ListedAsync(Auditor, new GetEvidenceInventoriesPageQuery(Status: EvidenceInventoryStatus.Completed)));
         Assert.Empty(await ListedAsync(OtherTech, new GetEvidenceInventoriesPageQuery()));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ListedAsync(Tech, new GetEvidenceInventoriesPageQuery(Kind: EvidenceInventoryKind.Audit)));
+
+        // An inventory left open keeps an audit of the location out, until the auditor cancels it.
+        Assert.Equal(EvidenceInventoryCodes.AlreadyOpen, await RefusedAsync(() => OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Shelf)));
+        await CancelAsync(Auditor, inventory);
+        await OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Shelf);
+        Assert.Equal(Auditor.Person.Name, (await ReadAsync(Tech, inventory))!.ClosedByName);
     }
 
     // ---- At the same moment ----

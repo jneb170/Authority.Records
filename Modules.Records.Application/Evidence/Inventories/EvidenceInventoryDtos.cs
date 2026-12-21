@@ -20,6 +20,7 @@ public sealed record EvidenceInventoryScansRecorded(Guid Id, int LinesAdded, IRe
 
 /// <summary>One count in the list of them.</summary>
 /// <param name="LocationPath">The counted location's path when the count opened.</param>
+/// <param name="ClosedByName">Who completed or cancelled it, who may not be its conductor when it is an inventory.</param>
 /// <param name="DiscrepancyCount">Its discrepancies; null until it is completed.</param>
 public sealed record EvidenceInventoryListItemDto(
     Guid Id,
@@ -33,6 +34,7 @@ public sealed record EvidenceInventoryListItemDto(
     DateTime OpenedAtUtc,
     DateTime? CompletedAtUtc,
     DateTime? CancelledAtUtc,
+    string? ClosedByName,
     int ExpectedCount,
     int? DiscrepancyCount) : IAuditSubject
 {

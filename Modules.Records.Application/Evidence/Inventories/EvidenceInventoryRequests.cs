@@ -33,7 +33,7 @@ public sealed record OpenEvidenceInventoryCommand(
 [RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.EvidenceInventory, SubjectKey = nameof(InventoryId))]
 public sealed record RecordInventoryScansCommand(Guid InventoryId, Guid LocationId, IReadOnlyList<string> Tags)
-    : IRequest<EvidenceInventoryScansRecorded>;
+    : IRequest<EvidenceInventoryScansRecorded>, IRateLimitedCommand;
 
 /// <summary>
 /// Completes a count: each expected item no scan found is missing, or moved during the count when a custody event moved it since.
@@ -43,7 +43,10 @@ public sealed record RecordInventoryScansCommand(Guid InventoryId, Guid Location
 [Audited(AuditKind.Change, Subject = AuditSubjects.EvidenceInventory, SubjectKey = nameof(InventoryId))]
 public sealed record CompleteEvidenceInventoryCommand(Guid InventoryId) : IRequest;
 
-/// <summary>Cancels an open count, with the reason. Its lines stay.</summary>
+/// <summary>
+/// Cancels an open count, with the reason. Its lines stay. Whoever may run one of its kind and, for an inventory, whoever may audit:
+/// one left open keeps every other count of the location out.
+/// </summary>
 [RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.EvidenceInventory, SubjectKey = nameof(InventoryId))]
 public sealed record CancelEvidenceInventoryCommand(Guid InventoryId, [property: AuditRedact(AuditMask.Omit)] string Reason) : IRequest;
@@ -66,8 +69,8 @@ public enum EvidenceInventoryShow
 
 /// <summary>
 /// One count (roadmap 1.11, D19), with its totals and a page of its tags, or null when there is none the caller may read: an audit
-/// needs <c>evidence.audit</c>; an inventory <c>evidence.read</c> of the whole agency, <c>evidence.custody</c>, or a part in it. An
-/// item the caller may not see shows as its tag only (D24).
+/// needs <c>evidence.audit</c>; an inventory that, <c>evidence.read</c> of the whole agency, <c>evidence.custody</c>, or a part in it.
+/// An item the caller may not see shows as its tag only (D24).
 /// </summary>
 [RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.View, Subject = AuditSubjects.EvidenceInventory, SubjectKey = nameof(InventoryId))]
@@ -213,8 +216,9 @@ public sealed class OpenEvidenceInventoryHandler(
     }
 
     /// <summary>
-    /// One open count per location (D19). The refusal says no more than that one is open: a custodian may not know that it is an
-    /// audit, or whose.
+    /// One open count per location (D19). The refusal says no more than that one is open, not its kind or whose it is. A custodian who
+    /// finds no open inventory in the list can tell that it is an audit: the price of one count at a time, and they need to know that
+    /// the room is being counted.
     /// </summary>
     private async Task EnsureNoneOpenAsync(Guid agencyId, string path, CancellationToken cancellationToken)
     {
@@ -340,7 +344,7 @@ public sealed class CancelEvidenceInventoryHandler(
     {
         var agencyId = EvidenceItemRules.RequireAgency(tenant);
         var actor = await EvidenceItemRules.ActorAsync(tenant, userNames, cancellationToken);
-        var count = await EvidenceInventoryRules.FindToRunAsync(db, currentUser, modules, agencyId, actor.UserId, request.InventoryId, cancellationToken);
+        var count = await EvidenceInventoryRules.FindToCancelAsync(db, currentUser, modules, agencyId, actor.UserId, request.InventoryId, cancellationToken);
         count.Cancel(request.Reason, actor, DateTime.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
     }
@@ -428,7 +432,7 @@ public sealed class GetEvidenceInventoriesPageHandler(
         };
         var (rows, totalCount, page) = await ordered
             .Select(c => new EvidenceInventoryListItemDto(c.Id, c.RecordNumber, c.Kind, c.Status, c.LocationId, c.LocationPath, c.ConductorUserId,
-                c.ConductorName, c.OpenedAtUtc, c.CompletedAtUtc, c.CancelledAtUtc, c.ExpectedCount, c.DiscrepancyCount))
+                c.ConductorName, c.OpenedAtUtc, c.CompletedAtUtc, c.CancelledAtUtc, c.ClosedByName, c.ExpectedCount, c.DiscrepancyCount))
             .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
         return new PagedResult<EvidenceInventoryListItemDto>(rows, totalCount, page, request.PageSize);
     }
