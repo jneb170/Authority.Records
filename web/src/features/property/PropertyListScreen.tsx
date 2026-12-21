@@ -225,6 +225,7 @@ const columns: DataColumn<PropertyListItem>[] = [
   {
     id: 'description',
     header: 'Item',
+    width: 11,
     sortKey: PropertySort.description,
     isRowHeader: true,
     phone: 'title',
@@ -239,20 +240,23 @@ const columns: DataColumn<PropertyListItem>[] = [
   {
     id: 'recordNumber',
     header: 'Record #',
+    width: 5.5,
     sortKey: PropertySort.recordNumber,
     cell: (p) => <span className={styles.mono}>{p.recordNumber}</span>,
   },
-  { id: 'make', header: 'Make', sortKey: PropertySort.make, cell: (p) => p.make || '—' },
-  { id: 'model', header: 'Model', cell: (p) => p.model || '—' },
+  { id: 'make', header: 'Make', width: 5, sortKey: PropertySort.make, cell: (p) => p.make || '—' },
+  { id: 'model', header: 'Model', width: 7, cell: (p) => p.model || '—' },
   {
     id: 'serial',
     header: 'Serial number',
+    width: 8,
     phoneLabel: 'Serial',
     cell: (p) => <span className={styles.mono}>{serialText(p)}</span>,
   },
   {
     id: 'lock',
     header: 'Lock',
+    width: 5.5,
     cell: (p) => (p.isLocked ? <LockBadge isYou={false} /> : <span className={styles.muted}>Not locked</span>),
   },
 ];

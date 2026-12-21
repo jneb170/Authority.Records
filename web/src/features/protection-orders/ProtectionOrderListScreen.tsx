@@ -62,33 +62,42 @@ export function ProtectionOrderListScreen({ params }: { params: ProtectionOrderL
     {
       id: 'recordNumber',
       header: 'Record #',
+      width: 6,
       sortKey: ProtectionOrderSort.recordNumber,
       isRowHeader: true,
       phone: 'title',
       cell: (o) => <span className={styles.mono}>{o.recordNumber}</span>,
     },
-    { id: 'type', header: 'Type', cell: (o) => o.typeLabel ?? <span className={styles.muted}>Type not found</span> },
-    { id: 'restrained', header: 'Restrained person', cell: (o) => personText(o.restrainedPerson) },
+    {
+      id: 'type',
+      header: 'Type',
+      width: 7.5,
+      cell: (o) => o.typeLabel ?? <span className={styles.muted}>Type not found</span>,
+    },
+    { id: 'restrained', header: 'Restrained person', width: 9, cell: (o) => personText(o.restrainedPerson) },
     {
       id: 'protected',
       header: 'Protected',
+      width: 8.5,
       cell: (o) =>
         o.protectedPersons.map((p) => personText(p)).join('; ') || <span className={styles.muted}>None</span>,
     },
     {
       id: 'status',
       header: 'Status',
+      width: 9,
       phone: 'badge',
       cell: (o) => <OrderStatus status={o.status} inForce={o.inForce} expiringSoon={o.expiringSoon} />,
     },
     {
       id: 'expires',
       header: 'Expires',
+      width: 8.5,
       sortKey: ProtectionOrderSort.expires,
       cell: (o) => expiryText(o.expiryKind, o.expiresOn, null),
     },
-    { id: 'issued', header: 'Issued', sortKey: ProtectionOrderSort.issued, cell: (o) => o.issuedOn },
-    { id: 'service', header: 'Service', cell: (o) => serviceLabel(o.serviceState) },
+    { id: 'issued', header: 'Issued', width: 6.5, sortKey: ProtectionOrderSort.issued, cell: (o) => o.issuedOn },
+    { id: 'service', header: 'Service', width: 9, cell: (o) => serviceLabel(o.serviceState) },
   ];
 
   const total = page?.totalCount;

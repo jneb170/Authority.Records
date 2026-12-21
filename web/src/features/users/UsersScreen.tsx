@@ -269,6 +269,7 @@ function UserTable({
     {
       id: 'name',
       header: 'Name and email',
+      width: 16,
       isRowHeader: true,
       phone: 'title',
       cell: (u) => (
@@ -291,11 +292,12 @@ function UserTable({
         </span>
       ),
     },
-    { id: 'roles', header: 'Roles', cell: (u) => text(u, u.roles.map(roleName).join(', ') || '—') },
-    { id: 'agency', header: 'Primary agency', cell: (u) => text(u, agencyName(u.primaryAgencyId)) },
+    { id: 'roles', header: 'Roles', width: 12, cell: (u) => text(u, u.roles.map(roleName).join(', ') || '—') },
+    { id: 'agency', header: 'Primary agency', width: 9, cell: (u) => text(u, agencyName(u.primaryAgencyId)) },
     {
       id: 'password',
       header: 'Password',
+      width: 8,
       cell: (u) => (
         <span className={styles.cellActions}>
           {u.isLockedOut ? (
@@ -323,6 +325,7 @@ function UserTable({
     {
       id: 'two-step',
       header: 'Two-step',
+      width: 6.5,
       cell: (u) =>
         u.mfaEnabled ? (
           <span className={styles.cellActions}>

@@ -77,6 +77,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
     {
       id: 'photo',
       header: 'Photo',
+      width: 4,
       phone: 'hidden',
       cell: (a) =>
         a.primaryMugshotUrl ? (
@@ -93,6 +94,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
     {
       id: 'suspect',
       header: 'Suspect',
+      width: 8.5,
       sortKey: ArrestSort.suspect,
       isRowHeader: true,
       phone: 'title',
@@ -101,24 +103,28 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
     {
       id: 'recordNumber',
       header: 'Record #',
+      width: 5.5,
       sortKey: ArrestSort.recordNumber,
       cell: (a) => <span className={styles.mono}>{a.recordNumber}</span>,
     },
     {
       id: 'arrestNum',
       header: 'Arrest #',
+      width: 9,
       sortKey: ArrestSort.arrestNum,
       cell: (a) => (a.arrestNum ? <span className={styles.mono}>{a.arrestNum}</span> : '—'),
     },
     {
       id: 'arrestedAt',
       header: 'Arrested at',
+      width: 11.5,
       sortKey: ArrestSort.arrestedAt,
       cell: (a) => formatWallClock(a.arrestedAt, a.arrestedAtZone, clock, a.arrestedAtTimeUnknown),
     },
     {
       id: 'status',
       header: 'Status',
+      width: 8.5,
       sortKey: ArrestSort.status,
       phone: 'badge',
       cell: (a) => (
@@ -131,6 +137,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
     {
       id: 'lock',
       header: 'Lock',
+      width: 5.5,
       cell: (a) =>
         a.isLocked ? (
           <LockBadge
@@ -145,6 +152,7 @@ export function ArrestListScreen({ params: inUrl }: { params: ArrestListParams }
       // Post-MVP item 1: the officer who answers for the arrest, as the incident list shows the reporting officer.
       id: 'arrestingOfficer',
       header: 'Officer',
+      width: 8.5,
       phoneLabel: 'Arresting officer',
       cell: (a) => {
         const arresting = answeringOf(fromRecord(a.officers));

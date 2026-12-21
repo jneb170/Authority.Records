@@ -89,6 +89,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
     {
       id: 'recordNumber',
       header: 'Record #',
+      width: 6.5,
       sortKey: CitationSort.recordNumber,
       isRowHeader: true,
       phone: 'title',
@@ -97,6 +98,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
     {
       id: 'citationNum',
       header: 'Citation #',
+      width: 9,
       sortKey: CitationSort.citationNum,
       cell: (c) => (c.citationNum ? <span className={styles.mono}>{c.citationNum}</span> : '—'),
     },
@@ -105,6 +107,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
           {
             id: 'defendant',
             header: 'Defendant',
+            width: 10,
             cell: (c: Citation) => snapshotName(c.atTimeOfName) ?? <span className={styles.muted}>Not recorded</span>,
           },
         ]
@@ -112,6 +115,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
     {
       id: 'description',
       header: 'Description',
+      width: 12,
       sortKey: CitationSort.description,
       cell: (c) =>
         c.description ? (
@@ -125,12 +129,14 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
     {
       id: 'issueDate',
       header: 'Issue date',
+      width: 11.5,
       sortKey: CitationSort.issueDate,
       cell: (c) => formatWallClock(c.issueDate, c.issuedAtZone, clock, c.issuedAtTimeUnknown),
     },
     {
       id: 'issued',
       header: 'Issued',
+      width: 6,
       sortKey: CitationSort.issued,
       phone: 'badge',
       cell: (c) => (
@@ -144,6 +150,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
     {
       id: 'lock',
       header: 'Lock',
+      width: 5.5,
       cell: (c) =>
         c.isLocked ? (
           <LockBadge

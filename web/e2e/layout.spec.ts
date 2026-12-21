@@ -123,3 +123,40 @@ test('the app page is never cached and carries the security headers', async ({ r
     response.headers()['content-security-policy'] ?? response.headers()['content-security-policy-report-only'],
   ).toBeTruthy();
 });
+
+// A list fits its own width (roadmap 1.23 D16): the table when it has room for its columns, the cards when it has not,
+// and in either every column's value is on the screen; nothing is cut off past an edge or scrolls sideways.
+test('a list shows every column within the screen, as a table on the desktop and cards on a phone (D16)', async ({
+  page,
+  viewport,
+}, testInfo) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/incidents');
+  const list = page.locator('[data-layout]').first();
+  const firstRow = list.locator('[role="row"][data-href]').first();
+  await expect(firstRow).toBeVisible();
+  const layout = await list.getAttribute('data-layout');
+  if (testInfo.project.name === 'desktop') expect(layout).toBe('table');
+  if (testInfo.project.name === 'phone') expect(layout).toBe('cards');
+
+  const width = viewport?.width ?? 1280;
+  const cells = firstRow.locator('[role="gridcell"], [role="rowheader"]');
+  const count = await cells.count();
+  expect(count).toBeGreaterThan(5);
+  for (let i = 0; i < count; i++) {
+    const cell = cells.nth(i);
+    await expect(cell).toBeVisible();
+    const box = await cell.boundingBox();
+    if (!box) throw new Error(`cell ${i} has no box`);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+    // Every value is shown: as a table cell under its header, or on a card beside a visible label.
+    if (layout === 'cards' && (await cell.locator('[class*="cellLabel"]').count()) > 0)
+      await expect(cell.locator('[class*="cellLabel"]')).toBeVisible();
+  }
+  // The table is never wider than its list, and the page never scrolls sideways.
+  expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  noErrors();
+});

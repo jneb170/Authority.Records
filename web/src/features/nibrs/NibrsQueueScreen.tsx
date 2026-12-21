@@ -117,6 +117,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     {
       id: 'record',
       header: 'Record',
+      width: 8.5,
       isRowHeader: true,
       phone: 'title',
       cell: (i) => (
@@ -129,12 +130,14 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     {
       id: 'status',
       header: 'Status',
+      width: 8,
       phone: 'badge',
       cell: (i) => <QueueStatus status={i.status} />,
     },
     {
       id: 'report',
       header: 'Report',
+      width: 8,
       cell: (i) => (
         <span className={styles.stack}>
           <span>{reportTypeLabels[i.reportType]}</span>
@@ -148,12 +151,14 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     {
       id: 'change',
       header: 'What changed',
+      width: 12,
       cell: (i) => <span className={styles.summary}>{i.changeSummary ?? '—'}</span>,
     },
-    { id: 'accepted', header: 'Accepted on', cell: (i) => formatWallDate(i.acceptedOn) },
+    { id: 'accepted', header: 'Accepted on', width: 7, cell: (i) => formatWallDate(i.acceptedOn) },
     {
       id: 'changed',
       header: 'Found changed',
+      width: 11.5,
       cell: (i) => <span className={styles.when}>{when(i.changedAtUtc)}</span>,
     },
   ];
@@ -163,6 +168,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     {
       id: 'record',
       header: 'Record',
+      width: 8.5,
       isRowHeader: true,
       phone: 'title',
       cell: ({ item }) => (
@@ -179,6 +185,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     {
       id: 'outcome',
       header: 'Outcome',
+      width: 8,
       phone: 'badge',
       cell: ({ item }) => (
         <span className={styles.stack}>
@@ -190,6 +197,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     {
       id: 'submission',
       header: 'Submission',
+      width: 10,
       cell: (i) => (
         <span className={styles.stack}>
           <span>{monthName(i.reportingYear, i.reportingMonth)}</span>
@@ -203,6 +211,7 @@ export function NibrsQueueScreen({ view }: { view: NibrsQueueView }) {
     {
       id: 'state',
       header: 'What the state said',
+      width: 14,
       cell: ({ item }) =>
         item.results.length === 0 && item.resultsWithheld.length === 0 ? (
           <span className={styles.muted}>{item.outcome === 'Pending' ? 'Not answered yet' : '—'}</span>

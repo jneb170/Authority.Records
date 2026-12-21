@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { useForm } from 'react-hook-form';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../api/problems';
-import { DataTable } from './DataTable';
+import { DataTable, columnWidth, type DataColumn } from './DataTable';
+import { observerCount, resizeTo } from '../test/resizeObserver';
 import { ErrorSummary, FormTextField, applyServerErrors, serverFieldKey } from './form';
 import { Pager } from './Pager';
 import { ProblemMessage } from './ProblemMessage';
@@ -60,6 +61,118 @@ describe('DataTable', () => {
     await userEvent.click(screen.getByRole('columnheader', { name: /Count/ }));
     expect(onSortChange).toHaveBeenCalledWith({ key: 'count', descending: false });
     expect((await axe(container)).violations).toEqual([]);
+  });
+
+  // Roadmap 1.23 D16: the table while the list has room for its columns' widths, the cards when it has not.
+  type Thing = { id: string; name: string; status: string; place: string; officer: string };
+  const things: Thing[] = [
+    { id: '1', name: 'Alpha', status: 'Open', place: 'Main St', officer: 'Ortiz' },
+    { id: '2', name: 'Bravo', status: 'Closed', place: 'Elm St', officer: 'Nguyen' },
+  ];
+  // 12 + 6 + 8 + 8 = 34 rem: 544 px at the 16 px root jsdom reports.
+  const thingColumns: DataColumn<Thing>[] = [
+    { id: 'name', header: 'Name', sortKey: 'name', isRowHeader: true, phone: 'title', cell: (r) => r.name },
+    { id: 'status', header: 'Status', phone: 'badge', cell: (r) => r.status },
+    { id: 'place', header: 'Place', sortKey: 'place', cell: (r) => r.place },
+    { id: 'officer', header: 'Reporting officer', phoneLabel: 'Officer', cell: (r) => r.officer },
+  ];
+  const list = (rows: Thing[] = things, layout?: 'table' | 'cards') =>
+    render(
+      <DataTable
+        label="Things"
+        rows={rows}
+        rowKey={(r) => r.id}
+        columns={thingColumns}
+        sort={{ key: 'name', descending: false }}
+        onSortChange={() => {}}
+        layout={layout}
+      />,
+    );
+  const wrapperOf = (container: HTMLElement) => container.firstElementChild as HTMLElement;
+
+  it('declares widths: the title 12 rem, a badge or a number 6, anything else 8, or its own', () => {
+    expect(thingColumns.map(columnWidth)).toEqual([12, 6, 8, 8]);
+    expect(columnWidth({ id: 'n', header: 'N', align: 'end', cell: () => '' })).toBe(6);
+    expect(columnWidth({ id: 'w', header: 'W', width: 20, phone: 'title', cell: () => '' })).toBe(20);
+  });
+
+  it('is the table, with aria-sort and each column its share, when it has room for every column', async () => {
+    const { container } = list();
+    const wrapper = wrapperOf(container);
+    resizeTo(wrapper, 544);
+    expect(wrapper).toHaveAttribute('data-layout', 'table');
+    expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute('aria-sort', 'ascending');
+    const share = (name: RegExp) => Number.parseFloat(screen.getByRole('columnheader', { name }).style.width);
+    expect(share(/Name/)).toBeCloseTo((100 * 12) / 34, 3);
+    expect(share(/Reporting officer/)).toBeCloseTo((100 * 8) / 34, 3);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('is cards, with the sort select and a visible label per value, when it has not', async () => {
+    const { container } = list();
+    const wrapper = wrapperOf(container);
+    resizeTo(wrapper, 543);
+    expect(wrapper).toHaveAttribute('data-layout', 'cards');
+    resizeTo(wrapper, 400);
+    expect(wrapper).not.toHaveAttribute('data-card-columns');
+    // The sort select and the labels are always in the page; the layout decides which the stylesheet shows.
+    expect(screen.getAllByText('Sort by').length).toBeGreaterThan(0);
+    const [, firstRow] = screen.getAllByRole('row');
+    if (!firstRow) throw new Error('no row');
+    expect(firstRow).toHaveTextContent('Place');
+    expect(firstRow).toHaveTextContent('Officer');
+    // The title and the badge carry no label of their own.
+    expect(firstRow.querySelectorAll('.cellLabel')).toHaveLength(2);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
+  it('sets a card in two columns from 30 rem of its own width', () => {
+    const { container } = list();
+    const wrapper = wrapperOf(container);
+    resizeTo(wrapper, 480);
+    expect(wrapper).toHaveAttribute('data-layout', 'cards');
+    expect(wrapper).toHaveAttribute('data-card-columns', '2');
+    resizeTo(wrapper, 479);
+    expect(wrapper).not.toHaveAttribute('data-card-columns');
+  });
+
+  it('chooses by the columns and the width, never the rows', () => {
+    const long = things.map((t) => ({ ...t, place: `${t.place} ${'and a very long cross street name '.repeat(8)}` }));
+    const { container, rerender } = list();
+    const wrapper = wrapperOf(container);
+    resizeTo(wrapper, 600);
+    const before = screen.getByRole('columnheader', { name: /Place/ }).style.width;
+    rerender(
+      <DataTable
+        label="Things"
+        rows={long}
+        rowKey={(r) => r.id}
+        columns={thingColumns}
+        sort={{ key: 'name', descending: false }}
+        onSortChange={() => {}}
+      />,
+    );
+    expect(wrapper).toHaveAttribute('data-layout', 'table');
+    expect(screen.getByRole('columnheader', { name: /Place/ }).style.width).toBe(before);
+  });
+
+  it('follows the width as it changes and stops watching when it goes', () => {
+    const { container, unmount } = list();
+    const wrapper = wrapperOf(container);
+    resizeTo(wrapper, 300);
+    expect(wrapper).toHaveAttribute('data-layout', 'cards');
+    resizeTo(wrapper, 900);
+    expect(wrapper).toHaveAttribute('data-layout', 'table');
+    expect(observerCount(wrapper)).toBe(1);
+    unmount();
+    expect(observerCount(wrapper)).toBe(0);
+  });
+
+  it('takes a forced layout and does not measure', () => {
+    const { container } = list(things, 'cards');
+    const wrapper = wrapperOf(container);
+    expect(observerCount(wrapper)).toBe(0);
+    expect(wrapper).toHaveAttribute('data-layout', 'cards');
   });
 
   it('says when there is nothing to show', () => {

@@ -521,7 +521,6 @@ Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../are
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.23-pr5](1.23-pr5.md) | lists | M | Opus `high` |  | 1.23 PR 2 and 3 |
 | [1.23-pr6](1.23-pr6.md) | the save bar and section navigation | M to L | Opus `high` | proposed | 1.23 PR 2, 3 and 4 |
 | [1.23-pr7](1.23-pr7.md) | the reports written in the field | L | Opus `high` | proposed | 1.23 PR 2 to 6 |
 | [1.23-pr8](1.23-pr8.md) | the indexes | M to L | Opus `high` |  | 1.23 PR 2 to 6 |

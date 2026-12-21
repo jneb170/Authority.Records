@@ -199,6 +199,7 @@ function DailySections({ data, settings }: { data: DailyActivity; settings: Agen
     {
       id: 'number',
       header: 'Incident',
+      width: 7,
       isRowHeader: true,
       phone: 'title',
       cell: (i) => <span className={styles.recordLink}>{i.number}</span>,
@@ -206,25 +207,28 @@ function DailySections({ data, settings }: { data: DailyActivity; settings: Agen
     {
       id: 'offenses',
       header: 'NIBRS offenses',
+      width: 7.5,
       cell: (i) => (i.offenses.length ? i.offenses.join('; ') : 'No Group A offense'),
     },
     {
       id: 'occurred',
       header: 'Occurred',
+      width: 11.5,
       cell: (i) => `${at(i.occurredAtUtc, i.occurredDate)}${i.occurredEstimated ? ' (date estimated)' : ''}`,
     },
-    { id: 'entered', header: 'Entered', cell: (i) => at(i.enteredAtUtc) },
-    { id: 'approved', header: 'First approved', cell: (i) => at(i.approvedAtUtc) },
+    { id: 'entered', header: 'Entered', width: 11.5, cell: (i) => at(i.enteredAtUtc) },
+    { id: 'approved', header: 'First approved', width: 11.5, cell: (i) => at(i.approvedAtUtc) },
     ...(data.incidents?.some((i) => i.address !== null)
-      ? [{ id: 'address', header: 'Address', cell: (i: Incident) => i.address ?? '—' }]
+      ? [{ id: 'address', header: 'Address', width: 9, cell: (i: Incident) => i.address ?? '—' }]
       : []),
-    { id: 'unit', header: 'Owning unit', cell: (i) => i.owningUnit ?? '—' },
-    { id: 'status', header: 'Status', phone: 'badge', cell: (i) => `${i.status} · ${i.reviewStatus}` },
+    { id: 'unit', header: 'Owning unit', width: 6.5, cell: (i) => i.owningUnit ?? '—' },
+    { id: 'status', header: 'Status', width: 8, phone: 'badge', cell: (i) => `${i.status} · ${i.reviewStatus}` },
   ];
   const arrestColumns: DataColumn<Arrest>[] = [
     {
       id: 'number',
       header: 'Arrest',
+      width: 9,
       isRowHeader: true,
       phone: 'title',
       cell: (a) => (
@@ -234,33 +238,35 @@ function DailySections({ data, settings }: { data: DailyActivity; settings: Agen
         </>
       ),
     },
-    { id: 'time', header: 'Made', cell: (a) => at(a.arrestedAtUtc, a.arrestDate) },
-    { id: 'arrestee', header: 'Arrestee', cell: (a) => a.arrestee ?? '—' },
-    { id: 'charge', header: 'Most serious charge', cell: (a) => a.mostSeriousCharge ?? '—' },
-    { id: 'status', header: 'Status', phone: 'badge', cell: (a) => a.status },
+    { id: 'time', header: 'Made', width: 11.5, cell: (a) => at(a.arrestedAtUtc, a.arrestDate) },
+    { id: 'arrestee', header: 'Arrestee', width: 9, cell: (a) => a.arrestee ?? '—' },
+    { id: 'charge', header: 'Most serious charge', width: 9, cell: (a) => a.mostSeriousCharge ?? '—' },
+    { id: 'status', header: 'Status', width: 8, phone: 'badge', cell: (a) => a.status },
   ];
   const citationColumns: DataColumn<Citation>[] = [
     {
       id: 'number',
       header: 'Citation',
+      width: 9,
       isRowHeader: true,
       phone: 'title',
       cell: (c) => <span className={styles.recordLink}>{c.number}</span>,
     },
-    { id: 'time', header: 'Issued', cell: (c) => at(c.issuedAtUtc, c.issueDate) },
-    { id: 'description', header: 'Description', cell: (c) => c.description },
+    { id: 'time', header: 'Issued', width: 11.5, cell: (c) => at(c.issuedAtUtc, c.issueDate) },
+    { id: 'description', header: 'Description', width: 16, cell: (c) => c.description },
   ];
   const caseColumns: DataColumn<Case>[] = [
     {
       id: 'incident',
       header: 'Case of incident',
+      width: 8,
       isRowHeader: true,
       phone: 'title',
       cell: (c) => c.incidentNumber ?? `#${c.incidentRecordNumber}`,
     },
-    { id: 'event', header: 'Event', cell: (c) => `${c.event} ${formatDate(c.date)}` },
-    { id: 'status', header: 'Status', phone: 'badge', cell: (c) => c.status },
-    { id: 'disposition', header: 'Disposition', cell: (c) => c.disposition ?? '—' },
+    { id: 'event', header: 'Event', width: 11, cell: (c) => `${c.event} ${formatDate(c.date)}` },
+    { id: 'status', header: 'Status', width: 8, phone: 'badge', cell: (c) => c.status },
+    { id: 'disposition', header: 'Disposition', width: 8, cell: (c) => c.disposition ?? '—' },
   ];
 
   return (

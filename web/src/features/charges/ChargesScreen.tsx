@@ -304,6 +304,7 @@ function ChargeTable({
     {
       id: 'offense',
       header: 'Offense',
+      width: 14,
       isRowHeader: true,
       phone: 'title',
       cell: (c) => (
@@ -315,13 +316,14 @@ function ChargeTable({
         </>
       ),
     },
-    { id: 'statute', header: 'Statute', cell: (c) => text(c, statuteAsStored(c) ?? '—') },
-    { id: 'level', header: 'Level', cell: (c) => text(c, c.levelLabel ?? '—') },
+    { id: 'statute', header: 'Statute', width: 8, cell: (c) => text(c, statuteAsStored(c) ?? '—') },
+    { id: 'level', header: 'Level', width: 8, cell: (c) => text(c, c.levelLabel ?? '—') },
   ];
   if (showDpsColumn(states, charges)) {
     columns.push({
       id: 'dpsCode',
       header: 'DPS code',
+      width: 6,
       cell: (c) => (c.dpsOffenseCode ? <code>{c.dpsOffenseCode}</code> : '—'),
     });
   }
@@ -329,6 +331,7 @@ function ChargeTable({
     {
       id: 'nibrs',
       header: 'NIBRS',
+      width: 9,
       cell: (c) =>
         c.nibrsLabel ? (
           <code title={c.nibrsMappingKind != null ? 'Texas UCR Offense Code Table' : undefined}>{c.nibrsLabel}</code>
@@ -336,13 +339,14 @@ function ChargeTable({
           '—'
         ),
     },
-    { id: 'source', header: 'Source', cell: (c) => text(c, sourceOf(c)) },
-    { id: 'citation', header: 'Citation', cell: (c) => text(c, c.isCitationEligible ? 'Eligible' : 'No') },
+    { id: 'source', header: 'Source', width: 8, cell: (c) => text(c, sourceOf(c)) },
+    { id: 'citation', header: 'Citation', width: 6, cell: (c) => text(c, c.isCitationEligible ? 'Eligible' : 'No') },
   );
   if (canManage) {
     columns.push({
       id: 'actions',
       header: 'Actions',
+      width: 23,
       cell: (c) => (
         <span className={styles.rowActions}>
           {/* A row imported from the state's list is read-only: it is switched off, never edited or deleted. */}

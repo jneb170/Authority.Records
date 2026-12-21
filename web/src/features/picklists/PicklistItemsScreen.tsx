@@ -311,16 +311,18 @@ function ItemTable({
     <span className={i.isActive ? undefined : styles.inactive}>{value}</span>
   );
   const columns: DataColumn<PicklistItem>[] = [
-    { id: 'label', header: 'Label', isRowHeader: true, phone: 'title', cell: (i) => text(i, i.label) },
+    { id: 'label', header: 'Label', width: 10, isRowHeader: true, phone: 'title', cell: (i) => text(i, i.label) },
     {
       id: 'value',
       header: 'Code',
+      width: 5,
       cell: (i) => <code className={i.isActive ? undefined : styles.inactive}>{i.value}</code>,
     },
-    { id: 'order', header: 'Order', align: 'end', cell: (i) => text(i, String(i.sortOrder)) },
+    { id: 'order', header: 'Order', width: 4.5, align: 'end', cell: (i) => text(i, String(i.sortOrder)) },
     {
       id: 'status',
       header: 'Status',
+      width: 10.5,
       phone: 'badge',
       cell: (i) => (
         <span className={styles.badges}>
@@ -335,6 +337,7 @@ function ItemTable({
     columns.push({
       id: 'actions',
       header: 'Actions',
+      width: 16.5,
       cell: (i) => (
         <span className={styles.rowActions}>
           <Button id={changeButtonId(i)} onPress={() => onChange(i)} isDisabled={pending !== undefined}>
