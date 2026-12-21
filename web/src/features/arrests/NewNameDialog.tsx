@@ -14,7 +14,7 @@ import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
 import { SelectField, TextField } from '../../components/fields';
 import { serverFieldKey } from '../../components/form';
-import dialogStyles from '../../components/ConfirmDialog.module.css';
+import dialogStyles from '../../components/dialog.module.css';
 import { createName, findMatches, type CreateNameRequest } from '../../api/names';
 import {
   DuplicateReviewPanel,

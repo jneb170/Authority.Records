@@ -16,7 +16,7 @@ import { ApiProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
-import dialogStyles from '../../components/ConfirmDialog.module.css';
+import dialogStyles from '../../components/dialog.module.css';
 import { DateTimeField } from '../../components/DateTimeField';
 import { CheckboxField, SelectField, TextField } from '../../components/fields';
 import { serverFieldKey } from '../../components/form';

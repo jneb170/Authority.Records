@@ -92,7 +92,7 @@ packets that build on it say which ranges to check again once it merges, and whe
 (`Documents/core-wrapup-2026-12.md`, "The Opus queue"), adjusted for the dependencies found while
 packeting. Within an item the rows are in build order.
 
-Eight more, for 1.23, were written with its specification at `153d1c8` (9 December 2026) and are not in the count above. PR 2 is built (the layout checks), which deleted its packet.
+Eight more, for 1.23, were written with its specification at `153d1c8` (9 December 2026) and are not in the count above. PR 2 is built (the layout checks), which deleted its packet, and so is PR 4 (the frame, the drawer and dialogs), which deleted its own.
 Three more, `classic-A0` to `classic-A2`, were written at `e8af631` (9 December 2026) with the attack on the classic
 retirement plan; they are not an item's PRs, so their names do not follow `<item>-pr<N>`. A0 (#651), A1 (A1a #671,
 A1b #676) and A2 (#679) are built, which deleted their packets.
@@ -521,7 +521,6 @@ Spec `Documents/specs/1.23-field-usable-layout.md`; area map [web layout](../are
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.23-pr4](1.23-pr4.md) | the frame, the drawer and dialogs | M | Opus `high` |  | 1.23 PR 2 and 3 |
 | [1.23-pr5](1.23-pr5.md) | lists | M | Opus `high` |  | 1.23 PR 2 and 3 |
 | [1.23-pr6](1.23-pr6.md) | the save bar and section navigation | M to L | Opus `high` | proposed | 1.23 PR 2, 3 and 4 |
 | [1.23-pr7](1.23-pr7.md) | the reports written in the field | L | Opus `high` | proposed | 1.23 PR 2 to 6 |

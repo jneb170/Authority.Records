@@ -133,15 +133,61 @@
   border-bottom: var(--border-width) solid var(--color-border);
 }
 
-.menuButton {
+.menuButton,
+.iconButton {
   display: none;
   place-items: center;
+  flex: none;
   width: var(--touch-target);
   height: var(--touch-target);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
+  color: inherit;
   cursor: pointer;
+}
+
+.iconButton {
+  display: grid;
+}
+
+/* The drawer (roadmap 1.23 D12), at 52 rem and below while open: a modal over the whole viewport, header included,
+   the navigation in a panel at the start edge, the scrim beside it. AppFrame renders it only then. */
+.drawerOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  background: rgb(0 0 0 / 0.5);
+}
+
+.drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(20rem, 100%);
+}
+
+.drawerDialog {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-2) var(--space-3) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  background: var(--color-nav-bg);
+  color: var(--color-nav-text);
+  border-right: var(--border-width) solid var(--color-border);
+  box-shadow: var(--shadow-popover);
+  outline: none;
+}
+
+.drawerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.drawerHead .brand {
+  padding-bottom: 0;
 }
 
 .agency {
@@ -271,18 +317,6 @@
 @media (max-width: 52rem) {
   .frame {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sidebar {
-    display: none;
-  }
-
-  .sidebarOpen {
-    display: block;
-    position: fixed;
-    inset: var(--header-height) 0 0 0;
-    z-index: 3;
-    overflow-y: auto;
   }
 
   .menuButton {
