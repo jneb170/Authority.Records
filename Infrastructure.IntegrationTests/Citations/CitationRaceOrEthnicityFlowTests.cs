@@ -10,6 +10,7 @@ using Modules.Records.Application.Citations.Commands.SaveCitationPage;
 using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Names.Commands.CreateName;
+using Modules.Records.Application.Picklists.Queries.GetPicklistItemCodesByIds;
 using Modules.Records.Domain.Common;
 
 namespace Infrastructure.IntegrationTests.Citations;
@@ -122,6 +123,23 @@ public sealed class CitationRaceOrEthnicityFlowTests : MasterIndexHarness
         Assert.Contains("ethnicity", citationError.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("ethnicity", arrestError.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Null((await DefendantAsync(citationId)).EthnicityId);
+    }
+
+    [Fact]
+    public async Task ThePrintReadsEachItemsCode_NotItsLabel()
+    {
+        var (white, hispanic, _) = await ChoicesAsync();
+        await using (var db = CreateDb())
+        {
+            // An agency may relabel an item; the RACE box's category follows the code.
+            var item = await db.PicklistItems.SingleAsync(p => p.Id == white);
+            Assert.NotEqual("W", item.Label);
+        }
+
+        var codes = await Send(new GetPicklistItemCodesByIdsQuery([white, hispanic, Guid.NewGuid()]));
+
+        Assert.Equal(new Dictionary<Guid, string> { [white] = "W", [hispanic] = "H" }, codes);
+        Assert.Empty(await Send(new GetPicklistItemCodesByIdsQuery([])));
     }
 
     [Fact]
