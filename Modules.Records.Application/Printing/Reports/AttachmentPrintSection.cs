@@ -18,7 +18,7 @@ internal static class AttachmentPrintSection
     public const string NoFiles = "No files attached.";
 
     /// <summary>Said once above the index, so no reader takes it for the files.</summary>
-    public const string Lead = "Files are listed, not printed. Each is kept as it was added, and its SHA-256 identifies it.";
+    public const string Lead = "Files are listed, not printed. Each SHA-256 was taken when its file was added: a copy whose SHA-256 matches is that file, unaltered.";
 
     /// <param name="rows">The files in the order to print them (for a case, its own, then its incident's).</param>
     /// <param name="pseudonyms">A victim's pseudonym in force replaces their name in a title, as in every free text the print holds.</param>
