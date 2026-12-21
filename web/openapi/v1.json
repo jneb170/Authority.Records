@@ -50756,7 +50756,7 @@
     },
     "/api/v1/evidence-inventories/{id}/scans": {
       "post": {
-        "description": "locationId is where the tags were scanned: the counted location or one beneath it. Each tag is compared with where the system places its item now: Found, FoundElsewhere (in another counted location), Unexpected (placed outside them, or nowhere) or UnknownTag (none of the agency's). Sending a batch again adds nothing. Only an audit's conductor scans it.",
+        "description": "locationId is where the tags were scanned: the counted location or one beneath it. Each tag is compared with where the system places its item now: Found, FoundElsewhere (in another counted location), Unexpected (placed outside them, or nowhere) or UnknownTag (none of the agency's). Sending a batch again adds nothing, unless a tag was scanned elsewhere or its item moved in between. Only an audit's conductor scans it.",
         "parameters": [
           {
             "in": "path",
