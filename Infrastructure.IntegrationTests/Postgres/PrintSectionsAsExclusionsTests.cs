@@ -104,13 +104,15 @@ public sealed class PrintSectionsAsExclusionsTests
         Assert.Equal(("IncidentPrintSections", "persons"), Stored(database, bothOld));
         Assert.Equal((ConfigurationKeys.IncidentPrintSectionsOff, "links"), Stored(database, bothNew));
 
-        // The application prints what each list kept, and Property, which no list could keep before #424.
+        // The application prints what each list kept, Property, which no list could keep before #424, and the sections added
+        // since (Attachments, roadmap 1.8 PR 7a): a stored list says what is left out, so a later section prints.
         await using (var db = database.CreateAppContext())
         {
             var settings = await PrintSettings.ReadAsync(db, new NoDirectory(), agencyA, default);
-            Assert.Equal([PrintSections.Persons, PrintSections.Offenses, PrintSections.Property], settings.IncidentSections);
-            Assert.Equal([PrintSections.Photo, PrintSections.Narratives], settings.ArrestSections);
-            Assert.Empty(settings.CaseSections);
+            Assert.Equal([PrintSections.Persons, PrintSections.Offenses, PrintSections.Property, PrintSections.Attachments],
+                settings.IncidentSections);
+            Assert.Equal([PrintSections.Photo, PrintSections.Narratives, PrintSections.Attachments], settings.ArrestSections);
+            Assert.Equal([PrintSections.Attachments], settings.CaseSections);
         }
 
         // One audit row for each row moved, in its agency, shaped as a change on the Agency Settings page is.
