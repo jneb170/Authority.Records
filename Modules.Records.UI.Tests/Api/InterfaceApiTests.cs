@@ -34,7 +34,7 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         var connectors = await JsonAsync(await admin.GetAsync("/api/v1/interfaces/connectors"));
         var loopback = Assert.Single(connectors.EnumerateArray(), c => c.GetProperty("key").GetString() == "loopback");
         Assert.Equal("TestBench", loopback.GetProperty("systemKind").GetString());
-        Assert.Equal("Outbound", loopback.GetProperty("direction").GetString());
+        Assert.Equal("Both", loopback.GetProperty("direction").GetString());
         Assert.Equal("InProcess", loopback.GetProperty("transport").GetString());
         Assert.Equal("OwnSystem", loopback.GetProperty("destinationKind").GetString());
         Assert.True(loopback.GetProperty("canGoLive").GetBoolean());
