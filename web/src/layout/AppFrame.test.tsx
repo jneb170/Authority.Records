@@ -1,7 +1,7 @@
 // The frame's navigation (roadmap 1.23 D12): the sidebar above 52 rem; at 52 rem and below a modal drawer behind the
 // Menu button, which focuses its first link, closes on Escape, its Close button or a followed link, gives the focus back
 // to the Menu button, and makes the page behind inert.
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { axe } from 'vitest-axe';
@@ -138,6 +138,25 @@ describe('the drawer at 52 rem and below', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() => expect(menu).toHaveFocus());
   });
+
+  it.each(['Escape', 'Close', 'the scrim'])(
+    'puts the focus on Menu after %s even where opening it did not focus Menu (a tap in Safari)',
+    async (how) => {
+      stubMatchMedia(true);
+      const user = userEvent.setup();
+      render(<Frame />);
+      const menu = screen.getByRole('button', { name: 'Menu' });
+      // A click event with no focus move, so React Aria would give the focus back to the page itself.
+      fireEvent.click(menu);
+      const drawer = await screen.findByRole('dialog', { name: 'Menu' });
+      expect(menu).not.toHaveFocus();
+      if (how === 'Escape') await user.keyboard('{Escape}');
+      else if (how === 'Close') await user.click(within(drawer).getByRole('button', { name: 'Close menu' }));
+      else await user.click(drawer.parentElement?.parentElement ?? document.body);
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await waitFor(() => expect(menu).toHaveFocus());
+    },
+  );
 
   it('closes on a press outside it, which does not open it again', async () => {
     stubMatchMedia(true);

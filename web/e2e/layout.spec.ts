@@ -77,13 +77,15 @@ test('a tall dialog fits a short screen, scrolls and keeps its buttons in view, 
   if (!box) throw new Error('the dialog has no box');
   expect(box.y).toBeGreaterThanOrEqual(0);
   expect(box.y + box.height).toBeLessThanOrEqual(height + 1);
-  // Taller than the screen, so the box scrolls, and its buttons are in view at the top, by Tab and at the end.
+  // Taller than the screen, so the box scrolls, and its buttons are in view at the top, beside a focused field and at
+  // the end.
   expect(await dialog.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(true);
   await expect(add).toBeInViewport({ ratio: 1 });
   const driver = dialog.getByLabel('Driver', { exact: true });
   await driver.focus();
   await expect(add).toBeInViewport({ ratio: 1 });
-  // The field Tab reached is above the stuck button row, not under it.
+  // The focused field is not under the stuck button row. (Chromium scrolls a focused control to the middle of its
+  // scroller, so this does not test the box's scroll-padding-bottom, a floor for other browsers.)
   const field = await driver.boundingBox();
   const row = await add.boundingBox();
   if (!field || !row) throw new Error('no box');
