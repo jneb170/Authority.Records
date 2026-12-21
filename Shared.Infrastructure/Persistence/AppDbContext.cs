@@ -148,9 +148,6 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessageContent> InterfaceMessageContents => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessageContent>();
-    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMapping> InterfaceMappings => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMapping>();
-    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceCrosswalkEntry> InterfaceCrosswalkEntries => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceCrosswalkEntry>();
-    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMappingSample> InterfaceMappingSamples => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMappingSample>();
     public DbSet<ReportCodeGroup> ReportCodeGroups => Set<ReportCodeGroup>();
     public DbSet<PreparedPublicOutput> PreparedPublicOutputs => Set<PreparedPublicOutput>();
     public DbSet<IssuedPublicOutput> IssuedPublicOutputs => Set<IssuedPublicOutput>();
