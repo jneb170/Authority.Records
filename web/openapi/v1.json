@@ -10783,6 +10783,12 @@
               "string"
             ]
           },
+          "closedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "completedAtUtc": {
             "format": "date-time",
             "type": [
@@ -10846,6 +10852,7 @@
           "openedAtUtc",
           "completedAtUtc",
           "cancelledAtUtc",
+          "closedByName",
           "expectedCount",
           "discrepancyCount"
         ],
@@ -50275,7 +50282,7 @@
     },
     "/api/v1/evidence-inventories": {
       "get": {
-        "description": "Every filter is optional: status, kind, and locationId (counts of that location and of every one beneath it). sort is opened (the default, newest first) or number. pageSize defaults to 50; over 200 is a 400. Audits are listed only with evidence.audit (kind=Audit without it is a 403), and inventories with evidence.read of the whole agency, with evidence.custody, or as the person who opened, conducts or witnesses them.",
+        "description": "Every filter is optional: status, kind, and locationId (counts of that location and of every one beneath it). sort is opened (the default, newest first) or number. pageSize defaults to 50; over 200 is a 400. Audits are listed only with evidence.audit (kind=Audit without it is a 403), and inventories with that, with evidence.read of the whole agency, with evidence.custody, or as the person who opened, conducts or witnesses them.",
         "parameters": [
           {
             "in": "query",
@@ -50348,7 +50355,7 @@
         ]
       },
       "post": {
-        "description": "kind Inventory needs evidence.custody, Audit evidence.audit. It records every item the system places there now (expectedCount). You conduct it unless conductorUserId names someone who may; witnessUserId names a second person, never the conductor. Neither the conductor nor the witness of an audit has recorded a custody event on an item of these locations since their last completed audit, checked again on completion (422 evidence-inventory.not-independent). One count at a time of a location, those above it and those beneath it: 409 evidence-inventory.open.",
+        "description": "kind Inventory needs evidence.custody, Audit evidence.audit. It records every item the system places there now (expectedCount). You conduct it unless conductorUserId names someone who may; witnessUserId names a second person, never the conductor; they are not asked to confirm it. Neither the conductor nor the witness of an audit has recorded a custody event on an item of these locations since their last completed audit, checked again on completion (422 evidence-inventory.not-independent). One count at a time of a location, those above it and those beneath it: 409 evidence-inventory.open.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -50434,7 +50441,7 @@
     },
     "/api/v1/evidence-inventories/{id}/cancel": {
       "post": {
-        "description": "Anyone who may run a count of its kind. Its lines stay, and it does not count as a completed audit.",
+        "description": "Anyone who may run a count of its kind and, for an inventory, anyone with evidence.audit, since an inventory left open keeps an audit of the location out. Its lines stay, and it does not count as a completed audit.",
         "parameters": [
           {
             "in": "path",
