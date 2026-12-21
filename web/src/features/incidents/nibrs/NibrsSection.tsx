@@ -1024,7 +1024,7 @@ function NameOf({
   const beside = pseudonym && nameId ? ` (pseudonym on file: use ${pseudonym} on anything that leaves)` : '';
   return nameId ? (
     <>
-      <Link to="/names/$nameId" params={{ nameId }}>
+      <Link className="standaloneLink" to="/names/$nameId" params={{ nameId }}>
         {name}
       </Link>
       {beside}
