@@ -18,10 +18,15 @@ namespace Modules.Records.Application.Interfaces.Mapping;
 /// <summary>One of our codes a crosswalk can map to.</summary>
 public sealed record InterfaceCodeDto(string Value, string Label);
 
-/// <summary>One value of theirs and its answer. <paramref name="OurLabel"/> is our code's label for a <c>MapTo</c> answer.</summary>
+/// <summary>
+/// One value of theirs and its answer. <paramref name="OurLabel"/> is our code's label for a <c>MapTo</c> answer. A value with
+/// no answer yet came from a message and was answered by nobody, so it is shown only to a holder of <c>interface.content</c>
+/// (D32): for anyone else <paramref name="TheirValue"/> is null and <paramref name="ValueHidden"/> true.
+/// </summary>
 public sealed record InterfaceCrosswalkEntryDto(
     Guid Id,
-    string TheirValue,
+    string? TheirValue,
+    bool ValueHidden,
     InterfaceCrosswalkDisposition Disposition,
     string? OurValue,
     string? OurLabel,
@@ -62,7 +67,7 @@ public sealed record GetInterfaceCrosswalksQuery(Guid ConnectionId, bool Unmatch
 public sealed record SetInterfaceCrosswalkEntryCommand(
     Guid ConnectionId,
     string ListKey,
-    string TheirValue,
+    [property: AuditRedact(AuditMask.FreeText)] string TheirValue,
     InterfaceCrosswalkDisposition Disposition,
     string? OurValue,
     long? ExpectedRevision) : IRequest<long>;
@@ -82,7 +87,8 @@ public sealed class SetInterfaceCrosswalkEntryValidator : AbstractValidator<SetI
 }
 
 public sealed class GetInterfaceCrosswalksHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IUserLookupService users)
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IInterfaceConnectorRegistry registry,
+    IUserLookupService users)
     : IRequestHandler<GetInterfaceCrosswalksQuery, IReadOnlyList<InterfaceCrosswalkDto>>
 {
     public async Task<IReadOnlyList<InterfaceCrosswalkDto>> Handle(GetInterfaceCrosswalksQuery request, CancellationToken cancellationToken)
@@ -96,6 +102,7 @@ public sealed class GetInterfaceCrosswalksHandler(
         var names = await users.GetDisplayNamesAsync(
             entries.Where(e => e.AnsweredByUserId is not null).Select(e => e.AnsweredByUserId!.Value).Distinct(), cancellationToken);
         var answers = InterfaceCrosswalkDispositions.For(InterfaceCrosswalkOwnerKind.Connection);
+        var mayOpenContent = currentUser.HasPermission(Permissions.InterfaceContent);
 
         return lists.Select(list =>
         {
@@ -109,11 +116,17 @@ public sealed class GetInterfaceCrosswalksHandler(
                 mine.Where(e => !request.UnmatchedOnly || e.Disposition == InterfaceCrosswalkDisposition.NoneYet)
                     .OrderBy(e => e.Disposition != InterfaceCrosswalkDisposition.NoneYet)
                     .ThenBy(e => e.MatchKey, StringComparer.Ordinal)
-                    .Select(e => new InterfaceCrosswalkEntryDto(e.Id, e.TheirValue, e.Disposition, e.OurValue,
-                        list.Codes.FirstOrDefault(c => c.Value == e.OurValue)?.Label, e.TimesHeld, e.FirstHeldUtc, e.LastHeldUtc,
-                        e.AnsweredByUserId is { } by ? names.GetValueOrDefault(by) ?? "A former user" : null, e.AnsweredUtc, e.Revision))
+                    .Select(e => Entry(e, list))
                     .ToList());
         }).ToList();
+
+        InterfaceCrosswalkEntryDto Entry(InterfaceCrosswalkEntry e, InterfaceCodeList list)
+        {
+            var hidden = e.Disposition == InterfaceCrosswalkDisposition.NoneYet && !mayOpenContent;
+            return new InterfaceCrosswalkEntryDto(e.Id, hidden ? null : e.TheirValue, hidden, e.Disposition, e.OurValue,
+                list.Codes.FirstOrDefault(c => c.Value == e.OurValue)?.Label, e.TimesHeld, e.FirstHeldUtc, e.LastHeldUtc,
+                e.AnsweredByUserId is { } by ? names.GetValueOrDefault(by) ?? "A former user" : null, e.AnsweredUtc, e.Revision);
+        }
     }
 }
 

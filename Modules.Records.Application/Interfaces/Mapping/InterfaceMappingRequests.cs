@@ -181,6 +181,7 @@ public sealed class SaveInterfaceMappingDraftValidator : AbstractValidator<SaveI
         RuleFor(x => x.Lines).NotNull()
             .Must(lines => lines is null || lines.Count <= InterfaceMapping.MaxLines)
             .WithMessage($"A mapping has at most {InterfaceMapping.MaxLines} lines.");
+        RuleForEach(x => x.Lines).NotNull().WithMessage("A line is empty: remove it, or say what it makes.");
         RuleForEach(x => x.Lines).ChildRules(line =>
         {
             line.RuleFor(l => l.To).NotEmpty().WithMessage("Every line names a field of ours.")

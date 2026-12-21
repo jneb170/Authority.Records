@@ -50,7 +50,7 @@ public sealed class InterfaceMappedItem
     public required IReadOnlyList<InterfaceMappingProblem> Problems { get; init; }
     public required IReadOnlyList<InterfaceUnmatchedValue> Unmatched { get; init; }
 
-    /// <summary>A crosswalk answer said to skip what carried this item.</summary>
+    /// <summary>A crosswalk answer said to skip what carried this item; a skipped item has no problems and no unmatched values.</summary>
     public required bool Skipped { get; init; }
 
     /// <summary>Which of our fields, never what they hold.</summary>
@@ -118,7 +118,7 @@ public static class InterfaceMappingRunner
     private static readonly string[] Compact = ["yyyyMMddHHmmss", "yyyyMMddHHmm"];
 
     private static readonly Regex FeetAndInches = new(
-        @"^(?<feet>\d{1,2})\s*(?:'|ft\.?|feet|foot|-)\s*(?:(?<inches>\d{1,2})\s*(?:""|''|in\.?|inches|inch)?)?$",
+        @"^(?<feet>[0-9]{1,2})\s*(?:'|ft\.?|feet|foot|-)\s*(?:(?<inches>[0-9]{1,2})\s*(?:""|''|in\.?|inches|inch)?)?$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     private static readonly Regex Spaces = new(@"\s+", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
@@ -218,11 +218,15 @@ public static class InterfaceMappingRunner
             }
         }
 
+        // A skipped item is not kept, so nothing about it holds the message or asks for an answer in a crosswalk.
+        if (skipped)
+            return new InterfaceMappedItem { Values = values, Problems = [], Unmatched = [], Skipped = true };
+
         foreach (var field in type.Fields.Where(f => f.Required && !values[f.Key].Answered))
             if (problems.All(p => p.Field != field.Key))
                 problems.Add(new(InterfaceMappingProblemKind.RequiredFieldMissing, field.Key, $"{field.Name} is required and came out empty."));
 
-        return new InterfaceMappedItem { Values = values, Problems = problems, Unmatched = unmatched, Skipped = skipped };
+        return new InterfaceMappedItem { Values = values, Problems = problems, Unmatched = unmatched, Skipped = false };
     }
 
     /// <summary>What becomes of a message of <paramref name="type"/> whose items came out as <paramref name="items"/> (D9).</summary>
@@ -252,7 +256,7 @@ public static class InterfaceMappingRunner
             return new(cause, false, reason, $"{itemsText} read; held for {fields}.");
         }
 
-        var answered = FieldNames(type, items.SelectMany(i => i.Values.Where(v => v.Value.Answered).Select(v => v.Key)));
+        var answered = FieldNames(type, items.Where(i => !i.Skipped).SelectMany(i => i.Values.Where(v => v.Value.Answered).Select(v => v.Key)));
         if (items.All(i => i.Skipped))
             return new(null, true, "A crosswalk answer said to skip it.", $"{itemsText} read and skipped.");
         var kept = items.Count(i => !i.Skipped);

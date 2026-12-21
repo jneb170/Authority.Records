@@ -14852,16 +14852,23 @@
             "type": "integer"
           },
           "theirValue": {
-            "type": "string"
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "timesHeld": {
             "format": "int32",
             "type": "integer"
+          },
+          "valueHidden": {
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "theirValue",
+          "valueHidden",
           "disposition",
           "ourValue",
           "ourLabel",

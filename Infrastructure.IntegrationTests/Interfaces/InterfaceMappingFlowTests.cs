@@ -153,6 +153,11 @@ public sealed class InterfaceMappingFlowTests : InterfaceMessageHarness
         // The lines are data from the fixed list: a change the editor does not fill in is refused in plain words.
         Assert.Equal("reference: name one field of the source's.", (await Assert.ThrowsAsync<DomainException>(() => Send(new SaveInterfaceMappingDraftCommand(
             connection.Id, draft.Version.Id, [new("reference", InterfaceMappingChangeKind.Copy, [])], draft.Version.Revision)))).Message);
+
+        // An empty line (null in the list) is a validation error, not our error.
+        var empty = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => Send(new SaveInterfaceMappingDraftCommand(
+            connection.Id, draft.Version.Id, [Complete[0], null!], draft.Version.Revision)));
+        Assert.Contains(empty.Errors, e => e.ErrorMessage == "A line is empty: remove it, or say what it makes.");
     }
 
     [Fact]
@@ -407,9 +412,18 @@ public sealed class InterfaceMappingFlowTests : InterfaceMessageHarness
 
         var unmatched = await Send(new GetInterfaceCrosswalksQuery(connection.Id, UnmatchedOnly: true));
         var entry = Assert.Single(Assert.Single(unmatched).Entries);
-        Assert.Equal(("x9", InterfaceCrosswalkDisposition.NoneYet, 2), (entry.TheirValue, entry.Disposition, entry.TimesHeld));
+        Assert.Equal(("x9", false, InterfaceCrosswalkDisposition.NoneYet, 2), (entry.TheirValue, entry.ValueHidden, entry.Disposition, entry.TimesHeld));
         Assert.Equal(1, unmatched[0].Unmatched);
         Assert.Equal(InterfaceHeldCause.UnmatchedCode, (await MessageAsync(second)).HeldCause);
+
+        // A value no one has answered came from a message: without interface.content it is counted, not shown. An answer is.
+        ActWith(new HashSet<string> { Permissions.InterfaceRead });
+        var crosswalk = Assert.Single(await Send(new GetInterfaceCrosswalksQuery(connection.Id)));
+        Assert.Equal(1, crosswalk.Unmatched);
+        var hidden = Assert.Single(crosswalk.Entries, e => e.Disposition == InterfaceCrosswalkDisposition.NoneYet);
+        Assert.Equal(((string?)null, true, 2), (hidden.TheirValue, hidden.ValueHidden, hidden.TimesHeld));
+        var answered = Assert.Single(crosswalk.Entries, e => e.Disposition == InterfaceCrosswalkDisposition.MapTo);
+        Assert.Equal(("P1", false), (answered.TheirValue, answered.ValueHidden));
     }
 
     [Fact]

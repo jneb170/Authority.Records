@@ -13,8 +13,8 @@ namespace Shared.Infrastructure.Interfaces.Mapping;
 /// </summary>
 /// <remarks>
 /// XML: <see cref="DtdProcessing.Prohibit"/>, so a document type declaration (and with it every entity, inside or outside)
-/// stops the read; no <see cref="XmlResolver"/>, so no outside reference is ever opened; entities may add no characters; the
-/// document's characters are capped. JSON: <see cref="JsonDocumentOptions.MaxDepth"/>, no comments, no trailing commas, and a
+/// stops the read and no entity can be declared (only the five predefined ones and character references are read); no
+/// <see cref="XmlResolver"/>, so no outside reference is ever opened; the document's characters are capped. JSON: <see cref="JsonDocumentOptions.MaxDepth"/>, no comments, no trailing commas, and a
 /// name repeated in one object refused. CSV: RFC 4180 quoting; the row count, field count and value length capped while it is
 /// read, so a file is never split into more than the limits allow.
 /// </remarks>
@@ -105,14 +105,36 @@ public sealed class InterfaceFileReader : IInterfaceFileReader
     {
         private readonly Dictionary<string, string?> _fields = new(StringComparer.Ordinal);
 
+        private const int NameMax = Modules.Records.Domain.Entities.Interfaces.InterfaceMappingChange.FieldNameMaxLength;
+
         public string? Problem { get; private set; }
+
+        /// <summary>
+        /// The field path <paramref name="prefix"/>, <paramref name="separator"/>, <paramref name="part"/>; null once the item is
+        /// refused, or (refusing it) when the path would pass the name limit. The length is checked before the text is joined,
+        /// so a long name over many children costs one check each, not a long string each.
+        /// </summary>
+        public string? Path(string? prefix, string separator, string part)
+        {
+            if (Problem is not null)
+                return null;
+            var length = prefix is null ? part.Length : prefix.Length + separator.Length + part.Length;
+            if (length > NameMax)
+            {
+                Problem = NameProblem;
+                return null;
+            }
+            return prefix is null ? part : string.Concat(prefix, separator, part);
+        }
+
+        private string NameProblem => $"{where} has a field whose name is empty or over {NameMax} characters.";
 
         public void Add(string name, string? value)
         {
             if (Problem is not null)
                 return;
-            if (name.Length == 0 || name.Length > Modules.Records.Domain.Entities.Interfaces.InterfaceMappingChange.FieldNameMaxLength)
-                Problem = $"{where} has a field whose name is empty or over {Modules.Records.Domain.Entities.Interfaces.InterfaceMappingChange.FieldNameMaxLength} characters.";
+            if (name.Length == 0 || name.Length > NameMax)
+                Problem = NameProblem;
             else if (_fields.ContainsKey(name))
                 Problem = $"{where} names a field twice.";
             else if (_fields.Count >= limits.MaxFieldsPerItem)
@@ -268,6 +290,11 @@ public sealed class InterfaceFileReader : IInterfaceFileReader
                 // The exception's message can quote the file: only the rule is said.
                 return InterfaceReading.Unreadable($"The file is not JSON this server reads (well formed, at most {limits.MaxDepth} deep, no comments, no name repeated in one object).");
             }
+            catch (InvalidOperationException)
+            {
+                // Comparing names for a repeat unescapes them: a name escaping half a surrogate pair (\ud800 alone) fails there.
+                return InterfaceReading.Unreadable("The file holds an escape that is not a whole character.");
+            }
 
             using (document)
             {
@@ -289,7 +316,15 @@ public sealed class InterfaceFileReader : IInterfaceFileReader
                     if (elements[n].ValueKind != JsonValueKind.Object)
                         return InterfaceReading.Unreadable($"Item {n + 1} is not an object.");
                     var item = new ItemBuilder(limits, $"Item {n + 1}");
-                    Flatten(elements[n], prefix: null, item);
+                    try
+                    {
+                        Flatten(elements[n], prefix: null, item);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // A name or value escaping half of a surrogate pair (\ud800 alone) parses but has no UTF-16 text.
+                        return InterfaceReading.Unreadable($"Item {n + 1} holds an escape that is not a whole character.");
+                    }
                     if (item.Problem is { } problem)
                         return InterfaceReading.Unreadable(problem);
                     items.Add(item.Build());
@@ -300,16 +335,26 @@ public sealed class InterfaceFileReader : IInterfaceFileReader
 
         private static void Flatten(JsonElement element, string? prefix, ItemBuilder item)
         {
+            if (item.Problem is not null)
+                return;
             switch (element.ValueKind)
             {
                 case JsonValueKind.Object:
                     foreach (var property in element.EnumerateObject())
-                        Flatten(property.Value, prefix is null ? property.Name : $"{prefix}.{property.Name}", item);
+                    {
+                        if (item.Path(prefix, ".", property.Name) is not { } name)
+                            return;
+                        Flatten(property.Value, name, item);
+                    }
                     break;
                 case JsonValueKind.Array:
                     var index = 0;
                     foreach (var value in element.EnumerateArray())
-                        Flatten(value, $"{prefix}[{index++}]", item);
+                    {
+                        if (item.Path(prefix, string.Empty, $"[{index++}]") is not { } name)
+                            return;
+                        Flatten(value, name, item);
+                    }
                     break;
                 case JsonValueKind.String:
                     item.Add(prefix ?? string.Empty, element.GetString());
@@ -335,7 +380,6 @@ public sealed class InterfaceFileReader : IInterfaceFileReader
             {
                 DtdProcessing = DtdProcessing.Prohibit,
                 XmlResolver = null,
-                MaxCharactersFromEntities = 0,
                 MaxCharactersInDocument = text.Length,
                 IgnoreComments = true,
                 IgnoreProcessingInstructions = true,
@@ -372,7 +416,11 @@ public sealed class InterfaceFileReader : IInterfaceFileReader
             {
                 var item = new ItemBuilder(limits, $"Item {n + 1}");
                 foreach (var attribute in elements[n].Attributes().Where(a => !a.IsNamespaceDeclaration))
-                    item.Add("@" + attribute.Name.LocalName, attribute.Value);
+                {
+                    if (item.Path("@", string.Empty, attribute.Name.LocalName) is not { } name)
+                        break;
+                    item.Add(name, attribute.Value);
+                }
                 Flatten(elements[n], prefix: null, item);
                 if (item.Problem is { } problem)
                     return InterfaceReading.Unreadable(problem);
@@ -401,17 +449,26 @@ public sealed class InterfaceFileReader : IInterfaceFileReader
         {
             foreach (var group in parent.Elements().GroupBy(e => e.Name.LocalName, StringComparer.Ordinal))
             {
+                if (item.Path(prefix, ".", group.Key) is not { } groupName)
+                    return;
                 var list = group.ToList();
                 for (var n = 0; n < list.Count; n++)
                 {
                     var element = list[n];
-                    var name = (prefix is null ? group.Key : $"{prefix}.{group.Key}") + (list.Count > 1 ? $"[{n}]" : string.Empty);
+                    if ((list.Count > 1 ? item.Path(groupName, string.Empty, $"[{n}]") : groupName) is not { } name)
+                        return;
                     foreach (var attribute in element.Attributes().Where(a => !a.IsNamespaceDeclaration))
-                        item.Add($"{name}.@{attribute.Name.LocalName}", attribute.Value);
+                    {
+                        if (item.Path(name, ".@", attribute.Name.LocalName) is not { } attributeName)
+                            return;
+                        item.Add(attributeName, attribute.Value);
+                    }
                     if (element.HasElements)
                         Flatten(element, name, item);
                     else
                         item.Add(name, element.IsEmpty ? null : element.Value);
+                    if (item.Problem is not null)
+                        return;
                 }
             }
         }

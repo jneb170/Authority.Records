@@ -122,6 +122,8 @@ public sealed class InterfaceMappingRunnerTests
     [InlineData("tall")]
     [InlineData("-5'10\"")]
     [InlineData("")]
+    [InlineData("\u0665'\u0661\u0660\"")] // Arabic-Indic digits: only 0 to 9 are digits here, so it is not read (and never thrown on).
+    [InlineData("\uff15 ft \uff11\uff10 in")] // Full-width digits.
     public void A_height_that_could_be_read_two_ways_or_not_at_all_is_not_read(string text) =>
         Assert.Null(InterfaceMappingRunner.Convert(text, InterfaceUnitConversion.FeetAndInchesToInches));
 
@@ -355,6 +357,34 @@ public sealed class InterfaceMappingRunnerTests
         Assert.True(mapped.Mapped);
         Assert.Equal("1 of 2 items mapped: Reference, Kind.", mapped.Summary);
         Assert.Equal(InterfaceHeldCause.Unreadable, InterfaceMappingRunner.Decide(Type, []).HeldCause);
+    }
+
+    [Fact]
+    public void A_skipped_item_holds_nothing_and_lists_nothing_whatever_else_it_lacks()
+    {
+        var lines = new[]
+        {
+            Line("reference", new InterfaceCopyChange("ref")),
+            Line("kind", new InterfaceCrosswalkChange("type")),
+            Line("length", new InterfaceUnitsChange("size", InterfaceUnitConversion.FeetAndInchesToInches)),
+        };
+        var book = new InterfaceCrosswalkBook([Answer("TEST", InterfaceCrosswalkDisposition.SkipMessage), Answer("P1", InterfaceCrosswalkDisposition.MapTo, "urgent")]);
+
+        // No reference (required), a size not read, and a skip answer: the item is skipped, with no problem and nothing listed.
+        var skip = Run(Item(("type", "TEST"), ("size", "tall")), book, lines);
+        Assert.True(skip.Skipped);
+        Assert.Empty(skip.Problems);
+        Assert.Empty(skip.Unmatched);
+
+        var keep = Run(Item(("ref", "2"), ("type", "P1")), book, lines);
+        var verdict = InterfaceMappingRunner.Decide(Type, [skip, keep]);
+        Assert.True(verdict.Mapped);
+        Assert.Equal("1 of 2 items mapped: Reference, Kind.", verdict.Summary);
+
+        // The kept item's own problem still holds the message.
+        var held = InterfaceMappingRunner.Decide(Type, [skip, Run(Item(("type", "P1")), book, lines)]);
+        Assert.Equal(InterfaceHeldCause.RequiredFieldMissing, held.HeldCause);
+        Assert.Contains("in 1 item", held.Reason);
     }
 
     // ---- checking a mapping ----

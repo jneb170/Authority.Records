@@ -111,6 +111,40 @@ public sealed class InterfaceFileReaderTests
     [InlineData("""["Quillfeather"]""", "Item 1 is not an object.")]
     public void Json_that_holds_no_object_is_refused(string text, string reason) => Assert.Equal(reason, Refusal(Read(text)));
 
+    [Theory]
+    [InlineData("""[{"ref":"\ud800"}]""")] // half a surrogate pair, escaped, as a value
+    [InlineData("""[{"ref":"Quill\udc00feather"}]""")]
+    [InlineData("""[{"ref":"A-1"},{"ref":"\ud800"}]""", 2)]
+    public void Json_escaping_half_a_character_is_refused_without_quoting_it(string text, int item = 1)
+    {
+        Assert.Equal($"Item {item} holds an escape that is not a whole character.", Refusal(Read(text)));
+        // As a name, it fails while names are compared for a repeat, before any item is read.
+        Assert.Equal("The file holds an escape that is not a whole character.", Refusal(Read("""[{"\ud800":"Quillfeather"}]""")));
+    }
+
+    [Fact]
+    public void A_field_name_is_judged_by_its_whole_path_before_it_is_built()
+    {
+        string Name(int length) => new('a', length);
+        Assert.True(Read($$"""{"{{Name(200)}}":"x"}""").Readable);
+        Assert.True(Read($$$"""{"{{{Name(100)}}}":{"{{{Name(99)}}}":"x"}}""").Readable); // 100 + "." + 99 = 200
+        Assert.Equal("Item 1 has a field whose name is empty or over 200 characters.",
+            Refusal(Read($$$"""{"{{{Name(100)}}}":{"{{{Name(100)}}}":"x"}}""")));
+        Assert.Equal("Item 1 has a field whose name is empty or over 200 characters.",
+            Refusal(Read($$"""{"{{Name(198)}}":["x","y"]}"""))); // 198 + "[0]"
+
+        // A long name over many children is refused at the first child, not built once per child.
+        var many = $$"""{"{{Name(5_000)}}":[{{string.Join(",", Enumerable.Repeat("1", 300_000))}}]}""";
+        Assert.Equal("Item 1 has a field whose name is empty or over 200 characters.", Refusal(Read(many)));
+        var manyXml = $"<r><i><{Name(5_000)}>{string.Concat(Enumerable.Repeat("<v>1</v>", 100_000))}</{Name(5_000)}></i></r>";
+        Assert.Equal("Item 1 has a field whose name is empty or over 200 characters.", Refusal(Read(manyXml)));
+        Assert.Equal("Item 1 has a field whose name is empty or over 200 characters.",
+            Refusal(Read($"<r><i {Name(200)}=\"x\"><ref>A</ref></i></r>"))); // "@" + 200
+        Assert.Equal("Item 1 has a field whose name is empty or over 200 characters.",
+            Refusal(Read($"<r><i><p {Name(198)}=\"x\">A</p></i></r>"))); // "p.@" + 198
+        Assert.True(Read($"<r><i><p {Name(197)}=\"x\">A</p></i></r>").Readable); // "p.@" + 197 = 200
+    }
+
     [Fact]
     public void Json_that_is_one_value_is_refused_when_read_as_json() =>
         Assert.Equal("The file holds no item: an array of objects, or one object.",
@@ -142,6 +176,13 @@ public sealed class InterfaceFileReaderTests
     {
         var reading = Read("<item><ref>A-1</ref><title>Lost dog</title></item>");
         Assert.Equal(new Dictionary<string, string?> { ["ref"] = "A-1", ["title"] = "Lost dog" }, Fields(reading));
+    }
+
+    [Fact]
+    public void Xml_reads_the_predefined_entities_and_character_references_with_no_document_type()
+    {
+        var reading = Read("<item><title>Smith &amp; Sons &lt;&#65;&#x42;&gt; &quot;&apos;</title></item>");
+        Assert.Equal("Smith & Sons <AB> \"'", Fields(reading)["title"]);
     }
 
     [Theory]
