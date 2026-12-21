@@ -110,9 +110,18 @@ vi.mock('./profile/profileApi', async (original) => ({
         emails: [],
         employers: [],
         descriptorHistory: [],
+        organizations: [],
       }),
   }),
   recordDescriptors: (...args: unknown[]) => recordDescriptors(...args) as unknown,
+}));
+// An organization's people (organizations/OrganizationPeople.tsx) have their own tests: here none are recorded.
+vi.mock('./organizations/peopleApi', async (original) => ({
+  ...(await original<typeof import('./organizations/peopleApi')>()),
+  organizationPeopleQuery: (id: string, page: number, pageSize: number) => ({
+    queryKey: ['names', 'people', id, page, pageSize],
+    queryFn: () => Promise.resolve({ items: [], totalCount: 0, pageNumber: 1, pageSize, totalPages: 0 }),
+  }),
 }));
 // The proposed updates (proposals/ProposedUpdates.tsx): none waiting unless a test sets some.
 let proposals: unknown[] = [];
@@ -465,8 +474,53 @@ describe('the name editor', () => {
     expect(name).toHaveValue('Quick Stopx');
 
     await u.click(screen.getByRole('button', { name: /^Save/ }));
+    // A rename of an organization asks first whether to keep the old name (1.13 PR 5b, D6).
+    const ask = await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' });
+    await u.click(within(ask).getByRole('button', { name: 'Save without keeping it' }));
     await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
-    expect(saveName.mock.calls[0]?.[1]).toMatchObject({ expectedVersion: 'v2', lastOrBusinessName: 'Quick Stopx' });
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({
+      expectedVersion: 'v2',
+      lastOrBusinessName: 'Quick Stopx',
+      keepPriorNameUntil: null,
+    });
+  });
+
+  it('keeps an organization’s old name as a prior name when asked, and asks again only for another name (1.13 PR 5b)', async () => {
+    const org = { ...base, nameType: 'Business', lastOrBusinessName: 'Quick Stop', firstName: null } as Name;
+    saveName
+      .mockRejectedValueOnce(
+        new ApiProblem(400, { code: 'validation', errors: { PrimaryPhone: ['Enter a valid phone number.'] } } as never),
+      )
+      .mockResolvedValue({ ...org, version: 'v3', lastOrBusinessName: 'Quick Stop Two' });
+    const u = await open(org);
+    const name = screen.getByRole('textbox', { name: /Organization name/ });
+    await u.type(name, ' Two');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    const ask = await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' });
+    expect(ask).toHaveTextContent('Quick Stop');
+    expect(ask).toHaveTextContent('Quick Stop Two');
+    const until = within(ask).getByLabelText(/Old name used until/);
+    await waitFor(() => expect(until).toHaveFocus());
+    // Not after the agency's today, checked before sending.
+    await u.clear(until);
+    await u.type(until, '2999-01-01');
+    await u.click(within(ask).getByRole('button', { name: 'Keep it and save' }));
+    expect(until).toHaveAccessibleDescription(/cannot be after today/);
+    expect(saveName).not.toHaveBeenCalled();
+    await u.clear(until);
+    await u.type(until, '2026-01-31');
+    await u.click(within(ask).getByRole('button', { name: 'Keep it and save' }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({
+      lastOrBusinessName: 'Quick Stop Two',
+      keepPriorNameUntil: '2026-01-31',
+    });
+
+    // Refused for another field: the second save of the same new name keeps the answer, without asking again.
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('dialog', { name: 'Keep the old name as a prior name?' })).toBeNull();
+    expect(saveName.mock.calls[1]?.[1]).toMatchObject({ keepPriorNameUntil: '2026-01-31' });
   });
 
   it('puts a server validation error on its field', async () => {

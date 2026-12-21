@@ -10,6 +10,7 @@ using Modules.Records.Application.Names.Commands.RenewNameLock;
 using Modules.Records.Application.Names.Commands.RestoreName;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
 using Modules.Records.Application.Names.Commands.TakeOverNameLock;
+using Modules.Records.Application.Names.Organizations.GetOrganizationContactRoles;
 using Modules.Records.Application.Names.Organizations.GetOrganizationTypes;
 using Modules.Records.Application.Names.Queries.GetNameById;
 using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
@@ -78,6 +79,11 @@ public static class NameApiEndpoints
             .WithSummary("The organization types, with their fixed labels")
             .WithDescription("Roadmap 1.13, D2: fixed codes and labels, the same in every agency. organizationType on a name, a create, "
                 + "a save and the list's filter is one of these codes.");
+        names.MapGet("/organization-contact-roles", (ISender sender, CancellationToken ct) => sender.Send(new GetOrganizationContactRolesQuery(), ct))
+            .WithSummary("The roles an organization's contact may hold, with their fixed labels and the types that may hold each")
+            .WithDescription("Roadmap 1.13, D11 and D12: fixed codes and labels, the same in every agency. role on a contact is one of these "
+                + "codes. organizationTypes lists the organization types that may hold the role, or is null when any organization may, "
+                + "its type recorded or not; a save in another role is a 422 name.organization.contact-role.");
 
         names.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Delete the name (it can be restored)");

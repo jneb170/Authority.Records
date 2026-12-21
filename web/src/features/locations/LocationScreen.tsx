@@ -43,6 +43,7 @@ import {
 import { cityLine, streetLine } from './address';
 import { setDeletedNotice, takeCreatedNotice } from './notices';
 import { LocationFields } from './LocationFields';
+import { OrganizationsHere } from './OrganizationsHere';
 import {
   locationFormSchema,
   locationLabels,
@@ -478,6 +479,9 @@ function LocationEditor({
           )}
         </aside>
       </div>
+
+      {/* Roadmap 1.13 PR 5b (D16): whose place this is and who has the keys; the list needs name.read too. */}
+      {hasPermission(user, Permissions.nameRead) && <OrganizationsHere locationId={location.id} />}
 
       <ConfirmDialog
         isOpen={confirmDelete}

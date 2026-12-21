@@ -54,6 +54,9 @@ import { DuplicateReviewPanel, duplicateProblem, type DuplicateProblem } from '.
 import { ageOn, calendarDate, displayName, formatDate, formatHeight, todayIn } from './nameDisplay';
 import { Addresses, Card, Fact, Facts, NameFields, phone, type LabelOf } from './nameCards';
 import { OrganizationPanel } from './organizations/OrganizationPanel';
+import { OrganizationPeople } from './organizations/OrganizationPeople';
+import { PriorNameDialog } from './organizations/PriorNameDialog';
+import { renamesOrganization, type PriorNameAnswer } from './organizations/priorName';
 import { formId } from './nameFields';
 import {
   nameFormLabels,
@@ -192,6 +195,10 @@ function NameProfile({
   const [failedSubmits, setFailedSubmits] = useState(0);
   const [duplicate, setDuplicate] = useState<DuplicateProblem>();
   const [confirmBusiness, setConfirmBusiness] = useState(false);
+  // Roadmap 1.13 PR 5b, D6: the answer to "Keep the old name as a prior name?" for the new name it was asked about (null:
+  // not kept), and the save waiting on it.
+  const [priorName, setPriorName] = useState<PriorNameAnswer>();
+  const [askingPrior, setAskingPrior] = useState<{ values: NameFormValues; review?: DuplicateReview | undefined }>();
   const [confirmRelease, setConfirmRelease] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // From the new-name form: created, or an existing record used by automatic linking (notice.ts). Shown once: the
@@ -242,6 +249,7 @@ function NameProfile({
       setProposalError(undefined);
       setDuplicate(undefined);
       setShowingNewest(false);
+      setPriorName(undefined);
     }
   }
 
@@ -298,7 +306,15 @@ function NameProfile({
     ? { isYou: name.lockedByUserId === user.userId, name: holderName, userId: name.lockedByUserId }
     : undefined;
 
-  const send = async (values: NameFormValues, review?: DuplicateReview) => {
+  const send = async (values: NameFormValues, review?: DuplicateReview, answered?: PriorNameAnswer) => {
+    // An organization saved with a new name asks first whether to keep the old one (D6); the answer stands for that new
+    // name, so a duplicate review's second send, or a retry, does not ask again.
+    const renamed = renamesOrganization(name, values, Boolean(formState.dirtyFields.lastOrBusinessName));
+    const answer = answered ?? priorName;
+    if (renamed && answer?.newName !== renamed) {
+      setAskingPrior({ values, review });
+      return;
+    }
     setSaveError(undefined);
     setUnplaced([]);
     setSaved(false);
@@ -311,7 +327,9 @@ function NameProfile({
       const updated = await saveName(name.id, {
         ...toUpdateRequest(values, name, review, (f) => Boolean(formState.dirtyFields[f])),
         expectedVersion: sentVersion ?? null,
+        keepPriorNameUntil: renamed ? (answer?.until ?? null) : null,
       });
+      setPriorName(undefined);
       setDuplicate(undefined);
       if (updated) queryClient.setQueryData(nameKeys.detail(name.id), updated);
       // The record is saved and its lock still held, so a proposal copied into the form can be marked applied. A
@@ -361,6 +379,14 @@ function NameProfile({
     } finally {
       setSending(false);
     }
+  };
+  const answerPriorName = (until: string | null) => {
+    const asked = askingPrior;
+    setAskingPrior(undefined);
+    if (!asked) return;
+    const answer = { newName: asked.values.lastOrBusinessName.trim(), until };
+    setPriorName(answer);
+    void send(asked.values, asked.review, answer);
   };
   const submit = handleSubmit(
     (values) => send(values),
@@ -812,11 +838,33 @@ function NameProfile({
         onDescriptionRecorded={descriptionRecorded}
       />
 
+      {/* Roadmap 1.13 PR 5b: the organization's contacts with their review, and its employees (D11 to D15). */}
+      {name.nameType === 'Business' && (
+        <OrganizationPeople
+          name={name}
+          editing={editing && !stale && !lock.takenOver}
+          canWrite={canEdit}
+          settings={settings}
+          today={today}
+          onActivity={() => lock.noteActivity()}
+        />
+      )}
+
       <NameMergeHistory nameId={name.id} editing={editing || unsaved} when={when} />
 
       {/* As the Blazor page: for reviewers, and not on a name merged away (its records moved to the survivor). */}
       {hasPermission(user, Permissions.nameMerge) && !merged && <NameLinks nameId={name.id} />}
 
+      {askingPrior && (
+        <PriorNameDialog
+          oldName={name.lastOrBusinessName}
+          newName={askingPrior.values.lastOrBusinessName.trim()}
+          today={today}
+          onCancel={() => setAskingPrior(undefined)}
+          onKeep={(until) => answerPriorName(until)}
+          onDiscard={() => answerPriorName(null)}
+        />
+      )}
       <ConfirmDialog
         isOpen={confirmBusiness}
         title="Change this name to an organization?"

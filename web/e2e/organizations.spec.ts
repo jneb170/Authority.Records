@@ -1,6 +1,7 @@
 // Organizations in the name index (roadmap 1.13 PR 5a): the menu entry, a new organization with its type first and its
 // premises, the duplicate prompt for the seeded pharmacy, the type on the profile, and classifying one whose type is not
-// recorded.
+// recorded. PR 5b: the seeded pharmacy's people and its location's "Organizations here", a key holder added and reviewed,
+// and the old name kept as a prior name on a rename.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import { focusInView, signInAsVisitor, watchForErrors } from './helpers';
@@ -85,5 +86,65 @@ test('an organization whose type is not recorded is listed with its suggestion a
   await list.getByRole('button', { name: `Save the type of ${name}` }).click();
   await expect(page.getByText('1 organization classified.')).toBeVisible();
   await expect(list.getByRole('button', { name: new RegExp(`Type of ${name}$`) })).toHaveCount(0);
+  noErrors();
+});
+
+test('the seeded pharmacy shows its key holder on its profile and on its location', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/names?type=Business');
+  await page.locator('[role="row"][data-href]').filter({ hasText: 'Walgreens' }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Walgreens/ })).toBeVisible();
+  const contacts = page.getByRole('region', { name: /^Contacts/ });
+  await expect(contacts.getByRole('link', { name: /Ybarra, Marisol/ })).toBeVisible();
+  // The emergency contact recorded fourteen months ago is due for review (D13), said in words.
+  await expect(contacts.getByText(/Due for review since/).first()).toBeVisible();
+
+  // Its premises: the location lists it, with whom to call after hours (D16).
+  await page.getByRole('link', { name: 'Open the location' }).first().click();
+  const here = page.getByRole('region', { name: /Organizations here/ });
+  await expect(here.getByRole('link', { name: /^Walgreens/ })).toBeVisible();
+  await expect(here.getByRole('link', { name: /Ybarra, Marisol/ })).toBeVisible();
+  noErrors();
+});
+
+test('a key holder is added and reviewed, and a rename keeps the old name as a prior name', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  const name = unique('Zyx Florist ');
+  const response = await page.request.post('/api/v1/names', {
+    headers: await antiforgery(page),
+    data: { nameType: 'Business', lastOrBusinessName: name, organizationType: 'Business' },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  const created = (await response.json()) as { name: { id: string } };
+  await page.goto(`/app/names/${created.name.id}`);
+  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${name}`, 'i') })).toBeVisible();
+  await expect(page.getByText('No contact or employee is recorded.')).toBeVisible();
+  await page.getByRole('button', { name: /^Modify/ }).click();
+
+  await page.getByRole('button', { name: 'Add a contact' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a contact' });
+  await dialog.getByRole('combobox', { name: 'Contact' }).fill('Ybarra');
+  await page.getByRole('option').filter({ hasText: 'Ybarra' }).first().click();
+  await dialog.getByRole('button', { name: /Role/ }).click();
+  await page.getByRole('option', { name: 'Key holder', exact: true }).click();
+  await dialog.getByRole('textbox', { name: /After-hours phone/ }).fill('972-555-0177');
+  await dialog.getByRole('button', { name: 'Add contact', exact: true }).click();
+  await expect(page.getByText(/added as key holder\./)).toBeVisible();
+  const contacts = page.getByRole('region', { name: /^Contacts/ });
+  await expect(contacts.getByText('Never reviewed')).toBeVisible();
+  await contacts.getByRole('button', { name: /^Mark .* reviewed as Key holder$/ }).click();
+  await expect(contacts.getByText(/^Reviewed /)).toBeVisible();
+
+  // A rename asks whether to keep the old name (D6); kept, it is listed under Names over time.
+  await page.getByRole('textbox', { name: /Organization name/ }).fill(`${name} Two`);
+  await page.getByRole('button', { name: /^Save/ }).click();
+  const ask = page.getByRole('dialog', { name: 'Keep the old name as a prior name?' });
+  await ask.getByRole('button', { name: 'Keep it and save' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: new RegExp(`^${name} Two`, 'i') })).toBeVisible();
+  const names = page.getByRole('region', { name: /Names over time/ });
+  await expect(names.getByText(name, { exact: true })).toBeVisible();
+  await expect(names.getByText(/Prior Name/i)).toBeVisible();
   noErrors();
 });
