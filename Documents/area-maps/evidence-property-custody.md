@@ -48,11 +48,11 @@ Under `Modules.Records.Application/`:
 | `Evidence/Items/EvidenceItemDtos.cs` | 1-231 | `EvidenceItemDto`, `EvidenceCustodyEventDto`, `EvidenceItemListItemDto`, `MyEvidenceDto`, `EvidenceBatchRecorded` | Responses; each names the items it shows. |
 | `Evidence/Locations/EvidenceDefaults.cs` | 14-96 | `StarterTree` (33), `CreateStarterTree` (47), `AddMissingAsync` (65) | Starter tree, picklist defaults; a new agency's at setup (`Configurations/Setup/AgencyDefaults.cs:139-146`). |
 | `Abstractions/Permissions.cs` | 85-103 | `EvidenceRead` (85), `EvidenceCustody` (92), `EvidenceManage` (103) | The seven (D23). |
-| `Abstractions/PermissionCatalog.cs` | 45-134 | `ActsOnTheArea` (125) | Rows 45-51; every act requires the read. |
-| `Abstractions/RolePermissions.cs` | 75-275 | `EvidenceIntake` (77), `EvidenceOversight` (83), `RestrictedAccess` (241) | Default grants; the restricted three. |
+| `Abstractions/PermissionCatalog.cs` | 45-145 | `ActsOnTheArea` (136) | Rows 45-51; every act requires the read. |
+| `Abstractions/RolePermissions.cs` | 75-309 | `EvidenceIntake` (77), `EvidenceOversight` (83), `RestrictedAccess` (275) | Default grants; the restricted three. |
 | `Abstractions/PermissionScope.cs` | 56-79 | `ScopableOutsideModules` (61), `AppliedByVisibility` (73) | Only `evidence.read` takes a scope; applied by `WhereVisibleTo` (PR 3c). |
 | `Abstractions/ModuleCatalog.cs` | 40-69 | `Evidence` (40) | The switchable module. |
-| `Configurations/Settings/SettingsCatalog.cs` | 668-735 | `EvidenceTagSource` (671), `EvidenceCategoryClasses` (717) | The four declarations. |
+| `Configurations/Settings/SettingsCatalog.cs` | 686-753 | `EvidenceTagSource` (689), `EvidenceCategoryClasses` (735) | The four declarations. |
 | `Involvements/ReportProperty/PropertyReportRules.cs` | 61-96 | `EnsureReportMayChangeAsync` (61) | 1.10: when a report's property may change; with `removingItemId`, D26's unlink guard for every report type (PR 3c). The deletes: `SoftDeleteIncidentHandler.RunAsync`, `SoftDeleteArrestHandler.RunAsync`, `SoftDeleteCitationHandler.Handle`. |
 
 Under `Shared.Infrastructure/`:
@@ -62,10 +62,10 @@ Under `Shared.Infrastructure/`:
 | `Persistence/Configurations/EvidenceConfigurations.cs` | 10-189 | `EvidenceStorageLocationConfiguration` (10), `EvidenceItemConfiguration` (39), `EvidenceCustodyEventConfiguration` (123) | Unique (agency, code); unique (agency, tag), one active item per property item (filtered on `"Status" <> 'Disposed'`), unique (item, sequence); row versions as concurrency tokens. |
 | `Persistence/EvidenceAppendOnlyGuard.cs` | 19-138 | `AppendOnlyTypes`, `NeverDeletedTypes`, `FixedItemProperties`, `ChangedWithoutAnEvent`, `Apply` (70), `CheckEventsMoveWithTheirItems` (105) | D6 and D25 in every save, first, no exemption: no event changed or deleted, no item deleted or rewritten, no event without its item's state moving and no state moving without its events. PRs 4, 5a and 6 add their types. |
 | `Persistence/EditedRoleEvidenceGrant.cs` | 37-83 | `Grants` (43), `KeptApart` (66), `RunAsync` (72) | Once at start-up (`Modules.Records.UI/Program.cs:323-325`): what edited roles could not be given. |
-| `Audit/AuditLogEntryFactory.cs` | 650-1444 | `EvidenceLocationChangedDomainEvent` (696) | The change row's wording. |
-| `Persistence/AppDbContext.cs` | 167-172 | `EvidenceStorageLocations`, `EvidenceItems`, `EvidenceCustodyEvents` | The sets. Filters: `ApplyGlobalFilters`, and by hand for the events in `ApplyJurisdictionConfiguration`; the guard at the top of `SaveChangesAsync`; `IsCustodySequenceRace`; `Documents/core-files-digest.md`. |
-| `Audit/AuditLogEntryFactory.cs` | 660-1444 | `EvidenceItemTakenInDomainEvent` (707), `EvidenceItemNotesUpdatedDomainEvent` (724) | The three item events' change rows. |
-| `Persistence/AppDbContext.cs` | 970-1002 | `StampCustodyDigestAsync` (970), `CustodyEntries` (992) | D21: each custody event's change row gets its digest, key id and version in the save that inserts the event (called where the save builds its change rows); no custody key, no save. |
+| `Audit/AuditLogEntryFactory.cs` | 669-1463 | `EvidenceLocationChangedDomainEvent` (715) | The change row's wording. |
+| `Persistence/AppDbContext.cs` | 169-174 | `EvidenceStorageLocations`, `EvidenceItems`, `EvidenceCustodyEvents` | The sets. Filters: `ApplyGlobalFilters`, and by hand for the events in `ApplyJurisdictionConfiguration`; the guard at the top of `SaveChangesAsync`; `IsCustodySequenceRace`; `Documents/core-files-digest.md`. |
+| `Audit/AuditLogEntryFactory.cs` | 679-1463 | `EvidenceItemTakenInDomainEvent` (726), `EvidenceItemNotesUpdatedDomainEvent` (743) | The three item events' change rows. |
+| `Persistence/AppDbContext.cs` | 997-1029 | `StampCustodyDigestAsync` (997), `CustodyEntries` (1019) | D21: each custody event's change row gets its digest, key id and version in the save that inserts the event (called where the save builds its change rows); no custody key, no save. |
 | `Audit/Integrity/CustodyDigest.cs` | 9-294 | `CustodyDigestCheck` (9), `CustodyDigestStamp` (29), `Stamp` (70), `WithStamp` (79), `Read` (90), `CheckAsync` (110), `Canonical` (143), `Version1` (161) | D21: the canonical form (every event column; for `Submitted`, the item's tenant, owning unit, tag, property item, report and intake copy), frozen per version and pinned by a known-answer test; the check answers matches, differs or could not be checked, and differs for an event whose tenant is not its item's. |
 | `Audit/Integrity/AuditCustodyKeyRing.cs` | 21-33 | `AuditCustodyKeyRing` (21) | The custody key: purpose `custody`, generated, never configured, kept for ever. |
 | `Audit/Integrity/AuditKeyTrail.cs` | 17-141 | `Custody` (33), `RecordAsync` (60) | At each start (`AuditIntegrityStartup`), the trail names the key in use and says when a lost one was replaced (with an alert). |
