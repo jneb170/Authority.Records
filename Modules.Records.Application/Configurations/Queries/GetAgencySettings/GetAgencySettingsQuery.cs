@@ -9,8 +9,9 @@ namespace Modules.Records.Application.Configurations.Queries.GetAgencySettings;
 
 /// <summary>
 /// Every setting the agency can change, by area, with its recommended default, its stored value, the value the
-/// application uses and whether the agency changed it (roadmap 1.26). Stored keys the catalog does not declare are
-/// listed apart so they can be seen and deleted.
+/// application uses and whether the agency changed it (roadmap 1.26), where that value came from and who last changed the
+/// stored one (roadmap 3.11, D29). Stored keys the catalog does not declare are listed apart so they can be seen and
+/// deleted.
 /// </summary>
 [RequiresPermission(Permissions.ConfigRead)]
 [Audited(AuditKind.Admin)]
@@ -58,7 +59,9 @@ public sealed record AgencySettingDto(
     string? EffectiveValue,
     SettingStatus Status,
     string? Problem,
-    DateTime? ChangedAtUtc);
+    DateTime? ChangedAtUtc,
+    SettingSource Source = SettingSource.Default,
+    string? ChangedBy = null);
 
 public sealed record UnrecognisedSettingDto(string Key, string Value);
 
@@ -68,15 +71,17 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
     private readonly ITenantProvider _tenantProvider;
     private readonly IAgencyRolePermissions _agencyRoles;
     private readonly ICurrentUserContext? _currentUser;
+    private readonly IUserDirectory? _users;
 
     public GetAgencySettingsHandler(
         IApplicationDbContext dbContext, ITenantProvider tenantProvider, IAgencyRolePermissions agencyRoles,
-        ICurrentUserContext? currentUser = null)
+        ICurrentUserContext? currentUser = null, IUserDirectory? users = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _agencyRoles = agencyRoles;
         _currentUser = currentUser;
+        _users = users;
     }
 
     public async Task<AgencySettingsView> Handle(GetAgencySettingsQuery request, CancellationToken cancellationToken)
@@ -84,14 +89,17 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
         var agencyId = _tenantProvider.GetAgencyId();
         var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
         var context = new SettingContext(settings.State, agencyId, _agencyRoles);
+        var names = await ChangedByNamesAsync(settings, agencyId, cancellationToken);
 
         var areas = SettingsCatalog.All
             .Where(d => d.Scope == SettingScope.Agency)
+            // An experience setting is read with the user (roadmap 3.11, D3); none is declared until the shortcuts move (PR 4a).
+            .Where(d => d.Purpose == SettingPurpose.Rule)
             // A setting for another state's form is not shown, unless a value is stored (then it shows as refused).
             .Where(d => d.Applies(settings.State) || settings.StoredValue(d.Key) is not null)
             .GroupBy(d => d.Area)
             .OrderBy(g => IndexOf(g.Key))
-            .Select(g => new AgencySettingAreaDto(g.Key, g.Select(d => Describe(d, settings, context)).ToList()))
+            .Select(g => new AgencySettingAreaDto(g.Key, g.Select(d => Describe(d, settings, context, names)).ToList()))
             .ToList();
 
         var unrecognised = settings.Stored
@@ -101,6 +109,20 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
             .ToList();
 
         return new AgencySettingsView(settings.State.Code, areas, unrecognised);
+    }
+
+    /// <summary>
+    /// The names of the accounts that last changed a stored setting, for "Changed ... by" (roadmap 3.11): the agency's
+    /// users with a name. An account the directory leaves out (a demo visitor, the shared demo sign-in, a Super user) or
+    /// one with no name of its own is not named, so the page never shows an email address in place of a name.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, string>> ChangedByNamesAsync(
+        AgencySettings settings, Guid agencyId, CancellationToken cancellationToken)
+    {
+        if (_users is null || !settings.Stored.Any(s => s.ChangedBy is { } by && by != Guid.Empty))
+            return new Dictionary<Guid, string>();
+        var users = await _users.GetAgencyUsersAsync(agencyId, cancellationToken);
+        return users.Where(u => u.HasName).GroupBy(u => u.UserId).ToDictionary(g => g.Key, g => g.First().DisplayName);
     }
 
     private static int IndexOf(string area)
@@ -121,7 +143,8 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
             : $"It is stored as \"{stored}\", which is used exactly as it is. Save the setting again to store it as \"{canonical}\".";
     }
 
-    private AgencySettingDto Describe(SettingDefinition d, AgencySettings settings, SettingContext context)
+    private AgencySettingDto Describe(
+        SettingDefinition d, AgencySettings settings, SettingContext context, IReadOnlyDictionary<Guid, string> names)
     {
         var state = settings.State;
         var stored = settings.StoredValue(d.Key);
@@ -150,8 +173,12 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
         }
         var maxLength = d.Kind is SettingKind.Text or SettingKind.Structured ? d.MaxLength ?? Domain.Common.ConfigurationKeys.MaxValueLength : (int?)null;
 
+        var inUse = settings.InUse(d.Key, context);
+        var changedBy = stored is not null && settings.ChangedBy(d.Key) is { } by ? names.GetValueOrDefault(by) : null;
+
         return new AgencySettingDto(
             d.Key, d.Title, d.Description, d.Kind, d.MinimumFor(state), d.Maximum, maxLength, choices, d.LegalBasis(state),
-            d.Required, canChange, defaultValue, d.UnsetMeans, stored, d.Resolve(stored, state), status, problem, settings.ChangedAt(d.Key));
+            d.Required, canChange, defaultValue, d.UnsetMeans, stored, inUse.Value, status, problem, settings.ChangedAt(d.Key),
+            inUse.Source, changedBy);
     }
 }

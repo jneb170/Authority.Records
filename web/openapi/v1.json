@@ -643,6 +643,12 @@
               "string"
             ]
           },
+          "changedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "defaultValue": {
             "type": [
               "null",
@@ -699,6 +705,9 @@
           },
           "required": {
             "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SettingSource"
           },
           "status": {
             "$ref": "#/components/schemas/SettingStatus"
@@ -34854,6 +34863,14 @@
           "Structured"
         ]
       },
+      "SettingSource": {
+        "default": "Default",
+        "enum": [
+          "Default",
+          "State",
+          "Agency"
+        ]
+      },
       "SettingStatus": {
         "enum": [
           "Default",
@@ -48397,7 +48414,7 @@
     },
     "/api/v1/configuration/settings": {
       "get": {
-        "description": "status is Default (no value stored), Changed, SetToDefault (stored, equal to the default) or Refused (a stored value the rules now refuse; effectiveValue is what is used instead). canChange says whether the caller may change it. unrecognisedKeys lists stored keys that are not settings, for information: the API does not delete them (DELETE /settings/{key} refuses a key that is not a setting); an administrator removes them on the Agency Settings page.",
+        "description": "status is Default (no value stored), Changed, SetToDefault (stored, equal to the default) or Refused (a stored value the rules now refuse; effectiveValue is what is used instead). source says where effectiveValue came from: Agency (the agency's stored value), State (the default or floor of the agency's state) or Default (the product's). changedBy is the name of the account that last changed the stored value, null when it has no name of its own or is not one of the agency's users. canChange says whether the caller may change it. unrecognisedKeys lists stored keys that are not settings, for information: the API does not delete them (DELETE /settings/{key} refuses a key that is not a setting); an administrator removes them on the Agency Settings page.",
         "responses": {
           "200": {
             "content": {

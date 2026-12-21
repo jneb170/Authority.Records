@@ -146,6 +146,40 @@ public sealed record SettingDefinition
     public SettingScope Scope { get; init; } = SettingScope.Agency;
 
     /// <summary>
+    /// The layers that may hold a value (roadmap 3.11, D4): the agency alone unless the setting says otherwise. Which
+    /// settings may never take the region is <see cref="SettingLayerRules"/>'s, held by a catalog test (D5).
+    /// </summary>
+    public SettingLayers Layers { get; init; } = SettingLayers.Agency;
+
+    /// <summary>A rule (the default) or an experience setting, which only <see cref="SettingLayers.Role"/> and <see cref="SettingLayers.User"/> may hold (D3).</summary>
+    public SettingPurpose Purpose { get; init; } = SettingPurpose.Rule;
+
+    /// <summary>
+    /// For a whole number bounded by law or by the CJIS Security Policy: which way is stricter (roadmap 3.11, D8), so a
+    /// region can tighten it and never loosen it. Null for every other setting.
+    /// </summary>
+    public Stricter? StricterIs { get; init; }
+
+    /// <summary>
+    /// With <see cref="StricterIs"/>: the value that means "no limit of the agency's own" (<c>ReleaseResponseDays</c> 0, where
+    /// the law's date applies), the loosest value whichever way is stricter. Null where every value is a limit.
+    /// </summary>
+    public int? NoLimit { get; init; }
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is at least as strict as <paramref name="than"/> (roadmap 3.11, D8). Only for a
+    /// setting that declares <see cref="StricterIs"/>.
+    /// </summary>
+    public bool IsAtLeastAsStrict(int value, int than)
+    {
+        if (StricterIs is not { } stricter)
+            throw new InvalidOperationException($"{Key} declares no stricter direction, so no value of it is stricter than another.");
+        if (NoLimit is { } none && (value == none || than == none))
+            return than == none;
+        return stricter == Stricter.Lower ? value <= than : value >= than;
+    }
+
+    /// <summary>
     /// The value names or identifies this one agency, such as its ORI (sent to the state and FBI) or its report heading:
     /// never exported, and an import leaves it as it is, so a file from another agency cannot change who this agency is.
     /// </summary>
@@ -199,6 +233,31 @@ public sealed record SettingDefinition
         var canonical = Canonical(stored);
         return Check(canonical) is null ? canonical : Default(state);
     }
+
+    /// <summary>
+    /// The value an agency uses and the layer it came from (roadmap 3.11, D6): the value is <see cref="Resolve"/>'s to the
+    /// character. The agency's stored value is the source when every rule accepts it (a value equal to the default
+    /// included: it is pinned), or when the reader takes it anyway, so that the value differs from what the agency would
+    /// use without it (a lenient reader, D6). A refused value the reader replaces is not the source: what replaced it is.
+    /// </summary>
+    public SettingInUse InUse(string? stored, SettingContext context)
+    {
+        var value = Resolve(stored, context.State);
+        if (stored is not null
+            && (Validate(stored, context) is null || !string.Equals(value, Resolve(null, context.State), StringComparison.Ordinal)))
+            return new SettingInUse(value, SettingSource.Agency);
+        return new SettingInUse(value, InheritedSource(context.State));
+    }
+
+    /// <summary>
+    /// Where the value comes from when the agency stores none: the state when its default or its floor makes the value
+    /// differ from the product's (<see cref="StateProfile.Unknown"/>, no state's rules), otherwise the product. A state floor
+    /// the product's default already meets is the product's.
+    /// </summary>
+    public SettingSource InheritedSource(StateProfile state) =>
+        string.Equals(Resolve(null, state), Resolve(null, StateProfile.Unknown), StringComparison.Ordinal)
+            ? SettingSource.Default
+            : SettingSource.State;
 
     public string? LegalBasis(StateProfile state) => LegalBasisFor?.Invoke(state);
 

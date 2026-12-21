@@ -63,6 +63,32 @@ public sealed class ConfigurationApiTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
+    public async Task EachSetting_SaysWhereItsValueCameFrom_AndWhoChangedIt()
+    {
+        // Roadmap 3.11 PR 1 (D29): the source of the value in use (Default, State, Agency), and the name of the account that
+        // last changed a stored value.
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: ApiTestHost.AgencyB);
+        using var client = await host.SignedInAsync(admin);
+
+        var view = await ReadSettingsAsync(client);
+        Assert.Equal("TX", view.GetProperty("state").GetString());
+        Assert.Equal("State", Setting(view, ConfigurationKeys.AdultCriminalAge).GetProperty("source").GetString());
+        Assert.Equal("Default", Setting(view, ConfigurationKeys.CaseSupplementIntervalDays).GetProperty("source").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.CaseSupplementIntervalDays}", new { value = "45" })).StatusCode);
+        var supplement = Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseSupplementIntervalDays);
+        Assert.Equal("Agency", supplement.GetProperty("source").GetString());
+        Assert.Equal(admin.DisplayName, supplement.GetProperty("changedBy").GetString());
+        Assert.Equal(JsonValueKind.Null, Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseStalledAfterDays).GetProperty("changedBy").ValueKind);
+
+        // An account with no name of its own is not named: the page never shows an e-mail address in place of a name.
+        await host.ClearUserNamesAsync(admin.UserId);
+        supplement = Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseSupplementIntervalDays);
+        Assert.Equal(JsonValueKind.Null, supplement.GetProperty("changedBy").ValueKind);
+    }
+
+    [Fact]
     public async Task Refusals_Are400s_WithTheValidatorsFields()
     {
         var admin = await host.CreateUserAsync(RoleNames.Admin);

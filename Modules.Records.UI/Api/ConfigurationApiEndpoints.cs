@@ -26,7 +26,10 @@ public static class ConfigurationApiEndpoints
         configuration.MapGet("/settings", (ISender sender, CancellationToken ct) => sender.Send(new GetAgencySettingsQuery(), ct))
             .WithSummary("Every setting the agency can change, by area, with its default, the agency's value and whether it changed it")
             .WithDescription("status is Default (no value stored), Changed, SetToDefault (stored, equal to the default) or Refused "
-                + "(a stored value the rules now refuse; effectiveValue is what is used instead). canChange says whether the caller may change it. "
+                + "(a stored value the rules now refuse; effectiveValue is what is used instead). source says where effectiveValue came from: "
+                + "Agency (the agency's stored value), State (the default or floor of the agency's state) or Default (the product's). changedBy is "
+                + "the name of the account that last changed the stored value, null when it has no name of its own or is not one of the agency's "
+                + "users. canChange says whether the caller may change it. "
                 + "unrecognisedKeys lists stored keys that are not settings, for information: the API does not delete them (DELETE /settings/{key} "
                 + "refuses a key that is not a setting); an administrator removes them on the Agency Settings page.");
 
