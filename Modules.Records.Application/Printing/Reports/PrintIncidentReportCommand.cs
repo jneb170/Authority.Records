@@ -6,6 +6,7 @@ using FluentValidation;
 using MediatR;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
 using Modules.Records.Application.Charges.Queries.GetChargesByIncident;
 using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
@@ -76,6 +77,8 @@ public sealed class PrintIncidentReportHandler(
         [PrintSections.Persons] = [Permissions.RecordsRead],
         [PrintSections.Property] = [Permissions.PropertyRead],
         [PrintSections.Narratives] = [Permissions.RecordsRead],
+        // Roadmap 1.8, D25: the files' index, read through the list the incident page reads, which needs records.read.
+        [PrintSections.Attachments] = [Permissions.RecordsRead],
         [PrintSections.Case] = [Permissions.CaseRead],
     };
 
@@ -298,6 +301,15 @@ public sealed class PrintIncidentReportHandler(
                 pseudonyms.Text(n.Content)!)).ToList();
             built.Add(new ReportSection(PrintSections.Narratives, "Narratives", blocks.Count > 0 ? blocks : [new ReportNote("No narratives.")]));
             printed.Add(PrintSections.Narratives);
+        }
+
+        if (sections.Contains(PrintSections.Attachments))
+        {
+            // Roadmap 1.8, D25: the incident's own files as an index, each withheld from a printer the pseudonym rule withholds
+            // it from (D12), removed ones left out; never a file itself.
+            var files = await AttachmentIndex.ReadAsync(sender, db, tenant.GetAgencyId(), AttachmentOwnerTypes.Incident, incident.Id, cancellationToken);
+            built.Add(AttachmentPrintSection.Build(files, p, pseudonyms));
+            printed.Add(PrintSections.Attachments);
         }
 
         if (sections.Contains(PrintSections.Links))

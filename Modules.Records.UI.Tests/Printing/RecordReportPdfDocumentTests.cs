@@ -68,6 +68,36 @@ public class RecordReportPdfDocumentTests
     }
 
     [Fact]
+    public void A_table_takes_its_columns_relative_widths_and_falls_back_to_equal_ones()
+    {
+        // The attachments index (roadmap 1.8, D25): a narrow reference beside a 64-character SHA-256, which must fit.
+        var hash = new string('a', 32) + new string('f', 32);
+        var report = Report(null, null, null) with
+        {
+            Sections =
+            [
+                new ReportSection("attachments", "Attachments", [
+                    new ReportTable(["Reference", "SHA-256"], [["INC-A1", hash], ["INC-A2", "Withheld"]], Widths: [1f, 5f]),
+                    // A count that does not match the headers, or a width that is not positive, gives equal columns.
+                    new ReportTable(["Reference", "Type", "Title"], [["INC-A1", "Scene photograph", "Front door"]], Widths: [1f, 2f]),
+                    new ReportTable(["Reference", "SHA-256"], [["INC-A1", hash]], Widths: [0f, 5f]),
+                ]),
+            ],
+        };
+
+        var tables = report.Sections[0].Blocks.Cast<ReportTable>().ToList();
+        Assert.Equal([1f, 5f], RecordReportPdfDocument.ColumnWidths(tables[0]));
+        Assert.Equal([1f, 1f, 1f], RecordReportPdfDocument.ColumnWidths(tables[1]));
+        Assert.Equal([1f, 1f], RecordReportPdfDocument.ColumnWidths(tables[2]));
+        Assert.Equal([1f, 1f], RecordReportPdfDocument.ColumnWidths(tables[0] with { Widths = [float.NaN, 5f] }));
+        Assert.Equal([1f, 1f], RecordReportPdfDocument.ColumnWidths(tables[0] with { Widths = null }));
+
+        var pdf = new RecordReportPdfDocument(report).GeneratePdf();
+
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
+    }
+
+    [Fact]
     public void A_logo_that_does_not_decode_is_left_off()
     {
         Assert.NotEmpty(new RecordReportPdfDocument(Report([0x89, 0x50, 0x4E, 0x47, 0, 0], null, null)).GeneratePdf());

@@ -4,6 +4,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Configurations;
@@ -124,6 +125,13 @@ public sealed record ReleasePseudonymBasisDto(string Code, string Label);
 /// The agency's state has a ruling step (Texas: an Attorney General decision, Gov't Code 552.301): only then does
 /// withholding under a reason that <c>needsRuling</c> call for one (D8).
 /// </param>
+/// <param name="AttachmentCount">
+/// How many files the incident holds that the preparer may see listed (roadmap 1.8, D28): a withheld one counts, a removed one
+/// does not. None of them is ever in a copy; when there are any, <paramref name="Warnings"/> says so (unless the copy is
+/// refused, <paramref name="Refusal"/>, which already says to answer without it). Null when the preparer
+/// may not list the incident's files (no <c>records.read</c>, or an incident they may not access), so nothing is said of
+/// how many it holds.
+/// </param>
 public sealed record ReleaseCopyDto(
     Guid Id,
     Guid RequestId,
@@ -148,7 +156,8 @@ public sealed record ReleaseCopyDto(
     string ProtectedReasonCode = "",
     string ProtectedLine = "",
     IReadOnlyList<ReleasePseudonymBasisDto>? PseudonymBases = null,
-    bool HasRulingStep = false) : IAuditSubjects
+    bool HasRulingStep = false,
+    int? AttachmentCount = null) : IAuditSubjects
 {
     /// <summary>The workbench shows the incident's content: the audit names it beside the copy.</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects() => [AuditSubject.ById(AuditSubjects.Incident, IncidentId)];
@@ -217,6 +226,20 @@ public sealed class GetReleaseCopyValidator : AbstractValidator<GetReleaseCopyQu
 internal static class CopyRules
 {
     public const string NotFound = "Copy record not found.";
+
+    /// <summary>
+    /// The workbench's notice of the incident's files (roadmap 1.8, D28), from how many the preparer may see listed: none when
+    /// it has none, and a notice that they may not see them when they may not list them at all, so the files a request covers
+    /// are never forgotten because the copy cannot carry them.
+    /// </summary>
+    public static string? AttachmentNotice(int? count) => count switch
+    {
+        null => "Files attached to this incident are never in a release copy, and you may not see whether it has any. Ask someone " +
+                "who can: a request that covers them is answered outside this copy.",
+        0 => null,
+        1 => "This incident has 1 attachment; it is not in the copy. A request that covers it is answered outside this copy.",
+        _ => $"This incident has {count} attachments; they are not in the copy. A request that covers them is answered outside this copy.",
+    };
 
     /// <summary>A copy is the incident's content: every read and write of one needs <c>incident.read</c> (D23).</summary>
     public static void RequireIncidentRead(ICurrentUserContext currentUser)
@@ -469,6 +492,13 @@ public sealed class GetReleaseCopyHandler(
             warnings.Add("A person on this report is deceased: the exception in Gov't Code 552.108(a)(2) does not apply to information " +
                          "that describes or depicts a deceased or incapacitated person other than a peace officer (552.108(c-1)).");
 
+        // Roadmap 1.8, D28: a copy never carries an attachment (images need face, plate and screen redaction that 1.19 does not
+        // have), yet a request may cover the files, so the preparer is told how many there are of those they may see.
+        // A report that cannot be released at all (a juvenile offender) already tells the preparer to answer without a copy.
+        var attachmentCount = await AttachmentIndex.CountVisibleAsync(db, currentUser, AttachmentOwnerTypes.Incident, build.IncidentId, cancellationToken);
+        if (build.Refusal is null && CopyRules.AttachmentNotice(attachmentCount) is { } attachmentNotice)
+            warnings.Add(attachmentNotice);
+
         var shown = CopyRules.ConfirmationsShown(build, currentUser);
         var confirmations = shown.Select(c => new ReleaseRequiredConfirmationDto(
             c.Key, c.Label, copy.Confirmations.Any(x => x.Kind == ReleaseCopies.AgeConfirmation && x.Key == c.Key))).ToList();
@@ -493,7 +523,8 @@ public sealed class GetReleaseCopyHandler(
             copy.CreatedAtUtc, copy.IssuedAtUtc, copy.DiscardedAtUtc, copy.ContentVersion.ToString(),
             ReleaseReasons.ProtectedFor(state).Code, ReleaseCopyReport.ProtectedLine(state),
             VictimPseudonyms.For(state).Select(b => new ReleasePseudonymBasisDto(b, VictimPseudonyms.Label(b))).ToList(),
-            state.HasPublicInformationAct);
+            state.HasPublicInformationAct,
+            attachmentCount);
     }
 
 }

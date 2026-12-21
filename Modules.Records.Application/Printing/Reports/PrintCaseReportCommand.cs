@@ -4,6 +4,8 @@ using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Attachments;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Cases;
 using Modules.Records.Application.Cases.Queries.GetCaseByIncident;
@@ -56,7 +58,11 @@ public sealed class PrintCaseReportHandler(
     IUserLookupService users,
     IMugshotStorageService storage) : IRequestHandler<PrintCaseReportCommand, RecordReport>
 {
-    private static readonly IReadOnlyDictionary<string, string[]> Needs = new Dictionary<string, string[]>();
+    private static readonly IReadOnlyDictionary<string, string[]> Needs = new Dictionary<string, string[]>
+    {
+        // Roadmap 1.8, D25: the files' index, read through the list the case page reads, which needs records.read.
+        [PrintSections.Attachments] = [Permissions.RecordsRead],
+    };
 
     public async Task<RecordReport> Handle(PrintCaseReportCommand request, CancellationToken cancellationToken)
     {
@@ -183,14 +189,38 @@ public sealed class PrintCaseReportHandler(
             ]));
         }
 
+        var incidentFilesLeftOut = false;
+        if (sections.Contains(PrintSections.Attachments))
+        {
+            // Roadmap 1.8, D25: the case's own files, then its incident's ("CASE-A1" and "INC-A1" apart), as indexes. The case's
+            // assigned unit covers the case, not its incident (the owner's ruling of 7 December 2026): a reader who may not see
+            // the incident gets the case's own files only, and the print names the incident's as left out.
+            var agencyId = tenant.GetAgencyId();
+            var files = (await AttachmentIndex.ReadAsync(sender, db, agencyId, AttachmentOwnerTypes.Case, s.Id, cancellationToken)).ToList();
+            if (await AgencyRecordAccess.CanAccessOwnerAsync(db, AttachmentOwnerTypes.Incident, s.IncidentId, cancellationToken))
+                files.AddRange(await AttachmentIndex.ReadAsync(sender, db, agencyId, AttachmentOwnerTypes.Incident, s.IncidentId, cancellationToken));
+            else
+            {
+                incidentFilesLeftOut = true;
+                notIncluded.Add(IncidentFilesNotIncluded);
+            }
+            built.Add(AttachmentPrintSection.Build(files, p, pseudonyms, caseFilesOnly: incidentFilesLeftOut));
+        }
+
         if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)
             built[0] = built[0] with { Blocks = [note, .. built[0].Blocks] };
-        var printed = built.Select(x => x.Code).Where(c => c != PrintSections.Front).ToList();
+        // Logged as it was printed: without the incident's files the index held the case's only.
+        var printed = built.Select(x => x.Code).Where(c => c != PrintSections.Front)
+            .Select(c => c == PrintSections.Attachments && incidentFilesLeftOut ? PrintSections.Attachments + ":case" : c)
+            .ToList();
         var reservation = await p.LogAsync(RecordOutputs.CaseReport, "Case", s.Id, s.IncidentRecordNumber,
             printed, request.Recipient, cancellationToken);
         var header = await p.HeaderAsync(reservation, request.Recipient, containsJuvenile: juvenile, cancellationToken);
         return new RecordReport(header, "Case report", $"Case on incident {number}", null, built, notIncluded);
     }
+
+    /// <summary>Named on the front page when the printer may read the case but not its incident (roadmap 1.8, D25).</summary>
+    internal const string IncidentFilesNotIncluded = "The incident's attachments (not available)";
 
     private static string? Join(string? a, string? b) =>
         string.IsNullOrWhiteSpace(a) ? b : string.IsNullOrWhiteSpace(b) ? a : $"{a}. {b}";

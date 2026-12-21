@@ -457,7 +457,8 @@ public sealed class RecordPrintFlowTests : MasterIndexHarness
 
         var report = await Send(new PrintIncidentReportCommand(incidentId));
 
-        Assert.Equal([PrintSections.Front, PrintSections.Narratives], report.Sections.Select(s => s.Code));
+        // Attachments (roadmap 1.8 PR 7a) came after the setting was saved, so it prints until the agency leaves it out too.
+        Assert.Equal([PrintSections.Front, PrintSections.Narratives, PrintSections.Attachments], report.Sections.Select(s => s.Code));
     }
 
     [Fact]

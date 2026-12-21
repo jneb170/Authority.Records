@@ -20,17 +20,17 @@ public static class RecordFileKinds
     /// <summary>Every kind, in the order a list of them is shown.</summary>
     public static readonly IReadOnlyList<string> All = [Image, Pdf];
 
-    private static readonly IReadOnlyDictionary<string, (string Kind, string Extension)> ByContentType =
-        new Dictionary<string, (string, string)>(StringComparer.Ordinal)
+    private static readonly IReadOnlyDictionary<string, (string Kind, string Extension, string Words)> ByContentType =
+        new Dictionary<string, (string, string, string)>(StringComparer.Ordinal)
         {
-            ["image/jpeg"] = (Image, "jpg"),
-            ["image/png"] = (Image, "png"),
-            ["image/webp"] = (Image, "webp"),
-            ["image/gif"] = (Image, "gif"),
-            ["image/tiff"] = (Image, "tif"),
-            ["image/heic"] = (Image, "heic"),
-            ["image/heif"] = (Image, "heif"),
-            ["application/pdf"] = (Pdf, "pdf"),
+            ["image/jpeg"] = (Image, "jpg", "JPEG image"),
+            ["image/png"] = (Image, "png", "PNG image"),
+            ["image/webp"] = (Image, "webp", "WebP image"),
+            ["image/gif"] = (Image, "gif", "GIF image"),
+            ["image/tiff"] = (Image, "tif", "TIFF image"),
+            ["image/heic"] = (Image, "heic", "HEIC image"),
+            ["image/heif"] = (Image, "heif", "HEIF image"),
+            ["application/pdf"] = (Pdf, "pdf", "PDF"),
         };
 
     /// <summary>Every content type a file of some kind may have.</summary>
@@ -48,4 +48,18 @@ public static class RecordFileKinds
     /// </summary>
     public static string? DownloadExtension(string? contentType) =>
         contentType is not null && ByContentType.TryGetValue(contentType, out var entry) ? entry.Extension : null;
+
+    /// <summary>
+    /// What a file is, in words, from its sniffed content type ("JPEG image", "PDF"), as the attachments section says it and
+    /// the prints' attachment index prints it (roadmap 1.8, D25); its kind in words for a content type no kind has
+    /// ("Image", "PDF"), and "File" for a kind with no words here, so a print never shows a code.
+    /// </summary>
+    public static string Describe(string? contentType, string? kind) =>
+        contentType is not null && ByContentType.TryGetValue(contentType, out var entry) ? entry.Words
+        : kind switch
+        {
+            Image => "Image",
+            Pdf => "PDF",
+            _ => "File",
+        };
 }
