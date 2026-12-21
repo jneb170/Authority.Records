@@ -31,12 +31,12 @@ public sealed class ConfigurationsSetByTests : IDisposable
 
     private static AgencySettingDto Setting(
         string key, string? stored, string? effective, SettingSource source, SettingStatus status,
-        DateTime? changedAtUtc = null, string? changedBy = null)
+        DateTime? changedAtUtc = null, string? changedBy = null, bool atStateMinimum = false)
     {
         var d = SettingsCatalog.Get(key);
         return new AgencySettingDto(d.Key, d.Title, d.Description, d.Kind, d.MinimumFor(StateProfile.Texas), d.Maximum, null,
             d.AllowedValues, null, d.Required, CanChange: true, d.Default(StateProfile.Texas), d.UnsetMeans, stored, effective,
-            status, null, changedAtUtc, source, changedBy);
+            status, null, changedAtUtc, source, atStateMinimum, changedBy);
     }
 
     private string[] SetByCell(string state, AgencySettingDto setting)
@@ -72,7 +72,8 @@ public sealed class ConfigurationsSetByTests : IDisposable
     [Fact]
     public void A_value_that_is_the_states_floor_is_the_states_minimum()
     {
-        var (texasMinimum, _) = Split(SetByCell("TX", Setting(ConfigurationKeys.AdultCriminalAge, null, "17", SettingSource.State, SettingStatus.Default)));
+        var (texasMinimum, _) = Split(SetByCell("TX", Setting(ConfigurationKeys.AdultCriminalAge, null, "17", SettingSource.State, SettingStatus.Default,
+            atStateMinimum: true)));
         Assert.Equal("Texas minimum", texasMinimum);
     }
 
@@ -93,7 +94,8 @@ public sealed class ConfigurationsSetByTests : IDisposable
     [Fact]
     public void A_refused_stored_value_shows_what_is_used_instead()
     {
-        var (setBy, _) = Split(SetByCell("TX", Setting(ConfigurationKeys.AdultCriminalAge, "16", "17", SettingSource.State, SettingStatus.Refused)));
+        var (setBy, _) = Split(SetByCell("TX", Setting(ConfigurationKeys.AdultCriminalAge, "16", "17", SettingSource.State, SettingStatus.Refused,
+            atStateMinimum: true)));
         Assert.Equal("Texas minimum Refused", Squeeze(setBy));
     }
 

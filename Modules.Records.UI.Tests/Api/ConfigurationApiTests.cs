@@ -74,6 +74,12 @@ public sealed class ConfigurationApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.Equal("TX", view.GetProperty("state").GetString());
         Assert.Equal("State", Setting(view, ConfigurationKeys.AdultCriminalAge).GetProperty("source").GetString());
         Assert.Equal("Default", Setting(view, ConfigurationKeys.CaseSupplementIntervalDays).GetProperty("source").GetString());
+        // The state's floor is named as such, so a client can say "Texas minimum" rather than "Texas default", even where
+        // the product's own default is the same number (the citation's 10 days to appear).
+        Assert.True(Setting(view, ConfigurationKeys.AdultCriminalAge).GetProperty("atStateMinimum").GetBoolean());
+        var citation = Setting(view, ConfigurationKeys.CitationMinimumDaysToAppearance);
+        Assert.Equal(("State", true), (citation.GetProperty("source").GetString(), citation.GetProperty("atStateMinimum").GetBoolean()));
+        Assert.False(Setting(view, ConfigurationKeys.CaseSupplementIntervalDays).GetProperty("atStateMinimum").GetBoolean());
 
         Assert.Equal(JsonValueKind.Null, Setting(view, ConfigurationKeys.CaseSupplementIntervalDays).GetProperty("changedBy").ValueKind);
 
@@ -84,6 +90,15 @@ public sealed class ConfigurationApiTests(ApiTestHost host) : IClassFixture<ApiT
         var supplement = Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseSupplementIntervalDays);
         Assert.Equal("Agency", supplement.GetProperty("source").GetString());
         Assert.Equal(admin.DisplayName, supplement.GetProperty("changedBy").GetString());
+
+        // Every role reads the settings, but who changed one is for those who change them or read the audit log.
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agencyId: ApiTestHost.AgencyB);
+        using (var officerClient = await host.SignedInAsync(officer))
+        {
+            var seen = Setting(await ReadSettingsAsync(officerClient), ConfigurationKeys.CaseSupplementIntervalDays);
+            Assert.Equal("Agency", seen.GetProperty("source").GetString());
+            Assert.Equal(JsonValueKind.Null, seen.GetProperty("changedBy").ValueKind);
+        }
 
         // An account with no name of its own is not named: the page never shows an e-mail address in place of a name.
         await host.ClearUserNamesAsync(admin.UserId);

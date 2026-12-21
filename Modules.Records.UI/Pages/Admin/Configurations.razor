@@ -403,17 +403,11 @@ else if (_view is not null)
     private string SetBy(AgencySettingDto s) => s.Source switch
     {
         SettingSource.Agency => "This agency",
-        SettingSource.State => IsStateFloor(s) ? $"{StateName} minimum" : $"{StateName} default",
+        SettingSource.State => s.AtStateMinimum ? $"{StateName} minimum" : $"{StateName} default",
         _ => "Product default",
     };
 
     private string StateName => UsStates.NameOf(_view?.State ?? string.Empty);
-
-    /// <summary>The value in use is the state's floor: the law's minimum, not a default the agency could go below.</summary>
-    private bool IsStateFloor(AgencySettingDto s) =>
-        _view is not null
-        && SettingsCatalog.Find(s.Key)?.StateMinimum?.Invoke(StateProfile.FromConfigValue(_view.State)) is { } floor
-        && s.EffectiveValue == floor.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The stored value's status in words (not colour alone). An unset value has none: "Set by" says where it comes from.</summary>
     private static RenderFragment Badge(SettingStatus status) => __builder =>

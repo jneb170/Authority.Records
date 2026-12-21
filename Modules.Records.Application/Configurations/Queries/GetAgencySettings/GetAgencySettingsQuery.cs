@@ -60,8 +60,9 @@ public sealed record AgencySettingDto(
     SettingStatus Status,
     string? Problem,
     DateTime? ChangedAtUtc,
-    SettingSource Source = SettingSource.Default,
-    string? ChangedBy = null);
+    SettingSource Source,
+    bool AtStateMinimum,
+    string? ChangedBy);
 
 public sealed record UnrecognisedSettingDto(string Key, string Value);
 
@@ -115,11 +116,16 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
     /// The names of the accounts that last changed a stored setting, for "Changed ... by" (roadmap 3.11): the agency's
     /// users with a name. An account the directory leaves out (a demo visitor, the shared demo sign-in, a Super user) or
     /// one with no name of its own is not named, so the page never shows an email address in place of a name.
+    /// Only a reader who may change the settings (admin.config) or read the audit log (audit.read) is told who changed
+    /// one: every role reads the settings (config.read), and who changed the agency's configuration has been the audit
+    /// log's to say, not every officer's (D29 gives config.read a value's source, not a person).
     /// </summary>
     private async Task<IReadOnlyDictionary<Guid, string>> ChangedByNamesAsync(
         AgencySettings settings, Guid agencyId, CancellationToken cancellationToken)
     {
-        if (_users is null || !settings.Stored.Any(s => s.ChangedBy is { } by && by != Guid.Empty))
+        var mayName = _currentUser is not null
+            && (_currentUser.HasPermission(Permissions.AdminConfig) || _currentUser.HasPermission(Permissions.AuditRead));
+        if (!mayName || _users is null || !settings.Stored.Any(s => s.ChangedBy is { } by && by != Guid.Empty))
             return new Dictionary<Guid, string>();
         var users = await _users.GetAgencyUsersAsync(agencyId, cancellationToken);
         return users.Where(u => u.HasName).GroupBy(u => u.UserId).ToDictionary(g => g.Key, g => g.First().DisplayName);
@@ -179,6 +185,6 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
         return new AgencySettingDto(
             d.Key, d.Title, d.Description, d.Kind, d.MinimumFor(state), d.Maximum, maxLength, choices, d.LegalBasis(state),
             d.Required, canChange, defaultValue, d.UnsetMeans, stored, inUse.Value, status, problem, settings.ChangedAt(d.Key),
-            inUse.Source, changedBy);
+            inUse.Source, inUse.Source == SettingSource.State && d.IsStateFloor(inUse.Value, state), changedBy);
     }
 }

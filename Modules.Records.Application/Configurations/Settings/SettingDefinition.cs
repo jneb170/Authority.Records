@@ -261,13 +261,20 @@ public sealed record SettingDefinition
     public SettingSource InheritedSource(StateProfile state)
     {
         var value = Resolve(null, state);
-        if (StateMinimum?.Invoke(state) is { } floor
-            && string.Equals(value, floor.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
+        if (IsStateFloor(value, state))
             return SettingSource.State;
         return string.Equals(value, Resolve(null, StateProfile.Unknown), StringComparison.Ordinal)
             ? SettingSource.Default
             : SettingSource.State;
     }
+
+    /// <summary>
+    /// Whether a value is the state's floor (<see cref="StateMinimum"/>): "Set by" then says "&lt;State&gt; minimum", not
+    /// "&lt;State&gt; default".
+    /// </summary>
+    public bool IsStateFloor(string? value, StateProfile state) =>
+        StateMinimum?.Invoke(state) is { } floor
+        && string.Equals(value, floor.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
     public string? LegalBasis(StateProfile state) => LegalBasisFor?.Invoke(state);
 

@@ -119,6 +119,7 @@ public sealed class SettingLayerRulesTests
                      ConfigurationKeys.AgencyState, ConfigurationKeys.AgencyOri, ConfigurationKeys.ReadModelRebuildSchedule,
                      ConfigurationKeys.AuditAccessRetentionDays, ConfigurationKeys.OrganizationScope, ConfigurationKeys.LockTakeoverRoles,
                      ConfigurationKeys.NibrsReportsCargoTheft, ConfigurationKeys.SessionIdleLockMinutes, ConfigurationKeys.SealedWarrantNotice,
+                     ConfigurationKeys.JuvenileRestrictionRoles,
                  })
         {
             var regional = SettingsCatalog.Get(key) with { Layers = SettingLayers.Region | SettingLayers.Agency };
@@ -128,6 +129,16 @@ public sealed class SettingLayerRulesTests
         // A plain rule an agency would share with its region, and one whose agency check reads only the state.
         foreach (var key in new[] { ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.CitationMinimumDaysToAppearance })
             Assert.Empty(SettingLayerRules.Problems(SettingsCatalog.Get(key) with { Layers = SettingLayers.Region | SettingLayers.Agency }));
+    }
+
+    [Fact]
+    public void Each_setting_marked_by_name_is_in_the_catalog_with_a_reason()
+    {
+        foreach (var (key, why) in SettingLayerRules.MarkedByName)
+        {
+            Assert.NotNull(SettingsCatalog.Find(key));
+            Assert.False(string.IsNullOrWhiteSpace(why), key);
+        }
     }
 
     [Fact]
@@ -182,11 +193,22 @@ public sealed class SettingLayerRulesTests
                     var settings = AgencySettings.From(rows);
                     var expected = d.Resolve(stored, settings.State);
 
+                    // In PR 1 the chain is the agency's row over the default, so these hold the reader to Resolve until
+                    // PR 4a puts the region between them.
                     Assert.True(expected == settings.Effective(d.Key), $"{d.Key} \"{stored}\" in {stateCode}: Effective");
-                    var inUse = settings.InUse(d.Key, Context(settings.State));
+                    var context = Context(settings.State);
+                    var inUse = settings.InUse(d.Key, context);
                     Assert.True(expected == inUse.Value, $"{d.Key} \"{stored}\" in {stateCode}: InUse");
+
+                    // The source: unset is never the agency's; a value every rule accepts always is (pinned to the default
+                    // included); a refused value the default replaces is not.
+                    var why = $"{d.Key} \"{stored}\" in {stateCode}: Source {inUse.Source}";
                     if (stored is null)
-                        Assert.NotEqual(SettingSource.Agency, inUse.Source);
+                        Assert.True(inUse.Source != SettingSource.Agency, why);
+                    else if (d.Validate(stored, context) is null)
+                        Assert.True(inUse.Source == SettingSource.Agency, why);
+                    else if (expected == d.Resolve(null, settings.State))
+                        Assert.True(inUse.Source != SettingSource.Agency, why);
                 }
             }
         }

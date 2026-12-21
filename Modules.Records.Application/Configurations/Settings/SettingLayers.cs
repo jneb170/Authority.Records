@@ -5,8 +5,8 @@ namespace Modules.Records.Application.Configurations.Settings;
 /// <summary>
 /// The layers that may hold a stored value of a setting (roadmap 3.11, D4). The product's base default and the state's
 /// default are code (<see cref="SettingsCatalog"/>, <c>StateProfile</c>), so every setting has them and they are not
-/// listed here. A setting declares <see cref="Agency"/> alone unless it says otherwise, and a save at a layer it does not
-/// declare is refused. This is not <see cref="SettingScope"/>, which says who owns the value (an administrator, the
+/// listed here. A setting declares <see cref="Agency"/> alone unless it says otherwise; from PR 4a, when a setting first
+/// declares another layer, a save at a layer it does not declare is refused. This is not <see cref="SettingScope"/>, which says who owns the value (an administrator, the
 /// application or the audit log's own command).
 /// </summary>
 [Flags]

@@ -19,10 +19,11 @@ public static class SettingLayerRules
         new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>
-    /// The experience settings changed with a permission other than <c>admin.config</c>, each with why. Empty until the role
-    /// order (D21, PR 10), changed with <c>admin.roles</c>.
+    /// The experience settings allowed a permission other than <c>admin.config</c> and an agency check, each with why. Empty
+    /// until the role order (D21, PR 10): changed with <c>admin.roles</c>, and checked against the agency's own roles (a
+    /// custom role included, a retired one skipped), as the lock takeover roles are today.
     /// </summary>
-    public static IReadOnlyDictionary<string, string> ExperienceWithOwnPermission { get; } =
+    public static IReadOnlyDictionary<string, string> ExperienceExceptions { get; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>
@@ -39,6 +40,17 @@ public static class SettingLayerRules
         ConfigurationKeys.ReleaseResponseDays,
         ConfigurationKeys.ReleaseObservedHolidayDays,
         ConfigurationKeys.ReleaseNonBusinessDays,
+    };
+
+    /// <summary>
+    /// Settings that carry none of D5's marks but whose change is still a decision about access, or whose values are the
+    /// agency's own, each with why. Each counts as a mark: it keeps the setting off the region unless
+    /// <see cref="RegionDespiteMarks"/> names it with a reason.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> MarkedByName { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [ConfigurationKeys.JuvenileRestrictionRoles] =
+            "it decides which reports become restricted juvenile records (a decision about access), from the agency's own person-role picklist",
     };
 
     /// <summary>The kinds an experience setting may be (D18): a closed set of values, never typed text.</summary>
@@ -61,6 +73,8 @@ public static class SettingLayerRules
             marks.Add("its rules read more of the agency than its state");
         if (d.Permission != Permissions.AdminConfig)
             marks.Add($"it is changed with {d.Permission}");
+        if (MarkedByName.TryGetValue(d.Key, out var why))
+            marks.Add(why);
         return marks;
     }
 
@@ -92,10 +106,15 @@ public static class SettingLayerRules
                 problems.Add($"{d.Key} is an experience setting with a legal basis: a setting the law bounds is a rule (D5).");
             if (d.StateMinimum is not null || d.StricterIs is not null)
                 problems.Add($"{d.Key} is an experience setting with a state floor or a stricter direction (D5).");
-            if (d.Permission != Permissions.AdminConfig && !ExperienceWithOwnPermission.ContainsKey(d.Key))
-                problems.Add($"{d.Key} is an experience setting changed with {d.Permission}: only the role order may need a permission of its own (D5, D21).");
-            if (d.Required || d.IdentifiesAgency || d.Scope != SettingScope.Agency || d.AlsoNeedsToChange is not null || d.CheckForAgency is not null)
-                problems.Add($"{d.Key} is an experience setting that is required, identifies the agency, is not the agency's own, or is checked against the agency (D3, D5).");
+            var named = ExperienceExceptions.TryGetValue(d.Key, out var why) && !string.IsNullOrWhiteSpace(why);
+            if (d.Permission != Permissions.AdminConfig && !named)
+                problems.Add($"{d.Key} is an experience setting changed with {d.Permission}: only a named one (the role order) may need a permission of its own (D5, D21).");
+            if (d.CheckForAgency is not null && !named)
+                problems.Add($"{d.Key} is an experience setting checked against the agency: only a named one (the role order, against the agency's roles) may be (D21).");
+            // Stricter than D5, on purpose: a value a person picks for their own screens is never required, never names the
+            // agency, is never the application's or the audit log's, and never needs a second permission to change.
+            if (d.Required || d.IdentifiesAgency || d.Scope != SettingScope.Agency || d.AlsoNeedsToChange is not null)
+                problems.Add($"{d.Key} is an experience setting that is required, identifies the agency, is not the agency's own, or needs a second permission to change.");
             if (!ExperienceKinds.Contains(d.Kind))
                 problems.Add($"{d.Key} is an experience setting of kind {d.Kind}: its values must come from a closed set (D18).");
         }
