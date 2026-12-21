@@ -156,6 +156,14 @@ public sealed class EvidenceInventoryApiTests(ApiTestHost host) : IClassFixture<
         var row = Assert.Single(await host.AuditRowsForAsync(agency.AuditorAccount.UserId), r => r.RequestName == "GetEvidenceInventoryQuery");
         Assert.Equal(new HashSet<Guid?> { id, plain }, (await host.AuditSubjectsAsync(row.Id)).Select(s => s.RecordId).ToHashSet());
 
+        // Scanned, the item they may not see is a tag that was where it belongs, or was not, and nothing more.
+        var second = await OpenAsync(agency.Auditor, "Audit", agency.Locations["MAIN"]);
+        var scanned = await JsonAsync(await agency.Auditor.PostAsync($"{Route}/{second}/scans", new { locationId = agency.Locations["MAIN-GEN"], tags = new[] { hiddenTag } }));
+        var answer = Assert.Single(scanned.GetProperty("tags").EnumerateArray());
+        Assert.Equal(["result", "tagNumber"], answer.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal((hiddenTag, "Found"), (answer.GetProperty("tagNumber").GetString(), answer.GetProperty("result").GetString()));
+        Assert.DoesNotContain(hidden.ToString(), scanned.GetRawText());
+
         // The technician, who sees the item, cannot read the audit.
         Assert.Equal("not-found", await CodeAsync(await agency.Tech.GetAsync($"{Route}/{id}"), HttpStatusCode.NotFound));
         Assert.Empty((await JsonAsync(await agency.Tech.GetAsync(Route))).GetProperty("items").EnumerateArray());

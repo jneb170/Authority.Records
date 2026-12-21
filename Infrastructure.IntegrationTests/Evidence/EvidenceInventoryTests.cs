@@ -48,6 +48,10 @@ public abstract class EvidenceInventoryScenarios : IDisposable
         public void SetJurisdictionId(Guid jurisdictionId) => throw new NotSupportedException();
         public bool IsInRole(string roleName) => false;
         public bool HasPermission(string permission) => Holds.Contains(permission);
+        public PermissionScope? ScopeOf(string permission) =>
+            !HasPermission(permission) ? null : permission == Permissions.EvidenceRead ? ReadScope : PermissionScope.Agency;
+        public PermissionScope ReadScope { get; init; } = PermissionScope.Agency;
+        public bool IsActive { get; init; } = true;
         public bool IsDemoUser => false;
     }
 
@@ -59,9 +63,13 @@ public abstract class EvidenceInventoryScenarios : IDisposable
     private static readonly User Auditor = Person("Auditor Bell", Agency, Permissions.EvidenceRead, Permissions.EvidenceAudit);
     private static readonly User Commander = Person("Cmdr. Voss", Agency, Permissions.EvidenceRead, Permissions.EvidenceAudit);
     private static readonly User OtherTech = Person("Tech Elsewhere", OtherAgency, Permissions.EvidenceRead, Permissions.EvidenceCustody);
-    private static readonly User[] Everyone = [Officer, Tech, Tech2, Auditor, Commander, OtherTech];
+    private static readonly User Retired = Person("Tech Oakes", Agency, Permissions.EvidenceRead, Permissions.EvidenceCustody) with { IsActive = false };
+    private static readonly User[] Everyone = [Officer, Tech, Tech2, Auditor, Commander, OtherTech, Retired];
 
     public void Dispose() => Keys.Dispose();
+
+    /// <summary>How long a real PostgreSQL lets a statement of this scenario run, its rows read included; 0 is no limit.</summary>
+    protected int StatementSeconds { get; private set; }
 
     /// <summary>A context of this database for <paramref name="user"/>, its options built with <paramref name="interceptors"/>.</summary>
     protected abstract AppDbContext CreateContext(ITenantProvider user, params IInterceptor[] interceptors);
@@ -81,10 +89,10 @@ public abstract class EvidenceInventoryScenarios : IDisposable
     }
 
     /// <summary>
-    /// Runs something once, before the first read that follows a read of the counts: what someone else saved just after a handler
-    /// looked for an open one.
+    /// Runs something once, before the first read that follows a read of <paramref name="table"/>: what someone else saved just after
+    /// a handler looked for an open count, or at the items in the room.
     /// </summary>
-    private sealed class JustAfterLookingForCounts(Func<Task> work) : DbCommandInterceptor
+    private sealed class JustAfterReading(string table, Func<Task> work) : DbCommandInterceptor
     {
         private Func<Task>? _work = work;
         private bool _looked;
@@ -94,7 +102,7 @@ public abstract class EvidenceInventoryScenarios : IDisposable
         {
             if (_looked && Interlocked.Exchange(ref _work, null) is { } once)
                 await once();
-            _looked |= command.CommandText.Contains("\"EvidenceInventories\"", StringComparison.Ordinal);
+            _looked |= command.CommandText.Contains($"\"{table}\"", StringComparison.Ordinal);
             return result;
         }
     }
@@ -105,7 +113,7 @@ public abstract class EvidenceInventoryScenarios : IDisposable
     {
         public Task<IReadOnlyList<AgencyUserDto>> GetAgencyUsersAsync(Guid agencyId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<AgencyUserDto>>(Everyone.Where(u => u.AgencyId == agencyId)
-                .Select(u => new AgencyUserDto(u.Id, u.Person.Name, null, true, u.Holds)).ToList());
+                .Select(u => new AgencyUserDto(u.Id, u.Person.Name, null, u.IsActive, u.Holds)).ToList());
 
         public Task<bool> BelongsToAgencyAsync(Guid userId, Guid agencyId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
@@ -131,9 +139,11 @@ public abstract class EvidenceInventoryScenarios : IDisposable
     private static TestUserNames Names() => new(Everyone.ToDictionary(u => u.Id, u => u.Person.Name));
 
     private async Task<EvidenceInventoryOpened> OpenAsync(User by, EvidenceInventoryKind kind, Guid locationId, User? conductor = null, User? witness = null,
-        Func<Task>? justBeforeSaving = null, Func<Task>? justAfterChecking = null)
+        Func<Task>? justBeforeSaving = null, Func<Task>? justAfterChecking = null, Func<Task>? justAfterReadingTheItems = null)
     {
-        await using var db = justAfterChecking is null ? Context(by, justBeforeSaving) : CreateContext(by, new JustAfterLookingForCounts(justAfterChecking));
+        await using var db = justAfterChecking is not null ? CreateContext(by, new JustAfterReading("EvidenceInventories", justAfterChecking))
+            : justAfterReadingTheItems is not null ? CreateContext(by, new JustAfterReading("EvidenceItems", justAfterReadingTheItems))
+            : Context(by, justBeforeSaving);
         return await new OpenEvidenceInventoryHandler(db, by, by, new AllModules(), Names(), new Directory(), new HeldAsRoles(), null!)
             .Handle(new OpenEvidenceInventoryCommand(kind, locationId, conductor?.Id, witness?.Id), CancellationToken.None);
     }
@@ -480,6 +490,62 @@ public abstract class EvidenceInventoryScenarios : IDisposable
         Assert.Equal(1, cancelled.Totals.Found);
     }
 
+    /// <summary>
+    /// What the conductor and the witness did before an audit was judged as it opened: someone else moving in an item they handled
+    /// long ago does not leave the audit to be cancelled. What they do themselves during it still does, that item included.
+    /// </summary>
+    public async Task An_item_moved_in_during_an_audit_does_not_make_an_old_act_spoil_it()
+    {
+        var room = await RoomAsync();
+        await ItemAsync("EV-3100", room.Vault, Tech);
+        var old = await ItemAsync("EV-3101", room.Lot, Tech2);
+        var first = (await OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Main, witness: Tech2)).Id;
+        await MoveAsync(old, room.Shelf);
+        await CompleteAsync(Auditor, first);
+        Assert.Equal(EvidenceInventoryStatus.Completed, (await ReadAsync(Auditor, first))!.Status);
+
+        var back = await ItemAsync("EV-3102", room.Lot, Tech2);
+        var second = (await OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Main, witness: Tech2)).Id;
+        await MoveAsync(back, room.Shelf);
+        await CheckOutAsync(back, Tech2);
+        Assert.Equal(EvidenceInventory.NotIndependentCode, await RefusedAsync(() => CompleteAsync(Auditor, second)));
+    }
+
+    /// <summary>An act saved while an audit is being opened is one done after it opened: the next audit counts it as handling.</summary>
+    public async Task An_act_saved_as_an_audit_opens_is_not_before_it()
+    {
+        var room = await RoomAsync();
+        await ItemAsync("EV-3200", room.Vault, Tech2);
+        var item = await ItemAsync("EV-3201", room.Lot, Tech2);
+        var first = (await OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Main, justAfterReadingTheItems: () => MoveAsync(item, room.Vault))).Id;
+        Assert.Equal(1, (await ReadAsync(Auditor, first))!.ExpectedCount);
+        await CompleteAsync(Auditor, first);
+        Assert.Equal(EvidenceInventory.NotIndependentCode, await RefusedAsync(() => OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Main, witness: Tech)));
+        await OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Main, witness: Tech2);
+    }
+
+    /// <summary>Someone who reads their own evidence only reads the inventories they took part in, and no other. An inactive user is named to none.</summary>
+    public async Task An_inventory_is_read_by_who_took_part_in_it_and_names_active_people_only()
+    {
+        var room = await RoomAsync();
+        var item = await ItemAsync("EV-3300", room.Vault);
+        var own = Officer with { ReadScope = PermissionScope.Own };
+        var witnessed = (await OpenAsync(Tech, EvidenceInventoryKind.Inventory, room.Vault, witness: Officer)).Id;
+        var other = (await OpenAsync(Tech, EvidenceInventoryKind.Inventory, room.Shelf)).Id;
+        Assert.Equal("EV-3300", Assert.Single((await ReadAsync(own, witnessed))!.Lines.Items).TagNumber);
+        Assert.Null(await ReadAsync(own, other));
+        Assert.NotNull(await ReadAsync(Officer, other));
+        await using (var db = Context(own))
+        {
+            var listed = await new GetEvidenceInventoriesPageHandler(db, own, own, new AllModules()).Handle(new GetEvidenceInventoriesPageQuery(), CancellationToken.None);
+            Assert.Equal(witnessed, Assert.Single(listed.Items).Id);
+        }
+
+        Assert.Equal("evidence.person.inactive", await RefusedAsync(() => OpenAsync(Tech, EvidenceInventoryKind.Inventory, room.Bulk, conductor: Retired)));
+        Assert.Equal("evidence.person.inactive", await RefusedAsync(() => OpenAsync(Tech, EvidenceInventoryKind.Inventory, room.Bulk, witness: Retired)));
+        Assert.Equal("evidence.person.inactive", await RefusedAsync(() => OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Bulk, witness: Retired)));
+    }
+
     public async Task Each_kind_is_run_and_read_by_those_who_hold_its_permission()
     {
         var room = await RoomAsync();
@@ -698,6 +764,48 @@ public abstract class EvidenceInventoryScenarios : IDisposable
         Assert.Equal(new[] { 1 }, await SequencesAsync(count));
     }
 
+    /// <summary>
+    /// A room of 20,000 items, opened, read and completed at once: PostgreSQL has no statistics on the count's lines yet, and a query
+    /// that compared each line with every other took 15 seconds or more. No statement here takes one; PostgreSQL cancels a slow
+    /// one, so there is no assertion on the time.
+    /// </summary>
+    public async Task A_large_count_is_read_and_completed_at_once()
+    {
+        const int Copies = 20_000;
+        StatementSeconds = 5;
+        var room = await RoomAsync();
+        var item = await ItemAsync("EV-8000", room.Shelf);
+        await using (var db = Context(Tech))
+        {
+            // Copies of the item and of its property item, with no chain of their own: a count reads the items.
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO "PropertyItems"
+                SELECT copy.* FROM "PropertyItems" p JOIN "EvidenceItems" i ON i."PropertyItemId" = p."Id", generate_series(1, {Copies}) n,
+                    jsonb_populate_record(p, jsonb_build_object('Id', md5('property' || n), 'RecordNumber', p."RecordNumber" + n)) copy
+                WHERE i."Id" = {item}
+                """);
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO "EvidenceItems"
+                SELECT copy.* FROM "EvidenceItems" i, generate_series(1, {Copies}) n,
+                    jsonb_populate_record(i, jsonb_build_object('Id', gen_random_uuid(), 'PropertyItemId', md5('property' || n),
+                        'TagNumber', 'COPY-' || lpad(n::text, 5, '0'))) copy
+                WHERE i."Id" = {item}
+                """);
+        }
+
+        var count = (await OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Main)).Id;
+        await ScanAsync(Auditor, count, room.Shelf, ["COPY-00001", "COPY-00002"]);
+        await MoveAsync(item, room.Lot);
+        var open = (await ReadAsync(Auditor, count, EvidenceInventoryShow.StillToFind, page: 2))!;
+        Assert.Equal((Copies + 1, 2, Copies - 1), (open.ExpectedCount, open.Totals.Found, open.Totals.StillToFind));
+        Assert.Equal(("COPY-00203", Copies - 1), (open.Lines.Items[0].TagNumber, open.Lines.TotalCount));
+
+        await CompleteAsync(Auditor, count);
+        var completed = (await ReadAsync(Auditor, count, EvidenceInventoryShow.MovedDuringCount))!;
+        Assert.Equal((2, Copies - 2, 1), (completed.Totals.Found, completed.Totals.Missing, completed.Totals.MovedDuringCount));
+        Assert.Equal("EV-8000", Assert.Single(completed.Lines.Items).TagNumber);
+    }
+
     /// <summary>The change rows of a count say what was counted and how much was found, and hold no tag and no typed reason.</summary>
     public async Task Each_change_row_names_the_count_and_holds_no_tag_or_reason()
     {
@@ -711,7 +819,14 @@ public abstract class EvidenceInventoryScenarios : IDisposable
 
         await using var db = Context(Tech);
         var rows = await db.AuditLogReadModels.AsNoTracking().Where(r => r.AggregateId == count || r.AggregateId == other).ToListAsync();
-        Assert.Equal(4, rows.Count);
+        Assert.Equal(
+            [
+                "Evidence inventory cancelled (1 items expected).",
+                "Evidence inventory completed (1 items expected): 0 found, 0 found elsewhere, 0 unexpected, 1 unknown, 0 moved during the count, 1 missing.",
+                "Evidence inventory opened (1 items expected).",
+                "Evidence inventory opened (1 items expected).",
+            ],
+            rows.Select(r => r.Message).Order(StringComparer.Ordinal));
         Assert.All(rows, r =>
         {
             var text = r.Payload + r.Message;
@@ -770,6 +885,9 @@ public sealed class SqliteEvidenceInventoryTests : IDisposable
     [Fact] public Task A_tag_is_what_its_last_scan_found() => _scenarios.A_tag_is_what_its_last_scan_found();
     [Fact] public Task An_audit_is_by_people_who_recorded_nothing_on_its_items_since_the_last_completed_one() => _scenarios.An_audit_is_by_people_who_recorded_nothing_on_its_items_since_the_last_completed_one();
     [Fact] public Task An_audit_whose_conductor_or_witness_handles_an_item_meanwhile_is_cancelled_not_completed() => _scenarios.An_audit_whose_conductor_or_witness_handles_an_item_meanwhile_is_cancelled_not_completed();
+    [Fact] public Task An_item_moved_in_during_an_audit_does_not_make_an_old_act_spoil_it() => _scenarios.An_item_moved_in_during_an_audit_does_not_make_an_old_act_spoil_it();
+    [Fact] public Task An_act_saved_as_an_audit_opens_is_not_before_it() => _scenarios.An_act_saved_as_an_audit_opens_is_not_before_it();
+    [Fact] public Task An_inventory_is_read_by_who_took_part_in_it_and_names_active_people_only() => _scenarios.An_inventory_is_read_by_who_took_part_in_it_and_names_active_people_only();
     [Fact] public Task Each_kind_is_run_and_read_by_those_who_hold_its_permission() => _scenarios.Each_kind_is_run_and_read_by_those_who_hold_its_permission();
     [Fact] public Task One_count_of_a_location_is_open_at_a_time_two_opened_at_once_included() => _scenarios.One_count_of_a_location_is_open_at_a_time_two_opened_at_once_included();
     [Fact] public Task Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count() => _scenarios.Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count();
@@ -815,6 +933,10 @@ public sealed class PostgresEvidenceInventoryTests : IDisposable
     [PostgresFact] public Task A_tag_is_what_its_last_scan_found() => _scenarios!.A_tag_is_what_its_last_scan_found();
     [PostgresFact] public Task An_audit_is_by_people_who_recorded_nothing_on_its_items_since_the_last_completed_one() => _scenarios!.An_audit_is_by_people_who_recorded_nothing_on_its_items_since_the_last_completed_one();
     [PostgresFact] public Task An_audit_whose_conductor_or_witness_handles_an_item_meanwhile_is_cancelled_not_completed() => _scenarios!.An_audit_whose_conductor_or_witness_handles_an_item_meanwhile_is_cancelled_not_completed();
+    [PostgresFact] public Task An_item_moved_in_during_an_audit_does_not_make_an_old_act_spoil_it() => _scenarios!.An_item_moved_in_during_an_audit_does_not_make_an_old_act_spoil_it();
+    [PostgresFact] public Task An_act_saved_as_an_audit_opens_is_not_before_it() => _scenarios!.An_act_saved_as_an_audit_opens_is_not_before_it();
+    [PostgresFact] public Task An_inventory_is_read_by_who_took_part_in_it_and_names_active_people_only() => _scenarios!.An_inventory_is_read_by_who_took_part_in_it_and_names_active_people_only();
+    [PostgresFact] public Task A_large_count_is_read_and_completed_at_once() => _scenarios!.A_large_count_is_read_and_completed_at_once();
     [PostgresFact] public Task Each_kind_is_run_and_read_by_those_who_hold_its_permission() => _scenarios!.Each_kind_is_run_and_read_by_those_who_hold_its_permission();
     [PostgresFact] public Task One_count_of_a_location_is_open_at_a_time_two_opened_at_once_included() => _scenarios!.One_count_of_a_location_is_open_at_a_time_two_opened_at_once_included();
     [PostgresFact] public Task Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count() => _scenarios!.Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count();
@@ -835,8 +957,11 @@ public sealed class PostgresEvidenceInventoryTests : IDisposable
     {
         public AppDbContext New() => CreateContext(Tech);
 
+        private string ConnectionString() => StatementSeconds == 0 ? database.ConnectionString
+            : new NpgsqlConnectionStringBuilder(database.ConnectionString) { Options = $"-c statement_timeout={StatementSeconds}s" }.ConnectionString;
+
         protected override AppDbContext CreateContext(ITenantProvider user, params IInterceptor[] interceptors) =>
-            new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(database.ConnectionString).AddInterceptors(interceptors).Options, user,
+            new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(ConnectionString()).AddInterceptors(interceptors).Options, user,
                 new TestDomainEventDispatcher(), custodyKeys: Keys.Ring);
     }
 }

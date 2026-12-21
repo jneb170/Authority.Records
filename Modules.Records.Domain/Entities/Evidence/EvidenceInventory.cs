@@ -293,7 +293,7 @@ public sealed class EvidenceInventory : AggregateRoot, IMultiTenant, IAgencyOwne
     /// resolved: each discrepancy is a custodian's to act on. Returns the lines to add.
     /// </summary>
     /// <param name="scanned">The outcomes of the tags scanned so far.</param>
-    /// <param name="handledItems">As when it opened, now: an audit whose conductor or witness handled an item meanwhile is not an audit.</param>
+    /// <param name="handledItems">As when it opened, of the acts recorded since: an audit whose conductor or witness handled an item meanwhile is not an audit.</param>
     public IReadOnlyList<EvidenceInventoryLine> Complete(
         IReadOnlyCollection<EvidenceNotFound> notFound, EvidenceInventoryTally scanned, IReadOnlyCollection<Guid> handledItems,
         EvidencePerson by, DateTime nowUtc)

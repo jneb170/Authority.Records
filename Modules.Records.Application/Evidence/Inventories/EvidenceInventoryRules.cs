@@ -11,6 +11,9 @@ public static class EvidenceInventoryCodes
     public const string AlreadyOpen = "evidence-inventory.open";
 }
 
+/// <summary>The last line of a tag in a count, and what it says.</summary>
+internal sealed record EvidenceTagLine(string TagNumber, int Sequence, EvidenceInventoryResult Result);
+
 /// <summary>
 /// Rules the count requests share (roadmap 1.11 PR 6, D19): who may run and read a count, which counts are open, the items the
 /// system places in the counted locations, who has handled them, and what the count says of each tag now.
@@ -111,18 +114,16 @@ internal static class EvidenceInventoryRules
             .ToList();
 
     /// <summary>
-    /// D19's independence rule: which of an audit's conductor and witness recorded a custody event, of any kind, on an item of the
-    /// counted locations since their last completed audit (or ever, when there is none). An item is of those locations when it is in
-    /// one now, or an event since then took it from one or put it into one, or corrected an act that had. The last completed audit is one that counted all of
-    /// them: of this location, or of one above it; from its opening, since it said nothing of what was done after.
+    /// From when D19's independence rule looks at the custody events of a location as an audit of it opens: from the opening of its
+    /// last completed audit, which said nothing of what was done after; or from the first event, when it has none. An audit of a
+    /// location above it is one of it too. The locations are read as they are in the tree now, so an audit of the one above counts
+    /// even when this one was moved there since (only <c>evidence.manage</c> moves a location, and only an empty one).
     /// </summary>
-    public static async Task<IReadOnlyCollection<Guid>> HandledItemsAsync(IApplicationDbContext db, Guid agencyId, EvidenceInventoryKind kind,
-        EvidenceStorageLocation root, Guid conductorUserId, Guid? witnessUserId, CancellationToken cancellationToken)
+    public static async Task<DateTime> LastAuditedAsync(IApplicationDbContext db, Guid agencyId, EvidenceStorageLocation root,
+        CancellationToken cancellationToken)
     {
-        if (kind != EvidenceInventoryKind.Audit)
-            return [];
         var above = root.AncestorsAndSelf().ToList();
-        var since = (await db.EvidenceInventories.AsNoTracking()
+        return (await db.EvidenceInventories.AsNoTracking()
                 .Where(c => c.AgencyId == agencyId && c.Kind == EvidenceInventoryKind.Audit && c.Status == EvidenceInventoryStatus.Completed
                     && above.Contains(c.LocationId))
                 .Select(c => new { c.SubtreePath, c.OpenedAtUtc })
@@ -131,7 +132,20 @@ internal static class EvidenceInventoryRules
             .Select(c => c.OpenedAtUtc)
             .DefaultIfEmpty(DateTime.UnixEpoch)
             .Max();
+    }
 
+    /// <summary>
+    /// D19's independence rule: which of an audit's conductor and witness recorded a custody event, of any kind, on an item of the
+    /// counted locations since <paramref name="since"/>. An item is of those locations when it is in one now, or an event since
+    /// then took it from one or put it into one, or corrected an act that had.
+    /// </summary>
+    /// <param name="since">
+    /// As the audit opens, <see cref="LastAuditedAsync"/>. As it is completed, its opening: what they did before was judged then, and
+    /// an item someone else moves in during the audit does not make handling it long ago a reason to refuse the audit.
+    /// </param>
+    public static async Task<IReadOnlyCollection<Guid>> HandledItemsAsync(IApplicationDbContext db, Guid agencyId, EvidenceStorageLocation root,
+        Guid conductorUserId, Guid? witnessUserId, DateTime since, CancellationToken cancellationToken)
+    {
         var people = witnessUserId is { } witness ? new List<Guid> { conductorUserId, witness } : [conductorUserId];
         var subtree = SubtreeIds(db, agencyId, root.Path);
         return await db.EvidenceCustodyEvents.AsNoTracking()
@@ -148,16 +162,26 @@ internal static class EvidenceInventoryRules
             .ToListAsync(cancellationToken);
     }
 
-    /// <summary>What the count says of each tag now: its last line.</summary>
-    public static IQueryable<EvidenceInventoryLine> LastLines(IApplicationDbContext db, Guid inventoryId) =>
-        db.EvidenceInventoryLines.AsNoTracking().Where(l => l.EvidenceInventoryId == inventoryId
-            && !db.EvidenceInventoryLines.Any(later => later.EvidenceInventoryId == inventoryId && later.TagNumber == l.TagNumber && later.Sequence > l.Sequence));
+    /// <summary>
+    /// What the count says of each tag now, which is what its last line says, by tag. Every line is read, three columns of each, and
+    /// the last of each tag is found here: PostgreSQL knows nothing yet of a count opened a moment ago and expects a line or two in
+    /// it, so a query for the lines with none later compares each with every other, which for a room of 20,000 items outlasts the
+    /// command timeout.
+    /// </summary>
+    public static async Task<List<EvidenceTagLine>> LastLinesAsync(IApplicationDbContext db, Guid inventoryId, CancellationToken cancellationToken) =>
+        (await db.EvidenceInventoryLines.AsNoTracking()
+            .Where(l => l.EvidenceInventoryId == inventoryId)
+            .Select(l => new EvidenceTagLine(l.TagNumber, l.Sequence, l.Result))
+            .ToListAsync(cancellationToken))
+        .GroupBy(l => l.TagNumber, StringComparer.Ordinal)
+        .Select(g => g.MaxBy(l => l.Sequence)!)
+        .OrderBy(l => l.TagNumber, StringComparer.Ordinal)
+        .ToList();
 
-    /// <summary>How many tags have each outcome now.</summary>
-    public static async Task<EvidenceInventoryTotalsDto> TotalsAsync(IApplicationDbContext db, Guid inventoryId, CancellationToken cancellationToken)
+    /// <summary>How many tags have each outcome.</summary>
+    public static EvidenceInventoryTotalsDto Totals(IEnumerable<EvidenceTagLine> lastLines)
     {
-        var counts = await LastLines(db, inventoryId).GroupBy(l => l.Result).Select(g => new { g.Key, Count = g.Count() })
-            .ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
+        var counts = lastLines.GroupBy(l => l.Result).ToDictionary(g => g.Key, g => g.Count());
         int Of(EvidenceInventoryResult result) => counts.GetValueOrDefault(result);
         return new EvidenceInventoryTotalsDto(Of(EvidenceInventoryResult.Expected), Of(EvidenceInventoryResult.Found),
             Of(EvidenceInventoryResult.FoundElsewhere), Of(EvidenceInventoryResult.Unexpected), Of(EvidenceInventoryResult.UnknownTag),

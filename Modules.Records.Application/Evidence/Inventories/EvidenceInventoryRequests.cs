@@ -193,11 +193,16 @@ public sealed class OpenEvidenceInventoryHandler(
         var rootAndAbove = await db.EvidenceStorageLocations.Where(l => l.AgencyId == agencyId && ids.Contains(l.Id)).ToListAsync(cancellationToken);
         await EnsureNoneOpenAsync(agencyId, root.Path, cancellationToken);
 
+        // Taken before the first read, so an act saved during the reads is one done after this count opened, to it and to the next audit.
+        var openedAt = DateTime.UtcNow;
         var expected = await EvidenceInventoryRules.PlacedInAsync(db, agencyId, root.Path, cancellationToken);
-        var handled = await EvidenceInventoryRules.HandledItemsAsync(db, agencyId, request.Kind, root, conductor.UserId, witness?.UserId, cancellationToken);
+        IReadOnlyCollection<Guid> handled = request.Kind == EvidenceInventoryKind.Audit
+            ? await EvidenceInventoryRules.HandledItemsAsync(db, agencyId, root, conductor.UserId, witness?.UserId,
+                await EvidenceInventoryRules.LastAuditedAsync(db, agencyId, root, cancellationToken), cancellationToken)
+            : [];
 
         var (count, lines) = EvidenceInventory.Open(tenant.GetJurisdictionId(), agencyId, request.Kind, place, root.Path, actor, conductor, witness,
-            expected, handled, DateTime.UtcNow);
+            expected, handled, openedAt);
         db.EvidenceInventories.Add(count);
         db.EvidenceInventoryLines.AddRange(lines);
         foreach (var location in rootAndAbove)
@@ -299,9 +304,12 @@ public sealed class CompleteEvidenceInventoryHandler(
         var count = await EvidenceInventoryRules.FindToRunAsync(db, currentUser, modules, agencyId, actor.UserId, request.InventoryId, cancellationToken);
         var root = await db.EvidenceStorageLocations.AsNoTracking().FirstAsync(l => l.Id == count.LocationId && l.AgencyId == agencyId, cancellationToken);
 
-        var totals = await EvidenceInventoryRules.TotalsAsync(db, count.Id, cancellationToken);
-        var notFound = await NotFoundAsync(count, cancellationToken);
-        var handled = await EvidenceInventoryRules.HandledItemsAsync(db, agencyId, count.Kind, root, count.ConductorUserId, count.WitnessUserId, cancellationToken);
+        var last = await EvidenceInventoryRules.LastLinesAsync(db, count.Id, cancellationToken);
+        var totals = EvidenceInventoryRules.Totals(last);
+        var notFound = await NotFoundAsync(count, last, cancellationToken);
+        IReadOnlyCollection<Guid> handled = count.Kind == EvidenceInventoryKind.Audit
+            ? await EvidenceInventoryRules.HandledItemsAsync(db, agencyId, root, count.ConductorUserId, count.WitnessUserId, count.OpenedAtUtc, cancellationToken)
+            : [];
 
         db.EvidenceInventoryLines.AddRange(count.Complete(notFound,
             new EvidenceInventoryTally(totals.Found, totals.FoundElsewhere, totals.Unexpected, totals.UnknownTag, MovedDuringCount: 0, Missing: 0),
@@ -313,20 +321,26 @@ public sealed class CompleteEvidenceInventoryHandler(
     /// The items still to find, as the system has them now, and whether a custody act moved each since its line
     /// (<see cref="EvidenceInventory.MovedBy"/>), or a correction of an earlier act left it in another location.
     /// </summary>
-    private async Task<List<EvidenceNotFound>> NotFoundAsync(EvidenceInventory count, CancellationToken cancellationToken)
+    private async Task<List<EvidenceNotFound>> NotFoundAsync(EvidenceInventory count, List<EvidenceTagLine> last, CancellationToken cancellationToken)
     {
-        var expected = EvidenceInventoryRules.LastLines(db, count.Id).Where(l => l.Result == EvidenceInventoryResult.Expected);
-        var expectedIn = await expected.Select(l => new { ItemId = l.EvidenceItemId!.Value, l.ItemLocationId })
-            .ToDictionaryAsync(l => l.ItemId, l => l.ItemLocationId, cancellationToken);
-        // Of these items, few have an act recorded since the count opened.
-        var since = (await db.EvidenceCustodyEvents.AsNoTracking()
-                .Where(e => expected.Any(l => l.EvidenceItemId == e.EvidenceItemId && e.Sequence > l.ItemSequence))
+        var toFind = last.Where(l => l.Result == EvidenceInventoryResult.Expected).Select(l => l.Sequence).ToHashSet();
+        var expected = (await db.EvidenceInventoryLines.AsNoTracking()
+                .Where(l => l.EvidenceInventoryId == count.Id && l.Result == EvidenceInventoryResult.Expected)
+                .Select(l => new { l.Sequence, ItemId = l.EvidenceItemId!.Value, l.ItemSequence, l.ItemLocationId })
                 .ToListAsync(cancellationToken))
-            .ToLookup(e => e.EvidenceItemId);
+            .Where(l => toFind.Contains(l.Sequence))
+            .ToDictionary(l => l.ItemId);
+
+        // The items are named by id, not joined to the lines, for the reason LastLinesAsync gives. Few have an act since the opening.
+        var ids = expected.Keys.ToList();
         var items = await EvidenceInventoryRules.CountedAsync(db,
-            db.EvidenceItems.Where(i => i.AgencyId == count.AgencyId && expected.Any(l => l.EvidenceItemId == i.Id)), cancellationToken);
-        return items.Select(i => new EvidenceNotFound(i, EvidenceInventory.MovedBy(since[i.Id], expectedIn[i.Id])
-            || (i.Status != EvidenceStatus.Missing && i.Location?.Id != expectedIn[i.Id]))).ToList();
+            db.EvidenceItems.Where(i => i.AgencyId == count.AgencyId && ids.Contains(i.Id)), cancellationToken);
+        var acted = items.Where(i => i.LastSequence > expected[i.Id].ItemSequence).Select(i => i.Id).ToList();
+        var since = (await db.EvidenceCustodyEvents.AsNoTracking().Where(e => acted.Contains(e.EvidenceItemId)).ToListAsync(cancellationToken))
+            .Where(e => e.Sequence > expected[e.EvidenceItemId].ItemSequence)
+            .ToLookup(e => e.EvidenceItemId);
+        return items.Select(i => new EvidenceNotFound(i, EvidenceInventory.MovedBy(since[i.Id], expected[i.Id].ItemLocationId)
+            || (i.Status != EvidenceStatus.Missing && i.Location?.Id != expected[i.Id].ItemLocationId))).ToList();
     }
 }
 
@@ -358,19 +372,23 @@ public sealed class GetEvidenceInventoryHandler(IApplicationDbContext db, ITenan
         if (count is null)
             return null;
 
-        var last = EvidenceInventoryRules.LastLines(db, count.Id);
+        var last = await EvidenceInventoryRules.LastLinesAsync(db, count.Id, cancellationToken);
         var asked = request.Show switch
         {
-            EvidenceInventoryShow.Discrepancies => last.Where(l => l.Result == EvidenceInventoryResult.FoundElsewhere
-                || l.Result == EvidenceInventoryResult.Unexpected || l.Result == EvidenceInventoryResult.UnknownTag
-                || l.Result == EvidenceInventoryResult.Missing),
+            EvidenceInventoryShow.Discrepancies => last.Where(l => EvidenceInventoryTally.IsDiscrepancy(l.Result)),
             EvidenceInventoryShow.StillToFind => last.Where(l => l.Result == EvidenceInventoryResult.Expected),
             EvidenceInventoryShow.MovedDuringCount => last.Where(l => l.Result == EvidenceInventoryResult.MovedDuringCount),
             EvidenceInventoryShow.Found => last.Where(l => l.Result == EvidenceInventoryResult.Found),
             _ => last,
         };
-        var (lines, totalCount, page) = await asked.OrderBy(l => l.TagNumber).ThenBy(l => l.Sequence)
-            .ReadPageAsync(request.PageNumber, request.PageSize, cancellationToken);
+        var pages = asked.Select(l => l.Sequence).Chunk(request.PageSize).ToList();
+        var page = Math.Clamp(request.PageNumber, 1, Math.Max(1, pages.Count));
+        List<int> sequences = [.. pages.ElementAtOrDefault(page - 1) ?? []];
+        var lines = (await db.EvidenceInventoryLines.AsNoTracking()
+                .Where(l => l.EvidenceInventoryId == count.Id && sequences.Contains(l.Sequence))
+                .ToListAsync(cancellationToken))
+            .OrderBy(l => l.TagNumber, StringComparer.Ordinal)
+            .ToList();
 
         // D24: only an item the reader may see is shown as more than its tag.
         var ids = lines.Where(l => l.EvidenceItemId is not null).Select(l => l.EvidenceItemId!.Value).ToList();
@@ -386,9 +404,9 @@ public sealed class GetEvidenceInventoryHandler(IApplicationDbContext db, ITenan
         return new EvidenceInventoryDto(count.Id, count.RecordNumber, count.Kind, count.Status, count.LocationId, count.LocationPath,
             count.OpenedByUserId, count.OpenedByName, count.OpenedAtUtc, count.ConductorUserId, count.ConductorName,
             count.WitnessUserId, count.WitnessName, count.CompletedAtUtc, count.CancelledAtUtc, count.ClosedByName, count.CancelReason,
-            count.ExpectedCount, await EvidenceInventoryRules.TotalsAsync(db, count.Id, cancellationToken), request.Show,
+            count.ExpectedCount, EvidenceInventoryRules.Totals(last), request.Show,
             new PagedResult<EvidenceInventoryLineDto>(lines.Select(l => new EvidenceInventoryLineDto(l.Sequence, l.TagNumber, l.Result,
-                l.ScannedLocationId, l.ScannedLocationPath, l.RecordedAtUtc, l.RecordedByName, Item(l))).ToList(), totalCount, page, request.PageSize));
+                l.ScannedLocationId, l.ScannedLocationPath, l.RecordedAtUtc, l.RecordedByName, Item(l))).ToList(), pages.Sum(p => p.Length), page, request.PageSize));
     }
 }
 

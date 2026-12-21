@@ -321,9 +321,10 @@ public sealed class MoveEvidenceLocationHandler(IApplicationDbContext db, ITenan
         if (parent?.Id == location.ParentId)
             return location.Version;
 
-        // No location leaves or joins the ones being counted while a count is open (D19). A count writes the token of its location and
-        // of those above it as it opens, and this writes the tokens of those above the old place and the new one, read before the
-        // check, so the two at once conflict.
+        // No location is moved out of, into or within the ones being counted while a count is open (D19); a new one can still be added
+        // beneath them, since it is empty and what is put there meanwhile is scanned there. A count writes the token of its location
+        // and of those above it as it opens, and this writes the tokens of those above the old place and the new one, read before
+        // the check, so the two at once conflict.
         var aboveIds = location.AncestorsAndSelf().Concat(parent?.AncestorsAndSelf() ?? []).Where(id => id != location.Id && id != parent?.Id).ToList();
         var above = await db.EvidenceStorageLocations.Where(l => l.AgencyId == agencyId && aboveIds.Contains(l.Id)).ToListAsync(cancellationToken);
         var counted = await EvidenceInventoryRules.OpenSubtreesAsync(db, agencyId, cancellationToken);
