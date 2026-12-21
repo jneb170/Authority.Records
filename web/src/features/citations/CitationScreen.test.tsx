@@ -100,7 +100,8 @@ vi.mock('./api', async (original) => ({
   displayNamesQuery: () => ({ queryKey: ['users', 'display-names'], queryFn: () => Promise.resolve({}) }),
   picklistLabelsQuery: () => ({
     queryKey: ['picklists', 'labels'],
-    queryFn: () => Promise.resolve({ court1: 'Municipal Court', sex1: 'Female' }),
+    queryFn: () =>
+      Promise.resolve({ court1: 'Municipal Court', sex1: 'Female', race1: 'White', eth1: 'Hispanic or Latino' }),
   }),
 }));
 
@@ -173,6 +174,8 @@ const pending: Partial<Citation> = {
     lastOrBusinessName: 'Reyes',
     firstName: 'Ana',
     sexId: 'sex1',
+    raceId: 'race1',
+    ethnicityId: 'eth1',
     socialSecurityNumber: '***-**-1234',
     isCitizen: true,
   },
@@ -288,6 +291,9 @@ describe('the citation record', () => {
     expect(within(defendant).getByText('Reyes')).toBeInTheDocument();
     expect(within(defendant).getByText('***-**-1234')).toBeInTheDocument();
     expect(await screen.findByText('Municipal Court')).toBeInTheDocument();
+    // The ethnicity is shown beside the race, by the agency's labels.
+    expect(within(defendant).getByText('White')).toBeInTheDocument();
+    expect(within(defendant).getByText('Hispanic or Latino')).toBeInTheDocument();
     expect(screen.getByText('Ready to issue.')).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
   });

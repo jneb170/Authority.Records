@@ -74,6 +74,11 @@ internal static class CitationIssueReadiness
             HasDefendantRaceOrEthnicity = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id
                 && (db.PicklistItems.Any(p => p.Id == s.RaceId && CitationRaceOrEthnicity.CategoryRaces.Contains(p.Value))
                     || db.PicklistItems.Any(p => p.Id == s.EthnicityId && p.Value == CitationRaceOrEthnicity.HispanicOrLatinoEthnicity))),
+            // CitationRaceOrEthnicity.IsStated, for the database: a race other than unknown, or Hispanic or Latino or not.
+            HasDefendantRaceOrEthnicityStated = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id
+                && (db.PicklistItems.Any(p => p.Id == s.RaceId && p.Value != CitationRaceOrEthnicity.UnknownRace)
+                    || db.PicklistItems.Any(p => p.Id == s.EthnicityId
+                        && (p.Value == CitationRaceOrEthnicity.HispanicOrLatinoEthnicity || p.Value == CitationRaceOrEthnicity.NotHispanicOrLatinoEthnicity)))),
         };
     }
 
@@ -134,7 +139,7 @@ internal static class CitationIssueReadiness
             ? Math.Max(d, floor)
             : Math.Max(ConfigurationKeys.DefaultCitationMinimumDaysToAppearance, floor);
 
-        return new CitationIssuePolicy(required, days, state.CitationMinimumWaivedOnEarlierHearingDemand);
+        return new CitationIssuePolicy(required, days, state.CitationMinimumWaivedOnEarlierHearingDemand, state.HasCitationRaceOrEthnicityList);
     }
 }
 
@@ -163,10 +168,11 @@ internal sealed class CitationIssueFactsRow
     public bool DefendantIsBusiness { get; init; }
     public bool DefendantDemandedEarlierHearing { get; init; }
     public bool HasDefendantRaceOrEthnicity { get; init; }
+    public bool HasDefendantRaceOrEthnicityStated { get; init; }
 
     public CitationIssueFacts ToFacts() => new(
         HasDefendantName, HasDefendantAddress, HasOffense, HasOffenseLocation, HasOfficerName, HasCourtAddress,
         CourtAppearanceDateTime, HasViolationStatute, HasOfficerIdentifier, HasOfficerUnit, HasDefendantDateOfBirth,
         HasDriversLicense, HasVehiclePlate, HasDefendantSignature, DefendantIsBusiness, DefendantDemandedEarlierHearing,
-        HasDefendantRaceOrEthnicity);
+        HasDefendantRaceOrEthnicity, HasDefendantRaceOrEthnicityStated);
 }

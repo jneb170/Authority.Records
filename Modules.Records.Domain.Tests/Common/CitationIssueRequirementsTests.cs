@@ -89,7 +89,7 @@ public sealed class CitationIssueRequirementsTests
     public void Evaluate_RaceOrEthnicity_IsAskedForOnlyWhenTheAgencyChoseIt()
     {
         // Not recommended: a citation issues without it until the agency adds it (citation-race-or-ethnicity.md, decision 4).
-        var facts = CitationIssueTestData.CompleteFacts(IssuedAt) with { HasDefendantRaceOrEthnicity = false };
+        var facts = CitationIssueTestData.CompleteFacts(IssuedAt) with { HasDefendantRaceOrEthnicity = false, HasDefendantRaceOrEthnicityStated = false };
         Assert.DoesNotContain(CitationIssueRequirements.DefendantRaceOrEthnicity, CitationIssueRequirements.RecommendedOptional);
         Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts, CitationIssuePolicy.Default));
 
@@ -97,11 +97,26 @@ public sealed class CitationIssueRequirementsTests
         var problem = Assert.Single(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts, policy));
         Assert.Equal((CitationIssueRequirements.DefendantRaceOrEthnicity, "Defendant's race or ethnicity"), (problem.Code, problem.Message));
 
-        Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts with { HasDefendantRaceOrEthnicity = true }, policy));
+        Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts with { HasDefendantRaceOrEthnicityStated = true }, policy));
         // A business has no race or ethnicity.
         Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts with { DefendantIsBusiness = true }, policy));
         // Re-checking an issued citation holds it to the legal minimum only.
         Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts, CitationIssuePolicy.LegalMinimum));
+    }
+
+    [Fact]
+    public void Evaluate_RaceOrEthnicity_NeedsACategory_OnlyWhereTheStateHasACombinedList()
+    {
+        // An agency's own race item, or not Hispanic or Latino with no race: stated, but none of Texas's five categories.
+        var stated = CitationIssueTestData.CompleteFacts(IssuedAt) with { HasDefendantRaceOrEthnicity = false, HasDefendantRaceOrEthnicityStated = true };
+        var required = new HashSet<string> { CitationIssueRequirements.DefendantRaceOrEthnicity };
+
+        var texas = new CitationIssuePolicy(required, 10, RaceOrEthnicityFromStateList: true);
+        Assert.Equal(CitationIssueRequirements.DefendantRaceOrEthnicity, Assert.Single(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, stated, texas)).Code);
+        Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, stated with { HasDefendantRaceOrEthnicity = true }, texas));
+
+        var elsewhere = new CitationIssuePolicy(required, 10, RaceOrEthnicityFromStateList: false);
+        Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, stated, elsewhere));
     }
 
     [Fact]

@@ -61,6 +61,18 @@ public sealed class CitationRaceOrEthnicityTests
     public void GivesCategory_ARaceOfTheFive_OrHispanicOrLatino(string? race, string? ethnicity, bool expected)
         => Assert.Equal(expected, CitationRaceOrEthnicity.GivesCategory(race, ethnicity));
 
+    [Theory]
+    [InlineData("O", null, true)]
+    [InlineData("W", null, true)]
+    [InlineData(null, "N", true)]
+    [InlineData("U", "H", true)]
+    [InlineData("U", "U", false)]
+    [InlineData("U", null, false)]
+    [InlineData(null, "U", false)]
+    [InlineData(null, null, false)]
+    public void IsStated_AnyRaceButUnknown_OrAKnownEthnicity(string? race, string? ethnicity, bool expected)
+        => Assert.Equal(expected, CitationRaceOrEthnicity.IsStated(race, ethnicity));
+
     [Fact]
     public void CategoryRaces_AreTheRacesThatGiveACategoryOnTheirOwn() =>
         Assert.Equal(

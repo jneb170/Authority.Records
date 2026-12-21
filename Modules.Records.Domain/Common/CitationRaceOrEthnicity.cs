@@ -33,6 +33,9 @@ public static class CitationRaceOrEthnicity
     /// <summary>NCIC's ethnicity code for Hispanic or Latino (<see cref="PicklistTypes.Ethnicity"/>).</summary>
     public const string HispanicOrLatinoEthnicity = "H";
 
+    /// <summary>NCIC's ethnicity code for not Hispanic or Latino.</summary>
+    public const string NotHispanicOrLatinoEthnicity = "N";
+
     /// <summary>NCIC's race code for unknown (<see cref="PicklistTypes.Race"/>).</summary>
     public const string UnknownRace = "U";
 
@@ -65,6 +68,14 @@ public static class CitationRaceOrEthnicity
     /// <c>CitationIssueReadiness</c> restates it for the database.
     /// </summary>
     public static bool GivesCategory(string? raceCode, string? ethnicityCode) => Category(raceCode, ethnicityCode) is not null;
+
+    /// <summary>
+    /// Whether the record states a race or an ethnicity at all: a race other than unknown (an agency's own item included)
+    /// or Hispanic or Latino or not. What the issue element asks for in a state with no combined list, where no category
+    /// is printed (<see cref="StateProfile.HasCitationRaceOrEthnicityList"/> false).
+    /// </summary>
+    public static bool IsStated(string? raceCode, string? ethnicityCode) =>
+        (raceCode is not null && raceCode != UnknownRace) || ethnicityCode is HispanicOrLatinoEthnicity or NotHispanicOrLatinoEthnicity;
 
     /// <summary>Whether the race code is one of NCIC's, as opposed to an item an agency added to its race list.</summary>
     public static bool IsNcicRace(string? raceCode) => raceCode is not null && NcicRaces.Contains(raceCode);

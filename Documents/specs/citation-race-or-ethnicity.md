@@ -109,7 +109,9 @@ PR 1 (#PRNUMBER), on `master` `77db7c4`.
   every copy from the name and every save, and on `NameSnapshotInput`, `NameSnapshotDto` and `NameSnapshotRequest`
   (left out, it is cleared, as every other snapshot field is). Each save holds it to the agency's `Ethnicity` picklist
   as the race is held to `Race`. Migration `CitationAndArrestSnapshotEthnicity` adds the two columns; earlier rows read
-  null and print as before. The demo's seeded citations keep their defendants' ethnicity on a re-save.
+  null. On a Texas agency's print the RACE box follows decision 2 for every citation, an issued one reprinted included:
+  a race `A`, `P` or `I` that printed as its label cut to twelve characters now prints its category's short form, and
+  race `U` now prints blank. The demo's seeded citations keep their defendants' ethnicity on a re-save.
 - **The category.** `CitationRaceOrEthnicity` (`Modules.Records.Domain/Common`) works it out from the two codes, as
   decision 2 says; codes compare exactly (the picklist stores NCIC's capitals). `StateProfile` gains
   `CitationRaceOrEthnicityAuthority` (Texas: Transportation Code sec. 543.202(a)) and `HasCitationRaceOrEthnicityList`;
@@ -121,9 +123,12 @@ PR 1 (#PRNUMBER), on `master` `77db7c4`.
   (race `U` with no Hispanic ethnicity) or unanswered prints blank; an agency-added race item (a code that is not
   NCIC's) prints its label, as before. Outside Texas the box prints the race's label as it always did.
 - **The issue element.** `DefendantRaceOrEthnicity` ("Defendant's race or ethnicity") in `CitationIssueRequirements.Optional`
-  after the date of birth, not recommended. It is met as decision 4 says, by a race and ethnicity that give one of the
-  five categories (race `A`, `P`, `I`, `B` or `W`, or the ethnicity `H`): an agency's own race item without `H` does not
-  meet it, since the form would print a word that is none of the five. A business defendant never needs it. The citation screen takes the person to the Race field.
+  after the date of birth, not recommended. In a state with the combined list (Texas) it is met as decision 4 says, by a
+  race and ethnicity that give one of the five categories (race `A`, `P`, `I`, `B` or `W`, or the ethnicity `H`): an
+  agency's own race item without `H` does not meet it, since the form would print a word that is none of the five.
+  Decision 4 does not say what it means elsewhere; there (`CitationIssuePolicy.RaceOrEthnicityFromStateList` false) any
+  stated race or ethnicity meets it: a race other than `U`, the agency's own items included, or the ethnicity `H` or
+  `N`. A business defendant never needs it. The citation screen takes the person to the Race field.
 - **The complaint line.** `CitationComplaintPhone` (at most 30 characters: three to fifteen digits with spaces, dashes,
   dots or brackets, an optional leading +, an extension as "ext. 12" or "x12"), `CitationComplaintMailingAddress`
   (one line, at most 150) and `CitationComplaintEmail` (one address, at most 100), each `IdentifiesAgency` (never
