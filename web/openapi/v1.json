@@ -28884,6 +28884,13 @@
       },
       "ReleaseCopyDto": {
         "properties": {
+          "attachmentCount": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "createdAtUtc": {
             "format": "date-time",
             "type": "string"

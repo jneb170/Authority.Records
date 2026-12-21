@@ -269,9 +269,9 @@ public sealed class PrintSectionsTests
     [Fact]
     public void The_setting_lists_the_sections_left_out_and_every_other_section_prints_in_report_order()
     {
-        Assert.Equal([PrintSections.Screening, PrintSections.Activities, PrintSections.Filings],
+        Assert.Equal([PrintSections.Screening, PrintSections.Activities, PrintSections.Filings, PrintSections.Attachments],
             PrintSections.PrintedByDefault("tasks", PrintSections.CaseReport));
-        Assert.Equal([PrintSections.Persons, PrintSections.Offenses, PrintSections.Property, PrintSections.Links],
+        Assert.Equal([PrintSections.Persons, PrintSections.Offenses, PrintSections.Property, PrintSections.Attachments, PrintSections.Links],
             PrintSections.PrintedByDefault(" Case, NARRATIVES ", PrintSections.Incident));
         Assert.Empty(PrintSections.PrintedByDefault(string.Join(",", PrintSections.Arrest), PrintSections.Arrest));
     }
@@ -281,5 +281,21 @@ public sealed class PrintSectionsTests
     {
         // A list saved before Property existed (#424) does not name it, so Property prints.
         Assert.Contains(PrintSections.Property, PrintSections.PrintedByDefault("narratives,links", PrintSections.Incident));
+        // Nor before Attachments (roadmap 1.8 PR 7a), on any of the three reports.
+        Assert.Contains(PrintSections.Attachments, PrintSections.PrintedByDefault("narratives,links", PrintSections.Incident));
+        Assert.Contains(PrintSections.Attachments, PrintSections.PrintedByDefault("photo,charges,incidents,narratives", PrintSections.Arrest));
+        Assert.Contains(PrintSections.Attachments, PrintSections.PrintedByDefault("screening,activities,tasks,filings", PrintSections.CaseReport));
+    }
+
+    [Fact]
+    public void The_attachments_index_is_a_section_of_the_incident_arrest_and_case_reports_after_their_narratives_or_filings()
+    {
+        // Roadmap 1.8, D25: an agency may leave it out (its *PrintSectionsOff setting), so it is a code in each list.
+        Assert.Equal(PrintSections.Narratives, PrintSections.Incident[PrintSections.Incident.ToList().IndexOf(PrintSections.Attachments) - 1]);
+        Assert.Equal(PrintSections.Attachments, PrintSections.Arrest[^1]);
+        Assert.Equal(PrintSections.Attachments, PrintSections.CaseReport[^1]);
+        Assert.Equal("Attachments", PrintSections.Label(PrintSections.Attachments));
+        Assert.True(PrintSections.TryParse("ATTACHMENTS", PrintSections.CaseReport, out var codes, out _));
+        Assert.Equal([PrintSections.Attachments], codes);
     }
 }

@@ -355,6 +355,12 @@ public sealed class RestrictedScopeTests : OrganizationHarness
             number = await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == layout.ByA3).Select(i => (long)i.RecordNumber).SingleAsync();
         }
         await Send(new LogCaseActivityCommand(caseId, "WitnessInterview", DateTime.UtcNow.AddHours(-1), "Lab results in.", supplementId));
+        // Roadmap 1.8 PR 7a: a file on the case and one on its incident, for the case's print.
+        await using var uploads = new TestUploads();
+        await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Case, caseId,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "Canvass notes"));
+        await Send(new AddAttachmentCommand(AttachmentOwnerTypes.Incident, layout.ByA3,
+            await uploads.BufferAsync(TestUploads.Jpeg()), "ScenePhotograph", "SECRETTITLE scene"));
         var asHolder = (await Send(new GetCaseByIdQuery(caseId)))!;
         Assert.False(asHolder.IncidentHidden);
         Assert.Equal("SECRETTITLE lab", Assert.Single(asHolder.Activities, a => a.Summary == "Lab results in.").NarrativeTitle);
@@ -373,7 +379,15 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         Assert.True(asUnit.IncidentHidden);
         var entry = Assert.Single(asUnit.Activities, a => a.Summary == "Lab results in.");
         Assert.Equal(((Guid?)null, (long?)null, (string?)null), (entry.NarrativeId, entry.NarrativeRecordNumber, entry.NarrativeTitle));
-        Assert.NotNull(await Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(CaseId: caseId)));
+        var printed = await Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(CaseId: caseId));
+        // Its attachments index (roadmap 1.8, D25) lists the case's own file only: the incident's are named as left out, and
+        // nothing of them prints.
+        var files = printed.Sections.Single(s => s.Code == PrintSections.Attachments).Blocks
+            .OfType<Modules.Records.Application.Printing.Reports.ReportTable>().First();
+        Assert.Equal(["CASE-A1"], files.Rows.Select(r => r[0]));
+        Assert.Contains(Modules.Records.Application.Printing.Reports.PrintCaseReportHandler.IncidentFilesNotIncluded, printed.NotIncluded);
+        Assert.DoesNotContain(Infrastructure.IntegrationTests.Printing.RecordPrintFlowTests.AllText(printed),
+            t => t.Contains("SECRETTITLE", StringComparison.Ordinal) || t.Contains("INC-A", StringComparison.Ordinal));
         Assert.Null(await Send(new GetCaseByIncidentQuery(number)));
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Send(new Modules.Records.Application.Printing.Reports.PrintCaseReportCommand(IncidentRecordNumber: number)));
@@ -383,6 +397,9 @@ public sealed class RestrictedScopeTests : OrganizationHarness
         await using var check = CreateDb();
         Assert.False(await check.AuditLogReadModels.IgnoreQueryFilters().AnyAsync(a => a.UserId == OfficerA
             && a.EventType == IRestrictedRecordAccessLog.Opened && a.RecordType == AuditSubjects.Incident));
+        // Logged as it printed: the case's files only.
+        Assert.Contains($"{PrintSections.Attachments}:case", (await check.RecordOutputs.IgnoreQueryFilters()
+            .Where(o => o.ByUserId == OfficerA).Select(o => o.Sections).SingleAsync())!.Split(','));
     }
 
     [Fact]

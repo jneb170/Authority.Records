@@ -7,6 +7,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
@@ -70,6 +71,8 @@ public sealed class PrintArrestReportHandler(
         [PrintSections.Charges] = [Permissions.ChargeRead],
         [PrintSections.Incidents] = [Permissions.IncidentRead],
         [PrintSections.Narratives] = [Permissions.RecordsRead],
+        // Roadmap 1.8, D25: the files' index, read through the list the arrest page reads, which needs records.read.
+        [PrintSections.Attachments] = [Permissions.RecordsRead],
     };
 
     public async Task<RecordReport> Handle(PrintArrestReportCommand request, CancellationToken cancellationToken)
@@ -196,6 +199,14 @@ public sealed class PrintArrestReportHandler(
                 $"{(n.IsSupplement ? "Supplement" : "Narrative")}: {pseudonyms.Text(n.Title)}",
                 $"{authors.GetValueOrDefault(n.CreatedBy, "Unknown")}, {p.Time(n.CreatedAtUtc)}", pseudonyms.Text(n.Content)!)).ToList();
             built.Add(new ReportSection(PrintSections.Narratives, "Narratives", blocks.Count > 0 ? blocks : [new ReportNote("No narratives.")]));
+        }
+
+        if (sections.Contains(PrintSections.Attachments))
+        {
+            // Roadmap 1.8, D25: the arrest's own files as an index, each withheld from a printer the pseudonym rule withholds it
+            // from (D12: a pseudonym in force on any incident the arrest is linked to), removed ones left out.
+            var files = await AttachmentIndex.ReadAsync(sender, db, tenant.GetAgencyId(), AttachmentOwnerTypes.Arrest, arrest.Id, cancellationToken);
+            built.Add(AttachmentPrintSection.Build(files, p, pseudonyms));
         }
 
         if (await p.PseudonymNoteAsync(pseudonyms, cancellationToken) is { } note)

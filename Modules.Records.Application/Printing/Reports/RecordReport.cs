@@ -55,7 +55,13 @@ public sealed record ReportFields(IReadOnlyList<ReportField> Fields) : ReportBlo
 public sealed record ReportField(string Label, string? Value);
 
 /// <summary>A table with a header row. Every row has one cell per header.</summary>
-public sealed record ReportTable(IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyList<string?>> Rows, string? Empty = null) : ReportBlock;
+/// <param name="Widths">
+/// The columns' widths relative to each other, one per header, e.g. [1, 5] for a narrow reference beside a 64-character hash;
+/// null (or a count that does not match) for equal columns.
+/// </param>
+public sealed record ReportTable(
+    IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyList<string?>> Rows, string? Empty = null, IReadOnlyList<float>? Widths = null)
+    : ReportBlock;
 
 /// <summary>A titled block of free text (a narrative), with a line of who and when.</summary>
 public sealed record ReportText(string Heading, string? Meta, string Body) : ReportBlock;

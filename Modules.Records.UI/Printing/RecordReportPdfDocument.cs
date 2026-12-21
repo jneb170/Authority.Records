@@ -147,7 +147,15 @@ public sealed class RecordReportPdfDocument : IDocument
             case ReportTable table:
                 c.Table(t =>
                 {
-                    t.ColumnsDefinition(d => { foreach (var _ in table.Headers) d.RelativeColumn(); });
+                    t.ColumnsDefinition(d =>
+                    {
+                        if (table.Widths is { } widths && widths.Count == table.Headers.Count && widths.All(w => w > 0))
+                            foreach (var width in widths)
+                                d.RelativeColumn(width);
+                        else
+                            foreach (var _ in table.Headers)
+                                d.RelativeColumn();
+                    });
                     t.Header(h =>
                     {
                         foreach (var header in table.Headers)

@@ -202,7 +202,8 @@ public sealed class IncidentPrintPropertyTests : MasterIndexHarness
         var byDefault = await Send(new PrintIncidentReportCommand(incident));
         var asked = await Send(new PrintIncidentReportCommand(incident, Sections: [PrintSections.Narratives]));
 
-        Assert.Equal([PrintSections.Front, PrintSections.Persons, PrintSections.Offenses, PrintSections.Property, PrintSections.Links],
+        Assert.Equal([PrintSections.Front, PrintSections.Persons, PrintSections.Offenses, PrintSections.Property, PrintSections.Attachments,
+                PrintSections.Links],
             byDefault.Sections.Select(s => s.Code));
         Assert.Single(PropertyTable(byDefault).Rows);
         Assert.Equal([PrintSections.Front, PrintSections.Narratives], asked.Sections.Select(s => s.Code));
