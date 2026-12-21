@@ -90,8 +90,8 @@ classic-page retirement and tiers 2 and up.
 | 1.23 field-usable layout | M | 2 | 3/9 | 33% |
 | 1G.1, 1G.3, 1G.4, 1G.5 | XL | 8 each | not built (gated) | 0% |
 | 1G.2, 1G.6 | L | 4 each | not built (gated) | 0% |
-| 1G.0 interface engine (added 21 December; not in the total below) | XL | 8 | 0/13 | 0% |
-| 1G.7 jail booking (added 21 December; not in the total below) | L | 4 | not built (gated) | 0% |
+| 1G.0 interface engine (added to the roadmap on 21 December by the ruling of 20 December; not in the total below) | XL | 8 | 0/13 | 0% |
+| 1G.7 jail booking (added to the roadmap on 21 December by the ruling of 20 December; not in the total below) | L | 4 | not built (gated) | 0% |
 | **Total** | | 156 | | **46.9%** (63.1% without 1G, weight 116) |
 
 **New base from 21 December.** The owner added 1G.0 and 1G.7 to tier 1G on 20 December (`rulings/1G.0.md`), so the
