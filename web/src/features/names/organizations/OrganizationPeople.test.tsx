@@ -218,6 +218,28 @@ describe('OrganizationPeople', () => {
     expect(await screen.findByText(/Ybarra, Marisol removed as key holder/)).toBeInTheDocument();
   });
 
+  it('closes the open dialogs when the record is no longer being changed (the lock was lost)', async () => {
+    const u = userEvent.setup();
+    const { rerender, client } = show(true);
+    await u.click(await screen.findByRole('button', { name: 'Remove Ybarra, Marisol as Key holder' }));
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    rerender(
+      <QueryClientProvider client={client}>
+        <OrganizationPeople
+          name={organization}
+          editing={false}
+          canWrite
+          settings={settings as never}
+          today="2026-06-01"
+          onActivity={() => undefined}
+        />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(removeContact).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+  });
+
   it('adds a contact in a role the type allows, with a new person created in the same flow', async () => {
     saveContact.mockResolvedValue('c9');
     const u = userEvent.setup();

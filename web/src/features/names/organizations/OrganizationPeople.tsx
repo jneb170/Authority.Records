@@ -89,7 +89,13 @@ export function OrganizationPeople({
     }
   }
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: organizationPeopleKey(name.id) });
+  // The people, and what shows the same rows elsewhere: a location's "Organizations here" and the contact's own profile.
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: organizationPeopleKey(name.id) }),
+      queryClient.invalidateQueries({ queryKey: ['locations', 'organizations'] }),
+      queryClient.invalidateQueries({ queryKey: ['names', 'profile'] }),
+    ]);
   const start = (item?: OrganizationPerson) => {
     onActivity();
     setDone(undefined);
@@ -160,10 +166,10 @@ export function OrganizationPeople({
         </StatusMessage>
       )}
       {error && <ProblemMessage error={error.error} action={error.action} onDismiss={() => setError(undefined)} />}
-      {readError ? (
-        <ProblemMessage error={readError} action="Could not load the organization's people" />
-      ) : !data ? (
-        <p aria-busy="true">Loading the people…</p>
+      {/* A failed read again keeps the list it had, with the error above it. */}
+      {readError && <ProblemMessage error={readError} action="Could not load the organization's people" />}
+      {!data ? (
+        !readError && <p aria-busy="true">Loading the people…</p>
       ) : rows.length === 0 ? (
         <p className={names.empty}>No contact or employee is recorded.</p>
       ) : (
@@ -193,7 +199,7 @@ export function OrganizationPeople({
                   <div className={names.formActions}>
                     <Button
                       onPress={() => void review(row)}
-                      isDisabled={reviewing !== undefined}
+                      // Not disabled while one is sent (the press is ignored instead), so the focus stays on it.
                       aria-label={`Mark ${personText(row)} reviewed as ${row.roleLabel ?? 'contact'}`}
                     >
                       <CheckCheck aria-hidden="true" />
@@ -299,8 +305,8 @@ function PeopleList({
       </h3>
       {note && <p className={names.muted}>{note}</p>}
       <ul className={names.entries} aria-labelledby={id}>
-        {rows.map((row) => (
-          <li key={row.contactItemId ?? `${row.kind}-${row.nameId}-${row.fromDate ?? ''}`} className={names.entry}>
+        {rows.map((row, i) => (
+          <li key={row.contactItemId ?? `${row.kind}-${row.nameId}-${i}`} className={names.entry}>
             <p className={names.entryTitle}>
               <Link to="/names/$nameId" params={{ nameId: row.nameId }}>
                 {personText(row)}

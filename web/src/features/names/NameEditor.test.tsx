@@ -6,6 +6,7 @@ import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import { todayIn } from './nameDisplay';
 import { ApiProblem } from '../../api/problems';
 import type { LockTakenOver } from '../../api/problems';
 import type { LockMode } from '../../locks/useRecordLock';
@@ -521,6 +522,30 @@ describe('the name editor', () => {
     await waitFor(() => expect(saveName).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('dialog', { name: 'Keep the old name as a prior name?' })).toBeNull();
     expect(saveName.mock.calls[1]?.[1]).toMatchObject({ keepPriorNameUntil: '2026-01-31' });
+  });
+
+  it('asks again for another new name, starting from today', async () => {
+    const org = { ...base, nameType: 'Business', lastOrBusinessName: 'Quick Stop', firstName: null } as Name;
+    saveName.mockRejectedValue(
+      new ApiProblem(400, { code: 'validation', errors: { PrimaryPhone: ['Enter a valid phone number.'] } } as never),
+    );
+    const u = await open(org);
+    const name = screen.getByRole('textbox', { name: /Organization name/ });
+    await u.type(name, ' Two');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    let ask = await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' });
+    // Today in the agency's zone, ready to accept.
+    expect(within(ask).getByLabelText(/Old name used until/)).toHaveValue(todayIn('America/Chicago'));
+    await u.click(within(ask).getByRole('button', { name: 'Save without keeping it' }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+    expect(saveName.mock.calls[0]?.[1]).toMatchObject({ keepPriorNameUntil: null });
+
+    // The answer was for "Quick Stop Two": another new name asks again.
+    await u.type(name, 'x');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    ask = await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' });
+    expect(ask).toHaveTextContent('Quick Stop Twox');
+    expect(saveName).toHaveBeenCalledTimes(1);
   });
 
   it('asks again after the server refuses to keep the prior name, so it can be saved without it (1.13 PR 5b)', async () => {

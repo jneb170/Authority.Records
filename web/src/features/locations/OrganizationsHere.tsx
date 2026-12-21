@@ -47,10 +47,10 @@ export function OrganizationsHere({ locationId }: { locationId: string }) {
       <h2 id="organizations-here" className={styles.cardTitle}>
         Organizations here {data && <span className={styles.muted}>{total}</span>}
       </h2>
-      {error ? (
-        <ProblemMessage error={error} action="Could not load the organizations at this location" />
-      ) : !data ? (
-        <p aria-busy="true">Loading the organizations…</p>
+      {/* A failed read again keeps the list it had, with the error above it. */}
+      {error && <ProblemMessage error={error} action="Could not load the organizations at this location" />}
+      {!data ? (
+        !error && <p aria-busy="true">Loading the organizations…</p>
       ) : items.length === 0 ? (
         <p className={styles.muted}>No open organization has its premises here.</p>
       ) : (
