@@ -101,7 +101,8 @@ public static class SettingsCatalog
 
     /// <summary>A whole-number interface setting (roadmap 1G.0, "Settings"), changed with <c>interface.configure</c>.</summary>
     private static SettingDefinition InterfaceWholeNumber(
-        string key, string title, string description, int min, int max, int defaultValue, string? legalBasis = null) => new()
+        string key, string title, string description, int min, int max, int defaultValue, string? legalBasis = null,
+        Stricter? stricterIs = null) => new()
     {
         Key = key,
         Area = SettingAreas.Interfaces,
@@ -114,6 +115,7 @@ public static class SettingsCatalog
         ToCanonical = WholeNumber,
         Check = WholeNumberCheck(min, max, $"{key} must be a whole number between {min} and {max}."),
         LegalBasisFor = legalBasis is null ? null : _ => legalBasis,
+        StricterIs = stricterIs,
         Permission = Abstractions.Permissions.InterfaceConfigure,
     };
 
@@ -225,6 +227,7 @@ public static class SettingsCatalog
                           "carrying their information say so. Set it only when the state's law differs or changes. It may be higher than " +
                           "the state's age, which treats more people as juveniles, but never lower.",
             Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Higher,
             Minimum = ConfigurationKeys.MinAdultCriminalAge,
             Maximum = ConfigurationKeys.MaxAdultCriminalAge,
             StateMinimum = s => s.LegalAdultCriminalAge,
@@ -360,6 +363,8 @@ public static class SettingsCatalog
                           "its first validation falls due. NCIC validates wanted person records 60 to 90 days after entry; the agency's " +
                           "CJIS Systems Agency's manual governs.",
             Kind = SettingKind.WholeNumber,
+            // NCIC validates on a schedule the agency may shorten and never lengthen (the CSA manual governs): sooner is stricter.
+            StricterIs = Stricter.Lower,
             Minimum = WarrantValidationLimits.MinFirstDays,
             Maximum = WarrantValidationLimits.MaxFirstDays,
             DefaultFor = _ => ConfigurationKeys.DefaultWarrantFirstValidationDays.ToString(),
@@ -376,6 +381,8 @@ public static class SettingsCatalog
             Description = "How many months after its last validation an active warrant falls due again. NCIC validates wanted person " +
                           "records every year; an agency may validate more often.",
             Kind = SettingKind.WholeNumber,
+            // NCIC validates on a schedule the agency may shorten and never lengthen (the CSA manual governs): sooner is stricter.
+            StricterIs = Stricter.Lower,
             Minimum = WarrantValidationLimits.MinMonths,
             Maximum = WarrantValidationLimits.MaxMonths,
             DefaultFor = _ => ConfigurationKeys.DefaultWarrantValidationMonths.ToString(),
@@ -1108,6 +1115,7 @@ public static class SettingsCatalog
             Description = "The fewest days between a citation's issue date and the court appearance it sets. An agency may set a longer " +
                           "minimum than its state's, never a shorter one.",
             Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Higher,
             Minimum = 0,
             Maximum = 60,
             StateMinimum = s => s.MinimumCitationDaysToAppearance > 0 ? s.MinimumCitationDaysToAppearance : null,
@@ -1319,6 +1327,8 @@ public static class SettingsCatalog
                           "the Attorney General for a decision), the request is due on the earlier of the two. 0: no target of the " +
                           "agency's own; outside a state with a law on file the clerk then enters each request's due date.",
             Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Lower,
+            NoLimit = 0,
             Minimum = 0,
             Maximum = 60,
             DefaultFor = s => (s.PublicRecordsDecisionBusinessDays ?? 0).ToString(),
@@ -1577,7 +1587,8 @@ public static class SettingsCatalog
             "How many days a system's key works before it must be replaced. At most 365: the CJIS Security Policy has authenticators changed " +
             "every year. A key not used for 90 days stops working whatever this says.",
             ConfigurationKeys.MinInterfaceKeyLifetimeDays, ConfigurationKeys.MaxInterfaceKeyLifetimeDays, ConfigurationKeys.DefaultInterfaceKeyLifetimeDays,
-            legalBasis: "CJIS Security Policy IA-5 f: authenticators changed at least every year; AC-2(3): a key unused for 90 days is disabled."),
+            legalBasis: "CJIS Security Policy IA-5 f: authenticators changed at least every year; AC-2(3): a key unused for 90 days is disabled.",
+            stricterIs: Stricter.Lower),
         InterfaceWholeNumber(ConfigurationKeys.InterfaceSendTries, "Tries before a message is marked failed",
             "How many times a message is tried before it is marked failed for a person to look at: one the other system did not " +
             "take, and one received that could not be processed because of an error on our side.",
@@ -1973,6 +1984,7 @@ public static class SettingsCatalog
                           "their password and second factor. Someone who belongs to several agencies gets the shortest limit among them. " +
                           "A change reaches sessions already open within a minute or two.",
             Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Lower,
             Minimum = ConfigurationKeys.MinSessionAbsoluteLimitHours,
             Maximum = ConfigurationKeys.MaxSessionAbsoluteLimitHours,
             DefaultFor = _ => ConfigurationKeys.DefaultSessionAbsoluteLimitHours.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
@@ -1994,6 +2006,7 @@ public static class SettingsCatalog
                           "gets the shortest among them. The server applies a change to sessions already open within a minute or two; " +
                           "a page already open learns of it when it next checks.",
             Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Lower,
             Minimum = ConfigurationKeys.MinSessionIdleLockMinutes,
             Maximum = ConfigurationKeys.MaxSessionIdleLockMinutes,
             DefaultFor = _ => ConfigurationKeys.DefaultSessionIdleLockMinutes.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
@@ -2016,6 +2029,7 @@ public static class SettingsCatalog
                           $"(version {ConfigurationKeys.BannedPasswordListVersion}), or contains the person's name, user name or e-mail " +
                           "name, the agency's name or code, or \"Authority Records\".",
             Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Higher,
             Minimum = ConfigurationKeys.MinPasswordMinimumLength,
             Maximum = ConfigurationKeys.MaxPasswordMinimumLength,
             DefaultFor = _ => ConfigurationKeys.DefaultPasswordMinimumLength.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
@@ -2041,6 +2055,7 @@ public static class SettingsCatalog
                           "once; a shorter one at least 30 days after it is saved, so nobody can shorten it and remove their own entries " +
                           "the same day. Each change of the period is recorded in the audit log.",
             Kind = SettingKind.WholeNumber,
+            StricterIs = Stricter.Higher,
             Minimum = ConfigurationKeys.MinAuditAccessRetentionDays,
             Maximum = ConfigurationKeys.MaxAuditAccessRetentionDays,
             DefaultFor = _ => ConfigurationKeys.DefaultAuditAccessRetentionDays.ToString(global::System.Globalization.CultureInfo.InvariantCulture),
