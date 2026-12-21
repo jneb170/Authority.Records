@@ -76,6 +76,10 @@ public static class DependencyInjection
         services.AddSingleton<Audit.Integrity.AuditAlertWebhook>();
         services.AddSingleton<Audit.Integrity.AuditAlertMonitor>();
         services.AddHostedService<Audit.Integrity.AuditAlertService>();
+        // Roadmap 1.6 D13 (a), (c), built by 1G.0 PR 2 (D30): the field key ring (accounts database, keys wrapped by Data
+        // Protection, none configured by the host) and the protector that encrypts interface message content with it.
+        services.AddSingleton<Security.FieldKeyRing>();
+        services.AddSingleton<Modules.Records.Application.Abstractions.IFieldProtector, Security.FieldProtector>();
         services.AddHttpClient(Audit.Integrity.AuditAlertWebhook.ClientName, client => client.Timeout = TimeSpan.FromSeconds(5))
             .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.SocketsHttpHandler { AllowAutoRedirect = false });
         services.Replace(ServiceDescriptor.Scoped<Modules.Records.Application.Abstractions.Audit.IAuditIntegrity, Audit.Integrity.AuditIntegrityService>());

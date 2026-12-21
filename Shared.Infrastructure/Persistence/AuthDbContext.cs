@@ -32,6 +32,9 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
     // Roadmap 1.5 (D1): the server's record of each signed-in session, keyed by the sid its cookie carries.
     public DbSet<Identity.UserSession> UserSessions => Set<Identity.UserSession>();
 
+    // Roadmap 1.6 D13 (c), built by 1G.0 PR 2 (D30): the field key ring, apart from the records database whose values it protects.
+    public DbSet<Security.FieldKey> FieldKeys => Set<Security.FieldKey>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -71,6 +74,17 @@ public class AuthDbContext : IdentityDbContext<Identity.ApplicationUser, Identit
             e.Property(k => k.Purpose).IsRequired().HasMaxLength(16);
             e.Property(k => k.Source).IsRequired().HasMaxLength(16);
             e.Property(k => k.KeyCheck).HasMaxLength(16);
+            // One current key per purpose; a second process that made one at the same moment is refused and reads it.
+            e.HasIndex(k => k.Purpose).IsUnique().HasFilter("\"RetiredUtc\" IS NULL");
+        });
+
+        builder.Entity<Security.FieldKey>(e =>
+        {
+            e.ToTable("FieldKeys");
+            e.HasKey(k => k.Id);
+            e.Property(k => k.Id).ValueGeneratedNever();
+            e.Property(k => k.Purpose).IsRequired().HasMaxLength(Security.FieldKey.PurposeMaxLength);
+            e.Property(k => k.ProtectedKey).IsRequired();
             // One current key per purpose; a second process that made one at the same moment is refused and reads it.
             e.HasIndex(k => k.Purpose).IsUnique().HasFilter("\"RetiredUtc\" IS NULL");
         });
