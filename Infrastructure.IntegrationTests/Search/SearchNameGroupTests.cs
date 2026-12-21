@@ -305,6 +305,13 @@ public sealed class SearchNameGroupTests : MasterIndexHarness
         var theCompany = await OrganizationAsync("The Company Store");
         Assert.Equal([theCompany], IdsOf(await SearchAsync("The Company"), SearchKinds.Organization));
 
+        // A word's organization form is matched whole, not as a start: "Ross" (ROS) finds neither Rosa's nor Rosewood.
+        var ross = await OrganizationAsync("Ross Dress for Less");
+        await OrganizationAsync("Rosa's Cafe");
+        await OrganizationAsync("Rosewood Hotel");
+        Assert.Equal([ross], IdsOf(await SearchAsync("Ross"), SearchKinds.Organization));
+        Assert.Equal([ross], await NamesListAsync("Ross", NameTypes.Business));
+
         // A legal-form word is kept where the rest is too short to search by (A5): "The A" is not "A" alone.
         var alamo = await OrganizationAsync("The Alamo Grill");
         await OrganizationAsync("Acme Supply");
