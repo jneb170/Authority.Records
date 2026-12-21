@@ -1210,12 +1210,12 @@ building more field screens.
 
 ### 3.11 Customization layers
 
-Effort XL · Value 4 · Depends on: builds on 1.26, 1.3R; extends 1.23
+Effort XL · Value 4 · Depends on: builds on 1.26, 1.3R; gains list columns when 1.23's lists land
 
 **Why.** A county or a group of agencies on one system wants shared defaults and a few values every agency must keep;
-an agency wants each role to start on its own work; a person wants their own shortcuts and look wherever they sign
-in. Today the product, the state and the agency are layers, the region is nine fixed columns any agency's
-administrator can change, and nothing is held per role.
+an agency wants each role to start on its own work; a person wants their own shortcuts and starting screen wherever
+they sign in. Today the product, the state and the agency are layers, the region is nine fixed columns, six of which
+any agency's administrator can change, and nothing is held per role.
 
 **Scope.** Six layers (base, state, region, agency, role, user) over the settings catalog of 1.26: each setting
 declares the layers that may hold it, a value is kept at the layer that chose it, and every screen says where the
