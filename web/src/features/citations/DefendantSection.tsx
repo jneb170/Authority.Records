@@ -29,6 +29,7 @@ const personFields = [
   'sDateOfBirth',
   'sSexId',
   'sRaceId',
+  'sEthnicityId',
   'sHeight',
   'sWeightLbs',
   'sSsn',
@@ -372,6 +373,13 @@ export function DefendantSection({
                   label="Race"
                   picklist={CitationPicklists.race}
                   loadedId={loaded.sRaceId}
+                />
+                <PicklistField
+                  {...common}
+                  name="sEthnicityId"
+                  label="Ethnicity"
+                  picklist={CitationPicklists.ethnicity}
+                  loadedId={loaded.sEthnicityId}
                 />
                 <FormHeightField {...common} name="sHeight" />
                 <FormTextField

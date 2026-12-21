@@ -139,7 +139,18 @@ vi.mock('./api', async (original) => ({
     queryKey: ['arrests', 'detail', id, 'narratives'],
     queryFn: () => Promise.resolve([]),
   }),
-  picklistQuery: (type: string) => ({ queryKey: ['picklists', type], queryFn: () => Promise.resolve([]) }),
+  picklistQuery: (type: string) => ({
+    queryKey: ['picklists', type],
+    queryFn: () =>
+      Promise.resolve(
+        type === 'Ethnicity'
+          ? [
+              { id: 'eth-h', label: 'Hispanic or Latino' },
+              { id: 'eth-n', label: 'Not Hispanic or Latino' },
+            ]
+          : [],
+      ),
+  }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
   picklistSettingQuery: (type: string) => ({
     queryKey: ['setting', type, typeRequired],
@@ -563,6 +574,19 @@ describe('the arrest record', () => {
       // Nothing staged: the arrest keeps its officers.
       officers: null,
     });
+  });
+
+  it('records the arrestee’s ethnicity beside the race, from the agency’s Ethnicity list', async () => {
+    saved.length = 0;
+    mount();
+    await userEvent.click(await screen.findByRole('button', { name: /Modify/ }));
+    const section = await screen.findByRole('region', { name: 'Arrestee at the time of arrest' });
+    expect(within(section).getByRole('button', { name: /Race/ })).toBeInTheDocument();
+    await userEvent.click(within(section).getByRole('button', { name: /Ethnicity/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Hispanic or Latino' }));
+    await userEvent.click(firstSave());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ atTimeOfName: { ethnicityId: 'eth-h' } });
   });
 
   it('shows the arrest’s officers and sends the ones staged in Modify whole with the save (post-MVP item 1)', async () => {

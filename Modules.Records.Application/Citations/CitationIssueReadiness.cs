@@ -70,6 +70,15 @@ internal static class CitationIssueReadiness
             HasDefendantSignature = db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && !string.IsNullOrWhiteSpace(o.DefendantSignatureText)),
             DefendantIsBusiness = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id && s.NameType == NameTypes.Business),
             DefendantDemandedEarlierHearing = db.CitationOffenseDetails.Any(o => o.CitationId == c.Id && o.DefendantDemandedEarlierHearing),
+            // CitationRaceOrEthnicity.GivesCategory, for the database: a race that gives a category, or Hispanic or Latino ethnicity.
+            HasDefendantRaceOrEthnicity = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id
+                && (db.PicklistItems.Any(p => p.Id == s.RaceId && CitationRaceOrEthnicity.CategoryRaces.Contains(p.Value))
+                    || db.PicklistItems.Any(p => p.Id == s.EthnicityId && p.Value == CitationRaceOrEthnicity.HispanicOrLatinoEthnicity))),
+            // CitationRaceOrEthnicity.IsStated, for the database: a race other than unknown, or Hispanic or Latino or not.
+            HasDefendantRaceOrEthnicityStated = db.CitationNameSnapshots.Any(s => s.CitationId == c.Id
+                && (db.PicklistItems.Any(p => p.Id == s.RaceId && p.Value != CitationRaceOrEthnicity.UnknownRace)
+                    || db.PicklistItems.Any(p => p.Id == s.EthnicityId
+                        && (p.Value == CitationRaceOrEthnicity.HispanicOrLatinoEthnicity || p.Value == CitationRaceOrEthnicity.NotHispanicOrLatinoEthnicity)))),
         };
     }
 
@@ -130,7 +139,7 @@ internal static class CitationIssueReadiness
             ? Math.Max(d, floor)
             : Math.Max(ConfigurationKeys.DefaultCitationMinimumDaysToAppearance, floor);
 
-        return new CitationIssuePolicy(required, days, state.CitationMinimumWaivedOnEarlierHearingDemand);
+        return new CitationIssuePolicy(required, days, state.CitationMinimumWaivedOnEarlierHearingDemand, state.HasCitationRaceOrEthnicityList);
     }
 }
 
@@ -158,9 +167,12 @@ internal sealed class CitationIssueFactsRow
     public bool HasDefendantSignature { get; init; }
     public bool DefendantIsBusiness { get; init; }
     public bool DefendantDemandedEarlierHearing { get; init; }
+    public bool HasDefendantRaceOrEthnicity { get; init; }
+    public bool HasDefendantRaceOrEthnicityStated { get; init; }
 
     public CitationIssueFacts ToFacts() => new(
         HasDefendantName, HasDefendantAddress, HasOffense, HasOffenseLocation, HasOfficerName, HasCourtAddress,
         CourtAppearanceDateTime, HasViolationStatute, HasOfficerIdentifier, HasOfficerUnit, HasDefendantDateOfBirth,
-        HasDriversLicense, HasVehiclePlate, HasDefendantSignature, DefendantIsBusiness, DefendantDemandedEarlierHearing);
+        HasDriversLicense, HasVehiclePlate, HasDefendantSignature, DefendantIsBusiness, DefendantDemandedEarlierHearing,
+        HasDefendantRaceOrEthnicity, HasDefendantRaceOrEthnicityStated);
 }

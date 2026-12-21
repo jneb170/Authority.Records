@@ -285,7 +285,7 @@ public static class NibrsApiEndpoints
         group.MapPut("/", kind == NibrsReportSourceKind.Arrest ? UpdateArrestAsync : UpdateCitationAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary($"Replace the {record}'s NIBRS arrestee details (DE {(kind == NibrsReportSourceKind.Arrest ? "43, " : "")}45 to 52)")
             .WithDescription($"Needs {write}. {rules} Blank fields take the {record}'s suggestions: without name.read nothing from "
-                + $"the name index, only the {record}'s own record of the person (no ethnicity). Required fields may stay blank, as the "
+                + $"the name index, only the {record}'s own record of the person (its age, sex and race, not its ethnicity). Required fields may stay blank, as the "
                 + "check lists them. A value the FBI could never accept is a 400 or a 422."
                 + (kind == NibrsReportSourceKind.Citation ? " typeOfArrest is always S for a citation and must be left blank." : ""));
         group.MapPut("/links/{incidentId:guid}", kind == NibrsReportSourceKind.Arrest ? SetArrestLinkAsync : SetCitationLinkAsync)

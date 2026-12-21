@@ -3574,6 +3574,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<Guid?>("DriversLicenseStateId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("EthnicityId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("EyeColorId")
                         .HasColumnType("uuid");
 
@@ -4754,6 +4757,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasColumnType("character varying(50)");
 
                     b.Property<Guid?>("DriversLicenseStateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("EthnicityId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("EyeColorId")
