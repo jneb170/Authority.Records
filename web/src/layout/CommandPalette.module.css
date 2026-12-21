@@ -93,8 +93,24 @@
   margin-inline: var(--space-1);
 }
 
+/* A sheet on a phone (roadmap 1.23 D13): full width, at the top edge rather than the bottom, so the field stays put
+   while the choices under it change and stays above the on-screen keyboard. The overlay scrolls a tall list. */
 @media (max-width: 40rem) {
   .kbd {
     display: none;
+  }
+
+  .overlay {
+    padding: 0 0 var(--space-4);
+  }
+
+  .modal {
+    max-width: none;
+  }
+
+  .dialog {
+    padding-top: calc(var(--space-4) + env(safe-area-inset-top, 0px));
+    border-top: 0;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
   }
 }

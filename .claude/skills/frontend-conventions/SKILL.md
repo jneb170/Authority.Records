@@ -239,7 +239,10 @@ skips `[data-info-tip]`.
 - Tables are React Aria grids with a label, `aria-sort` on sortable headers, and on phone width cards in which every
   value keeps a visible label and sorting has its own control (`DataTable.tsx`). The pager is a labelled `nav` with a
   polite range (`Pager.tsx`).
-- Dialogs are modal, labelled by their heading, trap focus and put focus on the safe choice (`ConfirmDialog.tsx`).
+- Dialogs are modal, labelled by their heading, trap focus and put focus on the safe choice (`ConfirmDialog.tsx`). A
+  new modal imports `ModalOverlay` from `layout/actionSlot.tsx` and takes its overlay, box and button row from
+  `components/dialog.module.css` (or is a `FormDialog`): the box fits the viewport and scrolls, the button row (`.actions`,
+  or a form's last child holding buttons) stays in view, and at 40 rem and below it is a sheet (roadmap 1.23 D13, R4).
 - Colour is never the only signal: statuses and locks carry text (`StatusBadge.tsx`, `LockBadge.tsx`).
 - Targets: every control, row and tab is at least `var(--touch-target)` or `var(--control-height)`, 44 px where a
   touch screen is present (48 px under Touch) and at least 24 px at a desk; the layout crawl's R2 checks it at every

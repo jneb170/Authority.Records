@@ -59,7 +59,7 @@
 }
 
 .wideModal {
-  max-width: 40rem;
+  --dialog-max-width: 40rem;
 }
 
 .grid3 {

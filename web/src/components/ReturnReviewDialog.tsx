@@ -8,7 +8,7 @@ import { ApiProblem, ProblemCodes } from '../api/problems';
 import { Button } from './Button';
 import { ProblemMessage } from './ProblemMessage';
 import { TextField } from './fields';
-import dialogStyles from './ConfirmDialog.module.css';
+import dialogStyles from './dialog.module.css';
 import { useReportUnsaved } from './useUnsavedGuard';
 
 /** The domain's limit on return comments (ReportReviewRules.MaxCommentsLength). */

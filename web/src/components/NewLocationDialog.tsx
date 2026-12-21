@@ -13,7 +13,7 @@ import { ProblemMessage } from './ProblemMessage';
 import { StatusMessage } from './StatusMessage';
 import { SelectField, TextField } from './fields';
 import { serverFieldKey } from './form';
-import dialogStyles from './ConfirmDialog.module.css';
+import dialogStyles from './dialog.module.css';
 import { createLocation, picklistQuery, type Location, type LocationRequest } from '../api/lookups';
 import { locationLine, locationSub } from './LocationPicker';
 import styles from './pickers.module.css';

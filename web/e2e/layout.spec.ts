@@ -1,7 +1,7 @@
 import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
 
-test('skip link, landmarks and focus after navigation', async ({ page }) => {
+test('skip link, landmarks and focus after navigation', async ({ page, viewport }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
   // On a fresh load nothing is focused, so the skip link is the first Tab stop.
@@ -10,25 +10,96 @@ test('skip link, landmarks and focus after navigation', async ({ page }) => {
   await expect(skip).toBeFocused();
   await skip.press('Enter');
   await expect(page.getByRole('main')).toBeFocused();
-  await expect(page.locator('nav#app-sidebar[aria-label="Primary"]')).toBeAttached();
+  // The sidebar above 52 rem; at 52 rem and below the navigation is in the drawer, behind the Menu button.
+  if (narrow(viewport)) await expect(page.getByRole('button', { name: 'Menu' })).toBeVisible();
+  else await expect(page.locator('nav#app-sidebar[aria-label="Primary"]')).toBeAttached();
   // A navigation inside the app moves focus to the new page's heading.
   await page.locator('[role="row"][data-href]').first().click();
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   noErrors();
 });
 
-// The sidebar becomes a drawer at 52 rem (832 px) and below (AppFrame.module.css): the phone and the upright tablet.
+// The sidebar becomes a modal drawer at 52 rem (832 px) and below (roadmap 1.23 D12): the phone and the upright tablet.
 const DRAWER_MAX_WIDTH = 832;
+const narrow = (viewport: { width: number } | null) => (viewport?.width ?? Infinity) <= DRAWER_MAX_WIDTH;
 
-test('the navigation opens from the Menu button on a narrow screen', async ({ page, viewport }) => {
-  test.skip((viewport?.width ?? Infinity) > DRAWER_MAX_WIDTH, 'the drawer shows at 52 rem and below');
+test('the navigation is a modal drawer on a narrow screen (D12)', async ({ page, viewport }) => {
+  test.skip(!narrow(viewport), 'the drawer shows at 52 rem and below');
+  const noErrors = watchForErrors(page);
   await signInAsVisitor(page);
-  const nav = page.getByRole('navigation', { name: 'Primary' });
-  await expect(nav).toBeHidden();
-  await page.getByRole('button', { name: 'Menu' }).click();
-  await expect(nav).toBeVisible();
-  await nav.getByRole('link', { name: 'Incidents' }).click();
-  await expect(nav).toBeHidden();
+  const menu = page.getByRole('button', { name: 'Menu' });
+  await expect(page.getByRole('navigation', { name: 'Primary' })).toHaveCount(0);
+
+  // Opening it puts the focus on its first link; the page behind is inert; Escape closes it and focus is back on Menu.
+  await menu.click();
+  const drawer = page.getByRole('dialog', { name: 'Menu' });
+  const nav = drawer.getByRole('navigation', { name: 'Primary' });
+  await expect(nav.getByRole('link').first()).toBeFocused();
+  expect(await page.locator('#main-content').evaluate((main) => main.closest('[inert]') !== null)).toBe(true);
+  // It covers the header: the Menu button is under it, and the drawer's own button closes it.
+  await expect(drawer.getByRole('button', { name: 'Close menu' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expect(menu).toBeFocused();
+  expect(await page.locator('#main-content').evaluate((main) => main.closest('[inert]') !== null)).toBe(false);
+
+  // The Close button closes it the same way.
+  await menu.click();
+  await drawer.getByRole('button', { name: 'Close menu' }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(menu).toBeFocused();
+
+  // A followed link closes it, and the new page's heading takes the focus, as after any navigation.
+  await menu.click();
+  await nav.getByRole('link', { name: 'Locations' }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Locations' })).toBeFocused();
+  noErrors();
+});
+
+test('a tall dialog fits a short screen, scrolls and keeps its buttons in view, a sheet on a phone (D13, R4)', async ({
+  page,
+  viewport,
+}) => {
+  await signInAsVisitor(page);
+  // The incident's Add a vehicle dialog (a FormDialog with about ten fields) opens without the report's lock.
+  await page.goto('/app/incidents?q=26-004595');
+  await page.locator('[role="row"][data-href]').first().click();
+  const width = viewport?.width ?? 1280;
+  const height = 320;
+  await page.setViewportSize({ width, height });
+  await page.getByRole('button', { name: 'Add a vehicle' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a vehicle to the report' });
+  const add = dialog.getByRole('button', { name: 'Add to report' });
+  await expect(add).toBeVisible();
+
+  const box = await dialog.boundingBox();
+  if (!box) throw new Error('the dialog has no box');
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(height + 1);
+  // Taller than the screen, so the box scrolls, and its buttons are in view at the top, beside a focused field and at
+  // the end.
+  expect(await dialog.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(true);
+  await expect(add).toBeInViewport({ ratio: 1 });
+  const driver = dialog.getByLabel('Driver', { exact: true });
+  await driver.focus();
+  await expect(add).toBeInViewport({ ratio: 1 });
+  // The focused field is not under the stuck button row. (Chromium scrolls a focused control to the middle of its
+  // scroller, so this does not test the box's scroll-padding-bottom, a floor for other browsers.)
+  const field = await driver.boundingBox();
+  const row = await add.boundingBox();
+  if (!field || !row) throw new Error('no box');
+  expect(field.y + field.height).toBeLessThanOrEqual(row.y);
+  await dialog.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(add).toBeInViewport({ ratio: 1 });
+  if (width <= 640) {
+    // A sheet: the full width, on the bottom edge.
+    expect(Math.abs(box.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.width - width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.y + box.height - height)).toBeLessThanOrEqual(1);
+  }
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
 });
 
 test('one agency: the header names it, with no agency selector (classic B0, D16)', async ({ page }) => {

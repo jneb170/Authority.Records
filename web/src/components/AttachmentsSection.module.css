@@ -147,32 +147,18 @@
   font-size: var(--font-size-200);
 }
 
-/* The preview: the form dialog's surface, wider for an image. */
+/* The preview: the dialogs' surface (dialog.module.css), wider for an image. */
 .overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  display: grid;
-  place-items: center;
-  padding: var(--space-4);
-  background: rgb(0 0 0 / 0.5);
+  composes: overlay from './dialog.module.css';
 }
 
 .previewModal {
-  width: 100%;
-  max-width: 56rem;
-  max-height: 100%;
-  overflow-y: auto;
+  composes: modal from './dialog.module.css';
+  --dialog-max-width: 56rem;
 }
 
 .dialog {
-  padding: var(--space-5);
-  border: var(--border-width) solid var(--color-border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface-raised);
-  color: var(--color-text);
-  box-shadow: var(--shadow-popover);
-  outline: none;
+  composes: dialog from './dialog.module.css';
 }
 
 .dialogTitle {

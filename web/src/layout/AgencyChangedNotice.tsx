@@ -29,7 +29,7 @@ import { Button } from '../components/Button';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ProblemMessage } from '../components/ProblemMessage';
 import { StatusMessage } from '../components/StatusMessage';
-import dialogStyles from '../components/ConfirmDialog.module.css';
+import dialogStyles from '../components/dialog.module.css';
 import styles from './AgencyChangedNotice.module.css';
 import { SwitchProblem } from './AgencySwitcher';
 

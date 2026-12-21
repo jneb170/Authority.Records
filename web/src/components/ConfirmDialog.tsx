@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Dialog, Heading, Modal } from 'react-aria-components';
 import { ModalOverlay } from '../layout/actionSlot';
 import { Button } from './Button';
-import styles from './ConfirmDialog.module.css';
+import styles from './dialog.module.css';
 
 export interface ConfirmDialogProps {
   isOpen: boolean;

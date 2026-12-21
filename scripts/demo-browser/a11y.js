@@ -78,7 +78,8 @@ if (!CHECKS.length || !VIEWPORTS.some((vp) => runs(vp, 'axe') || runs(vp, 'layou
 }
 
 // { route, modify?: true, admin?: true, who?: 'anon', fills?: [[selector, text]...], clicks?: [selector...],
-//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true }.
+//   waitFor?: selector, as?: 'label', unthemed?: true, lockScreen?: true, profiles?: [profile name...] }.
+// profiles limits an entry to those profiles (the navigation drawer, which shows only at 52 rem and below).
 // fills type text into fields first (a search's term, which no address may carry); clicks open a dialog or inline form
 // before the check, and waitFor holds the check until that selector shows;
 // who: 'anon' checks the page signed out; unthemed marks a signed-in page outside the layout (the account pages do
@@ -116,6 +117,8 @@ const DEFAULT_PAGES = [
     { route: '/app/about', who: 'anon' },
     { route: '/app/', as: 'home' },
     { route: '/app/', clicks: ['button:has-text("Go to")'], waitFor: '[role="combobox"]', as: 'command palette' },
+    // Roadmap 1.23 PR 4: the navigation drawer, a modal at 52 rem and below (D12).
+    { route: '/app/', clicks: ['button[aria-label="Menu"]'], waitFor: '[role="dialog"] nav', as: 'navigation drawer', profiles: ['phone', 'tablet-portrait'] },
     { route: '/app/incidents' },
     { route: '/app/incidents', clicks: [APP_FREE_ROW], as: 'incident' },
     { route: '/app/incidents', clicks: [APP_FREE_ROW, 'button:has-text("Modify")'], as: 'incident editing' },
@@ -132,6 +135,8 @@ const DEFAULT_PAGES = [
     // The NIBRS section's arrestees (classic retirement B4a, crawled on the classic page until B4 removed it): the
     // seeded 7-Eleven robbery, whose arrestee is linked to the arrest.
     { route: '/app/incidents?q=26-004588', clicks: ['[role="row"][data-href]'], waitFor: '#nibrs-arrestees', as: 'incident nibrs arrestees' },
+    // A lifecycle dialog (roadmap 1.23 PR 4, R4): Reopen on the seeded closed assault, opened and left unanswered.
+    { route: '/app/incidents?q=26-004530', clicks: ['[role="row"][data-href]', 'button:text-is("Reopen")'], waitFor: '[role="alertdialog"]', as: 'incident reopen dialog' },
     { route: '/app/names/by-number/10000/relationships', as: 'name relationships' },
     { route: '/app/incidents?deleted=true', as: 'deleted' },
     // Lock take-over between two visitors (crawlTakeOver): the dialog, editing after it, the former holder's notice.
@@ -694,7 +699,8 @@ async function runAxe(page) {
     const everyEntry = vp.checks.includes('axe');
     if (!axe && !runs(vp, 'layout')) continue;
     for (const who of ['visitor', 'admin', 'anon']) {
-      const set = pages.filter((p) => (p.who || (p.admin ? 'admin' : 'visitor')) === who && (axe || isReact(p.route)));
+      const set = pages.filter((p) => (p.who || (p.admin ? 'admin' : 'visitor')) === who && (axe || isReact(p.route))
+        && (!p.profiles || p.profiles.includes(vp.name)));
       if (!set.length || (who === 'admin' && (!runAdmin || !everyEntry))) continue;
       let t;
       try {
