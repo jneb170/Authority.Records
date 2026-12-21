@@ -388,7 +388,7 @@ export function OrganizationLink({
         {organizationId ? (
           <>
             {canSearch ? (
-              <Link to="/names/$nameId" params={{ nameId: organizationId }}>
+              <Link className="standaloneLink" to="/names/$nameId" params={{ nameId: organizationId }}>
                 {organizationLabel ?? 'Linked organization'}
               </Link>
             ) : (
