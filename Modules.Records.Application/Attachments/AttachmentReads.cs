@@ -61,6 +61,7 @@ internal static class AttachmentReads
         var shown = attachments.Where(a => !withholding.Withholds(a)).ToList();
         var userIds = shown.Select(a => a.CreatedBy)
             .Concat(shown.Where(a => a.RemovedByUserId is not null).Select(a => a.RemovedByUserId!.Value))
+            .Concat(shown.Where(a => a.ClearedOfProtectedNamesByUserId is not null).Select(a => a.ClearedOfProtectedNamesByUserId!.Value))
             .Where(id => id != Guid.Empty)
             .Distinct()
             .ToList();
@@ -70,7 +71,7 @@ internal static class AttachmentReads
             if (withholding.Withholds(a))
                 return AttachmentDto.WithheldFrom(a);
             withholding.RecordShown(a);
-            return AttachmentDto.From(a, names);
+            return AttachmentDto.From(a, names, withholding.MayNameProtectedVictim(a), withholding.PseudonymsRecordedUpToUtc(a));
         }).ToList();
     }
 }

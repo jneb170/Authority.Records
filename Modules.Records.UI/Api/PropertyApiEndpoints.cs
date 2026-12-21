@@ -261,7 +261,7 @@ public static class PropertyApiEndpoints
     private static Task<IResult> TakeOverLockAsync(Guid id, TakeOverRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
         ApiRecordWrites.SendAsync(new TakeOverPropertyItemLockCommand(id, request.Reason ?? string.Empty, request.ExpectedHolderUserId), Locked(id, sender), sender, users, user, ct);
 
-    private static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.PropertyItem, id, async ct =>
+    internal static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.PropertyItem, id, async ct =>
         await sender.Send(new GetPropertyItemByIdQuery(id), ct) is { } item
             ? new LockState(item.IsLocked, item.LockedByUserId)
             : null, "jurisdiction");

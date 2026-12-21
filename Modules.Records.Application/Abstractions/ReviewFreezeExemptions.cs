@@ -17,5 +17,12 @@ public static class ReviewFreezeExemptions
     /// </summary>
     public const string PseudonymWithdrawal = "PseudonymWithdrawal";
 
-    public static readonly IReadOnlyList<string> All = [NameMerge, PseudonymWithdrawal];
+    /// <summary>
+    /// An attachment cleared of protected names, or its clearance withdrawn (roadmap 1.8, D13): what the report holds is
+    /// unchanged, only who may see the file, so a holder of <c>records.pseudonym</c> may do it while the report waits for
+    /// review or after it is approved, and does not become a contributor to it.
+    /// </summary>
+    public const string AttachmentClearing = "AttachmentClearing";
+
+    public static readonly IReadOnlyList<string> All = [NameMerge, PseudonymWithdrawal, AttachmentClearing];
 }

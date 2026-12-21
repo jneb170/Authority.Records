@@ -11,11 +11,22 @@ namespace Modules.Records.Application.DTOs;
 /// <remarks>
 /// A file withheld from the caller because it may name or show a protected victim (D12, <see cref="Withheld"/>) is listed with
 /// its reference, type, the date it was added and whether it is removed only: every other value is null (its title,
-/// description, file name, size, hash and who added or removed it, and why), and <see cref="Version"/> is 0, since the caller
-/// may not change it.
+/// description, file name, size, hash, who added, removed or cleared it, and why, and the reference it had before a merge), and
+/// <see cref="Version"/> is 0, since the caller may not change it.
 /// </remarks>
 /// <param name="Version">The attachment's version, to send back with a change to its details; a change over a newer one is refused.</param>
 /// <param name="Withheld">The file may name or show a protected victim and the caller may not see it (roadmap 1.8, D12).</param>
+/// <param name="MayNameProtectedVictim">
+/// The caller sees the file, but a user without <c>records.pseudonym</c> would not: a victim pseudonym is in force on its report,
+/// or its name stands for a protected victim, and no clearance stands (D12, D13). A screen marks it, and offers a holder the
+/// clearing on an incident's or a case's file.
+/// </param>
+/// <param name="ClearedAtUtc">When a holder of <c>records.pseudonym</c> cleared the file (D13); it counts only while no pseudonym was recorded after it.</param>
+/// <param name="PreviousReference">The reference the file had before a name merge, or its undoing, moved it (D35).</param>
+/// <param name="PseudonymsRecordedUpToUtc">
+/// On an incident's or a case's file marked <see cref="MayNameProtectedVictim"/>: when the latest pseudonym in force on its
+/// report was recorded. A clearance sends it back, and is refused if one was recorded since (D13).
+/// </param>
 public sealed record AttachmentDto(
     Guid Id,
     string OwnerType,
@@ -41,12 +52,19 @@ public sealed record AttachmentDto(
     string? RemovedByName,
     string? RemovedReason,
     long Version,
-    bool Withheld = false) : IAuditSubject
+    bool Withheld = false,
+    bool MayNameProtectedVictim = false,
+    DateTime? ClearedAtUtc = null,
+    Guid? ClearedByUserId = null,
+    string? ClearedByName = null,
+    string? PreviousReference = null,
+    DateTime? PseudonymsRecordedUpToUtc = null) : IAuditSubject
 {
     /// <summary>The attachment, for the audit row of the list that showed it (roadmap 1.8, D21), a withheld one included.</summary>
     public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.Attachment, Id);
 
-    internal static AttachmentDto From(Attachment a, IReadOnlyDictionary<Guid, string> names) => new(
+    internal static AttachmentDto From(
+        Attachment a, IReadOnlyDictionary<Guid, string> names, bool mayNameProtectedVictim, DateTime? pseudonymsRecordedUpToUtc = null) => new(
         a.Id,
         a.OwnerType,
         a.OwnerId,
@@ -70,7 +88,14 @@ public sealed record AttachmentDto(
         a.RemovedByUserId,
         a.RemovedByUserId is { } removedBy ? names.GetValueOrDefault(removedBy) : null,
         a.RemovedReason,
-        a.Version);
+        a.Version,
+        Withheld: false,
+        mayNameProtectedVictim,
+        a.ClearedOfProtectedNamesAtUtc,
+        a.ClearedOfProtectedNamesByUserId,
+        a.ClearedOfProtectedNamesByUserId is { } clearedBy ? names.GetValueOrDefault(clearedBy) : null,
+        a.PreviousReference,
+        pseudonymsRecordedUpToUtc);
 
     /// <summary>
     /// What a caller from whom the file is withheld sees of it (D12): its sequence, type and date, "Withheld: may name a
