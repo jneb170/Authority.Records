@@ -175,6 +175,40 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
     }
 
     [Fact]
+    public async Task IndexRecords_TakeFilesAtTheirOwnAddresses_AndAnotherUsersLock_IsAConflictNamingTheHolder()
+    {
+        // PR 4c: a name, location, property item or vehicle takes files without its lock, but not while another user holds it.
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records));
+        var holderAccount = await host.CreateUserAsync(RoleNames.Records);
+        using var holder = await host.SignedInAsync(holderAccount);
+        var owners = new[]
+        {
+            ("names", await CreatePersonAsync(clerk), AttachmentOwnerTypes.Name),
+            ("locations", await CreateLocationAsync(clerk), AttachmentOwnerTypes.Location),
+            ("property", await CreatePropertyItemAsync(clerk), AttachmentOwnerTypes.Property),
+            ("vehicles", await VehicleApiTests.CreateVehicleAsync(clerk, VehicleApiTests.NewVin()), AttachmentOwnerTypes.Vehicle),
+        };
+
+        foreach (var (route, owner, ownerType) in owners)
+        {
+            var added = await JsonAsync(await clerk.PostAsync($"/api/v1/{route}/{owner}/attachments", Form(Jpeg())), HttpStatusCode.Created);
+            Assert.Equal((ownerType, $"{AttachmentOwnerTypes.PrefixOf(ownerType)}-A1"),
+                (added.GetProperty("ownerType").GetString(), added.GetProperty("reference").GetString()));
+            Assert.Single((await JsonAsync(await clerk.GetAsync($"/api/v1/{route}/{owner}/attachments"))).GetProperty("items").EnumerateArray());
+
+            Assert.Equal(HttpStatusCode.NoContent, (await holder.PostAsync($"/api/v1/{route}/{owner}/lock")).StatusCode);
+            var problem = await Problem.ReadAsync(await clerk.PostAsync($"/api/v1/{route}/{owner}/attachments", Form(Jpeg())),
+                HttpStatusCode.Conflict);
+            Assert.Equal("record.locked", Problem.Code(problem));
+            Assert.Equal(holderAccount.UserId, problem.GetProperty("lockedBy").GetProperty("userId").GetGuid());
+        }
+        AssertBufferEmpty();
+
+        // An index record of another kind is not found at this kind's address.
+        await Problem.ReadAsync(await clerk.GetAsync($"/api/v1/vehicles/{owners[0].Item2}/attachments"), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task AChangeUnderAnotherUsersLock_IsAConflictNamingTheHolder()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
@@ -225,6 +259,9 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             await anonymous.SendAsync(HttpMethod.Patch, $"/api/v1/attachments/{id}", new { typeCode = Photo, title = "Anyone", expectedVersion = 1 }),
             await anonymous.SendAsync(HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "Signed out" }),
             await anonymous.PostAsync($"/api/v1/attachments/{id}/restore"),
+            await anonymous.PostAsync($"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z" }),
+            await anonymous.PostAsync($"/api/v1/attachments/{id}/unclear-protected-names", new { reason = "Signed out" }),
+            await anonymous.GetAsync($"/api/v1/names/{Guid.NewGuid()}/attachments"),
         })
             Assert.Equal("unauthenticated", Problem.Code(await Problem.ReadAsync(refused, HttpStatusCode.Unauthorized)));
     }
@@ -248,6 +285,8 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             await other.SendAsync(HttpMethod.Patch, $"/api/v1/attachments/{id}", new { typeCode = Photo, title = "Mine now", expectedVersion = 1 }),
             await other.SendAsync(HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "Not ours to keep" }),
             await other.PostAsync($"/api/v1/attachments/{id}/restore"),
+            await other.PostAsync($"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z" }),
+            await other.PostAsync($"/api/v1/attachments/{id}/unclear-protected-names", new { reason = "Not ours to judge" }),
         })
         {
             var problem = await Problem.ReadAsync(refused, HttpStatusCode.NotFound);
@@ -325,6 +364,29 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         Assert.False(shownList.GetProperty("newFilesWithheld").GetBoolean());
         Assert.False(Assert.Single(shownList.GetProperty("items").EnumerateArray()).GetProperty("withheld").GetBoolean());
         Assert.Equal(HttpStatusCode.OK, (await clerk.GetAsync($"/api/v1/attachments/{id}/content")).StatusCode);
+        var marked = await JsonAsync(await clerk.GetAsync($"/api/v1/attachments/{id}"));
+        Assert.True(marked.GetProperty("mayNameProtectedVictim").GetBoolean());
+        var seen = new { pseudonymsRecordedUpToUtc = marked.GetProperty("pseudonymsRecordedUpToUtc").GetString() };
+
+        // D13: only a holder clears it, having weighed the pseudonyms the file showed, and then every reader sees it.
+        var clear = $"/api/v1/attachments/{id}/clear-protected-names";
+        var unclear = $"/api/v1/attachments/{id}/unclear-protected-names";
+        Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await officer.PostAsync(clear, seen), HttpStatusCode.Forbidden)));
+        Assert.True(HasError(await Problem.ReadAsync(await clerk.PostAsync(clear), HttpStatusCode.BadRequest), "PseudonymsRecordedUpToUtc"));
+        Assert.Equal("attachment.clear.changed", Problem.Code(await Problem.ReadAsync(
+            await clerk.PostAsync(clear, new { pseudonymsRecordedUpToUtc = "2026-01-01T00:00:00Z" }), HttpStatusCode.UnprocessableEntity)));
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync(clear, seen)).StatusCode);
+        var cleared = await JsonAsync(await clerk.GetAsync($"/api/v1/attachments/{id}"));
+        Assert.False(cleared.GetProperty("mayNameProtectedVictim").GetBoolean());
+        Assert.NotEqual(JsonValueKind.Null, cleared.GetProperty("clearedAtUtc").ValueKind);
+        Assert.Equal(HttpStatusCode.OK, (await officer.GetAsync($"/api/v1/attachments/{id}/content")).StatusCode);
+        Assert.Equal("attachment.clear.cleared",
+            Problem.Code(await Problem.ReadAsync(await clerk.PostAsync(clear, seen), HttpStatusCode.UnprocessableEntity)));
+
+        // Withdrawing it needs a reason, and withholds it again.
+        Assert.True(HasError(await Problem.ReadAsync(await clerk.PostAsync(unclear), HttpStatusCode.BadRequest), "Reason"));
+        Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync(unclear, new { reason = "The photo shows the victim's face." })).StatusCode);
+        await Problem.ReadAsync(await officer.GetAsync($"/api/v1/attachments/{id}/content"), HttpStatusCode.NotFound);
     }
 
     // ---- The form ----
@@ -463,7 +525,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             .Where(e => e.RoutePattern.RawText?.EndsWith("/attachments", StringComparison.Ordinal) == true
                         && e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains("POST") == true)
             .ToList();
-        Assert.Equal(4, limits.Count);
+        Assert.Equal(AttachmentOwnerTypes.All.Count, limits.Count);
         Assert.All(limits, e =>
         {
             Assert.Equal(Host.HostMegabytes * (long)Megabyte + AttachmentUploadReader.FormOverheadBytes,
@@ -559,6 +621,9 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             (HttpMethod.Post, $"/api/v1/attachments/{id}/download", null),
             (HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "No token here" }),
             (HttpMethod.Post, $"/api/v1/attachments/{id}/restore", null),
+            (HttpMethod.Post, $"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z" }),
+            (HttpMethod.Post, $"/api/v1/attachments/{id}/unclear-protected-names", new { reason = "No token here" }),
+            (HttpMethod.Post, $"/api/v1/names/{Guid.NewGuid()}/attachments", Form(Jpeg())),
         })
         {
             var problem = await Problem.ReadAsync(await officer.SendAsync(method, url, body, withToken: false), HttpStatusCode.BadRequest);
@@ -665,7 +730,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
         var paths = (await JsonAsync(await client.GetAsync("/api/v1/openapi.json"))).GetProperty("paths");
 
-        foreach (var owner in new[] { "incidents", "arrests", "citations", "cases" })
+        foreach (var owner in new[] { "incidents", "arrests", "citations", "cases", "names", "locations", "property", "vehicles" })
         {
             var route = paths.GetProperty($"/api/v1/{owner}/{{id}}/attachments");
             Assert.Contains("#/components/schemas/AttachmentListDto", route.GetProperty("get").GetRawText());
@@ -677,7 +742,8 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         }
 
         foreach (var route in new[] { "/api/v1/attachments/{id}", "/api/v1/attachments/{id}/content", "/api/v1/attachments/{id}/download",
-                     "/api/v1/attachments/{id}/restore" })
+                     "/api/v1/attachments/{id}/restore", "/api/v1/attachments/{id}/clear-protected-names",
+                     "/api/v1/attachments/{id}/unclear-protected-names" })
             Assert.True(paths.TryGetProperty(route, out _), route);
     }
 

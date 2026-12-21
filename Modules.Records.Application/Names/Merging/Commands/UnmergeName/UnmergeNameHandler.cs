@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
 using Modules.Records.Domain.Abstractions;
@@ -275,6 +276,27 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
             Count(moved);
         }
         kept += photoIds.Count - photos.Count;
+
+        // The files the merge moved go back under the references they had (roadmap 1.8, D35), every agency's, and are counted
+        // nowhere, as the merge did not count them: a count could tell of another agency's files (D11), of a protected victim's
+        // name's files the user may not see (D12 b) or of removed ones. One moved on since (a later merge of the survivor) stays.
+        var fileEntries = merge.EntriesOf(NameMergeEntryKinds.Attachment).Where(e => e.ItemId is not null).ToList();
+        if (fileEntries.Count > 0)
+        {
+            var fileIds = fileEntries.Select(e => e.ItemId!.Value).ToList();
+            var files = await _db.Attachments
+                .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+                .Where(a => a.JurisdictionId == jurisdictionId && fileIds.Contains(a.Id))
+                .ToListAsync(cancellationToken);
+            foreach (var entry in fileEntries)
+            {
+                var file = files.FirstOrDefault(a => a.Id == entry.ItemId);
+                var sequence = NameAttachmentSequences.OldSequence(entry.Detail);
+                var moved = file is { OwnerType: AttachmentOwnerTypes.Name } && file.OwnerId == survivorId && sequence > 0;
+                if (moved)
+                    file!.MoveToName(retiredId, sequence, merge.Id, userId);
+            }
+        }
 
         var employerEntries = merge.EntriesOf(NameMergeEntryKinds.EmployerReference).ToList();
         var ownerIds = employerEntries

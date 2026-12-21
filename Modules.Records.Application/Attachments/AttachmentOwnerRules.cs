@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Cases;
+using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Scopes;
 using Modules.Records.Domain.Abstractions;
@@ -20,6 +21,9 @@ namespace Modules.Records.Application.Attachments;
 /// no one else holds, the editor's lock afterwards; frozen once closed, archived or void;</item>
 /// <item>a case as the case page decides who may work it (A9): its primary investigator holding <c>case.work</c>, or a holder
 /// of <c>case.supervise</c> at a scope that covers it; a closed case, <c>case.supervise</c> only. A case has no lock.</item>
+/// <item>a name, location, property item or vehicle of the shared index (PR 4c): by a holder of its write permission, while no
+/// other user holds its lock (D6); a name merged into another takes none (its files moved to the survivor, D35). The index
+/// is no unit's, so no scope narrows the permission.</item>
 /// </list>
 /// A deleted record takes no change to its files (builder's choice: stricter than a narrative's rule on a deleted incident,
 /// and the same for every owner): restoring the record lets its files change again. 1.1's review freeze is applied when the
@@ -44,6 +48,10 @@ internal static class AttachmentOwnerRules
             AttachmentOwnerTypes.Citation => (currentUser.HasPermission(Permissions.CitationWrite), "permission to edit citations"),
             AttachmentOwnerTypes.Case => (currentUser.HasPermission(Permissions.CaseWork) || currentUser.HasPermission(Permissions.CaseSupervise),
                 "permission to work or supervise cases"),
+            AttachmentOwnerTypes.Name => (currentUser.HasPermission(Permissions.NameWrite), "permission to edit names"),
+            AttachmentOwnerTypes.Location => (currentUser.HasPermission(Permissions.LocationWrite), "permission to edit locations"),
+            AttachmentOwnerTypes.Property => (currentUser.HasPermission(Permissions.PropertyWrite), "permission to edit property"),
+            AttachmentOwnerTypes.Vehicle => (currentUser.HasPermission(Permissions.VehicleWrite), "permission to edit vehicles"),
             _ => (false, null),
         };
         if (what is null)
@@ -54,9 +62,9 @@ internal static class AttachmentOwnerRules
 
     public const string UnsupportedOwnerCode = "attachment.owner";
 
-    /// <summary>The first half of 1.8 takes files on the four reports only (A1); names, locations, items and vehicles follow.</summary>
+    /// <summary>An owner type that is none of the eight (D3).</summary>
     public const string UnsupportedOwnerMessage =
-        "Files can be attached to incidents, arrests, citations and cases. Files on this kind of record come later.";
+        "Files can be attached to incidents, arrests, citations, cases, names, locations, property items and vehicles only.";
 
     /// <summary>
     /// Refuses a change to the owner's attachments (an upload, a new label, a removal or a restore) unless the user may make it
@@ -70,8 +78,66 @@ internal static class AttachmentOwnerRules
         AttachmentOwnerTypes.Arrest => ArrestAsync(db, currentUser, context, ownerId, cancellationToken),
         AttachmentOwnerTypes.Citation => CitationAsync(db, currentUser, context, ownerId, cancellationToken),
         AttachmentOwnerTypes.Case => CaseAsync(db, currentUser, context.UserId, ownerId, cancellationToken),
+        AttachmentOwnerTypes.Name => NameAsync(db, context.UserId, ownerId, cancellationToken),
+        AttachmentOwnerTypes.Location => IndexRecordAsync(db, context.UserId, "location",
+            db.Locations.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(l => l.Id == ownerId)
+                .Select(l => new IndexRecordState(l.IsDeleted, l.LockedByUserId, l.LockedAtUtc, l.LockedByAgencyId)), cancellationToken),
+        AttachmentOwnerTypes.Property => IndexRecordAsync(db, context.UserId, "property item",
+            db.PropertyItems.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(p => p.Id == ownerId)
+                .Select(p => new IndexRecordState(p.IsDeleted, p.LockedByUserId, p.LockedAtUtc, p.LockedByAgencyId)), cancellationToken),
+        AttachmentOwnerTypes.Vehicle => IndexRecordAsync(db, context.UserId, "vehicle",
+            db.Vehicles.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(v => v.Id == ownerId)
+                .Select(v => new IndexRecordState(v.IsDeleted, v.LockedByUserId, v.LockedAtUtc, v.LockedByAgencyId)), cancellationToken),
         _ => throw new DomainException(UnsupportedOwnerCode, UnsupportedOwnerMessage),
     };
+
+    /// <summary>What decides a change to an index record's files: whether it is deleted, and who holds its lock since when.</summary>
+    private sealed record IndexRecordState(bool IsDeleted, Guid? LockedByUserId, DateTime? LockedAtUtc, Guid? LockedByAgencyId);
+
+    /// <summary>
+    /// A name (D6, D35): not one merged into another (its files moved to the survivor, and a file added now would stay behind),
+    /// not a deleted one, and not while another user holds its lock. The name page's edit rules for its details are not asked:
+    /// a file is the agency's paper about the person (D11), not a change to the shared record.
+    /// </summary>
+    private static async Task NameAsync(IApplicationDbContext db, Guid userId, Guid nameId, CancellationToken cancellationToken)
+    {
+        var name = await db.Names.AsNoTracking().IgnoreQueryFilters([QueryFilterNames.SoftDelete])
+                       .Where(n => n.Id == nameId)
+                       .Select(n => new { n.IsDeleted, Retired = n.MergedIntoNameId != null, n.LockedByUserId, n.LockedAtUtc })
+                       .FirstOrDefaultAsync(cancellationToken)
+                   ?? throw new InvalidOperationException("Name record not found.");
+        if (name.Retired)
+            throw new DomainException("name.merged",
+                "This name was merged into another record. Attach the file to the record it was merged into, or undo the merge.");
+        await EnsureIndexRecordFreeAsync(db, userId, "name", new IndexRecordState(name.IsDeleted, name.LockedByUserId, name.LockedAtUtc, null),
+            cancellationToken);
+    }
+
+    private static async Task IndexRecordAsync(
+        IApplicationDbContext db, Guid userId, string what, IQueryable<IndexRecordState> record, CancellationToken cancellationToken)
+    {
+        var state = await record.FirstOrDefaultAsync(cancellationToken)
+                    ?? throw new InvalidOperationException($"{char.ToUpperInvariant(what[0])}{what[1..]} record not found.");
+        await EnsureIndexRecordFreeAsync(db, userId, what, state, cancellationToken);
+    }
+
+    /// <summary>
+    /// A location, property item, vehicle or name (D6): a deleted one takes no change to its files (as every owner), and while
+    /// another user holds its lock, perhaps in another agency, none either. The lock is not needed: the record itself does not
+    /// change. A lock past its timeout (the holding agency's, else the user's) is free, as everywhere.
+    /// </summary>
+    private static async Task EnsureIndexRecordFreeAsync(
+        IApplicationDbContext db, Guid userId, string what, IndexRecordState state, CancellationToken cancellationToken)
+    {
+        var code = what.Replace(' ', '-');
+        if (state.IsDeleted)
+            throw new DomainException($"{code}.attachment.deleted", $"This {what} has been deleted, so its attachments can't change.");
+        if (state.LockedByUserId is not { } holder || holder == userId || state.LockedAtUtc is null)
+            return;
+        var timeout = await LockTimeoutResolver.ResolveAsync(db, state.LockedByAgencyId ?? db.Access.AgencyId, cancellationToken);
+        if (LockTimeout.IsActive(state.LockedAtUtc, timeout, DateTime.UtcNow))
+            throw new DomainException("record.locked", $"Someone is editing this {what}. Try again when they have finished.");
+    }
 
     private static async Task IncidentAsync(
         IApplicationDbContext db, ICurrentUserContext currentUser, Guid incidentId, CancellationToken cancellationToken)

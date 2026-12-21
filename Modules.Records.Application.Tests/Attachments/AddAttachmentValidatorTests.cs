@@ -45,18 +45,24 @@ public sealed class AddAttachmentValidatorTests : IAsyncDisposable
             Assert.True((await ValidateAsync(ownerType: ownerType)).IsValid, ownerType);
     }
 
+    [Fact]
+    public async Task An_image_with_a_title_on_an_index_record_is_valid()
+    {
+        foreach (var ownerType in AttachmentOwnerTypes.IndexRecords)
+            Assert.True((await ValidateAsync(ownerType: ownerType)).IsValid, ownerType);
+    }
+
     [Theory]
-    [InlineData(AttachmentOwnerTypes.Name)]
-    [InlineData(AttachmentOwnerTypes.Location)]
-    [InlineData(AttachmentOwnerTypes.Property)]
-    [InlineData(AttachmentOwnerTypes.Vehicle)]
     [InlineData("Warrant")]
-    public async Task An_index_record_or_an_unknown_type_takes_no_file_yet(string ownerType)
+    [InlineData("EvidenceItem")]
+    [InlineData("name")]
+    [InlineData("")]
+    public async Task An_unknown_owner_type_takes_no_file(string ownerType)
     {
         var result = await ValidateAsync(ownerType: ownerType);
 
         Assert.Contains(result.Errors, e => e.PropertyName == nameof(AddAttachmentCommand.OwnerType)
-                                            && e.ErrorMessage.Contains("Files on this kind of record come later"));
+                                            && e.ErrorMessage == AttachmentOwnerRules.UnsupportedOwnerMessage);
     }
 
     [Theory]
