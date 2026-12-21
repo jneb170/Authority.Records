@@ -321,11 +321,16 @@ public sealed class MoveEvidenceLocationHandler(IApplicationDbContext db, ITenan
         if (parent?.Id == location.ParentId)
             return location.Version;
 
-        // The locations counted stay the ones they were when the count opened (D19). A count opened meanwhile writes its location and
-        // those above it, so this save conflicts.
-        if (await EvidenceInventoryRules.AnyOpenAsync(db, agencyId, location.Path, cancellationToken))
+        // No location leaves or joins the ones being counted while a count is open (D19). A count writes the token of its location and
+        // of those above it as it opens, and this writes the tokens of those above the old place and the new one, read before the
+        // check, so the two at once conflict.
+        var aboveIds = location.AncestorsAndSelf().Concat(parent?.AncestorsAndSelf() ?? []).Where(id => id != location.Id && id != parent?.Id).ToList();
+        var above = await db.EvidenceStorageLocations.Where(l => l.AgencyId == agencyId && aboveIds.Contains(l.Id)).ToListAsync(cancellationToken);
+        var counted = await EvidenceInventoryRules.OpenSubtreesAsync(db, agencyId, cancellationToken);
+        if (counted.Any(root => EvidenceInventory.Overlap(root, location.Path)
+                || (parent is not null && parent.Path.StartsWith(root, StringComparison.Ordinal))))
             throw new DomainException(EvidenceLocationRules.BeingCountedCode,
-                "This location, or one above or beneath it, is being counted. Move it when the count is completed or cancelled.");
+                "This location, one above or beneath it, or the one it would go under, is being counted. Move it when the count is completed or cancelled.");
 
         var descendants = await EvidenceLocationRules.DescendantsAsync(db, agencyId, location, cancellationToken);
         location.MoveTo(parent, descendants, await EvidenceLocationRules.HoldsItemsAsync(db, agencyId, location, cancellationToken));
@@ -334,6 +339,8 @@ public sealed class MoveEvidenceLocationHandler(IApplicationDbContext db, ITenan
         // or move of the parent saved meanwhile conflicts instead of leaving a stale path.
         if (parent is not null)
             db.TouchConcurrencyToken(parent);
+        foreach (var one in above)
+            db.TouchConcurrencyToken(one);
         await EvidenceLocationRules.SaveAsync(db, cancellationToken);
         return location.Version;
     }

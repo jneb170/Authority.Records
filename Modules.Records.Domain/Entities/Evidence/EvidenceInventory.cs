@@ -267,6 +267,27 @@ public sealed class EvidenceInventory : AggregateRoot, IMultiTenant, IAgencyOwne
     };
 
     /// <summary>
+    /// Whether the acts recorded on an item since the count opened (<paramref name="since"/>) put it anywhere but where it was expected
+    /// (<paramref name="expectedIn"/>), though it came back since. Each act is read as its correction left it, as the chain's replay
+    /// does: one set aside moved nothing, so recording a move and correcting it away does not explain a missing item; nor does
+    /// reporting it missing and found where it was.
+    /// </summary>
+    public static bool MovedBy(IEnumerable<EvidenceCustodyEvent> since, Guid? expectedIn)
+    {
+        var acts = since.ToList();
+        var corrections = acts.Where(e => e.Kind == EvidenceCustodyKind.Corrected).ToDictionary(e => e.CorrectsEventId!.Value);
+        return acts.Any(e =>
+        {
+            if (e.Kind == EvidenceCustodyKind.Corrected)
+                return false;
+            var to = e.To;
+            if (corrections.TryGetValue(e.Id, out var correction))
+                to = correction.From is null && correction.To is null ? null : correction.To ?? to;
+            return to is not null && (to.Location is null || to.Location.Id != expectedIn);
+        });
+    }
+
+    /// <summary>
     /// Completes the count: a line for each expected item no scan found, <see cref="EvidenceInventoryResult.MovedDuringCount"/> when
     /// a custody event moved it after the count opened and <see cref="EvidenceInventoryResult.Missing"/> otherwise. Nothing is
     /// resolved: each discrepancy is a custodian's to act on. Returns the lines to add.

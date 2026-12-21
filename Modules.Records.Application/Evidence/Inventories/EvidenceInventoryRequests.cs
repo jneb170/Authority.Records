@@ -222,7 +222,7 @@ public sealed class OpenEvidenceInventoryHandler(
     /// </summary>
     private async Task EnsureNoneOpenAsync(Guid agencyId, string path, CancellationToken cancellationToken)
     {
-        if (await EvidenceInventoryRules.AnyOpenAsync(db, agencyId, path, cancellationToken))
+        if ((await EvidenceInventoryRules.OpenSubtreesAsync(db, agencyId, cancellationToken)).Any(counted => EvidenceInventory.Overlap(counted, path)))
             throw new DomainException(EvidenceInventoryCodes.AlreadyOpen,
                 "A count of this location, or of one above or beneath it, is already open. Open this one when it is completed or cancelled.");
     }
@@ -310,26 +310,23 @@ public sealed class CompleteEvidenceInventoryHandler(
     }
 
     /// <summary>
-    /// The items still to find, as the system has them now, and whether a custody act moved each since its line. An act that put the
-    /// item anywhere moved it, though it came back since; reporting it missing, and confirming that, did not.
+    /// The items still to find, as the system has them now, and whether a custody act moved each since its line
+    /// (<see cref="EvidenceInventory.MovedBy"/>), or a correction of an earlier act left it in another location.
     /// </summary>
     private async Task<List<EvidenceNotFound>> NotFoundAsync(EvidenceInventory count, CancellationToken cancellationToken)
     {
         var expected = EvidenceInventoryRules.LastLines(db, count.Id).Where(l => l.Result == EvidenceInventoryResult.Expected);
-        var atOpening = await expected
-            .Select(l => new
-            {
-                ItemId = l.EvidenceItemId!.Value,
-                l.ItemLocationId,
-                Moved = db.EvidenceCustodyEvents.Any(e => e.EvidenceItemId == l.EvidenceItemId && e.Sequence > l.ItemSequence
-                    && e.Kind != EvidenceCustodyKind.MissingConfirmed && e.Kind != EvidenceCustodyKind.Corrected
-                    && (e.ToLocationId != null || e.ToUserId != null || e.ToPartyCode != null)),
-            })
-            .ToDictionaryAsync(l => l.ItemId, cancellationToken);
+        var expectedIn = await expected.Select(l => new { ItemId = l.EvidenceItemId!.Value, l.ItemLocationId })
+            .ToDictionaryAsync(l => l.ItemId, l => l.ItemLocationId, cancellationToken);
+        // Of these items, few have an act recorded since the count opened.
+        var since = (await db.EvidenceCustodyEvents.AsNoTracking()
+                .Where(e => expected.Any(l => l.EvidenceItemId == e.EvidenceItemId && e.Sequence > l.ItemSequence))
+                .ToListAsync(cancellationToken))
+            .ToLookup(e => e.EvidenceItemId);
         var items = await EvidenceInventoryRules.CountedAsync(db,
             db.EvidenceItems.Where(i => i.AgencyId == count.AgencyId && expected.Any(l => l.EvidenceItemId == i.Id)), cancellationToken);
-        return items.Select(i => new EvidenceNotFound(i,
-            atOpening[i.Id].Moved || (i.Status != EvidenceStatus.Missing && i.Location?.Id != atOpening[i.Id].ItemLocationId))).ToList();
+        return items.Select(i => new EvidenceNotFound(i, EvidenceInventory.MovedBy(since[i.Id], expectedIn[i.Id])
+            || (i.Status != EvidenceStatus.Missing && i.Location?.Id != expectedIn[i.Id]))).ToList();
     }
 }
 

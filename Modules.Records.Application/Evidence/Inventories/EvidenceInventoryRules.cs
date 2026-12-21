@@ -81,17 +81,14 @@ internal static class EvidenceInventoryRules
             ?? throw new InvalidOperationException(NotFoundMessage);
 
     /// <summary>
-    /// Whether a count is open of the location at <paramref name="path"/>, one above it or one beneath it (D19). An agency has few
-    /// open at a time, so they are compared here.
+    /// The place in the tree of each location being counted. An agency has few counts open at a time, so the callers compare them
+    /// (<see cref="EvidenceInventory.Overlap"/>).
     /// </summary>
-    public static async Task<bool> AnyOpenAsync(IApplicationDbContext db, Guid agencyId, string path, CancellationToken cancellationToken)
-    {
-        var open = await db.EvidenceInventories.AsNoTracking()
+    public static Task<List<string>> OpenSubtreesAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken) =>
+        db.EvidenceInventories.AsNoTracking()
             .Where(c => c.AgencyId == agencyId && c.Status == EvidenceInventoryStatus.Open)
             .Select(c => c.SubtreePath)
             .ToListAsync(cancellationToken);
-        return open.Any(subtree => EvidenceInventory.Overlap(subtree, path));
-    }
 
     /// <summary>Every item the system places in the location at <paramref name="path"/> or beneath it, whoever may see it.</summary>
     public static Task<List<EvidenceCountedItem>> PlacedInAsync(IApplicationDbContext db, Guid agencyId, string path, CancellationToken cancellationToken)
@@ -116,7 +113,7 @@ internal static class EvidenceInventoryRules
     /// <summary>
     /// D19's independence rule: which of an audit's conductor and witness recorded a custody event, of any kind, on an item of the
     /// counted locations since their last completed audit (or ever, when there is none). An item is of those locations when it is in
-    /// one now, or an event since then took it from one or put it into one. The last completed audit is one that counted all of
+    /// one now, or an event since then took it from one or put it into one, or corrected an act that had. The last completed audit is one that counted all of
     /// them: of this location, or of one above it; from its opening, since it said nothing of what was done after.
     /// </summary>
     public static async Task<IReadOnlyCollection<Guid>> HandledItemsAsync(IApplicationDbContext db, Guid agencyId, EvidenceInventoryKind kind,
@@ -142,7 +139,10 @@ internal static class EvidenceInventoryRules
             .Where(e => db.EvidenceItems.Any(i => i.Id == e.EvidenceItemId && i.LocationId != null && subtree.Contains(i.LocationId.Value))
                 || db.EvidenceCustodyEvents.Any(o => o.EvidenceItemId == e.EvidenceItemId && o.RecordedAtUtc >= since
                     && ((o.FromLocationId != null && subtree.Contains(o.FromLocationId.Value))
-                        || (o.ToLocationId != null && subtree.Contains(o.ToLocationId.Value)))))
+                        || (o.ToLocationId != null && subtree.Contains(o.ToLocationId.Value))
+                        || (o.CorrectsEventId != null && db.EvidenceCustodyEvents.Any(corrected => corrected.Id == o.CorrectsEventId
+                            && ((corrected.FromLocationId != null && subtree.Contains(corrected.FromLocationId.Value))
+                                || (corrected.ToLocationId != null && subtree.Contains(corrected.ToLocationId.Value))))))))
             .Select(e => e.RecordedByUserId)
             .Distinct()
             .ToListAsync(cancellationToken);

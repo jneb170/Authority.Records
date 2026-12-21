@@ -50671,7 +50671,7 @@
     },
     "/api/v1/evidence-locations/{id}/move": {
       "post": {
-        "description": "A parentId of null moves it to the top. Refused while it or a location beneath it holds items, or is being counted.",
+        "description": "A parentId of null moves it to the top. Refused while it or a location beneath it holds items, and while it, one above or beneath it, or its new parent is being counted.",
         "parameters": [
           {
             "in": "path",

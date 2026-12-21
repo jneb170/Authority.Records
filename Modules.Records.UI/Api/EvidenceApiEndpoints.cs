@@ -59,7 +59,8 @@ public static class EvidenceApiEndpoints
         locations.MapPost("/{id:guid}/move", async (Guid id, MoveEvidenceLocationRequest body, ISender sender, CancellationToken ct) =>
                 new VersionResponse(await sender.Send(new MoveEvidenceLocationCommand(id, body.ParentId, body.ExpectedVersion), ct)))
             .WithSummary("Move a storage location, with the locations beneath it, under another or to the top")
-            .WithDescription("A parentId of null moves it to the top. Refused while it or a location beneath it holds items, or is being counted.");
+            .WithDescription("A parentId of null moves it to the top. Refused while it or a location beneath it holds items, and "
+                + "while it, one above or beneath it, or its new parent is being counted.");
         locations.MapPost("/{id:guid}/deactivate", async (Guid id, ISender sender, CancellationToken ct) =>
             {
                 await sender.Send(new DeactivateEvidenceLocationCommand(id), ct);

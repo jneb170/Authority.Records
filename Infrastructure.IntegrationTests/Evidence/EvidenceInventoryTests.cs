@@ -230,6 +230,13 @@ public abstract class EvidenceInventoryScenarios : IDisposable
         await db.SaveChangesAsync();
     }
 
+    /// <summary>Corrects the item's last act of <paramref name="kind"/>: where it really went, or nowhere, which sets the act aside.</summary>
+    private Task CorrectAsync(Guid itemId, EvidenceCustodyKind kind, Guid? to, User? by = null) => ActAsync(itemId, async (i, db) =>
+    {
+        var chain = await db.EvidenceCustodyEvents.Where(e => e.EvidenceItemId == itemId).OrderBy(e => e.Sequence).ToListAsync();
+        return i.Correct(chain, chain.Last(e => e.Kind == kind).Id, null, to is { } place ? EvidenceEndpoint.At(await PlaceAsync(db, place)) : null, NowBy(by ?? Tech));
+    }, by);
+
     private static EvidenceAct NowBy(User by) => new(by.Person, DateTime.UtcNow, Reason: "In a test");
 
     private Task MoveAsync(Guid itemId, Guid to, User? by = null) =>
@@ -346,7 +353,72 @@ public abstract class EvidenceInventoryScenarios : IDisposable
         Assert.Equal("evidence.location.unknown", await RefusedAsync(() => ScanAsync(Tech, vaultOnly, Guid.NewGuid(), ["EV-1001"])));
     }
 
+    /// <summary>
+    /// What was not scanned is explained only by an act that stands and put it somewhere else: not by a move corrected away, nor by
+    /// reporting it missing and found where it was.
+    /// </summary>
+    public async Task An_act_that_was_set_aside_or_left_the_item_in_place_does_not_explain_a_missing_item()
+    {
+        var room = await RoomAsync();
+        var undone = await ItemAsync("EV-UNDONE", room.Shelf);
+        var redone = await ItemAsync("EV-REDONE", room.Shelf);
+        var refound = await ItemAsync("EV-REFOUND", room.Shelf);
+        var refiled = await ItemAsync("EV-REFILED", room.Shelf);
+        var corrected = await ItemAsync("EV-CORRECTED", room.Shelf);
+        var count = (await OpenAsync(Tech, EvidenceInventoryKind.Inventory, room.Main)).Id;
+
+        await MoveAsync(undone, room.Bulk);
+        await CorrectAsync(undone, EvidenceCustodyKind.Moved, to: null);
+        await MoveAsync(redone, room.Bulk);
+        await CorrectAsync(redone, EvidenceCustodyKind.Moved, to: room.Vault);
+        foreach (var (item, into) in new[] { (refound, room.Shelf), (refiled, room.Bulk) })
+        {
+            await ActAsync(item, (i, _) => Task.FromResult(i.ReportMissing(NowBy(Tech))));
+            await ActAsync(item, async (i, db) => i.Found(await PlaceAsync(db, into), NowBy(Tech)));
+        }
+        await CorrectAsync(refiled, EvidenceCustodyKind.Found, to: room.Shelf); // found where it was, after all
+        await CorrectAsync(corrected, EvidenceCustodyKind.Accepted, to: room.Lot); // never was on the shelf
+
+        await CompleteAsync(Tech, count);
+        Assert.Equal(new Dictionary<string, EvidenceInventoryResult>
+        {
+            ["EV-CORRECTED"] = EvidenceInventoryResult.MovedDuringCount,
+            ["EV-REDONE"] = EvidenceInventoryResult.MovedDuringCount,
+            ["EV-REFILED"] = EvidenceInventoryResult.Missing,
+            ["EV-REFOUND"] = EvidenceInventoryResult.Missing,
+            ["EV-UNDONE"] = EvidenceInventoryResult.Missing,
+        }, (await ReadAsync(Tech, count))!.Lines.Items.ToDictionary(l => l.TagNumber, l => l.Result));
+        Assert.Equal(3, await DiscrepanciesAsync(count));
+    }
+
     // ---- Audits (D19) ----
+
+    /// <summary>A correction can take an item out of the room without an event that says it left: it is handling it all the same.</summary>
+    public async Task A_correction_that_takes_an_item_out_of_the_room_is_handling_it()
+    {
+        var room = await RoomAsync();
+        var accepted = await ItemAsync("EV-2101", room.Shelf);
+        var moved = await ItemAsync("EV-2102", room.Lot);
+        await MoveAsync(moved, room.Shelf);
+        var elsewhere = await ItemAsync("EV-2103", room.Lot);
+        async Task AuditedAsync() => await CompleteAsync(Auditor, (await OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Main)).Id);
+        async Task<Guid> WithTechAsWitnessAsync() => (await OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Main, witness: Tech)).Id;
+
+        await AuditedAsync();
+        await CancelAsync(Auditor, await WithTechAsWitnessAsync());
+        await CorrectAsync(accepted, EvidenceCustodyKind.Accepted, to: room.Lot);
+        Assert.Equal(EvidenceInventory.NotIndependentCode, await RefusedAsync(WithTechAsWitnessAsync));
+
+        await AuditedAsync();
+        await CancelAsync(Auditor, await WithTechAsWitnessAsync());
+        await CorrectAsync(moved, EvidenceCustodyKind.Moved, to: null);
+        Assert.Equal(EvidenceInventory.NotIndependentCode, await RefusedAsync(WithTechAsWitnessAsync));
+
+        // A correction of what was never in the room is not.
+        await AuditedAsync();
+        await CorrectAsync(elsewhere, EvidenceCustodyKind.Accepted, to: await LocationAsync("YARD"));
+        await CancelAsync(Auditor, await WithTechAsWitnessAsync());
+    }
 
     public async Task An_audit_is_by_people_who_recorded_nothing_on_its_items_since_the_last_completed_one()
     {
@@ -534,6 +606,9 @@ public abstract class EvidenceInventoryScenarios : IDisposable
             Assert.DoesNotContain("audit", refusal.Message, StringComparison.OrdinalIgnoreCase);
         }
         await MoveLocationAsync(room.Shelf, room.Lot); // beside it
+        // Nor does another location join the ones being counted.
+        Assert.Equal(EvidenceLocationRules.BeingCountedCode, await RefusedAsync(() => MoveLocationAsync(room.Lot, room.Vault)));
+        await MoveLocationAsync(room.Shelf, room.Main); // above it, not in it
         await CancelAsync(Auditor, count);
 
         // Moved between a count's reads and its save, and the other way about: one of the two is refused.
@@ -541,6 +616,23 @@ public abstract class EvidenceInventoryScenarios : IDisposable
             justBeforeSaving: () => MoveLocationAsync(room.Main, room.Lot)));
         Assert.Equal(EvidenceLocationRules.ChangedMeanwhile, (await Assert.ThrowsAsync<InvalidOperationException>(() => MoveLocationAsync(room.Main, null,
             justBeforeSaving: () => OpenAsync(Tech, EvidenceInventoryKind.Inventory, room.Vault)))).Message);
+        await CancelAsync(Tech, await OnlyOpenAsync());
+
+        // The same for one leaving or joining a counted location from beneath it, which the count itself does not write.
+        foreach (var (location, to) in new[] { (room.Shelf, room.Lot), (await LocationAsync("YARD"), room.Vault) })
+        {
+            Assert.Equal(EvidenceLocationRules.ChangedMeanwhile, (await Assert.ThrowsAsync<InvalidOperationException>(() => MoveLocationAsync(location, to,
+                justBeforeSaving: () => OpenAsync(Tech, EvidenceInventoryKind.Inventory, room.Main)))).Message);
+            await CancelAsync(Tech, await OnlyOpenAsync());
+        }
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => OpenAsync(Tech, EvidenceInventoryKind.Inventory, room.Main,
+            justBeforeSaving: () => MoveLocationAsync(room.Shelf, room.Lot)));
+    }
+
+    private async Task<Guid> OnlyOpenAsync()
+    {
+        await using var db = Context(Tech);
+        return (await db.EvidenceInventories.AsNoTracking().SingleAsync(c => c.Status == EvidenceInventoryStatus.Open)).Id;
     }
 
     // ---- What was recorded stays ----
@@ -681,6 +773,8 @@ public sealed class SqliteEvidenceInventoryTests : IDisposable
     [Fact] public Task Each_kind_is_run_and_read_by_those_who_hold_its_permission() => _scenarios.Each_kind_is_run_and_read_by_those_who_hold_its_permission();
     [Fact] public Task One_count_of_a_location_is_open_at_a_time_two_opened_at_once_included() => _scenarios.One_count_of_a_location_is_open_at_a_time_two_opened_at_once_included();
     [Fact] public Task Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count() => _scenarios.Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count();
+    [Fact] public Task An_act_that_was_set_aside_or_left_the_item_in_place_does_not_explain_a_missing_item() => _scenarios.An_act_that_was_set_aside_or_left_the_item_in_place_does_not_explain_a_missing_item();
+    [Fact] public Task A_correction_that_takes_an_item_out_of_the_room_is_handling_it() => _scenarios.A_correction_that_takes_an_item_out_of_the_room_is_handling_it();
     [Fact] public Task A_location_being_counted_does_not_move() => _scenarios.A_location_being_counted_does_not_move();
     [Fact] public Task A_line_a_closed_count_and_what_a_count_is_never_change() => _scenarios.A_line_a_closed_count_and_what_a_count_is_never_change();
     [Fact] public Task Each_change_row_names_the_count_and_holds_no_tag_or_reason() => _scenarios.Each_change_row_names_the_count_and_holds_no_tag_or_reason();
@@ -724,6 +818,8 @@ public sealed class PostgresEvidenceInventoryTests : IDisposable
     [PostgresFact] public Task Each_kind_is_run_and_read_by_those_who_hold_its_permission() => _scenarios!.Each_kind_is_run_and_read_by_those_who_hold_its_permission();
     [PostgresFact] public Task One_count_of_a_location_is_open_at_a_time_two_opened_at_once_included() => _scenarios!.One_count_of_a_location_is_open_at_a_time_two_opened_at_once_included();
     [PostgresFact] public Task Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count() => _scenarios!.Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count();
+    [PostgresFact] public Task An_act_that_was_set_aside_or_left_the_item_in_place_does_not_explain_a_missing_item() => _scenarios!.An_act_that_was_set_aside_or_left_the_item_in_place_does_not_explain_a_missing_item();
+    [PostgresFact] public Task A_correction_that_takes_an_item_out_of_the_room_is_handling_it() => _scenarios!.A_correction_that_takes_an_item_out_of_the_room_is_handling_it();
     [PostgresFact] public Task A_location_being_counted_does_not_move() => _scenarios!.A_location_being_counted_does_not_move();
     [PostgresFact] public Task A_line_a_closed_count_and_what_a_count_is_never_change() => _scenarios!.A_line_a_closed_count_and_what_a_count_is_never_change();
     [PostgresFact] public Task Each_change_row_names_the_count_and_holds_no_tag_or_reason() => _scenarios!.Each_change_row_names_the_count_and_holds_no_tag_or_reason();
