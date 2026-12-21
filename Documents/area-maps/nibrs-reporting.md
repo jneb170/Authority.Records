@@ -55,7 +55,7 @@ Under `Modules.Records.Application/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Incidents/Nibrs/IncidentNibrsContext.cs` | 10-53 | `BuildAsync` (12) | Builds the context; property through `IncidentNibrsProperty`. |
-| `Configurations/AgencyNibrsSettings.cs` | 13-66 | `AgencyNibrsSettings`, `GetAsync` (41) | Every setting the projection reads. |
+| `Configurations/AgencyNibrsSettings.cs` | 13-55 | `AgencyNibrsSettings`, `GetAsync` (41) | Every setting the projection reads. |
 | `Incidents/Nibrs/Commands/IncidentTexasCommands.cs` | 18-42 | `TexasNibrsAvailability`, `EnsureAsync` (26) | **The Texas server gate**, called by every Texas handler (61, 150, 241, 254, 266). |
 | `Incidents/Nibrs/Queries/GetIncidentNibrsQuery.cs` | 185-410 | `GetIncidentNibrsHandler`, `Redact` (278), `HasTexasNibrsAddendum` (328), `OpensProperty` (353) | The view, gated per reader and per state (the three calls at those lines). |
 | `Nibrs/Reports/NibrsReportTracker.cs` | 51-388 | `NibrsReportTracker`, `SettingsEveryReportFollows` (198), `SettingAsync` (223), `TrackAsync` (239), `AffectedAsync` (330) | Event to report rows; a setting change queues the agency (`NibrsRecheckQueue`). Comment 16-50: idempotent, agency-pinned, another agency's share left to the outbox. |

@@ -478,11 +478,11 @@ packet: each one's scope is its Progress line.
 ### 3.11 Customization layers
 
 Spec `Documents/specs/3.11-customization-layers.md`; attack notes [3.11-attack-notes](3.11-attack-notes.md). PR 1 (layers in the catalog and the
-rule reader) wrote these three packets at its base commit, because the specification's Progress section asks PR 1's builder for them.
+rule reader) wrote the packets for PRs 2, 3 and 4a at its base commit, because the specification's Progress section asks PR 1's builder for them;
+PR 2 is built.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [3.11-pr2](3.11-pr2.md) | direct reads onto the reader, records areas | M | Opus `high` |  | 3.11 PR 1 |
 | [3.11-pr3](3.11-pr3.md) | the sign-in and background readers, the bulk form, the closed list | M | Opus `xhigh` |  | 3.11 PR 2; not beside 1.5, 1G.0 PR 3 or 1.3R PR 5a |
 | [3.11-pr4a](3.11-pr4a.md) | the region's table and the seven values moved (records migration) | M | Opus `xhigh` |  | 3.11 PR 2 and 3 |
 
@@ -611,9 +611,9 @@ Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which delete
   before PR 11).
 - **3.11 Customization layers** (tier 3): specified and attacked on 21 December
   ([3.11-attack-notes](3.11-attack-notes.md); its eight questions were answered on 21 December, all as recommended,
-  `Documents/rulings/3.11.md`, so no PR waits for an answer). No packets yet: each PR's scope is its Progress
-  line in `Documents/specs/3.11-customization-layers.md`, built in that list's build order after the interface
-  engine's first release, and the session that builds PR 1 writes the packets for PRs 2 to 4a.
+  `Documents/rulings/3.11.md`, so no PR waits for an answer). PR 1 wrote the packets for PRs 2 to 4a
+  ([its section](#311-customization-layers)); the PRs after 4a have none: each one's scope is its Progress line in
+  `Documents/specs/3.11-customization-layers.md`, built in that list's build order.
 - **3.2 Legacy import** is tier 3 (and its first slice is the Fable item, draft #411).
 - **The React arrests leftovers** (`Documents/specs/web-arrests.md`, "On `master` but not used yet") and the
   "Item finished" lines of `web-arrests`, `web-cases` and `web-incidents`: small documentation and

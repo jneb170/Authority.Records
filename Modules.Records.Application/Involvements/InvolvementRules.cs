@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
@@ -170,11 +171,8 @@ internal static class InvolvementRules
             return;
 
         var date = involvedOn.Value.Date;
-        var zoneId = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.TimeZoneId)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (date > IncidentNibrsSupport.ToAgencyDate(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(zoneId)))
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        if (date > IncidentNibrsSupport.ToAgencyDate(DateTime.UtcNow, AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId))))
             throw new InvalidOperationException("The date cannot be in the future.");
 
         if (ownerType != InvolvementOwnerTypes.Incident)

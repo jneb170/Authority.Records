@@ -772,13 +772,9 @@ internal static class ReportFactBuilder
     {
         public static async Task<AgencyFacts> ReadAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
         {
-            // Past the agency filter: an event raised in one agency's save can name another agency's record.
-            var rows = await db.AgencyConfigurations.AsNoTracking()
-                .IgnoreQueryFilters([QueryFilterNames.Agency])
-                .Where(c => c.AgencyId == agencyId)
-                .Select(c => new StoredSetting(c.Key, c.Value, c.ModifiedAt ?? c.CreatedAt))
-                .ToListAsync(cancellationToken);
-            var settings = AgencySettings.From(rows);
+            // An event raised in one agency's save can name another agency's record: settings carry no agency filter, so the
+            // named agency's own are read.
+            var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
             return new AgencyFacts(AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)), settings.State);
         }
     }
