@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Entities;
 
@@ -9,15 +11,23 @@ namespace Shared.Infrastructure.Persistence;
 /// <summary>
 /// Roadmap 1G.0, D24: no interface engine worker ever saves an incident, an arrest, a citation or a case. Run first in every
 /// save of <see cref="AppDbContext"/>; inside an <see cref="InterfaceEngineWork"/> scope a tracked change to one of those
-/// records, to a row owned by one, to a row whose foreign key names one, or to a part of an incident or arrest report the
-/// review freezes cover (a narrative, an involvement) fails the whole save. Such a save has no user, so the lock and the review
+/// records or to any row that is part of one fails the whole save. Such a save has no user, so the lock and the review
 /// freeze would let it through and the change would carry nobody's name.
 /// </summary>
 /// <remarks>
-/// What an outside system sends reaches a record only as a suggestion a person accepts as themselves (D15), outside the engine's
-/// scope. A later PR whose worker writes a row that names a record without being part of what it says (PR 12b's outside
-/// references, D24) adds the row's type to <see cref="NotRecordContent"/>, with the reason, as the review freeze's coverage
-/// test names it. Bulk SQL bypasses the tracker: no engine code uses it on those tables.
+/// <para>
+/// Part of a record, broadly on purpose (an engine worker writes only the engine's own tables): a row the review freezes
+/// cover (a narrative, an involvement); a table the court-order catalog classes as part of an incident, arrest, citation
+/// or case; a row that names a record by a column (<see cref="NamingColumns"/>, or an owner type and id, as the review
+/// freeze's coverage test reads them), so who may see a record (its restrictions, grants and access list) is covered too;
+/// a row whose foreign key leads, at any depth, to any of these; and a row owned by one.
+/// </para>
+/// <para>
+/// What an outside system sends reaches a record only as a suggestion a person accepts as themselves (D15), outside the
+/// engine's scope. A later PR whose worker writes a row that names a record without being part of what it says (PR 12b's
+/// outside references, D24) adds the row's type to <see cref="NotRecordContent"/>, with the reason. Bulk SQL bypasses the
+/// tracker: no engine code uses it on those tables.
+/// </para>
 /// </remarks>
 internal static class InterfaceEngineSaveGuard
 {
@@ -27,8 +37,23 @@ internal static class InterfaceEngineSaveGuard
         typeof(Incident), typeof(Arrest), typeof(Citation), typeof(Case),
     };
 
+    /// <summary>Columns that name one of <see cref="Records"/> (or, <c>RecordId</c>, any record) on a row of another table.</summary>
+    internal static readonly IReadOnlySet<string> NamingColumns = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "IncidentId", "PrimaryIncidentId", "ArrestId", "CitationId", "CaseId", "RecordId",
+    };
+
     /// <summary>Rows that name one of <see cref="Records"/> and are not part of what it says, which an engine worker may write.</summary>
     internal static readonly IReadOnlySet<Type> NotRecordContent = new HashSet<Type>();
+
+    /// <summary>The tables the court-order catalog classes as part of an incident, arrest, citation or case.</summary>
+    private static readonly IReadOnlySet<string> PartOfRecordTables = CourtOrderStoreCatalog.All
+        .Where(s => (s.Class is CourtOrderStoreClass.Subject or CourtOrderStoreClass.PartOf)
+                    && (s.BelongsTo ?? s.Table) is "Incidents" or "Arrests" or "Citations" or "Cases")
+        .Select(s => s.Table)
+        .ToHashSet(StringComparer.Ordinal);
+
+    private static readonly ConcurrentDictionary<IEntityType, bool> Decided = new();
 
     public static void Apply(ChangeTracker tracker)
     {
@@ -48,7 +73,9 @@ internal static class InterfaceEngineSaveGuard
     }
 
     /// <summary>Whether a row of <paramref name="type"/> is one of <see cref="Records"/> or part of one.</summary>
-    internal static bool IsRecordContent(IEntityType type)
+    internal static bool IsRecordContent(IEntityType type) => Decided.GetOrAdd(type, t => Decide(t, []));
+
+    private static bool Decide(IEntityType type, HashSet<IEntityType> visiting)
     {
         var clr = type.ClrType;
         if (NotRecordContent.Contains(clr))
@@ -58,9 +85,17 @@ internal static class InterfaceEngineSaveGuard
         if (IncidentReviewFreeze.CoveredChildTypes.Any(t => t.IsAssignableFrom(clr))
             || ArrestReviewFreeze.CoveredChildTypes.Any(t => t.IsAssignableFrom(clr)))
             return true;
-        if (type.GetForeignKeys().Any(fk => Records.Contains(fk.PrincipalEntityType.ClrType)))
+        if (type.GetTableName() is { } table && PartOfRecordTables.Contains(table))
             return true;
-        // An owned row (an arrest's or a citation's own copy of a person, say) is part of its owner.
-        return type.IsOwned() && type.FindOwnership() is { } ownership && IsRecordContent(ownership.PrincipalEntityType);
+        if (type.GetProperties().Any(p => NamingColumns.Contains(p.Name))
+            || (type.FindProperty("OwnerType") is not null && type.FindProperty("OwnerId") is not null))
+            return true;
+
+        // A cycle is decided by the other paths of the types in it.
+        if (!visiting.Add(type))
+            return false;
+        // A row whose foreign key leads, at any depth, to a record or a part of one; an owned row is part of its owner.
+        return type.GetForeignKeys().Any(fk => fk.PrincipalEntityType != type && Decide(fk.PrincipalEntityType, visiting))
+               || (type.IsOwned() && type.FindOwnership() is { } ownership && Decide(ownership.PrincipalEntityType, visiting));
     }
 }

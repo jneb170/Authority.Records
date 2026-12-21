@@ -92,10 +92,20 @@ public sealed class FieldKeyMaterial
         aes.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
     }
 
-    internal string Digest(ReadOnlySpan<byte> data)
+    /// <summary>
+    /// HMAC-SHA-256 over the context's length (four bytes, big-endian), the context and the value, fed in parts so no copy of
+    /// the value is made.
+    /// </summary>
+    internal string Digest(ReadOnlySpan<byte> context, ReadOnlySpan<byte> value)
     {
         RequirePurpose(FieldKeyPurposes.Digest);
-        return Convert.ToHexStringLower(HMACSHA256.HashData(_secret, data));
+        Span<byte> length = stackalloc byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(length, context.Length);
+        using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, _secret);
+        hmac.AppendData(length);
+        hmac.AppendData(context);
+        hmac.AppendData(value);
+        return Convert.ToHexStringLower(hmac.GetHashAndReset());
     }
 
     private void RequirePurpose(string purpose)

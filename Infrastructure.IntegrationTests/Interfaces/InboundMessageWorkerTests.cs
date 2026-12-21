@@ -1,12 +1,14 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Interfaces;
 using Shared.Infrastructure.Interfaces.Connectors;
+using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Interfaces;
 
@@ -291,6 +293,54 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
     }
 
     [Fact]
+    public async Task Content_changed_or_moved_in_the_database_fails_at_once_and_says_so()
+    {
+        var connection = await ConnectionAsync();
+        var changed = (await ReceiveAsync(connection, "First")).MessageId;
+        var moved = (await ReceiveAsync(connection, "Second")).MessageId;
+        var stored = (await StoredContentAsync(changed))!;
+        var flipped = stored.ToArray();
+        flipped[^1] ^= 0x01;
+        await using (var db = CreateDb())
+        {
+            await db.InterfaceMessageContents.Where(c => c.MessageId == changed).ExecuteUpdateAsync(set => set.SetProperty(c => c.Protected, flipped));
+            // The first message's content, as it was, put in the second's row.
+            await db.InterfaceMessageContents.Where(c => c.MessageId == moved).ExecuteUpdateAsync(set => set.SetProperty(c => c.Protected, stored));
+        }
+
+        Assert.Equal(2, await RunWorkerAsync());
+
+        foreach (var id in new[] { changed, moved })
+        {
+            var message = await MessageAsync(id);
+            Assert.Equal(InterfaceMessageOutcome.Failed, message.Outcome);
+            Assert.Equal(1, message.Attempts);
+            Assert.Equal(InboundMessageWorker.ContentNotAuthenticReason, message.OutcomeReason);
+            Assert.Equal((InterfaceAttemptResult.Error, InboundMessageWorker.ContentNotAuthenticReason),
+                (Assert.Single(message.AttemptHistory).Result, message.AttemptHistory.Single().Reason));
+        }
+        Assert.Contains(Logs.Lines, line => line.Contains(nameof(FieldProtectionFailure.NotAuthentic), StringComparison.Ordinal));
+        AssertNoLogLineHoldsTheContent();
+    }
+
+    [Fact]
+    public async Task Content_naming_a_key_the_ring_does_not_have_is_tried_again()
+    {
+        var connection = await ConnectionAsync();
+        var id = (await ReceiveAsync(connection)).MessageId;
+        var renamed = (await StoredContentAsync(id))!.ToArray();
+        Guid.NewGuid().TryWriteBytes(renamed.AsSpan(1, 16));
+        await using (var db = CreateDb())
+            await db.InterfaceMessageContents.Where(c => c.MessageId == id).ExecuteUpdateAsync(set => set.SetProperty(c => c.Protected, renamed));
+
+        Assert.Equal(0, await RunWorkerAsync());
+
+        var message = await MessageAsync(id);
+        Assert.Equal(InterfaceMessageOutcome.Waiting, message.Outcome);
+        Assert.Equal(InboundMessageWorker.ContentKeyUnknownReason, Assert.Single(message.AttemptHistory).Reason);
+    }
+
+    [Fact]
     public async Task A_claim_left_by_a_try_that_never_ended_is_taken_once_it_runs_out_and_counts_as_a_try()
     {
         var connection = await ConnectionAsync();
@@ -360,19 +410,65 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
     }
 
     [Fact]
-    public void The_guard_covers_every_record_and_every_row_that_names_one()
+    public async Task No_engine_work_saves_a_row_that_names_a_record_by_a_plain_id()
+    {
+        // A citation's charge names its citation by a column, with no foreign key; a restriction names any record.
+        using (InterfaceEngineWork.Begin())
+        {
+            await using var db = CreateDb();
+            db.Add(new CitationChargeLink(JurisdictionId, Guid.NewGuid(), Guid.NewGuid(), UserA));
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+            Assert.Contains(nameof(CitationChargeLink), refused.Message, StringComparison.Ordinal);
+        }
+        await using (var db = CreateDb())
+            Assert.Equal(0, await db.Set<CitationChargeLink>().IgnoreQueryFilters().CountAsync());
+    }
+
+    [Fact]
+    public void The_guard_covers_every_row_that_is_part_of_a_record_in_the_whole_model()
     {
         using var db = CreateDb();
-        var model = db.Model;
+        var types = db.Model.GetEntityTypes().ToList();
 
-        foreach (var record in Shared.Infrastructure.Persistence.InterfaceEngineSaveGuard.Records)
-            Assert.True(Shared.Infrastructure.Persistence.InterfaceEngineSaveGuard.IsRecordContent(model.FindEntityType(record)!), record.Name);
-        Assert.True(Shared.Infrastructure.Persistence.InterfaceEngineSaveGuard.IsRecordContent(model.FindEntityType(typeof(IncidentArrestLink))!));
-        Assert.True(Shared.Infrastructure.Persistence.InterfaceEngineSaveGuard.IsRecordContent(model.FindEntityType(typeof(IncidentCitationLink))!));
+        // Worked out here apart from the guard: the four records and the tables the court-order catalog makes part of them,
+        // every row naming a record by a column or an owner, then every row whose foreign key or owner leads to one.
+        string[] records = ["Incidents", "Arrests", "Citations", "Cases"];
+        var partOf = CourtOrderStoreCatalog.All
+            .Where(s => (s.Class is CourtOrderStoreClass.Subject or CourtOrderStoreClass.PartOf) && records.Contains(s.BelongsTo ?? s.Table))
+            .Select(s => s.Table)
+            .ToHashSet(StringComparer.Ordinal);
+        var covered = types.Where(t =>
+                partOf.Contains(t.GetTableName() ?? string.Empty)
+                || t.GetProperties().Any(p => p.Name is "IncidentId" or "PrimaryIncidentId" or "ArrestId" or "CitationId" or "CaseId" or "RecordId")
+                || (t.FindProperty("OwnerType") is not null && t.FindProperty("OwnerId") is not null))
+            .ToHashSet();
+        bool grew;
+        do
+        {
+            var next = types.Where(t => !covered.Contains(t)
+                                        && (t.GetForeignKeys().Any(fk => covered.Contains(fk.PrincipalEntityType))
+                                            || (t.FindOwnership() is { } owner && covered.Contains(owner.PrincipalEntityType))))
+                .ToList();
+            covered.UnionWith(next);
+            grew = next.Count > 0;
+        }
+        while (grew);
+
+        Assert.All(covered, t => Assert.True(InterfaceEngineSaveGuard.IsRecordContent(t), $"{t.ClrType.Name} is part of a record and not refused."));
+        // The ones an earlier version of the guard let through, by name.
+        foreach (var type in new[]
+                 {
+                     typeof(CitationChargeLink), typeof(CaseFilingPacket), typeof(CaseFilingExport), typeof(RecordRestriction),
+                     typeof(RestrictedRecord), typeof(RecordAccessGrant), typeof(VictimPseudonym), typeof(IncidentArrestLink),
+                     typeof(IncidentCitationLink),
+                 })
+            Assert.True(InterfaceEngineSaveGuard.IsRecordContent(db.Model.FindEntityType(type)!), type.Name);
+        foreach (var record in InterfaceEngineSaveGuard.Records)
+            Assert.True(InterfaceEngineSaveGuard.IsRecordContent(db.Model.FindEntityType(record)!), record.Name);
+
         // The engine's own rows are not.
-        Assert.False(Shared.Infrastructure.Persistence.InterfaceEngineSaveGuard.IsRecordContent(model.FindEntityType(typeof(InterfaceMessage))!));
-        Assert.False(Shared.Infrastructure.Persistence.InterfaceEngineSaveGuard.IsRecordContent(model.FindEntityType(typeof(InterfaceMessageContent))!));
-        Assert.False(Shared.Infrastructure.Persistence.InterfaceEngineSaveGuard.IsRecordContent(model.FindEntityType(typeof(InterfaceConnection))!));
+        foreach (var type in new[] { typeof(InterfaceMessage), typeof(InterfaceMessageAttempt), typeof(InterfaceMessageContent), typeof(InterfaceConnection) })
+            Assert.False(InterfaceEngineSaveGuard.IsRecordContent(db.Model.FindEntityType(type)!), type.Name);
     }
 
     private async Task SetAgencySettingAsync(string key, string value)

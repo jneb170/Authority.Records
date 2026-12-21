@@ -238,6 +238,22 @@ public sealed class InterfaceMessageTests
     }
 
     [Fact]
+    public void An_error_no_try_can_mend_fails_it_at_once_with_its_reason()
+    {
+        var message = Received();
+        Assert.True(message.Claim(Now, 10));
+
+        message.FailedForGood("Changed in the database.", Now.AddSeconds(1));
+
+        Assert.Equal(InterfaceMessageOutcome.Failed, message.Outcome);
+        Assert.Equal("Changed in the database.", message.OutcomeReason);
+        Assert.Equal(Now.AddSeconds(1), message.ProcessedUtc);
+        Assert.Null(message.ProcessingStartedUtc);
+        var attempt = Assert.Single(message.AttemptHistory);
+        Assert.Equal((InterfaceAttemptResult.Error, "Changed in the database."), (attempt.Result, attempt.Reason));
+    }
+
+    [Fact]
     public void A_try_that_cannot_decide_yet_gives_its_claim_back_without_counting_and_waits()
     {
         var message = Received();

@@ -1547,7 +1547,8 @@ public static class SettingsCatalog
             ConfigurationKeys.MinInterfaceKeyLifetimeDays, ConfigurationKeys.MaxInterfaceKeyLifetimeDays, ConfigurationKeys.DefaultInterfaceKeyLifetimeDays,
             legalBasis: "CJIS Security Policy IA-5 f: authenticators changed at least every year; AC-2(3): a key unused for 90 days is disabled."),
         InterfaceWholeNumber(ConfigurationKeys.InterfaceSendTries, "Tries before a message is marked failed",
-            "How many times a message the other system did not take is tried before it is marked failed for a person to look at.",
+            "How many times a message is tried before it is marked failed for a person to look at: one the other system did not " +
+            "take, and one received that could not be processed because of an error on our side.",
             ConfigurationKeys.MinInterfaceSendTries, ConfigurationKeys.MaxInterfaceSendTries, ConfigurationKeys.DefaultInterfaceSendTries),
         InterfaceWholeNumber(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "Minutes without an answer before the alert",
             "How many minutes a connection goes without an answer before the banner and the count in the menu show it. The alert is in the " +

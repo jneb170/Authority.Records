@@ -45,8 +45,9 @@ public sealed class InboundMessageWorkerOptions
 /// PR 5a's: until then a message read is held with <see cref="InterfaceHeldCause.NoMapping"/>.
 /// </para>
 /// <para>
-/// Our own error (the content cannot be opened, the connector fails) ends the try: the message waits and is tried again until
-/// the tries run out, then is <see cref="InterfaceMessageOutcome.Failed"/>. Nothing of the content reaches a log line, an
+/// Our own error (the content's key cannot be read or is not in the ring, the connector fails) ends the try: the message
+/// waits and is tried again until the tries run out, then is <see cref="InterfaceMessageOutcome.Failed"/>. Content that fails
+/// its integrity check fails at once, with a critical log line: no other try could read it. Nothing of the content reaches a log line, an
 /// outcome or a try's reason: an exception met while the content is open is logged by its type alone, since its message can
 /// quote what it failed to read. The opened content is cleared when the try ends.
 /// </para>
@@ -62,9 +63,21 @@ public sealed class InboundMessageWorker(
     TimeProvider time,
     ILogger<InboundMessageWorker> logger) : BackgroundService
 {
-    /// <summary>A try's reason when the content could not be opened. The protector's own words are in the log, by key id.</summary>
+    /// <summary>A try's reason when the key that protects the content cannot be read here (its Data Protection key is missing).</summary>
     public const string ContentNotOpenedReason =
         "Its content could not be opened on this server (the key that protects it cannot be read). It is tried again.";
+
+    /// <summary>A try's reason when the content names a key the ring does not have (an older copy of the accounts database).</summary>
+    public const string ContentKeyUnknownReason =
+        "Its content names a key this server's key ring does not have (the accounts database may be an older copy). It is tried again.";
+
+    /// <summary>
+    /// The reason a message failed at once because its stored content failed its integrity check: changed, or moved from
+    /// another message, in the database. A retry cannot succeed.
+    /// </summary>
+    public const string ContentNotAuthenticReason =
+        "Its stored content failed its integrity check (it was changed, or moved from another message, in the database). It " +
+        "cannot be read and is not tried again: treat it as a suspected security incident.";
 
     /// <summary>A try's reason when the connector failed while reading.</summary>
     public const string ConnectorFailedReason =
@@ -206,16 +219,20 @@ public sealed class InboundMessageWorker(
         catch (Exception ex)
         {
             // Its type only, never the exception itself: met while the content was open, its message can quote it.
-            var reason = ex switch
+            var (reason, retry) = ex switch
             {
-                FieldProtectionException => ContentNotOpenedReason,
-                ConnectorFailedException => ConnectorFailedReason,
-                _ => NotSavedReason,
+                FieldProtectionException { Reason: FieldProtectionFailure.KeyUnreadable } => (ContentNotOpenedReason, true),
+                FieldProtectionException { Reason: FieldProtectionFailure.KeyUnknown } => (ContentKeyUnknownReason, true),
+                FieldProtectionException => (ContentNotAuthenticReason, false),
+                ConnectorFailedException => (ConnectorFailedReason, true),
+                _ => (NotSavedReason, true),
             };
-            logger.LogError("Interface message {MessageId} on connection {ConnectionId}: try {Try} failed with {ErrorType}{Detail}.",
+            logger.Log(retry ? LogLevel.Error : LogLevel.Critical,
+                "Interface message {MessageId} on connection {ConnectionId}: try {Try} failed with {ErrorType}{Detail}.",
                 due.Id, message.ConnectionId, message.Attempts, (ex as ConnectorFailedException)?.InnerType ?? ex.GetType().FullName,
                 ex is FieldProtectionException protection ? $" ({protection.Reason}, key {protection.KeyId})" : string.Empty);
-            return await MarkTryFailedAsync(due, message.Attempts, reason, tries);
+            // Content that fails its integrity check fails at once: no other try can read it.
+            return await MarkTryFailedAsync(due, message.Attempts, reason, tries, retry);
         }
     }
 
@@ -331,7 +348,7 @@ public sealed class InboundMessageWorker(
     /// Records the failed try in a scope of its own, so nothing of the failed one is saved with it. Not cut short by the host
     /// stopping (a few seconds at most): the try failed on our side, and a stop is not what ended it.
     /// </summary>
-    private async Task<bool> MarkTryFailedAsync(Due due, int attempt, string reason, int tries)
+    private async Task<bool> MarkTryFailedAsync(Due due, int attempt, string reason, int tries, bool retry)
     {
         try
         {
@@ -347,7 +364,10 @@ public sealed class InboundMessageWorker(
             // Still this try's claim: not one another worker took over after it ran out.
             if (message is null || message.Outcome != InterfaceMessageOutcome.Waiting || message.ProcessingStartedUtc is null || message.Attempts != attempt)
                 return false;
-            message.TryFailed(reason, tries, time.GetUtcNow().UtcDateTime);
+            if (retry)
+                message.TryFailed(reason, tries, time.GetUtcNow().UtcDateTime);
+            else
+                message.FailedForGood(reason, time.GetUtcNow().UtcDateTime);
             await db.SaveChangesAsync(cancellationToken);
             return message.Outcome == InterfaceMessageOutcome.Failed;
         }

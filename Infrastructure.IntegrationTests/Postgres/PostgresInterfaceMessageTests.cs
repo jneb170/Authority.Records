@@ -99,6 +99,28 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task One_source_identifier_handed_in_several_times_at_once_is_stored_once_on_postgres()
+    {
+        var connection = await ConnectionAsync();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var handovers = Enumerable.Range(0, 6).Select(async i =>
+        {
+            await start.Task;
+            return await ReceiveAsync(connection, $"Copy {i}", "CAD-RACE");
+        }).ToList();
+        start.SetResult();
+        var receipts = await Task.WhenAll(handovers).WaitAsync(TimeSpan.FromMinutes(1));
+
+        // Whichever lost (the look-up or the unique index), each answers with the one message stored.
+        Assert.Single(receipts, r => !r.AlreadyHad);
+        Assert.Single(receipts.Select(r => r.MessageId).Distinct());
+        await using var read = Database.CreateAppContext();
+        Assert.Equal(1, await read.InterfaceMessages.IgnoreQueryFilters().CountAsync(m => m.ConnectionId == connection.Id));
+        Assert.Equal(1, await read.InterfaceMessageContents.CountAsync());
+    }
+
+    [PostgresFact]
     public async Task Two_workers_claiming_one_message_at_once_conflict_on_postgres()
     {
         var connection = await ConnectionAsync();

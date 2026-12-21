@@ -363,6 +363,16 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
         return wait < LongestWait ? wait : LongestWait;
     }
 
+    /// <summary>
+    /// The try ends in an error no other try can mend (stored content that fails its integrity check): it is
+    /// <see cref="InterfaceMessageOutcome.Failed"/> at once, with <paramref name="reason"/>, whatever tries are left.
+    /// </summary>
+    public void FailedForGood(string reason, DateTime nowUtc)
+    {
+        EnsureTrying();
+        AddAttempt(InterfaceAttemptResult.Error, reason, ProcessingStartedUtc!.Value, nowUtc, mappingVersion: null);
+        Fail(nowUtc, reason);
+    }
 
     /// <summary>A message is a log, never soft deleted: its own rules clear it.</summary>
     public override void SoftDelete(Guid userId) =>

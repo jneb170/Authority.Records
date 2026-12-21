@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using Modules.Records.Application.Abstractions;
@@ -75,12 +74,7 @@ public sealed class FieldProtector(FieldKeyRing ring) : IFieldProtector
         RequireContext(context);
         var key = await ring.CurrentAsync(FieldKeyPurposes.Digest, cancellationToken);
         // The context's length first, so no context and value pair can be read as another (domain separation).
-        var contextBytes = Encoding.UTF8.GetBytes(context);
-        var data = new byte[4 + contextBytes.Length + value.Length];
-        BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(0, 4), contextBytes.Length);
-        contextBytes.CopyTo(data, 4);
-        value.Span.CopyTo(data.AsSpan(4 + contextBytes.Length));
-        return key.Digest(data);
+        return key.Digest(Encoding.UTF8.GetBytes(context), value.Span);
     }
 
     public async Task<bool> NeedsNewKeyAsync(ReadOnlyMemory<byte> protectedValue, CancellationToken cancellationToken = default)
