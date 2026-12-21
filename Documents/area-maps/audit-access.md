@@ -78,8 +78,8 @@ Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 627-768 | `SaveChangesAsync` (627), `Collect` (748), `ApplyAsync` (761) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1390-1434 | `ApplyGlobalFilters` (1390) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 629-772 | `SaveChangesAsync` (629), `Collect` (752), `ApplyAsync` (765) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1394-1438 | `ApplyGlobalFilters` (1394) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-60 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 135-259 | `Collect` (135), `ApplyAsync` (259) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |

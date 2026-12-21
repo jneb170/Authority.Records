@@ -470,6 +470,10 @@ Who may see a deleted record (roadmap 1.3, D30): only a holder of its type's del
 
 Moved to `Documents/architecture/record-restrictions.md#record-restrictions-roadmap-13-pr-4b-and-4c`.
 
+### Field protection (roadmap 1.6 D13; built by 1G.0 PR 2)
+
+A value that must not be readable in the database is encrypted through `IFieldProtector` (`Shared.Infrastructure/Security/`): AES-256-GCM under the current field key, the key id and a fresh nonce stored with the value, bound to its place by a context string, so a value copied to another row does not open. Keys are generated, kept in the accounts database (`FieldKeys`) wrapped by Data Protection, kept by id after rotation, and never configured by the host; a read that cannot be done fails closed and names the key only. Keyed digests (`DigestAsync`) come from a separate key that does not rotate. Used by the interface engine's message content (`Documents/specs/1G.0-interface-engine.md`, "As built: PR 2"); 1.6 PR 3a uses the same ring for Social Security numbers.
+
 ### Optimistic Concurrency (`RowVersion`)
 
 `AggregateRoot.RowVersion` is a `byte[]` updated to `Guid.NewGuid().ToByteArray()` on every `SaveChangesAsync` call (via `UpdateRowVersions`). EF Core uses this as a concurrency token. `OutboxMessage` also carries a `RowVersion` token used by `OutboxProcessor` to claim messages without duplicate processing.
