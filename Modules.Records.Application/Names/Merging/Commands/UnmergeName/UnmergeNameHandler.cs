@@ -277,8 +277,9 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
         }
         kept += photoIds.Count - photos.Count;
 
-        // The files the merge moved go back under the references they had (roadmap 1.8, D35), every agency's; only the user's
-        // agency's are counted (D11). One moved on since (a later merge of the survivor) stays where it is.
+        // The files the merge moved go back under the references they had (roadmap 1.8, D35), every agency's, and are counted
+        // nowhere, as the merge did not count them: a count could tell of another agency's files (D11), of a protected victim's
+        // name's files the user may not see (D12 b) or of removed ones. One moved on since (a later merge of the survivor) stays.
         var fileEntries = merge.EntriesOf(NameMergeEntryKinds.Attachment).Where(e => e.ItemId is not null).ToList();
         if (fileEntries.Count > 0)
         {
@@ -287,7 +288,6 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
                 .Where(a => a.JurisdictionId == jurisdictionId && fileIds.Contains(a.Id))
                 .ToListAsync(cancellationToken);
-            var agencyId = _tenantProvider.GetAgencyId();
             foreach (var entry in fileEntries)
             {
                 var file = files.FirstOrDefault(a => a.Id == entry.ItemId);
@@ -295,7 +295,6 @@ public sealed class UnmergeNameHandler : IRequestHandler<UnmergeNameCommand, Unm
                 var moved = file is { OwnerType: AttachmentOwnerTypes.Name } && file.OwnerId == survivorId && sequence > 0;
                 if (moved)
                     file!.MoveToName(retiredId, sequence, merge.Id, userId);
-                Count(moved, file?.AgencyId == agencyId);
             }
         }
 

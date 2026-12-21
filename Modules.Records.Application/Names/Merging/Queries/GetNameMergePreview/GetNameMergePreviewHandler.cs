@@ -2,6 +2,7 @@ using System.Globalization;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.DTOs;
@@ -163,9 +164,15 @@ public sealed class GetNameMergePreviewHandler : IRequestHandler<GetNameMergePre
             ? await _db.Warrants.WhereVisibleTo(access).CountAsync(w => w.SubjectNameId == name.Id, cancellationToken)
             : null;
 
-        // The reviewer's agency's files only (the agency filter), as the name's attachments list shows them (roadmap 1.8, D35).
-        var attachments = await _db.Attachments.CountAsync(
-            a => a.OwnerType == AttachmentOwnerTypes.Name && a.OwnerId == name.Id, cancellationToken);
+        // The reviewer's agency's files only (the agency filter), as the name's attachments list shows them (roadmap 1.8, D35):
+        // a protected victim's name's files the list leaves out for this reviewer are not counted either (D12 b).
+        var files = await _db.Attachments.AsNoTracking()
+            .Where(a => a.OwnerType == AttachmentOwnerTypes.Name && a.OwnerId == name.Id)
+            .ToListAsync(cancellationToken);
+        var withholding = files.Count == 0
+            ? AttachmentWithholding.None
+            : await AttachmentWithholding.ForOwnersAsync(_db, _currentUser, [(AttachmentOwnerTypes.Name, name.Id)], cancellationToken);
+        var attachments = files.Count(a => !withholding.LeavesOut(a));
 
         return new NameMergeSideDto(
             name.Id, name.RecordNumber, name.NameType, DisplayName(name), name.DateOfBirth,

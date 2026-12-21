@@ -90,6 +90,13 @@ public sealed class AddAttachmentHandler(
             try
             {
                 var sequence = await NextSequenceAsync(request.OwnerType, request.OwnerId, cancellationToken);
+                // A merge that retired the name while the file was checked and scanned has moved its files away: a file saved
+                // here now would take a number the unmerge needs back (D4, D35). Asked after the number, so the window left is
+                // that of one save.
+                if (request.OwnerType == AttachmentOwnerTypes.Name && await db.Names.AsNoTracking()
+                        .AnyAsync(n => n.Id == request.OwnerId && n.MergedIntoNameId != null, cancellationToken))
+                    throw new DomainException("name.merged",
+                        "This name was merged into another record while the file was being added. Add it to the surviving record.");
                 attachment = new AttachmentFactory().Create(
                     tenant.GetJurisdictionId(), tenant.GetAgencyId(), request.OwnerType, request.OwnerId, sequence,
                     details, file, scanStatus, tenant.GetUserId());

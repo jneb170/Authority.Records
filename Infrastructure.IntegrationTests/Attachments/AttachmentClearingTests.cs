@@ -20,6 +20,7 @@ using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -380,6 +381,31 @@ public sealed class AttachmentClearingTests : MasterIndexHarness, IAsyncLifetime
         ActWith(NonHolder);
         Assert.Empty((await Send(new GetAttachmentsByOwnerQuery(AttachmentOwnerTypes.Name, survivor))).Items);
         await Assert.ThrowsAsync<AttachmentWithheldException>(() => Send(new GetAttachmentQuery(file.Id)));
+    }
+
+    [Fact]
+    public async Task The_merge_preview_does_not_count_a_protected_victims_name_files_for_a_reviewer_who_may_not_see_them()
+    {
+        var report = await ReportAsync();
+        await AddAsync(AttachmentOwnerTypes.Name, report.VictimNameId, "Injury photo");
+        await PseudonymAsync(report.VictimInvolvement);
+        var other = await CreateNameAsync("Pseudovictim", "Alma", Adult);
+        long victimNumber, otherNumber;
+        await using (var db = CreateDb())
+        {
+            victimNumber = await db.Names.Where(n => n.Id == report.VictimNameId).Select(n => n.RecordNumber).SingleAsync();
+            otherNumber = await db.Names.Where(n => n.Id == other).Select(n => n.RecordNumber).SingleAsync();
+        }
+
+        async Task<int> CountedAsync()
+        {
+            var preview = (await Send(new GetNameMergePreviewQuery(victimNumber, otherNumber)))!;
+            return new[] { preview.First, preview.Second }.Single(s => s.NameId == report.VictimNameId).Attachments;
+        }
+
+        Assert.Equal(1, await CountedAsync());
+        ActWith(NonHolder);
+        Assert.Equal(0, await CountedAsync());
     }
 
     [Fact]

@@ -299,7 +299,9 @@ public sealed class AttachmentIndexOwnerTests : MasterIndexHarness, IAsyncLifeti
         }
 
         ActAs(UserA, AgencyA);
-        await Send(new UnmergeNameCommand(merged.MergeId, "Different people after all"));
+        var unmerged = await Send(new UnmergeNameCommand(merged.MergeId, "Different people after all"));
+        // Files are counted nowhere: a count could tell of another agency's files, or of ones the user may not see.
+        Assert.Equal((0, 0), (unmerged.ItemsMovedBack, unmerged.ItemsKept));
 
         Assert.Equal([(onSurvivor.Id, "NAME-A1")], (await ListAsync(AttachmentOwnerTypes.Name, survivor)).Select(a => (a.Id, a.Reference)));
         Assert.Equal([(first.Id, "NAME-A1"), (second.Id, "NAME-A2")],
