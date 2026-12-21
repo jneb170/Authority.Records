@@ -1,8 +1,8 @@
 using Modules.Records.Application.Abstractions.Audit;
 using System.Globalization;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -47,11 +47,8 @@ public sealed class GetLocationMapSettingsHandler(
             : (await jurisdictionConfiguration.GetByJurisdictionIdAsync(jurisdictionId, cancellationToken))?.GoogleMapsApiKey;
 
         var agencyId = tenantProvider.GetAgencyId();
-        var start = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.MapStartCoordinates)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-        var (latitude, longitude) = ParseStart(start);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var (latitude, longitude) = ParseStart(settings.Effective(ConfigurationKeys.MapStartCoordinates));
 
         return new LocationMapSettingsDto(string.IsNullOrWhiteSpace(key) ? null : key, latitude, longitude);
     }

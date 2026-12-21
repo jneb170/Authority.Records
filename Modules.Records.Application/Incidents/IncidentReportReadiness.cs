@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -16,13 +17,8 @@ public static class IncidentReportReadiness
     public static async Task<IReadOnlyList<string>> GetRequiredAsync(
         IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        var value = await db.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.IncidentRequiredFields)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return IncidentReportRequirements.FromSetting(value);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        return IncidentReportRequirements.FromSetting(settings.Effective(ConfigurationKeys.IncidentRequiredFields));
     }
 
     public static async Task<IncidentReportFacts> GetFactsAsync(

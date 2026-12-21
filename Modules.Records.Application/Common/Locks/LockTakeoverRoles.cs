@@ -1,5 +1,5 @@
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Common.Locks;
@@ -83,13 +83,8 @@ public static class LockTakeoverRoles
     public static async Task<IReadOnlyList<string>> ResolveAsync(
         IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        var value = await db.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.LockTakeoverRoles)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return value is not null && TryParse(value, out var roles, out _) ? roles : Default;
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        return TryParse(settings.Effective(ConfigurationKeys.LockTakeoverRoles), out var roles, out _) ? roles : Default;
     }
 
     /// <summary>

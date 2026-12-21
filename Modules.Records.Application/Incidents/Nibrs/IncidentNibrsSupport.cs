@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Names.Merging;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -76,11 +77,9 @@ public static class IncidentNibrsSupport
         if (AgencyLocalTime.FromStored(occurredUtc, incident.OccurredOnOffsetMinutes, incident.TimeZoneId) is { } stored)
             return stored.Local;
 
-        var zoneId = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.AgencyId == incident.AgencyId && c.Key == ConfigurationKeys.TimeZoneId)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-        return TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(occurredUtc, DateTimeKind.Utc), AgencyTimeZone.FromConfigValue(zoneId));
+        var settings = await AgencySettings.ReadAsync(db, incident.AgencyId, cancellationToken);
+        return TimeZoneInfo.ConvertTimeFromUtc(
+            DateTime.SpecifyKind(occurredUtc, DateTimeKind.Utc), AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)));
     }
 
     /// <summary>

@@ -1,5 +1,8 @@
+using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
@@ -228,6 +231,30 @@ public sealed class PseudonymAuditLogTests : MasterIndexHarness
         ActInRole(RoleNames.Command);
         rows = (await RowsAsync()).ToDictionary(r => r.Id);
         Assert.All(naming, r => Assert.True(rows[r.Id].VictimPseudonymWithheld, $"{r.RecordType} {r.ActionType}"));
+    }
+
+    /// <summary>
+    /// The viewer of every jurisdiction goes by each agency's own settings. Read as the settings of an agency of the
+    /// reader's jurisdiction they would be unknown, and so Texas's: always on.
+    /// </summary>
+    [Fact]
+    public async Task A_reader_of_another_jurisdiction_goes_by_the_agencys_own_setting()
+    {
+        await ReportAsync();
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        Assert.False(await MayHideAsync());
+
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.PseudonymOnScreens, PseudonymScreens.On));
+        Assert.True(await MayHideAsync());
+
+        async Task<bool> MayHideAsync()
+        {
+            using var scope = Provider.CreateScope();
+            await using var db = new SqliteTestAppDbContext(
+                scope.ServiceProvider.GetRequiredService<DbContextOptions<SqliteTestAppDbContext>>(),
+                new TestTenantProvider(Guid.NewGuid()), new TestDomainEventDispatcher());
+            return (await AuditLogPseudonyms.ForAsync(db, ((IApplicationDbContext)db).Access, user: null, jurisdictionId: null, CancellationToken.None)).MayHide;
+        }
     }
 
     [Fact]
