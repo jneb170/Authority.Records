@@ -652,7 +652,11 @@ contacts in place of member links, and no gang data, which is left to its own it
 
 ### Phase 7: cross-index query
 
-- One search across all five indices that returns every related record.
+- One search across all five indices that returns every related record. Built as roadmap 1.14
+  (`Documents/specs/1.14-search-across-indices.md`): one box over the name (persons and organizations, the latter
+  since 1.14 PR 6 by 1.13's organization name, type and closed date), location, vehicle and property indices and the
+  reports. Its rows carry no related record (its D9, the owner's decision of 7 December 2026, question 7): each
+  record's own page lists its links under the pseudonym, juvenile and restriction rules.
 - A relationships page for each new index, matching the existing ones.
 - Index-to-index links: person to person, person to place, person to vehicle, person to
   organization. Associates and relatives (moved here from phase 2) are person-to-person links

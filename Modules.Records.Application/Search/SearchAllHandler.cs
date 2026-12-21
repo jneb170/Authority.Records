@@ -98,7 +98,9 @@ public sealed class SearchAllHandler(
         var names = sources.Any(s => s is NameSearchSource)
             ? await ScreenPseudonyms.ForNameSearchAsync(db, user, cancellationToken, settings)
             : NameSearchScreen.NoName;
-        var context = new SearchContext(db, access, jurisdictionId, term, settings, today, names);
+        // The type as stored, whatever its letter case (the validator refused one that is no type).
+        var context = new SearchContext(db, access, jurisdictionId, term, settings, today, names,
+            OrganizationTypes.Find(request.OrganizationType), request.OrganizationTypeNotRecorded);
 
         // Without a kind each group shows the agency's number and says whether there are more (A9); with one, that group
         // is counted to the cap and paged.

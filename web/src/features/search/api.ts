@@ -7,6 +7,7 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import type { components } from '../../api/schema.gen';
+import { organizationTypeNotRecorded } from '../names/api';
 
 export type SearchResult = components['schemas']['SearchAllResult'];
 export type SearchGroup = components['schemas']['SearchResultGroupDto'];
@@ -32,13 +33,26 @@ export interface SearchParams {
   kind?: SearchKind | undefined;
   page: number;
   size: number;
+  /**
+   * The organizations' type filter (1.14 PR 6, roadmap 1.13): a type's code, or `none` for those whose type is not
+   * recorded (`organizationTypeNotRecorded`, as the Names list writes it). Sent with the organizations' kind only.
+   */
+  org?: string | undefined;
+}
+
+/** The type filter as the search takes it: a type's code or "not recorded", with the organizations' kind only. */
+export function organizationTypeFilter(p: Pick<SearchParams, 'kind' | 'org'>) {
+  if (p.kind !== 'Organization' || !p.org) return {};
+  return p.org === organizationTypeNotRecorded ? { organizationTypeNotRecorded: true } : { organizationType: p.org };
 }
 
 export const searchKeys = {
   all: ['search'] as const,
-  // Without a kind the page is not sent, so it is not part of the key.
+  // Without a kind the page is not sent, so it is not part of the key; nor is the type filter with another kind.
   run: (p: SearchParams) =>
-    p.kind ? (['search', p.term, p.kind, p.page, p.size] as const) : (['search', p.term] as const),
+    p.kind
+      ? (['search', p.term, p.kind, p.page, p.size, (p.kind === 'Organization' && p.org) || ''] as const)
+      : (['search', p.term] as const),
 };
 
 export const searchQuery = (p: SearchParams) =>
@@ -48,7 +62,9 @@ export const searchQuery = (p: SearchParams) =>
       unwrap(() =>
         api.POST('/api/v1/search', {
           signal,
-          body: p.kind ? { term: p.term, kind: p.kind, page: p.page, pageSize: p.size } : { term: p.term },
+          body: p.kind
+            ? { term: p.term, kind: p.kind, page: p.page, pageSize: p.size, ...organizationTypeFilter(p) }
+            : { term: p.term },
         }),
       ),
     // Never by itself (A7): the screen reads what `runSearch` fetched.
@@ -70,7 +86,8 @@ export const runSearch = (client: QueryClient, p: SearchParams) =>
 /** Each kind's group heading, and the word "More …" uses. */
 export const kindLabels: Record<SearchKind, string> = {
   Person: 'Persons',
-  Organization: 'Businesses',
+  // Roadmap 1.13 (owner decision 6): a business is stored as "Business", and the screens say "Organization".
+  Organization: 'Organizations',
   Location: 'Locations',
   Vehicle: 'Vehicles',
   Property: 'Property',
@@ -101,7 +118,7 @@ export function searchItemHref(item: Pick<SearchItem, 'kind' | 'recordId'>): str
   return area ? `/app/${area}/${item.recordId}` : undefined;
 }
 
-/** The kinds searched, in words, for "nothing found": "persons, businesses and locations". */
+/** The kinds searched, in words, for "nothing found": "persons, organizations and locations". */
 export function kindList(kinds: readonly string[]): string {
   const words = kinds.map((k) => kindLabel(k).toLowerCase());
   if (words.length <= 1) return words.join('');

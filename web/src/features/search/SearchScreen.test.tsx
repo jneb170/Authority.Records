@@ -16,7 +16,14 @@ vi.mock('../../routes/base', async () => {
   return { signedInRoute: root.route };
 });
 
-type Body = { term: string; kind?: string; page?: number; pageSize?: number };
+type Body = {
+  term: string;
+  kind?: string;
+  page?: number;
+  pageSize?: number;
+  organizationType?: string;
+  organizationTypeNotRecorded?: boolean;
+};
 type Answer = { data?: unknown; error?: unknown; status?: number };
 const sent: Body[] = [];
 let answer: (body: Body) => Answer | Promise<Answer> = () => ({ data: result([]) });
@@ -29,6 +36,17 @@ vi.mock('../../api/client', async (original) => ({
       const a = await answer(body);
       const status = a.status ?? 200;
       return { data: a.data, error: a.error, response: { ok: status < 400, status, url: path } };
+    },
+    // The organization types' labels (1.13), which the organizations' rows and type filter read.
+    GET: async (path: string) => {
+      expect(path).toBe('/api/v1/names/organization-types');
+      return {
+        data: [
+          { code: 'Business', label: 'Business' },
+          { code: 'School', label: 'School' },
+        ],
+        response: { ok: true, status: 200, url: path },
+      };
     },
   },
 }));
@@ -188,7 +206,7 @@ describe('the search screen', () => {
     mount();
     await searchFor('zzyzx');
     expect(await screen.findByText('Nothing you can open matches.', { selector: 'p:not([role])' })).toBeVisible();
-    expect(screen.getByText('Searched persons, businesses and incidents.')).toBeInTheDocument();
+    expect(screen.getByText('Searched persons, organizations and incidents.')).toBeInTheDocument();
   });
 
   it('opens one kind with "More", paged in the URL, and goes back to every kind', async () => {
@@ -228,6 +246,115 @@ describe('the search screen', () => {
     expect(router.state.location.search).toEqual({});
     // Every kind's first rows were still in memory: shown from there, not searched (and audited) again.
     expect(sent).toHaveLength(3);
+  });
+
+  it('shows an organization’s type and closed date, and filters their own view by type, kept in the URL as a code', async () => {
+    const arcade = item('Organization', 30, {
+      title: 'Plano Video Arcade',
+      matchedOn: 'Name',
+      organizationType: 'Business',
+      closedOn: '2025-08-31',
+    });
+    const lanes = item('Organization', 31, { title: 'Plano Lanes', matchedOn: 'Name' });
+    const school = item('Organization', 32, {
+      title: 'Plano Senior High',
+      matchedOn: 'Name',
+      organizationType: 'School',
+    });
+    answer = (body) =>
+      body.kind
+        ? {
+            data: result(
+              [
+                {
+                  kind: 'Organization',
+                  items: body.organizationTypeNotRecorded
+                    ? [lanes]
+                    : body.organizationType
+                      ? [school]
+                      : [arcade, lanes, school],
+                },
+              ],
+              ['Organization'],
+            ),
+          }
+        : {
+            data: result(
+              [{ kind: 'Organization', items: [arcade, lanes], count: 12, countIsCapped: true }],
+              ['Person', 'Organization'],
+            ),
+          };
+    const { router } = mount();
+    const user = await searchFor('plano');
+
+    const organizations = await screen.findByRole('region', { name: 'Organizations, more than 12' });
+    const rowOf = (name: string) => {
+      const row = within(organizations).getByRole('link', { name }).closest('li');
+      if (!row) throw new Error(`No row for ${name}`);
+      return row;
+    };
+    const arcadeRow = rowOf('Plano Video Arcade');
+    expect(arcadeRow).toHaveTextContent('Business');
+    expect(within(arcadeRow).getByText('Closed on Aug 31, 2025')).toBeInTheDocument();
+    expect(within(organizations).getByRole('link', { name: 'Plano Video Arcade' })).toHaveAttribute(
+      'href',
+      `/app/names/${arcade.recordId}`,
+    );
+    const lanesRow = rowOf('Plano Lanes');
+    expect(within(lanesRow).getByText('Type not recorded')).toBeInTheDocument();
+    expect(within(lanesRow).queryByText(/Closed on/)).toBeNull();
+    // The filter is in the organizations' own view only.
+    expect(screen.queryByRole('button', { name: /Organization type/ })).toBeNull();
+
+    await user.click(within(organizations).getByRole('button', { name: 'More organizations' }));
+    await user.click(await screen.findByRole('button', { name: /Organization type/ }));
+    await user.click(screen.getByRole('option', { name: 'Type not recorded' }));
+    expect(await screen.findByRole('region', { name: 'Organizations, 1' })).toHaveTextContent('Plano Lanes');
+    expect(router.state.location.search).toEqual({ kind: 'Organization', org: 'none' });
+
+    await user.click(screen.getByRole('button', { name: /Organization type/ }));
+    await user.click(screen.getByRole('option', { name: 'School' }));
+    expect(await screen.findByRole('link', { name: 'Plano Senior High' })).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ kind: 'Organization', org: 'School' });
+    expect(router.state.location.href).not.toMatch(/plano/i);
+    expect(sent).toEqual([
+      { term: 'plano' },
+      { term: 'plano', kind: 'Organization', page: 1, pageSize: 50 },
+      { term: 'plano', kind: 'Organization', page: 1, pageSize: 50, organizationTypeNotRecorded: true },
+      { term: 'plano', kind: 'Organization', page: 1, pageSize: 50, organizationType: 'School' },
+    ]);
+
+    // Back to the type not recorded: still in memory, so shown without a search; and every kind drops the filter.
+    act(() => router.history.back());
+    expect(await screen.findByRole('link', { name: 'Plano Lanes' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'All kinds' }));
+    expect(await screen.findByRole('region', { name: 'Organizations, more than 12' })).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({});
+    expect(sent).toHaveLength(4);
+  });
+
+  it('reads the type filter from the URL only with the organizations’ kind', async () => {
+    mount([
+      { pathname: '/search?kind=Person&org=School', state: { typedSearch: { search: { term: 'plano', run: 1 } } } },
+    ]);
+    await waitFor(() => expect(sent).toEqual([{ term: 'plano', kind: 'Person', page: 1, pageSize: 50 }]));
+    expect(screen.queryByRole('button', { name: /Organization type/ })).toBeNull();
+  });
+
+  it('shows a type typed into the address in another letter case as chosen', async () => {
+    answer = () => ({ data: result([{ kind: 'Organization', items: [] }], ['Organization']) });
+    mount([
+      {
+        pathname: '/search?kind=Organization&org=school',
+        state: { typedSearch: { search: { term: 'plano', run: 1 } } },
+      },
+    ]);
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { term: 'plano', kind: 'Organization', page: 1, pageSize: 50, organizationType: 'school' },
+      ]),
+    );
+    expect(await screen.findByRole('button', { name: /Organization type/ })).toHaveTextContent('School');
   });
 
   it('sends "All kinds" when its results are no longer in memory', async () => {

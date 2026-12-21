@@ -66,8 +66,20 @@ internal static class NameSearchFilter
         var term = NameSearchTerm.Read(criteria.NameContains, match.Today);
         return term.IsEmpty
             ? null
-            : NameSearchMatcher.IsSoundsLikeOnly(match, term, string.IsNullOrWhiteSpace(criteria.NameType) ? null : criteria.NameType);
+            : NameSearchMatcher.IsSoundsLikeOnly(match, term, criteria.MatchedNameType());
     }
+
+    /// <summary>
+    /// The name type the term is read for: the criteria's own, or, without one, an organization's where a filter keeps
+    /// organizations alone (a type, "type not recorded", an identifier), so the term is read as an organization's name
+    /// wherever only organizations are searched (1.14 PR 6). Null, a name of any type, otherwise.
+    /// </summary>
+    private static string? MatchedNameType(this NameSearchCriteria criteria) =>
+        !string.IsNullOrWhiteSpace(criteria.NameType) ? criteria.NameType
+        : !string.IsNullOrWhiteSpace(criteria.OrganizationType) || criteria.OrganizationTypeNotRecorded
+            || !string.IsNullOrWhiteSpace(criteria.IdentifierValue)
+            ? Domain.Common.NameTypes.Business
+            : null;
 
     /// <param name="match">The matcher's context; required when <see cref="NeedsMatcher"/> is true.</param>
     /// <param name="identifierNameIds">The organizations holding the criteria's identifier
@@ -87,7 +99,7 @@ internal static class NameSearchFilter
         {
             ArgumentNullException.ThrowIfNull(match);
             var term = NameSearchTerm.Read(criteria.NameContains, match.Today);
-            query = term.IsEmpty ? query.Where(_ => false) : query.Matching(match, term, nameType);
+            query = term.IsEmpty ? query.Where(_ => false) : query.Matching(match, term, criteria.MatchedNameType());
         }
 
         if (criteria.SexId.HasValue)

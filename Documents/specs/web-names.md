@@ -95,7 +95,10 @@ Search-first (issue #211): the page opens on the search form, with the results b
   John" for a surname and first name, a date or year of birth beside the name, digits alone
   the record number, and with the agency's sounds-like setting on, a person whose name sounds
   like it, listed after the others. A fragment from inside a word ("ann" in Joanne) no longer
-  matches (this closes gap 13).
+  matches (this closes gap 13). Where only organizations are listed (type `Business`, or a
+  filter that keeps organizations alone), the term is read as an organization's name (1.14
+  PR 6): legal-form words such as "Co" or "Inc" left out, a final S dropped, and several
+  words typed whole matching a trade name, as the search box's organizations group does.
 - **No identifier in the name box.** An SSN shape, or a run of five or more digits (a
   licence, FBI or local number), typed into the wrong box would go into the address: the
   screen refuses it as an error on the field and points to the driver's licence search. Business

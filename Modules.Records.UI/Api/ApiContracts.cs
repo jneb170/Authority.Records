@@ -1235,13 +1235,27 @@ public sealed record PropertySerialSearchRequest(string? Fragment, int? Page = n
 /// <param name="Kind">One of <see cref="Modules.Records.Application.Search.SearchKinds.All"/> to page that group alone; none for every group the caller reads.</param>
 /// <param name="Page">1-based, with <see cref="Kind"/>. A page past the last is empty.</param>
 /// <param name="PageSize">Rows per page with <see cref="Kind"/>, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
-public sealed record SearchRequest(string? Term, string? Kind = null, int? Page = null, int? PageSize = null)
+/// <param name="OrganizationType">
+/// Organizations of this type only, one of <c>GET /names/organization-types</c> (roadmap 1.13): narrows the Organization
+/// group alone, so it is sent with that kind or none.
+/// </param>
+/// <param name="OrganizationTypeNotRecorded">Organizations whose type is not recorded only; not with <see cref="OrganizationType"/>.</param>
+public sealed record SearchRequest(
+    string? Term,
+    string? Kind = null,
+    int? Page = null,
+    int? PageSize = null,
+    string? OrganizationType = null,
+    bool? OrganizationTypeNotRecorded = null)
 {
     public Modules.Records.Application.Search.SearchAllQuery ToQuery() =>
-        new(Term ?? string.Empty, Kind, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
+        new(Term ?? string.Empty, Kind, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize,
+            string.IsNullOrWhiteSpace(OrganizationType) ? null : OrganizationType, OrganizationTypeNotRecorded == true);
 
     // The term stays out of logs.
-    public override string ToString() => $"{nameof(SearchRequest)} {{ Kind = {Kind}, Page = {Page}, PageSize = {PageSize} }}";
+    public override string ToString() =>
+        $"{nameof(SearchRequest)} {{ Kind = {Kind}, Page = {Page}, PageSize = {PageSize}, OrganizationType = {OrganizationType}, "
+        + $"OrganizationTypeNotRecorded = {OrganizationTypeNotRecorded} }}";
 }
 
 /// <summary>

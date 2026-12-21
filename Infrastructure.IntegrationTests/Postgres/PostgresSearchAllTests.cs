@@ -101,28 +101,53 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
             (Of("NameReadModels", "LastOrBusinessName", "name", 4580), SearchKinds.Organization, SearchVolumeFixture.IdOf("name", 4580)),
             // A year beside a business name is a word of the name (the plan only).
             (Of("NameReadModels", "LastOrBusinessName", "name", 4580) + " 1999", SearchKinds.Organization, null),
+            // PR 6: an organization's legal-form and article words left out, and (the plan only) a final S read as its
+            // organization form, which a key must equal.
+            ($"The {Of("NameReadModels", "LastOrBusinessName", "name", 4580)} Co.", SearchKinds.Organization, SearchVolumeFixture.IdOf("name", 4580)),
+            (Of("NameReadModels", "LastOrBusinessName", "name", 4580) + "s", SearchKinds.Organization, null),
+            // Two words: each word's set also holds the keys the words joined start or equal (an alias's), the plan only.
+            ($"{Of("NameReadModels", "LastOrBusinessName", "name", 4580)} Pharmacy", SearchKinds.Organization, null),
             ("Johnson P", SearchKinds.Person, null),
             (Of("NameReadModels", "LastOrBusinessName", "name", g)[..^1] + "x", SearchKinds.Person, null),
         ];
 
-        foreach (var (term, kind, expected) in terms)
+        // PR 6: the organizations alone, narrowed to those whose type is not recorded (every business of the fixture), and to
+        // a type none has (the plan only).
+        var filtered = new (string Term, string? Type, bool NotRecorded, Guid? Expected)[]
         {
-            await SearchAsync(term); // the first run of a shape compiles its queries
-            var (result, elapsed, commands) = await SearchAsync(term);
-            output.WriteLine($"{term}: {elapsed.TotalMilliseconds:F0} ms, {commands.Count} statements");
+            (Of("NameReadModels", "LastOrBusinessName", "name", 4580), null, true, SearchVolumeFixture.IdOf("name", 4580)),
+            (Of("NameReadModels", "LastOrBusinessName", "name", 4580), OrganizationTypes.School, false, null),
+        };
 
-            Assert.True(expected is null || result.Groups.SingleOrDefault(r => r.Kind == kind)?.Items.Any(i => i.RecordId == expected) == true,
-                $"\"{term}\" did not find the {kind} it was taken from.");
-            Assert.True(elapsed < TimeSpan.FromSeconds(2), $"\"{term}\" took {elapsed.TotalSeconds:F2} s.");
-            var searching = commands.Where(c => SearchedTables.Any(t => c.Text.Contains($"\"{t}\"", StringComparison.Ordinal))).ToList();
-            Assert.NotEmpty(searching);
-            foreach (var command in searching)
-            {
-                var plan = Explain(command);
-                foreach (var table in SearchedTables)
-                    Assert.False(plan.Contains($"Seq Scan on \"{table}\"", StringComparison.Ordinal),
-                        $"\"{term}\" scans {table}:\n{command.Text}\n{plan}");
-            }
+        foreach (var (term, kind, expected) in terms)
+            await CheckAsync(term, kind, expected, () => SearchAsync(term));
+        foreach (var (term, type, notRecorded, expected) in filtered)
+            await CheckAsync(term, SearchKinds.Organization, expected,
+                () => SearchAsync(term, SearchKinds.Organization, organizationType: type, organizationTypeNotRecorded: notRecorded));
+    }
+
+    /// <summary>
+    /// Runs a search twice (the first compiles its queries) and checks the second: it found the record a term was taken
+    /// from, took under two seconds, and no statement of it scans a searched table.
+    /// </summary>
+    private async Task CheckAsync(
+        string term, string kind, Guid? expected, Func<Task<(SearchAllResult Result, TimeSpan Elapsed, List<CapturedCommand> Commands)>> search)
+    {
+        await search();
+        var (result, elapsed, commands) = await search();
+        output.WriteLine($"{term}: {elapsed.TotalMilliseconds:F0} ms, {commands.Count} statements");
+
+        Assert.True(expected is null || result.Groups.SingleOrDefault(r => r.Kind == kind)?.Items.Any(i => i.RecordId == expected) == true,
+            $"\"{term}\" did not find the {kind} it was taken from.");
+        Assert.True(elapsed < TimeSpan.FromSeconds(2), $"\"{term}\" took {elapsed.TotalSeconds:F2} s.");
+        var searching = commands.Where(c => SearchedTables.Any(t => c.Text.Contains($"\"{t}\"", StringComparison.Ordinal))).ToList();
+        Assert.NotEmpty(searching);
+        foreach (var command in searching)
+        {
+            var plan = Explain(command);
+            foreach (var table in SearchedTables)
+                Assert.False(plan.Contains($"Seq Scan on \"{table}\"", StringComparison.Ordinal),
+                    $"\"{term}\" scans {table}:\n{command.Text}\n{plan}");
         }
     }
 
@@ -290,7 +315,8 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
 
     /// <param name="held">The permissions held (<see cref="Reads"/> by default), each at <paramref name="scopeOf"/>'s scope or agency-wide.</param>
     private async Task<(SearchAllResult Result, TimeSpan Elapsed, List<CapturedCommand> Commands)> SearchAsync(
-        string term, string? kind = null, IReadOnlySet<string>? held = null, Func<string, PermissionScope?>? scopeOf = null)
+        string term, string? kind = null, IReadOnlySet<string>? held = null, Func<string, PermissionScope?>? scopeOf = null,
+        string? organizationType = null, bool organizationTypeNotRecorded = false)
     {
         held ??= Reads;
         var database = fixture.Database;
@@ -304,7 +330,9 @@ public sealed class PostgresSearchAllTests(SearchVolumeFixture fixture, ITestOut
         var handler = new SearchAllHandler(db, new TestTenantProvider(database.TenantId, database.AgencyId), new ReadsUser(held));
 
         var clock = Stopwatch.StartNew();
-        var result = await handler.Handle(new SearchAllQuery(term, kind), CancellationToken.None);
+        var result = await handler.Handle(
+            new SearchAllQuery(term, kind, OrganizationType: organizationType, OrganizationTypeNotRecorded: organizationTypeNotRecorded),
+            CancellationToken.None);
         return (result, clock.Elapsed, capture.Commands);
     }
 

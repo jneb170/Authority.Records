@@ -6,7 +6,8 @@ namespace Modules.Records.Application.Tests.Search;
 
 /// <summary>
 /// Roadmap 1.14, D16: the term stays readable in the audit row with SSN-shaped runs made tokens, its plate, VIN or
-/// serial and date-of-birth readings are written as tokens beside it, and no log line holds it.
+/// serial and date-of-birth readings are written as tokens beside it, and no log line holds it; the organization type
+/// filter (PR 6) is a code, kept as it is.
 /// </summary>
 public sealed class SearchAllQueryAuditTests
 {
@@ -49,6 +50,16 @@ public sealed class SearchAllQueryAuditTests
         Assert.DoesNotContain("ZZZ", logged);
         Assert.DoesNotContain("Garcia", logged);
         Assert.Contains("Vehicle", logged);
+    }
+
+    [Fact]
+    public void The_organization_type_filter_is_kept_readable_as_a_code_and_in_the_log_line()
+    {
+        var request = new SearchAllQuery("Plano", SearchKinds.Organization, 1, 50, "School");
+        var criteria = AuditCriteria.Serialize(request, new KindTokenizer());
+        Assert.Contains("\"OrganizationType\":\"School\"", criteria);
+        Assert.Contains("OrganizationType = School", request.ToString());
+        Assert.DoesNotContain("Plano", request.ToString());
     }
 
     [Fact]

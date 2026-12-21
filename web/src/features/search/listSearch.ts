@@ -42,6 +42,13 @@ export const searchUrl = z.object({
     .refine((n) => (pageSizes as readonly number[]).includes(n))
     .optional()
     .catch(undefined),
+  // The organizations' type filter (1.14 PR 6): a type's code or `none`, a short word as the Names list's `org` is. An
+  // unknown code is the server's to refuse (400). Read only with the organizations' kind (withDefaults).
+  org: z
+    .string()
+    .regex(/^[A-Za-z]{1,40}$/)
+    .optional()
+    .catch(undefined),
 });
 export type SearchUrl = z.infer<typeof searchUrl>;
 
@@ -58,6 +65,7 @@ export function withDefaults(s: SearchUrl & SearchTyped): SearchScreenParams {
     kind: s.kind,
     page: s.kind ? (s.page ?? 1) : 1,
     size: s.kind ? (s.size ?? 50) : 50,
+    org: s.kind === 'Organization' ? s.org : undefined,
     run: s.run === 1,
   };
 }

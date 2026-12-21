@@ -12,6 +12,8 @@ namespace Modules.Records.Application.Search;
 /// there are more; with one, that group alone, paged, up to <see cref="SearchAllHandler.KindCap"/> results. A group whose
 /// type the caller does not read is not searched and not listed in <see cref="SearchAllResult.SearchedKinds"/>, so the
 /// answer names nothing but the caller's own access. A search is complete or it fails (D15).
+/// <see cref="OrganizationType"/> or <see cref="OrganizationTypeNotRecorded"/> narrows the organizations group alone
+/// (1.14 PR 6, the 1.13 type filter): the organizations of that type, or those whose type is not recorded.
 /// </summary>
 /// <remarks>
 /// <see cref="Term"/> stays readable in the audit row with SSN- and phone-shaped runs made tokens (D16), and the three
@@ -25,7 +27,9 @@ public sealed record SearchAllQuery(
     [property: AuditRedact(AuditMask.FreeText)] string Term,
     [property: AuditKeep] string? Kind = null,
     int PageNumber = 1,
-    int PageSize = ListPaging.DefaultPageSize) : IRequest<SearchAllResult>
+    int PageSize = ListPaging.DefaultPageSize,
+    [property: AuditKeep] string? OrganizationType = null,
+    bool OrganizationTypeNotRecorded = false) : IRequest<SearchAllResult>
 {
     // The audit's readings take any whole date as a date of birth; the handler's takes only one on or before the
     // agency's today. A future date typed is rare, and its token names nothing the term does not.
@@ -46,7 +50,8 @@ public sealed record SearchAllQuery(
     public DateTime? DateOfBirthToken => Reading?.DateOfBirth?.ToDateTime(TimeOnly.MinValue);
 
     public override string ToString() =>
-        $"{nameof(SearchAllQuery)} {{ Kind = {Kind}, PageNumber = {PageNumber}, PageSize = {PageSize} }}";
+        $"{nameof(SearchAllQuery)} {{ Kind = {Kind}, PageNumber = {PageNumber}, PageSize = {PageSize}, "
+        + $"OrganizationType = {OrganizationType}, OrganizationTypeNotRecorded = {OrganizationTypeNotRecorded} }}";
 }
 
 /// <summary>The groups a search answers with, in the order they are shown (D2): one code a group.</summary>
@@ -123,6 +128,14 @@ public sealed record SearchResultGroupDto(
 /// beside it as on the incident's screens (one of them, the same each time, for a victim with pseudonyms on several
 /// incidents, as the screens show one); null otherwise, and where the screens give the reader none to show.
 /// </param>
+/// <param name="OrganizationType">
+/// An organization's type (roadmap 1.13, D2: one of <c>OrganizationTypes</c>), null when it is not recorded and on every
+/// other kind's row (1.14 PR 6).
+/// </param>
+/// <param name="ClosedOn">
+/// The day an organization closed or stopped operating (1.13, D5), on the agency's calendar; such a row is listed after the
+/// open ones it ranks with. Null for an open one and on every other kind's row.
+/// </param>
 public sealed record SearchResultItemDto(
     string Kind,
     Guid RecordId,
@@ -133,7 +146,9 @@ public sealed record SearchResultItemDto(
     string? Status,
     string MatchedOn,
     bool SoundsLike = false,
-    string? Pseudonym = null) : IAuditSubject
+    string? Pseudonym = null,
+    string? OrganizationType = null,
+    DateOnly? ClosedOn = null) : IAuditSubject
 {
     // A case's number is its incident's, so a case is named by its id alone, as everywhere else in the audit trail.
     public AuditSubject GetAuditSubject() => Kind == SearchKinds.Case

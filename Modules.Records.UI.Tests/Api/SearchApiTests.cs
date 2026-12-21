@@ -219,9 +219,65 @@ public sealed class SearchApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         foreach (var code in new[] { ApiProblems.SearchTimeoutCode, ApiProblems.SearchRebuildingCode, ApiProblems.SearchBusyCode, ApiProblems.AuditUnavailableCode })
             Assert.Contains(code, description);
 
-        // The body is the client's four fields; the query's audit tokens are worked out from the term, never sent.
+        // The body is the client's fields; the query's audit tokens are worked out from the term, never sent.
         var request = document.GetProperty("components").GetProperty("schemas").GetProperty("SearchRequest").GetProperty("properties");
-        Assert.Equal(["kind", "page", "pageSize", "term"], request.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(["kind", "organizationType", "organizationTypeNotRecorded", "page", "pageSize", "term"],
+            request.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        var item = document.GetProperty("components").GetProperty("schemas").GetProperty("SearchResultItemDto").GetProperty("properties");
+        Assert.True(item.TryGetProperty("organizationType", out _));
+        Assert.True(item.TryGetProperty("closedOn", out _));
+    }
+
+    /// <summary>
+    /// 1.14 PR 6 over HTTP: the organization type filter narrows the Organization group to a type or to those not recorded,
+    /// as the query does; each row carries the type and the closed date; and a filter the validator refuses is a 400 keyed
+    /// by its field.
+    /// </summary>
+    [Fact]
+    public async Task The_organization_type_filter_narrows_the_organizations_and_each_row_carries_the_type_and_closed_date()
+    {
+        var account = await UserAsync(RoleNames.Officer);
+        using var officer = await host.SignedInAsync(account);
+        var word = UniqueWord();
+        // The closed one is first by name, so its place after the open one is the closed date's doing.
+        var hardware = await CreateOrganizationAsync(officer, $"{word} Appliances", "Business");
+        var academy = await CreateOrganizationAsync(officer, $"{word} Studio", null);
+        var version = (await JsonAsync(await officer.GetAsync($"/api/v1/names/{hardware}"))).GetProperty("version").GetGuid();
+        await JsonAsync(await officer.PutAsync($"/api/v1/names/{hardware}/organization",
+            new { organizationType = "Business", closedOn = "2025-08-31", expectedVersion = version }));
+
+        var typed = await SearchAsync(officer, new { term = word, kind = SearchKinds.Organization, organizationType = "business" });
+        Assert.Equal(Serialize(await host.SendAsAsync(account, new SearchAllQuery(word, SearchKinds.Organization, 1, ListPaging.DefaultPageSize, "business"))),
+            typed.GetRawText());
+        var row = Assert.Single(Items(typed, SearchKinds.Organization));
+        Assert.Equal((hardware, "Business", "2025-08-31"),
+            (row.GetProperty("recordId").GetGuid(), row.GetProperty("organizationType").GetString(), row.GetProperty("closedOn").GetString()));
+
+        var unrecorded = await SearchAsync(officer, new { term = word, organizationTypeNotRecorded = true });
+        Assert.Equal([academy], Ids(unrecorded, SearchKinds.Organization));
+        var academyRow = Assert.Single(Items(unrecorded, SearchKinds.Organization));
+        Assert.Equal((JsonValueKind.Null, JsonValueKind.Null),
+            (academyRow.GetProperty("organizationType").ValueKind, academyRow.GetProperty("closedOn").ValueKind));
+        Assert.Equal([academy, hardware], Ids(await SearchAsync(officer, new { term = word, kind = SearchKinds.Organization }), SearchKinds.Organization));
+
+        foreach (var (body, field) in new (object, string)[]
+        {
+            (new { term = word, kind = SearchKinds.Organization, organizationType = "Gang" }, "OrganizationType"),
+            (new { term = word, organizationType = "School", organizationTypeNotRecorded = true }, "OrganizationTypeNotRecorded"),
+            (new { term = word, kind = SearchKinds.Person, organizationType = "School" }, "Kind"),
+        })
+        {
+            var refused = await Problem.ReadAsync(await officer.PostAsync("/api/v1/search", body), HttpStatusCode.BadRequest);
+            Assert.Equal("validation", Problem.Code(refused));
+            Assert.True(refused.GetProperty("errors").TryGetProperty(field, out _), refused.GetRawText());
+        }
+    }
+
+    private static async Task<Guid> CreateOrganizationAsync(ApiClient client, string name, string? type)
+    {
+        var created = await JsonAsync(await client.PostAsync("/api/v1/names",
+            new { nameType = "Business", lastOrBusinessName = name, organizationType = type }), HttpStatusCode.Created);
+        return created.GetProperty("name").GetProperty("id").GetGuid();
     }
 
     internal static string UniqueWord()
