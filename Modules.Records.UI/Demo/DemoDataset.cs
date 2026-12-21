@@ -362,6 +362,12 @@ internal static partial class DemoDataset
         // otherwise never open a report they wrote. The report types stay at the recommended default (not written, so not
         // pinned). The seeded submissions give a visitor someone else's reports to approve or return.
         (ConfigurationKeys.ReportApprovalMode, ReportApprovalModes.SelfApproval),
+        // Where to make a compliment or complaint, printed on the Texas citation (CCP art. 2B.0053(b)(4)). Made up so that
+        // none can be used: 555-0100 is a number set aside for fiction, ZIP code 00000 is no post office's, and the
+        // .example domain never resolves.
+        (ConfigurationKeys.CitationComplaintPhone, "972-555-0100"),
+        (ConfigurationKeys.CitationComplaintMailingAddress, "Office of Professional Standards, 100 Example Street, Demo City, TX 00000"),
+        (ConfigurationKeys.CitationComplaintEmail, "compliments.complaints@police.example"),
     ];
 
     /// <summary>

@@ -11,6 +11,7 @@ const targets: Record<string, string[]> = {
   DefendantName: [field('sLastOrBusinessName'), 'citation-defendant-title'],
   DefendantAddress: [field('sPrimaryAddress'), 'citation-defendant-title'],
   DefendantDateOfBirth: [field('sDateOfBirth'), 'citation-defendant-title'],
+  DefendantRaceOrEthnicity: [field('sRaceId'), field('sEthnicityId'), 'citation-defendant-title'],
   DriversLicense: [field('sDriversLicenseNumber'), 'citation-defendant-title'],
   Offense: [field('fPrimary'), field('violationFlags'), field('description'), 'citation-violation-title'],
   // Met only by the source and the section together: the source comes first.

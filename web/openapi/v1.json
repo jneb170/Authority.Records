@@ -5810,6 +5810,24 @@
       },
       "CitationPrintNoticesDto": {
         "properties": {
+          "complaintEmail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complaintMailingAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complaintPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "fineAlternatives": {
             "type": [
               "null",
@@ -5821,6 +5839,10 @@
               "null",
               "string"
             ]
+          },
+          "raceOrEthnicityCategory": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
@@ -19487,6 +19509,13 @@
               "string"
             ]
           },
+          "ethnicityId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "eyeColorId": {
             "format": "uuid",
             "type": [
@@ -19698,6 +19727,13 @@
             ]
           },
           "driversLicenseStateId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ethnicityId": {
             "format": "uuid",
             "type": [
               "null",
@@ -43957,7 +43993,7 @@
         ]
       },
       "put": {
-        "description": "Needs arrest.write. The arrest's edit rules apply: free on a draft, your lock afterwards (409); a closed arrest's are not changed. Blank fields take the arrest's suggestions: without name.read nothing from the name index, only the arrest's own record of the person (no ethnicity). Required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422.",
+        "description": "Needs arrest.write. The arrest's edit rules apply: free on a draft, your lock afterwards (409); a closed arrest's are not changed. Blank fields take the arrest's suggestions: without name.read nothing from the name index, only the arrest's own record of the person (its age, sex and race, not its ethnicity). Required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422.",
         "parameters": [
           {
             "in": "path",
@@ -47168,7 +47204,7 @@
     },
     "/api/v1/citations/print-notices": {
       "get": {
-        "description": "Both are null outside Texas: another state's citation never carries a Texas notice.",
+        "description": "The two notices are null outside Texas: another state's citation never carries a Texas notice. raceOrEthnicityCategory says whether the RACE box prints the state's combined race-or-ethnicity category, and the three compliment and complaint contacts are the agency's, each null when not set or outside a state whose law asks for them.",
         "responses": {
           "200": {
             "content": {
@@ -48000,7 +48036,7 @@
         ]
       },
       "put": {
-        "description": "Needs citation.write. The citation's edit rules apply: free on a draft, your lock afterwards (409); an issued citation can still be corrected. Blank fields take the citation's suggestions: without name.read nothing from the name index, only the citation's own record of the person (no ethnicity). Required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422. typeOfArrest is always S for a citation and must be left blank.",
+        "description": "Needs citation.write. The citation's edit rules apply: free on a draft, your lock afterwards (409); an issued citation can still be corrected. Blank fields take the citation's suggestions: without name.read nothing from the name index, only the citation's own record of the person (its age, sex and race, not its ethnicity). Required fields may stay blank, as the check lists them. A value the FBI could never accept is a 400 or a 422. typeOfArrest is always S for a citation and must be left blank.",
         "parameters": [
           {
             "in": "path",
