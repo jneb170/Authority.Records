@@ -363,6 +363,8 @@ public static class SettingsCatalog
                           "its first validation falls due. NCIC validates wanted person records 60 to 90 days after entry; the agency's " +
                           "CJIS Systems Agency's manual governs.",
             Kind = SettingKind.WholeNumber,
+            // NCIC validates on a schedule the agency may shorten and never lengthen (the CSA manual governs): sooner is stricter.
+            StricterIs = Stricter.Lower,
             Minimum = WarrantValidationLimits.MinFirstDays,
             Maximum = WarrantValidationLimits.MaxFirstDays,
             DefaultFor = _ => ConfigurationKeys.DefaultWarrantFirstValidationDays.ToString(),
@@ -379,6 +381,8 @@ public static class SettingsCatalog
             Description = "How many months after its last validation an active warrant falls due again. NCIC validates wanted person " +
                           "records every year; an agency may validate more often.",
             Kind = SettingKind.WholeNumber,
+            // NCIC validates on a schedule the agency may shorten and never lengthen (the CSA manual governs): sooner is stricter.
+            StricterIs = Stricter.Lower,
             Minimum = WarrantValidationLimits.MinMonths,
             Maximum = WarrantValidationLimits.MaxMonths,
             DefaultFor = _ => ConfigurationKeys.DefaultWarrantValidationMonths.ToString(),

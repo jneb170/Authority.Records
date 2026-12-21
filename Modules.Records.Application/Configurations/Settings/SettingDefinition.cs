@@ -151,7 +151,10 @@ public sealed record SettingDefinition
     /// </summary>
     public SettingLayers Layers { get; init; } = SettingLayers.Agency;
 
-    /// <summary>A rule (the default) or an experience setting, which only <see cref="SettingLayers.Role"/> and <see cref="SettingLayers.User"/> may hold (D3).</summary>
+    /// <summary>
+    /// A rule (the default) or an experience setting (D3). Only an experience setting may be held by a
+    /// <see cref="SettingLayers.Role"/> or a <see cref="SettingLayers.User"/>; both kinds may be held by the region and the agency.
+    /// </summary>
     public SettingPurpose Purpose { get; init; } = SettingPurpose.Rule;
 
     /// <summary>
@@ -250,14 +253,21 @@ public sealed record SettingDefinition
     }
 
     /// <summary>
-    /// Where the value comes from when the agency stores none: the state when its default or its floor makes the value
-    /// differ from the product's (<see cref="StateProfile.Unknown"/>, no state's rules), otherwise the product. A state floor
-    /// the product's default already meets is the product's.
+    /// Where the value comes from when the agency stores none, or stores one the reader replaces: the state when its default
+    /// makes the value differ from the product's (<see cref="StateProfile.Unknown"/>, no state's rules), or when the value is
+    /// the state's floor (<see cref="StateMinimum"/>), which the agency cannot go below whatever the product's default is;
+    /// otherwise the product. A state floor the product's default is above is the product's.
     /// </summary>
-    public SettingSource InheritedSource(StateProfile state) =>
-        string.Equals(Resolve(null, state), Resolve(null, StateProfile.Unknown), StringComparison.Ordinal)
+    public SettingSource InheritedSource(StateProfile state)
+    {
+        var value = Resolve(null, state);
+        if (StateMinimum?.Invoke(state) is { } floor
+            && string.Equals(value, floor.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
+            return SettingSource.State;
+        return string.Equals(value, Resolve(null, StateProfile.Unknown), StringComparison.Ordinal)
             ? SettingSource.Default
             : SettingSource.State;
+    }
 
     public string? LegalBasis(StateProfile state) => LegalBasisFor?.Invoke(state);
 

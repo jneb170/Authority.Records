@@ -54,6 +54,8 @@ public sealed class SettingLayerRulesTests
                 [ConfigurationKeys.PasswordMinimumLength] = (Stricter.Higher, null),
                 [ConfigurationKeys.AuditAccessRetentionDays] = (Stricter.Higher, null),
                 [ConfigurationKeys.InterfaceKeyLifetimeDays] = (Stricter.Lower, null),
+                [ConfigurationKeys.WarrantFirstValidationDays] = (Stricter.Lower, null),
+                [ConfigurationKeys.WarrantValidationMonths] = (Stricter.Lower, null),
             }.OrderBy(p => p.Key, StringComparer.Ordinal),
             declared.OrderBy(p => p.Key, StringComparer.Ordinal));
     }
@@ -101,6 +103,11 @@ public sealed class SettingLayerRulesTests
                     Assert.True(answers[0] == answers[1], $"{key} \"{value}\" in {state.Code}: {answers[0]} / {answers[1]}");
                 }
             }
+
+            // The samples reach both sides of each Texas check, so the comparison above is not of two nulls only.
+            var texasAnswers = SampleValues(d, StateProfile.Texas)
+                .Select(v => d.CheckForAgency!(d.Canonical(v), Context(StateProfile.Texas))).ToList();
+            Assert.True(texasAnswers.Any(a => a is null) && texasAnswers.Any(a => a is not null), $"{key}: the samples never pass or never fail");
         }
     }
 
@@ -195,8 +202,14 @@ public sealed class SettingLayerRulesTests
         Assert.Equal(new SettingInUse("17", SettingSource.State), texas.InUse(ConfigurationKeys.AdultCriminalAge, Context(texas.State)));
         Assert.Equal(new SettingInUse("18", SettingSource.Default), oklahoma.InUse(ConfigurationKeys.AdultCriminalAge, Context(oklahoma.State)));
 
-        // The Texas floor of 10 days the product's own default already meets is the product's, not Texas's.
-        Assert.Equal(SettingSource.Default, texas.InUse(ConfigurationKeys.CitationMinimumDaysToAppearance, Context(texas.State)).Source);
+        // The Texas floor of 10 days is Texas's, though the product's own default is also 10: the agency cannot go below it.
+        // Elsewhere there is no floor, and the same 10 is the product's.
+        Assert.Equal(new SettingInUse("10", SettingSource.State), texas.InUse(ConfigurationKeys.CitationMinimumDaysToAppearance, Context(texas.State)));
+        Assert.Equal(new SettingInUse("10", SettingSource.Default), oklahoma.InUse(ConfigurationKeys.CitationMinimumDaysToAppearance, Context(oklahoma.State)));
+
+        // A product default above the state's floor is the product's.
+        var higherDefault = SettingsCatalog.Get(ConfigurationKeys.CitationMinimumDaysToAppearance) with { DefaultFor = _ => "14", ResolveWith = null };
+        Assert.Equal(SettingSource.Default, higherDefault.InheritedSource(StateProfile.Texas));
 
         // A Texas-only notice is Texas's in Texas, and absent, the product's, elsewhere.
         Assert.Equal(SettingSource.State, texas.InUse(ConfigurationKeys.CitationFineAlternativesNotice, Context(texas.State)).Source);
@@ -231,6 +244,9 @@ public sealed class SettingLayerRulesTests
         // Under the Texas floor: refused, and the reader uses the floor instead, which is Texas's.
         Assert.NotNull(age.Validate("16", context));
         Assert.Equal(new SettingInUse("17", SettingSource.State), age.InUse("16", context));
+        var appearance = SettingsCatalog.Get(ConfigurationKeys.CitationMinimumDaysToAppearance);
+        Assert.NotNull(appearance.Validate("5", context));
+        Assert.Equal(new SettingInUse("10", SettingSource.State), appearance.InUse("5", context));
 
         // Unreadable: the default replaces it.
         Assert.Equal(SettingSource.Default, SettingsCatalog.Get(ConfigurationKeys.CaseStalledAfterDays).InUse("soon", context).Source);
@@ -295,6 +311,11 @@ public sealed class SettingLayerRulesTests
             yield return string.Join(",", d.AllowedValues.Take(2).Select(c => c.Code));
         foreach (var value in new[] { "", " ", "not a value", "-1", "0", "1", "16", "17", "30", "60", "99999", "1.5", "None" })
             yield return value;
+        // Dates, for the records release lists: the Friday before Independence Day 2026 (a Saturday), a Tuesday that is no
+        // observed holiday, and eleven days in one year (over the Texas limit of ten nonbusiness days).
+        yield return "2026-07-03";
+        yield return "2026-07-07";
+        yield return string.Join(",", Enumerable.Range(1, 11).Select(d => $"2026-08-{d:00}"));
         if (d.Minimum is { } min)
             yield return (min - 1).ToString();
         if (d.Maximum is { } max)

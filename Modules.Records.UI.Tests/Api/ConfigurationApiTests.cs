@@ -75,17 +75,27 @@ public sealed class ConfigurationApiTests(ApiTestHost host) : IClassFixture<ApiT
         Assert.Equal("State", Setting(view, ConfigurationKeys.AdultCriminalAge).GetProperty("source").GetString());
         Assert.Equal("Default", Setting(view, ConfigurationKeys.CaseSupplementIntervalDays).GetProperty("source").GetString());
 
+        Assert.Equal(JsonValueKind.Null, Setting(view, ConfigurationKeys.CaseSupplementIntervalDays).GetProperty("changedBy").ValueKind);
+
+        // The first administrator stores a value, then loses their name; a second one changes it: the name is the one who
+        // changed it last, not the one who first stored it.
         Assert.Equal(HttpStatusCode.NoContent,
             (await client.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.CaseSupplementIntervalDays}", new { value = "45" })).StatusCode);
         var supplement = Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseSupplementIntervalDays);
         Assert.Equal("Agency", supplement.GetProperty("source").GetString());
         Assert.Equal(admin.DisplayName, supplement.GetProperty("changedBy").GetString());
-        Assert.Equal(JsonValueKind.Null, Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseStalledAfterDays).GetProperty("changedBy").ValueKind);
 
         // An account with no name of its own is not named: the page never shows an e-mail address in place of a name.
         await host.ClearUserNamesAsync(admin.UserId);
         supplement = Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseSupplementIntervalDays);
         Assert.Equal(JsonValueKind.Null, supplement.GetProperty("changedBy").ValueKind);
+
+        var second = await host.CreateUserAsync(RoleNames.Admin, agencyId: ApiTestHost.AgencyB);
+        using var secondClient = await host.SignedInAsync(second);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await secondClient.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.CaseSupplementIntervalDays}", new { value = "50" })).StatusCode);
+        Assert.Equal(second.DisplayName,
+            Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseSupplementIntervalDays).GetProperty("changedBy").GetString());
     }
 
     [Fact]
