@@ -418,9 +418,14 @@ public sealed class InterfaceFileReader : IInterfaceFileReader
                 return InterfaceReading.Unreadable("The file is not well-formed XML.");
             }
 
+            // The root's children are the items when they are records of one kind: every child has the same name and at least
+            // one has fields of its own (children or attributes). Otherwise the root is the one item and its children are
+            // fields by path, so a header beside the records, or a nested part of one record, keeps its values.
             var children = root.Elements().ToList();
             IReadOnlyList<System.Xml.Linq.XElement> elements =
-                children.Count > 0 && children.Any(c => c.HasElements || c.HasAttributes) ? children : [root];
+                children.Count > 0 && children.All(c => c.Name == children[0].Name) && children.Any(c => c.HasElements || c.HasAttributes)
+                    ? children
+                    : [root];
             if (elements.Count > limits.MaxItems)
                 return InterfaceReading.Unreadable($"The file has more than {limits.MaxItems} items.");
 
@@ -434,6 +439,9 @@ public sealed class InterfaceFileReader : IInterfaceFileReader
                         break;
                     item.Add(name, attribute.Value);
                 }
+                // An item with no children of its own (<code id="1">routine</code>): its text is a field under its own name.
+                if (!elements[n].HasElements && !elements[n].IsEmpty && item.Path(null, string.Empty, elements[n].Name.LocalName) is { } own)
+                    item.Add(own, elements[n].Value);
                 Flatten(elements[n], prefix: null, item);
                 if (item.Problem is { } problem)
                     return InterfaceReading.Unreadable(problem);

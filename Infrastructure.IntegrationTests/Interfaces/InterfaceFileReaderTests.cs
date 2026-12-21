@@ -179,6 +179,28 @@ public sealed class InterfaceFileReaderTests
     }
 
     [Fact]
+    public void Xml_keeps_every_value_whether_the_roots_children_are_records_or_parts_of_one()
+    {
+        // Records of one kind with no children: each one's text is a field under its own name.
+        var codes = Read("""<codes><code id="1">routine</code><code id="2">urgent</code></codes>""");
+        Assert.Equal(2, codes.Items.Count);
+        Assert.Equal(new Dictionary<string, string?> { ["@id"] = "2", ["code"] = "urgent" }, Fields(codes, 1));
+
+        // A header beside the records: not records of one kind, so the root is one item and nothing is dropped.
+        var headed = Read("<export><generated>2026-12-21</generated><item><ref>A-1</ref></item><item><ref>A-2</ref></item></export>");
+        Assert.Equal(new Dictionary<string, string?> { ["generated"] = "2026-12-21", ["item[0].ref"] = "A-1", ["item[1].ref"] = "A-2" },
+            Fields(headed));
+        Assert.Single(headed.Items);
+
+        // One record with a nested part, and one with a repeated plain field.
+        Assert.Equal(new Dictionary<string, string?> { ["ref"] = "1", ["caller.name"] = "Pat" },
+            Fields(Read("<call><ref>1</ref><caller><name>Pat</name></caller></call>")));
+        Assert.Equal(new Dictionary<string, string?> { ["line[0]"] = "a", ["line[1]"] = "b" },
+            Fields(Read("<item><line>a</line><line>b</line></item>")));
+        Assert.Equal(new Dictionary<string, string?> { ["ref"] = "A-1" }, Fields(Read("<ref>A-1</ref>")));
+    }
+
+    [Fact]
     public void Xml_reads_the_predefined_entities_and_character_references_with_no_document_type()
     {
         var reading = Read("<item><title>Smith &amp; Sons &lt;&#65;&#x42;&gt; &quot;&apos;</title></item>");

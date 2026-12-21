@@ -35,6 +35,16 @@ public sealed class InterfaceMappingSuggestionsTests
         Assert.DoesNotContain(suggestions, s => s.From == "zzz");
     }
 
+    [Theory]
+    [InlineData("1430", "0915")] // clock times
+    [InlineData("20261221", "20261222")] // dates in digits
+    [InlineData("12212026", "12222026")]
+    public void Digits_that_are_a_clock_time_or_a_date_are_never_suggested_as_seconds_since_1970(string first, string second)
+    {
+        var sample = new[] { Item(("ref", "1"), ("time", first)), Item(("ref", "2"), ("date", second)) };
+        Assert.DoesNotContain(InterfaceMappingSuggestions.For(InterfaceMessageTypes.TestItemIn, sample), s => s.To == "occurred");
+    }
+
     [Fact]
     public void A_time_no_pattern_reads_is_left_for_the_person()
     {

@@ -35268,14 +35268,7 @@
       "SetInterfaceCrosswalkEntryRequest": {
         "properties": {
           "disposition": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/InterfaceCrosswalkDisposition"
-              }
-            ]
+            "$ref": "#/components/schemas/InterfaceCrosswalkDisposition"
           },
           "expectedRevision": {
             "format": "int64",
@@ -55529,7 +55522,7 @@
     },
     "/api/v1/interfaces/connections/{id}/crosswalks": {
       "get": {
-        "description": "Needs interface.read. One per code list of ours its mapped message types use: our codes, the answers a connection may give, and each value of theirs with its answer. unmatchedOnly=true keeps the values with no answer.",
+        "description": "Needs interface.read. One per code list of ours its mapped message types use: our codes, the answers a connection may give, and each value of theirs with its answer. unmatchedOnly=true keeps the values with no answer. A value with no answer came from a message: without interface.content it is counted, with valueHidden and no value. Always recorded in the audit log.",
         "parameters": [
           {
             "in": "path",
@@ -55571,7 +55564,7 @@
     },
     "/api/v1/interfaces/connections/{id}/crosswalks/{listKey}/entries": {
       "put": {
-        "description": "Needs interface.configure. Map to one of our codes (ourValue), unknown, not recorded, skip the message, or back to no answer. A value not met yet is added answered. expectedRevision is the entry's revision as loaded, left out for a value added: one changed meanwhile is a 409 concurrency. It takes effect for the next message processed.",
+        "description": "Needs interface.configure and interface.content (the values with no answer are content). Map to one of our codes (ourValue), unknown, not recorded, skip the message, or back to no answer (disposition is required). A value not met yet is added answered. expectedRevision is the entry's revision as loaded, left out for a value added: one changed meanwhile is a 409 concurrency. It takes effect for the next message processed.",
         "parameters": [
           {
             "in": "path",
@@ -56287,7 +56280,7 @@
     },
     "/api/v1/interfaces/connections/{id}/unmatched-codes": {
       "get": {
-        "description": "Needs interface.read. The values a crosswalk had no answer for when a message carried them: each holds its messages until it is answered and they are processed again. Nothing falls back to \"other\".",
+        "description": "Needs interface.read. The values a crosswalk had no answer for when a message carried them: each holds its messages until it is answered and they are processed again. Nothing falls back to \"other\". Each value is shown only with interface.content (valueHidden otherwise).",
         "parameters": [
           {
             "in": "path",

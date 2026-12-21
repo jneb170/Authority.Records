@@ -12,8 +12,9 @@ using Modules.Records.Domain.Entities.Interfaces;
 namespace Modules.Records.Application.Interfaces.Mapping;
 
 // A connection's crosswalks and its unmatched list (roadmap 1G.0 PR 4, D9; "Mapping and crosswalks"). One store with an owner
-// (here a connection; a legacy import project when 3.2 is built). Reading takes interface.read; answering a value
-// interface.configure. Codes, never a record or a person: reads are reference reads, answers administration, always recorded.
+// (here a connection; a legacy import project when 3.2 is built). Reading takes interface.read (a value no one has answered
+// only with interface.content as well); answering takes interface.configure and interface.content. Both are audited as
+// administration, so always recorded; the value answered is left out of the audit row.
 
 /// <summary>One of our codes a crosswalk can map to.</summary>
 public sealed record InterfaceCodeDto(string Value, string Label);
@@ -70,7 +71,7 @@ public sealed record GetInterfaceCrosswalksQuery(Guid ConnectionId, bool Unmatch
 public sealed record SetInterfaceCrosswalkEntryCommand(
     Guid ConnectionId,
     string ListKey,
-    [property: AuditRedact(AuditMask.FreeText)] string TheirValue,
+    [property: AuditRedact(AuditMask.Omit)] string TheirValue,
     InterfaceCrosswalkDisposition Disposition,
     string? OurValue,
     long? ExpectedRevision) : IRequest<long>;

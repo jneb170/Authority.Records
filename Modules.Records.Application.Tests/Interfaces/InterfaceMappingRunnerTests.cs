@@ -194,7 +194,10 @@ public sealed class InterfaceMappingRunnerTests
     [InlineData(InterfaceDatePattern.Iso8601, "1899-12-30T12:00")]
     [InlineData(InterfaceDatePattern.Iso8601, "2201-01-01T00:00Z")]
     [InlineData(InterfaceDatePattern.UnixSeconds, "-1")]
-    [InlineData(InterfaceDatePattern.UnixSeconds, "1783170300000")] // milliseconds: past 9999 and too long
+    [InlineData(InterfaceDatePattern.UnixSeconds, "1783170300000")] // milliseconds: too long
+    [InlineData(InterfaceDatePattern.UnixSeconds, "1430")] // a clock time, not 23 minutes after 1970 began
+    [InlineData(InterfaceDatePattern.UnixSeconds, "20261221")] // a date
+    [InlineData(InterfaceDatePattern.UnixSeconds, "12212026")]
     [InlineData(InterfaceDatePattern.Unspecified, "2026-07-04T13:05")]
     [InlineData(InterfaceDatePattern.Iso8601, "")]
     public void A_time_that_does_not_fit_its_pattern_or_its_years_is_not_read(InterfaceDatePattern pattern, string text) =>

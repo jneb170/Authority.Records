@@ -457,8 +457,10 @@ public static class InterfaceMappingRunner
                 utc = Local(text, Compact, zone);
                 break;
             case InterfaceDatePattern.UnixSeconds:
-                if (text.Length <= 12 && text.All(char.IsAsciiDigit) && long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
-                    && seconds <= 253_402_300_799L)
+                // Nine or ten digits only (March 1973 to 2286, then the year check): a shorter run of digits is a clock
+                // time (1430) or a date (20261221), never an instant in the early 1970s.
+                if (text.Length is 9 or 10 && text.All(char.IsAsciiDigit)
+                    && long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds))
                     utc = DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime;
                 break;
         }

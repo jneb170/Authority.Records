@@ -70,6 +70,9 @@ public sealed class InterfaceMappingApiTests(ApiTestHost host) : IClassFixture<A
 
         await JsonAsync(await admin.PutAsync($"{Connections}/{id}/crosswalks/test-item-kind/entries",
             new { theirValue = "P1", disposition = "MapTo", ourValue = "urgent" }));
+        // The answer is required: one left out never puts the value back to no answer.
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsync($"{Connections}/{id}/crosswalks/test-item-kind/entries",
+            new { theirValue = "P1", expectedRevision = 1 })).StatusCode);
         var preview = await JsonAsync(await admin.GetAsync($"{Connections}/{id}/mappings/{mappingId}/preview"));
         Assert.Equal(("Held", "UnmatchedCode", 2), (preview.GetProperty("outcome").GetString(), preview.GetProperty("heldCause").GetString(),
             preview.GetProperty("itemCount").GetInt32()));
@@ -92,6 +95,8 @@ public sealed class InterfaceMappingApiTests(ApiTestHost host) : IClassFixture<A
         Assert.Contains(rows, r => r.RequestName == "UploadInterfaceMappingSampleCommand");
         Assert.Contains(rows, r => r.RequestName == "PreviewInterfaceMappingQuery");
         Assert.Contains(rows, r => r.RequestName == "PutInterfaceMappingLiveCommand");
+        Assert.Contains(rows, r => r.RequestName == "SetInterfaceCrosswalkEntryCommand");
+        Assert.Contains(rows, r => r.RequestName == "GetInterfaceCrosswalksQuery"); // always recorded: it can show values from messages
         Assert.Equal(0, await host.AuditRowsContainingAsync(Name));
         Assert.Equal(0, await host.AuditRowsContainingAsync("found cat"));
     }

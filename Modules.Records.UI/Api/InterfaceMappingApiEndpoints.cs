@@ -11,7 +11,7 @@ namespace Modules.Records.UI.Api;
 /// "Mapping and crosswalks", "HTTP API"), under <c>/api/v1/interfaces/connections/{id}</c>. Each endpoint sends MediatR requests
 /// and decides nothing: reading takes <c>interface.read</c>; a draft, its lines, a crosswalk answer and a sample
 /// <c>interface.configure</c>; putting a mapping live <c>interface.activate</c>; opening the sample (its examples, "suggest
-/// matches", the preview) <c>interface.content</c> as well. Another agency's connection, or another connection's mapping, is a 404.
+/// matches", the preview), answering a crosswalk and seeing a value no one has answered <c>interface.content</c> as well. Another agency's connection, or another connection's mapping, is a 404.
 /// </summary>
 /// <remarks>
 /// The sample travels as the request's body, as it is (CSV, JSON or XML), not as a form: it is at most 1 MB, so it is read
@@ -113,26 +113,29 @@ public static class InterfaceMappingApiEndpoints
             .Produces<IReadOnlyList<InterfaceCrosswalkDto>>()
             .WithSummary("A connection's crosswalks")
             .WithDescription("Needs interface.read. One per code list of ours its mapped message types use: our codes, the answers a "
-                + "connection may give, and each value of theirs with its answer. unmatchedOnly=true keeps the values with no answer.");
+                + "connection may give, and each value of theirs with its answer. unmatchedOnly=true keeps the values with no answer. "
+                + "A value with no answer came from a message: without interface.content it is counted, with valueHidden and no value. "
+                + "Always recorded in the audit log.");
 
         connection.MapGet("/unmatched-codes", (Guid id, ISender sender, CancellationToken ct) =>
                 sender.Send(new GetInterfaceCrosswalksQuery(id, UnmatchedOnly: true), ct))
             .Produces<IReadOnlyList<InterfaceCrosswalkDto>>()
             .WithSummary("A connection's unmatched codes")
             .WithDescription("Needs interface.read. The values a crosswalk had no answer for when a message carried them: each holds "
-                + "its messages until it is answered and they are processed again. Nothing falls back to \"other\".");
+                + "its messages until it is answered and they are processed again. Nothing falls back to \"other\". Each value is "
+                + "shown only with interface.content (valueHidden otherwise).");
 
         connection.MapPut("/crosswalks/{listKey}/entries", async (Guid id, string listKey, SetInterfaceCrosswalkEntryRequest body, ISender sender, CancellationToken ct) =>
             {
                 await sender.Send(new SetInterfaceCrosswalkEntryCommand(id, listKey, body.TheirValue ?? "",
-                    body.Disposition ?? InterfaceCrosswalkDisposition.NoneYet, body.OurValue, body.ExpectedRevision), ct);
+                    body.Disposition, body.OurValue, body.ExpectedRevision), ct);
                 var lists = await sender.Send(new GetInterfaceCrosswalksQuery(id), ct);
                 return lists.Single(l => l.ListKey == listKey);
             })
             .Produces<InterfaceCrosswalkDto>()
             .WithSummary("Answer a value of theirs in a crosswalk")
-            .WithDescription("Needs interface.configure. Map to one of our codes (ourValue), unknown, not recorded, skip the message, or "
-                + "back to no answer. A value not met yet is added answered. expectedRevision is the entry's revision as loaded, "
+            .WithDescription("Needs interface.configure and interface.content (the values with no answer are content). Map to one of "
+                + "our codes (ourValue), unknown, not recorded, skip the message, or back to no answer (disposition is required). A value not met yet is added answered. expectedRevision is the entry's revision as loaded, "
                 + "left out for a value added: one changed meanwhile is a 409 concurrency. It takes effect for the next message processed.");
     }
 
@@ -209,7 +212,10 @@ public static class InterfaceMappingApiEndpoints
     /// <summary>The body of putting a draft live or discarding it: the revision the client loaded.</summary>
     public sealed record MappingRevisionRequest([property: JsonRequired] long ExpectedRevision);
 
-    /// <summary>The body of <c>PUT .../crosswalks/{listKey}/entries</c>.</summary>
+    /// <summary>
+    /// The body of <c>PUT .../crosswalks/{listKey}/entries</c>. The answer is required: one left out would otherwise put the value
+    /// back to no answer, holding every message that carries it.
+    /// </summary>
     public sealed record SetInterfaceCrosswalkEntryRequest(
-        string? TheirValue, InterfaceCrosswalkDisposition? Disposition, string? OurValue, long? ExpectedRevision);
+        string? TheirValue, [property: JsonRequired] InterfaceCrosswalkDisposition Disposition, string? OurValue, long? ExpectedRevision);
 }

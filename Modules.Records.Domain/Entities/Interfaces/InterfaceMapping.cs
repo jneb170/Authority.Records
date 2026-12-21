@@ -39,7 +39,10 @@ public enum InterfaceDatePattern
     /// <summary><c>20261221143000</c> or <c>202612211430</c>.</summary>
     Compact,
 
-    /// <summary>Whole seconds since 1 January 1970, UTC: an instant, so no time zone applies.</summary>
+    /// <summary>
+    /// Whole seconds since 1 January 1970, UTC, written in nine or ten digits: an instant, so no time zone applies. A
+    /// shorter run of digits is not read (it is a clock time or a date).
+    /// </summary>
     UnixSeconds,
 }
 
