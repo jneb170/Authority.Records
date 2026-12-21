@@ -490,7 +490,7 @@ jobs:
         if: always()
         run: scripts/run-local-demo.sh --stop || true
 
-  # The React app's Playwright end-to-end suite runs in parallel with the axe crawls on its own runner.
+  # The React app's Playwright end-to-end suite runs in parallel with the axe crawls, in two shards on runners of their own.
   e2e:
     name: Front-end end-to-end tests (${{ matrix.shard }}/2)
     needs: [changes, publish]
