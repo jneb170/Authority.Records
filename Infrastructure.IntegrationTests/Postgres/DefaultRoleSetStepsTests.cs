@@ -26,7 +26,8 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// 2026);</item>
 /// <item><see cref="StrayContributorGrantCleanup"/> ends the contributor grants nothing recorded explains (#512, #513);</item>
 /// <item>and, of the same kind, <see cref="EditedRoleEvidenceGrant"/> (roadmap 1.11 PR 2) and <see cref="EditedRoleInterfaceGrant"/>
-/// (roadmap 1G.0 PR 1) give edited roles the evidence and interface permissions nobody could otherwise give them.</item>
+/// (roadmap 1G.0 PR 1) give edited roles the evidence and interface permissions nobody could otherwise give them, and
+/// <see cref="EditedRoleFieldContactGrant"/> (roadmap 1.17 PR 2) the field contact ones as their defaults hold them.</item>
 /// </list>
 /// Each writes its change rows through the application, MAC'd and sealed without a break, and runs once.
 /// </summary>
@@ -463,6 +464,88 @@ public sealed class DefaultRoleSetStepsTests
         await RunAsync(h, EditedRoleInterfaceGrant.RunAsync);
         Assert.Equal(rowsNow, (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count);
         Assert.Equal("call.read incident.read records.read", (await RolesAsync(h)).Single(r => r.Id == records).Permissions);
+    }
+
+    // ---- Field contact permissions for edited roles (roadmap 1.17 PR 2) ----
+
+    [Fact]
+    public async Task On_SQLite_edited_roles_gain_the_field_contact_permissions_their_defaults_hold_once()
+    {
+        await using var h = await AuditIntegrityHarness.SqliteAsync();
+        await GrantsFieldContactsToEditedRolesAsync(h);
+    }
+
+    [PostgresFact]
+    public async Task On_PostgreSQL_edited_roles_gain_the_field_contact_permissions_their_defaults_hold_once()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await AuditIntegrityHarness.PostgresAsync(
+            records.ConnectionString, accounts.ConnectionString, () => ValueTask.CompletedTask);
+        await GrantsFieldContactsToEditedRolesAsync(h);
+    }
+
+    [Fact]
+    public void The_field_contact_step_gives_exactly_what_the_defaults_hold()
+        => Assert.Equal(
+            RoleNames.Agency.SelectMany(role => RolePermissions.For(role)
+                    .Where(p => p.StartsWith("fieldcontact.", StringComparison.Ordinal)).Select(p => (role, p, (string?)null)))
+                .Order(),
+            EditedRoleFieldContactGrant.Grants.Select(g => (g.Role, g.Permission, g.OnlyWith)).Order());
+
+    private static async Task GrantsFieldContactsToEditedRolesAsync(AuditIntegrityHarness h)
+    {
+        var jurisdiction = AuditIntegrityHarness.Jurisdiction;
+        await h.StartAllAsync();
+        var agency = Guid.NewGuid();
+        // Edited before the field contact permissions existed.
+        var officer = await EditAsync(h, jurisdiction, agency, RoleNames.Officer, ["incident.read", "incident.write@own"], Before);
+        var supervisor = await EditAsync(h, jurisdiction, agency, RoleNames.Supervisor, ["incident.read", "records.read"], Before);
+        var records = await EditAsync(h, OtherJurisdiction, Guid.NewGuid(), RoleNames.Records, ["records.read"], Before);
+        var analyst = await EditAsync(h, jurisdiction, agency, RoleNames.Analyst, ["incident.read", "records.read"], Before);
+        var admin = await EditAsync(h, jurisdiction, agency, RoleNames.Admin, ["admin.roles", "admin.users"], Before);
+        // Already holding the read: kept as it is, the rest added.
+        var command = await EditAsync(h, jurisdiction, agency, RoleNames.Command, ["fieldcontact.read", "incident.read"], Before);
+        var investigator = await EditAsync(h, jurisdiction, agency, RoleNames.Investigator, ["fieldcontact.read", "incident.read"], Before);
+        // Roles whose default has none of them (need to know).
+        var dispatcher = await EditAsync(h, jurisdiction, agency, RoleNames.Dispatcher, ["incident.read", "records.read"], Before);
+        var auditor = await EditAsync(h, jurisdiction, agency, RoleNames.Auditor, ["audit.read"], Before);
+        var technician = await EditAsync(h, jurisdiction, agency, RoleNames.EvidenceTechnician, ["incident.read", "records.read"], Before);
+
+        var before = await RolesAsync(h);
+        var rowsBefore = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count;
+        await RunAsync(h, EditedRoleFieldContactGrant.RunAsync);
+
+        var after = (await RolesAsync(h)).ToDictionary(r => r.Id, r => r.Permissions);
+        Assert.Equal("fieldcontact.read fieldcontact.write incident.read incident.write@own", after[officer]);
+        Assert.Equal("fieldcontact.delete fieldcontact.read fieldcontact.review fieldcontact.write incident.read records.read", after[supervisor]);
+        Assert.Equal("fieldcontact.manage fieldcontact.read fieldcontact.write records.read", after[records]);
+        Assert.Equal("fieldcontact.read incident.read records.read", after[analyst]);
+        Assert.Equal(
+            "admin.roles admin.users fieldcontact.delete fieldcontact.manage fieldcontact.read fieldcontact.review fieldcontact.write",
+            after[admin]);
+        Assert.Equal("fieldcontact.read fieldcontact.write incident.read", after[investigator]);
+        foreach (var untouched in new[] { command, dispatcher, auditor, technician })
+            Assert.Equal(before.Single(r => r.Id == untouched).Permissions, after[untouched]);
+
+        // One change row by the system for each role changed, MAC'd, and the chains seal without a break.
+        var added = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Skip(rowsBefore).ToList();
+        Assert.Equal(new[] { officer, supervisor, records, analyst, admin, investigator }.Order(), added.Select(a => a.AggregateId).Order());
+        Assert.All(added, a =>
+        {
+            Assert.Null(a.UserId);
+            Assert.NotNull(a.RowMac);
+            Assert.Contains("added ", a.Message);
+        });
+        await h.SealAllAsync();
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+
+        // Once: a role stripped of one afterwards keeps it off.
+        await EditAsync(h, jurisdiction, agency, RoleNames.Officer, ["incident.read", "incident.write@own"]);
+        var rowsNow = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count;
+        await RunAsync(h, EditedRoleFieldContactGrant.RunAsync);
+        Assert.Equal(rowsNow, (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count);
+        Assert.Equal("incident.read incident.write@own", (await RolesAsync(h)).Single(r => r.Id == officer).Permissions);
     }
 
     // ---- Stray contributor grants ----
