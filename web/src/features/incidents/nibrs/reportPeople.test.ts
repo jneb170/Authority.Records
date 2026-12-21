@@ -136,4 +136,30 @@ describe('reportPersonChoices', () => {
     // An offender: only c is taken.
     expect(reportPersonChoices(report, nibrs, 'offender', newEntry).map((c) => c.nameId)).toEqual(['a', 'b']);
   });
+
+  it("offers the report's organizations instead for an organization victim, with their type, and no arrest's person", () => {
+    const business = (nameId: string, role: string, seq: number, organizationType: string | null) =>
+      person(nameId, role, seq, {
+        snapshot: { nameType: 'Business', displayName: nameId.toUpperCase() } as ReportPerson['snapshot'],
+        organizationType,
+      });
+    const report = persons(
+      [
+        person('p', 'Victim', 1),
+        business('church', 'Witness', 1, 'Religious'),
+        business('store', 'Victim', 2, 'Business'),
+        business('taken', 'Victim', 3, null),
+      ],
+      [arrestee('x')],
+    );
+    const nibrs = emptyNibrs({
+      victims: [{ ...victim('v-1', 'taken'), details: { victimType: 'B', nameId: 'taken' } }],
+    });
+    expect(reportPersonChoices(report, nibrs, 'victim', { ...newEntry, organizations: true })).toEqual([
+      { nameId: 'store', label: 'STORE', detail: 'Victim 2', organizationType: 'Business' },
+      { nameId: 'church', label: 'CHURCH', detail: 'Witness 1', organizationType: 'Religious' },
+    ]);
+    // A person victim is still offered only the report's persons.
+    expect(reportPersonChoices(report, nibrs, 'victim', newEntry).map((c) => c.nameId)).toEqual(['p']);
+  });
 });

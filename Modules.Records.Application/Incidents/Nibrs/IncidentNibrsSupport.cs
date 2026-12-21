@@ -154,6 +154,16 @@ public static class IncidentNibrsSupport
         return false;
     }
 
+    /// <summary>Why a society/public or unknown victim (DE 25 S, U) is refused a name: it is no one in the index.</summary>
+    public const string VictimLinksNoNameMessage = "A society/public or unknown victim is not linked to a name.";
+
+    /// <summary>Why a person is refused as an organization victim (DE 25 B, F, G, R, O; roadmap 1.13, D17).</summary>
+    public const string OrganizationVictimMessage =
+        "Only an organization can be linked to a business, financial institution, government, religious organization or other victim.";
+
+    /// <summary>Why an organization is refused as an individual or officer victim (DE 25 I, L).</summary>
+    public const string PersonVictimMessage = "Only a person can be linked to an individual or law enforcement officer victim.";
+
     /// <summary>
     /// Fills blank victim descriptors from the linked name; what the officer entered wins. When the
     /// victim is relinked to a different name, descriptors still equal to the ones stored for the
@@ -161,6 +171,13 @@ public static class IncidentNibrsSupport
     /// replaced by the name it was merged into (see <see cref="ActiveNameIdAsync"/>). With
     /// <paramref name="fromName"/> false (a caller who may not read names, <see cref="EnsureMayLinkAsync"/>)
     /// the link is checked and resolved but nothing is read from the name record.
+    /// <para>
+    /// The name must be of the kind the victim's type is (roadmap 1.13, D17): a person for an individual or officer
+    /// (<see cref="NibrsCodes.PersonVictimTypes"/>), an organization for a business, financial institution, government,
+    /// religious organization or other victim (<see cref="NibrsCodes.OrganizationVictimTypes"/>), whose segment takes
+    /// nothing from it; a society/public or unknown victim links no name. The kind is checked whoever saves, the stored
+    /// link kept by a caller who may not read names included, so a change of type cannot leave the link on the wrong kind.
+    /// </para>
     /// </summary>
     public static async Task<IncidentVictimDetails> PrefillAsync(
         IApplicationDbContext db, Incident incident, IncidentVictimDetails details, CancellationToken cancellationToken,
@@ -169,10 +186,23 @@ public static class IncidentNibrsSupport
         if (details.NameId is not { } nameId)
             return details;
 
-        if (!NibrsCodes.PersonVictimTypes.Contains(details.VictimType))
-            throw new InvalidOperationException("Only an individual or law enforcement officer victim can be linked to a name.");
+        var organization = NibrsCodes.OrganizationVictimTypes.Contains(details.VictimType);
+        if (!organization && !NibrsCodes.PersonVictimTypes.Contains(details.VictimType))
+            throw new InvalidOperationException(VictimLinksNoNameMessage);
 
-        nameId = await ActiveNameIdAsync(db, incident, nameId, cancellationToken);
+        var linked = await ActiveNames.FindAsync(db, nameId, incident.JurisdictionId, cancellationToken)
+                     ?? throw new InvalidOperationException("That name is not in the name index.");
+        if (organization)
+        {
+            if (linked.NameType != NameTypes.Business)
+                throw new InvalidOperationException(OrganizationVictimMessage);
+            // Nothing is read from an organization: it has no age, sex, race or ethnicity (D17).
+            return details with { NameId = linked.Id };
+        }
+        if (linked.NameType != NameTypes.Person)
+            throw new InvalidOperationException(PersonVictimMessage);
+
+        nameId = linked.Id;
         if (!fromName)
             return details with { NameId = nameId };
         var name = await ReadNameAsync(db, nameId, await IncidentLocalDateAsync(db, incident, cancellationToken), allowInfantCodes: true, cancellationToken);

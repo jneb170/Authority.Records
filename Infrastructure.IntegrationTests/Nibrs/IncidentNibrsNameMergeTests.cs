@@ -105,6 +105,33 @@ public sealed class IncidentNibrsNameMergeTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task Merging_two_organizations_moves_a_business_victim_and_unmerge_moves_it_back()
+    {
+        // Roadmap 1.13 PR 6, D17: the merge's move works on the link, whatever kind of name it is.
+        var survivor = await CreateNameAsync("Walmart Neighborhood Market", null, nameType: NameTypes.Business);
+        var retired = await CreateNameAsync("Wal-Mart Neighborhood Mkt", null, nameType: NameTypes.Business);
+
+        var incidentId = await CreateIncidentAsync(open: false);
+        await Send(new SaveIncidentOffenseCommand(incidentId, null, "23C", new IncidentOffenseDetails
+        {
+            AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "12",
+        }));
+        var victimId = await Send(new SaveIncidentVictimCommand(incidentId, null, new IncidentVictimDetails
+        {
+            VictimType = "B", NameId = retired, OffenseCodes = ["23C"],
+        }));
+
+        var merged = await MergeAsync(survivor, retired);
+
+        Assert.Equal(1, merged.ReportLinksMoved);
+        Assert.Equal(survivor, (await NameIdsAsync(incidentId, victimId, Guid.Empty)).Victim);
+
+        await Send(new UnmergeNameCommand(merged.MergeId, "Two different stores"));
+
+        Assert.Equal(retired, (await NameIdsAsync(incidentId, victimId, Guid.Empty)).Victim);
+    }
+
+    [Fact]
     public async Task Merge_leaves_a_victim_when_the_incident_already_lists_the_survivor_as_a_victim()
     {
         var survivor = await CreateNameAsync("Carter", "Marcus", Dob);

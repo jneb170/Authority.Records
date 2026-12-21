@@ -65,7 +65,10 @@ internal static class NameIndexApiEndpoints
             .WithDescription("recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, "
                 + "IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty; a party also needs protection-order.write). "
                 + "Needs name.read. The report's snapshot of the person is kept; a NIBRS victim's or offender's age, sex, race and "
-                + "ethnicity become the new person's. Not from a retired name (422 name.merged).");
+                + "ethnicity become the new person's. A business, financial institution, government, religious organization or other "
+                + "NIBRS victim moves only to another organization and takes nothing from it (422 name.link.organization); an "
+                + "individual or officer victim and an offender only to a person (422 name.link.person). Not from a retired name "
+                + "(422 name.merged).");
 
         names.MapGet("/duplicates", DuplicatesAsync).Produces<NameDuplicatePageDto>()
             .WithSummary("A page of the possible duplicate queue, strongest first, with when the scan last ran")

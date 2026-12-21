@@ -109,6 +109,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
                     differs,
                     x.LinkedAtUtc)
                 {
+                    OrganizationType = canReadNames && !hidden && name.NameType == NameTypes.Business ? name.OrganizationTypeCode : null,
                     IncidentVersion = incidentVersion,
                 };
             })
@@ -170,6 +171,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
             NameId = Guid.Empty,
             NameRecordNumber = null,
             NameRecordDiffers = false,
+            OrganizationType = null,
             Pseudonym = shown.Pseudonym,
             NameWithheld = true,
             Snapshot = s is null ? null : s with

@@ -244,6 +244,17 @@ export interface PersonForm {
 export interface VictimForm extends PersonForm {
   id: string | undefined;
   type: string;
+  /**
+   * Whether the type is the user's: a stored victim's, or one chosen in the form. A new victim's type is the form's guess
+   * until then, and linking an organization replaces it with the type the organization's suggests (roadmap 1.13, D17).
+   */
+  typeChosen: boolean;
+  /**
+   * The organization of the name index a business, financial institution, government, religious organization or other
+   * victim is linked to (D17), kept apart from the person (`nameId`), so a change of type never sends one as the other.
+   */
+  organizationId: string | null;
+  organizationLabel: string | null;
   offenseCodes: string[];
   resident: string;
   officerActivity: string;
@@ -278,6 +289,9 @@ export function newVictimForm(nibrs: IncidentNibrs, lists: NibrsCodeLists): Vict
     ...noPerson,
     id: undefined,
     type: society ? rules.societyVictimType : individual,
+    typeChosen: false,
+    organizationId: null,
+    organizationLabel: null,
     offenseCodes: nibrs.offenses.length === 1 ? nibrs.offenses.map((o) => o.offenseCode) : [],
     resident: '',
     officerActivity: '',
@@ -290,12 +304,16 @@ export function newVictimForm(nibrs: IncidentNibrs, lists: NibrsCodeLists): Vict
   };
 }
 
-export function victimFormFrom(v: NibrsVictim): VictimForm {
+export function victimFormFrom(v: NibrsVictim, lists: NibrsCodeLists): VictimForm {
   const d = v.details;
+  // The link is an organization's on an organization type (D17), a person's on any other (the server links nothing else).
+  const organization = lists.rules.organizationVictimTypes.includes(d.victimType ?? '');
   return {
     id: v.id,
-    nameId: d.nameId ?? null,
-    nameLabel: v.nameDisplay ?? null,
+    nameId: organization ? null : (d.nameId ?? null),
+    nameLabel: organization ? null : (v.nameDisplay ?? null),
+    organizationId: organization ? (d.nameId ?? null) : null,
+    organizationLabel: organization ? (v.nameDisplay ?? null) : null,
     openedNameId: d.nameId ?? null,
     nameWithheld: !d.nameId && !!v.pseudonym,
     age: d.age ?? '',
@@ -303,6 +321,7 @@ export function victimFormFrom(v: NibrsVictim): VictimForm {
     race: d.race ?? '',
     ethnicity: d.ethnicity ?? '',
     type: d.victimType ?? '',
+    typeChosen: true,
     offenseCodes: [...(d.offenseCodes ?? [])],
     resident: d.residentStatus ?? '',
     officerActivity: d.officerActivity ?? '',
@@ -318,6 +337,8 @@ export function victimFormFrom(v: NibrsVictim): VictimForm {
 /** What the victim's fields depend on: its type, and the offenses it is connected to (any of them, or their union). */
 export interface VictimFields {
   isPerson: boolean;
+  /** A business, financial institution, government, religious organization or other victim: linked to an organization. */
+  isOrganization: boolean;
   isOfficer: boolean;
   usesInjury: boolean;
   /** The DE 31 values the victim's offenses allow, in the FBI's order; none when DE 31 does not apply. */
@@ -337,6 +358,7 @@ export function victimFields(
   const circumstances = lists.circumstances.codes.map((c) => c.code).filter((c) => allowed.has(c));
   return {
     isPerson: rules.personVictimTypes.includes(form.type),
+    isOrganization: rules.organizationVictimTypes.includes(form.type),
     isOfficer: form.type === rules.officerVictimType,
     usesInjury: connected.some((f) => f.usesInjury),
     circumstances,
@@ -356,9 +378,42 @@ export function victimTypeOptions(
   fields: VictimFields,
   lists: NibrsCodeLists,
 ): Option[] {
-  return lists.victimType.codes
+  const options = lists.victimType.codes
     .filter((c) => c.code !== lists.rules.officerVictimType || fields.allowsOfficer || form.type === c.code)
     .map((c) => ({ id: c.code, label: c.meaning }));
+  // No type yet (an organization with no suggested type was linked): said, until one is chosen.
+  return form.type ? options : [{ id: '', label: 'Not set' }, ...options];
+}
+
+/**
+ * The DE 25 type the code lists suggest for an organization of this type (D17: business B, financial institution F,
+ * government and law enforcement agency G, religious R), matched in any letter case as the server stores the codes; none
+ * for any other type, or none recorded.
+ */
+export function suggestedVictimType(
+  lists: NibrsCodeLists,
+  organizationType: string | null | undefined,
+): string | undefined {
+  if (!organizationType) return undefined;
+  const wanted = organizationType.toLowerCase();
+  return lists.rules.suggestedVictimTypes.find((s) => s.organizationType.toLowerCase() === wanted)?.victimType;
+}
+
+/**
+ * Linking an organization to a victim (D17). While the type is not the user's (`typeChosen`), it becomes the one the
+ * organization's type suggests, or none to choose when it suggests none (a school or a hospital is a government's or a
+ * business's, which the officer knows); a type the user chose is never changed. Nothing is copied from the organization.
+ */
+export function withOrganization(
+  form: VictimForm,
+  organization: { id: string; label: string; organizationType?: string | null | undefined } | null,
+  lists: NibrsCodeLists,
+): VictimForm {
+  if (!organization) return { ...form, organizationId: null, organizationLabel: null };
+  const linked = { ...form, organizationId: organization.id, organizationLabel: organization.label };
+  return form.typeChosen
+    ? linked
+    : { ...linked, type: suggestedVictimType(lists, organization.organizationType) ?? '' };
 }
 
 /** The offenders a victim can be related to (DE 34): every numbered one, never 00. */
@@ -377,7 +432,7 @@ export function toVictimDetails(form: VictimForm, nibrs: IncidentNibrs, lists: N
   return {
     victimType: form.type,
     offenseCodes: form.offenseCodes,
-    nameId: f.isPerson ? form.nameId : null,
+    nameId: f.isPerson ? form.nameId : f.isOrganization ? form.organizationId : null,
     age: f.isPerson ? value(form.age) : null,
     sex: f.isPerson ? value(form.sex) : null,
     race: f.isPerson ? value(form.race) : null,

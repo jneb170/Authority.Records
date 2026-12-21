@@ -146,10 +146,17 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                 var victimIncident = await _db.Incidents
                     .FirstOrDefaultAsync(i => i.Victims.Any(v => v.Id == request.RecordId), cancellationToken)
                     ?? throw NotFound();
-                var (victimFrom, victimTo) = await NibrsDescriptorsAsync(victimIncident, request.FromNameId, target, allowInfantCodes: true, cancellationToken);
+                // An organization victim (DE 25 B, F, G, R, O) moves to another organization, and nothing is read from either
+                // (roadmap 1.13, D17); a person victim to another person, whose age, sex, race and ethnicity it takes.
+                var organizationVictim = NibrsCodes.OrganizationVictimTypes.Contains(
+                    victimIncident.Victims.Single(v => v.Id == request.RecordId).VictimType);
+                var (victimFrom, victimTo) = organizationVictim
+                    ? ((NibrsNameDescriptors?)null, OrganizationTarget(target))
+                    : await NibrsDescriptorsAsync(victimIncident, request.FromNameId, target, allowInfantCodes: true, cancellationToken);
                 await EnsureNoOtherSegmentIsAsync(target.Id, jurisdictionId,
                     victimIncident.Victims.Where(v => v.Id != request.RecordId).Select(v => v.NameId),
-                    "That person is already a victim on this incident.", cancellationToken);
+                    organizationVictim ? "That organization is already a victim on this incident." : "That person is already a victim on this incident.",
+                    cancellationToken);
                 victimIncident.MoveVictimNameLink(request.RecordId, request.FromNameId, target.Id, victimFrom, victimTo, reason, _modificationContext, lockTimeout);
                 ExemptUnlessReportChanged(victimIncident);
                 await _db.SaveChangesAsync(cancellationToken);
@@ -242,16 +249,27 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
     }
 
     /// <summary>
+    /// Nothing to copy for an organization victim's new name, which must be an organization (roadmap 1.13, D17): the move
+    /// leaves the segment's reported values as they are, so it is index upkeep, as a merge's move is.
+    /// </summary>
+    private static NibrsNameDescriptors OrganizationTarget(Name target) =>
+        target.NameType == NameTypes.Business
+            ? new NibrsNameDescriptors(null, null, null, null)
+            : throw new DomainException("name.link.organization",
+                "Only an organization can be linked as a business, financial institution, government, religious organization or other NIBRS victim.");
+
+    /// <summary>
     /// The previous and the new person's descriptors on the incident date, so the move can replace
-    /// what was prefilled from the wrong person. Only a person can be a linked victim or offender.
-    /// The previous person's values come from their record as it is now (see
+    /// what was prefilled from the wrong person. Only a person can be linked as an individual or officer victim or an
+    /// offender. The previous person's values come from their record as it is now (see
     /// <see cref="Incident.MoveVictimNameLink"/>).
     /// </summary>
     private async Task<(NibrsNameDescriptors? From, NibrsNameDescriptors To)> NibrsDescriptorsAsync(
         Incident incident, Guid fromNameId, Name target, bool allowInfantCodes, CancellationToken cancellationToken)
     {
         if (target.NameType != NameTypes.Person)
-            throw new DomainException("name.link.person", "Only a person can be linked as a NIBRS victim or offender.");
+            throw new DomainException("name.link.person",
+                "Only a person can be linked as an individual or law enforcement officer NIBRS victim or as an offender.");
 
         var incidentDate = await IncidentNibrsSupport.IncidentLocalDateAsync(_db, incident, cancellationToken);
         var to = await IncidentNibrsSupport.ReadNameAsync(_db, target.Id, incidentDate, allowInfantCodes, cancellationToken);

@@ -865,7 +865,9 @@ function NameProfile({
       <NameMergeHistory nameId={name.id} editing={editing || unsaved} when={when} />
 
       {/* As the Blazor page: for reviewers, and not on a name merged away (its records moved to the survivor). */}
-      {hasPermission(user, Permissions.nameMerge) && !merged && <NameLinks nameId={name.id} />}
+      {hasPermission(user, Permissions.nameMerge) && !merged && (
+        <NameLinks nameId={name.id} isOrganization={name.nameType === 'Business'} />
+      )}
 
       {askingPrior && editing && !stale && !lock.takenOver && (
         <PriorNameDialog

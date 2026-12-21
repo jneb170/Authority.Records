@@ -12,7 +12,8 @@ import { focusWhenPresent } from '../../../components/focusAfterDialog';
 import { useContainHotkeys } from '../../../layout/containHotkeys';
 import type { ReportPersons } from '../people';
 import type { IncidentNibrs, NibrsCodeLists } from './api';
-import { BoxSet, CodeSelect, NameLink, PersonFields, SaveProblem, SlotColumn } from './NibrsFields';
+import { Building2 } from 'lucide-react';
+import { BoxSet, CodeSelect, NameLink, OrganizationLink, PersonFields, SaveProblem, SlotColumn } from './NibrsFields';
 import {
   fieldsOf,
   meaningOf,
@@ -27,6 +28,7 @@ import {
   victimFields,
   victimTypeOptions,
   withName,
+  withOrganization,
   type OffenderForm,
   type OffenseForm,
   type VictimForm,
@@ -366,6 +368,19 @@ export function VictimEditor(props: EditorProps<VictimForm>) {
   const officerLater =
     !types.some((t) => t.id === lists.rules.officerVictimType) &&
     nibrs.offenses.some((o) => fieldsOf(lists, o.offenseCode)?.allowsOfficerVictim);
+  // Roadmap 1.13, D17: the report's organizations, for an organization victim; and, while a new victim's type is still the
+  // form's guess of an individual, one press links one of them and sets the type its own suggests.
+  const organizations = canSearchNames
+    ? reportPersonChoices(reportPeople, nibrs, 'victim', {
+        entryId: form.id,
+        linkedNameId: form.organizationId,
+        organizations: true,
+      })
+    : [];
+  const showOrganization = f.isOrganization || !form.type;
+  const offerOrganizationFirst = !form.typeChosen && f.isPerson && organizations.length > 0;
+  const linkOrganization = (organization: Parameters<typeof withOrganization>[1]) =>
+    update((v) => withOrganization(v, organization, lists));
   return (
     <EditorFrame
       id={id}
@@ -392,9 +407,29 @@ export function VictimEditor(props: EditorProps<VictimForm>) {
               : undefined
           }
           selectedKey={form.type}
-          onSelectionChange={(type) => update({ type })}
+          onSelectionChange={(type) => update({ type, typeChosen: true })}
         />
       </div>
+      {offerOrganizationFirst && (
+        <fieldset className={styles.fieldset} id={`${id}-organization-first`}>
+          <legend>Or the victim is an organization on this report</legend>
+          <div className={styles.actions}>
+            {organizations.map((o) => (
+              <Button
+                key={o.nameId}
+                onPress={() => {
+                  linkOrganization({ id: o.nameId, label: o.label, organizationType: o.organizationType });
+                  focusWhenPresent(() => document.getElementById(`${id}-type`));
+                }}
+              >
+                <Building2 aria-hidden="true" />
+                <span className="sr-only">Link</span> {o.label} ({o.detail})
+              </Button>
+            ))}
+          </div>
+          <p className={styles.muted}>Linking one sets the type of victim its own type suggests.</p>
+        </fieldset>
+      )}
       <fieldset className={styles.fieldset} id={`${id}-offenses`} tabIndex={-1}>
         <legend>Offenses against this victim (DE 24)</legend>
         <div className={styles.boxes}>
@@ -443,6 +478,19 @@ export function VictimEditor(props: EditorProps<VictimForm>) {
             />
           </div>
         </>
+      )}
+      {showOrganization && (
+        <OrganizationLink
+          idPrefix={id}
+          organizationId={form.organizationId}
+          organizationLabel={form.organizationLabel}
+          nameWithheld={form.nameWithheld}
+          canSearch={canSearchNames}
+          suggests={!form.typeChosen}
+          fromReport={organizations}
+          onActivity={onActivity}
+          onChange={linkOrganization}
+        />
       )}
       {f.isOfficer && (
         <div className={styles.fieldGrid}>

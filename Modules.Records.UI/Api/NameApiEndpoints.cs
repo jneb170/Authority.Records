@@ -69,6 +69,8 @@ public static class NameApiEndpoints
             .WithSummary("Save the name's details (requires the lock while someone else may hold it)")
             .WithDescription("Replaces every field in the body; a field left out is cleared. Send back the masked SSN a read returned "
                 + "(***-**-1234) to keep the stored number; leaving socialSecurityNumber out clears it. A business holds no person-only details. "
+                + "A change of nameType is a 422 name.type.linked while a NIBRS segment links the name as the kind it is now (a person "
+                + "as an individual or officer victim or an offender, an organization as any other victim), in any agency. "
                 + "An edit that makes the name match another is a 409, as on create.");
 
         names.MapPut("/{id:guid}/organization", SaveOrganizationAsync).Produces<NameDto>().Produces(StatusCodes.Status204NoContent)

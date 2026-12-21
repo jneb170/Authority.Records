@@ -489,7 +489,6 @@ Spec `Documents/specs/1.13-organization-index.md`. Shares `Locations`, `Names` a
 |---|---|---|---|---|---|
 | [1.13-pr3b](1.13-pr3b.md) | matching | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (both built) |
 | [1.13-pr4](1.13-pr4.md) | contacts, the people view and organizations at a location | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (not 3b) |
-| [1.13-pr6](1.13-pr6.md) | organizations as NIBRS victims | M | Opus `xhigh` |  | 1.13 PR 2 |
 
 Attacked before PR 2 (9 December), against the rulings, the classic retirement plan, 1.6I, 1.20, 1.15, 1.12 and classic B0: [1.13-attack-notes](1.13-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 9 December 2026"), the build order and the questions open for the owner. It goes when the last 1.13 packet does.
 

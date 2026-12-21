@@ -21012,6 +21012,12 @@
           "officerVictimType": {
             "type": "string"
           },
+          "organizationVictimTypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "oriLength": {
             "format": "int32",
             "type": "integer"
@@ -21025,6 +21031,12 @@
           "societyVictimType": {
             "type": "string"
           },
+          "suggestedVictimTypes": {
+            "items": {
+              "$ref": "#/components/schemas/NibrsSuggestedVictimTypeDto"
+            },
+            "type": "array"
+          },
           "victimOnlyAgeCodes": {
             "items": {
               "type": "string"
@@ -21036,6 +21048,8 @@
           "cyberspaceLocationType",
           "automaticWeapons",
           "personVictimTypes",
+          "organizationVictimTypes",
+          "suggestedVictimTypes",
           "officerVictimType",
           "societyVictimType",
           "justifiableHomicideCircumstances",
@@ -21773,6 +21787,21 @@
           "Rejected",
           "RejectedAfterAcceptance"
         ]
+      },
+      "NibrsSuggestedVictimTypeDto": {
+        "properties": {
+          "organizationType": {
+            "type": "string"
+          },
+          "victimType": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "organizationType",
+          "victimType"
+        ],
+        "type": "object"
       },
       "NibrsTexasCodeListsDto": {
         "properties": {
@@ -31059,6 +31088,12 @@
           },
           "nameWithheld": {
             "type": "boolean"
+          },
+          "organizationType": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "pseudonym": {
             "type": [
@@ -52282,7 +52317,7 @@
     },
     "/api/v1/incidents/{id}/nibrs/victims": {
       "post": {
-        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). 201 with the victim's id. victimType (DE 25) is required. offenseCodes must be the incident's offenses and each relationship's offender one of its numbered offenders (422). nameId links a person of the name index (an individual or officer victim only): blank age, sex, race and ethnicity then take the name record's values as of the incident date. Linking a name needs name.read; without it, or for a name not in the index, the answer is a 422.",
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). 201 with the victim's id. victimType (DE 25) is required. offenseCodes must be the incident's offenses and each relationship's offender one of its numbered offenders (422). nameId links a person of the name index to an individual or officer victim (I, L): blank age, sex, race and ethnicity then take the name record's values as of the incident date. It links an organization to a business, financial institution, government, religious organization or other victim (B, F, G, R, O, the code lists' organizationVictimTypes), and nothing is read from it; a society/public or unknown victim links no name. A name of the other kind is a 422. Linking a name needs name.read; without it, or for a name not in the index, the answer is a 422.",
         "parameters": [
           {
             "in": "path",
@@ -52356,7 +52391,7 @@
         ]
       },
       "put": {
-        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). Every field is replaced, blank descriptors refilled from a linked name as on adding. Moving the link to another name needs name.read (422); without it a save that keeps the link copies nothing from the name. openedNameId is the nameId you were shown: a link moved to someone else since is a 422 nibrs.name.changed. expectedVersion is the victim's incidentVersion as you read it: a save over a newer version of the incident (one a victim's pseudonym was withdrawn from since, say) is a 409 concurrency; left out, it is not checked. A victim that is not on the incident is a 404.",
+        "description": "Needs incident.write. The NIBRS segments' lock rules apply: free on a draft nobody holds, your lock afterwards (409). Every field is replaced, blank descriptors refilled from a linked person as on adding, and the link must be of the kind the victim's type takes, as on adding (a new type with the link kept is a 422 when the kinds differ). Moving the link to another name needs name.read (422); without it a save that keeps the link copies nothing from the name. openedNameId is the nameId you were shown: a link moved to someone else since is a 422 nibrs.name.changed. expectedVersion is the victim's incidentVersion as you read it: a save over a newer version of the incident (one a victim's pseudonym was withdrawn from since, say) is a 409 concurrency; left out, it is not checked. A victim that is not on the incident is a 404.",
         "parameters": [
           {
             "in": "path",
@@ -55654,7 +55689,7 @@
     },
     "/api/v1/names/relink": {
       "post": {
-        "description": "recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty; a party also needs protection-order.write). Needs name.read. The report's snapshot of the person is kept; a NIBRS victim's or offender's age, sex, race and ethnicity become the new person's. Not from a retired name (422 name.merged).",
+        "description": "recordType is one of the links' recordType values (Arrest, Citation, CaseFiling, Involvement, IncidentVictim, IncidentOffender, PropertyOwner, ProtectionOrderParty; a party also needs protection-order.write). Needs name.read. The report's snapshot of the person is kept; a NIBRS victim's or offender's age, sex, race and ethnicity become the new person's. A business, financial institution, government, religious organization or other NIBRS victim moves only to another organization and takes nothing from it (422 name.link.organization); an individual or officer victim and an offender only to a person (422 name.link.person). Not from a retired name (422 name.merged).",
         "requestBody": {
           "content": {
             "application/json": {
@@ -55774,7 +55809,7 @@
         ]
       },
       "put": {
-        "description": "Replaces every field in the body; a field left out is cleared. Send back the masked SSN a read returned (***-**-1234) to keep the stored number; leaving socialSecurityNumber out clears it. A business holds no person-only details. An edit that makes the name match another is a 409, as on create.",
+        "description": "Replaces every field in the body; a field left out is cleared. Send back the masked SSN a read returned (***-**-1234) to keep the stored number; leaving socialSecurityNumber out clears it. A business holds no person-only details. A change of nameType is a 422 name.type.linked while a NIBRS segment links the name as the kind it is now (a person as an individual or officer victim or an offender, an organization as any other victim), in any agency. An edit that makes the name match another is a 409, as on create.",
         "parameters": [
           {
             "in": "path",
@@ -58064,7 +58099,7 @@
     },
     "/api/v1/nibrs/code-lists": {
       "get": {
-        "description": "Needs incident.read. The FBI's values of each data element with their meanings (DE 4, 6 to 13, 25 to 35), how many values each element takes and which stand alone, which fields each Group A offense uses, and the segment limits: the tables the saves and the NIBRS check apply, so a screen holds no NIBRS rule of its own. texas (the Segment 9 sex offense codes, and Segment 8's field types, lab drug types and precursor measurements) is null for an agency whose state has no Texas DPS addendum. The incident's findings stay in GET /incidents/{id}/nibrs.",
+        "description": "Needs incident.read. The FBI's values of each data element with their meanings (DE 4, 6 to 13, 25 to 35), how many values each element takes and which stand alone, which fields each Group A offense uses, and the segment limits (with the victim types that link a person or an organization, and the victim type suggested for each organization type): the tables the saves and the NIBRS check apply, so a screen holds no NIBRS rule of its own. texas (the Segment 9 sex offense codes, and Segment 8's field types, lab drug types and precursor measurements) is null for an agency whose state has no Texas DPS addendum. The incident's findings stay in GET /incidents/{id}/nibrs.",
         "responses": {
           "200": {
             "content": {

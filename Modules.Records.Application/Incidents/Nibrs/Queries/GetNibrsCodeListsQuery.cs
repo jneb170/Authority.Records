@@ -243,6 +243,16 @@ public sealed record NibrsOffenseFieldsDto(
 /// The DE 25 types that are people (I, L): only they carry age, sex, race, ethnicity, resident status, injuries and
 /// relationships, and only they are linked to a person of the name index.
 /// </param>
+/// <param name="OrganizationVictimTypes">
+/// The DE 25 types that are organizations (B, F, G, R, O): only they are linked to an organization of the name index, and
+/// nothing is read from it into the segment (roadmap 1.13, D17). Society/Public and Unknown are linked to no name.
+/// </param>
+/// <param name="SuggestedVictimTypes">
+/// The DE 25 type suggested for an organization of each type (<c>GET /names/organization-types</c>' codes), for a screen to
+/// pre-select when an organization is linked to a victim whose type is not chosen yet (D17). A type left out (school, health
+/// care, club, society or association, other) has no suggestion: whether it is public or private is the officer's to say.
+/// No server rule picks DE 25.
+/// </param>
 /// <param name="OfficerVictimType">DE 25 L: the type that carries DE 25A, 25B and 25C.</param>
 /// <param name="SocietyVictimType">DE 25 S: the type of a crime against society's victim (edit 465).</param>
 /// <param name="JustifiableHomicideCircumstances">The DE 31 values with which DE 32 applies and is required (edits 455, 457).</param>
@@ -265,6 +275,8 @@ public sealed record NibrsSegmentRulesDto(
     string CyberspaceLocationType,
     IReadOnlyList<string> AutomaticWeapons,
     IReadOnlyList<string> PersonVictimTypes,
+    IReadOnlyList<string> OrganizationVictimTypes,
+    IReadOnlyList<NibrsSuggestedVictimTypeDto> SuggestedVictimTypes,
     string OfficerVictimType,
     string SocietyVictimType,
     IReadOnlyList<string> JustifiableHomicideCircumstances,
@@ -279,6 +291,11 @@ public sealed record NibrsSegmentRulesDto(
     int OriLength,
     int ClearanceReasonMaxLength,
     IReadOnlyList<string> ExceptionalClearanceConditions);
+
+/// <summary>The DE 25 type suggested for an organization of one type (roadmap 1.13, D17).</summary>
+/// <param name="OrganizationType">The organization's type code, as <c>GET /names/organization-types</c> lists it.</param>
+/// <param name="VictimType">The DE 25 code suggested for it.</param>
+public sealed record NibrsSuggestedVictimTypeDto(string OrganizationType, string VictimType);
 
 /// <summary>The Texas DPS addendum's codes (Segments 8 and 9), for an agency whose state has it.</summary>
 /// <param name="SexOffense">The Texas sex offense codes, with the Penal Code section DPS gives for each.</param>
@@ -364,6 +381,11 @@ public sealed class GetNibrsCodeListsHandler(IApplicationDbContext db, ITenantPr
             NibrsCodes.CyberspaceLocationType,
             NibrsCodes.WeaponForce.Codes.Select(c => c.Code).Where(NibrsCodes.FirearmWeapons.Contains).ToList(),
             NibrsCodes.VictimType.Codes.Select(c => c.Code).Where(NibrsCodes.PersonVictimTypes.Contains).ToList(),
+            NibrsCodes.VictimType.Codes.Select(c => c.Code).Where(NibrsCodes.OrganizationVictimTypes.Contains).ToList(),
+            OrganizationTypes.All
+                .Where(NibrsCodes.SuggestedVictimTypes.ContainsKey)
+                .Select(t => new NibrsSuggestedVictimTypeDto(t, NibrsCodes.SuggestedVictimTypes[t]))
+                .ToList(),
             NibrsCodes.VictimLawEnforcement,
             NibrsCodes.VictimSociety,
             NibrsCodes.Circumstances.Codes.Select(c => c.Code).Where(NibrsCodes.JustifiableHomicideCircumstances.Contains).ToList(),

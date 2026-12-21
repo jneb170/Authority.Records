@@ -71,6 +71,20 @@ vi.mock('../../arrests/NewNameDialog', () => ({
     </button>
   ),
 }));
+// The organization search is the profile's (tested there): here a choice is one button.
+vi.mock('../profile/BusinessPicker', () => ({
+  BusinessPicker: ({ id, label, onChoose }: { id: string; label: string; onChoose: (o: unknown) => void }) => (
+    <button
+      id={id}
+      type="button"
+      onClick={() =>
+        onChoose({ id: 'org-2', name: 'Walmart Neighborhood Market', recordNumber: 10020, organizationType: null })
+      }
+    >
+      {label}
+    </button>
+  ),
+}));
 const { NameLinks } = await import('./NameLinks');
 const { emptyId } = await import('./mergesApi');
 
@@ -96,12 +110,12 @@ const withheld: NameLink = {
   date: null,
 };
 
-function show() {
+function show({ isOrganization = false }: { isOrganization?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const invalidate = vi.spyOn(client, 'invalidateQueries');
   const result = render(
     <QueryClientProvider client={client}>
-      <NameLinks nameId="n1" />
+      <NameLinks nameId="n1" isOrganization={isOrganization} />
     </QueryClientProvider>,
   );
   return { ...result, invalidate };
@@ -332,5 +346,30 @@ describe('NameLinks', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('form')).toBeNull();
     expect(reads).toBe(1);
+  });
+
+  it("moves an organization's NIBRS victim link only to another organization, and offers no new person", async () => {
+    const victim: NameLink = {
+      recordType: 'IncidentVictim',
+      recordId: 'v1',
+      description: 'NIBRS victim 001 on incident 26-004512',
+      url: '/app/incidents/by-number/10003#sec-nibrs',
+      date: null,
+    };
+    links = [victim, citation];
+    relinkNameRecord.mockResolvedValue({ toRecordNumber: 10020 });
+    show({ isOrganization: true });
+    const form = await openMove(/^Move to another name: NIBRS victim/);
+    expect(within(form).queryByRole('button', { name: 'New name…' })).toBeNull();
+    await userEvent.click(within(form).getByRole('button', { name: 'Move to (an organization in the name index)' }));
+    expect(form).toHaveTextContent('Move to: Walmart Neighborhood Market · No. 10020');
+    await userEvent.type(within(form).getByRole('textbox', { name: /Reason/ }), 'The other store.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Move' }));
+    expect(relinkNameRecord).toHaveBeenCalledWith(victim, 'n1', 'org-2', 'The other store.');
+    await screen.findByText('NIBRS victim 001 on incident 26-004512 now points at name No. 10020.');
+
+    // Its other links keep the name search they had.
+    const other = await openMove(/^Move to another name: Citation/);
+    expect(within(other).getByRole('button', { name: 'Move to (a person in the name index)' })).toBeInTheDocument();
   });
 });

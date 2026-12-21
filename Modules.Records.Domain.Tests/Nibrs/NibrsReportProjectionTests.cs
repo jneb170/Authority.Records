@@ -112,6 +112,24 @@ public sealed class NibrsReportProjectionTests
     }
 
     [Fact]
+    public void A_victims_name_link_is_not_part_of_the_report_or_its_fingerprint()
+    {
+        // Roadmap 1.13 PR 6 (D17): linking a business victim to its organization, or a person victim to a name, never
+        // re-queues a report the state accepted, since the link is not reported.
+        var (incident, context) = Assault();
+        var business = incident.AddVictim(NibrsTestIncident.NonPerson("B", "13A"), NibrsTestIncident.Context);
+        var person = incident.Victims.Single(v => v.Id != business.Id);
+        var before = NibrsIncidentReport.Build(incident, context);
+
+        incident.UpdateVictim(business.Id, business.Details with { NameId = Guid.NewGuid() }, NibrsTestIncident.Context);
+        incident.UpdateVictim(person.Id, person.Details with { NameId = Guid.NewGuid() }, NibrsTestIncident.Context);
+        var after = NibrsIncidentReport.Build(incident, context);
+
+        Assert.Equal(NibrsReportFingerprint.Of(before), NibrsReportFingerprint.Of(after));
+        Assert.Equal(NibrsReportFingerprint.Segments(before), NibrsReportFingerprint.Segments(after));
+    }
+
+    [Fact]
     public void The_submission_month_is_not_part_of_the_fingerprint()
     {
         // The projection has no submission month or year: a report submitted in July or in December is the same report.

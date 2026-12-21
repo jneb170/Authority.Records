@@ -3,6 +3,7 @@ using FluentValidation.Results;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.Names.Profile;
 using Modules.Records.Domain.Abstractions;
@@ -17,17 +18,20 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
     private readonly IAgencyWallClock _agencyClock;
+    private readonly ICurrentUserContext _currentUser;
 
     public UpdateNameDetailsHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
         IModificationContext modificationContext,
-        IAgencyWallClock agencyClock)
+        IAgencyWallClock agencyClock,
+        ICurrentUserContext currentUser)
     {
         _dbContext           = dbContext;
         _tenantProvider      = tenantProvider;
         _modificationContext = modificationContext;
         _agencyClock         = agencyClock;
+        _currentUser         = currentUser;
     }
 
     public async Task Handle(UpdateNameDetailsCommand request, CancellationToken cancellationToken)
@@ -42,7 +46,7 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
         query = query.Include(n => n.DescriptorHistory).Include(n => n.AdditionalDatesOfBirth);
 
         // A person becoming a business must hold no detail only a person can have, and an organization becoming a person no
-        // organization identifier or contact (roadmap 1.13, D2, D8, D11).
+        // organization identifier or contact (roadmap 1.13, D2, D8, D11); the NIBRS links are checked after the lock (D17).
         if (currentType == NameTypes.Person && request.NameType != NameTypes.Person)
             query = query.Include(n => n.ScarsMarksTattoos).Include(n => n.Employers);
         var becomesPerson = currentType == NameTypes.Business && request.NameType != NameTypes.Business;
@@ -109,6 +113,11 @@ public sealed class UpdateNameDetailsHandler : IRequestHandler<UpdateNameDetails
         // 1.25 PR 5: a save made against an older version is refused once the lock has been checked, before the
         // duplicate check, so a stale save is not first sent to review matches it then cannot save.
         name.EnsureVersion(request.ExpectedVersion, "name");
+
+        // A NIBRS segment's link keeps the kind of name the segment takes (roadmap 1.13, D2, D17): read here, as the name
+        // cannot see the incidents.
+        await NibrsNameLinkKinds.EnsureTypeChangeKeepsLinksAsync(
+            _dbContext, _currentUser, jurisdictionId, name.Id, currentType, request.NameType, cancellationToken);
 
         // After the domain rules (lock, lifecycle) have accepted the edit, before anything is saved.
         await EnsureNewAddressesExistAsync(request, heldLocationIds, jurisdictionId, cancellationToken);

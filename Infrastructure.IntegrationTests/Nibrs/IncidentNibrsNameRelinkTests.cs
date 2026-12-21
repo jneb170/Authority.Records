@@ -170,6 +170,37 @@ public sealed class IncidentNibrsNameRelinkTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task Relink_moves_an_organization_victim_to_another_organization_reading_nothing_and_refuses_a_person()
+    {
+        // Roadmap 1.13 PR 6, D17.
+        var wrong = await CreateNameAsync("Walmart Supercenter", null, nameType: NameTypes.Business);
+        var right = await CreateNameAsync("Walmart Neighborhood Market", null, nameType: NameTypes.Business);
+        var person = await CreateNameAsync("Carter", "Marcus", Dob);
+
+        var incidentId = await IncidentWithOffenseAsync();
+        await Send(new SaveIncidentOffenseCommand(incidentId, null, "23C", new IncidentOffenseDetails
+        {
+            AttemptedCompleted = "C", OffenderSuspectedOfUsing = ["N"], BiasMotivations = ["88"], LocationType = "12",
+        }));
+        var victimId = await Send(new SaveIncidentVictimCommand(incidentId, null, new IncidentVictimDetails
+        {
+            VictimType = "B", NameId = wrong, OffenseCodes = ["23C"],
+        }));
+
+        var refused = await Assert.ThrowsAsync<DomainException>(() =>
+            RelinkAsync(NameLinkRecordTypes.IncidentVictim, victimId, wrong, person));
+        Assert.Equal("name.link.organization", refused.Code);
+        Assert.Equal(wrong, (await NameIdsAsync(incidentId, victimId, Guid.Empty)).Victim);
+
+        await RelinkAsync(NameLinkRecordTypes.IncidentVictim, victimId, wrong, right);
+
+        Assert.Equal(right, (await NameIdsAsync(incidentId, victimId, Guid.Empty)).Victim);
+        await using var db = CreateDb();
+        var victim = (await db.Incidents.SingleAsync(i => i.Id == incidentId)).Victims.Single(v => v.Id == victimId);
+        Assert.Equal((null, null, null, null), (victim.Age, victim.Sex, victim.Race, victim.Ethnicity));
+    }
+
+    [Fact]
     public async Task A_victim_or_offender_form_opened_before_a_relink_is_refused_on_save()
     {
         var wrong = await CreateNameAsync("Carter", "Marcus", Dob);

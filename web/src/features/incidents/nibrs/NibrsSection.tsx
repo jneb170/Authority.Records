@@ -521,7 +521,9 @@ export function NibrsSection({
           />
         )}
         onAdd={() => openEditor({ kind: 'victim', key: 'new', base: '', form: newVictimForm(nibrs, codes) })}
-        onEdit={(v) => openEditor({ kind: 'victim', key: v.id, base: entrySnapshot(v), form: victimFormFrom(v) })}
+        onEdit={(v) =>
+          openEditor({ kind: 'victim', key: v.id, base: entrySnapshot(v), form: victimFormFrom(v, codes) })
+        }
         onRemove={(v) => setRemoval(segmentRemoval('victim', v.id, `victim ${v.sequenceLabel}`, ''))}
       />
 
