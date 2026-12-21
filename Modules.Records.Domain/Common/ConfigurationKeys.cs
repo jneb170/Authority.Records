@@ -644,6 +644,33 @@ public static class ConfigurationKeys
     public const int MaxCitationFineAlternativesNoticeLength = MaxValueLength;
 
     /// <summary>
+    /// The telephone number to make a compliment or complaint about a ticket, citation or warning a peace officer
+    /// issued (Texas: Code of Criminal Procedure art. 2B.0053(b)(4)), printed on the Texas citation with the
+    /// <see cref="CitationComplaintMailingAddress"/> and <see cref="CitationComplaintEmail"/> that are set. Empty by
+    /// default: unset, nothing is printed. Offered only where the state has the duty
+    /// (<see cref="StateProfile.CitationComplaintContactAuthority"/>).
+    /// </summary>
+    public const string CitationComplaintPhone = "CitationComplaintPhone";
+
+    public const int MaxCitationComplaintPhoneLength = 30;
+
+    /// <summary>
+    /// The mailing address for a compliment or complaint, one line (art. 2B.0053(b)(4)); see
+    /// <see cref="CitationComplaintPhone"/>. At most <see cref="MaxCitationComplaintMailingAddressLength"/> characters.
+    /// </summary>
+    public const string CitationComplaintMailingAddress = "CitationComplaintMailingAddress";
+
+    public const int MaxCitationComplaintMailingAddressLength = 150;
+
+    /// <summary>
+    /// The e-mail address for a compliment or complaint (art. 2B.0053(b)(4)); see <see cref="CitationComplaintPhone"/>.
+    /// At most <see cref="MaxCitationComplaintEmailLength"/> characters.
+    /// </summary>
+    public const string CitationComplaintEmail = "CitationComplaintEmail";
+
+    public const int MaxCitationComplaintEmailLength = 100;
+
+    /// <summary>
     /// Whether a correction to an issued citation needs a reason. One of <see cref="CitationCorrectionReasonModes"/>:
     /// "Required" (default) refuses a correction without one; "Optional" asks for it but saves without. Either way the
     /// correction is kept in the citation's history with who and when, and every change is in the audit trail.

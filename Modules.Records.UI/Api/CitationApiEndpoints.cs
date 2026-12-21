@@ -111,7 +111,10 @@ public static class CitationApiEndpoints
             .WithDescription("The same for every agency. A citation's violationFlags carries these keys by name.");
         citations.MapGet("/print-notices", PrintNoticesAsync).Produces<CitationPrintNoticesDto>()
             .WithSummary("The legal notices the agency's printed citations carry, from its state")
-            .WithDescription("Both are null outside Texas: another state's citation never carries a Texas notice.");
+            .WithDescription("The two notices are null outside Texas: another state's citation never carries a Texas notice. "
+                + "raceOrEthnicityCategory says whether the RACE box prints the state's combined race-or-ethnicity category, and the "
+                + "three compliment and complaint contacts are the agency's, each null when not set or outside a state whose law asks "
+                + "for them.");
 
         citations.MapGet("/{id:guid}/lock", GetLockAsync).Produces<RecordLockResponse>()
             .WithSummary("The citation's edit lock as it stands, without taking it")
