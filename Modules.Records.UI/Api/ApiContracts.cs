@@ -951,6 +951,8 @@ public sealed record UpdateArrestRequest(
 /// </summary>
 /// <param name="SocialSecurityNumber">A new number, or the masked value a read returned (<c>***-**-1234</c>) to keep
 /// the stored one. Left out, the stored number is cleared.</param>
+/// <param name="EthnicityId">An item of the agency's Ethnicity picklist (NCIC's: Hispanic or Latino, not Hispanic or
+/// Latino, unknown), beside the race. Left out, the stored ethnicity is cleared, as every other field is.</param>
 public sealed record NameSnapshotRequest(
     string NameType,
     string LastOrBusinessName,
@@ -979,14 +981,15 @@ public sealed record NameSnapshotRequest(
     bool IsCitizen = false,
     [property: JsonConverter(typeof(CalendarDateJsonConverter))] DateTime? DeceasedDate = null,
     NameSnapshotAddressDto? PrimaryAddress = null,
-    NameSnapshotAddressDto? SecondaryAddress = null)
+    NameSnapshotAddressDto? SecondaryAddress = null,
+    Guid? EthnicityId = null)
 {
     /// <param name="socialSecurityNumber">The number to store: the one sent, or the stored one its mask stood for.</param>
     public NameSnapshotInput ToInput(string? socialSecurityNumber) => new(
         NameType, LastOrBusinessName, FirstName, MiddleName, SexId, RaceId, DateOfBirth, DriversLicenseNumber,
         DriversLicenseStateId, HeightInches, WeightLbs, HairColorId, EyeColorId, SuffixId, PlaceOfBirth, FbiNumber,
         LocalNumber, PrimaryPhone, PrimaryPhoneExtension, WorkPhone, WorkPhoneExtension, OtherPhone, OtherPhoneExtension,
-        socialSecurityNumber, IsCitizen, DeceasedDate, PrimaryAddress, SecondaryAddress);
+        socialSecurityNumber, IsCitizen, DeceasedDate, PrimaryAddress, SecondaryAddress, EthnicityId);
 }
 
 /// <summary>A narrative to add to an arrest or a citation (they have no supplements).</summary>

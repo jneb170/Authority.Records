@@ -210,7 +210,8 @@ internal static partial class DemoDataset
             s.WorkPhone, s.WorkPhoneExtension, s.OtherPhone, s.OtherPhoneExtension, s.SocialSecurityNumber,
             s.IsCitizen, s.DeceasedDate,
             PrimaryAddress: new NameSnapshotAddressDto(null, null, FormatAddress(home)),
-            SecondaryAddress: s.SecondaryAddress);
+            SecondaryAddress: s.SecondaryAddress,
+            EthnicityId: s.EthnicityId);
     }
 
     private static async Task<Guid> EnsureCourtLocationAsync(

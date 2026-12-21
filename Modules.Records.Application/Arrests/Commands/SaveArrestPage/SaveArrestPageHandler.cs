@@ -358,6 +358,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
         {
             (PicklistTypes.Sex, input.SexId, Kept(input.SexId, stored?.SexId, name?.SexId), "sex"),
             (PicklistTypes.Race, input.RaceId, Kept(input.RaceId, stored?.RaceId, name?.RaceId), "race"),
+            (PicklistTypes.Ethnicity, input.EthnicityId, Kept(input.EthnicityId, stored?.EthnicityId, name?.EthnicityId), "ethnicity"),
             (PicklistTypes.HairColor, input.HairColorId, Kept(input.HairColorId, stored?.HairColorId, name?.HairColorId), "hair color"),
             (PicklistTypes.EyeColor, input.EyeColorId, Kept(input.EyeColorId, stored?.EyeColorId, name?.EyeColorId), "eye color"),
             (PicklistTypes.Suffix, input.SuffixId, Kept(input.SuffixId, stored?.SuffixId, name?.SuffixId), "suffix"),

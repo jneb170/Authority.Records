@@ -29,4 +29,5 @@ public sealed record NameSnapshotInput(
     bool IsCitizen = false,
     DateTime? DeceasedDate = null,
     NameSnapshotAddressDto? PrimaryAddress = null,
-    NameSnapshotAddressDto? SecondaryAddress = null);
+    NameSnapshotAddressDto? SecondaryAddress = null,
+    Guid? EthnicityId = null);

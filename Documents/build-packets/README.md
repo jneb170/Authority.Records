@@ -106,7 +106,7 @@ Eight more, for 1.20R, were written with its specification at `6364275` (9 Decem
 Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1;
 PRs 2 (#814) and 4 are built, and PR 4 deleted both packets.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
-(`1.17-attack-notes.md`); it is a post-MVP item's PR, not a core item's, so its name does not follow `<item>-pr<N>`. The same
+(`1.17-attack-notes.md`); it was a post-MVP item's PR, not a core item's, and is built (#817). The same
 attack put an amendments block in seven of the 1.17 packets and re-ordered that item (see its section below).
 
 Columns: **Size** is an estimate. **Model, effort** follows `.claude/skills/next-steps/SKILL.md` and the
@@ -124,7 +124,7 @@ No unbuilt dependency at `b3c335b`:
   #749, #750, #751).
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
-  the first PR of the stop slice) needs nothing.
+  the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
 - **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.
@@ -523,13 +523,12 @@ Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability
 ### 1.17 Field interviews and field contacts
 
 Spec `Documents/specs/1.17-field-interviews.md`, with its amendments of 20 December 2026 (the attack on the stop data
-part, [1.17-attack-notes](1.17-attack-notes.md)). The **stop slice** is built first: the citation packet below, then PRs
+part, [1.17-attack-notes](1.17-attack-notes.md)). The **stop slice** is built first: the citation PR (built: #817), then PRs
 2, 3, 4a, 4b, 5 and 8a. The rest (4c, 6, 8b, 9) follows when the owner places it. Each server PR ships its own routes,
 so PR 7 is no longer a PR. Ten build PRs: the 4b packet also serves 4c, and the 8 packet serves 8a and 8b.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [citation-race-or-ethnicity](citation-race-or-ethnicity.md) | post-MVP item 4: ethnicity on the citation's defendant, the combined category on the Texas form, the complaint line (not a 1.17 PR) | S to M | Opus `xhigh` |  | nothing unmerged |
 | [1.17-pr2](1.17-pr2.md) | the record, its module, permissions and settings | L | Opus `xhigh` | proposed | nothing unmerged |
 | [1.17-pr3](1.17-pr3.md) | the restrictable record type | L | Opus `xhigh` | proposed | 1.17 PR 2 |
 | [1.17-pr4a](1.17-pr4a.md) | entry and name merges, with their routes | L | Opus `xhigh` | proposed | 1.17 PR 2 and 3 |

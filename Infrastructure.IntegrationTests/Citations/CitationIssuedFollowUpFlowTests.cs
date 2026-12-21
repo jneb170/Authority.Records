@@ -284,20 +284,31 @@ public sealed class CitationIssuedFollowUpFlowTests : IDisposable
         var notices = await Send(new GetCitationPrintNoticesQuery());
         Assert.Equal(StateProfile.TexasCitationFineAlternativesNotice, notices.FineAlternatives);
         Assert.Equal(StateProfile.TexasCitationFirearmAdmonishment, notices.FirearmAdmonishment);
+        // Transportation Code 543.202(a): the RACE box prints the combined list's category.
+        Assert.True(notices.RaceOrEthnicityCategory);
+        // CCP art. 2B.0053(b)(4): nothing printed until the agency sets its contacts.
+        Assert.Equal((null, null, null), (notices.ComplaintPhone, notices.ComplaintMailingAddress, notices.ComplaintEmail));
 
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationFineAlternativesNotice, "Ask the municipal court clerk about payment plans and community service."));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationComplaintPhone, " 972-555-0100 "));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationComplaintEmail, "complaints@example.org"));
         notices = await Send(new GetCitationPrintNoticesQuery());
         Assert.Equal("Ask the municipal court clerk about payment plans and community service.", notices.FineAlternatives);
         Assert.Equal(StateProfile.TexasCitationFirearmAdmonishment, notices.FirearmAdmonishment);
+        Assert.Equal(("972-555-0100", null, "complaints@example.org"), (notices.ComplaintPhone, notices.ComplaintMailingAddress, notices.ComplaintEmail));
     }
 
     [Fact]
     public async Task PrintNotices_OutsideTexas_AreNone()
     {
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationFineAlternativesNotice, "Ask the clerk."));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationComplaintPhone, "972-555-0100"));
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
 
-        Assert.Equal(CitationPrintNoticesDto.None, await Send(new GetCitationPrintNoticesQuery()));
+        // No Texas notice, no combined race list and no complaint contact, even one stored while the agency was in Texas.
+        var notices = await Send(new GetCitationPrintNoticesQuery());
+        Assert.False(notices.RaceOrEthnicityCategory);
+        Assert.Equal(CitationPrintNoticesDto.None, notices);
     }
 
     [Theory]

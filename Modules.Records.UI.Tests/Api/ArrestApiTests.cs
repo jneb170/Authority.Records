@@ -238,6 +238,31 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
     }
 
     [Fact]
+    public async Task TheArresteesEthnicity_SavesBesideTheRace_AndIsHeldToTheAgencysList()
+    {
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var ethnicity = await host.AddPicklistItemAsync(ApiTestHost.AgencyA, PicklistTypes.Ethnicity, $"E{Guid.NewGuid():N}"[..6], "Not Hispanic or Latino");
+        var theirs = await host.AddPicklistItemAsync(ApiTestHost.AgencyB, PicklistTypes.Ethnicity, $"E{Guid.NewGuid():N}"[..6], "Their ethnicity");
+        var nameId = await CreatePersonAsync(officer);
+        var id = await CreateArrestAsync(officer, nameId);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/arrests/{id}/lock")).StatusCode);
+
+        object Save(Guid? ethnicityId) => new
+        {
+            nameId,
+            arrestedAt = "2026-11-20T14:30:00",
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", ethnicityId },
+        };
+
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", Save(ethnicity)));
+        Assert.Equal(ethnicity, saved.GetProperty("atTimeOfName").GetProperty("ethnicityId").GetGuid());
+
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/arrests/{id}", Save(theirs)), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ethnicity, (await JsonAsync(await officer.GetAsync($"/api/v1/arrests/{id}")))
+            .GetProperty("atTimeOfName").GetProperty("ethnicityId").GetGuid());
+    }
+
+    [Fact]
     public async Task TheArresteeSnapshot_IsCheckedAsANameIs()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
