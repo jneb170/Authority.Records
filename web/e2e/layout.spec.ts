@@ -80,7 +80,7 @@ test('a tall dialog fits a short screen, scrolls and keeps its buttons in view, 
   // Taller than the screen, so the box scrolls, and its buttons are in view at the top, by Tab and at the end.
   expect(await dialog.evaluate((el) => el.scrollHeight > el.clientHeight + 1)).toBe(true);
   await expect(add).toBeInViewport({ ratio: 1 });
-  const driver = dialog.getByRole('textbox', { name: 'Driver' });
+  const driver = dialog.getByLabel('Driver', { exact: true });
   await driver.focus();
   await expect(add).toBeInViewport({ ratio: 1 });
   // The field Tab reached is above the stuck button row, not under it.
