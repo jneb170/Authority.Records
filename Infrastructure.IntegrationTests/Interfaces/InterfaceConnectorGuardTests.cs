@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Interfaces;
 using Shared.Infrastructure.Interfaces.Connectors;
@@ -56,6 +57,21 @@ public sealed class InterfaceConnectorGuardTests
         Assert.All(host.GetRequiredService<IInterfaceConnectorRegistry>().All
                 .Where(c => c.Descriptor.Direction is InterfaceDirection.Outbound or InterfaceDirection.Both),
             connector => Assert.IsAssignableFrom<IInterfaceSender>(connector));
+    }
+
+    [Fact]
+    public void A_connector_that_declares_receiving_can_read_what_it_receives()
+    {
+        using var host = Host();
+
+        // The message store refuses a type the connector does not read, and the worker holds one it cannot (1G.0 PR 2).
+        Assert.All(host.GetRequiredService<IInterfaceConnectorRegistry>().All
+                .Where(c => c.Descriptor.Direction is InterfaceDirection.Inbound or InterfaceDirection.Both),
+            connector =>
+            {
+                Assert.IsAssignableFrom<IInterfaceReceiver>(connector);
+                Assert.Contains(connector.Descriptor.MessageTypes, t => t.Direction == InterfaceDirection.Inbound);
+            });
     }
 
     [Fact]

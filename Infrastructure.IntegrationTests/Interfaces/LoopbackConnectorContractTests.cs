@@ -49,7 +49,8 @@ public sealed class LoopbackConnectorContractTests : InterfaceConnectorContract
         Assert.Equal(InterfaceTransport.InProcess, declared.Transport);
         Assert.Empty(declared.Maximum.RecordKinds);
         Assert.Empty(declared.Maximum.Fields);
-        Assert.Equal([InterfaceMessageTypes.LoopbackTest], declared.MessageTypes);
+        Assert.Equal([InterfaceMessageTypes.LoopbackTest, InterfaceMessageTypes.LoopbackTestIn], declared.MessageTypes);
+        Assert.Equal(InterfaceDirection.Both, declared.Direction);
     }
 
     [Fact]

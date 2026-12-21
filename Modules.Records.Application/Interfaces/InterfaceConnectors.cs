@@ -162,8 +162,8 @@ public sealed record InterfaceMaximum(IReadOnlyList<string> RecordKinds, IReadOn
 public sealed record InterfaceMessageType(string Key, int Version, InterfaceDirection Direction, string Name, string Description);
 
 /// <summary>
-/// The message types the product has (D1). PR 1 has only the loopback's test message; <c>call-for-service</c> comes with
-/// PR 5a and <c>arrest-for-booking</c> with PR 12a.
+/// The message types the product has (D1). PR 1 has the loopback's test message out, PR 2 its test message in;
+/// <c>call-for-service</c> comes with PR 5a and <c>arrest-for-booking</c> with PR 12a.
 /// </summary>
 public static class InterfaceMessageTypes
 {
@@ -172,7 +172,15 @@ public static class InterfaceMessageTypes
         "loopback-test", 1, InterfaceDirection.Outbound, "Loopback test message",
         "A test message the loopback connector carries inside this server. It holds no record and no person.");
 
-    public static readonly IReadOnlyList<InterfaceMessageType> All = [LoopbackTest];
+    /// <summary>
+    /// A test message the loopback connector receives (PR 2): text of the test's own, read as one item of one field. It
+    /// becomes no call and no suggestion.
+    /// </summary>
+    public static readonly InterfaceMessageType LoopbackTestIn = new(
+        "loopback-test-in", 1, InterfaceDirection.Inbound, "Loopback test message in",
+        "A test message received by the loopback connector inside this server. It holds no record and no person.");
+
+    public static readonly IReadOnlyList<InterfaceMessageType> All = [LoopbackTest, LoopbackTestIn];
 
     /// <summary>The message type with <paramref name="key"/> and <paramref name="version"/>, or null.</summary>
     public static InterfaceMessageType? Find(string? key, int version) =>

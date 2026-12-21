@@ -1,0 +1,126 @@
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities.Interfaces;
+
+namespace Modules.Records.Application.Interfaces.Messages;
+
+/// <summary>Who handed a message in (D8): a system's key (PR 3, PR 11) or a signed-in person's upload (PR 5a), exactly one.</summary>
+public sealed record InterfaceHandedInBy(Guid? KeyId, Guid? UserId)
+{
+    public static InterfaceHandedInBy Key(Guid keyId) => new(keyId, null);
+    public static InterfaceHandedInBy Person(Guid userId) => new(null, userId);
+}
+
+/// <summary>
+/// What storing a message answered (D8 step 2): its id, and whether the source's identifier had already been received on
+/// that connection, in which case nothing was stored and the id is the first one's (the systems route answers 200, not 202).
+/// </summary>
+public sealed record InterfaceReceipt(Guid MessageId, bool AlreadyHad);
+
+/// <summary>
+/// The message store's front door (roadmap 1G.0, D8 step 2): receive, store, answer, stop. The content is stored raw and
+/// encrypted (D32) beside its connection, its message type, who handed it in, when, and its keyed digest; nothing is read or
+/// decided until the inbound worker takes it. The agency is always the connection's, never anything in the message.
+/// </summary>
+/// <remarks>
+/// No route reaches it in PR 2: PR 5a's file upload and PR 11's systems route call it from their own requests, which carry
+/// their permissions and their audit row (D33). The caller has found the connection through the agency's own filters.
+/// </remarks>
+public static class InterfaceMessageStore
+{
+    /// <summary>What a connection's content digests are made for: the same content on two connections never digests alike.</summary>
+    public static string DigestContext(Guid connectionId) => $"InterfaceMessages:{connectionId:D}";
+
+    /// <summary>
+    /// Stores <paramref name="content"/> as a message of <paramref name="messageType"/> received on
+    /// <paramref name="connection"/> at <paramref name="receivedUtc"/>. A repeat of <paramref name="sourceMessageId"/> on the
+    /// connection, in the same mode (test or live), stores nothing and answers with the first message's id (D8).
+    /// </summary>
+    /// <exception cref="DomainException">
+    /// The connection is not receiving (it must be in test or live), its connector does not receive that message type, the
+    /// content is empty or too large, or the source's identifier is not one the monitor can show.
+    /// </exception>
+    public static async Task<InterfaceReceipt> ReceiveAsync(
+        IApplicationDbContext db,
+        IFieldProtector protector,
+        IInterfaceConnectorRegistry registry,
+        InterfaceConnection connection,
+        InterfaceMessageType messageType,
+        ReadOnlyMemory<byte> content,
+        string? sourceMessageId,
+        InterfaceHandedInBy handedInBy,
+        DateTime receivedUtc,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(messageType);
+        ArgumentNullException.ThrowIfNull(handedInBy);
+
+        if (connection.Status is not (InterfaceConnectionStatus.Test or InterfaceConnectionStatus.Live))
+            throw new DomainException("interface.message.not-receiving",
+                $"The connection is {Describe(connection.Status)}: it receives messages only while in test or live.");
+        if (registry.Find(connection.ConnectorKey) is not IInterfaceReceiver receiver
+            || !receiver.Descriptor.MessageTypes.Contains(messageType)
+            || messageType.Direction != InterfaceDirection.Inbound)
+            throw new DomainException("interface.message.type",
+                $"This connection does not receive the message type {messageType.Key} version {messageType.Version}.");
+        if (content.IsEmpty)
+            throw new DomainException("interface.message.content", "The message is empty.");
+        if (content.Length > InterfaceMessage.MaxContentBytes)
+            throw new DomainException("interface.message.content",
+                $"The message is larger than {InterfaceMessage.MaxContentBytes / (1024 * 1024)} MB, the most one message may carry.");
+
+        var testMode = connection.Status == InterfaceConnectionStatus.Test;
+        var sourceId = InterfaceMessage.CheckedSourceMessageId(sourceMessageId);
+        if (sourceId is not null && await FindBySourceAsync(db, connection, testMode, sourceId, cancellationToken) is { } first)
+            return new InterfaceReceipt(first, AlreadyHad: true);
+
+        var digest = await protector.DigestAsync(content, DigestContext(connection.Id), cancellationToken);
+        var message = InterfaceMessage.Receive(
+            connection.JurisdictionId, connection.AgencyId, connection.Id, messageType.Key, messageType.Version, testMode,
+            receivedUtc, sourceId, digest, handedInBy.KeyId, handedInBy.UserId);
+        var stored = InterfaceMessageContent.For(
+            message,
+            await protector.ProtectAsync(content, InterfaceMessageContent.ProtectionContext(message.Id), cancellationToken),
+            receivedUtc);
+
+        db.InterfaceMessages.Add(message);
+        db.InterfaceMessageContents.Add(stored);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException) when (sourceId is not null)
+        {
+            // Two hand-overs of one identifier at once: the unique index kept the first. Answer with its id.
+            db.Detach(stored);
+            db.Detach(message);
+            if (await FindBySourceAsync(db, connection, testMode, sourceId, cancellationToken) is { } raced)
+                return new InterfaceReceipt(raced, AlreadyHad: true);
+            throw;
+        }
+        return new InterfaceReceipt(message.Id, AlreadyHad: false);
+    }
+
+    /// <summary>
+    /// The message the connection already holds with <paramref name="sourceId"/> in that mode, by the connection alone
+    /// whatever agency the caller works in: the unique index is per connection and mode, so the question is whether the
+    /// insert could succeed. A message is never soft deleted and has no restrictions, so only the agency filter is lifted.
+    /// </summary>
+    private static Task<Guid?> FindBySourceAsync(
+        IApplicationDbContext db, InterfaceConnection connection, bool testMode, string sourceId, CancellationToken cancellationToken) =>
+        db.InterfaceMessages.IgnoreQueryFilters([QueryFilterNames.Agency])
+            .Where(m => m.ConnectionId == connection.Id && m.JurisdictionId == connection.JurisdictionId && m.AgencyId == connection.AgencyId
+                        && m.TestMode == testMode && m.SourceMessageId == sourceId)
+            .Select(m => (Guid?)m.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+    private static string Describe(InterfaceConnectionStatus status) => status switch
+    {
+        InterfaceConnectionStatus.Setup => "being set up",
+        InterfaceConnectionStatus.Paused => "paused",
+        InterfaceConnectionStatus.Retired => "retired",
+        _ => status.ToString().ToLowerInvariant(),
+    };
+}

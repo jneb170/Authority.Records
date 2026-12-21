@@ -1,0 +1,157 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.Interfaces;
+
+/// <summary>Settings for <see cref="InterfaceContentCleaner"/>, section <c>Interfaces:ContentCleaner</c>.</summary>
+public sealed class InterfaceContentCleanerOptions
+{
+    public const string SectionName = "Interfaces:ContentCleaner";
+
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>How often content past its period is looked for.</summary>
+    public TimeSpan Interval { get; init; } = TimeSpan.FromHours(1);
+}
+
+/// <summary>
+/// Keeps message content short and the record of it long (roadmap 1G.0, D32, D4). Each pass, per agency: the content of every
+/// message received more than the agency's content period ago (<see cref="InterfaceSettings.ContentDays"/>) is deleted, and the
+/// message keeps its summary, digest, outcome and tries, with the time its content was cleared; a message received in test
+/// mode more than 7 days ago is deleted whole, content and tries with it, since it was a test result and moved no record.
+/// </summary>
+/// <remarks>
+/// A hold on a record a message names (1.20R) will keep that message's content: no hold exists yet, and no message names a
+/// record until PR 4 maps one, so nothing is skipped today. Register it in one host only (the UI host).
+/// </remarks>
+public sealed class InterfaceContentCleaner(
+    IServiceProvider services,
+    IHostApplicationLifetime lifetime,
+    IOptions<InterfaceContentCleanerOptions> options,
+    TimeProvider time,
+    ILogger<InterfaceContentCleaner> logger) : BackgroundService
+{
+    private readonly InterfaceContentCleanerOptions _options = options.Value;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!_options.Enabled || !await WaitForStartAsync(stoppingToken))
+            return;
+
+        try
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                await RunOnceAsync(stoppingToken);
+                await Task.Delay(_options.Interval, time, stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    /// <summary>One pass over every agency with messages. Returns what it cleared: contents, and test-mode messages deleted.</summary>
+    public async Task<(int Contents, int TestMessages)> RunOnceAsync(CancellationToken cancellationToken)
+    {
+        List<(Guid JurisdictionId, Guid AgencyId)> agencies;
+        try
+        {
+            using var scope = services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            agencies = (await db.InterfaceMessages.IgnoreQueryFilters().AsNoTracking()
+                    .Select(m => new { m.JurisdictionId, m.AgencyId })
+                    .Distinct()
+                    .ToListAsync(cancellationToken))
+                .Select(a => (a.JurisdictionId, a.AgencyId))
+                .ToList();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "The interface content cleaner could not list the agencies with messages. It will try again at the next pass.");
+            return (0, 0);
+        }
+
+        var (contents, tests) = (0, 0);
+        foreach (var (jurisdictionId, agencyId) in agencies)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var (cleared, deleted) = await CleanAgencyAsync(jurisdictionId, agencyId, cancellationToken);
+                contents += cleared;
+                tests += deleted;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "The interface content cleaner could not clear agency {AgencyId}'s messages. It will try again at the next pass.", agencyId);
+            }
+        }
+        return (contents, tests);
+    }
+
+    private async Task<(int Contents, int TestMessages)> CleanAgencyAsync(Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)
+    {
+        using var scope = services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(jurisdictionId);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        using var system = SystemAccess.Begin();
+        using var engine = InterfaceEngineWork.Begin();
+
+        var now = time.GetUtcNow().UtcDateTime;
+        var contentBefore = now.AddDays(-(await InterfaceSettings.ReadAsync(db, agencyId, cancellationToken)).ContentDays);
+        var testBefore = now - InterfaceMessage.TestMessagesKept;
+
+        var messages = db.InterfaceMessages.IgnoreQueryFilters().Where(m => m.JurisdictionId == jurisdictionId && m.AgencyId == agencyId);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // A test-mode message is a test result (D4): gone whole after 7 days, its content and tries with it.
+        var tests = messages.Where(m => m.TestMode && m.ReceivedUtc < testBefore).Select(m => m.Id);
+        await db.InterfaceMessageContents.Where(c => c.AgencyId == agencyId && tests.Contains(c.MessageId)).ExecuteDeleteAsync(cancellationToken);
+        await db.Set<InterfaceMessageAttempt>().Where(a => a.AgencyId == agencyId && tests.Contains(a.MessageId)).ExecuteDeleteAsync(cancellationToken);
+        var testMessages = await messages.Where(m => m.TestMode && m.ReceivedUtc < testBefore).ExecuteDeleteAsync(cancellationToken);
+
+        // Every other message's content after the agency's period (D32): the message keeps what it was and what became of it.
+        var expired = messages.Where(m => m.ReceivedUtc < contentBefore).Select(m => m.Id);
+        var contents = await db.InterfaceMessageContents
+            .Where(c => c.JurisdictionId == jurisdictionId && c.AgencyId == agencyId && expired.Contains(c.MessageId))
+            .ExecuteDeleteAsync(cancellationToken);
+        await messages.Where(m => m.ReceivedUtc < contentBefore && m.ContentClearedUtc == null && m.ContentDigest != null)
+            .ExecuteUpdateAsync(set => set.SetProperty(m => m.ContentClearedUtc, now), cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        if (contents > 0 || testMessages > 0)
+            logger.LogInformation(
+                "Interface content of agency {AgencyId}: {Contents} messages' content cleared after {Days} days, {TestMessages} test messages deleted after 7 days.",
+                agencyId, contents, (now - contentBefore).Days, testMessages);
+        return (contents, testMessages);
+    }
+
+    private async Task<bool> WaitForStartAsync(CancellationToken stoppingToken)
+    {
+        if (lifetime.ApplicationStarted.IsCancellationRequested)
+            return true;
+
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var onStarted = lifetime.ApplicationStarted.Register(() => started.TrySetResult());
+        await using var onStopping = stoppingToken.Register(() => started.TrySetCanceled(stoppingToken));
+        try
+        {
+            await started.Task;
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+}

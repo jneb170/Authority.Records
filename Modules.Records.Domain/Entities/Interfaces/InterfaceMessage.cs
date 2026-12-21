@@ -1,0 +1,509 @@
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Primitives;
+
+namespace Modules.Records.Domain.Entities.Interfaces;
+
+/// <summary>
+/// What became of a message (roadmap 1G.0, D9): a fixed list. <see cref="Waiting"/> is a message not yet processed, or
+/// between tries; every other value is final until a person has it processed again (PR 9).
+/// </summary>
+public enum InterfaceMessageOutcome
+{
+    /// <summary>Stored, not yet processed, or waiting for its next try.</summary>
+    Waiting = 0,
+
+    /// <summary>A repeat of a message already held: acknowledged, not applied again.</summary>
+    Duplicate,
+
+    /// <summary>A call was added or updated (PR 5a).</summary>
+    Stored,
+
+    /// <summary>A suggestion was made (PR 5b).</summary>
+    Suggested,
+
+    /// <summary>Older than what is already held for that call (PR 5a).</summary>
+    Superseded,
+
+    /// <summary>Needs a person: unreadable, an unmatched code, a required field missing, nothing to apply it yet (<see cref="InterfaceHeldCause"/>).</summary>
+    Held,
+
+    /// <summary>Our own error, after the agency's tries setting (<c>InterfaceSettings.SendTries</c>).</summary>
+    Failed,
+}
+
+/// <summary>Why a message is held (D9), so the monitor can group held messages by cause (PR 9).</summary>
+public enum InterfaceHeldCause
+{
+    None = 0,
+
+    /// <summary>The connector could not read it.</summary>
+    Unreadable,
+
+    /// <summary>No live mapping turns it into the message type yet (mapping is PR 4's).</summary>
+    NoMapping,
+
+    /// <summary>A code the crosswalk has no answer for (PR 4).</summary>
+    UnmatchedCode,
+
+    /// <summary>A field the message type needs is missing (PR 4).</summary>
+    RequiredFieldMissing,
+
+    /// <summary>The connection's connector is not in this release, or does not read messages.</summary>
+    ConnectorCannotRead,
+
+    /// <summary>The connection was retired before the message was processed.</summary>
+    ConnectionRetired,
+
+    /// <summary>Its content was no longer kept when it came to be processed.</summary>
+    ContentGone,
+}
+
+/// <summary>How one try at a message ended (<see cref="InterfaceMessageAttempt.Result"/>).</summary>
+public enum InterfaceAttemptResult
+{
+    /// <summary>Our own error: tried again later, until the tries run out.</summary>
+    Error = 0,
+
+    /// <summary>The try stopped with no outcome (the server stopped or failed): it counts as a try.</summary>
+    Abandoned,
+
+    Duplicate,
+    Stored,
+    Suggested,
+    Superseded,
+    Held,
+}
+
+/// <summary>
+/// One message to or from an outside system (roadmap 1G.0, D8, D9, D32, D39): the row the engine keeps of it, which outlives
+/// its content. Its connection, direction, message type and version, whether it ran in test mode (D4), when it arrived, who
+/// handed it in (the key, or the person who uploaded it), the source's own identifier (unique per connection, never across),
+/// the keyed digest of its content, its outcome, its tries and, once read, a summary that names fields, never values.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The content itself is in <see cref="InterfaceMessageContent"/>, encrypted, and is deleted after the agency's content
+/// period (D32); a message may have none (D39: an "ask" keeps no answer). A message is a log, not a record: it raises no
+/// event, is never soft deleted, and only its own rules clear it (a test-mode message after 7 days, D4).
+/// </para>
+/// <para>
+/// Tries: a worker claims a waiting message for one try (<see cref="Claim"/>), which counts it; a try that ends in our own
+/// error waits and is tried again, and a claim left by a try that never finished counts as one, until the agency's tries
+/// setting is used up and the message is <see cref="InterfaceMessageOutcome.Failed"/>.
+/// </para>
+/// </remarks>
+public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
+{
+    public const int MessageTypeKeyMaxLength = 64;
+    public const int SourceMessageIdMaxLength = 200;
+    public const int DigestLength = 64;
+    public const int ReasonMaxLength = 500;
+    public const int SummaryMaxLength = 500;
+    public const int OutcomeMaxLength = 16;
+    public const int HeldCauseMaxLength = 32;
+    public const int DirectionMaxLength = 16;
+
+    /// <summary>The most content one message may carry, before encryption.</summary>
+    public const int MaxContentBytes = 8 * 1024 * 1024;
+
+    /// <summary>How long a test-mode message is kept (D4): it is a test result, and nothing of it reaches the records.</summary>
+    public static readonly TimeSpan TestMessagesKept = TimeSpan.FromDays(7);
+
+    /// <summary>The longest wait between two tries.</summary>
+    public static readonly TimeSpan LongestWait = TimeSpan.FromHours(1);
+
+    /// <summary>The wait after the first failed try; each later one doubles it, up to <see cref="LongestWait"/>.</summary>
+    public static readonly TimeSpan FirstWait = TimeSpan.FromSeconds(30);
+
+    /// <summary>What a try that stopped with no outcome records.</summary>
+    public const string AbandonedReason = "The try stopped with no outcome (the server stopped or failed while it ran).";
+
+    private readonly List<InterfaceMessageAttempt> _attempts = [];
+
+    public Guid JurisdictionId { get; private set; }
+    public Guid AgencyId { get; private set; }
+    public Guid ConnectionId { get; private set; }
+    public InterfaceDirection Direction { get; private set; }
+    public string MessageTypeKey { get; private set; } = string.Empty;
+    public int MessageTypeVersion { get; private set; }
+
+    /// <summary>Received while its connection was in test (D4): it ends as a test result and moves no real record.</summary>
+    public bool TestMode { get; private set; }
+
+    public DateTime ReceivedUtc { get; private set; }
+
+    /// <summary>The key a system handed it in with (PR 3, PR 11); null for an upload.</summary>
+    public Guid? ReceivedByKeyId { get; private set; }
+
+    /// <summary>The person who uploaded it (PR 5a); null for a key.</summary>
+    public Guid? ReceivedByUserId { get; private set; }
+
+    /// <summary>The source's own identifier, as it sent it: unique per connection, never across connections (D8).</summary>
+    public string? SourceMessageId { get; private set; }
+
+    /// <summary>The keyed digest of its content (D8): how a repeat from a source with no identifier is told apart. Null for none (D39).</summary>
+    public string? ContentDigest { get; private set; }
+
+    /// <summary>When its content was deleted (its period passed, D32); null while it is kept, and for a message that had none.</summary>
+    public DateTime? ContentClearedUtc { get; private set; }
+
+    public InterfaceMessageOutcome Outcome { get; private set; }
+    public InterfaceHeldCause HeldCause { get; private set; }
+
+    /// <summary>Why it ended as it did, in plain words: nothing of its content.</summary>
+    public string? OutcomeReason { get; private set; }
+
+    /// <summary>What it held, by field name and count, never by value (D32): kept after its content is gone.</summary>
+    public string? Summary { get; private set; }
+
+    /// <summary>
+    /// For a <see cref="InterfaceMessageOutcome.Duplicate"/>: the message it repeats. A plain id, not a foreign key: in test
+    /// mode the first can be deleted (after 7 days, D4) before its repeat is.
+    /// </summary>
+    public Guid? DuplicateOfMessageId { get; private set; }
+
+    /// <summary>How many tries were started, the one running included.</summary>
+    public int Attempts { get; private set; }
+
+    /// <summary>When the try running now was claimed; null when none is.</summary>
+    public DateTime? ProcessingStartedUtc { get; private set; }
+
+    /// <summary>When a message waiting after a failed try may be tried again.</summary>
+    public DateTime? NextAttemptUtc { get; private set; }
+
+    /// <summary>When it reached its outcome.</summary>
+    public DateTime? ProcessedUtc { get; private set; }
+
+    /// <summary>Its tries, oldest first by number. Not loaded unless asked for; a try adds to it without loading it.</summary>
+    public IReadOnlyCollection<InterfaceMessageAttempt> AttemptHistory => _attempts;
+
+    private InterfaceMessage() { } // EF Core materialization.
+
+    /// <summary>
+    /// A message received on <paramref name="connectionId"/> (D8 step 2): stored raw, with nothing decided about it yet.
+    /// Exactly one of <paramref name="byKeyId"/> and <paramref name="byUserId"/> says who handed it in.
+    /// </summary>
+    public static InterfaceMessage Receive(
+        Guid jurisdictionId,
+        Guid agencyId,
+        Guid connectionId,
+        string messageTypeKey,
+        int messageTypeVersion,
+        bool testMode,
+        DateTime receivedUtc,
+        string? sourceMessageId,
+        string contentDigest,
+        Guid? byKeyId,
+        Guid? byUserId)
+    {
+        if (jurisdictionId == Guid.Empty || agencyId == Guid.Empty || connectionId == Guid.Empty)
+            throw new ArgumentException("A message belongs to an agency's connection.");
+        if (string.IsNullOrWhiteSpace(messageTypeKey) || messageTypeKey.Length > MessageTypeKeyMaxLength || messageTypeVersion < 1)
+            throw new ArgumentException("A message names its message type and version.");
+        if ((byKeyId is null) == (byUserId is null) || byKeyId == Guid.Empty || byUserId == Guid.Empty)
+            throw new ArgumentException("A message is handed in by a key or by a person, exactly one.");
+        if (contentDigest is not { Length: DigestLength } || !contentDigest.All(Uri.IsHexDigit))
+            throw new ArgumentException("A received message carries the digest of its content.", nameof(contentDigest));
+
+        return new InterfaceMessage
+        {
+            Id = Guid.NewGuid(),
+            JurisdictionId = jurisdictionId,
+            AgencyId = agencyId,
+            ConnectionId = connectionId,
+            Direction = InterfaceDirection.Inbound,
+            MessageTypeKey = messageTypeKey,
+            MessageTypeVersion = messageTypeVersion,
+            TestMode = testMode,
+            ReceivedUtc = receivedUtc,
+            ReceivedByKeyId = byKeyId,
+            ReceivedByUserId = byUserId,
+            SourceMessageId = CheckedSourceMessageId(sourceMessageId),
+            ContentDigest = contentDigest.ToLowerInvariant(),
+            Outcome = InterfaceMessageOutcome.Waiting,
+        };
+    }
+
+    /// <summary>
+    /// The source's identifier trimmed, or null when it gave none; at most <see cref="SourceMessageIdMaxLength"/> characters
+    /// and no control character, since the monitor shows it.
+    /// </summary>
+    public static string? CheckedSourceMessageId(string? sourceMessageId)
+    {
+        var trimmed = sourceMessageId?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return null;
+        if (trimmed.Length > SourceMessageIdMaxLength)
+            throw new DomainException("interface.message.source-id",
+                $"The source's message identifier is at most {SourceMessageIdMaxLength} characters.");
+        if (trimmed.Any(char.IsControl))
+            throw new DomainException("interface.message.source-id", "The source's message identifier cannot hold a control character.");
+        return trimmed;
+    }
+
+    /// <summary>
+    /// Whether a worker may claim it now: waiting, no try running (or the running one's claim is older than
+    /// <paramref name="claimTimeout"/>, so it was abandoned), and its next try due.
+    /// </summary>
+    public bool IsDue(DateTime nowUtc, TimeSpan claimTimeout) =>
+        Outcome == InterfaceMessageOutcome.Waiting
+        && (ProcessingStartedUtc is null || ProcessingStartedUtc <= nowUtc - claimTimeout)
+        && (NextAttemptUtc is null || NextAttemptUtc <= nowUtc);
+
+    /// <summary>
+    /// Claims it for one try, which counts toward <paramref name="tries"/>. A claim left by a try that never finished is
+    /// recorded as an abandoned try first. Returns false, and leaves it <see cref="InterfaceMessageOutcome.Failed"/>, when
+    /// the tries are used up.
+    /// </summary>
+    public bool Claim(DateTime nowUtc, int tries)
+    {
+        EnsureWaiting();
+        if (tries < 1)
+            throw new ArgumentOutOfRangeException(nameof(tries), "A message is tried at least once.");
+        if (ProcessingStartedUtc is { } abandoned)
+        {
+            AddAttempt(InterfaceAttemptResult.Abandoned, AbandonedReason, abandoned, endedUtc: null, mappingVersion: null);
+            ProcessingStartedUtc = null;
+        }
+        if (Attempts >= tries)
+        {
+            Fail(nowUtc, $"It was tried {Attempts} times without an outcome, the agency's limit. The reason of each try is in its history.");
+            return false;
+        }
+        Attempts++;
+        ProcessingStartedUtc = nowUtc;
+        NextAttemptUtc = null;
+        return true;
+    }
+
+    /// <summary>
+    /// Gives back the claim of a try the host stopped before it ended (a shutdown, not a failure): the try does not count, and
+    /// the message is taken again at once.
+    /// </summary>
+    public void GiveBackClaim()
+    {
+        EnsureTrying();
+        Attempts--;
+        ProcessingStartedUtc = null;
+    }
+
+    /// <summary>
+    /// Gives back the claim of a try that could not decide yet (an earlier message of the same content is still being tried,
+    /// D8): the try does not count, and the message is looked at again at <paramref name="untilUtc"/>.
+    /// </summary>
+    public void Defer(DateTime untilUtc)
+    {
+        EnsureTrying();
+        Attempts--;
+        ProcessingStartedUtc = null;
+        NextAttemptUtc = untilUtc;
+    }
+
+    /// <summary>The try found it repeats <paramref name="firstMessageId"/> on the same connection (D8): acknowledged, not applied again.</summary>
+    public void MarkDuplicateOf(Guid firstMessageId, DateTime nowUtc)
+    {
+        EnsureTrying();
+        if (firstMessageId == Guid.Empty || firstMessageId == Id)
+            throw new ArgumentException("A duplicate repeats another message.", nameof(firstMessageId));
+        DuplicateOfMessageId = firstMessageId;
+        End(InterfaceMessageOutcome.Duplicate, InterfaceAttemptResult.Duplicate, InterfaceHeldCause.None,
+            "The same content arrived before on this connection: it was not applied again.", summary: null, mappingVersion: null, nowUtc);
+    }
+
+    /// <summary>The try ends with it held for a person (D9), for <paramref name="cause"/>, with <paramref name="reason"/> in plain words.</summary>
+    public void Hold(InterfaceHeldCause cause, string reason, string? summary, int? mappingVersion, DateTime nowUtc)
+    {
+        EnsureTrying();
+        if (cause == InterfaceHeldCause.None || !Enum.IsDefined(cause))
+            throw new ArgumentException("A held message says why.", nameof(cause));
+        End(InterfaceMessageOutcome.Held, InterfaceAttemptResult.Held, cause, reason, summary, mappingVersion, nowUtc);
+    }
+
+    /// <summary>
+    /// The try ends with a call stored, a suggestion made, or the message older than what is held (PR 4, PR 5a, PR 5b), with
+    /// the mapping version it used (D9).
+    /// </summary>
+    public void Complete(InterfaceMessageOutcome outcome, string? summary, int? mappingVersion, DateTime nowUtc)
+    {
+        EnsureTrying();
+        var result = outcome switch
+        {
+            InterfaceMessageOutcome.Stored => InterfaceAttemptResult.Stored,
+            InterfaceMessageOutcome.Suggested => InterfaceAttemptResult.Suggested,
+            InterfaceMessageOutcome.Superseded => InterfaceAttemptResult.Superseded,
+            _ => throw new ArgumentException("A completed message was stored, suggested or superseded.", nameof(outcome)),
+        };
+        End(outcome, result, InterfaceHeldCause.None, null, summary, mappingVersion, nowUtc);
+    }
+
+    /// <summary>
+    /// The try ends in our own error (D9), <paramref name="reason"/> in plain words: it waits and is tried again, each wait
+    /// twice the one before from <see cref="FirstWait"/> up to <see cref="LongestWait"/>, until <paramref name="tries"/> are
+    /// used up and it is <see cref="InterfaceMessageOutcome.Failed"/>.
+    /// </summary>
+    public void TryFailed(string reason, int tries, DateTime nowUtc)
+    {
+        EnsureTrying();
+        AddAttempt(InterfaceAttemptResult.Error, reason, ProcessingStartedUtc!.Value, nowUtc, mappingVersion: null);
+        ProcessingStartedUtc = null;
+        if (Attempts >= tries)
+        {
+            Fail(nowUtc, $"It was tried {Attempts} times, the agency's limit, and each try ended in an error on our side. The last: {CheckedReason(reason)}");
+            return;
+        }
+        NextAttemptUtc = nowUtc + WaitAfter(Attempts);
+    }
+
+    /// <summary>The wait after <paramref name="failedTries"/> failed tries.</summary>
+    public static TimeSpan WaitAfter(int failedTries)
+    {
+        var doublings = Math.Clamp(failedTries - 1, 0, 16);
+        var wait = TimeSpan.FromTicks(FirstWait.Ticks << doublings);
+        return wait < LongestWait ? wait : LongestWait;
+    }
+
+    /// <summary>
+    /// The try ends in an error no other try can mend (stored content that fails its integrity check): it is
+    /// <see cref="InterfaceMessageOutcome.Failed"/> at once, with <paramref name="reason"/>, whatever tries are left.
+    /// </summary>
+    public void FailedForGood(string reason, DateTime nowUtc)
+    {
+        EnsureTrying();
+        AddAttempt(InterfaceAttemptResult.Error, reason, ProcessingStartedUtc!.Value, nowUtc, mappingVersion: null);
+        Fail(nowUtc, reason);
+    }
+
+    /// <summary>A message is a log, never soft deleted: its own rules clear it.</summary>
+    public override void SoftDelete(Guid userId) =>
+        throw new DomainException("interface.message.never-deleted", "A message is never deleted by a person: its own rules clear it.");
+
+    private void Fail(DateTime nowUtc, string reason)
+    {
+        Outcome = InterfaceMessageOutcome.Failed;
+        HeldCause = InterfaceHeldCause.None;
+        OutcomeReason = CheckedReason(reason);
+        ProcessedUtc = nowUtc;
+        ProcessingStartedUtc = null;
+        NextAttemptUtc = null;
+    }
+
+    private void End(
+        InterfaceMessageOutcome outcome, InterfaceAttemptResult result, InterfaceHeldCause cause, string? reason, string? summary,
+        int? mappingVersion, DateTime nowUtc)
+    {
+        AddAttempt(result, reason, ProcessingStartedUtc!.Value, nowUtc, mappingVersion);
+        Outcome = outcome;
+        HeldCause = cause;
+        OutcomeReason = reason is null ? null : CheckedReason(reason);
+        if (summary is not null)
+            Summary = summary.Length <= SummaryMaxLength ? summary : summary[..(SummaryMaxLength - 1)] + "…";
+        ProcessedUtc = nowUtc;
+        ProcessingStartedUtc = null;
+        NextAttemptUtc = null;
+    }
+
+    private void AddAttempt(InterfaceAttemptResult result, string? reason, DateTime startedUtc, DateTime? endedUtc, int? mappingVersion) =>
+        _attempts.Add(InterfaceMessageAttempt.For(this, result, reason is null ? null : CheckedReason(reason), startedUtc, endedUtc, mappingVersion));
+
+    private void EnsureWaiting()
+    {
+        if (Outcome != InterfaceMessageOutcome.Waiting)
+            throw new InvalidOperationException($"Message {Id} is {Outcome}, not waiting.");
+    }
+
+    private void EnsureTrying()
+    {
+        EnsureWaiting();
+        if (ProcessingStartedUtc is null)
+            throw new InvalidOperationException($"Message {Id} is not being tried: claim it first.");
+    }
+
+    private static string CheckedReason(string reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new ArgumentException("An outcome or a failed try says why, in plain words.", nameof(reason));
+        var trimmed = reason.Trim();
+        return trimmed.Length <= ReasonMaxLength ? trimmed : trimmed[..(ReasonMaxLength - 1)] + "…";
+    }
+}
+
+/// <summary>
+/// One try at a message (D9): when it ran, how it ended, why, and the mapping version it used (from PR 4). Written by the
+/// message's own methods, never changed. It holds nothing of the content.
+/// </summary>
+public sealed class InterfaceMessageAttempt
+{
+    public const int ResultMaxLength = 16;
+
+    public Guid Id { get; private set; }
+    public Guid MessageId { get; private set; }
+    public Guid AgencyId { get; private set; }
+
+    /// <summary>The try's number, from 1: the message's <see cref="InterfaceMessage.Attempts"/> when it was claimed.</summary>
+    public int Number { get; private set; }
+
+    public DateTime StartedUtc { get; private set; }
+
+    /// <summary>When it ended; null for a try abandoned mid-way, whose end nobody saw.</summary>
+    public DateTime? EndedUtc { get; private set; }
+
+    public InterfaceAttemptResult Result { get; private set; }
+    public string? Reason { get; private set; }
+
+    /// <summary>The mapping version the try used (D9); null until mapping exists (PR 4), and for a try that read nothing.</summary>
+    public int? MappingVersion { get; private set; }
+
+    private InterfaceMessageAttempt() { } // EF Core materialization.
+
+    internal static InterfaceMessageAttempt For(
+        InterfaceMessage message, InterfaceAttemptResult result, string? reason, DateTime startedUtc, DateTime? endedUtc, int? mappingVersion) => new()
+    {
+        Id = Guid.NewGuid(),
+        MessageId = message.Id,
+        AgencyId = message.AgencyId,
+        Number = message.Attempts,
+        StartedUtc = startedUtc,
+        EndedUtc = endedUtc,
+        Result = result,
+        Reason = reason,
+        MappingVersion = mappingVersion,
+    };
+}
+
+/// <summary>
+/// A message's content (D8, D32), in a table of its own so the row of the message outlives it: encrypted by the field
+/// protector (roadmap 1.6 D13, built here, D30), bound to this message by <see cref="ProtectionContext"/>, and deleted after
+/// the agency's content period. This table holds what was received (court-order class <c>Log</c>); what is sent keeps its
+/// own table (class <c>Sent</c>, PR 12b).
+/// </summary>
+public sealed class InterfaceMessageContent
+{
+    public Guid MessageId { get; private set; }
+    public Guid JurisdictionId { get; private set; }
+    public Guid AgencyId { get; private set; }
+
+    /// <summary>The content as the field protector stored it: the key's id, a nonce, a tag and the cipher text.</summary>
+    public byte[] Protected { get; private set; } = [];
+
+    public DateTime StoredUtc { get; private set; }
+
+    private InterfaceMessageContent() { } // EF Core materialization.
+
+    /// <summary>What the protector binds a message's content to: only this message's row opens it.</summary>
+    public static string ProtectionContext(Guid messageId) => $"InterfaceMessageContents:{messageId:D}";
+
+    public static InterfaceMessageContent For(InterfaceMessage message, byte[] protectedContent, DateTime nowUtc)
+    {
+        if (protectedContent is not { Length: > 0 })
+            throw new ArgumentException("Stored content is protected first.", nameof(protectedContent));
+        return new InterfaceMessageContent
+        {
+            MessageId = message.Id,
+            JurisdictionId = message.JurisdictionId,
+            AgencyId = message.AgencyId,
+            Protected = protectedContent,
+            StoredUtc = nowUtc,
+        };
+    }
+}

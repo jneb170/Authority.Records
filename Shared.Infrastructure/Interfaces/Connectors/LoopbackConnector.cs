@@ -1,5 +1,7 @@
+using System.Text;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Messages;
 using Modules.Records.Domain.Entities.Interfaces;
 
 namespace Shared.Infrastructure.Interfaces.Connectors;
@@ -36,6 +38,19 @@ public sealed record LoopbackStep(LoopbackAnswer Answer, TimeSpan Delay = defaul
     public static LoopbackStep Refuse(string reason) => new(LoopbackAnswer.RefuseRecord, Reason: reason);
 }
 
+/// <summary>What the loopback does with the next message a connection received, when the inbound worker has it read (PR 2).</summary>
+public enum LoopbackRead
+{
+    /// <summary>Reads it: UTF-8 text, one item with one field, <c>text</c>.</summary>
+    Read,
+
+    /// <summary>Answers that it cannot read it.</summary>
+    Unreadable,
+
+    /// <summary>Fails while reading (throws), as a connector with a fault would: the engine's own error, tried again.</summary>
+    Fail,
+}
+
 /// <summary>A message the loopback's other side holds: what it was, when it arrived by the connector's clock, and in which order.</summary>
 public sealed record LoopbackReceipt(Guid MessageId, string MessageType, int MessageTypeVersion, string RecordKey, long Sequence, DateTime ReceivedAtUtc, byte[] Content);
 
@@ -46,13 +61,14 @@ public sealed record LoopbackReceipt(Guid MessageId, string MessageType, int Mes
 /// refuse, time out, answer slowly; <see cref="Script"/>), answers every message not scripted, records what it took with the
 /// clock it was given, and keeps a message once however often it is handed over: a second hand-over is answered as already
 /// held. An answer that arrives apart from its send, and so can arrive twice, comes with PR 12b's delivery worker, which adds
-/// that step to the script.
+/// that step to the script. It also receives (PR 2): its own test message in (<see cref="InterfaceMessageTypes.LoopbackTestIn"/>),
+/// read as UTF-8 text, or not, or failing, as <see cref="ScriptReading"/> says, so the inbound worker's tests have a reader.
 /// </summary>
 /// <remarks>
 /// What it holds is in memory only, for the last <see cref="KeptPerConnection"/> messages of each connection, and is gone on
 /// a restart; nothing of a message's content is ever logged. A script is for tests and local QA: no route sets one.
 /// </remarks>
-public sealed class LoopbackConnector(TimeProvider clock, ILogger<LoopbackConnector> logger) : IInterfaceSender
+public sealed class LoopbackConnector(TimeProvider clock, ILogger<LoopbackConnector> logger) : IInterfaceSender, IInterfaceReceiver
 {
     public const string ConnectorKey = "loopback";
 
@@ -63,10 +79,10 @@ public sealed class LoopbackConnector(TimeProvider clock, ILogger<LoopbackConnec
     {
         Key = ConnectorKey,
         Name = "Loopback (test bench)",
-        Description = "A connection that answers inside this server. Use it to see how sending works: nothing it is sent leaves the server.",
+        Description = "A connection that answers inside this server. Use it to see how sending and receiving work: nothing it is sent leaves the server, and nothing it receives changes a record.",
         SystemKind = InterfaceSystemKind.TestBench,
-        Direction = InterfaceDirection.Outbound,
-        MessageTypes = [InterfaceMessageTypes.LoopbackTest],
+        Direction = InterfaceDirection.Both,
+        MessageTypes = [InterfaceMessageTypes.LoopbackTest, InterfaceMessageTypes.LoopbackTestIn],
         Transport = InterfaceTransport.InProcess,
         Maximum = InterfaceMaximum.NoRecords("Its own test messages only: no record and no person."),
         DestinationKind = InterfaceDestinationKind.OwnSystem,
@@ -77,6 +93,10 @@ public sealed class LoopbackConnector(TimeProvider clock, ILogger<LoopbackConnec
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Queue<LoopbackStep>> _scripts = [];
     private readonly Dictionary<Guid, List<LoopbackReceipt>> _received = [];
+    private readonly Dictionary<Guid, Queue<LoopbackRead>> _readings = [];
+
+    /// <summary>The field a read loopback message's text is in.</summary>
+    public const string TextField = "text";
 
     public InterfaceConnectorDescriptor Descriptor => Declared;
 
@@ -120,6 +140,46 @@ public sealed class LoopbackConnector(TimeProvider clock, ILogger<LoopbackConnec
         logger.LogInformation("Loopback connection {ConnectionId}: message {MessageId} ({MessageType}) {Outcome} ({Cause}).",
             context.ConnectionId, delivery.MessageId, delivery.MessageType.Key, outcome.Kind, outcome.Cause);
         return Task.FromResult(outcome);
+    }
+
+    /// <summary>What the loopback does with the next messages <paramref name="connectionId"/> received, in order; then it reads them.</summary>
+    public void ScriptReading(Guid connectionId, params LoopbackRead[] steps)
+    {
+        lock (_gate)
+        {
+            if (!_readings.TryGetValue(connectionId, out var queue))
+                _readings[connectionId] = queue = new Queue<LoopbackRead>();
+            foreach (var step in steps)
+                queue.Enqueue(step);
+        }
+    }
+
+    public Task<InterfaceReading> ReadAsync(InterfaceReceived message, InterfaceReadContext context, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        LoopbackRead step;
+        lock (_gate)
+            step = _readings.TryGetValue(context.ConnectionId, out var queue) && queue.TryDequeue(out var next) ? next : LoopbackRead.Read;
+
+        // The message by our id and type only: never its content.
+        logger.LogInformation("Loopback connection {ConnectionId}: reading message {MessageId} ({MessageType}): {Step}.",
+            context.ConnectionId, message.MessageId, message.MessageType.Key, step);
+        if (step == LoopbackRead.Fail)
+            throw new InvalidOperationException("The loopback was told to fail while reading.");
+        if (step == LoopbackRead.Unreadable)
+            return Task.FromResult(InterfaceReading.Unreadable("The loopback was told not to read it."));
+
+        string text;
+        try
+        {
+            text = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(message.Content.Span);
+        }
+        catch (DecoderFallbackException)
+        {
+            // Never the exception's message: it quotes the bytes it could not read.
+            return Task.FromResult(InterfaceReading.Unreadable("The content is not UTF-8 text."));
+        }
+        return Task.FromResult(InterfaceReading.Read([new InterfaceReadItem(new Dictionary<string, string?> { [TextField] = text })]));
     }
 
     private LoopbackStep NextStep(Guid connectionId)

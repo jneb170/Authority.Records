@@ -1,0 +1,440 @@
+using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.Persistence;
+
+namespace Shared.Infrastructure.Interfaces;
+
+/// <summary>Settings for <see cref="InboundMessageWorker"/>, section <c>Interfaces:InboundWorker</c>.</summary>
+public sealed class InboundMessageWorkerOptions
+{
+    public const string SectionName = "Interfaces:InboundWorker";
+
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>How often the worker looks for messages waiting.</summary>
+    public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a try may hold its claim before another worker takes the message as abandoned (it counts as a try).</summary>
+    public TimeSpan ClaimTimeout { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>How many waiting messages one pass takes, oldest first.</summary>
+    public int BatchSize { get; init; } = 50;
+}
+
+/// <summary>
+/// The inbound worker (roadmap 1G.0, D8 step 3, D9): takes each stored message waiting, oldest received first, and processes it
+/// in system mode pinned to its connection's agency, one scope per message, as <c>NibrsSubmissionWorker</c> does. A try is
+/// claimed first (the message's row version decides between two workers) and counts toward the agency's tries setting
+/// (<see cref="InterfaceSettings.SendTries"/>). Register it in one host only (the UI host).
+/// </summary>
+/// <remarks>
+/// <para>
+/// A try: the connection must still receive (a paused one's messages wait; a retired one's are held); a repeat of an earlier
+/// message's content on the same connection and mode, from a source that gives no identifier, is a
+/// <see cref="InterfaceMessageOutcome.Duplicate"/>; the content is opened and the connector reads it; content it cannot read is
+/// held for a person. Mapping, crosswalks and the outcomes that change something (stored, suggested, superseded) are PR 4's and
+/// PR 5a's: until then a message read is held with <see cref="InterfaceHeldCause.NoMapping"/>.
+/// </para>
+/// <para>
+/// Our own error (the content's key cannot be read or is not in the ring, the connector fails) ends the try: the message
+/// waits and is tried again until the tries run out, then is <see cref="InterfaceMessageOutcome.Failed"/>. Content that fails
+/// its integrity check fails at once, with a critical log line: no other try could read it. Nothing of the content reaches a log line, an
+/// outcome or a try's reason: an exception met while the content is open is logged by its type alone, since its message can
+/// quote what it failed to read. The opened content is cleared when the try ends.
+/// </para>
+/// <para>
+/// No engine worker ever saves an incident, arrest, citation or case (D24): the pass runs inside <see cref="InterfaceEngineWork"/>,
+/// and the context refuses such a save.
+/// </para>
+/// </remarks>
+public sealed class InboundMessageWorker(
+    IServiceProvider services,
+    IHostApplicationLifetime lifetime,
+    IOptions<InboundMessageWorkerOptions> options,
+    TimeProvider time,
+    ILogger<InboundMessageWorker> logger) : BackgroundService
+{
+    /// <summary>A try's reason when the key that protects the content cannot be read here (its Data Protection key is missing).</summary>
+    public const string ContentNotOpenedReason =
+        "Its content could not be opened on this server (the key that protects it cannot be read). It is tried again.";
+
+    /// <summary>A try's reason when the content names a key the ring does not have (an older copy of the accounts database).</summary>
+    public const string ContentKeyUnknownReason =
+        "Its content names a key this server's key ring does not have (the accounts database may be an older copy). It is tried again.";
+
+    /// <summary>
+    /// The reason a message failed at once because its stored content failed its integrity check: changed, or moved from
+    /// another message, in the database. A retry cannot succeed.
+    /// </summary>
+    public const string ContentNotAuthenticReason =
+        "Its stored content failed its integrity check (it was changed, or moved from another message, in the database). It " +
+        "cannot be read and is not tried again: treat it as a suspected security incident.";
+
+    /// <summary>A try's reason when the connector failed while reading.</summary>
+    public const string ConnectorFailedReason =
+        "The connector failed while reading it: an error on our side, logged by its kind and this message's number. It is tried again.";
+
+    /// <summary>A try's reason when the content is in a format this server does not know (a later version stored it).</summary>
+    public const string ContentFormatUnknownReason =
+        "Its content is in a format this server does not know (a later version may have stored it). It is tried again.";
+
+    /// <summary>A try's reason for any other error on our side: the outcome could not be saved, or a database could not be reached.</summary>
+    public const string OurErrorReason =
+        "An error on our side ended the try, logged by its kind and this message's number. It is tried again.";
+
+    private readonly InboundMessageWorkerOptions _options = options.Value;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!_options.Enabled || !await WaitForStartAsync(stoppingToken))
+            return;
+
+        try
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                await RunOnceAsync(stoppingToken);
+                await Task.Delay(_options.PollInterval, time, stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Shutting down: a try under way gives its claim back (ProcessAsync), or its claim runs out and counts as a try.
+        }
+    }
+
+    /// <summary>Processes the messages waiting now, oldest received first, at most a batch. Returns how many reached an outcome.</summary>
+    public async Task<int> RunOnceAsync(CancellationToken cancellationToken)
+    {
+        List<Due> due;
+        try
+        {
+            var now = time.GetUtcNow().UtcDateTime;
+            var claimedBefore = now - _options.ClaimTimeout;
+            using var scope = services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            // A paused connection's messages wait where they are, outside the batch, so they never crowd out the others.
+            var connections = db.InterfaceConnections.IgnoreQueryFilters();
+            due = await db.InterfaceMessages.IgnoreQueryFilters().AsNoTracking()
+                .Where(m => m.Outcome == InterfaceMessageOutcome.Waiting && m.Direction == InterfaceDirection.Inbound
+                            && (m.ProcessingStartedUtc == null || m.ProcessingStartedUtc <= claimedBefore)
+                            && (m.NextAttemptUtc == null || m.NextAttemptUtc <= now)
+                            && !connections.Any(c => c.Id == m.ConnectionId
+                                                     && (c.Status == InterfaceConnectionStatus.Paused || c.Status == InterfaceConnectionStatus.Setup)))
+                .OrderBy(m => m.ReceivedUtc).ThenBy(m => m.Id)
+                .Take(Math.Max(1, _options.BatchSize))
+                .Select(m => new Due(m.Id, m.JurisdictionId, m.AgencyId))
+                .ToListAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "The inbound interface worker could not list the messages waiting. It will try again at the next interval.");
+            return 0;
+        }
+
+        var done = 0;
+        foreach (var message in due)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await ProcessAsync(message, cancellationToken))
+                done++;
+        }
+        return done;
+    }
+
+    /// <summary>One message, in a scope of its own: claim, try, record the outcome. True when it reached an outcome.</summary>
+    private async Task<bool> ProcessAsync(Due due, CancellationToken cancellationToken)
+    {
+        using var scope = services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(due.JurisdictionId);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        using var system = SystemAccess.Begin();
+        using var engine = InterfaceEngineWork.Begin();
+
+        InterfaceMessage? message;
+        InterfaceConnection? connection;
+        int tries;
+        try
+        {
+            message = await db.InterfaceMessages.IgnoreQueryFilters()
+                .SingleOrDefaultAsync(m => m.Id == due.Id && m.JurisdictionId == due.JurisdictionId && m.AgencyId == due.AgencyId, cancellationToken);
+            var now = time.GetUtcNow().UtcDateTime;
+            if (message is null || !message.IsDue(now, _options.ClaimTimeout))
+                return false;
+            connection = await db.InterfaceConnections.IgnoreQueryFilters().AsNoTracking()
+                .SingleOrDefaultAsync(c => c.Id == message.ConnectionId && c.JurisdictionId == due.JurisdictionId && c.AgencyId == due.AgencyId,
+                    cancellationToken);
+            if (connection?.Status is InterfaceConnectionStatus.Paused or InterfaceConnectionStatus.Setup)
+                return false; // It waits until the connection receives again.
+
+            tries = (await InterfaceSettings.ReadAsync(db, due.AgencyId, cancellationToken)).SendTries;
+            var claimed = message.Claim(now, tries);
+            await db.SaveChangesAsync(cancellationToken);
+            if (!claimed)
+            {
+                logger.LogWarning("Interface message {MessageId} on connection {ConnectionId} failed: its tries ran out ({Tries}).",
+                    message.Id, message.ConnectionId, tries);
+                return true;
+            }
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return false; // Another worker claimed it first.
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Interface message {MessageId} could not be claimed. It will be tried at the next interval.", due.Id);
+            return false;
+        }
+
+        try
+        {
+            var decided = await TryAsync(db, message, connection, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            if (!decided)
+            {
+                logger.LogInformation("Interface message {MessageId} on connection {ConnectionId} waits for an earlier message of the same content.",
+                    message.Id, message.ConnectionId);
+                return false;
+            }
+            logger.LogInformation("Interface message {MessageId} on connection {ConnectionId}: {Outcome} ({Cause}), try {Try}.",
+                message.Id, message.ConnectionId, message.Outcome, message.HeldCause, message.Attempts);
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await GiveBackAsync(due, message.Attempts);
+            throw;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // The try outlived its claim and another worker took the message: that try decides it.
+            logger.LogWarning("Interface message {MessageId}: try {Try} outlived its claim, and another try took it over.", due.Id, message.Attempts);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            // Its type only, never the exception itself: met while the content was open, its message can quote it.
+            var (reason, retry) = ex switch
+            {
+                FieldProtectionException { Reason: FieldProtectionFailure.KeyUnreadable } => (ContentNotOpenedReason, true),
+                FieldProtectionException { Reason: FieldProtectionFailure.KeyUnknown } => (ContentKeyUnknownReason, true),
+                FieldProtectionException { Reason: FieldProtectionFailure.FormatUnknown } => (ContentFormatUnknownReason, true),
+                FieldProtectionException => (ContentNotAuthenticReason, false),
+                ConnectorFailedException => (ConnectorFailedReason, true),
+                _ => (OurErrorReason, true),
+            };
+            logger.Log(retry ? LogLevel.Error : LogLevel.Critical,
+                "Interface message {MessageId} on connection {ConnectionId}: try {Try} failed with {ErrorType}{Detail}.",
+                due.Id, message.ConnectionId, message.Attempts, (ex as ConnectorFailedException)?.InnerType ?? ex.GetType().FullName,
+                ex is FieldProtectionException protection ? $" ({protection.Reason}, key {protection.KeyId})" : string.Empty);
+            // Content that fails its integrity check fails at once: no other try can read it.
+            return await MarkTryFailedAsync(due, message.Attempts, reason, tries, retry);
+        }
+    }
+
+    /// <summary>
+    /// The try itself. Sets the outcome on <paramref name="message"/> and returns true; or, when an earlier message of the same
+    /// content is still being tried, gives the claim back for a later look and returns false. The caller saves either.
+    /// </summary>
+    private async Task<bool> TryAsync(AppDbContext db, InterfaceMessage message, InterfaceConnection? connection, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        if (connection is null || connection.Status == InterfaceConnectionStatus.Retired)
+        {
+            message.Hold(InterfaceHeldCause.ConnectionRetired, "The connection was retired before this message was processed.", null, null, now);
+            return true;
+        }
+
+        var type = InterfaceMessageTypes.Find(message.MessageTypeKey, message.MessageTypeVersion);
+        if (type is null
+            || services.GetRequiredService<IInterfaceConnectorRegistry>().Find(connection.ConnectorKey) is not IInterfaceReceiver receiver
+            || !receiver.Descriptor.MessageTypes.Contains(type))
+        {
+            message.Hold(InterfaceHeldCause.ConnectorCannotRead,
+                "The connection's connector does not read this message type in this release.", null, null, now);
+            return true;
+        }
+
+        if (message.SourceMessageId is null && await FirstWithSameContentAsync(db, message, cancellationToken) is { } first)
+        {
+            if (first.StillTrying)
+            {
+                // Not yet a repeat: if the earlier one fails, this one gets its own chance. Not a try of its own.
+                message.Defer(now + InterfaceMessage.FirstWait);
+                return false;
+            }
+            message.MarkDuplicateOf(first.Id, now);
+            return true;
+        }
+
+        var stored = await db.InterfaceMessageContents
+            .Where(c => c.MessageId == message.Id && c.JurisdictionId == message.JurisdictionId && c.AgencyId == message.AgencyId)
+            .Select(c => c.Protected)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (stored is null)
+        {
+            message.Hold(InterfaceHeldCause.ContentGone, "Its content was no longer kept when it came to be processed.", null, null, now);
+            return true;
+        }
+
+        var content = await services.GetRequiredService<IFieldProtector>()
+            .RevealAsync(stored, InterfaceMessageContent.ProtectionContext(message.Id), cancellationToken);
+        InterfaceReading reading;
+        try
+        {
+            reading = await receiver.ReadAsync(
+                new InterfaceReceived(message.Id, type, content),
+                new InterfaceReadContext(connection.Id, connection.AgencyId, message.TestMode),
+                cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            throw new ConnectorFailedException(ex);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(content);
+        }
+
+        now = time.GetUtcNow().UtcDateTime;
+        if (!reading.Readable)
+        {
+            message.Hold(InterfaceHeldCause.Unreadable, reading.UnreadableReason!, reading.Summary(), null, now);
+            return true;
+        }
+
+        // PR 4: the live mapping turns the items into the message type, each crosswalk translates a code, and the outcome
+        // (stored, suggested, superseded, or held for an unmatched code or a missing field) follows, with the mapping version
+        // the try used. Until then nothing applies a message, so a message read is held for that reason.
+        message.Hold(InterfaceHeldCause.NoMapping,
+            "It was read, and nothing turns it into a call or a suggestion yet: mapping comes in a later release.",
+            reading.Summary(), null, now);
+        return true;
+    }
+
+    /// <summary>
+    /// The earliest message received before this one on the same connection, in the same mode, of the same type, with the
+    /// same content digest, and not failed (a repeat of a failed message gets its own chance): this one repeats it (D8),
+    /// unless that one is still waiting for an outcome (<see cref="EarlierContent.StillTrying"/>), in which case this one
+    /// waits for it. The earliest by time received, then id, so two workers decide alike whichever they take first.
+    /// </summary>
+    private static async Task<EarlierContent?> FirstWithSameContentAsync(AppDbContext db, InterfaceMessage message, CancellationToken cancellationToken)
+    {
+        if (message.ContentDigest is null)
+            return null;
+        var earlier = await db.InterfaceMessages.IgnoreQueryFilters().AsNoTracking()
+            .Where(m => m.ConnectionId == message.ConnectionId && m.JurisdictionId == message.JurisdictionId && m.AgencyId == message.AgencyId
+                        && m.Id != message.Id && m.TestMode == message.TestMode && m.Direction == InterfaceDirection.Inbound
+                        && m.MessageTypeKey == message.MessageTypeKey && m.MessageTypeVersion == message.MessageTypeVersion
+                        && m.ContentDigest == message.ContentDigest && m.ReceivedUtc <= message.ReceivedUtc
+                        && m.Outcome != InterfaceMessageOutcome.Failed)
+            .Select(m => new { m.Id, m.ReceivedUtc, m.Outcome })
+            .ToListAsync(cancellationToken);
+        return earlier
+            .Where(m => m.ReceivedUtc < message.ReceivedUtc || m.Id.CompareTo(message.Id) < 0)
+            .OrderBy(m => m.ReceivedUtc).ThenBy(m => m.Id)
+            .Select(m => new EarlierContent(m.Id, m.Outcome == InterfaceMessageOutcome.Waiting))
+            .FirstOrDefault();
+    }
+
+    /// <summary>An earlier message of the same content, and whether it is still waiting for its outcome.</summary>
+    private sealed record EarlierContent(Guid Id, bool StillTrying);
+
+    /// <summary>
+    /// Records the failed try in a scope of its own, so nothing of the failed one is saved with it. Not cut short by the host
+    /// stopping (a few seconds at most): the try failed on our side, and a stop is not what ended it.
+    /// </summary>
+    private async Task<bool> MarkTryFailedAsync(Due due, int attempt, string reason, int tries, bool retry)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var cancellationToken = timeout.Token;
+            using var scope = services.CreateScope();
+            scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(due.JurisdictionId);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            using var system = SystemAccess.Begin();
+            using var engine = InterfaceEngineWork.Begin();
+            var message = await db.InterfaceMessages.IgnoreQueryFilters()
+                .SingleOrDefaultAsync(m => m.Id == due.Id && m.JurisdictionId == due.JurisdictionId && m.AgencyId == due.AgencyId, cancellationToken);
+            // Still this try's claim: not one another worker took over after it ran out.
+            if (message is null || message.Outcome != InterfaceMessageOutcome.Waiting || message.ProcessingStartedUtc is null || message.Attempts != attempt)
+                return false;
+            if (retry)
+                message.TryFailed(reason, tries, time.GetUtcNow().UtcDateTime);
+            else
+                message.FailedForGood(reason, time.GetUtcNow().UtcDateTime);
+            await db.SaveChangesAsync(cancellationToken);
+            return message.Outcome == InterfaceMessageOutcome.Failed;
+        }
+        catch (Exception ex)
+        {
+            // Left claimed: its claim runs out, and the next try records it as abandoned.
+            logger.LogError(ex, "Interface message {MessageId}: the failed try could not be recorded; its claim runs out and it is tried again.", due.Id);
+            return false;
+        }
+    }
+
+    /// <summary>Gives the claim back when the host stops mid-try, so the stop does not count as a try.</summary>
+    private async Task GiveBackAsync(Due due, int attempt)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var scope = services.CreateScope();
+            scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(due.JurisdictionId);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            using var system = SystemAccess.Begin();
+            using var engine = InterfaceEngineWork.Begin();
+            var message = await db.InterfaceMessages.IgnoreQueryFilters()
+                .SingleOrDefaultAsync(m => m.Id == due.Id && m.JurisdictionId == due.JurisdictionId && m.AgencyId == due.AgencyId, timeout.Token);
+            if (message is { Outcome: InterfaceMessageOutcome.Waiting, ProcessingStartedUtc: not null } && message.Attempts == attempt)
+            {
+                message.GiveBackClaim();
+                await db.SaveChangesAsync(timeout.Token);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Interface message {MessageId}: its claim could not be given back at shutdown; it runs out and counts as a try.", due.Id);
+        }
+    }
+
+    /// <summary>True once the host has started (after migrations and the start-up steps); false if it is stopping first.</summary>
+    private async Task<bool> WaitForStartAsync(CancellationToken stoppingToken)
+    {
+        if (lifetime.ApplicationStarted.IsCancellationRequested)
+            return true;
+
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var onStarted = lifetime.ApplicationStarted.Register(() => started.TrySetResult());
+        await using var onStopping = stoppingToken.Register(() => started.TrySetCanceled(stoppingToken));
+        try
+        {
+            await started.Task;
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private sealed record Due(Guid Id, Guid JurisdictionId, Guid AgencyId);
+
+    /// <summary>The connector threw while reading: our own error. Carries only the type of what it threw, never the exception.</summary>
+    private sealed class ConnectorFailedException(Exception inner) : Exception("The connector failed while reading.")
+    {
+        public string InnerType { get; } = inner.GetType().FullName ?? inner.GetType().Name;
+    }
+}

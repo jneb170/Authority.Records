@@ -135,6 +135,8 @@ public static class DeletedRecordCatalog
             "A log of what was sent to the state program (1.15, D1, D24): a month's NIBRS submission with its items, file and responses, discarded or withdrawn but never deleted."),
         new("InterfaceConnection", Kind.NotARecord, null, null, null,
             "An agency's set-up of an outside system (1G.0, D2): retired, never deleted (its delete refuses), seen by its administrators with its history."),
+        new("InterfaceMessage", Kind.NotARecord, null, null, null,
+            "A message to or from an outside system (1G.0, D8, D9): a log, never soft deleted (its delete refuses); its content goes after the agency's period, a test message after 7 days."),
     ];
 
     /// <summary>The entry for <paramref name="type"/> (a CLR type name), or null when the type is not listed.</summary>

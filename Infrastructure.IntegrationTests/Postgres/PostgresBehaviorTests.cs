@@ -155,6 +155,11 @@ public sealed class PostgresBehaviorTests : IDisposable
             predicates["IX_OfficersOfRecord_OneArrestingOneTransporting"]);
         // A badge or ID number is one person's in the agency; people with none are any number (post-MVP item 1).
         Assert.Equal("(\"BadgeNumber\" IS NOT NULL)", predicates["IX_Personnel_OneBadge"]);
+        // A source's own message identifier is received once per connection and mode; messages from a source that gives none
+        // are any number (roadmap 1G.0, D8).
+        Assert.Equal("(\"SourceMessageId\" IS NOT NULL)", predicates["IX_InterfaceMessages_Connection_Mode_SourceMessageId"]);
+        // The inbound worker reads only the messages waiting, oldest first; processed ones are kept beside them (roadmap 1G.0, D8).
+        Assert.Equal("((\"Outcome\")::text = 'Waiting'::text)", predicates["IX_InterfaceMessages_Waiting"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -178,6 +183,8 @@ public sealed class PostgresBehaviorTests : IDisposable
             "((\"Role\")::text = 'Reporting'::text)",
             "((\"Role\")::text = ANY ((ARRAY['Arresting'::character varying, 'Transporting'::character varying])::text[]))",
             "(\"BadgeNumber\" IS NOT NULL)",
+            "(\"SourceMessageId\" IS NOT NULL)",
+            "((\"Outcome\")::text = 'Waiting'::text)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(
