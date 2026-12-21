@@ -15,16 +15,18 @@ import { Button } from '../../../components/Button';
 import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
-import { formatInstant, utcInstant } from '../../../time/zonedTime';
 import { displayNamesQuery, unlessDeleted, type Name } from '../api';
 import { calendarDate, formatDate, formatHeight } from '../nameDisplay';
+import { heldText, ReviewState } from '../organizations/organizationText';
 import { DescriptionDialog, ItemDialog, kindText, type Editing } from './profileDialogs';
+import { RecordedText, type AnyProvenance } from './RecordedText';
 import {
   nameProfileKey,
   nameProfileQuery,
   removeProfileItem,
   type NameAlias,
   type NameDescriptorEntry,
+  type NameOrganizationRole,
   type NameProfile,
   type ProfileKind,
   type Provenance,
@@ -71,7 +73,15 @@ export function NameIndexDetail({
   // Who recorded each entry, by name, for a user who may read display names (records.read), as the record card does.
   const canReadNames = hasPermission(user, Permissions.recordsRead);
   const recorders =
-    canReadNames && profile ? [...new Set(provenances(profile).map((p) => p.recordedByUserId))].sort() : [];
+    canReadNames && profile
+      ? [
+          ...new Set(
+            provenances(profile)
+              .map((p) => p.recordedByUserId)
+              .filter((id): id is string => Boolean(id)),
+          ),
+        ].sort()
+      : [];
   const { data: recorderNames } = useQuery(displayNamesQuery(recorders));
   const [open, setOpen] = useState<Editing>();
   const [removing, setRemoving] = useState<Removal>();
@@ -89,8 +99,12 @@ export function NameIndexDetail({
     }
   }
 
-  const recorded = (p: Provenance) => (
-    <RecordedText provenance={p} who={recorderNames?.[p.recordedByUserId]} settings={settings} />
+  const recorded = (p: AnyProvenance) => (
+    <RecordedText
+      provenance={p}
+      who={p.recordedByUserId ? recorderNames?.[p.recordedByUserId] : undefined}
+      settings={settings}
+    />
   );
   const start = (next: Editing) => {
     onActivity();
@@ -130,6 +144,7 @@ export function NameIndexDetail({
   const section = <T extends { id: string; provenance: Provenance }>(props: {
     kind: ProfileKind;
     title: string;
+    note?: string | undefined;
     items: T[];
     describe: (item: T) => { title: ReactNode; what: string; facts: [string, ReactNode][] };
     edit: (item?: T) => Editing;
@@ -138,6 +153,7 @@ export function NameIndexDetail({
       key={props.kind}
       id={sectionId(props.kind)}
       title={props.title}
+      note={props.note}
       items={props.items}
       mayChange={mayChange}
       one={kindText[props.kind].one}
@@ -180,11 +196,30 @@ export function NameIndexDetail({
         <div className={styles.detailSections}>
           {section({
             kind: 'aliases',
-            title: isPerson ? 'Aliases and other names' : 'Trade names and aliases',
+            title: isPerson ? 'Aliases and other names' : 'Names over time',
+            note: isPerson
+              ? undefined
+              : 'Its legal name, trade names (DBA) and the names it had before, with the dates each was used. Renaming the organization asks whether to keep the old name here.',
             items: profile.aliases,
             describe: (a) => {
               const text = aliasText(a);
-              return { title: text, what: `alias ${text}`, facts: [['Type', a.aliasTypeLabel || 'Not recorded']] };
+              return {
+                title: text,
+                what: `alias ${text}`,
+                facts: [
+                  ['Type', a.aliasTypeLabel || 'Not recorded'],
+                  // The dates a name was used (roadmap 1.13, D6): shown for an organization's names.
+                  ...(isPerson
+                    ? []
+                    : ([
+                        ['Used from', formatDate(calendarDate(a.fromDate)) ?? 'Not recorded'],
+                        [
+                          'Used until',
+                          formatDate(calendarDate(a.toDate)) ?? (a.fromDate ? 'Still used' : 'Not recorded'),
+                        ],
+                      ] as [string, ReactNode][])),
+                ],
+              };
             },
             edit: (item) => ({ kind: 'aliases', item }),
           })}
@@ -233,7 +268,10 @@ export function NameIndexDetail({
             })}
           {section({
             kind: 'addresses',
-            title: 'Address history',
+            title: isPerson ? 'Address history' : 'Premises and other addresses',
+            note: isPerson
+              ? undefined
+              : 'An address of the type Premises in force today, and its primary and secondary address, are its premises: the location shows it under Organizations here.',
             items: profile.addresses,
             describe: (a) => {
               const text =
@@ -288,6 +326,7 @@ export function NameIndexDetail({
               }),
               edit: (item) => ({ kind: 'employers', item }),
             })}
+          <OrganizationRoles roles={profile.organizations} recorded={recorded} />
           {isPerson && (
             <DescriptionHistory
               entries={profile.descriptorHistory}
@@ -367,7 +406,7 @@ const kindItems = (p: NameProfile, kind: ProfileKind): { id: string }[] =>
 const had = (p: NameProfile | undefined, kind: ProfileKind, itemId: string) =>
   Boolean(p && kindItems(p, kind).some((i) => i.id === itemId));
 
-function provenances(p: NameProfile): Provenance[] {
+function provenances(p: NameProfile): AnyProvenance[] {
   return [
     ...p.aliases,
     ...p.additionalDatesOfBirth,
@@ -377,6 +416,7 @@ function provenances(p: NameProfile): Provenance[] {
     ...p.emails,
     ...p.employers,
     ...p.descriptorHistory,
+    ...p.organizations,
   ].map((i) => i.provenance);
 }
 
@@ -387,63 +427,10 @@ export function aliasText(a: Pick<NameAlias, 'lastOrBusinessName' | 'firstName' 
   return `${a.lastOrBusinessName}, ${a.firstName}${a.middleName ? ` ${a.middleName}` : ''}`;
 }
 
-/** When and by whom an entry was recorded, and the report it came from, as the Blazor panel says it. */
-function RecordedText({
-  provenance: p,
-  who,
-  settings,
-}: {
-  provenance: Provenance;
-  who: string | undefined;
-  settings: AgencySettings;
-}) {
-  const when = formatInstant(utcInstant(p.recordedAtUtc), settings.timeZoneId, settings.timeDisplayFormat);
-  return (
-    <>
-      {when}
-      {who && ` by ${who}`}
-      {p.sourceOwnerType && (
-        <>
-          , from{' '}
-          {p.sourceNumber && p.sourceRecordNumber ? (
-            <SourceLink type={p.sourceOwnerType} recordNumber={p.sourceRecordNumber}>
-              {`${p.sourceOwnerType.toLowerCase()} ${p.sourceNumber}`}
-            </SourceLink>
-          ) : (
-            `a report (${p.sourceOwnerType.toLowerCase()}) you cannot open`
-          )}
-        </>
-      )}
-    </>
-  );
-}
-
-function SourceLink({ type, recordNumber, children }: { type: string; recordNumber: number; children: ReactNode }) {
-  const params = { recordNumber: String(recordNumber) };
-  if (type === 'Incident')
-    return (
-      <Link to="/incidents/by-number/$recordNumber" params={params}>
-        {children}
-      </Link>
-    );
-  if (type === 'Arrest')
-    return (
-      <Link to="/arrests/by-number/$recordNumber" params={params}>
-        {children}
-      </Link>
-    );
-  if (type === 'Citation')
-    return (
-      <Link to="/citations/by-number/$recordNumber" params={params}>
-        {children}
-      </Link>
-    );
-  return <>{children}</>;
-}
-
 function DetailSection<T extends { id: string; provenance: Provenance }>({
   id,
   title,
+  note,
   items,
   mayChange,
   one,
@@ -456,12 +443,14 @@ function DetailSection<T extends { id: string; provenance: Provenance }>({
 }: {
   id: string;
   title: string;
+  /** What the list is, said under its heading. */
+  note?: string | undefined;
   items: T[];
   mayChange: boolean;
   /** One entry, in words: "alias". */
   one: string;
   describe: (item: T) => { title: ReactNode; what: string; facts: [string, ReactNode][] };
-  recorded: (p: Provenance) => ReactNode;
+  recorded: (p: AnyProvenance) => ReactNode;
   /** Absent when the user cannot add one; `cannotAdd` then says why. */
   onAdd: (() => void) | undefined;
   cannotAdd?: string | undefined;
@@ -481,6 +470,7 @@ function DetailSection<T extends { id: string; provenance: Provenance }>({
           </Button>
         )}
       </div>
+      {note && <p className={styles.muted}>{note}</p>}
       {mayChange && cannotAdd && <p className={styles.muted}>{cannotAdd}</p>}
       {items.length === 0 ? (
         <p className={styles.empty}>None recorded.</p>
@@ -537,7 +527,7 @@ function DescriptionHistory({
 }: {
   entries: NameDescriptorEntry[];
   mayChange: boolean;
-  recorded: (p: Provenance) => ReactNode;
+  recorded: (p: AnyProvenance) => ReactNode;
   onRecord: () => void;
 }) {
   return (
@@ -572,6 +562,58 @@ function DescriptionHistory({
                 <Fact label="Eyes">{d.eyeColorLabel || 'Not recorded'}</Fact>
                 <Fact label="Skin tone">{d.skinToneLabel || 'Not recorded'}</Fact>
                 <Fact label="Recorded">{recorded(d.provenance)}</Fact>
+              </dl>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The parts the name plays for organizations (roadmap 1.13, D15, A4): each contact role it holds for an organization the
+ * reader may see, current first, with its review state. Changed on the organization's page, never here.
+ */
+function OrganizationRoles({
+  roles,
+  recorded,
+}: {
+  roles: NameOrganizationRole[];
+  recorded: (p: AnyProvenance) => ReactNode;
+}) {
+  return (
+    <section aria-labelledby="name-detail-organizations" className={styles.detailSection}>
+      <div className={styles.detailHead}>
+        <h3 id="name-detail-organizations" className={styles.detailTitle}>
+          Contact for organizations <span className={styles.count}>{roles.length}</span>
+        </h3>
+      </div>
+      <p className={styles.muted}>Recorded on each organization’s page, under People: change a role there.</p>
+      {roles.length === 0 ? (
+        <p className={styles.empty}>None recorded.</p>
+      ) : (
+        <ul className={styles.entries} aria-labelledby="name-detail-organizations">
+          {roles.map((r) => (
+            <li key={r.id} className={styles.entry}>
+              <p className={styles.entryTitle}>
+                <Link to="/names/$nameId" params={{ nameId: r.organizationNameId }}>
+                  {r.organizationName}
+                </Link>
+                <span className={styles.muted}>No. {r.organizationRecordNumber}</span>
+                <span className={styles.badge}>{r.roleLabel}</span>
+                <span className={styles.badge}>{r.isCurrent ? 'Current' : 'Past'}</span>
+              </p>
+              <dl className={styles.facts}>
+                <Fact label="Held">{heldText(r.fromDate, r.toDate)}</Fact>
+                {r.organizationClosedOn && (
+                  <Fact label="Organization closed">{formatDate(calendarDate(r.organizationClosedOn))}</Fact>
+                )}
+                <Fact label="After-hours phone">{r.phone || 'Their own'}</Fact>
+                <Fact label="Review">
+                  <ReviewState reviewedOn={r.reviewedOn} dueForReviewSince={r.dueForReviewSince} />
+                </Fact>
+                <Fact label="Recorded">{recorded(r.provenance)}</Fact>
               </dl>
             </li>
           ))}

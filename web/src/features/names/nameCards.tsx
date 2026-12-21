@@ -353,7 +353,8 @@ function Address({ id }: { id: string }) {
         {data.streetLine || data.streetAddress || data.address}
       </span>
       <span className={styles.muted}>{[data.city, data.zip].filter(Boolean).join(' ')}</span>
-      <Link to="/locations/$locationId" params={{ locationId: data.id }}>
+      {/* Alone on its line: a target of its own (roadmap 1.23, R2). */}
+      <Link className="standaloneLink" to="/locations/$locationId" params={{ locationId: data.id }}>
         Open the location
       </Link>
     </span>

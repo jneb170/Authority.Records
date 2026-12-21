@@ -141,12 +141,13 @@ No unbuilt dependency at `b3c335b`:
 - **1.20 PR 9 and 1.17 PR 6:** 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
   December). Neither waits for the other; whichever lands second wires the call.
 - **1.12 and 1.13** both change `Locations`, `Names`, `LocationApiEndpoints.cs` and the React location
-  screen (1.12 PR 8 against 1.13 PR 5). One item at a time is cheapest. 1.13 PR 3b's strong match compares
+  screen (1.12 PR 8 against 1.13 PR 5; 5b is built, so 1.12 PR 8 keeps the location's "Organizations here" card,
+  `OrganizationsHere.tsx`). One item at a time is cheapest. 1.13 PR 3b's strong match compares
   location ids, so it is worth most once 1.12 PR 4 checks a new location for duplicates.
 - **1.13 PR 2 (2a)** makes the picklist commands refuse a retired list; 1.25 PR 14 (built) already puts them under
   `/api/v1`, so 2a's tests cover the `/admin/picklists` routes too. **1.13 PR 4 and 1.20 PR 4**: whichever lands second counts a contact row in the executor's
-  "name still referred to" check. **1.13 PR 5 (5b) and classic B8** build the same profile sections on the React name
-  screen: whichever is second extends the first's ([1.13-attack-notes](1.13-attack-notes.md)).
+  "name still referred to" check. **1.13 PR 5 (5b) and classic B8** built the same profile sections on the React name
+  screen: B8 came first and 5b extended its sections (both built).
 - **1.12 PR 6 and 1.17 PR 4a:** whichever lands second stamps areas on field contacts (1.12 D19).
 - **1.5 PR 9 and 1.3R PR 9** both extend agency setup (`SetUpAgencyCommand` and the React wizard): one
   after the other, roles and units before the first administrator.
@@ -488,7 +489,6 @@ Spec `Documents/specs/1.13-organization-index.md`. Shares `Locations`, `Names` a
 |---|---|---|---|---|---|
 | [1.13-pr3b](1.13-pr3b.md) | matching | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (both built) |
 | [1.13-pr4](1.13-pr4.md) | contacts, the people view and organizations at a location | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (not 3b) |
-| [1.13-pr5](1.13-pr5.md) | the React organization screens | L | Opus `high` | proposed | 1.13 PR 2, 3a, 3b and 4 |
 | [1.13-pr6](1.13-pr6.md) | organizations as NIBRS victims | M | Opus `xhigh` |  | 1.13 PR 2 |
 
 Attacked before PR 2 (9 December), against the rulings, the classic retirement plan, 1.6I, 1.20, 1.15, 1.12 and classic B0: [1.13-attack-notes](1.13-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 9 December 2026"), the build order and the questions open for the owner. It goes when the last 1.13 packet does.

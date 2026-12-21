@@ -140,6 +140,27 @@ public sealed class OrganizationNameApiTests(ApiTestHost host) : IClassFixture<A
     }
 
     [Fact]
+    public async Task The_contact_roles_carry_their_labels_and_the_types_that_may_hold_each()
+    {
+        using var client = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst));
+
+        var roles = (await (await client.GetAsync("/api/v1/names/organization-contact-roles")).Content
+            .ReadFromJsonAsync<JsonElement>(ApiClient.Json)).EnumerateArray().ToList();
+
+        Assert.Equal(
+            ["Owner", "Officer", "Manager", "Employee", "KeyHolder", "EmergencyContact", "RegisteredAgent", "SecurityOrAlarm"],
+            roles.Select(r => r.GetProperty("code").GetString()));
+        var keyHolder = roles.Single(r => r.GetProperty("code").GetString() == "KeyHolder");
+        Assert.Equal("Key holder", keyHolder.GetProperty("label").GetString());
+        Assert.Equal(JsonValueKind.Null, keyHolder.GetProperty("organizationTypes").ValueKind);
+        // D12: a church, a club, a school, an "other" or an unclassified organization holds building contacts only.
+        var owner = roles.Single(r => r.GetProperty("code").GetString() == "Owner");
+        Assert.Equal(
+            ["Business", "FinancialInstitution", "Government", "LawEnforcementAgency", "HealthCare"],
+            owner.GetProperty("organizationTypes").EnumerateArray().Select(t => t.GetString()));
+    }
+
+    [Fact]
     public async Task The_client_settings_say_what_a_new_organization_must_carry()
     {
         // Each agency its own, since the tests of a class share one database.

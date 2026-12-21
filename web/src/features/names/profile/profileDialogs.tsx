@@ -83,7 +83,7 @@ function withStored(options: Option[], storedId: string | null | undefined, stor
 }
 
 /** The server's validation errors by field (the last segment of the property, camel case); the rest are returned. */
-function fieldErrors(e: unknown): { fields: Errors; rest: boolean } {
+export function fieldErrors(e: unknown): { fields: Errors; rest: boolean } {
   if (!(e instanceof ApiProblem) || e.code !== ProblemCodes.validation) return { fields: {}, rest: true };
   const fields: Errors = {};
   for (const [key, messages] of Object.entries(e.problem.errors ?? {})) {
@@ -104,6 +104,8 @@ function initialValues(editing: Exclude<Editing, { kind: 'descriptors' }>): Valu
         lastOrBusinessName: editing.item?.lastOrBusinessName ?? '',
         firstName: editing.item?.firstName ?? '',
         middleName: editing.item?.middleName ?? '',
+        fromDate: calendarDate(editing.item?.fromDate) ?? '',
+        toDate: calendarDate(editing.item?.toDate) ?? '',
       };
     case 'dates-of-birth':
       return { dateOfBirth: calendarDate(editing.item?.dateOfBirth) ?? '' };
@@ -196,6 +198,8 @@ export function checkItem(kind: ProfileKind, v: Values, today: string): Errors {
   switch (kind) {
     case 'aliases':
       if (!v.lastOrBusinessName?.trim()) errors.lastOrBusinessName = 'Enter the name.';
+      // The dates it was used (roadmap 1.13, D6): asked for an organization's names only, empty for a person's.
+      range();
       break;
     case 'dates-of-birth':
       if (!v.dateOfBirth) errors.dateOfBirth = 'Enter a date of birth.';
@@ -225,7 +229,13 @@ export function checkItem(kind: ProfileKind, v: Values, today: string): Errors {
   return errors;
 }
 
-function send(nameId: string, editing: Exclude<Editing, { kind: 'descriptors' }>, v: Values, review?: Review) {
+function send(
+  nameId: string,
+  editing: Exclude<Editing, { kind: 'descriptors' }>,
+  v: Values,
+  isPerson: boolean,
+  review?: Review,
+) {
   const itemId = editing.item?.id;
   switch (editing.kind) {
     case 'aliases':
@@ -234,6 +244,9 @@ function send(nameId: string, editing: Exclude<Editing, { kind: 'descriptors' }>
         lastOrBusinessName: (v.lastOrBusinessName ?? '').trim(),
         firstName: orNull(v.firstName ?? ''),
         middleName: orNull(v.middleName ?? ''),
+        // An organization's names over time carry the dates each was used (roadmap 1.13, D6): both are sent, so one
+        // emptied is cleared. A person's alias sends neither, which keeps any stored dates.
+        ...(isPerson ? {} : { fromDate: v.fromDate || null, toDate: v.toDate || null }),
       });
     case 'dates-of-birth':
       return saveProfileItem(nameId, 'dates-of-birth', itemId, { dateOfBirth: v.dateOfBirth ?? '' });
@@ -350,7 +363,7 @@ export function ItemDialog({
     setSending(true);
     onActivity();
     try {
-      const result = await send(name.id, editing, values, review);
+      const result = await send(name.id, editing, values, isPerson, review);
       onSaved(result.profile, result.itemId);
     } catch (e) {
       // A SID, an organization's identifier or its premises (roadmap 1.13, D9) may match another name, as a create may.
@@ -433,6 +446,7 @@ export function ItemDialog({
                 autoCapitalize: 'words',
                 spellCheck: false,
               })}
+            {!isPerson && dateRange('Used from', 'Used until')}
           </>
         )}
         {kind === 'dates-of-birth' && text('dateOfBirth', 'Date of birth', { type: 'date', isRequired: true })}

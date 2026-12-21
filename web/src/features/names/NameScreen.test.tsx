@@ -77,7 +77,16 @@ vi.mock('./profile/profileApi', async (original) => ({
         emails: [],
         employers: [],
         descriptorHistory: [],
+        organizations: [],
       }),
+  }),
+}));
+// An organization's people (organizations/OrganizationPeople.tsx) have their own tests: here none are recorded.
+vi.mock('./organizations/peopleApi', async (original) => ({
+  ...(await original<typeof import('./organizations/peopleApi')>()),
+  organizationPeopleQuery: (id: string, page: number, pageSize: number) => ({
+    queryKey: ['names', 'people', id, page, pageSize],
+    queryFn: () => Promise.resolve({ items: [], totalCount: 0, pageNumber: 1, pageSize, totalPages: 0 }),
   }),
 }));
 // The proposed updates (proposals/ProposedUpdates.tsx): none waiting unless a test sets some.

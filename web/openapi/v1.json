@@ -22306,6 +22306,31 @@
       "OrgUnitKind": {
         "type": "integer"
       },
+      "OrganizationContactRoleDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "organizationTypes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "organizationTypes"
+        ],
+        "type": "object"
+      },
       "OrganizationIdentifierInput": {
         "properties": {
           "identifierTypeId": {
@@ -55574,6 +55599,30 @@
           }
         },
         "summary": "Two names, by record number, compared for a merge",
+        "tags": [
+          "Names"
+        ]
+      }
+    },
+    "/api/v1/names/organization-contact-roles": {
+      "get": {
+        "description": "Roadmap 1.13, D11 and D12: fixed codes and labels, the same in every agency. role on a contact is one of these codes. organizationTypes lists the organization types that may hold the role, or is null when any organization may, its type recorded or not; a save in another role is a 422 name.organization.contact-role.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrganizationContactRoleDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The roles an organization's contact may hold, with their fixed labels and the types that may hold each",
         "tags": [
           "Names"
         ]

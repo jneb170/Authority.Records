@@ -187,9 +187,10 @@ describe('NameIndexDetail', () => {
 
   it('shows a business only the kinds a business has', async () => {
     show(business, true);
-    expect(await screen.findByRole('region', { name: /Trade names and aliases/ })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: /Names over time/ })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: /Other identifiers/ })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: /Address history/ })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /Premises and other addresses/ })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /Contact for organizations/ })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: /E-mail addresses/ })).toBeInTheDocument();
     for (const personOnly of [/Other dates of birth/, /Scars, marks/, /Employment/, /Description history/])
       expect(screen.queryByRole('region', { name: personOnly })).toBeNull();
@@ -556,5 +557,90 @@ describe('checks before sending', () => {
     expect(checkItem('dates-of-birth', { dateOfBirth: '1899-12-31' }, '2026-06-01')).toEqual({
       dateOfBirth: 'A date of birth must be after 1900.',
     });
+  });
+
+  it('keeps an organization’s names over time with the dates each was used (1.13 PR 5b, D6)', async () => {
+    const legal = {
+      id: 'a1',
+      aliasTypeId: 'aka',
+      aliasTypeLabel: 'Legal name',
+      lastOrBusinessName: 'Walgreen Co.',
+      firstName: null,
+      middleName: null,
+      fromDate: '2001-05-01T00:00:00',
+      toDate: null,
+      provenance: recorded,
+    };
+    profile = { ...empty, aliases: [legal] };
+    saveProfileItem.mockResolvedValue({
+      itemId: 'a1',
+      profile: { ...empty, aliases: [{ ...legal, toDate: null, fromDate: null }] },
+    });
+    const u = userEvent.setup();
+    show(business, true);
+    const names = await screen.findByRole('region', { name: /Names over time/ });
+    expect(within(names).getByText('Legal name')).toBeInTheDocument();
+    expect(within(names).getByText('Still used')).toBeInTheDocument();
+    await u.click(within(names).getByRole('button', { name: 'Correct alias Walgreen Co.' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Correct the alias' });
+    // No first or middle name for an organization; the dates it was used instead.
+    expect(within(dialog).queryByRole('textbox', { name: 'First name' })).toBeNull();
+    const from = within(dialog).getByLabelText('Used from');
+    expect(from).toHaveValue('2001-05-01');
+    await u.type(within(dialog).getByLabelText(/Used until/), '2001-04-01');
+    await u.click(within(dialog).getByRole('button', { name: 'Save correction' }));
+    expect(within(dialog).getByText('The end date cannot be before the start date.')).toBeInTheDocument();
+    expect(saveProfileItem).not.toHaveBeenCalled();
+    // Emptied, both are sent as null, which clears them (a body with neither would keep them).
+    await u.clear(from);
+    await u.clear(within(dialog).getByLabelText(/Used until/));
+    await u.click(within(dialog).getByRole('button', { name: 'Save correction' }));
+    await waitFor(() => expect(saveProfileItem).toHaveBeenCalledTimes(1));
+    expect(saveProfileItem).toHaveBeenCalledWith('n1', 'aliases', 'a1', {
+      aliasTypeId: 'aka',
+      lastOrBusinessName: 'Walgreen Co.',
+      firstName: null,
+      middleName: null,
+      fromDate: null,
+      toDate: null,
+    });
+  });
+
+  it('lists the organizations the name is a contact for, with the review due (1.13 PR 5b, D15)', async () => {
+    profile = {
+      ...empty,
+      organizations: [
+        {
+          id: 'c1',
+          organizationNameId: 'o1',
+          organizationName: 'Walgreens #4412',
+          organizationRecordNumber: 30001,
+          organizationType: 'Business',
+          organizationClosedOn: null,
+          role: 'KeyHolder',
+          roleLabel: 'Key holder',
+          isCurrent: true,
+          fromDate: '2025-01-01T00:00:00',
+          toDate: null,
+          phone: '972-555-0100',
+          reviewedOn: null,
+          dueForReviewSince: '2026-02-01T00:00:00',
+          provenance: { ...recorded, recordedByUserId: null },
+        },
+      ],
+    };
+    const { container } = show(person, true);
+    const section = await screen.findByRole('region', { name: /Contact for organizations/ });
+    expect(within(section).getByRole('link', { name: 'Walgreens #4412' })).toHaveAttribute(
+      'href',
+      '/app/names/$nameId',
+    );
+    expect(within(section).getByText('Key holder')).toBeInTheDocument();
+    expect(within(section).getByText(/Due for review since/)).toBeInTheDocument();
+    expect(within(section).getByText('Never reviewed')).toBeInTheDocument();
+    expect(within(section).getByText('972-555-0100')).toBeInTheDocument();
+    // Changed on the organization's page, never here.
+    expect(within(section).queryByRole('button')).toBeNull();
+    expect((await axe(container)).violations).toEqual([]);
   });
 });

@@ -172,6 +172,11 @@ const DEFAULT_PAGES = [
     { route: '/app/names?type=Business&org=none', as: 'organizations not classified' },
     { route: '/app/names/classify' },
     { route: '/app/names?type=Business', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Change type or closed date")'], waitFor: '[role="dialog"]', as: 'organization type dialog' },
+    // Roadmap 1.13 PR 5b: the seeded pharmacy's people (a key holder, an emergency contact due for review) and its
+    // location's "Organizations here", and the contact dialog while editing an organization.
+    { route: '/app/names?type=Business', clicks: ['[role="row"][data-href]:has-text("Walgreens")'], waitFor: 'section[aria-labelledby="organization-contacts"]', as: 'organization people' },
+    { route: '/app/names?type=Business', clicks: [APP_FREE_ROW, 'button:has-text("Modify")', 'button:has-text("Add a contact")'], waitFor: '[role="dialog"]', as: 'organization add contact' },
+    { route: '/app/locations', clicks: ['[role="row"][data-href]:has-text("Walgreens")'], waitFor: 'section[aria-labelledby="organizations-here"] li', as: 'location organizations here' },
     // Classic retirement B9: the possible duplicate queue (empty on a fresh demo; then the scan's outcome above it) and
     // the merge screen, empty and comparing two seeded names.
     { route: '/app/names/duplicates' },

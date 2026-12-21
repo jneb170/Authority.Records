@@ -100,3 +100,20 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* A contact's review state (roadmap 1.13 PR 5b, D13): due is said in words, on the warning surface, never by colour
+   alone. */
+.reviewState {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+.due {
+  padding: 0.125rem var(--space-2);
+  border-radius: var(--status-radius);
+  background: var(--color-warning-subtle);
+  color: var(--color-text);
+  font-weight: 600;
+}
