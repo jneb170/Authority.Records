@@ -26,9 +26,11 @@ public sealed class NumberedOnCreateTests : MasterIndexHarness
         if (citationFormat is not null)
             await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationFormat, citationFormat));
         var suspect = await CreateNameAsync("Numbered", "Nora", new DateTime(1980, 6, 1));
+        // Noon some days ago: never in the future, and never an hour the clocks repeat or skip.
+        var at = TestAgencyTime.Now.Date.AddDays(-3).AddHours(12);
 
-        var arrest = await Send(new CreateArrestCommand(suspect, TestAgencyTime.Now.AddHours(-1), []));
-        var citation = await Send(new CreateCitationCommand("Speeding", TestAgencyTime.Now.AddHours(-1), []));
+        var arrest = await Send(new CreateArrestCommand(suspect, at, []));
+        var citation = await Send(new CreateCitationCommand("Speeding", at, []));
 
         await using var db = CreateDb();
         Assert.Matches(arrestNumber, await db.Arrests.Where(a => a.RecordNumber == arrest).Select(a => a.ArrestNum).SingleAsync());
