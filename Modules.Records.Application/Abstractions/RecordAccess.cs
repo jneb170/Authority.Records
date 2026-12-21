@@ -65,6 +65,7 @@ public sealed class RecordAccess
         bool sealedWarrants,
         bool courtOrders,
         bool vehicles,
+        bool fieldContacts,
         DeletedRecordTypes deleted,
         Lazy<RestrictedQualification>? qualifies = null,
         IQueryable<RestrictedRecord>? restrictedRecords = null,
@@ -92,6 +93,7 @@ public sealed class RecordAccess
         CanReadSealedWarrants = warrants && sealedWarrants;
         CanReadCourtOrders = courtOrders;
         CanReadVehicles = vehicles;
+        CanReadFieldContacts = fieldContacts;
         _deleted = deleted;
         _qualifies = qualifies ?? QualifiesEverywhere;
         RestrictedRecords = restrictedRecords;
@@ -314,7 +316,7 @@ public sealed class RecordAccess
         RecordUnitSources? recordUnits = null) =>
         new(AgencyId, UserId, CanReadIncidents, CanReadArrests, CanReadCitations, CanReadCases, CanReadNames, CanReadLocations,
             CanReadProtectionOrders, CanReadRelease, CanReadProperty, CanReadWarrants, CanReadSealedWarrants, CanReadCourtOrders,
-            CanReadVehicles, _deleted, _qualifies, restrictedRecords, grants, _coveringUnits, accessLists, juvenileOnlyNames,
+            CanReadVehicles, CanReadFieldContacts, _deleted, _qualifies, restrictedRecords, grants, _coveringUnits, accessLists, juvenileOnlyNames,
             _readScopes, _scopeUnits, recordUnits, _scopeOf);
 
     /// <summary>The active agency; <see cref="Guid.Empty"/> matches no agency-owned record.</summary>
@@ -351,6 +353,12 @@ public sealed class RecordAccess
     /// <summary>The vehicle index and vehicles on reports (roadmap 1.9): <see cref="Permissions.VehicleRead"/> held.</summary>
     public bool CanReadVehicles { get; }
 
+    /// <summary>
+    /// The agency's field contacts (roadmap 1.17, D16): the module switched on and <see cref="Permissions.FieldContactRead"/>
+    /// held. <c>records.read</c> is not enough.
+    /// </summary>
+    public bool CanReadFieldContacts { get; }
+
     /// <summary>Deleted incidents, and the cases on them (D30): <see cref="Permissions.IncidentDelete"/> with the read.</summary>
     public bool CanSeeDeletedIncidents => (_deleted & DeletedRecordTypes.Incidents) != 0;
 
@@ -378,6 +386,9 @@ public sealed class RecordAccess
     /// <summary>Deleted property items, jurisdiction-wide (D29, D30): <see cref="Permissions.PropertyDelete"/> with the read.</summary>
     public bool CanSeeDeletedPropertyItems => (_deleted & DeletedRecordTypes.PropertyItems) != 0;
 
+    /// <summary>Deleted field contacts (D30; roadmap 1.17, D10): <see cref="Permissions.FieldContactDelete"/> with the read.</summary>
+    public bool CanSeeDeletedFieldContacts => (_deleted & DeletedRecordTypes.FieldContacts) != 0;
+
     /// <summary>Access as the user's permissions give it, asked through <paramref name="hasPermission"/>.</summary>
     /// <param name="coveringUnits">See <see cref="CoveringUnitIds"/>, asked for on first use; none when null or when it answers null.</param>
     /// <param name="scopeOf">
@@ -399,6 +410,7 @@ public sealed class RecordAccess
         var citations = hasPermission(Permissions.CitationRead);
         var names = hasPermission(Permissions.NameRead);
         var locations = hasPermission(Permissions.LocationRead);
+        var fieldContacts = hasPermission(Permissions.FieldContactRead);
 
         // A type's delete permission sees its deleted records (D30), only beside its read: deleting is not reading.
         var deleted = DeletedRecordTypes.None;
@@ -409,6 +421,7 @@ public sealed class RecordAccess
         if (names && hasPermission(Permissions.NameDelete)) deleted |= DeletedRecordTypes.Names;
         if (locations && hasPermission(Permissions.LocationDelete)) deleted |= DeletedRecordTypes.Locations;
         if (hasPermission(Permissions.PropertyRead) && hasPermission(Permissions.PropertyDelete)) deleted |= DeletedRecordTypes.PropertyItems;
+        if (fieldContacts && hasPermission(Permissions.FieldContactDelete)) deleted |= DeletedRecordTypes.FieldContacts;
 
         // Read scopes (PR 5). A type the user does not read is left agency-wide here: its read permission keeps them out.
         // A permission held by the first answer but with no scope by the second (the roles changed between the two) is
@@ -489,6 +502,7 @@ public sealed class RecordAccess
             hasPermission(Permissions.WarrantConfidential),
             hasPermission(Permissions.CourtOrderRead),
             hasPermission(Permissions.VehicleRead),
+            fieldContacts,
             deleted,
             qualifies,
             coveringUnits: coveringUnits is null ? null : new Lazy<IReadOnlyList<Guid>>(() => coveringUnits() is { } covering ? [.. covering] : []),
@@ -504,7 +518,7 @@ public sealed class RecordAccess
     /// without the permission.
     /// </summary>
     public static RecordAccess AllOf(Guid agencyId, Guid userId = default) =>
-        new(agencyId, userId, true, true, true, true, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
+        new(agencyId, userId, true, true, true, true, true, true, true, true, true, true, true, true, true, true, DeletedRecordTypes.All,
             AllQualified);
 
     private static readonly Lazy<RestrictedQualification> AllQualified = new(() => new RestrictedQualification(
@@ -571,7 +585,8 @@ public sealed class RecordAccess
         Locations = 32,
         PropertyItems = 64,
         Attachments = 128,
-        All = Incidents | Arrests | Citations | Narratives | Names | Locations | PropertyItems | Attachments,
+        FieldContacts = 256,
+        All = Incidents | Arrests | Citations | Narratives | Names | Locations | PropertyItems | Attachments | FieldContacts,
     }
 }
 

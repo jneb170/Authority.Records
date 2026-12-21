@@ -64,6 +64,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<LocationReadModel> LocationReadModels => Set<LocationReadModel>();
     public DbSet<PropertyItemReadModel> PropertyItemReadModels => Set<PropertyItemReadModel>();
     public DbSet<VehicleReadModel> VehicleReadModels => Set<VehicleReadModel>();
+    public DbSet<FieldContactReadModel> FieldContactReadModels => Set<FieldContactReadModel>();
     public DbSet<MugshotReadModel> MugshotReadModels => Set<MugshotReadModel>();
     public DbSet<MugshotLinkReadModel> MugshotLinkReadModels => Set<MugshotLinkReadModel>();
     public DbSet<NarrativeReadModel> NarrativeReadModels => Set<NarrativeReadModel>();
@@ -115,6 +116,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<CitationVehicleLink> CitationVehicleLinks => Set<CitationVehicleLink>();
     public DbSet<ProtectionOrder> ProtectionOrders => Set<ProtectionOrder>();
     public DbSet<Warrant> Warrants => Set<Warrant>();
+    public DbSet<FieldContact> FieldContacts => Set<FieldContact>();
     public DbSet<Mugshot> Mugshots => Set<Mugshot>();
     public DbSet<MugshotLink> MugshotLinks => Set<MugshotLink>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
@@ -1193,6 +1195,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         AssignSqliteRecordNumbers<Vehicle>(seed: 50000);
         AssignSqliteRecordNumbers<ProtectionOrder>(seed: 50000);
         AssignSqliteRecordNumbers<Warrant>(seed: 60000);
+        AssignSqliteRecordNumbers<FieldContact>(seed: 70000);
     }
 
     private void AssignSqliteRecordNumbers<T>(long seed) where T : class
@@ -1266,7 +1269,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>
     /// The notice for a record whose read model carries its content version: names, incidents, arrests, citations,
-    /// locations and narratives. Null for every other versioned record, whose answers take the version from the
+    /// locations, narratives and field contacts. Null for every other versioned record, whose answers take the version from the
     /// record itself (<c>RecordVersionBehavior</c>).
     /// </summary>
     private static (IDomainEvent Event, Guid JurisdictionId)? ContentChangedNotice(object record) => record switch
@@ -1277,6 +1280,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         Citation citation => (new RecordContentChangedDomainEvent<Citation>(citation.Id), citation.JurisdictionId),
         Location location => (new RecordContentChangedDomainEvent<Location>(location.Id), location.JurisdictionId),
         Narrative narrative => (new RecordContentChangedDomainEvent<Narrative>(narrative.Id), narrative.JurisdictionId),
+        FieldContact contact => (new RecordContentChangedDomainEvent<FieldContact>(contact.Id), contact.JurisdictionId),
         _ => null,
     };
 

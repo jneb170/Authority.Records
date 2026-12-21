@@ -91,6 +91,9 @@ public interface IApplicationDbContext
     DbSet<Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => throw new NotSupportedException("This context has no interface messages.");
     /// <summary>A received message's content (D32), encrypted by the field protector, deleted after the agency's content period.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceMessageContent> InterfaceMessageContents => throw new NotSupportedException("This context has no interface message content.");
+    /// <summary>Field contacts (roadmap 1.17). The default is for the application tests' contexts.</summary>
+    DbSet<FieldContact> FieldContacts => throw new NotSupportedException("This context has no field contacts.");
+    DbSet<FieldContactReadModel> FieldContactReadModels => throw new NotSupportedException("This context has no field contacts.");
     /// <summary>Agency code groups for the custom report builder (1.28, D26).</summary>
     DbSet<ReportCodeGroup> ReportCodeGroups => throw new NotSupportedException("This context has no report code groups.");
     /// <summary>Media blotters and public statistics prepared for issue (1.21, D40). The default is for the application tests' contexts.</summary>

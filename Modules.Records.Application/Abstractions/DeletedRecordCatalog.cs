@@ -59,9 +59,12 @@ public static class DeletedRecordCatalog
             "An order entered by mistake (1.18); restored by protection-order.delete, by id. No list or read shows a deleted order yet."),
         new("Warrant", Kind.Record, Permissions.WarrantDelete, Agency, null,
             "A warrant entered in error with nothing recorded on it (1.16, D25); restored by warrant.delete, by id. No list or read shows a deleted warrant yet."),
+        new("FieldContact", Kind.Record, Permissions.FieldContactDelete, Agency, null,
+            "A field contact entered in error (1.17, D10); restored by fieldcontact.delete. No request reads one yet."),
 
         // Parts of a record type, seen with it.
         new("IncidentReadModel", Kind.PartOf, null, null, "Incident", "The incident's projection; it keeps deleted incidents, filtered by WhereVisibleTo."),
+        new("FieldContactReadModel", Kind.PartOf, null, null, "FieldContact", "The field contact's projection (1.17); it keeps deleted contacts, flagged, for those who may see them and for retention (D19)."),
         new("Case", Kind.PartOf, null, null, "Incident", "A case is never deleted on its own; it follows its incident (incident.delete)."),
         new("CaseActivity", Kind.PartOf, null, null, "Case", "The case's activity log."),
         new("CaseTask", Kind.PartOf, null, null, "Case", "The case's tasks."),

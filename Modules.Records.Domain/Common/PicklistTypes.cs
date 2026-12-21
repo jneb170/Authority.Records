@@ -141,6 +141,11 @@ public static class PicklistTypes
     // Attachments (roadmap 1.8, D5): what a file on a record is, required by default (AttachmentTypeRequired).
     public const string AttachmentType = "AttachmentType";
 
+    // Field contacts (roadmap 1.17, D2, D4, D7). The four person roles cannot be switched off: rules and settings name them.
+    public const string FieldContactReason     = "FieldContactReason";
+    public const string FieldContactPersonRole = "FieldContactPersonRole"; // Labels for the fixed FieldContactPersonRole values
+    public const string FieldContactAction     = "FieldContactAction";
+
     /// <summary>All known picklist types in a consistent order for admin UIs.</summary>
     public static readonly IReadOnlyList<string> All =
     [
@@ -209,5 +214,8 @@ public static class PicklistTypes
         EvidenceExternalParty,
         EvidenceCheckoutPurpose,
         AttachmentType,
+        FieldContactReason,
+        FieldContactPersonRole,
+        FieldContactAction,
     ];
 }

@@ -216,6 +216,7 @@ public static class CourtOrderStoreCatalog
         new("LocationReadModels", CourtOrderStoreClass.Copy, "Locations"),
         new("PropertyItemReadModels", CourtOrderStoreClass.Copy, "PropertyItems"),
         new("VehicleReadModels", CourtOrderStoreClass.Copy, "Vehicles"),
+        new("FieldContactReadModels", CourtOrderStoreClass.Copy, "FieldContacts"),
 
         // ---- Report facts (roadmap 1.21, D13 and D33): copies the fact builder writes from the records ----
         new("IncidentFacts", CourtOrderStoreClass.Copy, Incidents),
@@ -292,6 +293,14 @@ public static class CourtOrderStoreCatalog
         // kept by name in it (owner, 9 December 2026).
         new("EvidenceItems", CourtOrderStoreClass.OtherRecord, null, "Notes", "Description", "HolderPartyPersonName"),
         new("EvidenceCustodyEvents", CourtOrderStoreClass.OtherRecord, "EvidenceItems", "Reason", "FromPartyPersonName", "ToPartyPersonName"),
+        // A field contact (roadmap 1.17, D27) names the people on it, whom an order can cover ("all records relating to the
+        // person"). It is not a scope line yet, so it counts as a reference to the name records and its free text is reviewed,
+        // as a warrant's; whoever disposes of a contact (D20) walks the same entries.
+        new("FieldContacts", CourtOrderStoreClass.OtherRecord, null, "LocationDetail", "LegalBasis", "Narrative", "ReturnReason", "DeleteReason"),
+        new("FieldContactPersons", CourtOrderStoreClass.OtherRecord, "FieldContacts", "DescriptionAtTime"),
+        new("FieldContactVehicles", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Description", "Features"),
+        new("FieldContactActions", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Basis"),
+        new("FieldContactLinks", CourtOrderStoreClass.OtherRecord, "FieldContacts"),
         // A warrant (roadmap 1.16) names its subject and can be the warrant an expunged arrest was made on. It is not a
         // scope line yet, so it counts as a reference to the name record and its free text is reviewed.
         new("Warrants", CourtOrderStoreClass.OtherRecord, null, "Notes", "BondNote", "CautionNote", "SealedReason", "DeleteReason"),
