@@ -47,6 +47,7 @@ export const CitationPicklists = {
   state: 'State',
   sex: 'Sex',
   race: 'Race',
+  ethnicity: 'Ethnicity',
 } as const;
 
 export const citationKeys = {
