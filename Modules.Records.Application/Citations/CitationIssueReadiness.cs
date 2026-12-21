@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -113,24 +114,14 @@ internal static class CitationIssueReadiness
     /// <summary>The agency's citation-issue settings, falling back to the recommended defaults.</summary>
     public static async Task<CitationIssuePolicy> LoadPolicyAsync(IApplicationDbContext db, Guid agencyId, CancellationToken cancellationToken)
     {
-        string[] keys = [ConfigurationKeys.CitationIssueRequiredFields, ConfigurationKeys.CitationMinimumDaysToAppearance, ConfigurationKeys.AgencyState];
-        var values = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && keys.Contains(c.Key))
-            .Select(c => new { c.Key, c.Value })
-            .ToListAsync(cancellationToken);
-        string? Value(string key) => values.FirstOrDefault(v => v.Key == key)?.Value?.Trim();
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
 
         // An unparsable value (which the settings validator refuses) falls back to the recommended set.
-        CitationIssueRequirements.TryParseOptional(Value(ConfigurationKeys.CitationIssueRequiredFields), out var required, out _);
+        CitationIssueRequirements.TryParseOptional(settings.Effective(ConfigurationKeys.CitationIssueRequiredFields), out var required, out _);
 
-        // Never below the state's legal floor, even for a value stored before the floor was enforced.
-        var state = StateProfile.FromConfigValue(Value(ConfigurationKeys.AgencyState));
-        var floor = state.MinimumCitationDaysToAppearance;
-        var days = int.TryParse(Value(ConfigurationKeys.CitationMinimumDaysToAppearance), out var d) && d is >= 0 and <= 60
-            ? Math.Max(d, floor)
-            : Math.Max(ConfigurationKeys.DefaultCitationMinimumDaysToAppearance, floor);
-
-        return new CitationIssuePolicy(required, days, state.CitationMinimumWaivedOnEarlierHearingDemand);
+        // The catalog keeps the days at or above the state's legal floor, even for a value stored before the floor was enforced.
+        return new CitationIssuePolicy(
+            required, settings.EffectiveInt(ConfigurationKeys.CitationMinimumDaysToAppearance), settings.State.CitationMinimumWaivedOnEarlierHearingDemand);
     }
 }
 

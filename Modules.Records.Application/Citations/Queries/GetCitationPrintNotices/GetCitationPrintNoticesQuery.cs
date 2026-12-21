@@ -1,8 +1,7 @@
 using Modules.Records.Application.Abstractions.Audit;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
-using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 
@@ -34,12 +33,9 @@ public sealed class GetCitationPrintNoticesHandler(IApplicationDbContext db, ITe
         if (agencyId == Guid.Empty)
             return CitationPrintNoticesDto.None;
 
-        var state = (await AgencyStateSettings.GetAsync(db, agencyId, cancellationToken)).State;
-        var configured = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.CitationFineAlternativesNotice)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return new CitationPrintNoticesDto(state.CitationFineAlternativesNotice(configured), state.CitationFirearmAdmonishment);
+        // The notice's setting gives nothing outside the states whose law requires it, whatever the agency stored.
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        return new CitationPrintNoticesDto(
+            settings.Effective(ConfigurationKeys.CitationFineAlternativesNotice), settings.State.CitationFirearmAdmonishment);
     }
 }

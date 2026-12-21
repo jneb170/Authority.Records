@@ -76,7 +76,7 @@ State that assumes one process (1.6I PR 8):
 | `Shared.Infrastructure/Outbox/OutboxProcessorStatus.cs` | 9-16 | `LastProgressUtc` (14), `RecordProgress` (16) | What readiness reads; the model for 1.6I D21's status of every worker. |
 | `Modules.Records.Application/Roles/AgencyRolePermissions.cs` | 96-228 | `Invalidate` (129), `Lifetime` (200) | An agency's role permissions, cached five minutes, invalidated in this process only. |
 | `Modules.Records.Application/ModuleAccess/AgencyModules.cs` | 60-110 | `Invalidate` (60), `Lifetime` (108) | The same for modules. |
-| `Modules.Records.Application/Organization/UserOrganizationResolver.cs` | 63-63 | `Invalidate` (63) | The same for units and assignments. |
+| `Modules.Records.Application/Organization/UserOrganizationResolver.cs` | 64-64 | `Invalidate` (64) | The same for units and assignments. |
 | `Modules.Records.UI/Api/RecordsApi.cs` | 45-79 | `AddRateLimiter` (45) | The sign-in limit, counted per process and per client address, and the search across indices' two at once per user (1.14 PR 4); a refusal worded by its policy (`RateLimitRefusal`). |
 | `Shared.Infrastructure/Identity/AuditingSignInManager.cs` | 55-62 | `RevokedSessions` (60) | A static memory that only spares duplicate audit rows; the session row is the authority. |
 

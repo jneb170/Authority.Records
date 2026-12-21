@@ -1,8 +1,6 @@
 using System.Globalization;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
-using Modules.Records.Application.Configurations;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Printing.Commands;
 using Modules.Records.Domain.Abstractions;
@@ -40,14 +38,10 @@ internal sealed class ReportPrinter(
         var agencyId = tenant.GetAgencyId();
         _settings = await PrintSettings.ReadAsync(db, directory, agencyId, cancellationToken);
         Zone = timeZones.GetTimeZone(agencyId);
-        var state = await AgencyStateSettings.GetAsync(db, agencyId, cancellationToken);
-        AdultCriminalAge = state.AdultCriminalAge;
-        State = state.State;
-        var timeDisplay = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.TimeDisplayFormat)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-        _dateTimePattern = TimeDisplayFormats.DateTimePattern(timeDisplay);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        AdultCriminalAge = settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge);
+        State = settings.State;
+        _dateTimePattern = TimeDisplayFormats.DateTimePattern(settings.Effective(ConfigurationKeys.TimeDisplayFormat));
     }
 
     /// <summary>

@@ -414,21 +414,36 @@ public sealed class SettingsCatalogTests
     /// </summary>
     [Theory]
     [MemberData(nameof(StoredValues))]
-    public async Task Each_reader_does_what_the_catalog_says(string key, string? stored)
+    public Task Each_reader_does_what_the_catalog_says(string key, string? stored) =>
+        ReaderDoesWhatTheCatalogSaysAsync(key, stored, agencyState: null);
+
+    /// <summary>
+    /// The same for an agency outside Texas, whose defaults and floors differ and which has no Texas notice: a reader that
+    /// resolved a value without the agency's own state would answer with Texas's.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(StoredValues))]
+    public Task Each_reader_does_what_the_catalog_says_outside_Texas(string key, string? stored) =>
+        ReaderDoesWhatTheCatalogSaysAsync(key, stored, agencyState: "OK");
+
+    private static async Task ReaderDoesWhatTheCatalogSaysAsync(string key, string? stored, string? agencyState)
     {
         await using var db = RecordPageSaveTestDbContextFactory.Create();
         var agencyId = Guid.NewGuid();
-        var state = StateProfile.Texas;
+        var state = StateProfile.FromConfigValue(agencyState);
         var settingKey = key.Split('@')[0];
         if (stored is not null)
-        {
             db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, settingKey, stored));
-            await db.SaveChangesAsync();
-        }
+        if (agencyState is not null && key != ConfigurationKeys.AgencyState)
+            db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, ConfigurationKeys.AgencyState, agencyState));
+        await db.SaveChangesAsync();
         if (key == ConfigurationKeys.AgencyState)
             state = StateProfile.FromConfigValue(stored);
 
         var expected = SettingsCatalog.Get(settingKey).Resolve(stored, state);
+        // The reader gives the holidays as a list, empty both for "None" and for a state with no optional holidays.
+        if (key == ConfigurationKeys.ReleaseObservedOptionalHolidays)
+            expected ??= ReleaseSettingValues.None;
         var actual = await ReadAsync(db, agencyId, key);
 
         Assert.Equal(expected, actual);

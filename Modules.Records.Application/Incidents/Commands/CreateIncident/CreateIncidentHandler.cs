@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -84,11 +85,8 @@ public sealed class CreateIncidentHandler : IRequestHandler<CreateIncidentComman
         var now = _time.GetUtcNow().UtcDateTime;
         var year = now.Year;
 
-        var config = await _dbContext.AgencyConfigurations
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.IncidentFormat, cancellationToken);
-
-        var formatTemplate = config?.Value ?? ConfigurationKeys.DefaultIncidentFormat;
+        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var formatTemplate = settings.Effective(ConfigurationKeys.IncidentFormat)!;
 
         AgencySequenceCounter? counter = null;
 
