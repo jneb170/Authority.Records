@@ -13,10 +13,12 @@ using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Configurations.Commands.GenerateArrestNum;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Incidents;
+using Modules.Records.Application.Involvements;
 using Modules.Records.Application.Locations.Queries.GetLocationMapSettings;
 using Modules.Records.Application.Organization;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Vehicles;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -191,6 +193,30 @@ public sealed class AgencySettingsReaderTests : IDisposable
         Assert.Equal("AR-2026-000001", nevada.ArrestNumber);
         Assert.Equal(IncidentReportRequirements.Default, nevada.RequiredFields);
         Assert.Equal(LockTakeoverRoles.Default, nevada.TakeoverRoles);
+    }
+
+    /// <summary>
+    /// "Today", which no report entry's or vehicle's date may pass, is the agency's own. The two zones are 26 hours apart, so
+    /// their dates differ at every hour the test can run.
+    /// </summary>
+    [Fact]
+    public async Task No_date_may_pass_today_in_the_agencys_own_zone()
+    {
+        var ahead = Guid.NewGuid();
+        var behind = Guid.NewGuid();
+        await StoreAsync(Region, ahead, (ConfigurationKeys.TimeZoneId, "Pacific/Kiritimati"));
+        await StoreAsync(Region, behind, (ConfigurationKeys.TimeZoneId, "Etc/GMT+12"));
+        await using var db = ContextIn(Region);
+
+        var today = await VehicleRules.AgencyTodayAsync(db, ahead, CancellationToken.None);
+        Assert.True(await VehicleRules.AgencyTodayAsync(db, behind, CancellationToken.None) < today);
+
+        await EnsureReportDateAsync(ahead);
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => EnsureReportDateAsync(behind));
+        Assert.Equal("The date cannot be in the future.", refused.Message);
+
+        Task EnsureReportDateAsync(Guid agency) =>
+            InvolvementRules.EnsureReportDateAsync(db, agency, InvolvementOwnerTypes.Arrest, Guid.NewGuid(), today, CancellationToken.None);
     }
 
     private sealed record Answers(
