@@ -6,7 +6,10 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Interfaces.Mapping;
 using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.Persistence;
@@ -41,8 +44,9 @@ public sealed class InboundMessageWorkerOptions
 /// A try: the connection must still receive (a paused one's messages wait; a retired one's are held); a repeat of an earlier
 /// message's content on the same connection and mode, from a source that gives no identifier, is a
 /// <see cref="InterfaceMessageOutcome.Duplicate"/>; the content is opened and the connector reads it; content it cannot read is
-/// held for a person. Mapping, crosswalks and the outcomes that change something (stored, suggested, superseded) are PR 4's and
-/// PR 5a's: until then a message read is held with <see cref="InterfaceHeldCause.NoMapping"/>.
+/// held for a person. A mapped connector's items go through the connection's live mapping and crosswalks (PR 4): an unmatched
+/// code, a required field left empty or a value not read holds the message, and a code answered "skip" skips it. Applying a
+/// message (a call stored, a suggestion made, PR 5a and PR 5b) is not built: a message read and mapped is held as not applied.
 /// </para>
 /// <para>
 /// Our own error (the content's key cannot be read or is not in the ring, the connector fails) ends the try: the message
@@ -63,6 +67,12 @@ public sealed class InboundMessageWorker(
     TimeProvider time,
     ILogger<InboundMessageWorker> logger) : BackgroundService
 {
+    /// <summary>
+    /// The most values with no answer one crosswalk of a connection lists (D9). A mapping that crosswalks a free-text field
+    /// would otherwise list every value it meets, and such text can be a person's.
+    /// </summary>
+    public const int UnmatchedListCap = 1_000;
+
     /// <summary>A try's reason when the key that protects the content cannot be read here (its Data Protection key is missing).</summary>
     public const string ContentNotOpenedReason =
         "Its content could not be opened on this server (the key that protects it cannot be read). It is tried again.";
@@ -313,13 +323,83 @@ public sealed class InboundMessageWorker(
             return true;
         }
 
-        // PR 4: the live mapping turns the items into the message type, each crosswalk translates a code, and the outcome
-        // (stored, suggested, superseded, or held for an unmatched code or a missing field) follows, with the mapping version
-        // the try used. Until then nothing applies a message, so a message read is held for that reason.
-        message.Hold(InterfaceHeldCause.NoMapping,
-            "It was read, and nothing turns it into a call or a suggestion yet: mapping comes in a later release.",
-            reading.Summary(), null, now);
+        if (!receiver.Descriptor.Mapped)
+        {
+            // Read straight into our message type (the loopback's own text, a state's format): nothing applies one yet.
+            message.Hold(InterfaceHeldCause.NotApplied, $"It was read, and nothing applies a {type.Name} message in this release.",
+                reading.Summary(), null, now);
+            return true;
+        }
+
+        // PR 4: the live mapping makes the items our message type, each crosswalk translates a code, and an unmatched code
+        // holds the message and is listed (D9). Applying it (a call stored, a suggestion made) is PR 5a's and PR 5b's.
+        var mapping = await db.InterfaceMappings.IgnoreQueryFilters().AsNoTracking()
+            .SingleOrDefaultAsync(m => m.ConnectionId == connection.Id && m.JurisdictionId == connection.JurisdictionId
+                                       && m.AgencyId == connection.AgencyId && m.MessageTypeKey == type.Key
+                                       && m.MessageTypeVersion == type.Version && m.Status == InterfaceMappingStatus.Live, cancellationToken);
+        if (mapping is null)
+        {
+            message.Hold(InterfaceHeldCause.NoMapping, $"No mapping of {type.Name} is live on the connection.", reading.Summary(), null, now);
+            return true;
+        }
+
+        var lists = type.Fields.Where(f => f.CodeList is not null).Select(f => f.CodeList!.Key).Distinct().ToList();
+        List<InterfaceCrosswalkEntry> entries = lists.Count == 0
+            ? []
+            : await db.InterfaceCrosswalkEntries.IgnoreQueryFilters()
+                .Where(e => e.OwnerKind == InterfaceCrosswalkOwnerKind.Connection && e.ConnectionOrProjectId == connection.Id
+                            && e.JurisdictionId == connection.JurisdictionId && e.AgencyId == connection.AgencyId && lists.Contains(e.ListKey))
+                .ToListAsync(cancellationToken);
+        var zone = AgencyTimeZone.FromConfigValue(
+            (await AgencySettings.ReadAsync(db, connection.AgencyId, cancellationToken)).StoredValue(ConfigurationKeys.TimeZoneId));
+        var lines = mapping.Lines;
+        var book = new InterfaceCrosswalkBook(entries);
+        var items = reading.Items.Select(item => InterfaceMappingRunner.Run(type, lines, item, book, zone)).ToList();
+
+        now = time.GetUtcNow().UtcDateTime;
+        ListUnmatched(db, connection, entries, items, now);
+        var verdict = InterfaceMappingRunner.Decide(type, items);
+        if (verdict.HeldCause is { } cause)
+            message.Hold(cause, verdict.Reason, verdict.Summary, mapping.Number, now);
+        else if (verdict.Skipped)
+            message.Skip(verdict.Reason, verdict.Summary, mapping.Number, now);
+        else
+            message.Hold(InterfaceHeldCause.NotApplied, $"It was read and mapped, and nothing applies a {type.Name} message in this release.",
+                verdict.Summary, mapping.Number, now);
         return true;
+    }
+
+    /// <summary>
+    /// Puts each value a crosswalk had no answer for on the connection's unmatched list (D9): a row with no answer, or one more
+    /// message held on the row already there. A list already holding <see cref="UnmatchedListCap"/> values with no answer takes no
+    /// more: those messages are still held, and the warning says so by connection and list. Saved with the try's outcome.
+    /// </summary>
+    private void ListUnmatched(AppDbContext db, InterfaceConnection connection, List<InterfaceCrosswalkEntry> entries,
+        IReadOnlyList<InterfaceMappedItem> items, DateTime now)
+    {
+        var seen = new HashSet<(string, string)>();
+        foreach (var value in items.SelectMany(i => i.Unmatched))
+        {
+            if (InterfaceCrosswalkEntry.MatchKeyOf(value.TheirValue) is not { } match || !seen.Add((value.ListKey, match)))
+                continue;
+            if (entries.FirstOrDefault(e => e.ListKey == value.ListKey && e.MatchKey == match) is { } entry)
+            {
+                if (entry.Disposition == InterfaceCrosswalkDisposition.NoneYet)
+                    entry.Held(now);
+                continue;
+            }
+            if (entries.Count(e => e.ListKey == value.ListKey && e.Disposition == InterfaceCrosswalkDisposition.NoneYet) >= UnmatchedListCap)
+            {
+                logger.LogWarning(
+                    "Connection {ConnectionId}'s unmatched list for {ListKey} holds {Cap} values with no answer: a new one is not listed. Answer them, or check that the mapping crosswalks a code field.",
+                    connection.Id, value.ListKey, UnmatchedListCap);
+                continue;
+            }
+            var added = InterfaceCrosswalkEntry.Unmatched(connection.JurisdictionId, connection.AgencyId, InterfaceCrosswalkOwnerKind.Connection,
+                connection.Id, value.ListKey, value.TheirValue, now);
+            entries.Add(added);
+            db.InterfaceCrosswalkEntries.Add(added);
+        }
     }
 
     /// <summary>

@@ -81,6 +81,8 @@ public sealed class InterfaceContentCleaner(
             return (0, 0);
         }
 
+        await ClearExpiredSamplesAsync(cancellationToken);
+
         var (contents, tests) = (0, 0);
         foreach (var (jurisdictionId, agencyId) in agencies)
         {
@@ -97,6 +99,31 @@ public sealed class InterfaceContentCleaner(
             }
         }
         return (contents, tests);
+    }
+
+    /// <summary>
+    /// Deletes every mapping sample past its 30 days (D32; a sample is also deleted when a mapping of its type goes live).
+    /// Returns how many; a failure is logged and tried at the next pass.
+    /// </summary>
+    public async Task<int> ClearExpiredSamplesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var scope = services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            using var system = SystemAccess.Begin();
+            using var engine = InterfaceEngineWork.Begin();
+            var now = time.GetUtcNow().UtcDateTime;
+            var cleared = await db.InterfaceMappingSamples.IgnoreQueryFilters().Where(s => s.ExpiresUtc <= now).ExecuteDeleteAsync(cancellationToken);
+            if (cleared > 0)
+                logger.LogInformation("Interface mapping samples: {Samples} deleted after {Days} days.", cleared, InterfaceMappingSample.KeptDays);
+            return cleared;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "The interface content cleaner could not clear expired mapping samples. It will try again at the next pass.");
+            return 0;
+        }
     }
 
     private async Task<(int Contents, int TestMessages)> CleanAgencyAsync(Guid jurisdictionId, Guid agencyId, CancellationToken cancellationToken)

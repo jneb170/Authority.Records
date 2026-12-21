@@ -81,6 +81,13 @@ public sealed record InterfaceConnectorDescriptor
     /// </summary>
     public required bool NeedsAgreement { get; init; }
 
+    /// <summary>
+    /// True when what it receives goes through a mapping its connection's administrator writes (roadmap 1G.0 PR 4, D2, D37):
+    /// a connection to it starts testing only with a mapping live for each message type it receives. False for a state's
+    /// format, which is never mapped (D6), and for a connector that reads straight into our message type.
+    /// </summary>
+    public bool Mapped { get; init; }
+
     /// <summary>What the descriptor leaves out or gets wrong, in plain words; empty for a complete one.</summary>
     public IReadOnlyList<string> Problems()
     {
@@ -132,6 +139,15 @@ public sealed record InterfaceConnectorDescriptor
             problems.Add("it runs inside this server, so it reaches no real system");
         if (State is not null && !UsStates.All.Any(s => s.Code == State))
             problems.Add($"its state {State} is not a state code");
+        if (Mapped)
+        {
+            if (Direction is not (InterfaceDirection.Inbound or InterfaceDirection.Both))
+                problems.Add("it is mapped, so it receives");
+            if (State is not null)
+                problems.Add("it serves one state, and a state's format is never mapped");
+            foreach (var type in (MessageTypes ?? []).Where(t => t is { Direction: InterfaceDirection.Inbound } && t.Fields.Count == 0))
+                problems.Add($"it is mapped, so its message type {type.Key} version {type.Version} must declare its fields");
+        }
         return problems;
     }
 
@@ -159,11 +175,101 @@ public sealed record InterfaceMaximum(IReadOnlyList<string> RecordKinds, IReadOn
 /// <param name="Key">Stable key (<c>call-for-service</c>).</param>
 /// <param name="Version">The contract's version, from 1.</param>
 /// <param name="Direction">Which way it goes: inbound or outbound, never both.</param>
-public sealed record InterfaceMessageType(string Key, int Version, InterfaceDirection Direction, string Name, string Description);
+public sealed record InterfaceMessageType(string Key, int Version, InterfaceDirection Direction, string Name, string Description)
+{
+    /// <summary>
+    /// Our fields, in order (PR 4): what a mapping makes. Empty for a type no mapping makes (the loopback's own text, a
+    /// state's format).
+    /// </summary>
+    public IReadOnlyList<InterfaceMessageField> Fields { get; init; } = [];
+
+    /// <summary>The field with <paramref name="key"/>, or null.</summary>
+    public InterfaceMessageField? Field(string? key) => Fields.FirstOrDefault(f => f.Key == key);
+
+    /// <summary>What is wrong with its fields, in plain words; empty when nothing is. The catalog's guard test runs it on every type.</summary>
+    public IReadOnlyList<string> FieldProblems()
+    {
+        var problems = new List<string>();
+        foreach (var field in Fields)
+        {
+            if (field is null || string.IsNullOrWhiteSpace(field.Key) || field.Key.Length > InterfaceMessageField.KeyMaxLength
+                || !InterfaceMessageField.KeyPattern.IsMatch(field.Key) || string.IsNullOrWhiteSpace(field.Name))
+                problems.Add($"a field of {Key} has no key or name");
+            else if (field.Kind == InterfaceFieldKind.Code
+                     && (field.CodeList is null || field.CodeList.Codes.Count == 0
+                         || field.CodeList.Key.Length > InterfaceCrosswalkEntry.ListKeyMaxLength
+                         || field.CodeList.Codes.Any(c => string.IsNullOrWhiteSpace(c.Value) || c.Value.Length > InterfaceCrosswalkEntry.OurValueMaxLength)))
+                problems.Add($"the code field {field.Key} of {Key} needs its list of codes");
+            else if (field.Kind != InterfaceFieldKind.Code && field.CodeList is not null)
+                problems.Add($"the field {field.Key} of {Key} is not a code, so it has no list");
+            else if (field.MaxLength < 1)
+                problems.Add($"the field {field.Key} of {Key} has no length");
+        }
+        if (Fields.Where(f => f is not null).GroupBy(f => f.Key).Any(g => g.Count() > 1))
+            problems.Add($"{Key} declares a field twice");
+        return problems;
+    }
+}
+
+/// <summary>What kind of value one of our fields holds, which decides the changes that can make it (PR 4, D37).</summary>
+public enum InterfaceFieldKind
+{
+    /// <summary>Text, at most the field's length.</summary>
+    Text,
+
+    /// <summary>An instant, kept in UTC: made by the date and time change only.</summary>
+    Instant,
+
+    /// <summary>A whole number in the field's unit, within its range.</summary>
+    WholeNumber,
+
+    /// <summary>One of our codes from the field's list: made by a crosswalk, or given as one of ours.</summary>
+    Code,
+}
+
+/// <summary>One code of ours in a code list.</summary>
+public sealed record InterfaceCode(string Value, string Label);
 
 /// <summary>
-/// The message types the product has (D1). PR 1 has the loopback's test message out, PR 2 its test message in;
-/// <c>call-for-service</c> comes with PR 5a and <c>arrest-for-booking</c> with PR 12a.
+/// One of our code lists a field takes its value from (PR 4). <see cref="Key"/> names the connection's crosswalk for it.
+/// PR 4 has fixed lists only, declared with the message type; a list read from the agency's picklists, users (officers) or
+/// units comes with the message type that first needs one, with the check of an answer against it.
+/// </summary>
+public sealed record InterfaceCodeList(string Key, string Name, IReadOnlyList<InterfaceCode> Codes)
+{
+    /// <summary>Our code equal to <paramref name="value"/> (trimmed, any case), as we write it; or null.</summary>
+    public string? Ours(string? value)
+    {
+        var trimmed = value?.Trim();
+        return string.IsNullOrEmpty(trimmed) ? null : Codes.FirstOrDefault(c => string.Equals(c.Value, trimmed, StringComparison.OrdinalIgnoreCase))?.Value;
+    }
+}
+
+/// <summary>
+/// One of our fields in a message type (PR 4): its key (lower case and hyphens), its name in plain words, its kind, whether
+/// a message needs it, its limits, and, for a code, its list. <see cref="Aliases"/> are other names a source may give it, for
+/// "suggest matches" only.
+/// </summary>
+public sealed record InterfaceMessageField(
+    string Key,
+    string Name,
+    InterfaceFieldKind Kind,
+    bool Required = false,
+    int MaxLength = 200,
+    InterfaceCodeList? CodeList = null,
+    int? Minimum = null,
+    int? Maximum = null)
+{
+    public const int KeyMaxLength = 64;
+
+    internal static readonly Regex KeyPattern = new("^[a-z0-9]+(-[a-z0-9]+)*$", RegexOptions.CultureInvariant);
+
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+}
+
+/// <summary>
+/// The message types the product has (D1). PR 1 has the loopback's test message out, PR 2 its test message in, PR 4 the
+/// mapping test bench's test item; <c>call-for-service</c> comes with PR 5a and <c>arrest-for-booking</c> with PR 12a.
 /// </summary>
 public static class InterfaceMessageTypes
 {
@@ -180,7 +286,35 @@ public static class InterfaceMessageTypes
         "loopback-test-in", 1, InterfaceDirection.Inbound, "Loopback test message in",
         "A test message received by the loopback connector inside this server. It holds no record and no person.");
 
-    public static readonly IReadOnlyList<InterfaceMessageType> All = [LoopbackTest, LoopbackTestIn];
+    /// <summary>The kinds of test item (<see cref="TestItemIn"/>): a fixed list of ours, so its crosswalk has something to map to.</summary>
+    public static readonly InterfaceCodeList TestItemKinds = new("test-item-kind", "Kind of test item",
+    [
+        new("routine", "Routine"),
+        new("urgent", "Urgent"),
+        new("report-needed", "Report needed"),
+    ]);
+
+    /// <summary>
+    /// A made-up item the mapping test bench reads from a file (PR 4): one field of each kind a mapping makes, so a mapping and
+    /// its crosswalk can be tried end to end. It holds no record and no person, and nothing applies it.
+    /// </summary>
+    public static readonly InterfaceMessageType TestItemIn = new(
+        "test-item", 1, InterfaceDirection.Inbound, "Test item",
+        "A made-up item read from a test file to try a mapping and its crosswalk. It holds no record and no person.")
+    {
+        Fields =
+        [
+            new("reference", "Reference", InterfaceFieldKind.Text, Required: true, MaxLength: 40)
+                { Aliases = ["ref", "id", "number", "item number"] },
+            new("occurred", "Occurred", InterfaceFieldKind.Instant) { Aliases = ["time", "date", "when", "occurred at", "date time"] },
+            new("kind", "Kind", InterfaceFieldKind.Code, MaxLength: 40, CodeList: TestItemKinds) { Aliases = ["type", "category", "code"] },
+            new("length", "Length (inches)", InterfaceFieldKind.WholeNumber, Minimum: 0, Maximum: 1200) { Aliases = ["size", "height"] },
+            new("title", "Title", InterfaceFieldKind.Text, MaxLength: 200) { Aliases = ["name", "summary", "description"] },
+            new("note", "Note", InterfaceFieldKind.Text, MaxLength: 500) { Aliases = ["notes", "comment", "comments"] },
+        ],
+    };
+
+    public static readonly IReadOnlyList<InterfaceMessageType> All = [LoopbackTest, LoopbackTestIn, TestItemIn];
 
     /// <summary>The message type with <paramref name="key"/> and <paramref name="version"/>, or null.</summary>
     public static InterfaceMessageType? Find(string? key, int version) =>

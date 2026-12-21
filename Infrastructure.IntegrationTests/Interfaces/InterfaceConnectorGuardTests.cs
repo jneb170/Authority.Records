@@ -96,7 +96,9 @@ public sealed class InterfaceConnectorGuardTests
         services.AddInterfaceConnectors();
         using var host = services.BuildServiceProvider();
 
-        Assert.Single(host.GetRequiredService<IInterfaceConnectorRegistry>().All);
+        var keys = host.GetRequiredService<IInterfaceConnectorRegistry>().All.Select(c => c.Descriptor.Key).ToList();
+        Assert.Equal(ConnectorTypes.Length, keys.Count);
+        Assert.Equal(keys.Count, keys.Distinct(StringComparer.Ordinal).Count());
     }
 
     [Fact]
