@@ -296,8 +296,10 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
             long? NumberOf(Guid id) => names.TryGetValue(id, out var n) ? n.RecordNumber : null;
             // A victim with a pseudonym the reader may not see (roadmap 1.27): no record number, which would open the name.
             bool Hidden(Guid nameId) => !screen.SeesTrueName && screen.Matches(nameId);
-            findings.AddRange(SamePersonFindings("Victim", incident.Victims.Select(v => (v.Id, v.SequenceLabel, v.NameId)), survivors, NumberOf, canReadNames, Hidden));
-            findings.AddRange(SamePersonFindings("Offender", incident.Offenders.Select(o => (o.Id, o.SequenceLabel, o.NameId)), survivors, NumberOf, canReadNames, Hidden));
+            findings.AddRange(SamePersonFindings("Victim", incident.Victims.Select(v => (v.Id, v.SequenceLabel, v.NameId)), survivors, NumberOf, canReadNames, Hidden,
+                incident.Victims.Where(v => NibrsCodes.OrganizationVictimTypes.Contains(v.VictimType)).Select(v => v.Id).ToHashSet()));
+            findings.AddRange(SamePersonFindings("Offender", incident.Offenders.Select(o => (o.Id, o.SequenceLabel, o.NameId)), survivors, NumberOf, canReadNames, Hidden,
+                new HashSet<Guid>()));
         }
 
         var administrative = new IncidentNibrsAdministrativeDto(
@@ -381,7 +383,8 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
     /// Segments of one kind whose names are now the same person, because one of the names was
     /// merged into the other after both were linked. A name merge leaves such a segment on the
     /// retired name rather than list the survivor twice, so the incident would report one person as
-    /// two victims (or offenders). This is an RMS check, not an FBI edit, so it has no error number.
+    /// two victims (or offenders). This is an RMS check, not an FBI edit, so it has no error number. An organization
+    /// victim (roadmap 1.13, D17; <paramref name="organizations"/>, by segment id) is said as one.
     /// </summary>
     private static IEnumerable<NibrsFinding> SamePersonFindings(
         string segment,
@@ -389,7 +392,8 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
         IReadOnlyDictionary<Guid, (Guid Id, long Number)> survivors,
         Func<Guid, long?> numberOf,
         bool showNumbers,
-        Func<Guid, bool> hidden)
+        Func<Guid, bool> hidden,
+        IReadOnlySet<Guid> organizations)
     {
         var linked = items.Where(i => i.NameId is not null).ToList();
         Guid Person(Guid nameId) => survivors.TryGetValue(nameId, out var s) ? s.Id : nameId;
@@ -415,8 +419,11 @@ public sealed class GetIncidentNibrsHandler(IApplicationDbContext db, ITenantPro
                 (showNumbers && !hidden(item.NameId!.Value)
                     ? $"Linked to name No. {numberOf(item.NameId!.Value)}, which was merged into No. {survivor.Number}. "
                     : "Linked to a name that was merged into another. ")
-                + $"{segment} {string.Join(", ", others)} is the same person, so this incident may report them twice. "
-                + $"Remove one {kind}, or link it to the right person.");
+                + (organizations.Contains(item.Id)
+                    ? $"{segment} {string.Join(", ", others)} is the same organization, so this incident may report it twice. "
+                      + $"Remove one {kind}, or link it to the right organization."
+                    : $"{segment} {string.Join(", ", others)} is the same person, so this incident may report them twice. "
+                      + $"Remove one {kind}, or link it to the right person."));
         }
     }
 }

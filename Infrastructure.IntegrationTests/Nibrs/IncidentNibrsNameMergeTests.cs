@@ -129,6 +129,18 @@ public sealed class IncidentNibrsNameMergeTests : MasterIndexHarness
         await Send(new UnmergeNameCommand(merged.MergeId, "Two different stores"));
 
         Assert.Equal(retired, (await NameIdsAsync(incidentId, victimId, Guid.Empty)).Victim);
+
+        // Both stores on the incident: the merge leaves one victim on the retired store, flagged as the same organization.
+        var both = await Send(new SaveIncidentVictimCommand(incidentId, null, new IncidentVictimDetails
+        {
+            VictimType = "B", NameId = survivor, OffenseCodes = ["23C"],
+        }));
+        await MergeAsync(survivor, retired);
+        var finding = Assert.Single((await Send(new GetIncidentNibrsQuery(incidentId))).Findings, f => f.ErrorNumber == string.Empty);
+        Assert.Equal((Guid?)victimId, finding.ItemId);
+        Assert.Contains($"is the same organization", finding.Message);
+        Assert.Contains("link it to the right organization", finding.Message);
+        Assert.Equal(survivor, (await NameIdsAsync(incidentId, both, Guid.Empty)).Victim);
     }
 
     [Fact]

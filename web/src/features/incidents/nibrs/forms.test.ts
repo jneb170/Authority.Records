@@ -356,11 +356,17 @@ describe('an organization victim (1.13 D17)', () => {
     expect(ids(victimTypeOptions(chosen, victimFields(chosen, lists), lists))).not.toContain('');
   });
 
-  it('is not offered to a victim whose linked person is withheld from the user, which stays a person', () => {
-    const withheld = { type: 'I', nameWithheld: true };
-    const robbery = victimFields({ type: 'I', offenseCodes: ['13A'], circumstances: [] }, lists);
-    expect(ids(victimTypeOptions(withheld, robbery, lists))).toEqual(['I', 'L']);
-    expect(ids(victimTypeOptions({ type: 'I' }, robbery, lists))).toContain('B');
+  it('is not offered to a victim whose linked name is withheld from the user, which keeps its kind', () => {
+    const assault = victimFields({ type: 'I', offenseCodes: ['13A'], circumstances: [] }, lists);
+    expect(ids(victimTypeOptions({ type: 'I', nameWithheld: true }, assault, lists))).toEqual(['I', 'L']);
+    expect(ids(victimTypeOptions({ type: 'B', nameWithheld: true }, assault, lists))).toEqual([
+      'B',
+      'F',
+      'G',
+      'R',
+      'O',
+    ]);
+    expect(ids(victimTypeOptions({ type: 'I' }, assault, lists))).toContain('B');
   });
 
   it('sends the organization on an organization type, the person on a person type, and neither on S or U', () => {

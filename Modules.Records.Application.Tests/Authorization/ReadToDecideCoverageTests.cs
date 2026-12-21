@@ -221,7 +221,7 @@ public sealed class ReadToDecideCoverageTests
             ["Release/Pseudonyms/IncidentEntryVersions.cs"] = (1, "The incident's content version, against the form's: a conflict."),
             ["Release/Pseudonyms/ScreenPseudonyms.cs"] = (7, "Ids only (pseudonyms in force, merges, a merged record's survivor, a name's incidents, linked arrests): where a pseudonym replaces a name."),
             ["Release/Pseudonyms/ScreenPseudonyms.NameSearch.cs"] = (3, "Ids only (pseudonyms in force, their involvements' names, merge links): which name records a name search leaves out (1.14, D12)."),
-            ["Release/Pseudonyms/VictimPseudonymRequests.cs"] = (1, "The victim's true names and aliases: a pseudonym that would reveal them is refused."),
+            ["Release/Pseudonyms/VictimPseudonymRequests.cs"] = (1, "The victim's true names and aliases: a pseudonym that would reveal them is refused; and whether the name is an organization, which holds none."),
             ["Release/Requests/ReleaseRequestCommands.cs"] = (1, "Whether issued copies withheld under a ruling, and how much: the close is decided or refused."),
             ["Release/Requests/ReleaseRequestQueries.cs"] = (1, "Whether an issued copy withholds under an exception that needs a ruling: a warning."),
 

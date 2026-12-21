@@ -1289,9 +1289,19 @@ describe('an organization victim (roadmap 1.13, D17)', () => {
 
   it('leaves the type to choose when the organization suggests none, and never changes a type the officer chose', async () => {
     view = emptyNibrs({ offenses: [burglary()] });
+    persons = { people: [onReport('org-3', 'Plano ISD', 'Business', 'School')], arrestees: [] };
     show({ editing: true, permissions: reader });
     await userEvent.click(await screen.findByRole('button', { name: /Add victim/ }));
     const editor = screen.getByRole('region', { name: 'Add a victim' });
+    // A school suggests no type: it is left "Not set", and the victim cannot be saved until one is chosen.
+    const first = await within(editor).findByRole('group', { name: 'Or the victim is an organization on this report' });
+    await userEvent.click(within(first).getByRole('button', { name: 'Link Plano ISD (Victim 1)' }));
+    expect(within(editor).getByRole('button', { name: /Type of victim/ })).toHaveTextContent('Not set');
+    expect(within(editor).getByText('Choose the type of victim to save it.')).toBeInTheDocument();
+    expect(within(editor).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(within(editor).getByRole('link', { name: 'Plano ISD' })).toHaveAttribute('href', '/app/names/org-3');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Unlink Plano ISD' }));
+
     // Government, chosen by the officer: the school linked keeps it.
     await userEvent.click(within(editor).getByRole('button', { name: /Type of victim/ }));
     await userEvent.click(await screen.findByRole('option', { name: 'Government' }));

@@ -3,10 +3,12 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
 using Modules.Records.Application.Names.Commands.UpdateNameDetails;
+using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Merging.Queries.GetNameLinks;
 using Modules.Records.Application.Nibrs.Reports;
 using Modules.Records.Domain.Common;
@@ -183,6 +185,35 @@ public sealed class OrganizationVictimFlowTests : MasterIndexHarness
         await ChangeTypeAsync(store, NameTypes.Person, "Market", "Walmart");
         await using (var db = CreateDb())
             Assert.Equal(NameTypes.Person, await db.Names.Where(n => n.Id == store).Select(n => n.NameType).SingleAsync());
+    }
+
+    [Fact]
+    public async Task A_link_left_on_a_name_merged_into_it_counts_and_a_voided_incidents_link_does_not()
+    {
+        // The incident lists both stores; merging one into the other leaves its victim on the retired name, which becomes
+        // the survivor on that victim's next save. With the survivor's own victim removed, that link still holds it.
+        var survivor = await OrganizationAsync("Walmart Neighborhood Market");
+        var retired = await OrganizationAsync("Wal-Mart Neighborhood Mkt");
+        var incidentId = await ShopliftingAsync();
+        var own = await SaveVictimAsync(incidentId, "B", survivor);
+        var left = await SaveVictimAsync(incidentId, "B", retired);
+        await Send(new MergeNamesCommand(survivor, retired, [], "The same store"));
+        Assert.Equal(retired, (await VictimAsync(incidentId, left)).NameId);
+        await Send(new RemoveIncidentVictimCommand(incidentId, own));
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => ChangeTypeAsync(survivor, NameTypes.Person, "Market", "Walmart"));
+        Assert.Equal(NibrsNameLinkKinds.TypeChangeRefusedCode, ex.Code);
+
+        // A voided report is never sent and its links cannot be moved: it holds no one to a kind.
+        var other = await OrganizationAsync("Prairie Creek Community Bank");
+        var voided = await CreateIncidentAsync(open: true);
+        await Send(new AcquireIncidentLockCommand(voided));
+        await Send(new SaveIncidentOffenseCommand(voided, null, "23C", Shoplifting));
+        await SaveVictimAsync(voided, "B", other);
+        await Send(new VoidIncidentCommand(voided, "Duplicate report"));
+        await ChangeTypeAsync(other, NameTypes.Person, "Bank", "Prairie");
+        await using var db = CreateDb();
+        Assert.Equal(NameTypes.Person, await db.Names.Where(n => n.Id == other).Select(n => n.NameType).SingleAsync());
     }
 
     [Fact]

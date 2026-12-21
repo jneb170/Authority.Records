@@ -403,7 +403,7 @@ export function VictimEditor(props: EditorProps<VictimForm>) {
           options={types}
           description={
             form.nameWithheld
-              ? 'The person linked here is withheld from you, so the victim stays a person: only a user who may see the name can make it another type.'
+              ? 'The name linked here is withheld from you, so the victim keeps its kind of type: only a user who may see the name can change it to another kind.'
               : officerLater
                 ? `${meaningOf(lists.victimType, lists.rules.officerVictimType)} is offered once an offense that allows it is ticked below.`
                 : undefined

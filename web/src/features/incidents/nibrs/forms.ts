@@ -371,8 +371,9 @@ export function victimFields(
 
 /**
  * The victim types offered: the officer type only when an offense the victim is connected to allows it (edit 482), or
- * when the victim already has it. A victim whose linked person is withheld from the user (a pseudonym) keeps that link
- * on every save, and only a person type may hold it (D17): only those, and the type it has, are offered.
+ * when the victim already has it. A victim whose linked name is withheld from the user (a pseudonym) keeps that link
+ * on every save, and only a type of the same kind may hold it (D17: a person for an individual or officer, an
+ * organization for the others): only those are offered.
  */
 export function victimTypeOptions(
   form: Pick<VictimForm, 'type' | 'nameWithheld'>,
@@ -381,11 +382,17 @@ export function victimTypeOptions(
 ): Option[] {
   const options = lists.victimType.codes
     .filter((c) => c.code !== lists.rules.officerVictimType || fields.allowsOfficer || form.type === c.code)
-    .filter((c) => !form.nameWithheld || lists.rules.personVictimTypes.includes(c.code) || form.type === c.code)
+    .filter((c) => !form.nameWithheld || sameKind(lists, c.code, form.type))
     .map((c) => ({ id: c.code, label: c.meaning }));
   // No type yet (an organization with no suggested type was linked): said, until one is chosen.
   return form.type ? options : [{ id: '', label: 'Not set' }, ...options];
 }
+
+/** Whether two victim types link the same kind of name (D17): both a person's, or both an organization's. */
+const sameKind = (lists: NibrsCodeLists, a: string, b: string) =>
+  a === b ||
+  (lists.rules.personVictimTypes.includes(a) && lists.rules.personVictimTypes.includes(b)) ||
+  (lists.rules.organizationVictimTypes.includes(a) && lists.rules.organizationVictimTypes.includes(b));
 
 /**
  * The DE 25 type the code lists suggest for an organization of this type (D17: business B, financial institution F,
