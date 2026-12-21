@@ -20,7 +20,9 @@ namespace Modules.Records.Application.Attachments;
 /// <item>an incident's own files, while it has a pseudonym in force;</item>
 /// <item>an arrest's, while any incident it is linked to (its primary incident or a link) has one, as its people are shown;</item>
 /// <item>a case's, while its incident has one;</item>
-/// <item>a citation's never: a citation's screens keep the true name (the owner's ruling of 6 December 2026).</item>
+/// <item>a citation's never: a citation's screens keep the true name (the owner's ruling of 6 December 2026);</item>
+/// <item>a name's, while the name stands for a victim with a pseudonym in force on one of the agency's incidents (D12 b,
+/// PR 4c).</item>
 /// </list>
 /// A withheld file is listed with its sequence, type and date only, and every other request about it is refused
 /// (<see cref="AttachmentWithheldException"/>). Computed at read time, never stamped, so a pseudonym recorded after the upload
@@ -30,11 +32,11 @@ namespace Modules.Records.Application.Attachments;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A clearance (D13) is read already: a file cleared after the last pseudonym in force on its incidents was recorded is not
-/// withheld. Nothing sets the clearing columns until PR 4c, so for now none is cleared; PR 4c must also count when an arrest
-/// gained an incident, since a link made after a clearance to an incident with an older pseudonym would not undo it here.
-/// The index records' files (a protected name's, D12 b) come with PR 4c too, from <c>ScreenPseudonyms.ProtectedNamesAsync</c>;
-/// no file can be added to one before then (A1).
+/// A clearance (D13) counts on an incident's or a case's file only, while no pseudonym in force on its incident was recorded
+/// after it. An arrest's files are not cleared (PR 4c): an arrest can be linked to another report after a clearance, whose
+/// older pseudonym the clearance would never have weighed. A name's files are withheld while the name stands for a victim with
+/// a pseudonym in force (D12 b, as <c>ScreenPseudonyms.ProtectedNamesAsync</c> decides for the name searches), and are never
+/// cleared. A location's, an item's and a vehicle's are never withheld.
 /// </para>
 /// <para>
 /// What decides is read to decide (pseudonyms in force, an arrest's links, a case's incident), whatever the caller can see:
@@ -76,10 +78,24 @@ internal sealed class AttachmentWithholding
     {
         if (db.Access.AgencyId == Guid.Empty)
             return Undecided;
-        var (incidentsOf, unknown) = await IncidentsOfAsync(db, owners.Distinct().ToList(), cancellationToken);
+        var list = owners.Distinct().ToList();
+        var result = new Dictionary<(string OwnerType, Guid OwnerId), Protection>();
+        await AddReportsAsync(db, user, list, result, cancellationToken);
+        await AddNamesAsync(db, user, list, result, cancellationToken);
+        return result.Count == 0 ? None : new AttachmentWithholding(result);
+    }
+
+    /// <summary>D12 a: an incident's, an arrest's and a case's files, under the pseudonyms in force on their incidents.</summary>
+    private static async Task AddReportsAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyList<(string OwnerType, Guid OwnerId)> owners,
+        Dictionary<(string OwnerType, Guid OwnerId), Protection> result, CancellationToken cancellationToken)
+    {
+        var (incidentsOf, unknown) = await IncidentsOfAsync(db, owners, cancellationToken);
+        foreach (var owner in unknown)
+            result[owner] = Unknown;
         var incidentIds = incidentsOf.Values.SelectMany(ids => ids).Distinct().ToList();
         if (incidentIds.Count == 0)
-            return unknown.Count == 0 ? None : new AttachmentWithholding(unknown.ToDictionary(owner => owner, _ => Unknown));
+            return;
 
         // Most reports have none: one read decides that before the agency's setting is read.
         var pseudonyms = await db.VictimPseudonyms.AsNoTracking().ReadToDecide(db.Access)
@@ -87,17 +103,9 @@ internal sealed class AttachmentWithholding
             .Select(p => new { p.Id, p.OwnerId, p.RecordedAtUtc })
             .ToListAsync(cancellationToken);
         if (pseudonyms.Count == 0 || !await PseudonymScreens.IsOnAsync(db, db.Access.AgencyId, cancellationToken))
-            return unknown.Count == 0 ? None : new AttachmentWithholding(unknown.ToDictionary(owner => owner, _ => Unknown));
+            return;
 
-        // The permission at the scope a role holds it, incident by incident, as the screens decide a true name
-        // (ScreenPseudonyms.LoadAsync): a grant the agency narrowed shows the files only on the incidents it covers.
-        var seenOn = new HashSet<Guid>();
-        if (user.HasPermission(Permissions.RecordsPseudonym))
-            foreach (var incident in pseudonyms.Select(p => p.OwnerId).Distinct())
-                if (await RecordScopeCheck.HoldsForAsync(db, user, Permissions.RecordsPseudonym, RecordTarget.Incident(incident), cancellationToken))
-                    seenOn.Add(incident);
-
-        var result = unknown.ToDictionary(owner => owner, _ => Unknown);
+        var seenOn = await SeenOnAsync(db, user, pseudonyms.Select(p => p.OwnerId), cancellationToken);
         foreach (var (owner, incidents) in incidentsOf)
         {
             var onOwner = pseudonyms.Where(p => incidents.Contains(p.OwnerId)).ToList();
@@ -107,7 +115,52 @@ internal sealed class AttachmentWithholding
                     onOwner.Max(p => p.RecordedAtUtc),
                     onOwner.All(p => seenOn.Contains(p.OwnerId)));
         }
-        return result.Count == 0 ? None : new AttachmentWithholding(result);
+    }
+
+    /// <summary>
+    /// D12 b: a name's files, while the name stands for a victim with a pseudonym in force on one of the agency's incidents, as
+    /// the name searches decide it (<see cref="ScreenPseudonyms.ProtectedNamesAsync"/>, roadmap 1.14, D12): withheld from a user
+    /// whose <c>records.pseudonym</c> does not cover each of those incidents, cleared or not (a name's file cannot be cleared,
+    /// since the name is the victim).
+    /// </summary>
+    private static async Task AddNamesAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IReadOnlyList<(string OwnerType, Guid OwnerId)> owners,
+        Dictionary<(string OwnerType, Guid OwnerId), Protection> result, CancellationToken cancellationToken)
+    {
+        var nameIds = owners.Where(o => o.OwnerType == AttachmentOwnerTypes.Name).Select(o => o.OwnerId).ToList();
+        if (nameIds.Count == 0 || await ScreenPseudonyms.ProtectedNamesAsync(db, cancellationToken) is not { } protectedNames)
+            return;
+        var protectedIds = protectedNames.Among(nameIds);
+        if (protectedIds.Count == 0)
+            return;
+
+        var protecting = await ScreenPseudonyms.PseudonymsProtectingAsync(db, protectedIds, cancellationToken);
+        var seenOn = await SeenOnAsync(db, user, protecting.Values.SelectMany(p => p).Select(p => p.IncidentId), cancellationToken);
+        foreach (var nameId in protectedIds)
+            result[(AttachmentOwnerTypes.Name, nameId)] = protecting.TryGetValue(nameId, out var pseudonyms) && pseudonyms.Count > 0
+                ? new Protection(
+                    pseudonyms.Select(p => p.PseudonymId).Distinct().ToList(),
+                    DateTime.MaxValue,
+                    pseudonyms.All(p => seenOn.Contains(p.IncidentId)))
+                // In the protected set, yet no pseudonym found for it: the two reads disagree (a change between them), so the
+                // rule fails closed.
+                : Unknown;
+    }
+
+    /// <summary>
+    /// The incidents among <paramref name="incidentIds"/> on which the caller holds <c>records.pseudonym</c> at a scope covering
+    /// them, as the screens decide a true name (<c>ScreenPseudonyms.LoadAsync</c>): a grant the agency narrowed shows the files
+    /// only on the incidents it covers.
+    /// </summary>
+    private static async Task<HashSet<Guid>> SeenOnAsync(
+        IApplicationDbContext db, ICurrentUserContext user, IEnumerable<Guid> incidentIds, CancellationToken cancellationToken)
+    {
+        var seenOn = new HashSet<Guid>();
+        if (user.HasPermission(Permissions.RecordsPseudonym))
+            foreach (var incident in incidentIds.Distinct())
+                if (await RecordScopeCheck.HoldsForAsync(db, user, Permissions.RecordsPseudonym, RecordTarget.Incident(incident), cancellationToken))
+                    seenOn.Add(incident);
+        return seenOn;
     }
 
     /// <summary>The file is withheld from the caller: listed by its sequence, type and date only, and refused otherwise.</summary>
@@ -119,7 +172,16 @@ internal sealed class AttachmentWithholding
     /// dialog warns of before the file is sent; nothing about the pseudonym itself goes out.
     /// </summary>
     public bool WithholdsNewFile(string ownerType, Guid ownerId) =>
-        _undecided || (_protected.TryGetValue((ownerType, ownerId), out var protection) && !protection.CallerSees);
+        // Never on a name: the warning would tell the caller the person is a protected victim (see LeavesOut).
+        ownerType != AttachmentOwnerTypes.Name
+        && (_undecided || (_protected.TryGetValue((ownerType, ownerId), out var protection) && !protection.CallerSees));
+
+    /// <summary>
+    /// The file is withheld from the caller and is on a name: a list leaves it out, not as a withheld row (D12 b, the owner's
+    /// ruling of 21 December 2026). A withheld row on a name would answer "is this person a protected victim?", the question
+    /// 1.14 D12 keeps every name search from answering; a report's withheld rows say nothing a reader of the report lacks.
+    /// </summary>
+    public bool LeavesOut(Attachment attachment) => attachment.OwnerType == AttachmentOwnerTypes.Name && Withholds(attachment);
 
     /// <summary>Refuses a request about a file withheld from the caller (D12: 404 to the client, a <c>Denied</c> row).</summary>
     public void EnsureNotWithheld(Attachment attachment)
@@ -140,12 +202,38 @@ internal sealed class AttachmentWithholding
             AuditScope.Current?.RecordProtectedShown(AuditSubject.ById(AuditSubjects.VictimPseudonym, id));
     }
 
+    /// <summary>
+    /// The file is shown to the caller but would be withheld from a user without <c>records.pseudonym</c>: a pseudonym is in
+    /// force on its report (or its name stands for a protected victim) and no clearance stands. What a screen marks, and where
+    /// it offers a holder the clearing (D13).
+    /// </summary>
+    public bool MayNameProtectedVictim(Attachment attachment) => !_undecided && ProtectionOf(attachment) is { CallerSees: true };
+
+    /// <summary>
+    /// The time the latest pseudonym in force on the file's report was recorded, for a caller shown a clearable file that would
+    /// otherwise be withheld (<see cref="MayNameProtectedVictim"/>): what a clearance weighs, sent back with it (D13). Null
+    /// otherwise.
+    /// </summary>
+    public DateTime? PseudonymsRecordedUpToUtc(Attachment attachment) =>
+        MayNameProtectedVictim(attachment) && AttachmentOwnerTypes.Clearable.Contains(attachment.OwnerType)
+            ? ProtectionOf(attachment)!.LatestRecordedAtUtc
+            : null;
+
+    /// <summary>A pseudonym is in force on the file's report, cleared or not: there is something a clearance weighs (D13).</summary>
+    public bool IsUnderPseudonym(Attachment attachment) =>
+        _undecided || _protected.ContainsKey((attachment.OwnerType, attachment.OwnerId));
+
     /// <summary>The protection a file is under: its owner's, unless a holder cleared it after the last pseudonym (D13).</summary>
     private Protection? ProtectionOf(Attachment attachment)
     {
         if (!_protected.TryGetValue((attachment.OwnerType, attachment.OwnerId), out var protection))
             return null;
-        return attachment.ClearedOfProtectedNamesAtUtc is { } cleared && protection.LatestRecordedAtUtc <= cleared ? null : protection;
+        // Only an incident's and a case's files are cleared (an arrest can gain a report after its clearance, and a name is the
+        // victim): a clearance on any other, which nothing writes, is not read.
+        return AttachmentOwnerTypes.Clearable.Contains(attachment.OwnerType)
+               && attachment.ClearedOfProtectedNamesAtUtc is { } cleared && protection.LatestRecordedAtUtc <= cleared
+            ? null
+            : protection;
     }
 
     /// <summary>

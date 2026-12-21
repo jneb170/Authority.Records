@@ -996,6 +996,18 @@ internal static partial class AuditLogEntryFactory
             case AttachmentRestoredDomainEvent restored:
                 return new AuditLogMetadata("Information", "Attachment", "Restored",
                     $"Attachment {AttachmentReference(restored.OwnerType, restored.Sequence)} restored.");
+            // Clearing (D13): who may see the file changed, not the file. The withdrawal's reason is record content, as a removal's.
+            case AttachmentClearedOfProtectedNamesDomainEvent cleared:
+                return new AuditLogMetadata("Information", "Attachment", "ClearedOfProtectedNames",
+                    $"Attachment {AttachmentReference(cleared.OwnerType, cleared.Sequence)} cleared: it names and shows no protected victim.");
+            case AttachmentClearanceWithdrawnDomainEvent withdrawn:
+                return new AuditLogMetadata("Warning", "Attachment", "ClearanceWithdrawn",
+                    Truncate($"Clearance of attachment {AttachmentReference(withdrawn.OwnerType, withdrawn.Sequence)} withdrawn. " +
+                             $"Reason: {Scrubbed(withdrawn.WithdrawnReason, tokenizer)}", AuditMessageMaxLength));
+            // A name merge or its undoing (D35): the file's own agency's trail, by reference only.
+            case AttachmentMovedDomainEvent moved:
+                return new AuditLogMetadata("Information", "Attachment", "Moved",
+                    $"Attachment {AttachmentReference(moved.OwnerType, moved.PreviousSequence)} moved to another name record by a name merge or unmerge, now {AttachmentReference(moved.OwnerType, moved.Sequence)}.");
 
             // A citation's vehicle link (D16): the citation's agency's own trail, ids and the state only, never the plate.
             case CitationVehicleLinkedDomainEvent linked:
