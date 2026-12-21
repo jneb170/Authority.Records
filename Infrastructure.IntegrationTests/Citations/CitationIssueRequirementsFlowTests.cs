@@ -19,6 +19,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.DomainEvents;
 using Shared.Infrastructure.Persistence;
 
@@ -132,6 +133,46 @@ public sealed class CitationIssueRequirementsFlowTests : IDisposable
         var ex = await Assert.ThrowsAsync<CitationNotReadyToIssueException>(() => Send(new IssueCitationCommand(citationId)));
 
         Assert.Equal(CitationIssueRequirements.VehiclePlate, Assert.Single(ex.Problems).Code);
+    }
+
+    [Fact]
+    public async Task AgencySetting_RaceOrEthnicity_CountsARaceOtherThanUnknown_OrHispanicOrLatino()
+    {
+        // The readiness projection (CitationIssueReadiness.FactsRows) reads the codes in the database, as
+        // CitationRaceOrEthnicity.IsKnown does in memory.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.CitationIssueRequiredFields, "ViolationStatute,OfficerIdentifier,DefendantRaceOrEthnicity"));
+        Guid white, unknownRace, hispanic, notHispanic;
+        using (var scope = _provider.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var items = new[]
+            {
+                new PicklistItem(_jurisdictionId, _agencyId, PicklistTypes.Race, "W", "White", sortOrder: 1),
+                new PicklistItem(_jurisdictionId, _agencyId, PicklistTypes.Race, "U", "Unknown", sortOrder: 2),
+                new PicklistItem(_jurisdictionId, _agencyId, PicklistTypes.Ethnicity, "H", "Hispanic or Latino", sortOrder: 1),
+                new PicklistItem(_jurisdictionId, _agencyId, PicklistTypes.Ethnicity, "N", "Not Hispanic or Latino", sortOrder: 2),
+            };
+            db.PicklistItems.AddRange(items);
+            await db.SaveChangesAsync();
+            (white, unknownRace, hispanic, notHispanic) = (items[0].Id, items[1].Id, items[2].Id, items[3].Id);
+        }
+
+        var citationId = await CreateCitationAsync();
+        var save = CompleteSave(citationId);
+        async Task<List<string>> ProblemsWith(Guid? race, Guid? ethnicity)
+        {
+            await Send(Versioned(save with { AtTimeOfName = save.AtTimeOfName! with { RaceId = race, EthnicityId = ethnicity } }));
+            return (await Send(new GetCitationIssueProblemsQuery(citationId)))!.Select(p => p.Code).ToList();
+        }
+
+        Assert.Equal([CitationIssueRequirements.DefendantRaceOrEthnicity], await ProblemsWith(null, null));
+        Assert.Equal([CitationIssueRequirements.DefendantRaceOrEthnicity], await ProblemsWith(unknownRace, notHispanic));
+        Assert.Equal([CitationIssueRequirements.DefendantRaceOrEthnicity], await ProblemsWith(null, notHispanic));
+        Assert.Empty(await ProblemsWith(white, null));
+        Assert.Empty(await ProblemsWith(unknownRace, hispanic));
+
+        await Send(new IssueCitationCommand(citationId));
+        Assert.True(await IsIssuedAsync(citationId));
     }
 
     [Fact]

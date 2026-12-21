@@ -1,0 +1,94 @@
+namespace Modules.Records.Domain.Common;
+
+/// <summary>
+/// The five race-or-ethnicity categories of a state whose law sets one combined list for the record of a traffic
+/// citation (<see cref="StateProfile.CitationRaceOrEthnicityAuthority"/>: in Texas, Transportation Code sec. 543.202(a),
+/// the same five as Code of Criminal Procedure art. 2B.0051).
+/// </summary>
+public enum RaceOrEthnicityCategory
+{
+    AlaskaNativeOrAmericanIndian,
+    AsianOrPacificIslander,
+    Black,
+    White,
+    HispanicOrLatino,
+}
+
+/// <summary>
+/// How a citation's defendant falls into the state's combined list (<see cref="RaceOrEthnicityCategory"/>), worked out
+/// from the two codes the record holds: NCIC's race (<see cref="PicklistTypes.Race"/>) and ethnicity
+/// (<see cref="PicklistTypes.Ethnicity"/>). Hispanic or Latino ethnicity gives Hispanic or Latino whatever the race;
+/// otherwise the race decides: Asian or Native Hawaiian or Other Pacific Islander gives Asian or Pacific Islander,
+/// American Indian or Alaskan Native gives Alaska native or American Indian, and Black and White give themselves. An
+/// unknown or unanswered race gives none, and so does an item an agency added to its race list, which the form prints
+/// as the agency labelled it.
+/// <para>
+/// This describes the person as the record does. It is neither the race or ethnicity of a stop (what the driver stated
+/// or the officer determined, roadmap 1.17) nor the NIBRS arrestee answers a citation in place of arrest reports to the
+/// state (<c>Citation.NibrsRace</c>, <c>NibrsEthnicity</c>): those are separate answers, and none fills another.
+/// </para>
+/// </summary>
+public static class CitationRaceOrEthnicity
+{
+    /// <summary>NCIC's ethnicity code for Hispanic or Latino (<see cref="PicklistTypes.Ethnicity"/>).</summary>
+    public const string HispanicOrLatinoEthnicity = "H";
+
+    /// <summary>NCIC's race code for unknown (<see cref="PicklistTypes.Race"/>).</summary>
+    public const string UnknownRace = "U";
+
+    /// <summary>NCIC's race codes (<see cref="PicklistTypes.Race"/>); any other code is an item an agency added.</summary>
+    public static readonly IReadOnlyList<string> NcicRaces = ["A", "B", "I", "P", "W", UnknownRace];
+
+    /// <summary>The category the two codes give, or null when they give none (unknown, unanswered, an agency's own race).</summary>
+    public static RaceOrEthnicityCategory? Category(string? raceCode, string? ethnicityCode)
+    {
+        if (ethnicityCode == HispanicOrLatinoEthnicity)
+            return RaceOrEthnicityCategory.HispanicOrLatino;
+
+        return raceCode switch
+        {
+            "A" or "P" => RaceOrEthnicityCategory.AsianOrPacificIslander,
+            "I" => RaceOrEthnicityCategory.AlaskaNativeOrAmericanIndian,
+            "B" => RaceOrEthnicityCategory.Black,
+            "W" => RaceOrEthnicityCategory.White,
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Whether the record says the defendant's race or ethnicity: a race other than unknown (an agency's own race item
+    /// included, which the form prints as its label) or Hispanic or Latino ethnicity. What the agency-chosen issue element
+    /// <see cref="CitationIssueRequirements.DefendantRaceOrEthnicity"/> asks for; <c>CitationIssueReadiness</c> restates it
+    /// for the database.
+    /// </summary>
+    public static bool IsKnown(string? raceCode, string? ethnicityCode) =>
+        ethnicityCode == HispanicOrLatinoEthnicity || (raceCode is not null && raceCode != UnknownRace);
+
+    /// <summary>Whether the race code is one of NCIC's, as opposed to an item an agency added to its race list.</summary>
+    public static bool IsNcicRace(string? raceCode) => raceCode is not null && NcicRaces.Contains(raceCode);
+
+    /// <summary>The category in the statute's words.</summary>
+    public static string Label(RaceOrEthnicityCategory category) => category switch
+    {
+        RaceOrEthnicityCategory.AlaskaNativeOrAmericanIndian => "Alaska native or American Indian",
+        RaceOrEthnicityCategory.AsianOrPacificIslander => "Asian or Pacific Islander",
+        RaceOrEthnicityCategory.Black => "Black",
+        RaceOrEthnicityCategory.White => "White",
+        RaceOrEthnicityCategory.HispanicOrLatino => "Hispanic or Latino",
+        _ => throw new ArgumentOutOfRangeException(nameof(category), category, null),
+    };
+
+    /// <summary>
+    /// The category as the citation form's RACE box prints it: the statute's words where they fit the box, a short form of
+    /// them where they do not (the box holds about a short word, as the State master's does).
+    /// </summary>
+    public static string PrintedForm(RaceOrEthnicityCategory category) => category switch
+    {
+        RaceOrEthnicityCategory.AlaskaNativeOrAmericanIndian => "Am Ind/AK",
+        RaceOrEthnicityCategory.AsianOrPacificIslander => "Asian/PI",
+        RaceOrEthnicityCategory.Black => "Black",
+        RaceOrEthnicityCategory.White => "White",
+        RaceOrEthnicityCategory.HispanicOrLatino => "Hispanic",
+        _ => throw new ArgumentOutOfRangeException(nameof(category), category, null),
+    };
+}

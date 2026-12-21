@@ -163,6 +163,18 @@ public sealed record StateProfile(string Code)
     public string? TrafficCitationQuotaCaption => IsTexas ? "Texas law forbids traffic citation quotas (Transp. Code 720.002)." : null;
 
     /// <summary>
+    /// The law that sets one combined list of race-or-ethnicity categories for the record of a traffic citation
+    /// (<see cref="RaceOrEthnicityCategory"/>), whose category the printed citation's RACE box carries, worked out from
+    /// the defendant's race and ethnicity (<see cref="CitationRaceOrEthnicity"/>). Texas: Transportation Code sec.
+    /// 543.202(a), read on 2026-12-21 (the five categories of Code of Criminal Procedure art. 2B.0051). Null where no such
+    /// list is on file: the form then prints the race as before.
+    /// </summary>
+    public string? CitationRaceOrEthnicityAuthority => IsTexas ? "Transportation Code sec. 543.202(a)" : null;
+
+    /// <summary>Whether <see cref="CitationRaceOrEthnicityAuthority"/> is on file for the state.</summary>
+    public bool HasCitationRaceOrEthnicityList => CitationRaceOrEthnicityAuthority is not null;
+
+    /// <summary>
     /// The admonishment a citation must carry, word for word, in boldfaced or underlined type or in capital
     /// letters: Texas, Code of Criminal Procedure art. 14.06(b)(5), copied from the statute text on
     /// 2026-11-25 (tcss.legis.texas.gov, CR.14). Fixed by law, so it is not a setting; when the legislature

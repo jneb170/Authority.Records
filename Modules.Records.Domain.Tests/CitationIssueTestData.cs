@@ -21,7 +21,8 @@ internal static class CitationIssueTestData
         HasDefendantDateOfBirth: true,
         HasDriversLicense: true,
         HasVehiclePlate: true,
-        HasDefendantSignature: true);
+        HasDefendantSignature: true,
+        HasDefendantRaceOrEthnicity: true);
 
     /// <summary>Gives the citation a court and issues it with complete facts under the default policy.</summary>
     public static void IssueComplete(this Citation citation, IModificationContext context)

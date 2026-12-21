@@ -85,6 +85,40 @@ public sealed class CitationIssueRequirementsTests
         Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts, policy));
     }
 
+    [Fact]
+    public void Evaluate_RaceOrEthnicity_IsAskedForOnlyWhenTheAgencyChoseIt()
+    {
+        // Not recommended: a citation issues without it until the agency adds it (citation-race-or-ethnicity.md, decision 4).
+        var facts = CitationIssueTestData.CompleteFacts(IssuedAt) with { HasDefendantRaceOrEthnicity = false };
+        Assert.DoesNotContain(CitationIssueRequirements.DefendantRaceOrEthnicity, CitationIssueRequirements.RecommendedOptional);
+        Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts, CitationIssuePolicy.Default));
+
+        var policy = new CitationIssuePolicy(new HashSet<string> { CitationIssueRequirements.DefendantRaceOrEthnicity }, 10);
+        var problem = Assert.Single(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts, policy));
+        Assert.Equal((CitationIssueRequirements.DefendantRaceOrEthnicity, "Defendant's race or ethnicity"), (problem.Code, problem.Message));
+
+        Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts with { HasDefendantRaceOrEthnicity = true }, policy));
+        // A business has no race or ethnicity.
+        Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts with { DefendantIsBusiness = true }, policy));
+        // Re-checking an issued citation holds it to the legal minimum only.
+        Assert.Empty(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts, CitationIssuePolicy.LegalMinimum));
+    }
+
+    [Fact]
+    public void RaceOrEthnicity_IsAChoiceTheSettingAccepts_InFormOrder()
+    {
+        Assert.True(CitationIssueRequirements.TryParseOptional("DefendantRaceOrEthnicity", out var codes, out var error));
+        Assert.Null(error);
+        Assert.Equal([CitationIssueRequirements.DefendantRaceOrEthnicity], codes);
+
+        var facts = Nothing with { HasDefendantName = true, HasDefendantAddress = true };
+        var all = new CitationIssuePolicy(CitationIssueRequirements.Optional.Select(o => o.Code).ToHashSet(), 0);
+        var missing = Codes(CitationIssueRequirements.Evaluate(Guid.NewGuid(), IssuedAt, facts, all)).ToList();
+        // The form prints it between the date of birth and the licence.
+        Assert.Equal(missing.IndexOf(CitationIssueRequirements.DefendantDateOfBirth) + 1, missing.IndexOf(CitationIssueRequirements.DefendantRaceOrEthnicity));
+        Assert.Equal(missing.IndexOf(CitationIssueRequirements.DefendantRaceOrEthnicity) + 1, missing.IndexOf(CitationIssueRequirements.DriversLicense));
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(0)]

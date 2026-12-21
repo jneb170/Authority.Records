@@ -48,6 +48,9 @@ public static class CitationIssueRequirements
     public const string OfficerIdentifier   = "OfficerIdentifier";
     public const string OfficerUnit         = "OfficerUnit";
     public const string DefendantDateOfBirth = "DefendantDateOfBirth";
+    /// <summary>The defendant's race or ethnicity is known (<see cref="CitationRaceOrEthnicity.IsKnown"/>); not recommended, so
+    /// citations issue without it until an agency adds it.</summary>
+    public const string DefendantRaceOrEthnicity = "DefendantRaceOrEthnicity";
     public const string DriversLicense      = "DriversLicense";
     public const string VehiclePlate        = "VehiclePlate";
     public const string DefendantSignature  = "DefendantSignature";
@@ -82,6 +85,7 @@ public static class CitationIssueRequirements
         (OfficerIdentifier,    "Officer's badge or ID number"),
         (OfficerUnit,          "Officer's unit number"),
         (DefendantDateOfBirth, "Defendant's date of birth"),
+        (DefendantRaceOrEthnicity, "Defendant's race or ethnicity"),
         (DriversLicense,       "Defendant's driver licence number and state"),
         (VehiclePlate,         "Vehicle licence plate"),
         (DefendantSignature,   "Defendant's signature (or \"refused\")"),
@@ -152,6 +156,7 @@ public static class CitationIssueRequirements
         if (!facts.HasDefendantName) Missing(DefendantName);
         if (!facts.HasDefendantAddress) Missing(DefendantAddress);
         if (Requires(DefendantDateOfBirth) && !facts.HasDefendantDateOfBirth && !facts.DefendantIsBusiness) Missing(DefendantDateOfBirth);
+        if (Requires(DefendantRaceOrEthnicity) && !facts.HasDefendantRaceOrEthnicity && !facts.DefendantIsBusiness) Missing(DefendantRaceOrEthnicity);
         if (Requires(DriversLicense) && !facts.HasDriversLicense && !facts.DefendantIsBusiness) Missing(DriversLicense);
         if (Requires(VehiclePlate) && !facts.HasVehiclePlate) Missing(VehiclePlate);
 
@@ -255,7 +260,8 @@ public sealed record CitationIssueFacts(
     bool HasVehiclePlate = false,
     bool HasDefendantSignature = false,
     bool DefendantIsBusiness = false,
-    bool DefendantDemandedEarlierHearing = false);
+    bool DefendantDemandedEarlierHearing = false,
+    bool HasDefendantRaceOrEthnicity = false);
 
 /// <summary>The agency's choices for <see cref="CitationIssueRequirements"/>.</summary>
 /// <param name="EarlierHearingDemandWaivesMinimum">

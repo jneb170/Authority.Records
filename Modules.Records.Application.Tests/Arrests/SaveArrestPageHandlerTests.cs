@@ -372,6 +372,7 @@ public sealed class SaveArrestPageHandlerTests
             null,
             null,
             null,
+            null,
             false,
             null,
             null,
