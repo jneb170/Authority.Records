@@ -19,7 +19,7 @@ Each agency setting is declared once in `SettingsCatalog`, as a `SettingDefiniti
 
 `ResetAgencySettingCommand` returns an optional setting to its default by soft-deleting the row; a required setting can't be reset. `GetAgencySettingsQuery` lists every setting by area with its default, stored value, effective value and status (`Default`, `Changed`, `SetToDefault` or `Refused`), plus any stored keys the catalog does not know.
 
-Code reads settings through `AgencySettings` (`ReadAsync`, or `Read` where the caller cannot wait, then `Effective(key)`), which throws for an undeclared key. Some background services, the sign-in readers and the three readers that ask about several agencies at once still query `AgencyConfigurations` directly, until roadmap 3.11 PR 3. `SettingsCatalogTests` keeps the readers honest:
+Code reads settings through `AgencySettings` (`ReadAsync`, or `Read` where the caller cannot wait, then `Effective(key)`), which throws for an undeclared key. The readers outside `Modules.Records.Application` (background services, sign-in, the record restriction stamper) and the three that ask about several agencies at once still query `AgencyConfigurations` directly, until roadmap 3.11 PR 3; the start-up steps, the writers and the queries that return rows keep doing so. `SettingsCatalogTests` keeps the readers honest:
 
 - every key is declared;
 - no production code names a key by a string literal;

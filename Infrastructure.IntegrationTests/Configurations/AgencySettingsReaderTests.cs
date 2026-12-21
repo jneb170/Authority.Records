@@ -8,8 +8,11 @@ using Modules.Records.Application.Citations;
 using Modules.Records.Application.Citations.Queries.GetCitationPrintNotices;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Configurations.Commands.GenerateArrestNum;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Incidents;
 using Modules.Records.Application.Locations.Queries.GetLocationMapSettings;
 using Modules.Records.Application.Organization;
 using Modules.Records.Application.Printing;
@@ -88,24 +91,30 @@ public sealed class AgencySettingsReaderTests : IDisposable
     }
 
     /// <summary>
-    /// The two answers kept in a cache for every user of an agency must not depend on whose request loaded them: a user of
-    /// another jurisdiction (a Super user has none) gets the agency's own setting, and a reset one is the default again.
+    /// The answers kept in a cache for every user of an agency (whether reference reads are recorded, whether units narrow
+    /// what is seen, and the zone that decides an assignment's "today") must not depend on whose request loaded them: a user
+    /// of another jurisdiction (a Super user has none) gets the agency's own setting, and a reset one is the default again.
     /// </summary>
     [Fact]
     public async Task The_cached_answers_read_the_agencys_own_setting_whoever_asks()
     {
         var agency = Guid.NewGuid();
         await StoreAsync(OtherRegion, agency,
-            (ConfigurationKeys.AuditRecordReferenceReads, "true"), (ConfigurationKeys.OrganizationScope, OrganizationScopes.Units));
+            (ConfigurationKeys.AuditRecordReferenceReads, "true"), (ConfigurationKeys.OrganizationScope, OrganizationScopes.Units),
+            (ConfigurationKeys.TimeZoneId, "America/Los_Angeles"));
 
         Assert.True(await RecordsReferenceReadsAsync(agency));
-        Assert.True(ScopesByUnit(agency));
+        Assert.True(Organization().ScopesByUnit(agency));
+        // 11 PM on the 14th on the Pacific coast, 1 AM on the 15th on Central time, the default.
+        Assert.Equal(new DateOnly(2026, 1, 14), Organization().TodayIn(agency));
 
         await ResetAsync(OtherRegion, agency, ConfigurationKeys.AuditRecordReferenceReads);
         await ResetAsync(OtherRegion, agency, ConfigurationKeys.OrganizationScope);
+        await ResetAsync(OtherRegion, agency, ConfigurationKeys.TimeZoneId);
 
         Assert.False(await RecordsReferenceReadsAsync(agency));
-        Assert.False(ScopesByUnit(agency));
+        Assert.False(Organization().ScopesByUnit(agency));
+        Assert.Equal(new DateOnly(2026, 1, 15), Organization().TodayIn(agency));
     }
 
     // ---- Agencies of one region that use their settings differently ----
@@ -113,8 +122,9 @@ public sealed class AgencySettingsReaderTests : IDisposable
     /// <summary>
     /// Three agencies sharing one region's database, set up as three kinds of customer set themselves up. A small Texas town
     /// that never opened the settings page runs on the defaults; a Texas border city keeps Mountain time (stored years ago
-    /// under its Windows name), a 12-hour clock and its own wording; a Nevada city has the region's software but none of
-    /// Texas's law. Each reader answers each of them from its own rows.
+    /// under its Windows name), a 12-hour clock, its own numbers, required fields and wording, and lets only its
+    /// administrators take over a lock; a Nevada city has the region's software but none of Texas's law. Each reader answers
+    /// each of them from its own rows.
     /// </summary>
     [Fact]
     public async Task Each_agency_of_a_region_is_answered_from_its_own_settings()
@@ -129,8 +139,11 @@ public sealed class AgencySettingsReaderTests : IDisposable
             (ConfigurationKeys.MapStartCoordinates, "31.7619, -106.4850"), (ConfigurationKeys.LockTimeoutSeconds, "900"),
             (ConfigurationKeys.CitationMinimumDaysToAppearance, "21"), (ConfigurationKeys.CitationFineAlternativesNotice, " Ask the court about payment plans. "),
             (ConfigurationKeys.CaseStalledAfterDays, "14"), (ConfigurationKeys.CaseClosureApproval, CaseClosureApprovalModes.SelfApproval),
-            (ConfigurationKeys.PrintHeaderText, " Border City Police "), (ConfigurationKeys.ExportMaxRows, "2500"));
-        // Rows a state change left behind: a Texas notice and a shorter appearance period than Texas allows.
+            (ConfigurationKeys.PrintHeaderText, " Border City Police "), (ConfigurationKeys.ExportMaxRows, "2500"),
+            (ConfigurationKeys.ArrestFormat, "BC-yy-xxxxx"), (ConfigurationKeys.IncidentRequiredFields, "Charge, location"),
+            (ConfigurationKeys.LockTakeoverRoles, "admin"));
+        // Rows copied from a Texas agency: its notice does not carry over, and the shorter appearance period stands, since
+        // Nevada sets no floor.
         await StoreAsync(Region, nevadaCity,
             (ConfigurationKeys.AgencyState, "NV"), (ConfigurationKeys.TimeZoneId, "America/Los_Angeles"),
             (ConfigurationKeys.CitationMinimumDaysToAppearance, "5"), (ConfigurationKeys.CitationFineAlternativesNotice, "A Texas notice."));
@@ -147,6 +160,9 @@ public sealed class AgencySettingsReaderTests : IDisposable
         Assert.NotNull(small.Notices.FirearmAdmonishment);
         Assert.Equal((ConfigurationKeys.DefaultCaseStalledAfterDays, false), (small.StalledAfterDays, small.AllowsSelfApproval));
         Assert.Equal(("Police records", ConfigurationKeys.DefaultExportMaxRows), (small.PrintHeader, small.ExportMaxRows));
+        Assert.Equal("AR-2026-000001", small.ArrestNumber);
+        Assert.Equal(IncidentReportRequirements.Default, small.RequiredFields);
+        Assert.Equal(LockTakeoverRoles.Default, small.TakeoverRoles);
 
         var border = await ReadAsync(borderCity);
         Assert.Equal(("TX", 17), (border.State.State.Code, border.State.AdultCriminalAge));
@@ -160,6 +176,9 @@ public sealed class AgencySettingsReaderTests : IDisposable
         Assert.Equal("Ask the court about payment plans.", border.Notices.FineAlternatives);
         Assert.Equal((14, true), (border.StalledAfterDays, border.AllowsSelfApproval));
         Assert.Equal(("Border City Police", 2500), (border.PrintHeader, border.ExportMaxRows));
+        Assert.Equal("BC-26-00001", border.ArrestNumber);
+        Assert.Equal([IncidentReportRequirements.Location, IncidentReportRequirements.Charge], border.RequiredFields.OrderByDescending(f => f));
+        Assert.Equal([RoleNames.Admin], border.TakeoverRoles);
 
         var nevada = await ReadAsync(nevadaCity);
         Assert.Equal(("NV", 18, (string?)null), (nevada.State.State.Code, nevada.State.AdultCriminalAge, nevada.State.DisclosureLaw));
@@ -169,17 +188,21 @@ public sealed class AgencySettingsReaderTests : IDisposable
         Assert.Equal(CitationPrintNoticesDto.None, nevada.Notices);
         Assert.Equal((ConfigurationKeys.DefaultCaseStalledAfterDays, false), (nevada.StalledAfterDays, nevada.AllowsSelfApproval));
         Assert.Equal(("Police records", ConfigurationKeys.DefaultExportMaxRows), (nevada.PrintHeader, nevada.ExportMaxRows));
+        Assert.Equal("AR-2026-000001", nevada.ArrestNumber);
+        Assert.Equal(IncidentReportRequirements.Default, nevada.RequiredFields);
+        Assert.Equal(LockTakeoverRoles.Default, nevada.TakeoverRoles);
     }
 
     private sealed record Answers(
         AgencyStateSettings State, DateTime LocalOfTwentyOhFiveUtc, string PrintedTime, LocalTimeEntryPolicy EntryPolicy,
         (double, double) MapStart, TimeSpan LockTimeout, int DaysToAppearance, CitationPrintNoticesDto Notices,
-        int StalledAfterDays, bool AllowsSelfApproval, string PrintHeader, int ExportMaxRows);
+        int StalledAfterDays, bool AllowsSelfApproval, string PrintHeader, int ExportMaxRows, string ArrestNumber,
+        IReadOnlyList<string> RequiredFields, IReadOnlyList<string> TakeoverRoles);
 
     private async Task<Answers> ReadAsync(Guid agency)
     {
         var ct = CancellationToken.None;
-        var instant = new DateTime(2026, 1, 15, 20, 5, 0, DateTimeKind.Utc);
+        var instant = new DateTimeOffset(2026, 1, 15, 20, 5, 0, TimeSpan.Zero);
         await using var db = ContextIn(Region);
         var tenant = new TestTenantProvider(Region, agency);
         var contexts = new Contexts(() => ContextIn(Region));
@@ -190,8 +213,8 @@ public sealed class AgencySettingsReaderTests : IDisposable
         await printer.LoadAsync(ct);
         return new Answers(
             await AgencyStateSettings.GetAsync(db, agency, ct),
-            AgencyTimeZone.ToAgencyTime(instant, zones.GetTimeZone(agency)),
-            printer.Time(instant),
+            AgencyTimeZone.ToAgencyTime(instant.UtcDateTime, zones.GetTimeZone(agency)),
+            printer.Time(instant.UtcDateTime),
             new LocalTimeEntryPolicyProvider(contexts).GetPolicy(agency),
             (map.StartLatitude, map.StartLongitude),
             await LockTimeoutResolver.ResolveAsync(db, agency, ct),
@@ -200,7 +223,10 @@ public sealed class AgencySettingsReaderTests : IDisposable
             await CaseCommandSupport.GetStalledAfterDaysAsync(db, agency, ct),
             await CaseCommandSupport.AllowsSelfApprovalAsync(db, agency, ct),
             printer.Settings.HeaderText,
-            (await PrintSettings.ExportSettingsAsync(db, agency, ct)).MaxRows);
+            (await PrintSettings.ExportSettingsAsync(db, agency, ct)).MaxRows,
+            await new GenerateArrestNumHandler(db, tenant, new FixedTime(instant)).Handle(new GenerateArrestNumCommand(), ct),
+            await IncidentReportReadiness.GetRequiredAsync(db, agency, ct),
+            await LockTakeoverRoles.ResolveAsync(db, agency, ct));
     }
 
     // ---- Support ----
@@ -219,11 +245,9 @@ public sealed class AgencySettingsReaderTests : IDisposable
     private async Task<bool> RecordsReferenceReadsAsync(Guid agency) =>
         await new AuditReferenceReads(new Contexts(() => ContextIn(Region)), new AuditReferenceReadCache()).RecordedForAsync(agency, CancellationToken.None);
 
-    private bool ScopesByUnit(Guid agency)
-    {
-        var contexts = new Contexts(() => ContextIn(Region));
-        return new UserOrganizationResolver(contexts, new AgencyOrganizationCache(), new AgencyTimeZoneProvider(contexts)).ScopesByUnit(agency);
-    }
+    /// <summary>An organization reader with nothing cached yet, asked by a user of <see cref="Region"/>.</summary>
+    private UserOrganizationResolver Organization() =>
+        new(new Contexts(() => ContextIn(Region)), new AgencyOrganizationCache(TimeProvider.System), new FixedTime(new DateTimeOffset(2026, 1, 15, 7, 0, 0, TimeSpan.Zero)));
 
     private async Task StoreAsync(Guid jurisdiction, Guid agency, params (string Key, string Value)[] rows)
     {
@@ -249,6 +273,11 @@ public sealed class AgencySettingsReaderTests : IDisposable
         public Guid GetAgencyId() => Guid.Empty;
         public Guid GetUserId() => User;
         public void SetJurisdictionId(Guid id) { }
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     private sealed class Contexts(Func<SqliteTestAppDbContext> create) : IApplicationDbContextFactory

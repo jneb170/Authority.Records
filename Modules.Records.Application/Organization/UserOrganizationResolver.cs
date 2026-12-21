@@ -16,7 +16,6 @@ namespace Modules.Records.Application.Organization;
 internal sealed class UserOrganizationResolver(
     IApplicationDbContextFactory contexts,
     AgencyOrganizationCache cache,
-    IAgencyTimeZoneProvider timeZones,
     TimeProvider? time = null) : IUserOrganization
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
@@ -55,7 +54,7 @@ internal sealed class UserOrganizationResolver(
     // the agency's settings each time. A change of zone reaches it within the cache's lifetime.
     public DateOnly TodayIn(Guid agencyId)
     {
-        var zone = agencyId == Guid.Empty ? timeZones.GetTimeZone(agencyId) : cache.Get(agencyId, Load).TimeZone;
+        var zone = agencyId == Guid.Empty ? AgencyTimeZone.FromConfigValue(null) : cache.Get(agencyId, Load).TimeZone;
         return DateOnly.FromDateTime(AgencyTimeZone.ToAgencyTime(_time.GetUtcNow().UtcDateTime, zone));
     }
 
@@ -85,11 +84,12 @@ internal sealed class UserOrganizationResolver(
                 p => p.UserId,
                 p => (IReadOnlyList<UnitAssignment>)p.Assignments.Where(a => !a.IsCancelled).ToList());
 
-        // The OrganizationScope setting (D8): anything but Units is the default, AgencyWide.
+        // The agency's zone, and its OrganizationScope setting (D8): anything but Units is the default, AgencyWide.
         var settings = AgencySettings.Read(db, agencyId, anyJurisdiction: true);
+        var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
         var scopesByUnit = settings.Effective(ConfigurationKeys.OrganizationScope) == OrganizationScopes.Units;
 
-        return new AgencyStructure(units.ToDictionary(u => u.Id), assignments, timeZones.GetTimeZone(agencyId), scopesByUnit);
+        return new AgencyStructure(units.ToDictionary(u => u.Id), assignments, zone, scopesByUnit);
     }
 }
 

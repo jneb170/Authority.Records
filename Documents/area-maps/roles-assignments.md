@@ -60,7 +60,7 @@ Under `Modules.Records.Application/Organization/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `UserOrganizationResolver.cs` | 16-179 | `For` (29), `TodayIn` (56), `Load` (66), `SubtreeOf` (115), `AgencyOrganizationCache` (149) | **Scope resolution**: assignments current on the date, their subtrees; cached per agency. |
+| `UserOrganizationResolver.cs` | 15-179 | `For` (28), `TodayIn` (55), `Load` (65), `SubtreeOf` (115), `AgencyOrganizationCache` (149) | **Scope resolution**: assignments current on the date, their subtrees; cached per agency. |
 | `Commands/OrgUnitCommands.cs` | 14-331 | `UpdateOrgUnitCommand` (24), `OrgUnitRules` (72), `NewlyReachingAsync` (128), `Defaults` (301) | Units; a move must not widen the mover's own reach. |
 | `Commands/AssignmentCommands.cs` | 16-179 | `AssignUserCommand` (18), `EndAssignmentCommand` (30), `CancelAssignmentCommand` (35), `EnsureNotSelf` (77) | Unit assignments. |
 | `Queries/OrganizationQueries.cs` | 16-244 | `PersonnelDto` (52), `GetPersonnelQuery` (78), `ShownName` (203) | Reads; emails and roles only with `admin.users`. |
