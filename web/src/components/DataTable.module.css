@@ -1,9 +1,12 @@
+/* Roadmap 1.23 D16: the wrapper never hides what does not fit. The list chooses the table or the cards by its own
+   width (data-layout, set by DataTable.tsx), so nothing is wider than it; a bug that made it wider shows, and the
+   layout checks' R1 finds it. min-width: 0 lets it shrink as a flex or grid item. */
 .wrapper {
+  min-width: 0;
   border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
   box-shadow: var(--shadow-raised);
-  overflow: hidden;
 }
 
 .wrapper[aria-busy='true'] .table {
@@ -19,9 +22,14 @@
   border-collapse: collapse;
 }
 
+/* The table: fixed columns at the shares DataTable.tsx gives each header, so a long value cannot widen a column. */
+.wrapper[data-layout='table'] .table {
+  table-layout: fixed;
+}
+
 .th {
   height: var(--row-height);
-  padding: 0 var(--space-3);
+  padding: var(--space-1) var(--space-3);
   border-bottom: var(--border-width) solid var(--color-border-strong);
   background: var(--color-surface-sunken);
   font-family: var(--font-label);
@@ -31,8 +39,20 @@
   text-transform: var(--label-transform);
   color: var(--color-text-muted);
   text-align: left;
-  white-space: nowrap;
+  vertical-align: bottom;
+  /* A header wraps inside its column and is never cut. */
+  overflow-wrap: anywhere;
+  hyphens: auto;
   outline: none;
+}
+
+/* The header row's background stays inside the wrapper's rounded corners (the wrapper no longer clips). */
+.th:first-child {
+  border-top-left-radius: calc(var(--radius-lg) - var(--border-width));
+}
+
+.th:last-child {
+  border-top-right-radius: calc(var(--radius-lg) - var(--border-width));
 }
 
 .th[data-allows-sorting] {
@@ -52,11 +72,13 @@
 
 .thInner {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-1);
+  max-width: 100%;
 }
 
 .sortMark {
+  flex: none;
   font-size: 0.7em;
 }
 
@@ -64,7 +86,7 @@
   outline: none;
 }
 
-.tr:nth-child(even) {
+.wrapper[data-layout='cards'] .tr:nth-child(even) {
   background: var(--table-stripe);
 }
 
@@ -72,7 +94,7 @@
   cursor: pointer;
 }
 
-.tr[data-hovered] {
+.wrapper[data-layout='cards'] .tr[data-hovered] {
   background: var(--color-row-hover);
 }
 
@@ -83,6 +105,49 @@
   font-size: var(--font-size-300);
   vertical-align: middle;
   outline: none;
+}
+
+/* In the table a value is one line, cut with an ellipsis inside its column. */
+.wrapper[data-layout='table'] .td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A column of controls or of several lines wraps inside its column and is never cut (DataColumn.wraps). A button's
+   label wraps too (Button is nowrap), or a long one would run over the next column. */
+.wrapper[data-layout='table'] .wraps {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.wrapper[data-layout='table'] .wraps button {
+  white-space: normal;
+  text-align: start;
+}
+
+/* In the table the stripe and the hover are painted on the cells, so the last row's corner cells can follow the
+   wrapper's rounded corners (it no longer clips them). */
+.wrapper[data-layout='table'] .tr:nth-child(even) > .td {
+  background: var(--table-stripe);
+}
+
+.wrapper[data-layout='table'] .tr[data-hovered] > .td {
+  background: var(--color-row-hover);
+}
+
+/* The wrapper's own border closes the table: a last cell's straight border would show past the rounded corners. */
+.wrapper[data-layout='table'] .tr:last-child > .td {
+  border-bottom: 0;
+}
+
+.wrapper[data-layout='table'] .tr:last-child > .td:first-child {
+  border-bottom-left-radius: calc(var(--radius-lg) - var(--border-width));
+}
+
+.wrapper[data-layout='table'] .tr:last-child > .td:last-child {
+  border-bottom-right-radius: calc(var(--radius-lg) - var(--border-width));
 }
 
 .end {
@@ -99,73 +164,95 @@
   color: var(--color-text-muted);
 }
 
-@media (max-width: 40rem) {
-  .phoneSort {
-    display: block;
-    padding: var(--space-3) var(--space-4);
-    border-bottom: var(--border-width) solid var(--color-border);
-  }
+/* The cards: no room for every column, so each row is a card (title, badge, labelled detail lines). */
+.wrapper[data-layout='cards'] .phoneSort {
+  display: block;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
 
-  .thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
+.wrapper[data-layout='cards'] .thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
 
-  .table,
-  .table tbody {
-    display: block;
-  }
+.wrapper[data-layout='cards'] .table {
+  display: block;
+}
 
-  .tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-1) var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border-bottom: var(--border-width) solid var(--color-border);
-  }
+.wrapper[data-layout='cards'] tbody {
+  display: block;
+}
 
-  .td {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
-    height: auto;
-    padding: 0;
-    border: 0;
-    text-align: left;
-    grid-column: 1 / -1;
-  }
+.wrapper[data-layout='cards'] .tr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--border-width) solid var(--color-border);
+}
 
-  .phone-title {
-    grid-column: 1;
-    grid-row: 1;
-    font-size: var(--font-size-400);
-  }
+.wrapper[data-layout='cards'] .tr:last-child {
+  border-bottom: 0;
+  border-radius: 0 0 calc(var(--radius-lg) - var(--border-width)) calc(var(--radius-lg) - var(--border-width));
+}
 
-  .phone-badge {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-  }
+.wrapper[data-layout='cards'] .td {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  grid-column: 1 / -1;
+}
 
-  .phone-hidden {
-    display: none;
-  }
+.wrapper[data-layout='cards'] .phone-title {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: var(--font-size-400);
+}
 
-  .cellLabel {
-    display: inline;
-    flex: none;
-    font-size: var(--font-size-200);
-    color: var(--color-text-muted);
-  }
+.wrapper[data-layout='cards'] .titleWide {
+  grid-column: 1 / -1;
+}
 
-  .cellLabel::after {
-    content: ':';
-  }
+.wrapper[data-layout='cards'] .phone-badge {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+}
 
-  .phone-detail .cellValue {
-    min-width: 0;
-  }
+.wrapper[data-layout='cards'] .phone-hidden {
+  display: none;
+}
+
+.wrapper[data-layout='cards'] .cellLabel {
+  display: inline;
+  flex: none;
+  font-size: var(--font-size-200);
+  color: var(--color-text-muted);
+}
+
+.wrapper[data-layout='cards'] .cellLabel::after {
+  content: ':';
+}
+
+.wrapper[data-layout='cards'] .cellValue {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* From 30 rem of its own width a card sets its detail lines in two columns. */
+.wrapper[data-card-columns='2'] .tr {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.wrapper[data-card-columns='2'] .phone-detail {
+  grid-column: auto;
 }

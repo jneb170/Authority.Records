@@ -121,7 +121,8 @@ server decides. The reasons behind every choice here are in `Documents/specs/fro
   keyboard focus to the page. Remount it only when the filters change from outside it (Back, Forward, a link; the key is a counter, not the URL's own key, or Back to the URL the form started on would not remount it), and
   after Clear put the focus back in the form (`formKey` and `filterKey` in
   `web/src/features/incidents/IncidentListScreen.tsx`, tested in `IncidentListScreen.test.tsx`).
-- **Rows link to the record** with `DataTable`'s `rowHref` (full `/app/...` path); links to a Blazor page are plain
+- **Rows link to the record** with `DataTable`'s `rowHref` (full `/app/...` path), and the list fits its own width: the
+  table when it has room for the columns' declared `width`s, the cards when it has not (never a sideways scroll); links to a Blazor page are plain
   `<a href>` (a full page load with the same cookie), as `CitationScreen.tsx`'s link to the Texas PDF.
 - **Focus after navigation** moves to the page's `h1` (`web/src/layout/focusHeading.ts`, used by
   `web/src/layout/useFocusOnNavigate.ts`); every screen has exactly one `PageHeader` (`web/src/components/PageHeader.tsx`), which
@@ -236,8 +237,13 @@ skips `[data-info-tip]`.
   summary (`fields.tsx`, `form.tsx`).
 - Messages: errors `role="alert"` assertive, the rest `role="status"` polite, dismissible, never auto-hidden
   (`StatusMessage.tsx`).
-- Tables are React Aria grids with a label, `aria-sort` on sortable headers, and on phone width cards in which every
-  value keeps a visible label and sorting has its own control (`DataTable.tsx`). The pager is a labelled `nav` with a
+- Tables are React Aria grids with a label, `aria-sort` on sortable headers, and, when the list's own width has no room
+  for its columns' widths, cards in which every value keeps a visible label and sorting has its own control
+  (`DataTable.tsx`, roadmap 1.23 D16). A column declares `width` in rem where the default (title 12, badge or number 6,
+  else 8) is wrong: a date and time 11.5; a column of buttons or of several lines is `wraps`, with the room its
+  widest control needs (any other cell is one line cut with an ellipsis). A list of records never
+  scrolls sideways and is never put in a scroll region; only a two-dimensional report table scrolls, in a
+  `ScrollRegion` (D17). The pager is a labelled `nav` with a
   polite range (`Pager.tsx`).
 - Dialogs are modal, labelled by their heading, trap focus and put focus on the safe choice (`ConfirmDialog.tsx`). A
   new modal imports `ModalOverlay` from `layout/actionSlot.tsx` and takes its overlay, box and button row from

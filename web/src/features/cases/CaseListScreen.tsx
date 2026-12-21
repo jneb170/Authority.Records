@@ -249,6 +249,7 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
   const caseColumn = (badges: boolean): DataColumn<CaseListItem> => ({
     id: 'case',
     header: 'Case',
+    width: 7,
     isRowHeader: true,
     phone: 'title',
     cell: (c) => (
@@ -261,6 +262,7 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
   const summary: DataColumn<CaseListItem> = {
     id: 'summary',
     header: 'Summary',
+    width: 14,
     cell: (c) => (
       <span className={styles.summary} title={c.incidentSummary}>
         {c.incidentSummary || '—'}
@@ -270,6 +272,7 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
   const investigator: DataColumn<CaseListItem> = {
     id: 'investigator',
     header: 'Investigator',
+    width: 9,
     cell: (c) => (
       <span className={styles.stack}>
         {c.primaryInvestigatorName ? (
@@ -290,6 +293,7 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
         {
           id: 'offense',
           header: 'Offense',
+          width: 10,
           cell: (c) =>
             c.topOffense ? (
               <span className={styles.stack}>
@@ -309,6 +313,7 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
         {
           id: 'solvability',
           header: 'Solvability',
+          width: 14,
           cell: (c) =>
             typeof c.solvabilityScore === 'number' ? (
               <span className={styles.stack}>
@@ -330,7 +335,7 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
               <span className={styles.muted}>Not recorded</span>
             ),
         },
-        { id: 'waiting', header: 'Waiting', cell: (c) => ageText(c.ageDays) },
+        { id: 'waiting', header: 'Waiting', width: 6, cell: (c) => ageText(c.ageDays) },
       ];
     case 'approvals':
       return [
@@ -339,6 +344,7 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
         {
           id: 'askedFor',
           header: 'Asked for',
+          width: 8,
           cell: (c) => (
             <span className={styles.stack}>
               <span className={styles.strong}>{c.pendingRequestKind === 'Suspend' ? 'Suspend' : 'Close'}</span>
@@ -349,6 +355,7 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
         {
           id: 'askedBy',
           header: 'Asked by',
+          width: 8,
           cell: (c) => (
             <span className={styles.stack}>
               <span>
@@ -369,6 +376,7 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
         {
           id: 'waiting',
           header: 'Waiting',
+          width: 6,
           cell: (c) => (c.pendingRequestedAtUtc ? ageText(daysSince(c.pendingRequestedAtUtc)) : '—'),
         },
       ];
@@ -379,6 +387,7 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
         {
           id: 'toFile',
           header: 'To file',
+          width: 6,
           cell: (c) => {
             const lines = [
               c.filingDraftCount && c.filingDraftCount > 0 ? 'Draft filing' : undefined,
@@ -404,6 +413,7 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
         {
           id: 'custody',
           header: 'Custody',
+          width: 9,
           cell: (c) =>
             typeof c.daysInCustodyUnfiled === 'number' ? (
               <span className={styles.stack}>
@@ -432,6 +442,7 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
         {
           id: 'status',
           header: 'Status',
+          width: 7,
           phone: 'badge',
           cell: (c) => (
             <span className={styles.stack}>
@@ -446,11 +457,13 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
         {
           id: 'age',
           header: ended ? 'Ended' : 'Age',
+          width: 6,
           cell: (c) => (ended ? date(c.statusChangedAtUtc) : ageText(c.ageDays)),
         },
         {
           id: 'inStatus',
           header: queue === 'stalled' ? 'Quiet for' : queue === 'overdue' ? 'Overdue' : 'In status',
+          width: 6.5,
           cell: (c) =>
             queue === 'stalled' && typeof c.daysSinceActivity === 'number' ? (
               <span className={styles.warn}>{ageText(c.daysSinceActivity)}</span>
@@ -468,6 +481,7 @@ export function queueColumns(queue: CaseQueueKey, ctx: ColumnContext): DataColum
         {
           id: 'lastActivity',
           header: 'Last activity',
+          width: 9,
           cell: (c) =>
             c.lastActivityAtUtc ? (
               <span className={c.isStalled ? styles.warn : undefined}>
@@ -511,6 +525,7 @@ function TaskQueue({ search }: { search: string | undefined }) {
     {
       id: 'due',
       header: 'Due',
+      width: 6,
       cell: (t) => (
         <span className={styles.stack}>
           <span className={t.task.isOverdue ? styles.warn : undefined}>{formatAgencyDate(t.task.dueOn)}</span>
@@ -521,6 +536,7 @@ function TaskQueue({ search }: { search: string | undefined }) {
     {
       id: 'task',
       header: 'Task',
+      width: 12,
       isRowHeader: true,
       phone: 'title',
       cell: (t) => (
@@ -532,17 +548,18 @@ function TaskQueue({ search }: { search: string | undefined }) {
         </span>
       ),
     },
-    { id: 'case', header: 'Case', cell: (t) => <span className={styles.caseNum}>{caseNumber(t)}</span> },
+    { id: 'case', header: 'Case', width: 7, cell: (t) => <span className={styles.caseNum}>{caseNumber(t)}</span> },
     {
       id: 'summary',
       header: 'Summary',
+      width: 14,
       cell: (t) => (
         <span className={styles.summary} title={t.incidentSummary}>
           {t.incidentSummary || '—'}
         </span>
       ),
     },
-    { id: 'investigator', header: 'Investigator', cell: (t) => t.primaryInvestigatorName ?? 'Unassigned' },
+    { id: 'investigator', header: 'Investigator', width: 9, cell: (t) => t.primaryInvestigatorName ?? 'Unassigned' },
   ];
   return (
     <DataTable
@@ -572,7 +589,7 @@ export function filterTasks(rows: CaseTaskListItem[], search: string | undefined
 function Caseload() {
   const { data, error } = useQuery(caseloadQuery);
   const columns: DataColumn<CaseloadRow>[] = [
-    { id: 'person', header: 'Person', isRowHeader: true, phone: 'title', cell: (r) => r.investigatorName },
+    { id: 'person', header: 'Person', width: 10, isRowHeader: true, phone: 'title', cell: (r) => r.investigatorName },
     { id: 'active', header: 'Active', align: 'end', cell: (r) => r.active },
     { id: 'pending', header: 'Pending', align: 'end', cell: (r) => r.pending },
     {

@@ -308,63 +308,81 @@ function ReviewQueues({
     return null;
 
   const awaitingColumns: DataColumn<ReviewQueueItem>[] = [
-    { id: 'report', header: 'Report', isRowHeader: true, phone: 'title', cell: (i) => identifier(i) },
-    { id: 'description', header: 'Description', cell: (i) => i.description || '—' },
-    { id: 'submittedBy', header: 'Submitted by', cell: (i) => i.submittedByName || '—' },
-    { id: 'submitted', header: 'Submitted', cell: (i) => when(i.submittedAtUtc) },
+    { id: 'report', header: 'Report', width: 7, isRowHeader: true, phone: 'title', cell: (i) => identifier(i) },
+    { id: 'description', header: 'Description', width: 16, cell: (i) => i.description || '—' },
+    { id: 'submittedBy', header: 'Submitted by', width: 9, cell: (i) => i.submittedByName || '—' },
+    { id: 'submitted', header: 'Submitted', width: 11.5, cell: (i) => when(i.submittedAtUtc) },
     {
       id: 'nibrs',
       header: 'NIBRS',
+      width: 6,
       cell: (i) =>
         i.nibrsErrorCount === 0 ? 'No errors' : `${i.nibrsErrorCount} error${i.nibrsErrorCount === 1 ? '' : 's'}`,
     },
   ];
   const supplementColumns: DataColumn<SupplementQueueItem>[] = [
-    { id: 'supplement', header: 'Supplement', isRowHeader: true, phone: 'title', cell: (i) => i.title || '—' },
-    { id: 'report', header: 'Report', cell: (i) => i.incidentNum?.trim() || `#${i.recordNumber}` },
-    { id: 'writtenBy', header: 'Written by', cell: (i) => i.writtenByName || '—' },
-    { id: 'submitted', header: 'Submitted', cell: (i) => when(i.submittedAtUtc) },
+    {
+      id: 'supplement',
+      header: 'Supplement',
+      width: 13,
+      isRowHeader: true,
+      phone: 'title',
+      cell: (i) => i.title || '—',
+    },
+    { id: 'report', header: 'Report', width: 7, cell: (i) => i.incidentNum?.trim() || `#${i.recordNumber}` },
+    { id: 'writtenBy', header: 'Written by', width: 9, cell: (i) => i.writtenByName || '—' },
+    { id: 'submitted', header: 'Submitted', width: 11.5, cell: (i) => when(i.submittedAtUtc) },
   ];
   const returnedColumns: DataColumn<ReviewQueueItem>[] = [
-    { id: 'report', header: 'Report', isRowHeader: true, phone: 'title', cell: (i) => identifier(i) },
-    { id: 'toFix', header: 'To fix', cell: (i) => i.returnComments || '—' },
-    { id: 'returnedBy', header: 'Returned by', cell: (i) => i.returnedByName || '—' },
-    { id: 'returned', header: 'Returned', cell: (i) => when(i.returnedAtUtc) },
+    { id: 'report', header: 'Report', width: 7, isRowHeader: true, phone: 'title', cell: (i) => identifier(i) },
+    { id: 'toFix', header: 'To fix', width: 14, cell: (i) => i.returnComments || '—' },
+    { id: 'returnedBy', header: 'Returned by', width: 9, cell: (i) => i.returnedByName || '—' },
+    { id: 'returned', header: 'Returned', width: 11.5, cell: (i) => when(i.returnedAtUtc) },
   ];
   const toFinishColumns: DataColumn<SupplementToFinish>[] = [
-    { id: 'supplement', header: 'Supplement', isRowHeader: true, phone: 'title', cell: (i) => i.title || '—' },
-    { id: 'report', header: 'Report', cell: (i) => i.incidentNum?.trim() || `#${i.recordNumber}` },
-    { id: 'standing', header: 'Where it stands', cell: (i) => i.reviewStatusLabel },
-    { id: 'toFix', header: 'To fix', cell: (i) => i.returnComments || '—' },
-    { id: 'since', header: 'Since', cell: (i) => when(i.sinceUtc) },
+    {
+      id: 'supplement',
+      header: 'Supplement',
+      width: 13,
+      isRowHeader: true,
+      phone: 'title',
+      cell: (i) => i.title || '—',
+    },
+    { id: 'report', header: 'Report', width: 7, cell: (i) => i.incidentNum?.trim() || `#${i.recordNumber}` },
+    { id: 'standing', header: 'Where it stands', width: 9, cell: (i) => i.reviewStatusLabel },
+    { id: 'toFix', header: 'To fix', width: 14, cell: (i) => i.returnComments || '—' },
+    { id: 'since', header: 'Since', width: 11.5, cell: (i) => when(i.sinceUtc) },
   ];
   const arrestColumns: DataColumn<ArrestReviewQueueItem>[] = [
     {
       id: 'arrest',
       header: 'Arrest',
+      width: 8,
       isRowHeader: true,
       phone: 'title',
       cell: (i) => i.arrestNum?.trim() || `#${i.recordNumber}`,
     },
-    { id: 'submittedBy', header: 'Submitted by', cell: (i) => i.submittedByName || '—' },
-    { id: 'submitted', header: 'Submitted', cell: (i) => when(i.submittedAtUtc) },
+    { id: 'submittedBy', header: 'Submitted by', width: 9, cell: (i) => i.submittedByName || '—' },
+    { id: 'submitted', header: 'Submitted', width: 11.5, cell: (i) => when(i.submittedAtUtc) },
   ];
   const returnedArrestColumns: DataColumn<ArrestReviewQueueItem>[] = [
     {
       id: 'arrest',
       header: 'Arrest',
+      width: 8,
       isRowHeader: true,
       phone: 'title',
       cell: (i) => i.arrestNum?.trim() || `#${i.recordNumber}`,
     },
-    { id: 'toFix', header: 'To fix', cell: (i) => i.returnComments || '—' },
-    { id: 'returnedBy', header: 'Returned by', cell: (i) => i.returnedByName || '—' },
-    { id: 'returned', header: 'Returned', cell: (i) => when(i.returnedAtUtc) },
+    { id: 'toFix', header: 'To fix', width: 14, cell: (i) => i.returnComments || '—' },
+    { id: 'returnedBy', header: 'Returned by', width: 9, cell: (i) => i.returnedByName || '—' },
+    { id: 'returned', header: 'Returned', width: 11.5, cell: (i) => when(i.returnedAtUtc) },
   ];
   const reopenColumns: DataColumn<ReopenRequestQueueItem>[] = [
     {
       id: 'report',
       header: 'Report',
+      width: 7,
       isRowHeader: true,
       phone: 'title',
       cell: (i) => i.incidentNum?.trim() || `#${i.recordNumber}`,

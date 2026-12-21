@@ -1,7 +1,11 @@
 // A sortable list of records. React Aria's table gives the grid semantics, keyboard row navigation, aria-sort on
-// sortable headers and row links; this adds the tokens, an empty state, and a card layout on phone width in which
-// every value keeps a visible label (Documents/specs/frontend-shell.md, "Shared components").
-import type { ReactNode } from 'react';
+// sortable headers and row links; this adds the tokens, an empty state, and a card layout in which every value keeps
+// a visible label (Documents/specs/frontend-shell.md, "Shared components").
+//
+// Roadmap 1.23 D16: the list fits its own width. The columns declare their widths; with room for them all the list is
+// a table whose columns cannot grow (a long value is cut with an ellipsis, a header wraps), and without it every row is
+// a card. The choice follows the wrapper's own width and the columns, never the rows, so paging never flips it.
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Cell, Column, Row, Table, TableBody, TableHeader, type SortDescriptor } from 'react-aria-components';
 import { SelectField } from './fields';
 import styles from './DataTable.module.css';
@@ -22,6 +26,65 @@ export interface DataColumn<T> {
   phone?: 'title' | 'badge' | 'detail' | 'hidden';
   /** Text for the cell's visible label in the phone card, when the header is too long. */
   phoneLabel?: string;
+  /**
+   * The room the column needs in the table, in rem (D16). Defaults: the card's title 12, a badge or a number 6,
+   * anything else 8. The table shows only when the list has room for every column's width.
+   */
+  width?: number;
+  /**
+   * The cell holds controls or several lines (buttons, a name over an e-mail address): in the table it wraps inside its
+   * column instead of being cut to one line, so a control is never cut. Give the column the width its widest control
+   * needs (1.23 PR 5).
+   */
+  wraps?: boolean;
+}
+
+/** A column's declared width in rem (D16). */
+export function columnWidth<T>(column: DataColumn<T>): number {
+  if (column.width !== undefined) return column.width;
+  if (column.phone === 'title') return 12;
+  if (column.phone === 'badge' || column.align === 'end') return 6;
+  return 8;
+}
+
+/** `auto` (the default) measures; `table` and `cards` force a layout (tests). */
+export type DataTableLayout = 'auto' | 'table' | 'cards';
+
+/** From this width of its own (in rem) a card sets its detail lines in two columns (D16). */
+const TWO_COLUMN_CARD_REM = 30;
+
+/** The room the wrapper gives its rows, in rem, or null before it is laid out (jsdom, a hidden tab). */
+function roomInRem(el: HTMLElement, contentWidth?: number): number | null {
+  const width = contentWidth ?? el.clientWidth;
+  if (!width) return null;
+  const rootPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  return width / rootPx;
+}
+
+/**
+ * The layout the list takes: the table while its wrapper has room for every column's width, the cards otherwise,
+ * measured before paint (so a narrow first render never shows a table that then collapses) and again whenever the
+ * wrapper's width changes.
+ */
+function useMeasuredLayout(needRem: number, forced: DataTableLayout) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || forced !== 'auto') return;
+    setRoom(roomInRem(el));
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      if (entry) setRoom(roomInRem(el, entry.contentRect.width));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [forced]);
+  // Before the wrapper is laid out there is nothing to measure: the table, as a desktop shows it.
+  const layout: 'table' | 'cards' = forced !== 'auto' ? forced : room === null || room >= needRem ? 'table' : 'cards';
+  const twoColumnCards = layout === 'cards' && room !== null && room >= TWO_COLUMN_CARD_REM;
+  return { ref, layout, twoColumnCards };
 }
 
 export interface TableSort {
@@ -41,6 +104,8 @@ export interface DataTableProps<T> {
   onSortChange?: (sort: TableSort) => void;
   empty?: ReactNode;
   isLoading?: boolean;
+  /** For tests: force the table or the cards instead of measuring (D16). */
+  layout?: DataTableLayout;
 }
 
 export function DataTable<T>({
@@ -53,17 +118,29 @@ export function DataTable<T>({
   onSortChange,
   empty,
   isLoading,
+  layout: forcedLayout = 'auto',
 }: DataTableProps<T>) {
   const sortColumn = sort && columns.find((c) => c.sortKey === sort.key);
   const descriptor: SortDescriptor | undefined = sortColumn
     ? { column: sortColumn.id, direction: sort.descending ? 'descending' : 'ascending' }
     : undefined;
   const sortable = columns.filter((c) => c.sortKey);
+  const widths = columns.map(columnWidth);
+  const needRem = widths.reduce((sum, w) => sum + w, 0);
+  const { ref, layout, twoColumnCards } = useMeasuredLayout(needRem, forcedLayout);
+  // Without a badge the title has the card's whole first line (in two columns a detail would take its second half).
+  const hasBadge = columns.some((c) => c.phone === 'badge');
 
   return (
-    <div className={styles.wrapper} aria-busy={isLoading || undefined}>
+    <div
+      ref={ref}
+      className={styles.wrapper}
+      data-layout={layout}
+      data-card-columns={twoColumnCards ? 2 : undefined}
+      aria-busy={isLoading || undefined}
+    >
       {onSortChange && sortable.length > 0 && (
-        // Headers are hidden on phone width, so sorting gets its own control there.
+        // The cards hide the headers, so sorting gets its own control there.
         <div className={styles.phoneSort}>
           <SelectField
             label="Sort by"
@@ -90,13 +167,16 @@ export function DataTable<T>({
         }}
       >
         <TableHeader className={styles.thead}>
-          {columns.map((c) => (
+          {columns.map((c, index) => (
             <Column
               key={c.id}
               id={c.id}
               isRowHeader={c.isRowHeader}
               allowsSorting={Boolean(c.sortKey && onSortChange)}
               className={[styles.th, c.align === 'end' ? styles.end : ''].join(' ')}
+              // Shares of the table rather than lengths: with room each column gets at least its width, and a share
+              // adds nothing to the width the list asks of the box around it.
+              style={{ width: `${(100 * (widths[index] ?? 0)) / needRem}%` }}
             >
               {({ allowsSorting, sortDirection }) => (
                 <span className={styles.thInner}>
@@ -125,6 +205,8 @@ export function DataTable<T>({
                   className={[
                     styles.td,
                     styles[`phone-${c.phone ?? 'detail'}`],
+                    c.phone === 'title' && !hasBadge ? styles.titleWide : '',
+                    c.wraps ? styles.wraps : '',
                     c.align === 'end' ? styles.end : '',
                   ].join(' ')}
                 >

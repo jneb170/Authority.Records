@@ -229,20 +229,9 @@ a.barRow:hover .barLabel {
 }
 
 /* The tables. */
-/* Positioned, so the screen-reader-only words in a wide table's cells (absolutely placed) stay inside its scroll box
-   rather than widening the page. */
-.tableScroll {
-  position: relative;
+/* A wide table scrolls sideways in a ScrollRegion (roadmap 1.23 D17); this only spaces one from what follows. */
+.tableRegion {
   margin: 0 0 var(--space-5);
-  overflow-x: auto;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-}
-
-.tableScroll:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-focus);
-  outline-offset: var(--focus-ring-offset);
 }
 
 .table {

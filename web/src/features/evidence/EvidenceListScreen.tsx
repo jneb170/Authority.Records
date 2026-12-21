@@ -205,15 +205,17 @@ export function listColumns(ctx: ColumnContext): DataColumn<EvidenceListItem>[] 
     {
       id: 'tag',
       header: 'Tag',
+      width: 9,
       sortKey: EvidenceSort.tag,
       isRowHeader: true,
       phone: 'title',
       cell: (i) => <span className={styles.tag}>{i.tagNumber}</span>,
     },
-    { id: 'status', header: 'Status', phone: 'badge', cell: (i) => <StatusBadge status={i.status} /> },
+    { id: 'status', header: 'Status', width: 7.5, phone: 'badge', cell: (i) => <StatusBadge status={i.status} /> },
     {
       id: 'category',
       header: 'Category',
+      width: 8.5,
       cell: (i) => (
         <span className={styles.lines}>
           <span>{ctx.categoryLabel(i.categoryCode)}</span>
@@ -221,17 +223,19 @@ export function listColumns(ctx: ColumnContext): DataColumn<EvidenceListItem>[] 
         </span>
       ),
     },
-    { id: 'where', header: 'Where', cell: (i) => whereText(i, ctx.partyLabel, ctx.meId) },
+    { id: 'where', header: 'Where', width: 14, cell: (i) => whereText(i, ctx.partyLabel, ctx.meId) },
     {
       id: 'intake',
       // When the server recorded the intake, which the sort uses; a late entry's own time is in the item's chain.
       header: 'Intake recorded',
+      width: 11.5,
       sortKey: EvidenceSort.intake,
       cell: (i) => ctx.when(i.submittedAtUtc),
     },
     {
       id: 'due',
       header: 'Due back',
+      width: 6.5,
       sortKey: EvidenceSort.due,
       cell: (i) => <DueText dueOn={i.dueOn} status={i.status} today={ctx.today} />,
     },

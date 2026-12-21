@@ -27,12 +27,13 @@ export function MyRecentWork({
   const when = (utc: string) => (timeZone ? formatInstant(utcInstant(utc), timeZone, clock ?? '24h') : '');
   const columns: DataColumn<MyWorkItem>[] = [
     { id: 'record', header: 'Record', isRowHeader: true, phone: 'title', cell: (i) => i.identifier },
-    { id: 'type', header: 'Type', cell: (i) => recordTypeLabel(i.recordType) },
+    { id: 'type', header: 'Type', width: 7, cell: (i) => recordTypeLabel(i.recordType) },
     { id: 'status', header: 'Status', phone: 'badge', cell: (i) => <StatusCell item={i} /> },
-    { id: 'description', header: 'Description', cell: (i) => i.description?.trim() || '—' },
+    { id: 'description', header: 'Description', width: 14, cell: (i) => i.description?.trim() || '—' },
     {
       id: 'last',
       header: 'Your last action',
+      width: 14,
       cell: (i) => [i.activity, when(i.activityAtUtc)].filter(Boolean).join(' '),
     },
   ];

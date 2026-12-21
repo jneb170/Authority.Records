@@ -192,6 +192,7 @@ export function NameListScreen({
     {
       id: 'photo',
       header: 'Photo',
+      width: 4,
       phone: 'hidden',
       cell: (n) =>
         n.primaryMugshotUrl ? (
@@ -203,6 +204,7 @@ export function NameListScreen({
     {
       id: 'name',
       header: organizations ? 'Organization name' : 'Last or business name',
+      width: 12,
       sortKey: NameSort.lastName,
       isRowHeader: true,
       phone: 'title',
@@ -213,11 +215,12 @@ export function NameListScreen({
         </>
       ),
     },
-    { id: 'first', header: 'First', sortKey: NameSort.firstName, cell: (n) => n.firstName || '—' },
-    { id: 'middle', header: 'Middle', cell: (n) => n.middleName || '—' },
+    { id: 'first', header: 'First', width: 6, sortKey: NameSort.firstName, cell: (n) => n.firstName || '—' },
+    { id: 'middle', header: 'Middle', width: 5.5, cell: (n) => n.middleName || '—' },
     {
       id: 'type',
       header: 'Type',
+      width: 8.5,
       sortKey: NameSort.type,
       phone: 'badge',
       cell: (n) => <span className={styles.typeBadge}>{n.nameType === 'Business' ? 'Organization' : 'Person'}</span>,
@@ -251,12 +254,14 @@ export function NameListScreen({
     {
       id: 'dob',
       header: 'Date of birth',
+      width: 8.5,
       sortKey: NameSort.dateOfBirth,
       cell: (n) => <span className={styles.nowrap}>{formatDate(calendarDate(n.dateOfBirth)) ?? '—'}</span>,
     },
     {
       id: 'age',
       header: 'Age',
+      width: 4,
       sortKey: NameSort.age,
       align: 'end',
       cell: (n) => (today ? (ageOn(calendarDate(n.dateOfBirth), today) ?? '—') : '…'),
@@ -264,12 +269,14 @@ export function NameListScreen({
     {
       id: 'recordNumber',
       header: 'Record #',
+      width: 6,
       sortKey: NameSort.recordNumber,
       cell: (n) => <span className={styles.recordNumber}>{n.recordNumber}</span>,
     },
     {
       id: 'lock',
       header: 'Lock',
+      width: 5.5,
       cell: (n) =>
         n.isLocked ? (
           <LockBadge

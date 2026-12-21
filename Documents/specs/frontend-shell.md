@@ -279,7 +279,7 @@ check.
 |---|---|
 | `TextField`, `TextAreaField`, `SelectField`, `PicklistField`, `DateTimeField`, `CheckboxField` | Label bound to the control, required marker hidden from screen readers and spelled out, description and error tied by `aria-describedby`, `aria-invalid`. Registered with React Hook Form through one `FormField` wrapper |
 | `Form` | Error summary (`role="alert"`) listing every error as a link to its field; on a failed submit focus moves to the summary (an improvement on Blazor, which does not move focus) |
-| `DataTable` | React Aria table: caption, `aria-sort` headers with real buttons, keyboard row navigation, a row link, a stacked card layout on phone width that keeps every label |
+| `DataTable` | React Aria table: caption, `aria-sort` headers with real buttons, keyboard row navigation, a row link, a stacked card layout that keeps every label when the list's own width has no room for its columns (1.23 PR 5) |
 | `Pager` | `nav` with "Previous page", "Next page", rows-per-page, a polite live range; page, page size and sort in the URL |
 | `StatusMessage` | `role="alert"`/`assertive` for errors, `role="status"`/`polite` otherwise, dismissible, never auto-hides |
 | `ProblemMessage` | Renders a problem-details error by its `code` (not its status), with the trace id for `server-error` |

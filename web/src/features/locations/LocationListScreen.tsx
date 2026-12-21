@@ -80,6 +80,7 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
     {
       id: 'address',
       header: 'Address',
+      width: 14,
       sortKey: LocationSort.address,
       isRowHeader: true,
       phone: 'title',
@@ -88,14 +89,16 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
     {
       id: 'recordNumber',
       header: 'Record #',
+      width: 5.5,
       sortKey: LocationSort.recordNumber,
       cell: (l) => <span className={styles.mono}>{l.recordNumber}</span>,
     },
-    { id: 'city', header: 'City', sortKey: LocationSort.city, cell: (l) => l.city },
-    { id: 'zip', header: 'ZIP', sortKey: LocationSort.zip, cell: (l) => l.zip || '—' },
+    { id: 'city', header: 'City', width: 7, sortKey: LocationSort.city, cell: (l) => l.city },
+    { id: 'zip', header: 'ZIP', width: 4.5, sortKey: LocationSort.zip, cell: (l) => l.zip || '—' },
     {
       id: 'place',
       header: 'Common place',
+      width: 12,
       phoneLabel: 'Place',
       sortKey: LocationSort.place,
       cell: (l) => l.commonPlaceName || '—',
@@ -103,6 +106,7 @@ export function LocationListScreen({ params }: { params: LocationListParams }) {
     {
       id: 'lock',
       header: 'Lock',
+      width: 5.5,
       cell: (l) =>
         l.isLocked ? (
           <LockBadge

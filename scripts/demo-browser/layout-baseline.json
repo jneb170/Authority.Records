@@ -1,17 +1,5 @@
 {
   "entries": [
-    { "rule": "R1", "route": "/app/incidents", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns are wider than a tablet and DataTable's wrapper hides what does not fit; the description column gives up its room, so the list fits at the laptop and the desktop", "clearedBy": "1.23 PR 5" },
-    { "rule": "R1", "route": "/app/warrants", "profile": ["desktop", "laptop", "tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns are wider than its room and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
-    { "rule": "R1", "route": "/app/vehicles", "profile": "desktop", "target": "div.wrapper", "reason": "The list's columns are wider than its room beside the sidebar and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
-    { "rule": "R1", "route": "/app/citations", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns are wider than its room and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
-    { "rule": "R1", "route": "/app/names*", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns are wider than its room and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
-    { "rule": "R1", "route": "/app/protection-orders", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The list's columns are wider than its room and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
-    { "rule": "R1", "route": "/app/cases*", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The case queues' columns are wider than a tablet and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
-    { "rule": "R1", "route": "/app/nibrs/queue", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The queue's columns are wider than a tablet and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
-    { "rule": "R1", "route": "/app/reports/daily-activity", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The report's columns are wider than a tablet and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
-    { "rule": "R1", "route": "/app/reports/public/blotter#prepared-blotter", "profile": ["tablet-landscape", "tablet-portrait"], "target": "div.wrapper", "reason": "The prepared blotter's columns are wider than a tablet and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
-    { "rule": "R1", "route": "/app/reports/public", "profile": "floor", "target": "div.wrapper", "reason": "The outputs list stays a table at 320 px and DataTable's wrapper hides what does not fit", "clearedBy": "1.23 PR 5" },
-    { "rule": "R1", "route": "/app/reports/*", "target": ".tableScroll", "reason": "A report's two-dimensional table scrolls sideways in its own labelled region, not yet a ScrollRegion marked data-layout-scroll (D17)", "clearedBy": "1.23 PR 5" },
     { "rule": "R1", "route": "/app/incidents#*editing", "profile": "floor", "target": "document", "reason": "The incident editor scrolls sideways at 320 px", "clearedBy": "1.23 PR 7" },
     { "rule": "R1", "route": "/app/incidents#attachment-upload-dialog", "profile": "floor", "target": "document", "reason": "The Add a file dialog opens over the incident editor in Modify, which scrolls sideways at 320 px on some reports (the dialog itself fits)", "clearedBy": "1.23 PR 7" },
     { "rule": "R1", "route": "/app/property#property-item*", "profile": "floor", "target": "document", "reason": "The property editor scrolls sideways at 320 px", "clearedBy": "1.23 PR 8" },
@@ -38,7 +26,6 @@
     { "rule": "R2", "route": "/app/cases*", "target": "a \"Incident ", "reason": "The case screens' links to the incident are one line of text, under the target size", "clearedBy": "1.23 PR 9" },
     { "rule": "R2", "route": "/app/release#records-request", "target": "a \"Incident ", "reason": "The records request's link to the incident is one line of text, under the target size", "clearedBy": "1.23 PR 9" },
     { "rule": "R2", "route": "/app/nibrs/submissions#nibrs-submission", "target": "a.recordLink", "reason": "The NIBRS submission's record links are one line of text, under the target size", "clearedBy": "1.23 PR 9" },
-    { "rule": "R2", "route": "/app/admin/personnel#person", "profile": ["desktop", "phone"], "target": "a \"All personnel\"", "reason": "The person screen's All personnel link is one line of text, under the target size", "clearedBy": "1.23 PR 9" },
-    { "rule": "R2", "route": "/app/admin/users", "profile": "phone", "target": "a.accountLink", "reason": "The users screen's links to the classic account pages are one line of text on a phone, under the target size", "clearedBy": "1.23 PR 9" }
+    { "rule": "R2", "route": "/app/admin/personnel#person", "profile": ["desktop", "phone"], "target": "a \"All personnel\"", "reason": "The person screen's All personnel link is one line of text, under the target size", "clearedBy": "1.23 PR 9" }
   ]
 }

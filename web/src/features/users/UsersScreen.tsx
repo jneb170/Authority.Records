@@ -269,6 +269,9 @@ function UserTable({
     {
       id: 'name',
       header: 'Name and email',
+      width: 16,
+      // Several lines and controls: wraps in its column, never cut (1.23 D16).
+      wraps: true,
       isRowHeader: true,
       phone: 'title',
       cell: (u) => (
@@ -291,11 +294,19 @@ function UserTable({
         </span>
       ),
     },
-    { id: 'roles', header: 'Roles', cell: (u) => text(u, u.roles.map(roleName).join(', ') || '—') },
-    { id: 'agency', header: 'Primary agency', cell: (u) => text(u, agencyName(u.primaryAgencyId)) },
+    {
+      id: 'roles',
+      header: 'Roles',
+      width: 12,
+      wraps: true,
+      cell: (u) => text(u, u.roles.map(roleName).join(', ') || '—'),
+    },
+    { id: 'agency', header: 'Primary agency', width: 9, cell: (u) => text(u, agencyName(u.primaryAgencyId)) },
     {
       id: 'password',
       header: 'Password',
+      width: 8,
+      wraps: true,
       cell: (u) => (
         <span className={styles.cellActions}>
           {u.isLockedOut ? (
@@ -309,7 +320,7 @@ function UserTable({
             <span className={styles.muted}>Not locked</span>
           )}
           {isSelf(u) ? (
-            <a href="/account/set-password" className={styles.accountLink}>
+            <a href="/account/set-password" className={`standaloneLink ${styles.accountLink}`}>
               Change your password
             </a>
           ) : (
@@ -323,12 +334,14 @@ function UserTable({
     {
       id: 'two-step',
       header: 'Two-step',
+      width: 6.5,
+      wraps: true,
       cell: (u) =>
         u.mfaEnabled ? (
           <span className={styles.cellActions}>
             <span className={`${styles.badge} ${styles.badgeOn}`}>On</span>
             {isSelf(u) ? (
-              <a href="/account/mfa" className={styles.accountLink}>
+              <a href="/account/mfa" className={`standaloneLink ${styles.accountLink}`}>
                 Manage yours <span className="sr-only">(two-step sign-in)</span>
               </a>
             ) : (

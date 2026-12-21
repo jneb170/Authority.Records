@@ -18,6 +18,7 @@ import { ConfirmDialog } from '../../../components/ConfirmDialog';
 import { DataTable, type DataColumn } from '../../../components/DataTable';
 import { CheckboxField } from '../../../components/fields';
 import { PageHeader } from '../../../components/PageHeader';
+import { ScrollRegion } from '../../../components/ScrollRegion';
 import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
 import { formatInstant, utcInstant } from '../../../time/zonedTime';
@@ -291,9 +292,8 @@ function TableView({ table }: { table: PublicTable }) {
           ))}
         </ul>
       </section>
-      {/* A wide table scrolls inside its own region, which takes the focus so a keyboard can scroll it. */}
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be focusable (WCAG 2.1.1) */}
-      <div className={styles.tableScroll} role="region" aria-label={table.title} tabIndex={0}>
+      {/* A wide table scrolls sideways inside its own labelled region (roadmap 1.23 D17). */}
+      <ScrollRegion className={styles.tableRegion} label={table.title}>
         <table className={styles.table}>
           <caption className={styles.tableCaption}>{table.title}</caption>
           <thead>
@@ -328,7 +328,7 @@ function TableView({ table }: { table: PublicTable }) {
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollRegion>
       <section aria-labelledby="table-counting">
         <h2 id="table-counting" className={styles.sectionTitle}>
           How this table counts

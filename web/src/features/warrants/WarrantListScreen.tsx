@@ -81,15 +81,22 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
     {
       id: 'recordNumber',
       header: 'Record #',
+      width: 6.5,
       sortKey: WarrantSort.recordNumber,
       isRowHeader: true,
       phone: 'title',
       cell: (w) => <span className={styles.mono}>{w.recordNumber}</span>,
     },
-    { id: 'warrantNumber', header: 'Warrant #', cell: (w) => <span className={styles.mono}>{w.warrantNumber}</span> },
+    {
+      id: 'warrantNumber',
+      header: 'Warrant #',
+      width: 8,
+      cell: (w) => <span className={styles.mono}>{w.warrantNumber}</span>,
+    },
     {
       id: 'type',
       header: 'Type',
+      width: 8,
       cell: (w) => (
         <>
           {w.typeLabel ?? <span className={styles.muted}>Type not found</span>}
@@ -97,22 +104,25 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
         </>
       ),
     },
-    { id: 'subject', header: 'Subject', cell: (w) => subjectText(w) },
+    { id: 'subject', header: 'Subject', width: 9, cell: (w) => subjectText(w) },
     {
       id: 'cautions',
       header: 'Cautions',
+      width: 7,
       cell: (w) =>
         w.cautions.length > 0 ? <CautionBadges cautions={w.cautions} /> : <span className={styles.muted}>None</span>,
     },
-    { id: 'received', header: 'Received', sortKey: WarrantSort.received, cell: (w) => w.receivedOn },
+    { id: 'received', header: 'Received', width: 6.5, sortKey: WarrantSort.received, cell: (w) => w.receivedOn },
     {
       id: 'validationDue',
       header: 'Validation due',
+      width: 6.5,
       cell: (w) => w.validationDueOn ?? <span className={styles.muted}>Not due</span>,
     },
     {
       id: 'status',
       header: 'Status',
+      width: 6,
       phone: 'badge',
       cell: (w) => <WarrantStatusBadge status={w.status} />,
     },
@@ -120,6 +130,7 @@ export function WarrantListScreen({ params: inUrl }: { params: WarrantListParams
       // Its own column, so on a phone the flags are a labelled line rather than crowding the record number.
       id: 'attention',
       header: 'Needs',
+      width: 7,
       cell: (w) =>
         w.attention.length > 0 ? (
           <AttentionBadges codes={w.attention} />

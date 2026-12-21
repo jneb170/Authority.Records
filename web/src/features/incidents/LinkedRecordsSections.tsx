@@ -132,7 +132,7 @@ export function IncidentArrestsSection({ incident, user, settings, headingId }: 
   );
   const clock = settings.timeDisplayFormat;
   const columns: DataColumn<LinkedArrest>[] = [
-    { id: 'number', header: 'Arrest number', isRowHeader: true, phone: 'title', cell: (a) => a.arrestNum },
+    { id: 'number', header: 'Arrest number', width: 10, isRowHeader: true, phone: 'title', cell: (a) => a.arrestNum },
     {
       id: 'suspect',
       header: 'Suspect',
@@ -143,10 +143,11 @@ export function IncidentArrestsSection({ incident, user, settings, headingId }: 
     {
       id: 'arrestedAt',
       header: 'Arrested',
+      width: 11.5,
       cell: (a) => formatWallClock(a.arrestedAt, a.arrestedAtZone, clock, a.arrestedAtTimeUnknown),
     },
     { id: 'status', header: 'Status', phone: 'badge', cell: (a) => <StatusBadge status={a.status} /> },
-    { id: 'lock', header: 'Lock', cell: lockCell(user, names) },
+    { id: 'lock', header: 'Lock', width: 5.5, cell: lockCell(user, names) },
   ];
   const refusal = linkRefusal(incident, 'arrest');
   const add =
@@ -196,7 +197,14 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
   );
   const clock = settings.timeDisplayFormat;
   const columns: DataColumn<LinkedCitation>[] = [
-    { id: 'number', header: 'Citation number', isRowHeader: true, phone: 'title', cell: (c) => c.citationNum },
+    {
+      id: 'number',
+      header: 'Citation number',
+      width: 10,
+      isRowHeader: true,
+      phone: 'title',
+      cell: (c) => c.citationNum,
+    },
     {
       id: 'defendant',
       header: 'Defendant',
@@ -205,6 +213,7 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
     {
       id: 'issueDate',
       header: 'Issued on',
+      width: 11.5,
       cell: (c) => formatWallClock(c.issueDate, c.issuedAtZone, clock, c.issuedAtTimeUnknown),
     },
     {
@@ -213,7 +222,7 @@ export function IncidentCitationsSection({ incident, user, settings, headingId }
       phone: 'badge',
       cell: (c) => (c.isIssued ? 'Issued' : 'Not yet issued'),
     },
-    { id: 'lock', header: 'Lock', cell: lockCell(user, names) },
+    { id: 'lock', header: 'Lock', width: 5.5, cell: lockCell(user, names) },
   ];
   const refusal = linkRefusal(incident, 'citation');
   const add =

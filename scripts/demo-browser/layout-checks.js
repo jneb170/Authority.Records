@@ -204,7 +204,18 @@ function measureInPage({ rules, touch }) {
       if (!shown(el)) continue;
       if (clippedAway(el)) continue;
       if (el.scrollWidth <= el.clientWidth + 1) continue;
-      if (s.textOverflow === 'ellipsis' && s.whiteSpace.startsWith('nowrap')) continue;
+      // An ellipsis line cuts text, which is allowed (D16); a control it cuts is not: a link or button inside it
+      // that reaches past its edge fails (1.23 PR 5).
+      if (s.textOverflow === 'ellipsis' && s.whiteSpace.startsWith('nowrap')) {
+        const edge = el.getBoundingClientRect();
+        const cut = [...el.querySelectorAll(INTERACTIVE)].find((c) => {
+          if (!shown(c) || clippedAway(c)) return false;
+          const r = c.getBoundingClientRect();
+          return r.right > edge.right + 1 || r.left < edge.left - 1;
+        });
+        if (cut) add('R1', el, `cuts off a control: ${describe(cut)}`);
+        continue;
+      }
       // A box that scrolls sideways is allowed only as a labelled, focusable scroll region (R1 (c), D17).
       if (scrollsSideways) add('R1', el, `scrolls sideways outside a [data-layout-scroll] region: ${el.scrollWidth} px in ${el.clientWidth}`);
       else add('R1', el, `cuts off its content: ${el.scrollWidth} px in ${el.clientWidth}`);

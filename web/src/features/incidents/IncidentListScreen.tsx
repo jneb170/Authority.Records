@@ -82,35 +82,34 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       sortKey: IncidentSort.incidentNum,
       isRowHeader: true,
       phone: 'title',
+      width: 7.5,
       cell: (i) => <span className={styles.incidentNum}>{i.details.incidentNum || `ID ${i.recordNumber}`}</span>,
     },
     {
       id: 'recordNumber',
       header: 'ID',
       sortKey: IncidentSort.recordNumber,
+      width: 4.5,
       cell: (i) => <span className={styles.mono}>{i.recordNumber}</span>,
     },
     {
       id: 'description',
       header: 'Description',
       sortKey: IncidentSort.description,
-      // The outer box lets the column give up room to the others (the inner line ends in an ellipsis), so the list
-      // fits its wrapper rather than having its last columns cut off.
+      // In the table a long description is cut with an ellipsis inside its column (1.23 D16).
+      width: 10,
       cell: (i) =>
         i.details.description?.trim() ? (
-          <span className={styles.description}>
-            <span>{i.details.description}</span>
-          </span>
+          i.details.description
         ) : (
           // A draft made by pressing Create on an empty form: kept, but not a blank cell.
-          <span className={styles.description}>
-            <em>No description yet</em>
-          </span>
+          <em>No description yet</em>
         ),
     },
     {
       id: 'status',
       header: 'Status',
+      width: 5.5,
       sortKey: IncidentSort.status,
       phone: 'badge',
       cell: (i) => <StatusBadge status={i.status} />,
@@ -121,6 +120,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
           {
             id: 'arrests',
             header: 'Arrests',
+            width: 5.5,
             sortKey: IncidentSort.arrests,
             align: 'end',
             cell: (i) => i.arrestCount ?? '—',
@@ -130,6 +130,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
     {
       id: 'lock',
       header: 'Lock',
+      width: 5.5,
       cell: (i) =>
         i.isLocked ? (
           <LockBadge isYou={i.lockedByUserId === user.userId} />
@@ -145,6 +146,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
       // list still fits a tablet; the phone card has room for the whole name.
       id: 'reportingOfficer',
       header: 'Officer',
+      width: 10,
       phoneLabel: 'Reporting officer',
       cell: (i) => {
         const reporting = reportingOf(fromRecord(i.officers));
@@ -154,6 +156,7 @@ export function IncidentListScreen({ params }: { params: IncidentListParams }) {
     {
       id: 'created',
       header: 'Created',
+      width: 11.5,
       sortKey: IncidentSort.created,
       cell: (i) => <span className={styles.when}>{when(i.createdAtUtc)}</span>,
     },

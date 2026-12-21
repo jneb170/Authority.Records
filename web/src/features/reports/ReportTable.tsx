@@ -4,6 +4,7 @@
 // shows its comparisons beneath it where it has one (D4), and "n/a" where there is none, never 0 (D11). Every figure the
 // server can list links to its rows: a count and its comparisons, a median, and a rate's two counts.
 import type { ReactNode } from 'react';
+import { ScrollRegion } from '../../components/ScrollRegion';
 import type { MeasureKind, ReportCell, ReportComparisonValue, ReportResult, ReportRow } from './api';
 import { drillsDown, formatComparison, formatFigure } from './format';
 import type { CellTarget } from './reportSearch';
@@ -92,9 +93,8 @@ export function ReportTables({ result, kinds, cellLink, title, rowsLabel }: Repo
   };
 
   const table = (caption: string, heads: { key: string | null; label: string; measure: string }[]) => (
-    // A wide table scrolls inside its own region, which takes the focus so a keyboard can scroll it.
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be focusable (WCAG 2.1.1)
-    <div className={styles.tableScroll} role="region" aria-label={caption} tabIndex={0} key={caption}>
+    // A wide table scrolls sideways inside its own labelled region (roadmap 1.23 D17).
+    <ScrollRegion className={styles.tableRegion} label={caption} key={caption}>
       <table className={styles.table}>
         <caption className={styles.tableCaption}>{caption}</caption>
         <thead>
@@ -127,7 +127,7 @@ export function ReportTables({ result, kinds, cellLink, title, rowsLabel }: Repo
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   );
 
   if (rows.length === 0) return <p className={styles.note}>Nothing to show for this period.</p>;
