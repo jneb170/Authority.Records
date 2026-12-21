@@ -185,6 +185,6 @@ public sealed class GetAgencySettingsHandler : IRequestHandler<GetAgencySettings
         return new AgencySettingDto(
             d.Key, d.Title, d.Description, d.Kind, d.MinimumFor(state), d.Maximum, maxLength, choices, d.LegalBasis(state),
             d.Required, canChange, defaultValue, d.UnsetMeans, stored, inUse.Value, status, problem, settings.ChangedAt(d.Key),
-            inUse.Source, inUse.Source == SettingSource.State && d.IsStateFloor(inUse.Value, state), changedBy);
+            inUse.Source, d.IsStateFloor(inUse.Value, state), changedBy);
     }
 }

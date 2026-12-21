@@ -99,6 +99,12 @@ public sealed class ConfigurationApiTests(ApiTestHost host) : IClassFixture<ApiT
             Assert.Equal("Agency", seen.GetProperty("source").GetString());
             Assert.Equal(JsonValueKind.Null, seen.GetProperty("changedBy").ValueKind);
         }
+        var auditor = await host.CreateUserAsync(RoleNames.Auditor, agencyId: ApiTestHost.AgencyB);
+        using (var auditorClient = await host.SignedInAsync(auditor))
+        {
+            Assert.Equal(admin.DisplayName,
+                Setting(await ReadSettingsAsync(auditorClient), ConfigurationKeys.CaseSupplementIntervalDays).GetProperty("changedBy").GetString());
+        }
 
         // An account with no name of its own is not named: the page never shows an e-mail address in place of a name.
         await host.ClearUserNamesAsync(admin.UserId);
