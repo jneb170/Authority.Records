@@ -1,7 +1,7 @@
 // The attachments section mounted with the API replaced (roadmap 1.8, PR 6): permissions decide the actions, withheld
 // and removed files, the browser's hints before anything is sent, the server's problem on its field, and an axe check.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -693,6 +693,25 @@ describe('clearing a file of protected names (D13)', () => {
     expect(await within(dialog).findByText('This file changed after you looked at it')).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: /Clear file/ })).toBeNull();
     expect(mock.clear).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing once the dialog is cancelled while the file is read again', async () => {
+    let answerRead: (a: Attachment) => void = () => undefined;
+    mock.list.mockResolvedValue(answer([protectedFile]));
+    mock.read.mockReturnValue(new Promise<Attachment>((resolve) => (answerRead = resolve)));
+    show({ isEditing: false }, holder);
+    await userEvent.click(await screen.findByRole('button', { name: /^Clear INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Clear INC-A1/ });
+    await userEvent.click(within(dialog).getByRole('button', { name: /Clear file/ }));
+    await waitFor(() => expect(mock.read).toHaveBeenCalled());
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(async () => {
+      answerRead(protectedFile);
+      await Promise.resolve();
+    });
+    expect(mock.clear).not.toHaveBeenCalled();
+    expect(screen.queryByText(/cleared\./)).toBeNull();
   });
 
   it('takes no second confirmation after a pseudonym recorded meanwhile: the file is looked at again', async () => {

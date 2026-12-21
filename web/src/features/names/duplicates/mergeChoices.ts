@@ -59,7 +59,7 @@ export function linkedCounts(side: MergeSide): string {
 }
 
 /**
- * "1 photo, 4 detail rows, 2 of your agency's files": on the name itself, whoever reads it. The files are the reviewer's
+ * "1 photo, 4 detail rows, 2 files of your agency’s": on the name itself, whoever reads it. The files are the reviewer's
  * agency's, less any the name's own list leaves out for them (roadmap 1.8, D35), so a 0 is never said: it could be untrue.
  */
 export const ownCounts = (side: MergeSide): string =>

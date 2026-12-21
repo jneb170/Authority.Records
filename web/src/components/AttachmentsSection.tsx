@@ -7,7 +7,7 @@
 // download are always there for a reader; a withheld file is listed as withheld, never left out (D12, 1.27),
 // except on a name, where the server leaves a protected victim's files out and nothing here may hint at them (the owner's
 // ruling of 21 December 2026). A holder of records.pseudonym clears a report's file that names no victim (D13).
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { keepPreviousData, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { Download, Eye, EyeOff, Pencil, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
 import { Dialog, Heading, Modal } from 'react-aria-components';
@@ -702,13 +702,24 @@ function ClearForm({
   const changedSince = foundChanged || (changed && !busy);
   // Refused because the report or the file moved on: this confirmation is spent, so only Close is left.
   const spent = changedSince || (problem instanceof ApiProblem && (problem.code?.startsWith('attachment.') ?? false));
-  const clear = async () => {
+  // Cancel, Escape or a press outside while the file is read again: nothing is sent.
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
+  const clear = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
     if (busy || spent) return;
     setBusy(true);
     setProblem(undefined);
     try {
       // The list may be minutes old and the request carries no version: the file is read again first.
       const now = await readAttachment(attachment.id);
+      if (closed.current) return;
       if (now.version !== attachment.version) {
         setFoundChanged(true);
         setBusy(false);
@@ -724,7 +735,8 @@ function ClearForm({
     }
   };
   return (
-    <div className={styles.dialogForm}>
+    // A form, as the other dialogs: its button row stays in view on a short screen (dialog.module.css).
+    <form noValidate onSubmit={(e) => void clear(e)} className={styles.dialogForm}>
       <p className={styles.note}>
         You confirm that “{attachment.title || attachment.reference}”, with its title and description, does not name or
         show a protected victim. Open the file and check it first: no program can read a name in a scan or a photo.
@@ -746,13 +758,13 @@ function ClearForm({
           {spent ? 'Close' : 'Cancel'}
         </Button>
         {!spent && (
-          <Button variant="danger" onPress={() => void clear()} isDisabled={busy}>
+          <Button type="submit" variant="danger" isDisabled={busy}>
             <ShieldCheck aria-hidden="true" />
             {busy ? 'Clearing…' : 'Clear file'}
           </Button>
         )}
       </div>
-    </div>
+    </form>
   );
 }
 
