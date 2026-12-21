@@ -85,6 +85,13 @@ public class RecordReportPdfDocumentTests
             ],
         };
 
+        var tables = report.Sections[0].Blocks.Cast<ReportTable>().ToList();
+        Assert.Equal([1f, 5f], RecordReportPdfDocument.ColumnWidths(tables[0]));
+        Assert.Equal([1f, 1f, 1f], RecordReportPdfDocument.ColumnWidths(tables[1]));
+        Assert.Equal([1f, 1f], RecordReportPdfDocument.ColumnWidths(tables[2]));
+        Assert.Equal([1f, 1f], RecordReportPdfDocument.ColumnWidths(tables[0] with { Widths = [float.NaN, 5f] }));
+        Assert.Equal([1f, 1f], RecordReportPdfDocument.ColumnWidths(tables[0] with { Widths = null }));
+
         var pdf = new RecordReportPdfDocument(report).GeneratePdf();
 
         Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));

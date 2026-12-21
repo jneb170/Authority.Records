@@ -13,6 +13,7 @@ using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Picklists.Commands.SeedDefaultPicklistItems;
 using Modules.Records.Application.Printing;
 using Modules.Records.Application.Printing.Reports;
 using Modules.Records.Application.Release.Copies;
@@ -87,10 +88,10 @@ public sealed class AttachmentPrintTests : MasterIndexHarness, IAsyncLifetime
         Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
 
     /// <param name="length">Files of different lengths have different hashes.</param>
-    private async Task<AttachmentDto> AddAsync(string ownerType, Guid ownerId, string title, int length = 4_096)
+    private async Task<AttachmentDto> AddAsync(string ownerType, Guid ownerId, string title, int length = 4_096, string? type = Photo)
     {
         var upload = await _uploads.BufferAsync(TestUploads.Jpeg(length));
-        return await Send(new AddAttachmentCommand(ownerType, ownerId, upload, Photo, title));
+        return await Send(new AddAttachmentCommand(ownerType, ownerId, upload, type, title));
     }
 
     private Task<RecordReport> PrintIncidentAsync(Report report, IReadOnlyList<string>? sections = null) =>
@@ -144,13 +145,18 @@ public sealed class AttachmentPrintTests : MasterIndexHarness, IAsyncLifetime
         Assert.DoesNotContain(removed.Sha256!, incidentText);
         Assert.Empty(incident.NotIncluded);
 
-        // The arrest's own, and no other record's.
-        var (arrestIndex, arrestHashes) = Tables(await PrintArrestAsync(report));
+        // The arrest's own, and no other record's, after its narratives.
+        var arrest = await PrintArrestAsync(report);
+        Assert.Equal([PrintSections.Front, .. PrintSections.Arrest], arrest.Sections.Select(s => s.Code));
+        Assert.Equal(PrintSections.Attachments, arrest.Sections[^1].Code);
+        var (arrestIndex, arrestHashes) = Tables(arrest);
         Assert.Equal(Shown(onArrest, "ARR-A1"), Assert.Single(arrestIndex.Rows).Take(5));
         Assert.Equal([["ARR-A1", onArrest.Sha256]], arrestHashes.Rows);
 
         // The case's own, then its incident's, kept apart by their references.
         var casePrint = await PrintCaseAsync(report);
+        Assert.Equal([PrintSections.Front, .. PrintSections.CaseReport], casePrint.Sections.Select(s => s.Code));
+        Assert.Equal(PrintSections.Attachments, casePrint.Sections[^1].Code);
         var (caseIndex, caseHashes) = Tables(casePrint);
         Assert.Equal([Shown(onCase, "CASE-A1"), Shown(onIncident, "INC-A1")], caseIndex.Rows.Select(r => r.Take(5).ToList()));
         Assert.Equal([["CASE-A1", onCase.Sha256], ["INC-A1", onIncident.Sha256]], caseHashes.Rows);
@@ -227,6 +233,34 @@ public sealed class AttachmentPrintTests : MasterIndexHarness, IAsyncLifetime
         var (caseIndex, _) = Tables(await PrintCaseAsync(report));
         Assert.Equal(["Canvass notes", shown[2]], caseIndex.Rows.Select(r => r[2]));
         Assert.Equal("Booking sheet", Assert.Single(Tables(await PrintArrestAsync(report)).Index.Rows)[2]);
+        foreach (var request in new[] { nameof(PrintArrestReportCommand), nameof(PrintCaseReportCommand) })
+            Assert.Contains(AuditSubject.ById(AuditSubjects.VictimPseudonym, pseudonymId),
+                Assert.Single(_audit.Entries, e => e.RequestName == request).Subjects);
+    }
+
+    [Fact]
+    public async Task The_type_prints_as_the_agencys_label_a_retired_ones_too_and_a_file_with_none_says_so()
+    {
+        var report = await ReportAsync();
+        await Send(new SeedDefaultPicklistItemsCommand(PicklistTypes.AttachmentType));
+        await AddAsync(AttachmentOwnerTypes.Incident, report.IncidentId, "Front door");
+        await AddAsync(AttachmentOwnerTypes.Incident, report.IncidentId, "Bruised arm", 4_200, "InjuryPhotograph");
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AttachmentTypeRequired, "Off"));
+        await AddAsync(AttachmentOwnerTypes.Incident, report.IncidentId, "Unsorted", 4_400, type: null);
+        // The agency names its own types, and retires one a file already has.
+        await using (var db = CreateDb())
+        {
+            var items = await db.PicklistItems.Where(p => p.AgencyId == AgencyA && p.PicklistType == PicklistTypes.AttachmentType).ToListAsync();
+            items.Single(p => p.Value == Photo).UpdateLabel("Crime scene photo");
+            var injury = items.Single(p => p.Value == "InjuryPhotograph");
+            injury.UpdateLabel("Injury photo (old)");
+            injury.Deactivate();
+            await db.SaveChangesAsync();
+        }
+
+        var (index, _) = Tables(await PrintIncidentAsync(report, [PrintSections.Attachments]));
+
+        Assert.Equal(["Crime scene photo", "Injury photo (old)", AttachmentIndex.NoType], index.Rows.Select(r => r[1]));
     }
 
     [Fact]
@@ -244,11 +278,18 @@ public sealed class AttachmentPrintTests : MasterIndexHarness, IAsyncLifetime
         Assert.DoesNotContain((await PrintCaseAsync(report)).Sections, s => s.Code == PrintSections.Attachments);
         Assert.Equal("INC-A1", Assert.Single(Tables(await PrintIncidentAsync(report, [PrintSections.Attachments])).Index.Rows)[0]);
 
-        // The files' list needs records.read: without it the section is not printed, and the print says so.
+        // The files' list needs records.read: without it the section is not printed, and the print says so, on each print.
         ActWith(Permissions.Agency.Where(p => p != Permissions.RecordsRead).ToHashSet());
-        var printed = await PrintIncidentAsync(report, [PrintSections.Attachments, PrintSections.Offenses]);
-        Assert.DoesNotContain(printed.Sections, s => s.Code == PrintSections.Attachments);
-        Assert.Contains("Attachments (no permission)", printed.NotIncluded);
+        foreach (var printed in new[]
+                 {
+                     await PrintIncidentAsync(report, [PrintSections.Attachments, PrintSections.Offenses]),
+                     await Send(new PrintArrestReportCommand(report.ArrestId, Sections: [PrintSections.Attachments])),
+                     await Send(new PrintCaseReportCommand(CaseId: report.CaseId, Sections: [PrintSections.Attachments])),
+                 })
+        {
+            Assert.DoesNotContain(printed.Sections, s => s.Code == PrintSections.Attachments);
+            Assert.Contains("Attachments (no permission)", printed.NotIncluded);
+        }
     }
 
     [Fact]
@@ -319,5 +360,15 @@ public sealed class AttachmentPrintTests : MasterIndexHarness, IAsyncLifetime
         Assert.Null(unseen.AttachmentCount);
         Assert.Equal(CopyRules.AttachmentNotice(null), Notice(unseen));
         Assert.DoesNotContain("1 attachment", Notice(unseen));
+
+        // A report that can no longer be released at all (a juvenile arrested on it since) already says to answer
+        // without a copy: no notice about the files beside that refusal.
+        ActWith(Holder);
+        var teen = await CreateNameAsync("Teenarrestee", "Kit", DateTime.UtcNow.Date.AddYears(-15));
+        await Send(new CreateArrestCommand(teen, DateTime.UtcNow.Date.AddDays(-1).AddHours(11), [report.RecordNumber],
+            NextIncidentNumber("AR-")));
+        var refused = await WorkbenchAsync();
+        Assert.Equal("release.juvenile", refused.Refusal);
+        Assert.Null(Notice(refused));
     }
 }

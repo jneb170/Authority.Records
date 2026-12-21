@@ -127,7 +127,8 @@ public sealed record ReleasePseudonymBasisDto(string Code, string Label);
 /// </param>
 /// <param name="AttachmentCount">
 /// How many files the incident holds that the preparer may see listed (roadmap 1.8, D28): a withheld one counts, a removed one
-/// does not. None of them is ever in a copy; when there are any, <paramref name="Warnings"/> says so. Null when the preparer
+/// does not. None of them is ever in a copy; when there are any, <paramref name="Warnings"/> says so (unless the copy is
+/// refused, <paramref name="Refusal"/>, which already says to answer without it). Null when the preparer
 /// may not list the incident's files (no <c>records.read</c>), so nothing is said of how many it holds.
 /// </param>
 public sealed record ReleaseCopyDto(
@@ -492,8 +493,9 @@ public sealed class GetReleaseCopyHandler(
 
         // Roadmap 1.8, D28: a copy never carries an attachment (images need face, plate and screen redaction that 1.19 does not
         // have), yet a request may cover the files, so the preparer is told how many there are of those they may see.
+        // A report that cannot be released at all (a juvenile offender) already tells the preparer to answer without a copy.
         var attachmentCount = await AttachmentIndex.CountVisibleAsync(db, currentUser, AttachmentOwnerTypes.Incident, build.IncidentId, cancellationToken);
-        if (CopyRules.AttachmentNotice(attachmentCount) is { } attachmentNotice)
+        if (build.Refusal is null && CopyRules.AttachmentNotice(attachmentCount) is { } attachmentNotice)
             warnings.Add(attachmentNotice);
 
         var shown = CopyRules.ConfirmationsShown(build, currentUser);

@@ -124,6 +124,15 @@ public sealed class RecordReportPdfDocument : IDocument
             col.Item().Element(x => Block(x, block));
     });
 
+    /// <summary>
+    /// A table's relative column widths: its own (<see cref="ReportTable.Widths"/>) when it gives one positive, finite width per
+    /// header, else equal ones, as every table had before widths existed.
+    /// </summary>
+    internal static IReadOnlyList<float> ColumnWidths(ReportTable table) =>
+        table.Widths is { } widths && widths.Count == table.Headers.Count && widths.All(w => w > 0 && float.IsFinite(w))
+            ? widths
+            : table.Headers.Select(_ => 1f).ToList();
+
     private static void Block(IContainer c, ReportBlock block)
     {
         switch (block)
@@ -149,12 +158,8 @@ public sealed class RecordReportPdfDocument : IDocument
                 {
                     t.ColumnsDefinition(d =>
                     {
-                        if (table.Widths is { } widths && widths.Count == table.Headers.Count && widths.All(w => w > 0))
-                            foreach (var width in widths)
-                                d.RelativeColumn(width);
-                        else
-                            foreach (var _ in table.Headers)
-                                d.RelativeColumn();
+                        foreach (var width in ColumnWidths(table))
+                            d.RelativeColumn(width);
                     });
                     t.Header(h =>
                     {
