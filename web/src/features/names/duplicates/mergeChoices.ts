@@ -58,9 +58,16 @@ export function linkedCounts(side: MergeSide): string {
     .join(', ');
 }
 
-/** "1 photo, 4 detail rows": on the name itself, whoever reads it. */
+/**
+ * "1 photo, 4 detail rows, 2 of your agency's files": on the name itself, whoever reads it. The files are the reviewer's
+ * agency's, less any the name's own list leaves out for them (roadmap 1.8, D35), so a 0 is never said: it could be untrue.
+ */
 export const ownCounts = (side: MergeSide): string =>
-  `${count(side.photos, 'photo')}, ${count(side.detailRows, 'detail row')}`;
+  [
+    count(side.photos, 'photo'),
+    count(side.detailRows, 'detail row'),
+    ...(side.attachments > 0 ? [count(side.attachments, 'file of your agency’s', 'files of your agency’s')] : []),
+  ].join(', ');
 
 /** What the merge did, as the Blazor page said it. Its counts are of what the reviewer may see (roadmap 1.3, D35). */
 export function mergeResultText(result: MergeResult): string {

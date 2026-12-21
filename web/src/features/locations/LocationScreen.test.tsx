@@ -2,7 +2,7 @@
 // that lands while the user edits, and Delete while editing. The router, the session, the map and the API are replaced.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import type { LockMode } from '../../locks/useRecordLock';
@@ -40,6 +40,14 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => undefined,
 }));
 vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+// The files card is the shared section's, tested on its own (components/AttachmentsSection.test.tsx).
+vi.mock('../../components/AttachmentsSection', () => ({
+  AttachmentsSection: ({ owner }: { owner: { route: string; id: string; isEditing: boolean } }) => (
+    <p>
+      Files of {owner.route} {owner.id}, {owner.isEditing ? 'changeable' : 'read only'}
+    </p>
+  ),
+}));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => user,
   hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
@@ -137,6 +145,25 @@ describe('LocationScreen', () => {
     show(base);
     expect(await screen.findByRole('link', { name: 'Related records' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /classic view/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the files outside Modify too, unchangeable while another user holds the lock, and not without records.read (1.8 PR 6b)', async () => {
+    show(base);
+    const files = await screen.findByRole('region', { name: 'Attachments' });
+    expect(files).toHaveTextContent(`Files of locations ${base.id}, changeable`);
+    cleanup();
+    show({ ...base, isLocked: true, lockedByUserId: 'someone-else' } as Location);
+    expect(await screen.findByText(/^Files of locations .*, read only$/)).toBeInTheDocument();
+    cleanup();
+    const saved = user.permissions;
+    user.permissions = saved.filter((p) => p !== 'records.read');
+    try {
+      show(base);
+      await screen.findByRole('heading', { level: 1 });
+      expect(screen.queryByRole('region', { name: 'Attachments' })).toBeNull();
+    } finally {
+      user.permissions = saved;
+    }
   });
 
   it('keeps what was typed, the leave guard and the version the edit began from when a newer read lands', async () => {

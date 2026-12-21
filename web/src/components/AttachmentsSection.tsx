@@ -1,26 +1,31 @@
-// A record's files (roadmap 1.8, PR 6), shared by every record that takes them: incidents, arrests, citations and cases
-// in the first half (A1), and later the index records, evidence items and bookings through their own owner adapters.
+// A record's files (roadmap 1.8, PR 6), shared by every record that takes them: incidents, arrests, citations and cases,
+// the index's names, locations, property items and vehicles (PR 6b), and later evidence items and bookings through their
+// own owner adapters.
 // The owner passes what differs (AttachmentOwner): its routes, who may add and remove, whether it is being edited, and
 // what else a change makes stale. Who may do what is the server's (AttachmentOwnerRules, D10, D12): the section offers
 // what the owner and the session say it may, and shows any refusal as the server words it. The list, preview and
-// download are always there for a reader; a withheld file is listed as withheld, never left out (D12, 1.27).
-import { useEffect, useState, type FormEvent } from 'react';
+// download are always there for a reader; a withheld file is listed as withheld, never left out (D12, 1.27),
+// except on a name, where the server leaves a protected victim's files out and nothing here may hint at them (the owner's
+// ruling of 21 December 2026). A holder of records.pseudonym clears a report's file that names no victim (D13).
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { keepPreviousData, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { Download, Eye, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Download, Eye, EyeOff, Pencil, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
 import { Dialog, Heading, Modal } from 'react-aria-components';
 import type { AgencySettings } from '../api/agency';
 import {
   attachmentKeys,
   attachmentsQuery,
+  clearAttachment,
   downloadAttachment,
   previewableTypes,
   readAttachmentContent,
   removeAttachment,
   restoreAttachment,
+  unclearAttachment,
   type Attachment,
 } from '../api/attachments';
 import { saveFile } from '../api/download';
-import { ProblemCodes, isProblem } from '../api/problems';
+import { ApiProblem, ProblemCodes, isProblem } from '../api/problems';
 import { Permissions } from '../auth/permissions';
 import { hasPermission, type CurrentUser } from '../auth/session';
 import { ModalOverlay } from '../layout/actionSlot';
@@ -48,7 +53,8 @@ export interface AttachmentOwner extends AttachmentTarget {
   mayRemove: boolean;
   /**
    * Add, edit, remove and restore are offered now (A12): the incident, arrest and citation in Modify (the lock held, an
-   * approved report's amendment open); the case when this session may work it. The server decides either way.
+   * approved report's amendment open); the case when this session may work it; an index record while no other user holds
+   * its lock (D6: its files need no lock). The server decides either way.
    */
   isEditing: boolean;
   /**
@@ -58,6 +64,11 @@ export interface AttachmentOwner extends AttachmentTarget {
   offersModify?: boolean;
   /** The list's gate, asked when a fetch is decided: false once the owner is deleted here (`unlessDeleted`). */
   enabled?: () => boolean;
+  /**
+   * The server leaves files out of this owner's list without saying so (a name that stands for a protected victim, D12 b):
+   * an upload is reported in the same words whatever became of the file, so the screen never tells that one was left out.
+   */
+  leavesFilesOut?: boolean;
   /** An upload or an edit is activity on the owner's lock, so a long one does not let it lapse. */
   onActivity?: () => void;
   /** Other queries a change to the files makes stale. */
@@ -104,16 +115,38 @@ export function kindWords(a: Pick<Attachment, 'contentType' | 'fileKind'>): stri
   return (a.contentType && typeWords[a.contentType]) || a.fileKind || 'File';
 }
 
-/** What a user may do with one file, from the owner's word, the session and the file's state. */
-export function attachmentActions(a: Attachment, owner: AttachmentOwner) {
+/**
+ * What a user may do with one file, from the owner's word, the session and the file's state. Clearing and withdrawing a
+ * clearance (D13) change who may see the file, not the report, so they are offered outside Modify too, on the files the
+ * server says can be cleared (`pseudonymsRecordedUpToUtc`: an incident's or a case's).
+ */
+export function attachmentActions(a: Attachment, owner: AttachmentOwner, user: CurrentUser) {
   const open = !a.withheld;
+  const clears = open && !a.isRemoved && hasPermission(user, Permissions.recordsPseudonym);
+  const awaitsClearing = Boolean(a.mayNameProtectedVictim);
   return {
     preview: open && Boolean(a.contentType && previewableTypes.includes(a.contentType)),
     download: open,
     edit: open && !a.isRemoved && owner.isEditing && owner.mayAdd,
     remove: open && !a.isRemoved && owner.isEditing && owner.mayRemove,
     restore: open && a.isRemoved && owner.isEditing && owner.mayRemove,
+    clear: clears && awaitsClearing && Boolean(a.pseudonymsRecordedUpToUtc),
+    unclear: clears && !awaitsClearing && Boolean(a.clearedAtUtc),
   };
+}
+
+/**
+ * What an empty list says. A list the server leaves files out of claims only what it shows, in the same words for every
+ * reader; an index record's names the agency, since another agency's files on it are never listed (D11).
+ */
+function emptyWords(owner: AttachmentOwner, includeRemoved: boolean): string {
+  if (owner.leavesFilesOut) return `No files to show on this ${owner.noun}.`;
+  const from = owner.sharedIndex ? ' from your agency' : '';
+  return includeRemoved
+    ? `No files${from} on this ${owner.noun}, removed or not.`
+    : owner.sharedIndex
+      ? `No files${from} on this ${owner.noun}.`
+      : `No files attached to this ${owner.noun}.`;
 }
 
 export function AttachmentsSection({ owner, user, settings, headingId }: AttachmentsSectionProps) {
@@ -175,6 +208,9 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
           {done}
         </StatusMessage>
       )}
+      {owner.sharedIndex && (
+        <p className={styles.muted}>Files added here are your agency’s own. Other agencies do not see them.</p>
+      )}
       {(mayAddNow || maySeeRemoved) && (
         <div className={styles.toolbar}>
           {mayAddNow && (
@@ -190,9 +226,7 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
       )}
       {!items ? null : items.length === 0 ? (
         <p className={styles.muted}>
-          {includeRemoved
-            ? `No files on this ${owner.noun}, removed or not.`
-            : `No files attached to this ${owner.noun}.`}
+          {emptyWords(owner, includeRemoved)}
           {!owner.isEditing && owner.mayAdd && owner.offersModify ? ' Press Modify to add one.' : ''}
         </p>
       ) : (
@@ -202,10 +236,12 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
               key={a.id}
               attachment={a}
               owner={owner}
+              user={user}
               typeLabel={typeLabel(a.typeCode)}
               when={when}
               onEdit={() => setEditing(a)}
               showingRemoved={includeRemoved}
+              onStale={() => void refresh()}
               onChanged={async (text, leftList) => {
                 setDone(text);
                 // The file's own heading keeps the focus while it is still listed; once it leaves, the section's.
@@ -224,12 +260,15 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
         newFilesWithheld={data?.newFilesWithheld ?? false}
         onActivity={owner.onActivity}
         onCancel={() => setAdding(false)}
-        onAdded={(added) => {
+        onAdded={(added, title) => {
           setAdding(false);
           setDone(
-            added.withheld
-              ? `File ${added.reference} added. It is withheld from you because a victim on this ${owner.noun} has a pseudonym.`
-              : `File ${added.reference}, “${added.title ?? ''}”, added.`,
+            owner.leavesFilesOut
+              ? // The same words for every file, from what was typed alone: neither the answer nor its number is told apart.
+                `“${title}” added.`
+              : added.withheld
+                ? `File ${added.reference} added. It is withheld from you because a victim on this ${owner.noun} has a pseudonym.`
+                : `File ${added.reference}, “${added.title ?? ''}”, added.`,
           );
           void refresh();
         }}
@@ -246,7 +285,11 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
         }}
         onSaved={(saved) => {
           setEditing(undefined);
-          setDone(`The details of ${saved.reference} were saved.`);
+          setDone(
+            saved.withheld
+              ? `The details of ${saved.reference} were saved. It is withheld from you again, because a victim on this ${owner.noun} has a pseudonym.`
+              : `The details of ${saved.reference} were saved.`,
+          );
           void refresh();
         }}
       />
@@ -257,24 +300,33 @@ export function AttachmentsSection({ owner, user, settings, headingId }: Attachm
 function AttachmentEntry({
   attachment: a,
   owner,
+  user,
   typeLabel,
   when,
   onEdit,
   onChanged,
+  onStale,
   showingRemoved,
 }: {
   attachment: Attachment;
   owner: AttachmentOwner;
+  user: CurrentUser;
   typeLabel: string;
   when: (utc: string) => string;
   onEdit: () => void;
+  /** The file is not as it was shown: the list is read again. */
+  onStale: () => void;
   /** Removed files are listed: a file removed now stays in the list. */
   showingRemoved: boolean;
-  /** After a removal or restore: what to say, and whether the file has left the list as shown (the focus moves). */
+  /** After a removal, a restore, a clearing or its withdrawal: what to say, and whether the file has left the list as shown (the focus moves). */
   onChanged: (text: string, leftList: boolean) => Promise<void>;
 }) {
-  const can = attachmentActions(a, owner);
+  const can = attachmentActions(a, owner, user);
+  const mayClear = hasPermission(user, Permissions.recordsPseudonym);
   const [removing, setRemoving] = useState(false);
+  // The file as it stood when Clear was pressed: a list read again behind the dialog must not change what is confirmed.
+  const [clearing, setClearing] = useState<Attachment>();
+  const [unclearing, setUnclearing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [busy, setBusy] = useState<'download' | 'restore'>();
   const [problem, setProblem] = useState<{ error: unknown; action: string }>();
@@ -359,6 +411,22 @@ function AttachmentEntry({
                 {when(a.addedAtUtc)}
                 {a.addedByName ? ` by ${a.addedByName}` : ''}
               </dd>
+              {a.previousReference && (
+                <>
+                  <dt>Before a merge</dt>
+                  <dd className={styles.fileName}>{a.previousReference}</dd>
+                </>
+              )}
+              {mayClear && a.clearedAtUtc && (
+                <>
+                  <dt>Cleared</dt>
+                  <dd>
+                    {when(a.clearedAtUtc)}
+                    {a.clearedByName ? ` by ${a.clearedByName}` : ''}
+                    {a.mayNameProtectedVictim ? ', before the latest pseudonym on the report' : ''}
+                  </dd>
+                </>
+              )}
               <dt>Malware scan</dt>
               <dd>{scanWords(a.scanStatus)}</dd>
               {a.isRemoved && (
@@ -373,12 +441,19 @@ function AttachmentEntry({
               )}
             </dl>
             {a.description && <p className={styles.description}>{a.description}</p>}
+            {a.mayNameProtectedVictim && (
+              <p className={styles.muted}>
+                {owner.leavesFilesOut
+                  ? `This ${owner.noun} stands for a victim who has a pseudonym: users who may not see the victim’s name are not shown this file.`
+                  : 'A victim on the report has a pseudonym: this file is withheld from users who may not see the victim’s name.'}
+              </p>
+            )}
           </>
         )}
         {problem && (
           <ProblemMessage error={problem.error} action={problem.action} onDismiss={() => setProblem(undefined)} />
         )}
-        {(can.preview || can.download || can.edit || can.remove || can.restore) && (
+        {Object.values(can).some(Boolean) && (
           <div className={styles.actions}>
             {can.preview && (
               <Button onPress={() => setPreviewing(true)}>
@@ -410,16 +485,61 @@ function AttachmentEntry({
                 Restore <span className="sr-only">{name}</span>
               </Button>
             )}
+            {can.clear && (
+              <Button variant="quiet" onPress={() => setClearing(a)}>
+                <ShieldCheck aria-hidden="true" />
+                Clear <span className="sr-only">{name} of protected names</span>
+              </Button>
+            )}
+            {can.unclear && (
+              <Button variant="quiet" onPress={() => setUnclearing(true)}>
+                <EyeOff aria-hidden="true" />
+                Withdraw clearance <span className="sr-only">of {name}</span>
+              </Button>
+            )}
           </div>
         )}
       </article>
-      <RemoveDialog
-        attachment={removing ? a : undefined}
-        noun={owner.noun}
+      <ReasonDialog
+        isOpen={removing}
+        title={`Remove ${a.reference}?`}
+        note={`“${a.title || a.reference}” is taken off the ${owner.noun}. The file and its record stay, and a user who may delete records can restore it.`}
+        placeholder="Attached to the wrong report"
+        tooShort={`Say why the file is being removed, in at least ${attachmentLimits.reasonMin} characters.`}
+        confirm={{ label: 'Remove file', busy: 'Removing…', icon: <Trash2 aria-hidden="true" /> }}
+        failed="Could not remove the file"
+        run={(reason) => removeAttachment(a.id, reason)}
         onCancel={() => setRemoving(false)}
-        onRemoved={async () => {
+        onDone={async () => {
           setRemoving(false);
           await onChanged(`File ${a.reference} removed.`, !showingRemoved);
+        }}
+      />
+      <ClearDialog
+        attachment={clearing}
+        onCancel={() => setClearing(undefined)}
+        onStale={onStale}
+        onCleared={async () => {
+          setClearing(undefined);
+          await onChanged(
+            `File ${a.reference} cleared. Everyone who may read this ${owner.noun} can now open it.`,
+            false,
+          );
+        }}
+      />
+      <ReasonDialog
+        isOpen={unclearing}
+        title={`Withdraw the clearance of ${a.reference}?`}
+        note={`“${a.title || a.reference}” is withheld again from users who may not see a victim’s name, while a victim on the report has a pseudonym.`}
+        placeholder="The second page names the victim"
+        tooShort={`Say why the clearance is being withdrawn, in at least ${attachmentLimits.reasonMin} characters.`}
+        confirm={{ label: 'Withdraw clearance', busy: 'Withdrawing…', icon: <EyeOff aria-hidden="true" /> }}
+        failed="Could not withdraw the clearance"
+        run={(reason) => unclearAttachment(a.id, reason)}
+        onCancel={() => setUnclearing(false)}
+        onDone={async () => {
+          setUnclearing(false);
+          await onChanged(`The clearance of ${a.reference} was withdrawn.`, false);
         }}
       />
       {previewing && <PreviewDialog attachment={a} name={name} onClose={() => setPreviewing(false)} />}
@@ -427,40 +547,42 @@ function AttachmentEntry({
   );
 }
 
-/** Removing a file needs a reason (D8: 5 to 500 characters), kept with the file; a holder of records.delete can undo it. */
-function RemoveDialog({
-  attachment,
-  noun,
-  onCancel,
-  onRemoved,
-}: {
-  attachment: Attachment | undefined;
-  noun: string;
+interface ReasonDialogProps {
+  isOpen: boolean;
+  title: string;
+  /** What the step does, said above the reason. */
+  note: string;
+  placeholder: string;
+  /** What a reason under the server's least length is told. */
+  tooShort: string;
+  confirm: { label: string; busy: string; icon: ReactNode };
+  /** The title of a refusal that is about no field. */
+  failed: string;
+  run: (reason: string) => Promise<unknown>;
   onCancel: () => void;
-  onRemoved: () => Promise<void>;
-}) {
+  onDone: () => Promise<void>;
+}
+
+/** A step that needs a reason (5 to 500 characters, kept in the audit log): removing a file (D8), withdrawing a clearance (D13). */
+function ReasonDialog({ isOpen, title, onCancel, ...form }: ReasonDialogProps) {
   return (
-    <FormDialog
-      isOpen={attachment !== undefined}
-      title={attachment ? `Remove ${attachment.reference}?` : 'Remove the file?'}
-      onCancel={onCancel}
-    >
-      {attachment && <RemoveForm attachment={attachment} noun={noun} onCancel={onCancel} onRemoved={onRemoved} />}
+    <FormDialog isOpen={isOpen} title={title} onCancel={onCancel}>
+      {/* Mounted only while open, so each opening starts empty. */}
+      <ReasonForm {...form} onCancel={onCancel} />
     </FormDialog>
   );
 }
 
-function RemoveForm({
-  attachment,
-  noun,
+function ReasonForm({
+  note,
+  placeholder,
+  tooShort,
+  confirm,
+  failed,
+  run,
   onCancel,
-  onRemoved,
-}: {
-  attachment: Attachment;
-  noun: string;
-  onCancel: () => void;
-  onRemoved: () => Promise<void>;
-}) {
+  onDone,
+}: Omit<ReasonDialogProps, 'isOpen' | 'title'>) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [problem, setProblem] = useState<unknown>();
@@ -471,14 +593,14 @@ function RemoveForm({
     if (busy) return;
     const text = reason.trim();
     if (text.length < attachmentLimits.reasonMin) {
-      setError(`Say why the file is being removed, in at least ${attachmentLimits.reasonMin} characters.`);
+      setError(tooShort);
       return;
     }
     setBusy(true);
     setProblem(undefined);
     try {
-      await removeAttachment(attachment.id, text);
-      await onRemoved();
+      await run(text);
+      await onDone();
     } catch (e) {
       const messages = isProblem(e, ProblemCodes.validation) ? Object.values(e.problem.errors ?? {}).flat() : [];
       if (messages.length) setError(messages.join(' '));
@@ -488,10 +610,7 @@ function RemoveForm({
   };
   return (
     <form noValidate onSubmit={(e) => void submit(e)} className={styles.dialogForm}>
-      <p className={styles.note}>
-        “{attachment.title || attachment.reference}” is taken off the {noun}. The file and its record stay, and a user
-        who may delete records can restore it.
-      </p>
+      <p className={styles.note}>{note}</p>
       <TextField
         label="Reason"
         isRequired
@@ -504,22 +623,105 @@ function RemoveForm({
         }}
         error={error}
         maxLength={attachmentLimits.reasonMax}
-        placeholder="Attached to the wrong report"
+        placeholder={placeholder}
         // The dialog pattern: the one field takes the focus when the dialog opens.
         // eslint-disable-next-line jsx-a11y/no-autofocus
         autoFocus
       />
       {problem !== undefined && (
-        <ProblemMessage error={problem} action="Could not remove the file" onDismiss={() => setProblem(undefined)} />
+        <ProblemMessage error={problem} action={failed} onDismiss={() => setProblem(undefined)} />
       )}
       <div className={styles.dialogActions}>
         <Button onPress={onCancel}>Cancel</Button>
         <Button type="submit" variant="danger" isDisabled={busy}>
-          <Trash2 aria-hidden="true" />
-          {busy ? 'Removing…' : 'Remove file'}
+          {confirm.icon}
+          {busy ? confirm.busy : confirm.label}
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Clearing a file (D13): a holder of records.pseudonym confirms that it neither names nor shows a protected victim. The
+ * pseudonyms weighed are those the file showed when Clear was pressed; one recorded since refuses it, and the holder
+ * looks again before confirming anew.
+ */
+function ClearDialog({
+  attachment,
+  onCancel,
+  onStale,
+  onCleared,
+}: {
+  attachment: Attachment | undefined;
+  onCancel: () => void;
+  onStale: () => void;
+  onCleared: () => Promise<void>;
+}) {
+  return (
+    <FormDialog
+      isOpen={attachment !== undefined}
+      title={attachment ? `Clear ${attachment.reference} of protected names?` : 'Clear the file?'}
+      onCancel={onCancel}
+    >
+      {attachment && <ClearForm attachment={attachment} onCancel={onCancel} onStale={onStale} onCleared={onCleared} />}
+    </FormDialog>
+  );
+}
+
+function ClearForm({
+  attachment,
+  onCancel,
+  onStale,
+  onCleared,
+}: {
+  attachment: Attachment;
+  onCancel: () => void;
+  onStale: () => void;
+  onCleared: () => Promise<void>;
+}) {
+  const [problem, setProblem] = useState<unknown>();
+  const [busy, setBusy] = useState(false);
+  // Refused because the report or the file moved on: this confirmation is spent, so only Close is left.
+  const spent = problem instanceof ApiProblem && (problem.code?.startsWith('attachment.') ?? false);
+  const clear = async () => {
+    if (busy || spent) return;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await clearAttachment(attachment.id, attachment.pseudonymsRecordedUpToUtc ?? '');
+      await onCleared();
+    } catch (e) {
+      setProblem(e);
+      setBusy(false);
+      if (e instanceof ApiProblem && e.code?.startsWith('attachment.')) onStale();
+    }
+  };
+  return (
+    <div className={styles.dialogForm}>
+      <p className={styles.note}>
+        You confirm that “{attachment.title || attachment.reference}”, with its title and description, does not name or
+        show a protected victim. Open the file and check it first: no program can read a name in a scan or a photo.
+      </p>
+      <p className={styles.note}>
+        Users who may not see the victim’s name can then open it, until another pseudonym is recorded on the report or
+        its title or description changes. Your confirmation is recorded in the audit log.
+      </p>
+      {problem !== undefined && <ProblemMessage error={problem} action="Could not clear the file" />}
+      <div className={styles.dialogActions}>
+        {/* The dialog pattern: the safe choice takes the focus. */}
+        {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
+        <Button autoFocus onPress={onCancel}>
+          {spent ? 'Close' : 'Cancel'}
+        </Button>
+        {!spent && (
+          <Button variant="danger" onPress={() => void clear()} isDisabled={busy}>
+            <ShieldCheck aria-hidden="true" />
+            {busy ? 'Clearing…' : 'Clear file'}
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 
