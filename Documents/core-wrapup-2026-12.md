@@ -46,6 +46,7 @@
 > - [1G.4.md](rulings/1G.4.md): criminal history reporting to DPS
 > - [1G.5.md](rulings/1G.5.md): crash reports through TxDOT CRIS
 > - [1G.6.md](rulings/1G.6.md): electronic filing with the prosecutor
+> - [3.11.md](rulings/3.11.md): customization layers (tier 3, so not in the core figures below)
 > - [classic-retirement.md](rulings/classic-retirement.md): retiring the classic Blazor pages
 > - [process.md](rulings/process.md): the conductor, CI, tests, review and documentation
 

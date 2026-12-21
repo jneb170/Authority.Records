@@ -258,6 +258,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 3.8 | Prosecutor portal | 3 | L | 4 | Filing packet exists |
 | 3.9 | Turnkey hosted tier for small agencies | 3 | L | 5 | Needs 1.6 |
 | 3.10 | Offline field reporting | 3 | XL | 4 | Needs decision D1 |
+| 3.11 | Customization layers: one catalog of settings held by the product, the state, the region, the agency, a role and a user | 3 | XL | 4 | Specified (`Documents/specs/3.11-customization-layers.md`, sixteen build PRs); not built |
 | 4.1 | Crime analysis: comparisons, hot spots, repeat locations | 4 | L | 4 | Not built |
 | 4.2 | Use-of-force and pursuit reports | 4 | L | 4 | Not built |
 | 4.3 | Complaints and internal affairs | 4 | L | 3 | Not built |
@@ -1206,6 +1207,23 @@ For rural areas without coverage: write reports offline on a laptop or tablet an
 when connected, with conflict handling against record locks. Blazor Server cannot do this,
 so it needs a separate field client that talks to the API (1.25). Decide D1 before
 building more field screens.
+
+### 3.11 Customization layers
+
+Effort XL · Value 4 · Depends on: builds on 1.26, 1.3R; extends 1.23
+
+**Why.** A county or a group of agencies on one system wants shared defaults and a few values every agency must keep;
+an agency wants each role to start on its own work; a person wants their own shortcuts and look wherever they sign
+in. Today the product, the state and the agency are layers, the region is nine fixed columns any agency's
+administrator can change, and nothing is held per role.
+
+**Scope.** Six layers (base, state, region, agency, role, user) over the settings catalog of 1.26: each setting
+declares the layers that may hold it, a value is kept at the layer that chose it, and every screen says where the
+value in use came from. The region (the existing jurisdiction) sets defaults and locks, with its own permission and
+audit rows, and publishes picklists to its agencies. The role and user layers hold experience only (starting screen,
+shortcuts, theme, density, templates) and are read through a reader no rule can use. State packs wait for a second
+state. Specified in `Documents/specs/3.11-customization-layers.md`; the owner's plan and rulings are in
+`Documents/rulings/3.11.md`. Field positions, labels and custom fields per layer (4.11) are not part of it.
 
 ## Tier 4: Worthwhile middle ground
 
