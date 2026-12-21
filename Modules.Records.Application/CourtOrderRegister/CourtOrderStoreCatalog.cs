@@ -292,6 +292,10 @@ public static class CourtOrderStoreCatalog
         // kept by name in it (owner, 9 December 2026).
         new("EvidenceItems", CourtOrderStoreClass.OtherRecord, null, "Notes", "Description", "HolderPartyPersonName"),
         new("EvidenceCustodyEvents", CourtOrderStoreClass.OtherRecord, "EvidenceItems", "Reason", "FromPartyPersonName", "ToPartyPersonName"),
+        // A count of a storage location (roadmap 1.11, D19) names no person but the agency's users; its lines name evidence items by
+        // id and tag, so an item 3.3's executor takes away takes its lines with it, through the same checked exemption.
+        new("EvidenceInventories", CourtOrderStoreClass.OtherRecord, null, "CancelReason"),
+        new("EvidenceInventoryLines", CourtOrderStoreClass.OtherRecord, "EvidenceInventories"),
         // A warrant (roadmap 1.16) names its subject and can be the warrant an expunged arrest was made on. It is not a
         // scope line yet, so it counts as a reference to the name record and its free text is reviewed.
         new("Warrants", CourtOrderStoreClass.OtherRecord, null, "Notes", "BondNote", "CautionNote", "SealedReason", "DeleteReason"),

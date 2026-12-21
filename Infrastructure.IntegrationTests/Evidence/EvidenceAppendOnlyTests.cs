@@ -680,7 +680,7 @@ public abstract class EvidenceAppendOnlyScenarios : IDisposable
             ("DELETE FROM \"EvidenceCustodyEvents\" WHERE \"Sequence\" = 2", "EvidenceCustodyEvents"),
             ("TRUNCATE \"EvidenceCustodyEvents\"", "EvidenceCustodyEvents"),
             ("DELETE FROM \"EvidenceItems\"", "EvidenceItems"),
-            ("TRUNCATE \"EvidenceItems\", \"EvidenceCustodyEvents\"", "Evidence"),
+            ("TRUNCATE \"EvidenceItems\", \"EvidenceCustodyEvents\", \"EvidenceInventoryLines\"", "Evidence"),
             ("TRUNCATE \"EvidenceItems\" CASCADE", "Evidence"),
             // A table the items reference, truncated with everything that references it.
             ("TRUNCATE \"EvidenceStorageLocations\" CASCADE", "Evidence"),
@@ -874,9 +874,9 @@ public sealed class PostgresEvidenceAppendOnlyTests : IDisposable
         Assert.Equal(functions, Functions());
 
         string[] Triggers() => _database!.Query(
-            "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'Evidence%' ORDER BY tgname COLLATE \"C\"").Select(n => n!).ToArray();
+            "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND (tgname LIKE 'EvidenceCustodyEvents%' OR tgname LIKE 'EvidenceItems%') ORDER BY tgname COLLATE \"C\"").Select(n => n!).ToArray();
         string[] Functions() => _database!.Query(
-            "SELECT proname FROM pg_proc WHERE proname LIKE 'Evidence%' ORDER BY proname COLLATE \"C\"").Select(n => n!).ToArray();
+            "SELECT proname FROM pg_proc WHERE proname LIKE 'EvidenceCustodyEvents%' OR proname LIKE 'EvidenceItems%' ORDER BY proname COLLATE \"C\"").Select(n => n!).ToArray();
     }
 
     public void Dispose()

@@ -789,6 +789,38 @@ public sealed record ConfirmReclassificationRequest(Guid RequestEventId, bool? C
 /// <summary>Body of <c>PUT /api/v1/evidence/{id}/notes</c>: the notes (none clears them) and the version the item was read at.</summary>
 public sealed record UpdateEvidenceNotesRequest(string? Notes, long ExpectedVersion);
 
+/// <summary>
+/// Query string of <c>GET /api/v1/evidence-inventories</c> (roadmap 1.11, D19): every filter optional; <c>sort</c> is <c>opened</c>
+/// (the default, newest first) or <c>number</c>.
+/// </summary>
+public sealed record EvidenceInventoryListParameters(
+    Modules.Records.Domain.Entities.Evidence.EvidenceInventoryStatus? Status = null,
+    Modules.Records.Domain.Entities.Evidence.EvidenceInventoryKind? Kind = null,
+    Guid? LocationId = null,
+    string? Sort = null,
+    bool? Descending = null,
+    int? Page = null,
+    int? PageSize = null)
+{
+    public Modules.Records.Application.Evidence.Inventories.GetEvidenceInventoriesPageQuery ToQuery() => new(
+        Status, Kind, LocationId,
+        string.IsNullOrWhiteSpace(Sort) ? Modules.Records.Application.Evidence.Inventories.EvidenceInventorySortFields.Opened : Sort.Trim(),
+        Descending ?? true, Page ?? 1, PageSize ?? ListPaging.DefaultPageSize);
+}
+
+/// <summary>
+/// Body of <c>POST /api/v1/evidence-inventories</c> (roadmap 1.11, D19): an inventory or an audit, the location counted with those
+/// beneath it, who conducts it (you, when left out) and the second person present, if any.
+/// </summary>
+public sealed record OpenEvidenceInventoryRequest(
+    Modules.Records.Domain.Entities.Evidence.EvidenceInventoryKind? Kind, Guid LocationId, Guid? ConductorUserId = null, Guid? WitnessUserId = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence-inventories/{id}/scans</c>: the counted location stood in, and up to 200 tags scanned there.</summary>
+public sealed record RecordInventoryScansRequest(Guid LocationId, IReadOnlyList<string>? Tags);
+
+/// <summary>Body of <c>POST /api/v1/evidence-inventories/{id}/cancel</c>: why.</summary>
+public sealed record CancelEvidenceInventoryRequest(string? Reason);
+
 /// <summary>Body of <c>POST /api/v1/units</c>.</summary>
 public sealed record CreateOrgUnitRequest(
     string? Name, string? Code, Modules.Records.Domain.Entities.Organization.OrgUnitKind? Kind, string? TypeLabel, Guid? ParentId);

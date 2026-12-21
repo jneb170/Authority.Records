@@ -4,6 +4,7 @@ using FluentValidation;
 using FluentValidation.Results;
 using MediatR;
 using Modules.Records.Application.Common.Paging;
+using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
 using Modules.Records.Domain.Common;
@@ -23,7 +24,10 @@ namespace Modules.Records.UI.Api;
 /// and "my evidence" reads. An item the caller may not see is not found (404), and in a batch refused as one that does not exist;
 /// what the caller sees is <c>evidence.read</c>'s scope and, for an item from a restricted report, custody or the report (PR 3c,
 /// D24). Two acts on one item at once: the second is a 409 <c>concurrency</c>. The item's enumerations are strings (<see cref="AddJsonConverters"/>):
-/// they reach the API first here. Later parts of 1.11 add holds, dispositions and audits.</para>
+/// they reach the API first here. Later parts of 1.11 add holds and dispositions.</para>
+/// <para>The counts (PR 6, D19): open an inventory (<c>evidence.custody</c>) or an audit (<c>evidence.audit</c>) of a location and
+/// those beneath it, record scans, complete or cancel it, and read it with its discrepancies. A count the caller may not read is not
+/// found (404); one they may read and not run is a 403; a second open count of the same locations is a 409.</para>
 /// </remarks>
 public static class EvidenceApiEndpoints
 {
@@ -55,7 +59,7 @@ public static class EvidenceApiEndpoints
         locations.MapPost("/{id:guid}/move", async (Guid id, MoveEvidenceLocationRequest body, ISender sender, CancellationToken ct) =>
                 new VersionResponse(await sender.Send(new MoveEvidenceLocationCommand(id, body.ParentId, body.ExpectedVersion), ct)))
             .WithSummary("Move a storage location, with the locations beneath it, under another or to the top")
-            .WithDescription("A parentId of null moves it to the top. Refused while it or a location beneath it holds items.");
+            .WithDescription("A parentId of null moves it to the top. Refused while it or a location beneath it holds items, or is being counted.");
         locations.MapPost("/{id:guid}/deactivate", async (Guid id, ISender sender, CancellationToken ct) =>
             {
                 await sender.Send(new DeactivateEvidenceLocationCommand(id), ct);
@@ -74,6 +78,7 @@ public static class EvidenceApiEndpoints
             .WithSummary("Give the agency the starter storage locations and the evidence picklists' default items it has none of");
 
         MapItems(api.MapGroup("/evidence").WithTags("Evidence"));
+        MapInventories(api.MapGroup("/evidence-inventories").WithTags("Evidence"));
         return locations;
     }
 
@@ -84,6 +89,61 @@ public static class EvidenceApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<EvidenceCustodyKind>());
         options.Converters.Add(new JsonStringEnumConverter<EvidenceCustodyReason>());
         options.Converters.Add(new JsonStringEnumConverter<EvidenceSeizureBasis>());
+        options.Converters.Add(new JsonStringEnumConverter<EvidenceInventoryKind>());
+        options.Converters.Add(new JsonStringEnumConverter<EvidenceInventoryStatus>());
+        options.Converters.Add(new JsonStringEnumConverter<EvidenceInventoryResult>());
+        options.Converters.Add(new JsonStringEnumConverter<EvidenceInventoryShow>());
+    }
+
+    private static void MapInventories(RouteGroupBuilder counts)
+    {
+        counts.MapGet("/", ([AsParameters] EvidenceInventoryListParameters parameters, ISender sender, CancellationToken ct) => sender.Send(parameters.ToQuery(), ct))
+            .WithSummary("One page of the agency's evidence counts: inventories, and audits with evidence.audit")
+            .WithDescription("Every filter is optional: status, kind, and locationId (counts of that location and of every one beneath it). sort is "
+                + $"opened (the default, newest first) or number. pageSize defaults to {ListPaging.DefaultPageSize}; over {ListPaging.MaxPageSize} is a 400. "
+                + "Audits are listed only with evidence.audit (kind=Audit without it is a 403), and inventories with evidence.read of the whole "
+                + "agency, with evidence.custody, or as the person who opened, conducts or witnesses them.");
+        counts.MapPost("/", async (OpenEvidenceInventoryRequest body, ISender sender, CancellationToken ct) =>
+            {
+                var opened = await sender.Send(new OpenEvidenceInventoryCommand(
+                    Required(body.Kind, "kind"), body.LocationId, body.ConductorUserId, body.WitnessUserId), ct);
+                return TypedResults.Created($"/api/v1/evidence-inventories/{opened.Id}", opened);
+            })
+            .WithSummary("Open a count of a storage location and every location beneath it")
+            .WithDescription("kind Inventory needs evidence.custody, Audit evidence.audit. It records every item the system places there now "
+                + "(expectedCount). You conduct it unless conductorUserId names someone who may; witnessUserId names a second person, never "
+                + "the conductor. Neither the conductor nor the witness of an audit has recorded a custody event on an item of these "
+                + "locations since their last completed audit, checked again on completion (422 evidence-inventory.not-independent). One "
+                + "count at a time of a location, those above it and those beneath it: 409 evidence-inventory.open.");
+        counts.MapGet("/{id:guid}", async (Guid id, EvidenceInventoryShow? show, int? page, int? pageSize, ISender sender, CancellationToken ct) =>
+                await sender.Send(new GetEvidenceInventoryQuery(id, show ?? EvidenceInventoryShow.Discrepancies, page ?? 1, pageSize ?? ListPaging.DefaultPageSize), ct)
+                    is { } count ? Results.Ok(count) : ApiProblems.NotFound("evidence inventory"))
+            .Produces<EvidenceInventoryDto>()
+            .WithSummary("One evidence count: its totals and a page of its tags, the discrepancies unless asked otherwise")
+            .WithDescription("show is Discrepancies (found elsewhere, unexpected, unknown and missing), StillToFind, MovedDuringCount, Found or All, by tag. "
+                + "Each tag once, as its last scan or the completion left it. item is null for an unknown tag, and for an item you may not "
+                + "see, which shows as its tag only; it says where the system had the item then and where it is now.");
+        counts.MapPost("/{id:guid}/scans", (Guid id, RecordInventoryScansRequest body, ISender sender, CancellationToken ct) =>
+                sender.Send(new RecordInventoryScansCommand(id, body.LocationId, body.Tags ?? []), ct))
+            .WithSummary("Record up to 200 tags scanned in one of the counted locations")
+            .WithDescription("locationId is where the tags were scanned: the counted location or one beneath it. Each tag is compared with where the "
+                + "system places its item now: Found, FoundElsewhere (in another counted location), Unexpected (placed outside them, or "
+                + "nowhere) or UnknownTag (none of the agency's). Sending a batch again adds nothing. Only an audit's conductor scans it.");
+        counts.MapPost("/{id:guid}/complete", async (Guid id, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new CompleteEvidenceInventoryCommand(id), ct);
+                return TypedResults.NoContent();
+            })
+            .WithSummary("Complete a count: what was expected and not scanned is missing, or moved during the count")
+            .WithDescription("It moves no item: resolve each discrepancy with ordinary custody acts. Only an audit's conductor completes it. Nothing "
+                + "is added to it after.");
+        counts.MapPost("/{id:guid}/cancel", async (Guid id, CancelEvidenceInventoryRequest body, ISender sender, CancellationToken ct) =>
+            {
+                await sender.Send(new CancelEvidenceInventoryCommand(id, body.Reason ?? ""), ct);
+                return TypedResults.NoContent();
+            })
+            .WithSummary("Cancel an open count, with the reason")
+            .WithDescription("Anyone who may run a count of its kind. Its lines stay, and it does not count as a completed audit.");
     }
 
     private static void MapItems(RouteGroupBuilder items)

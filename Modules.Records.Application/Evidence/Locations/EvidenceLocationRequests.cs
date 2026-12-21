@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
@@ -62,7 +63,7 @@ public sealed record UpdateEvidenceLocationCommand(
 
 /// <summary>
 /// Moves a location, with everything beneath it, under <paramref name="ParentId"/> or to the top (roadmap 1.11, D10). Refused
-/// while it or a location beneath it holds items. Returns the new version.
+/// while it or a location beneath it holds items, and while a count of it is open (D19). Returns the new version.
 /// </summary>
 [RequiresPermission(Permissions.EvidenceManage)]
 [Audited(AuditKind.Admin)]
@@ -132,6 +133,7 @@ internal static class EvidenceLocationRules
 {
     internal const string ChangedMeanwhile = "Someone else changed this location at the same time. Reload the locations and try again.";
     internal const string CodeTakenCode = "evidence-location.code-taken";
+    internal const string BeingCountedCode = "evidence-location.being-counted";
 
     public static Guid RequireAgency(ITenantProvider tenant)
     {
@@ -318,6 +320,12 @@ public sealed class MoveEvidenceLocationHandler(IApplicationDbContext db, ITenan
             : null;
         if (parent?.Id == location.ParentId)
             return location.Version;
+
+        // The locations counted stay the ones they were when the count opened (D19). A count opened meanwhile writes its location and
+        // those above it, so this save conflicts.
+        if (await EvidenceInventoryRules.AnyOpenAsync(db, agencyId, location.Path, cancellationToken))
+            throw new DomainException(EvidenceLocationRules.BeingCountedCode,
+                "This location, or one above or beneath it, is being counted. Move it when the count is completed or cancelled.");
 
         var descendants = await EvidenceLocationRules.DescendantsAsync(db, agencyId, location, cancellationToken);
         location.MoveTo(parent, descendants, await EvidenceLocationRules.HoldsItemsAsync(db, agencyId, location, cancellationToken));
