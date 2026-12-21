@@ -242,6 +242,16 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
             Assert.Equal(store, await db.Locations.IgnoreQueryFilters().Where(l => l.Id == premises).Select(l => l.CommonPlaceName).SingleAsync());
         }
 
+        // Their reports' business victims link them (roadmap 1.13 PR 6, D17), and read nothing from them.
+        foreach (var (number, store) in new[] { ("26-004512", "Walgreens"), ("26-004588", "7-Eleven"), ("26-004571", "Walmart Neighborhood Market") })
+        {
+            var incident = await db.Incidents.IgnoreQueryFilters().AsNoTracking().SingleAsync(i => i.IncidentNum == number);
+            var business = Assert.Single(incident.Victims, v => v.VictimType == "B");
+            Assert.Equal(organizations[store].Id, business.NameId);
+            Assert.Null(business.Age);
+            Assert.Null(business.Sex);
+        }
+
         // The review list's row: no type, and the suggestion a person can accept.
         var reviewRow = await db.NameReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(n => n.Id == organizations["Lone Star Credit Union"].Id);
         Assert.Equal(OrganizationTypes.FinancialInstitution, reviewRow.ToDto().SuggestedOrganizationType);
