@@ -28,7 +28,8 @@ public sealed record OpenEvidenceInventoryCommand(
 
 /// <summary>
 /// Records tags scanned in one of the counted locations, at most <see cref="EvidenceInventory.MaxScans"/> at a time, each compared
-/// with where the system places its item now. Sending a batch again changes nothing, so one whose answer was lost is sent again.
+/// with where the system places its item now. A batch whose answer was lost is sent again: it changes nothing, unless a tag was
+/// scanned elsewhere or its item moved in between, when it is a new scan.
 /// </summary>
 [RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.EvidenceInventory, SubjectKey = nameof(InventoryId))]
@@ -196,13 +197,13 @@ public sealed class OpenEvidenceInventoryHandler(
         // Taken before the first read, so an act saved during the reads is one done after this count opened, to it and to the next audit.
         var openedAt = DateTime.UtcNow;
         var expected = await EvidenceInventoryRules.PlacedInAsync(db, agencyId, root.Path, cancellationToken);
-        IReadOnlyCollection<Guid> handled = request.Kind == EvidenceInventoryKind.Audit
-            ? await EvidenceInventoryRules.HandledItemsAsync(db, agencyId, root, conductor.UserId, witness?.UserId,
+        IReadOnlyCollection<Guid> whoHandled = request.Kind == EvidenceInventoryKind.Audit
+            ? await EvidenceInventoryRules.WhoHandledAsync(db, agencyId, root, conductor.UserId, witness?.UserId,
                 await EvidenceInventoryRules.LastAuditedAsync(db, agencyId, root, cancellationToken), cancellationToken)
             : [];
 
         var (count, lines) = EvidenceInventory.Open(tenant.GetJurisdictionId(), agencyId, request.Kind, place, root.Path, actor, conductor, witness,
-            expected, handled, openedAt);
+            expected, whoHandled, openedAt);
         db.EvidenceInventories.Add(count);
         db.EvidenceInventoryLines.AddRange(lines);
         foreach (var location in rootAndAbove)
@@ -307,19 +308,19 @@ public sealed class CompleteEvidenceInventoryHandler(
         var last = await EvidenceInventoryRules.LastLinesAsync(db, count.Id, cancellationToken);
         var totals = EvidenceInventoryRules.Totals(last);
         var notFound = await NotFoundAsync(count, last, cancellationToken);
-        IReadOnlyCollection<Guid> handled = count.Kind == EvidenceInventoryKind.Audit
-            ? await EvidenceInventoryRules.HandledItemsAsync(db, agencyId, root, count.ConductorUserId, count.WitnessUserId, count.OpenedAtUtc, cancellationToken)
+        IReadOnlyCollection<Guid> whoHandled = count.Kind == EvidenceInventoryKind.Audit
+            ? await EvidenceInventoryRules.WhoHandledAsync(db, agencyId, root, count.ConductorUserId, count.WitnessUserId, count.OpenedAtUtc, cancellationToken)
             : [];
 
         db.EvidenceInventoryLines.AddRange(count.Complete(notFound,
             new EvidenceInventoryTally(totals.Found, totals.FoundElsewhere, totals.Unexpected, totals.UnknownTag, MovedDuringCount: 0, Missing: 0),
-            handled, actor, DateTime.UtcNow));
+            whoHandled, actor, DateTime.UtcNow));
         await db.SaveChangesAsync(cancellationToken);
     }
 
     /// <summary>
-    /// The items still to find, as the system has them now, and whether a custody act moved each since its line
-    /// (<see cref="EvidenceInventory.MovedBy"/>), or a correction of an earlier act left it in another location.
+    /// The items still to find, as the system has them now, and whether each was moved since its line
+    /// (<see cref="EvidenceInventory.MovedMeanwhile"/>).
     /// </summary>
     private async Task<List<EvidenceNotFound>> NotFoundAsync(EvidenceInventory count, List<EvidenceTagLine> last, CancellationToken cancellationToken)
     {
@@ -339,8 +340,7 @@ public sealed class CompleteEvidenceInventoryHandler(
         var since = (await db.EvidenceCustodyEvents.AsNoTracking().Where(e => acted.Contains(e.EvidenceItemId)).ToListAsync(cancellationToken))
             .Where(e => e.Sequence > expected[e.EvidenceItemId].ItemSequence)
             .ToLookup(e => e.EvidenceItemId);
-        return items.Select(i => new EvidenceNotFound(i, EvidenceInventory.MovedBy(since[i.Id], expected[i.Id].ItemLocationId)
-            || (i.Status != EvidenceStatus.Missing && i.Location?.Id != expected[i.Id].ItemLocationId))).ToList();
+        return items.Select(i => new EvidenceNotFound(i, EvidenceInventory.MovedMeanwhile(i, since[i.Id], expected[i.Id].ItemLocationId))).ToList();
     }
 }
 

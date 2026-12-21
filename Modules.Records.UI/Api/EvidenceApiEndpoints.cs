@@ -129,7 +129,8 @@ public static class EvidenceApiEndpoints
             .WithSummary("Record up to 200 tags scanned in one of the counted locations")
             .WithDescription("locationId is where the tags were scanned: the counted location or one beneath it. Each tag is compared with where the "
                 + "system places its item now: Found, FoundElsewhere (in another counted location), Unexpected (placed outside them, or "
-                + "nowhere) or UnknownTag (none of the agency's). Sending a batch again adds nothing. Only an audit's conductor scans it.");
+                + "nowhere) or UnknownTag (none of the agency's). Sending a batch again adds nothing, "
+                + "unless a tag was scanned elsewhere or its item moved in between. Only an audit's conductor scans it.");
         counts.MapPost("/{id:guid}/complete", async (Guid id, ISender sender, CancellationToken ct) =>
             {
                 await sender.Send(new CompleteEvidenceInventoryCommand(id), ct);

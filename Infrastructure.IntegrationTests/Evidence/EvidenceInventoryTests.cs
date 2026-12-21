@@ -375,6 +375,7 @@ public abstract class EvidenceInventoryScenarios : IDisposable
         var refound = await ItemAsync("EV-REFOUND", room.Shelf);
         var refiled = await ItemAsync("EV-REFILED", room.Shelf);
         var corrected = await ItemAsync("EV-CORRECTED", room.Shelf);
+        var lost = await ItemAsync("EV-LOST", room.Shelf);
         var count = (await OpenAsync(Tech, EvidenceInventoryKind.Inventory, room.Main)).Id;
 
         await MoveAsync(undone, room.Bulk);
@@ -388,20 +389,43 @@ public abstract class EvidenceInventoryScenarios : IDisposable
         }
         await CorrectAsync(refiled, EvidenceCustodyKind.Found, to: room.Shelf); // found where it was, after all
         await CorrectAsync(corrected, EvidenceCustodyKind.Accepted, to: room.Lot); // never was on the shelf
+        await MoveAsync(lost, room.Bulk);
+        await ActAsync(lost, (i, _) => Task.FromResult(i.ReportMissing(NowBy(Tech))));
+        await ActAsync(lost, async (i, db) => i.ConfirmMissing(
+            await db.EvidenceCustodyEvents.SingleAsync(e => e.EvidenceItemId == lost && e.Kind == EvidenceCustodyKind.ReportedMissing), NowBy(Tech2)), Tech2);
 
         await CompleteAsync(Tech, count);
         Assert.Equal(new Dictionary<string, EvidenceInventoryResult>
         {
             ["EV-CORRECTED"] = EvidenceInventoryResult.MovedDuringCount,
+            ["EV-LOST"] = EvidenceInventoryResult.Missing,
             ["EV-REDONE"] = EvidenceInventoryResult.MovedDuringCount,
             ["EV-REFILED"] = EvidenceInventoryResult.Missing,
             ["EV-REFOUND"] = EvidenceInventoryResult.Missing,
             ["EV-UNDONE"] = EvidenceInventoryResult.Missing,
         }, (await ReadAsync(Tech, count))!.Lines.Items.ToDictionary(l => l.TagNumber, l => l.Result));
-        Assert.Equal(3, await DiscrepanciesAsync(count));
+        Assert.Equal(4, await DiscrepanciesAsync(count));
     }
 
     // ---- Audits (D19) ----
+
+    /// <summary>A location's own completed audit still counts after the location has been moved, empty, and filled again.</summary>
+    public async Task A_locations_last_audit_still_counts_once_the_location_has_moved()
+    {
+        var room = await RoomAsync();
+        var item = await ItemAsync("EV-2050", room.Lot);
+        await CompleteAsync(Auditor, (await OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Lot)).Id);
+        await MoveAsync(item, room.Shelf, Tech2);
+        await using (var db = Context(Tech))
+        {
+            var lot = await db.EvidenceStorageLocations.AsNoTracking().SingleAsync(l => l.Id == room.Lot);
+            await new MoveEvidenceLocationHandler(db, Tech).Handle(new MoveEvidenceLocationCommand(room.Lot, room.Main, lot.Version), CancellationToken.None);
+        }
+        await MoveAsync(item, room.Lot, Tech2);
+
+        Assert.Equal(EvidenceInventory.NotIndependentCode, await RefusedAsync(() => OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Lot, witness: Tech2)));
+        await OpenAsync(Auditor, EvidenceInventoryKind.Audit, room.Lot, witness: Tech);
+    }
 
     /// <summary>A correction can take an item out of the room without an event that says it left: it is handling it all the same.</summary>
     public async Task A_correction_that_takes_an_item_out_of_the_room_is_handling_it()
@@ -888,6 +912,7 @@ public sealed class SqliteEvidenceInventoryTests : IDisposable
     [Fact] public Task An_item_moved_in_during_an_audit_does_not_make_an_old_act_spoil_it() => _scenarios.An_item_moved_in_during_an_audit_does_not_make_an_old_act_spoil_it();
     [Fact] public Task An_act_saved_as_an_audit_opens_is_not_before_it() => _scenarios.An_act_saved_as_an_audit_opens_is_not_before_it();
     [Fact] public Task An_inventory_is_read_by_who_took_part_in_it_and_names_active_people_only() => _scenarios.An_inventory_is_read_by_who_took_part_in_it_and_names_active_people_only();
+    [Fact] public Task A_locations_last_audit_still_counts_once_the_location_has_moved() => _scenarios.A_locations_last_audit_still_counts_once_the_location_has_moved();
     [Fact] public Task Each_kind_is_run_and_read_by_those_who_hold_its_permission() => _scenarios.Each_kind_is_run_and_read_by_those_who_hold_its_permission();
     [Fact] public Task One_count_of_a_location_is_open_at_a_time_two_opened_at_once_included() => _scenarios.One_count_of_a_location_is_open_at_a_time_two_opened_at_once_included();
     [Fact] public Task Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count() => _scenarios.Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count();
@@ -937,6 +962,7 @@ public sealed class PostgresEvidenceInventoryTests : IDisposable
     [PostgresFact] public Task An_act_saved_as_an_audit_opens_is_not_before_it() => _scenarios!.An_act_saved_as_an_audit_opens_is_not_before_it();
     [PostgresFact] public Task An_inventory_is_read_by_who_took_part_in_it_and_names_active_people_only() => _scenarios!.An_inventory_is_read_by_who_took_part_in_it_and_names_active_people_only();
     [PostgresFact] public Task A_large_count_is_read_and_completed_at_once() => _scenarios!.A_large_count_is_read_and_completed_at_once();
+    [PostgresFact] public Task A_locations_last_audit_still_counts_once_the_location_has_moved() => _scenarios!.A_locations_last_audit_still_counts_once_the_location_has_moved();
     [PostgresFact] public Task Each_kind_is_run_and_read_by_those_who_hold_its_permission() => _scenarios!.Each_kind_is_run_and_read_by_those_who_hold_its_permission();
     [PostgresFact] public Task One_count_of_a_location_is_open_at_a_time_two_opened_at_once_included() => _scenarios!.One_count_of_a_location_is_open_at_a_time_two_opened_at_once_included();
     [PostgresFact] public Task Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count() => _scenarios!.Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count();

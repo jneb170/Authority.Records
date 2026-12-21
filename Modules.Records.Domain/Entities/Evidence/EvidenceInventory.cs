@@ -172,11 +172,11 @@ public sealed class EvidenceInventory : AggregateRoot, IMultiTenant, IAgencyOwne
     /// </summary>
     /// <param name="treePath">The location's place in the tree.</param>
     /// <param name="expected">Every item the system places in the counted locations now, whoever may see it.</param>
-    /// <param name="handledItems">Of the conductor and the witness, those who recorded a custody event on an item of these locations since their last completed audit.</param>
+    /// <param name="whoHandled">Of the conductor and the witness, those who recorded a custody event on an item of these locations since their last completed audit.</param>
     public static (EvidenceInventory Count, IReadOnlyList<EvidenceInventoryLine> Lines) Open(
         Guid jurisdictionId, Guid agencyId, EvidenceInventoryKind kind, EvidencePlace place, string treePath,
         EvidencePerson openedBy, EvidencePerson conductor, EvidencePerson? witness,
-        IReadOnlyCollection<EvidenceCountedItem> expected, IReadOnlyCollection<Guid> handledItems, DateTime nowUtc)
+        IReadOnlyCollection<EvidenceCountedItem> expected, IReadOnlyCollection<Guid> whoHandled, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(place);
         ArgumentException.ThrowIfNullOrEmpty(treePath);
@@ -216,7 +216,7 @@ public sealed class EvidenceInventory : AggregateRoot, IMultiTenant, IAgencyOwne
             Status = EvidenceInventoryStatus.Open,
             ExpectedCount = expected.Count,
         };
-        count.RequireIndependence(handledItems);
+        count.RequireIndependence(whoHandled);
 
         var lines = new List<EvidenceInventoryLine>(expected.Count);
         foreach (var item in expected.OrderBy(i => i.TagNumber, StringComparer.Ordinal))
@@ -232,7 +232,8 @@ public sealed class EvidenceInventory : AggregateRoot, IMultiTenant, IAgencyOwne
     /// <summary>
     /// Records tags scanned in <paramref name="place"/>, one of the counted locations, each compared with where the system places
     /// its item at this moment. A tag named twice is one scan, and one the count already says the same of, in the same location, adds
-    /// no line, so a batch sent again changes nothing. Returns the lines to add.
+    /// no line, so a batch sent again changes nothing unless a tag was scanned elsewhere or its item moved in between: it is then a new
+    /// scan. Returns the lines to add.
     /// </summary>
     public IReadOnlyList<EvidenceInventoryLine> RecordScans(
         EvidencePlace place, string placeTreePath, IReadOnlyList<EvidenceScan> scans, EvidencePerson by, DateTime nowUtc)
@@ -267,6 +268,17 @@ public sealed class EvidenceInventory : AggregateRoot, IMultiTenant, IAgencyOwne
     };
 
     /// <summary>
+    /// Whether an act explains why no scan found an expected item: it was moved since the count opened, by an act
+    /// (<see cref="MovedBy"/>) or by a correction that left it in another location. Never of an item the system itself has as missing,
+    /// whatever moved it first.
+    /// </summary>
+    public static bool MovedMeanwhile(EvidenceCountedItem now, IEnumerable<EvidenceCustodyEvent> since, Guid? expectedIn)
+    {
+        ArgumentNullException.ThrowIfNull(now);
+        return now.Status != EvidenceStatus.Missing && (MovedBy(since, expectedIn) || now.Location?.Id != expectedIn);
+    }
+
+    /// <summary>
     /// Whether the acts recorded on an item since the count opened (<paramref name="since"/>) put it anywhere but where it was expected
     /// (<paramref name="expectedIn"/>), though it came back since. Each act is read as its correction left it, as the chain's replay
     /// does: one set aside moved nothing, so recording a move and correcting it away does not explain a missing item; nor does
@@ -293,15 +305,15 @@ public sealed class EvidenceInventory : AggregateRoot, IMultiTenant, IAgencyOwne
     /// resolved: each discrepancy is a custodian's to act on. Returns the lines to add.
     /// </summary>
     /// <param name="scanned">The outcomes of the tags scanned so far.</param>
-    /// <param name="handledItems">As when it opened, of the acts recorded since: an audit whose conductor or witness handled an item meanwhile is not an audit.</param>
+    /// <param name="whoHandled">As when it opened, of the acts recorded since: an audit whose conductor or witness handled an item meanwhile is not an audit.</param>
     public IReadOnlyList<EvidenceInventoryLine> Complete(
-        IReadOnlyCollection<EvidenceNotFound> notFound, EvidenceInventoryTally scanned, IReadOnlyCollection<Guid> handledItems,
+        IReadOnlyCollection<EvidenceNotFound> notFound, EvidenceInventoryTally scanned, IReadOnlyCollection<Guid> whoHandled,
         EvidencePerson by, DateTime nowUtc)
     {
         ArgumentNullException.ThrowIfNull(notFound);
         ArgumentNullException.ThrowIfNull(scanned);
         var person = RequireCounting(by);
-        RequireIndependence(handledItems);
+        RequireIndependence(whoHandled);
 
         var now = Millisecond(nowUtc);
         var lines = notFound.OrderBy(n => n.Item.TagNumber, StringComparer.Ordinal)
@@ -369,13 +381,13 @@ public sealed class EvidenceInventory : AggregateRoot, IMultiTenant, IAgencyOwne
         return person;
     }
 
-    private void RequireIndependence(IReadOnlyCollection<Guid> handledItems)
+    private void RequireIndependence(IReadOnlyCollection<Guid> whoHandled)
     {
-        ArgumentNullException.ThrowIfNull(handledItems);
+        ArgumentNullException.ThrowIfNull(whoHandled);
         if (Kind != EvidenceInventoryKind.Audit)
             return;
-        var who = handledItems.Contains(ConductorUserId) ? "conductor"
-            : WitnessUserId is { } witness && handledItems.Contains(witness) ? "witness"
+        var who = whoHandled.Contains(ConductorUserId) ? "conductor"
+            : WitnessUserId is { } witness && whoHandled.Contains(witness) ? "witness"
             : null;
         if (who is not null)
             throw new DomainException(NotIndependentCode,

@@ -116,8 +116,8 @@ internal static class EvidenceInventoryRules
     /// <summary>
     /// From when D19's independence rule looks at the custody events of a location as an audit of it opens: from the opening of its
     /// last completed audit, which said nothing of what was done after; or from the first event, when it has none. An audit of a
-    /// location above it is one of it too. The locations are read as they are in the tree now, so an audit of the one above counts
-    /// even when this one was moved there since (only <c>evidence.manage</c> moves a location, and only an empty one).
+    /// location above it is one of it too. The locations are read as they are in the tree now, so its own audit still counts when it has
+    /// been moved, and an audit of the one above counts even when this one was moved there since (only <c>evidence.manage</c> moves a location, and only an empty one).
     /// </summary>
     public static async Task<DateTime> LastAuditedAsync(IApplicationDbContext db, Guid agencyId, EvidenceStorageLocation root,
         CancellationToken cancellationToken)
@@ -126,10 +126,8 @@ internal static class EvidenceInventoryRules
         return (await db.EvidenceInventories.AsNoTracking()
                 .Where(c => c.AgencyId == agencyId && c.Kind == EvidenceInventoryKind.Audit && c.Status == EvidenceInventoryStatus.Completed
                     && above.Contains(c.LocationId))
-                .Select(c => new { c.SubtreePath, c.OpenedAtUtc })
+                .Select(c => c.OpenedAtUtc)
                 .ToListAsync(cancellationToken))
-            .Where(c => root.Path.StartsWith(c.SubtreePath, StringComparison.Ordinal))
-            .Select(c => c.OpenedAtUtc)
             .DefaultIfEmpty(DateTime.UnixEpoch)
             .Max();
     }
@@ -143,7 +141,7 @@ internal static class EvidenceInventoryRules
     /// As the audit opens, <see cref="LastAuditedAsync"/>. As it is completed, its opening: what they did before was judged then, and
     /// an item someone else moves in during the audit does not make handling it long ago a reason to refuse the audit.
     /// </param>
-    public static async Task<IReadOnlyCollection<Guid>> HandledItemsAsync(IApplicationDbContext db, Guid agencyId, EvidenceStorageLocation root,
+    public static async Task<IReadOnlyCollection<Guid>> WhoHandledAsync(IApplicationDbContext db, Guid agencyId, EvidenceStorageLocation root,
         Guid conductorUserId, Guid? witnessUserId, DateTime since, CancellationToken cancellationToken)
     {
         var people = witnessUserId is { } witness ? new List<Guid> { conductorUserId, witness } : [conductorUserId];
