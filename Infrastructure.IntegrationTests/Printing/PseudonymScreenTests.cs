@@ -309,9 +309,21 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
 
         // Saved as shown, the organization stays linked.
         await Send(new SaveIncidentVictimCommand(report.IncidentId, business, shown.Details, OpenedNameId: store));
-        await using var db = CreateDb();
-        var incident = await db.Incidents.Include(i => i.Victims).SingleAsync(i => i.Id == report.IncidentId);
-        Assert.Equal(store, incident.Victims.Single(v => v.Id == business).NameId);
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.Include(i => i.Victims).SingleAsync(i => i.Id == report.IncidentId);
+            Assert.Equal(store, incident.Victims.Single(v => v.Id == business).NameId);
+        }
+
+        // An organization on the report holds no pseudonym: recording one is refused, so no screen withholds it.
+        ActWith(Holder);
+        var onReport = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, store,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RecordVictimPseudonymCommand(
+            onReport, "P.M.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))));
+        Assert.Equal(RecordVictimPseudonymHandler.OrganizationRefused, refused.Message);
+        await using var after = CreateDb();
+        Assert.False(await after.VictimPseudonyms.AnyAsync(p => p.InvolvementId == onReport));
     }
 
     [Fact]

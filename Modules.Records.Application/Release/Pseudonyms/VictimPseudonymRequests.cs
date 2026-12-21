@@ -134,6 +134,9 @@ public sealed class RecordVictimPseudonymHandler(
 {
     private const string AlreadyRecorded = "This person already has a pseudonym. Withdraw it first to record another.";
 
+    /// <summary>Why a pseudonym is refused on an organization on the report (roadmap 1.13, D17).</summary>
+    public const string OrganizationRefused = "A pseudonym is recorded for a person. An organization on the report has none.";
+
     public async Task<Guid> Handle(RecordVictimPseudonymCommand request, CancellationToken cancellationToken)
     {
         var agencyId = RequestRules.RequireAgency(tenant);
@@ -166,10 +169,14 @@ public sealed class RecordVictimPseudonymHandler(
             .Where(n => n.Id == involvement.NameId)
             .Select(n => new
             {
-                n.LastOrBusinessName, n.FirstName, n.MiddleName,
+                n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName,
                 Aliases = n.Aliases.Select(a => new { a.LastOrBusinessName, a.FirstName, a.MiddleName }).ToList(),
             })
             .FirstOrDefaultAsync(cancellationToken);
+        // A pseudonym stands for a person (CCP ch. 58): an organization on the report, a business victim linked in its NIBRS
+        // section among them (roadmap 1.13, D17), holds none, so the screens never withhold one.
+        if ((recorded?.NameType ?? involvement.Snapshot?.NameType) == NameTypes.Business)
+            throw new InvalidOperationException(OrganizationRefused);
         var snapshot = involvement.Snapshot;
         var names = new List<string?>
         {

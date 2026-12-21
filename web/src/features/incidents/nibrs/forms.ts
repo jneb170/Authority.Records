@@ -371,15 +371,17 @@ export function victimFields(
 
 /**
  * The victim types offered: the officer type only when an offense the victim is connected to allows it (edit 482), or
- * when the victim already has it.
+ * when the victim already has it. A victim whose linked person is withheld from the user (a pseudonym) keeps that link
+ * on every save, and only a person type may hold it (D17): only those, and the type it has, are offered.
  */
 export function victimTypeOptions(
-  form: Pick<VictimForm, 'type'>,
+  form: Pick<VictimForm, 'type' | 'nameWithheld'>,
   fields: VictimFields,
   lists: NibrsCodeLists,
 ): Option[] {
   const options = lists.victimType.codes
     .filter((c) => c.code !== lists.rules.officerVictimType || fields.allowsOfficer || form.type === c.code)
+    .filter((c) => !form.nameWithheld || lists.rules.personVictimTypes.includes(c.code) || form.type === c.code)
     .map((c) => ({ id: c.code, label: c.meaning }));
   // No type yet (an organization with no suggested type was linked): said, until one is chosen.
   return form.type ? options : [{ id: '', label: 'Not set' }, ...options];

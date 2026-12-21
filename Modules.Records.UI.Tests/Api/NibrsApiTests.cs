@@ -1234,10 +1234,18 @@ public sealed class NibrsApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
 
         // The store is on the report, and the report's people say what type of organization it is.
         var role = await host.AddPicklistItemAsync(agency, PicklistTypes.NameInvolvementRole, "V", "Victim");
-        await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/persons", new { nameId = store, roleId = role }), HttpStatusCode.Created);
-        var onReport = (await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}/persons"))).GetProperty("people").EnumerateArray()
-            .Single(p => p.GetProperty("nameId").GetGuid() == store);
-        Assert.Equal("Business", onReport.GetProperty("organizationType").GetString());
+        var involvement = (await JsonAsync(await officer.PostAsync($"/api/v1/incidents/{id}/persons", new { nameId = store, roleId = role }),
+            HttpStatusCode.Created)).GetProperty("involvementId").GetGuid();
+        JsonElement StoreOnReport(JsonElement persons) =>
+            persons.GetProperty("people").EnumerateArray().Single(p => p.GetProperty("involvementId").GetGuid() == involvement);
+        Assert.Equal("Business", StoreOnReport(await JsonAsync(await officer.GetAsync($"/api/v1/incidents/{id}/persons")))
+            .GetProperty("organizationType").GetString());
+        // A reader of the report who may not read names is not told it.
+        await host.SetAgencyRolePermissionsAsync(agency, RoleNames.Analyst,
+            RolePermissions.For(RoleNames.Officer).Where(p => p != Permissions.NameRead).ToArray());
+        using var withoutNames = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Analyst, agency));
+        Assert.Equal(JsonValueKind.Null, StoreOnReport(await JsonAsync(await withoutNames.GetAsync($"/api/v1/incidents/{id}/persons")))
+            .GetProperty("organizationType").ValueKind);
 
         // A records clerk moves the link to another organization, never to a person.
         using var records = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));

@@ -402,9 +402,11 @@ export function VictimEditor(props: EditorProps<VictimForm>) {
           isRequired
           options={types}
           description={
-            officerLater
-              ? `${meaningOf(lists.victimType, lists.rules.officerVictimType)} is offered once an offense that allows it is ticked below.`
-              : undefined
+            form.nameWithheld
+              ? 'The person linked here is withheld from you, so the victim stays a person: only a user who may see the name can make it another type.'
+              : officerLater
+                ? `${meaningOf(lists.victimType, lists.rules.officerVictimType)} is offered once an offense that allows it is ticked below.`
+                : undefined
           }
           selectedKey={form.type}
           onSelectionChange={(type) => update({ type, typeChosen: true })}

@@ -86,6 +86,11 @@ public sealed class OrganizationVictimFlowTests : MasterIndexHarness
         Assert.Equal("Walmart Neighborhood Market", shown.NameDisplay);
         Assert.Contains(await Send(new GetNameLinksQuery(store)),
             l => l.RecordType == NameLinkRecordTypes.IncidentVictim && l.RecordId == victimId);
+
+        // The same organization twice on the incident is refused, in an organization's words.
+        var twice = await Assert.ThrowsAsync<DomainException>(() => SaveVictimAsync(incidentId, "B", store));
+        Assert.Equal("nibrs.victim.duplicate-name", twice.Code);
+        Assert.StartsWith("This organization is already a victim on this incident.", twice.Message);
     }
 
     [Theory]
