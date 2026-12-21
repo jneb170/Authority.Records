@@ -83,8 +83,13 @@ public sealed class InboundMessageWorker(
     public const string ConnectorFailedReason =
         "The connector failed while reading it: an error on our side, logged by its kind and this message's number. It is tried again.";
 
-    /// <summary>A try's reason when the outcome could not be saved.</summary>
-    public const string NotSavedReason = "Its outcome could not be saved: an error on our side. It is tried again.";
+    /// <summary>A try's reason when the content is in a format this server does not know (a later version stored it).</summary>
+    public const string ContentFormatUnknownReason =
+        "Its content is in a format this server does not know (a later version may have stored it). It is tried again.";
+
+    /// <summary>A try's reason for any other error on our side: the outcome could not be saved, or a database could not be reached.</summary>
+    public const string OurErrorReason =
+        "An error on our side ended the try, logged by its kind and this message's number. It is tried again.";
 
     private readonly InboundMessageWorkerOptions _options = options.Value;
 
@@ -223,9 +228,10 @@ public sealed class InboundMessageWorker(
             {
                 FieldProtectionException { Reason: FieldProtectionFailure.KeyUnreadable } => (ContentNotOpenedReason, true),
                 FieldProtectionException { Reason: FieldProtectionFailure.KeyUnknown } => (ContentKeyUnknownReason, true),
+                FieldProtectionException { Reason: FieldProtectionFailure.FormatUnknown } => (ContentFormatUnknownReason, true),
                 FieldProtectionException => (ContentNotAuthenticReason, false),
                 ConnectorFailedException => (ConnectorFailedReason, true),
-                _ => (NotSavedReason, true),
+                _ => (OurErrorReason, true),
             };
             logger.Log(retry ? LogLevel.Error : LogLevel.Critical,
                 "Interface message {MessageId} on connection {ConnectionId}: try {Try} failed with {ErrorType}{Detail}.",

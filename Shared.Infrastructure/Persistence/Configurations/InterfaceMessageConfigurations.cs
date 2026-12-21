@@ -59,7 +59,10 @@ public sealed class InterfaceMessageConfiguration : IEntityTypeConfiguration<Int
     }
 }
 
-/// <summary>A message's tries (D9): rows added by the message's own methods, never changed; one per try and number.</summary>
+/// <summary>
+/// A message's tries (D9): rows added by the message's own methods, never changed, numbered by try. The index on the message
+/// and number is not unique: the message's row version, which every try's claim moves, keeps two tries from writing one number.
+/// </summary>
 public sealed class InterfaceMessageAttemptConfiguration : IEntityTypeConfiguration<InterfaceMessageAttempt>
 {
     public void Configure(EntityTypeBuilder<InterfaceMessageAttempt> builder)

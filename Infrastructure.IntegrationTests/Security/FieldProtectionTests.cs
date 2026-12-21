@@ -83,9 +83,29 @@ public sealed class FieldProtectionTests : IDisposable
     [InlineData(44)]
     public async Task A_value_this_protector_did_not_make_is_refused_as_such(int length)
     {
-        var error = await Assert.ThrowsAsync<FieldProtectionException>(() => _keys.Protector.RevealAsync(new byte[length], Context));
+        // Empty, or the known format but shorter than its header, nonce and tag (45 bytes).
+        var value = new byte[length];
+        if (length > 0)
+            value[0] = FieldProtector.FormatV1;
+
+        var error = await Assert.ThrowsAsync<FieldProtectionException>(() => _keys.Protector.RevealAsync(value, Context));
 
         Assert.Equal(FieldProtectionFailure.Malformed, error.Reason);
+        Assert.Null(error.KeyId);
+    }
+
+    [Fact]
+    public async Task A_value_in_a_format_this_server_does_not_know_is_refused_as_such_not_as_a_forgery()
+    {
+        // A later version's value, read by this one after a rollback: it may open again once that version is back.
+        var stored = await _keys.Protector.ProtectAsync(Secret, Context);
+        stored[0] = FieldProtector.FormatV1 + 1;
+
+        var error = await Assert.ThrowsAsync<FieldProtectionException>(() => _keys.Protector.RevealAsync(stored, Context));
+        var asked = await Assert.ThrowsAsync<FieldProtectionException>(() => _keys.Protector.NeedsNewKeyAsync(stored));
+
+        Assert.Equal(FieldProtectionFailure.FormatUnknown, error.Reason);
+        Assert.Equal(FieldProtectionFailure.FormatUnknown, asked.Reason);
         Assert.Null(error.KeyId);
     }
 
@@ -214,6 +234,33 @@ public sealed class FieldProtectionTests : IDisposable
         // The field key's rotation leaves digests as they were.
         await _keys.Ring.RotateAsync();
         Assert.Equal(digest, await _keys.Protector.DigestAsync(Secret, "InterfaceMessages:a"));
+    }
+
+    [Fact]
+    public void A_digest_is_the_keyed_hash_of_the_context_length_the_context_and_the_value()
+    {
+        // A known answer, so a change to the framing (which would stop every stored digest matching) fails here.
+        var secret = Enumerable.Range(1, 32).Select(i => (byte)i).ToArray();
+        var key = new FieldKeyMaterial(Guid.Parse("00000000-0000-0000-0000-00000000000d"), FieldKeyPurposes.Digest, secret);
+
+        static byte[] Framed(string context, string value)
+        {
+            var c = Encoding.UTF8.GetBytes(context);
+            var v = Encoding.UTF8.GetBytes(value);
+            var framed = new byte[4 + c.Length + v.Length];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(framed, c.Length);
+            c.CopyTo(framed, 4);
+            v.CopyTo(framed, 4 + c.Length);
+            return framed;
+        }
+
+        Assert.Equal(
+            Convert.ToHexStringLower(System.Security.Cryptography.HMACSHA256.HashData(secret, Framed("InterfaceMessages:a", "plate ABC1234"))),
+            key.Digest(Encoding.UTF8.GetBytes("InterfaceMessages:a"), Encoding.UTF8.GetBytes("plate ABC1234")));
+        // The length keeps the context and the value apart: "ab" then "c" is not "a" then "bc".
+        Assert.NotEqual(
+            key.Digest(Encoding.UTF8.GetBytes("ab"), Encoding.UTF8.GetBytes("c")),
+            key.Digest(Encoding.UTF8.GetBytes("a"), Encoding.UTF8.GetBytes("bc")));
     }
 
     [Fact]

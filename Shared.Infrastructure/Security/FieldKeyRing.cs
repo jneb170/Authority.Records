@@ -166,6 +166,7 @@ public sealed class FieldKeyRing(
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<string, Loaded> _loaded = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<Guid, bool> _warnedUnreadable = new();
 
     private sealed record Loaded(FieldKeyMaterial Current, IReadOnlyDictionary<Guid, FieldKeyMaterial?> Keys, DateTimeOffset RefreshedAt);
 
@@ -355,8 +356,10 @@ public sealed class FieldKeyRing(
         }
         catch (Exception exception) when (exception is CryptographicException or FormatException)
         {
-            // Never the exception's message: it can quote what it failed to read. The id is enough to find the row.
-            logger.LogWarning("The {Purpose} key {KeyId} of the field key ring cannot be read with this server's Data Protection keys.", row.Purpose, row.Id);
+            // Never the exception's message: it can quote what it failed to read. The id is enough to find the row. Once per
+            // key and process as a warning: a refresh reads it again (at most once a second) while it stays unreadable.
+            logger.Log(_warnedUnreadable.TryAdd(row.Id, true) ? LogLevel.Warning : LogLevel.Debug,
+                "The {Purpose} key {KeyId} of the field key ring cannot be read with this server's Data Protection keys.", row.Purpose, row.Id);
             return null;
         }
     }

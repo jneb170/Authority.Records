@@ -46,7 +46,7 @@ public interface IFieldProtector
 /// <summary>Why a protected value could not be opened (<see cref="FieldProtectionException.Reason"/>).</summary>
 public enum FieldProtectionFailure
 {
-    /// <summary>Not a value this protector made (too short, or an unknown format).</summary>
+    /// <summary>Not a value this protector made: empty, or too short for its format.</summary>
     Malformed,
 
     /// <summary>It names a key the ring does not hold.</summary>
@@ -57,6 +57,12 @@ public enum FieldProtectionFailure
 
     /// <summary>The key opened it and the check failed: the value was changed, or was moved from another place.</summary>
     NotAuthentic,
+
+    /// <summary>
+    /// Its first byte names a format this server does not know: a later version may have stored it (the server was rolled
+    /// back), so it may open again once that version is back.
+    /// </summary>
+    FormatUnknown,
 }
 
 /// <summary>
@@ -86,6 +92,8 @@ public sealed class FieldProtectionException : Exception
             $"The protected value was made with field key {keyId}, which this server cannot read (its Data Protection key is missing): it cannot be opened until that key is back.",
         FieldProtectionFailure.NotAuthentic =>
             $"The protected value made with field key {keyId} failed its check: it was changed, or moved from where it was stored. It is not opened.",
+        FieldProtectionFailure.FormatUnknown =>
+            "The protected value is in a format this server does not know (a later version may have stored it): it cannot be opened here.",
         _ => "The protected value cannot be opened.",
     };
 }

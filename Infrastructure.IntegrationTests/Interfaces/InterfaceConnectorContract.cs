@@ -199,7 +199,7 @@ public abstract class InterfaceConnectorContract
         Assert.Empty(OtherSideHolds(connection));
     }
 
-    /// <summary>Every line a connector (or an engine worker, PR 2) logs, formatted, with its arguments.</summary>
+    /// <summary>Every line a connector (or an engine worker, PR 2) logs: its level in brackets, then the line formatted, with its arguments.</summary>
     public sealed class CapturingLogs
     {
         private readonly ConcurrentQueue<string> _lines = new();
@@ -226,7 +226,7 @@ public abstract class InterfaceConnectorContract
                 var arguments = state is IEnumerable<KeyValuePair<string, object?>> pairs
                     ? string.Join(" ", pairs.Select(p => $"{p.Key}={p.Value}"))
                     : string.Empty;
-                lines.Enqueue($"{formatter(state, exception)} {arguments} {exception}");
+                lines.Enqueue($"[{logLevel}] {formatter(state, exception)} {arguments} {exception}");
             }
         }
     }

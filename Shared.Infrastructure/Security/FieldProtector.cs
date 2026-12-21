@@ -9,8 +9,9 @@ namespace Shared.Infrastructure.Security;
 /// fresh 96-bit nonce per value and a 128-bit tag. The stored form is
 /// <c>format (1 byte) | key id (16) | nonce (12) | tag (16) | cipher text</c>; the format byte, the key id and the caller's
 /// context are the associated data, so neither the key id nor the place the value belongs to can be changed without the
-/// check failing. Random nonces stay well inside AES-GCM's limit for one key at the volumes the engine stores; the field key
-/// rotates (<see cref="FieldKeyRing.RotateAsync"/>) long before.
+/// check failing. Random nonces stay well inside AES-GCM's limit for one key at the volumes the engine stores. The field key
+/// rotates through <see cref="FieldKeyRing.RotateAsync"/>, which nothing calls yet but the tests: roadmap 1.6 PR 3 decides
+/// when it rotates and who does it.
 /// </summary>
 public sealed class FieldProtector(FieldKeyRing ring) : IFieldProtector
 {
@@ -42,7 +43,7 @@ public sealed class FieldProtector(FieldKeyRing ring) : IFieldProtector
     public async Task<byte[]> RevealAsync(ReadOnlyMemory<byte> protectedValue, string context, CancellationToken cancellationToken = default)
     {
         RequireContext(context);
-        var keyId = KeyIdOf(protectedValue.Span) ?? throw new FieldProtectionException(FieldProtectionFailure.Malformed, null);
+        var keyId = KeyIdOf(protectedValue.Span);
 
         var (state, key) = await ring.FindAsync(FieldKeyPurposes.Field, keyId, cancellationToken);
         if (state == FieldKeyState.Unknown)
@@ -79,13 +80,25 @@ public sealed class FieldProtector(FieldKeyRing ring) : IFieldProtector
 
     public async Task<bool> NeedsNewKeyAsync(ReadOnlyMemory<byte> protectedValue, CancellationToken cancellationToken = default)
     {
-        var keyId = KeyIdOf(protectedValue.Span) ?? throw new FieldProtectionException(FieldProtectionFailure.Malformed, null);
+        var keyId = KeyIdOf(protectedValue.Span);
         return keyId != (await ring.CurrentAsync(FieldKeyPurposes.Field, cancellationToken)).Id;
     }
 
-    /// <summary>The key id a stored value names, or null when it is not a value of a known format.</summary>
-    private static Guid? KeyIdOf(ReadOnlySpan<byte> stored) =>
-        stored.Length >= Overhead && stored[0] == FormatV1 ? new Guid(stored.Slice(1, KeyIdBytes)) : null;
+    /// <summary>
+    /// The key id a stored value names. A format byte this server does not know is <see cref="FieldProtectionFailure.FormatUnknown"/>
+    /// (a later version may have written it, and the previous image must still run beside it), not a forgery; a value too
+    /// short for its format is <see cref="FieldProtectionFailure.Malformed"/>.
+    /// </summary>
+    private static Guid KeyIdOf(ReadOnlySpan<byte> stored)
+    {
+        if (stored.IsEmpty)
+            throw new FieldProtectionException(FieldProtectionFailure.Malformed, null);
+        if (stored[0] != FormatV1)
+            throw new FieldProtectionException(FieldProtectionFailure.FormatUnknown, null);
+        if (stored.Length < Overhead)
+            throw new FieldProtectionException(FieldProtectionFailure.Malformed, null);
+        return new Guid(stored.Slice(1, KeyIdBytes));
+    }
 
     private static byte[] AssociatedData(ReadOnlySpan<byte> header, string context)
     {

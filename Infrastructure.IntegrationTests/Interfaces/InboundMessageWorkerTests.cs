@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Interfaces.Messages;
@@ -287,7 +288,9 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
         Assert.Equal(InterfaceMessageOutcome.Waiting, message.Outcome);
         var attempt = Assert.Single(message.AttemptHistory);
         Assert.Equal((InterfaceAttemptResult.Error, InboundMessageWorker.ContentNotOpenedReason), (attempt.Result, attempt.Reason));
-        Assert.Contains(Logs.Lines, line => line.Contains(nameof(FieldProtectionFailure.KeyUnreadable), StringComparison.Ordinal)
+        // An error, not critical: the key may come back (the runbook's row for the ring's lost keys).
+        Assert.Contains(Logs.Lines, line => line.StartsWith($"[{LogLevel.Error}] ", StringComparison.Ordinal)
+                                            && line.Contains(nameof(FieldProtectionFailure.KeyUnreadable), StringComparison.Ordinal)
                                             && line.Contains(keyId.ToString(), StringComparison.Ordinal));
         AssertNoLogLineHoldsTheContent();
     }
@@ -319,8 +322,30 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
             Assert.Equal((InterfaceAttemptResult.Error, InboundMessageWorker.ContentNotAuthenticReason),
                 (Assert.Single(message.AttemptHistory).Result, message.AttemptHistory.Single().Reason));
         }
-        Assert.Contains(Logs.Lines, line => line.Contains(nameof(FieldProtectionFailure.NotAuthentic), StringComparison.Ordinal));
+        // Critical: the runbook treats it as a suspected security incident.
+        Assert.Equal(2, Logs.Lines.Count(line => line.StartsWith($"[{LogLevel.Critical}] ", StringComparison.Ordinal)
+                                                 && line.Contains(nameof(FieldProtectionFailure.NotAuthentic), StringComparison.Ordinal)));
         AssertNoLogLineHoldsTheContent();
+    }
+
+    [Fact]
+    public async Task Content_in_a_format_a_later_version_stored_is_tried_again_not_failed()
+    {
+        // After a rollback, this server meets a value a later version wrote: not a forgery, and it may open once that version is back.
+        var connection = await ConnectionAsync();
+        var id = (await ReceiveAsync(connection, "First")).MessageId;
+        var stored = (await StoredContentAsync(id))!.ToArray();
+        stored[0] = Shared.Infrastructure.Security.FieldProtector.FormatV1 + 1;
+        await using (var db = CreateDb())
+            await db.InterfaceMessageContents.Where(c => c.MessageId == id).ExecuteUpdateAsync(set => set.SetProperty(c => c.Protected, stored));
+
+        Assert.Equal(0, await RunWorkerAsync());
+
+        var message = await MessageAsync(id);
+        Assert.Equal(InterfaceMessageOutcome.Waiting, message.Outcome);
+        Assert.Equal((InterfaceAttemptResult.Error, InboundMessageWorker.ContentFormatUnknownReason),
+            (Assert.Single(message.AttemptHistory).Result, message.AttemptHistory.Single().Reason));
+        Assert.DoesNotContain(Logs.Lines, line => line.StartsWith($"[{LogLevel.Critical}] ", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -431,7 +456,9 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
         var types = db.Model.GetEntityTypes().ToList();
 
         // Worked out here apart from the guard: the four records and the tables the court-order catalog makes part of them,
-        // every row naming a record by a column or an owner, then every row whose foreign key or owner leads to one.
+        // every row naming a record by a column or an owner, then every row whose foreign key or owner leads to one. A column
+        // names a record by its ending, not by the guard's list, so a new one (a "SourceIncidentId") fails here until the
+        // guard's list holds it or the row is said not to be record content.
         string[] records = ["Incidents", "Arrests", "Citations", "Cases"];
         var partOf = CourtOrderStoreCatalog.All
             .Where(s => (s.Class is CourtOrderStoreClass.Subject or CourtOrderStoreClass.PartOf) && records.Contains(s.BelongsTo ?? s.Table))
@@ -439,7 +466,11 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
             .ToHashSet(StringComparer.Ordinal);
         var covered = types.Where(t =>
                 partOf.Contains(t.GetTableName() ?? string.Empty)
-                || t.GetProperties().Any(p => p.Name is "IncidentId" or "PrimaryIncidentId" or "ArrestId" or "CitationId" or "CaseId" or "RecordId")
+                || t.GetProperties().Any(p => p.ClrType == typeof(Guid) || p.ClrType == typeof(Guid?)
+                                              ? p.Name.EndsWith("IncidentId", StringComparison.Ordinal) || p.Name.EndsWith("ArrestId", StringComparison.Ordinal)
+                                                || p.Name.EndsWith("CitationId", StringComparison.Ordinal) || p.Name.EndsWith("CaseId", StringComparison.Ordinal)
+                                                || p.Name == "RecordId"
+                                              : false)
                 || (t.FindProperty("OwnerType") is not null && t.FindProperty("OwnerId") is not null))
             .ToHashSet();
         bool grew;
@@ -466,9 +497,11 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
         foreach (var record in InterfaceEngineSaveGuard.Records)
             Assert.True(InterfaceEngineSaveGuard.IsRecordContent(db.Model.FindEntityType(record)!), record.Name);
 
-        // The engine's own rows are not.
-        foreach (var type in new[] { typeof(InterfaceMessage), typeof(InterfaceMessageAttempt), typeof(InterfaceMessageContent), typeof(InterfaceConnection) })
-            Assert.False(InterfaceEngineSaveGuard.IsRecordContent(db.Model.FindEntityType(type)!), type.Name);
+        // The engine's own rows are not, every one of them.
+        var engineRows = types.Where(t => t.ClrType.Namespace == typeof(InterfaceMessage).Namespace).ToList();
+        Assert.Contains(engineRows, t => t.ClrType == typeof(InterfaceMessageContent));
+        Assert.Contains(engineRows, t => t.ClrType == typeof(InterfaceConnection));
+        Assert.All(engineRows, t => Assert.False(InterfaceEngineSaveGuard.IsRecordContent(t), t.ClrType.Name));
     }
 
     private async Task SetAgencySettingAsync(string key, string value)
