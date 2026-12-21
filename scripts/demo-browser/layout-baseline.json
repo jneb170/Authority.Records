@@ -26,7 +26,6 @@
     { "rule": "R2", "route": "/app/cases*", "target": "a \"Incident ", "reason": "The case screens' links to the incident are one line of text, under the target size", "clearedBy": "1.23 PR 9" },
     { "rule": "R2", "route": "/app/release#records-request", "target": "a \"Incident ", "reason": "The records request's link to the incident is one line of text, under the target size", "clearedBy": "1.23 PR 9" },
     { "rule": "R2", "route": "/app/nibrs/submissions#nibrs-submission", "target": "a.recordLink", "reason": "The NIBRS submission's record links are one line of text, under the target size", "clearedBy": "1.23 PR 9" },
-    { "rule": "R2", "route": "/app/admin/personnel#person", "profile": ["desktop", "phone"], "target": "a \"All personnel\"", "reason": "The person screen's All personnel link is one line of text, under the target size", "clearedBy": "1.23 PR 9" },
-    { "rule": "R2", "route": "/app/admin/users", "profile": "phone", "target": "a.accountLink", "reason": "The users screen's links to the classic account pages are one line of text on a phone, under the target size", "clearedBy": "1.23 PR 9" }
+    { "rule": "R2", "route": "/app/admin/personnel#person", "profile": ["desktop", "phone"], "target": "a \"All personnel\"", "reason": "The person screen's All personnel link is one line of text, under the target size", "clearedBy": "1.23 PR 9" }
   ]
 }
