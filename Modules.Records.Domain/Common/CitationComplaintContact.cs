@@ -26,15 +26,19 @@ public static partial class CitationComplaintContact
         return digits is >= 3 and <= 15;
     }
 
-    /// <summary>One line of text: not blank, no line breaks or other control characters, within the length.</summary>
+    /// <summary>
+    /// One line of text: not blank, within the length, with no line breaks or other control characters and no invisible
+    /// formatting characters (such as a right-to-left override, which would print the address in another order).
+    /// </summary>
     public static bool IsMailingAddress(string? value) =>
         !string.IsNullOrWhiteSpace(value)
         && value.Length <= ConfigurationKeys.MaxCitationComplaintMailingAddressLength
-        && !value.Any(char.IsControl);
+        && !value.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format);
 
     /// <summary>
-    /// One address, local part @ domain with a dot in it: no spaces, no second @, nothing a mail program reads as a list or
-    /// a display name (comma, semicolon, angle brackets, double quotes, brackets).
+    /// One address, local part @ domain with a dot in it: no spaces, control or invisible formatting characters, no second
+    /// @, nothing a mail program reads as a list or a display name (comma, semicolon, angle brackets, double quotes,
+    /// brackets).
     /// </summary>
     public static bool IsEmail(string? value) =>
         value is not null
@@ -45,7 +49,7 @@ public static partial class CitationComplaintContact
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 100)]
     private static partial Regex PhoneShape();
 
-    [GeneratedRegex(@"^[^@\s\p{Cc},;<>""()\[\]\\]+@[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)+$",
+    [GeneratedRegex(@"^[^@\s\p{Cc}\p{Cf},;<>""()\[\]\\]+@[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?)+$",
         RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex EmailShape();
 }

@@ -1127,6 +1127,7 @@ public sealed class SettingsCatalogTests
     [InlineData("Complaints <complaints@example.org>", false)]
     [InlineData("complaints@@example.org", false)]
     [InlineData("complaints@-example.org", false)]
+    [InlineData("compl\u200Baints@example.org", false)]
     public void The_complaint_email_address_is_one_address(string value, bool accepted) =>
         Assert.Equal(accepted, SettingsCatalog.Get(ConfigurationKeys.CitationComplaintEmail).Validate(value) is null);
 
@@ -1134,6 +1135,7 @@ public sealed class SettingsCatalogTests
     [InlineData("Office of Professional Standards, PO Box 100, Example, TX 75000", true)]
     [InlineData("PO Box 100\nExample, TX 75000", false)]
     [InlineData("PO Box 100\tExample", false)]
+    [InlineData("PO Box \u202E001", false)]
     [InlineData("   ", false)]
     public void The_complaint_mailing_address_is_one_line(string value, bool accepted) =>
         Assert.Equal(accepted,
