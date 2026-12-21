@@ -214,6 +214,35 @@ public sealed class CitationApiTests(ApiTestHost host) : IClassFixture<ApiTestHo
     }
 
     [Fact]
+    public async Task TheDefendantsEthnicity_SavesBesideTheRace_AndIsHeldToTheAgencysList()
+    {
+        // citation-race-or-ethnicity.md, decision 1: the snapshot contract carries an ethnicity, an item of the Ethnicity list.
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));
+        var ethnicity = await host.AddPicklistItemAsync(ApiTestHost.AgencyA, PicklistTypes.Ethnicity, $"E{Guid.NewGuid():N}"[..6], "Hispanic or Latino");
+        var theirs = await host.AddPicklistItemAsync(ApiTestHost.AgencyB, PicklistTypes.Ethnicity, $"E{Guid.NewGuid():N}"[..6], "Their ethnicity");
+        var nameId = await CreatePersonAsync(officer);
+        var id = await CreateCitationAsync(officer);
+        Assert.Equal(HttpStatusCode.NoContent, (await officer.PostAsync($"/api/v1/citations/{id}/lock")).StatusCode);
+
+        object Save(Guid? ethnicityId) => new
+        {
+            defendantNameId = nameId,
+            description = "Speeding",
+            issueDate = "2026-11-20T14:30:00",
+            atTimeOfName = new { nameType = "Person", lastOrBusinessName = "Okafor", firstName = "Ada", ethnicityId },
+        };
+
+        var saved = await JsonAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(ethnicity)));
+        Assert.Equal(ethnicity, saved.GetProperty("atTimeOfName").GetProperty("ethnicityId").GetGuid());
+        Assert.Equal(ethnicity, (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}")))
+            .GetProperty("atTimeOfName").GetProperty("ethnicityId").GetGuid());
+
+        await Problem.ReadAsync(await officer.SaveAsync($"/api/v1/citations/{id}", Save(theirs)), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal(ethnicity, (await JsonAsync(await officer.GetAsync($"/api/v1/citations/{id}")))
+            .GetProperty("atTimeOfName").GetProperty("ethnicityId").GetGuid());
+    }
+
+    [Fact]
     public async Task TheDefendantSnapshotsSsn_IsMasked_AndItsMaskKeepsTheStoredNumber()
     {
         using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer));

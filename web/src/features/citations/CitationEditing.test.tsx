@@ -158,7 +158,12 @@ vi.mock('../arrests/api', async (original) => ({
               { id: 'court1', label: 'Municipal Court' },
               { id: 'court2', label: 'Justice Court' },
             ]
-          : [],
+          : type === 'Ethnicity'
+            ? [
+                { id: 'eth-h', label: 'Hispanic or Latino' },
+                { id: 'eth-n', label: 'Not Hispanic or Latino' },
+              ]
+            : [],
       ),
   }),
   picklistLabelsQuery: (ids: string[]) => ({ queryKey: ['labels', ids], queryFn: () => Promise.resolve({}) }),
@@ -409,6 +414,18 @@ describe('the defendant and the snapshot', () => {
         primaryAddress: { address: '1 Main St' },
       },
     });
+  });
+
+  it('records the defendant’s ethnicity beside the race, from the agency’s Ethnicity list', async () => {
+    mount();
+    await modify();
+    const section = screen.getByRole('region', { name: 'Defendant at the time of the citation' });
+    expect(within(section).getByRole('button', { name: /Race/ })).toBeInTheDocument();
+    await userEvent.click(within(section).getByRole('button', { name: /Ethnicity/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Hispanic or Latino' }));
+    await save();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ atTimeOfName: { ethnicityId: 'eth-h' } });
   });
 
   it('asks the on-screen keyboard for digits on the height, weight, year and speed fields', async () => {

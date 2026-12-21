@@ -41,6 +41,7 @@ export const ArrestPicklists = {
   arrestType: 'ArrestType',
   sex: 'Sex',
   race: 'Race',
+  ethnicity: 'Ethnicity',
   hairColor: 'HairColor',
   eyeColor: 'EyeColor',
   suffix: 'Suffix',

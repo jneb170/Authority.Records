@@ -143,12 +143,14 @@ public sealed class AgencySettingsReaderTests : IDisposable
             (ConfigurationKeys.CaseStalledAfterDays, "14"), (ConfigurationKeys.CaseClosureApproval, CaseClosureApprovalModes.SelfApproval),
             (ConfigurationKeys.PrintHeaderText, " Border City Police "), (ConfigurationKeys.ExportMaxRows, "2500"),
             (ConfigurationKeys.ArrestFormat, "BC-yy-xxxxx"), (ConfigurationKeys.IncidentRequiredFields, "Charge, location"),
-            (ConfigurationKeys.LockTakeoverRoles, "admin"));
-        // Rows copied from a Texas agency: its notice does not carry over, and the shorter appearance period stands, since
+            (ConfigurationKeys.LockTakeoverRoles, "admin"),
+            (ConfigurationKeys.CitationComplaintPhone, " (915) 555-0100 "), (ConfigurationKeys.CitationComplaintEmail, "complaints@example.org"));
+        // Rows copied from a Texas agency: its notice and complaint contacts do not carry over, and the shorter appearance period stands, since
         // Nevada sets no floor.
         await StoreAsync(Region, nevadaCity,
             (ConfigurationKeys.AgencyState, "NV"), (ConfigurationKeys.TimeZoneId, "America/Los_Angeles"),
-            (ConfigurationKeys.CitationMinimumDaysToAppearance, "5"), (ConfigurationKeys.CitationFineAlternativesNotice, "A Texas notice."));
+            (ConfigurationKeys.CitationMinimumDaysToAppearance, "5"), (ConfigurationKeys.CitationFineAlternativesNotice, "A Texas notice."),
+            (ConfigurationKeys.CitationComplaintPhone, "(972) 555-0100"));
 
         var small = await ReadAsync(town);
         Assert.Equal(("TX", 17), (small.State.State.Code, small.State.AdultCriminalAge));
@@ -160,6 +162,7 @@ public sealed class AgencySettingsReaderTests : IDisposable
         Assert.Equal(ConfigurationKeys.TexasMinimumCitationDaysToAppearance, small.DaysToAppearance);
         Assert.Equal(StateProfile.TexasCitationFineAlternativesNotice, small.Notices.FineAlternatives);
         Assert.NotNull(small.Notices.FirearmAdmonishment);
+        Assert.Equal((null, null, null), (small.Notices.ComplaintPhone, small.Notices.ComplaintMailingAddress, small.Notices.ComplaintEmail));
         Assert.Equal((ConfigurationKeys.DefaultCaseStalledAfterDays, false), (small.StalledAfterDays, small.AllowsSelfApproval));
         Assert.Equal(("Police records", ConfigurationKeys.DefaultExportMaxRows), (small.PrintHeader, small.ExportMaxRows));
         Assert.Equal("AR-2026-000001", small.ArrestNumber);
@@ -176,6 +179,9 @@ public sealed class AgencySettingsReaderTests : IDisposable
         Assert.Equal(TimeSpan.FromMinutes(15), border.LockTimeout);
         Assert.Equal(21, border.DaysToAppearance);
         Assert.Equal("Ask the court about payment plans.", border.Notices.FineAlternatives);
+        Assert.Equal(
+            ("(915) 555-0100", null, "complaints@example.org"),
+            (border.Notices.ComplaintPhone, border.Notices.ComplaintMailingAddress, border.Notices.ComplaintEmail));
         Assert.Equal((14, true), (border.StalledAfterDays, border.AllowsSelfApproval));
         Assert.Equal(("Border City Police", 2500), (border.PrintHeader, border.ExportMaxRows));
         Assert.Equal("BC-26-00001", border.ArrestNumber);

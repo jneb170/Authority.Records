@@ -4,6 +4,8 @@ import {
   arrestFormSchema,
   arrestValues,
   snapshotFields,
+  snapshotLabels,
+  snapshotServerFields,
   snapshotValues,
   toSnapshotRequest,
   toUpdateRequest,
@@ -276,6 +278,27 @@ describe('the save body', () => {
       isCitizen: true,
       primaryAddress: { address: '1 Main St', locationId: 'loc-9', locationRecordNumber: 20009 },
     });
+  });
+
+  it('loads the ethnicity beside the race, and sends it as kept, changed or cleared', () => {
+    // citation-race-or-ethnicity.md, decision 1: the snapshot carries an ethnicity (shared with the citation's defendant).
+    const latest = arrest({
+      atTimeOfName: { ...(arrest().atTimeOfName as NameSnapshot), raceId: 'race-w', ethnicityId: 'eth-h' },
+    });
+    const loaded = arrestValues(latest, zone);
+    expect([loaded.sRaceId, loaded.sEthnicityId]).toEqual(['race-w', 'eth-h']);
+
+    // Another field edited: the ethnicity goes as stored.
+    expect(build({ ...loaded, sFirstName: 'Jon' }, latest, dirty('sFirstName')).atTimeOfName).toMatchObject({
+      raceId: 'race-w',
+      ethnicityId: 'eth-h',
+    });
+    expect(build({ ...loaded, sEthnicityId: 'eth-n' }, latest, dirty('sEthnicityId')).atTimeOfName?.ethnicityId).toBe(
+      'eth-n',
+    );
+    expect(build({ ...loaded, sEthnicityId: '' }, latest, dirty('sEthnicityId')).atTimeOfName?.ethnicityId).toBeNull();
+    expect(snapshotLabels.sEthnicityId).toBe('Ethnicity');
+    expect(snapshotServerFields.ethnicityid).toBe('sEthnicityId');
   });
 
   it('sends a height as typed in inches, and none when the box is cleared', () => {

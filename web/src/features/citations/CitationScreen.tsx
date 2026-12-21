@@ -204,6 +204,7 @@ function CitationRecord({
     citation.courtId,
     snapshot?.sexId,
     snapshot?.raceId,
+    snapshot?.ethnicityId,
     snapshot?.driversLicenseStateId,
     vehicle?.plateStateId,
     offense?.violationSourceTypeId,
@@ -376,6 +377,7 @@ function CitationRecord({
                               ['Date of birth', snapshot.dateOfBirth ? formatWallDate(snapshot.dateOfBirth) : '—'],
                               ['Sex', label(snapshot.sexId) ?? '—'],
                               ['Race', label(snapshot.raceId) ?? '—'],
+                              ['Ethnicity', label(snapshot.ethnicityId) ?? '—'],
                               ['Height', formatHeight(snapshot.heightInches) ?? '—'],
                               ['Weight', snapshot.weightLbs ? `${snapshot.weightLbs} lb` : '—'],
                               // Masked by the server (***-**-1234); shown exactly as it came.
