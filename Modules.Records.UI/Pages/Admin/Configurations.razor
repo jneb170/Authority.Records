@@ -17,7 +17,8 @@
         <h2 class="page-header-title"><i class="bi bi-gear-fill" aria-hidden="true"></i> Agency Settings</h2>
         <div class="page-header-sub">
             Every setting your agency can change, with its recommended default. A setting you have not changed follows the
-            default. Changes take effect immediately and are recorded in the audit log.
+            default, which is the product's or your state's: "Set by" says which. Changes take effect immediately and are
+            recorded in the audit log, a reset to the default included, with who made them.
         </div>
     </div>
 </div>
@@ -57,9 +58,9 @@ else if (_view is not null)
                     <caption class="visually-hidden">@area.Name settings</caption>
                     <thead>
                         <tr>
-                            <th scope="col" style="width: 42%">Setting</th>
+                            <th scope="col" style="width: 38%">Setting</th>
                             <th scope="col" style="width: 28%">Value</th>
-                            <th scope="col" style="width: 12%">Status</th>
+                            <th scope="col" style="width: 16%">Set by</th>
                             <th scope="col" style="width: 18%"><span class="visually-hidden">Actions</span></th>
                         </tr>
                     </thead>
@@ -103,11 +104,17 @@ else if (_view is not null)
                                         }
                                         @if (s.ChangedAtUtc is not null && s.Status != SettingStatus.Default)
                                         {
-                                            <br /><small class="text-muted">Changed @Clock.Format(s.ChangedAtUtc, Clock.DateTimePattern, withZone: true, empty: "")</small>
+                                            <br /><small class="text-muted">Changed @Clock.Format(s.ChangedAtUtc, Clock.DateTimePattern, withZone: true, empty: "")@(s.ChangedBy is { } by ? $" by {by}" : "")</small>
                                         }
                                     }
                                 </td>
-                                <td>@Badge(s.Status)</td>
+                                <td>
+                                    <span>@SetBy(s)</span>
+                                    @if (s.Status != SettingStatus.Default)
+                                    {
+                                        <br />@Badge(s.Status)
+                                    }
+                                </td>
                                 <td class="text-end text-nowrap">
                                     @if (!s.CanChange)
                                     {
@@ -388,7 +395,21 @@ else if (_view is not null)
         catch { return "(invalid format)"; }
     }
 
-    /// <summary>The setting's status in words (not colour alone).</summary>
+    /// <summary>
+    /// Where the value in use came from, in words (roadmap 3.11, D30): this agency, or the default it inherits, naming the
+    /// agency's own state where the state's default or floor set it. A refused stored value is not the source: what the
+    /// application uses instead is.
+    /// </summary>
+    private string SetBy(AgencySettingDto s) => s.Source switch
+    {
+        SettingSource.Agency => "This agency",
+        SettingSource.State => s.AtStateMinimum ? $"{StateName} minimum" : $"{StateName} default",
+        _ => "Product default",
+    };
+
+    private string StateName => UsStates.NameOf(_view?.State ?? string.Empty);
+
+    /// <summary>The stored value's status in words (not colour alone). An unset value has none: "Set by" says where it comes from.</summary>
     private static RenderFragment Badge(SettingStatus status) => __builder =>
     {
         var (text, css) = status switch

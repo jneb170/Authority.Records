@@ -35,7 +35,8 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         var d = SettingsCatalog.Get(key);
         return new AgencySettingDto(d.Key, d.Title, d.Description, d.Kind, null, null, null, d.AllowedValues, null, d.Required,
             CanChange: true, d.Default(StateProfile.Texas), d.UnsetMeans, stored, effective,
-            stored is null ? SettingStatus.Default : SettingStatus.Changed, null, null);
+            stored is null ? SettingStatus.Default : SettingStatus.Changed, null, null,
+            stored is null ? SettingSource.Default : SettingSource.Agency, AtStateMinimum: false, ChangedBy: null);
     }
 
     private IRenderedComponent<Modules.Records.UI.Pages.Admin.Configurations> Render(params AgencySettingDto[] settings)
@@ -156,7 +157,7 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         Assert.Equal(["Left out: photo", "weather"], Cells(ConfigurationKeys.ArrestPrintSectionsOff)[3..5]);
     }
 
-    private sealed class SettingsService : IAgencyConfigurationService
+    internal sealed class SettingsService : IAgencyConfigurationService
     {
         public AgencySettingsView View { get; set; } = new("TX", [], []);
         public ConfigurationImportPreview? Preview { get; set; }
@@ -180,7 +181,7 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
     }
 
     /// <summary>The print logo panel asks for the logo: the agency has none.</summary>
-    private sealed class NoLogoSender : ISender
+    internal sealed class NoLogoSender : ISender
     {
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
             Task.FromResult(default(TResponse)!);
@@ -193,7 +194,7 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
             throw new NotSupportedException();
     }
 
-    private sealed class TexasAgency : IAgencyStateService
+    internal sealed class TexasAgency : IAgencyStateService
     {
         public Modules.Records.Application.Configurations.AgencyStateSettings Current { get; } =
             Modules.Records.Application.Configurations.AgencyStateSettings.From(UsStates.Texas, null, null);
@@ -201,7 +202,7 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         public void Reset() { }
     }
 
-    private sealed class FakeClock : IAgencyClock
+    internal sealed class FakeClock : IAgencyClock
     {
         public DateTime Today => new(2026, 11, 30);
         public DateTime Now => Today.AddHours(9);
