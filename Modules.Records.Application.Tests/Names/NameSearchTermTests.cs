@@ -54,6 +54,7 @@ public sealed class NameSearchTermTests
     [InlineData("Bus Depot", new[] { "BUS", "DEPOT" })] // BU would be the start of too much
     [InlineData("The Company", new[] { "THE", "COMPANY" })] // nothing else: kept
     [InlineData("3M Co", new[] { "M" })] // the word with a digit is text only, so the legal form goes
+    [InlineData("CO2 Supply", new[] { "CO", "SUPPLY" })] // a word with a digit is no legal-form word, whatever its letters
     public void An_organization_is_matched_by_its_words_organization_forms_without_its_legal_form_words(string term, string[] forms)
     {
         var read = Read(term).For(Domain.Common.NameTypes.Business);

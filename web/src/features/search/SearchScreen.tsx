@@ -294,6 +294,11 @@ function KindView({
  */
 function OrganizationTypeFilter({ org, onOrg }: { org: string | undefined; onOrg: (org: string | undefined) => void }) {
   const { types, error } = useOrganizationTypes();
+  // The server finds a type in any letter case, so an address typed as `?org=school` shows its type as chosen too.
+  const selectedKey =
+    org === undefined || org === organizationTypeNotRecorded
+      ? (org ?? '')
+      : (types.find((t) => t.code.toLowerCase() === org.toLowerCase())?.code ?? org);
   return (
     <SelectField
       label="Organization type"
@@ -303,8 +308,7 @@ function OrganizationTypeFilter({ org, onOrg }: { org: string | undefined; onOrg
         { id: organizationTypeNotRecorded, label: 'Type not recorded' },
         ...types.map((t) => ({ id: t.code, label: t.label })),
       ]}
-      // A code from an address the list no longer offers is kept as itself, so the view still says what it holds.
-      selectedKey={org ?? ''}
+      selectedKey={selectedKey}
       onSelectionChange={(key) => onOrg(key || undefined)}
       description={error ? 'The types could not be loaded: reload the page to try again.' : undefined}
     />

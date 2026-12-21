@@ -341,6 +341,22 @@ describe('the search screen', () => {
     expect(screen.queryByRole('button', { name: /Organization type/ })).toBeNull();
   });
 
+  it('shows a type typed into the address in another letter case as chosen', async () => {
+    answer = () => ({ data: result([{ kind: 'Organization', items: [] }], ['Organization']) });
+    mount([
+      {
+        pathname: '/search?kind=Organization&org=school',
+        state: { typedSearch: { search: { term: 'plano', run: 1 } } },
+      },
+    ]);
+    await waitFor(() =>
+      expect(sent).toEqual([
+        { term: 'plano', kind: 'Organization', page: 1, pageSize: 50, organizationType: 'school' },
+      ]),
+    );
+    expect(await screen.findByRole('button', { name: /Organization type/ })).toHaveTextContent('School');
+  });
+
   it('sends "All kinds" when its results are no longer in memory', async () => {
     answer = (body) => ({
       data: result([{ kind: 'Person', items: [item('Person', body.kind ? 2 : 1)], count: 10, countIsCapped: true }]),

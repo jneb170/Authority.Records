@@ -107,17 +107,18 @@ internal sealed class NameSearchSource(string kind, string nameType) : ISearchSo
     private IQueryable<NameReadModel> Names(SearchContext context)
     {
         var jurisdictionId = context.JurisdictionId;
-        var names = context.Db.NameReadModels.AsNoTracking().WhereVisibleTo(context.Access)
-            .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null && n.NameType == nameType);
-        if (nameType == NameTypes.Business)
-        {
-            if (context.OrganizationType is { } type)
-                names = names.Where(n => n.OrganizationTypeCode == type);
-            else if (context.OrganizationTypeNotRecorded)
-                names = names.Where(n => n.OrganizationTypeCode == null);
-        }
+        return context.Names.Findable(OfTheFilteredType(context, context.Db.NameReadModels.AsNoTracking().WhereVisibleTo(context.Access)
+            .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null && n.NameType == nameType)));
+    }
 
-        return context.Names.Findable(names);
+    /// <summary>For organizations, those of the search's type filter, if it has one (1.14 PR 6); every other kind as it is.</summary>
+    private IQueryable<NameReadModel> OfTheFilteredType(SearchContext context, IQueryable<NameReadModel> names)
+    {
+        if (nameType != NameTypes.Business)
+            return names;
+        if (context.OrganizationType is { } type)
+            return names.Where(n => n.OrganizationTypeCode == type);
+        return context.OrganizationTypeNotRecorded ? names.Where(n => n.OrganizationTypeCode == null) : names;
     }
 
     private static string Title(Row r)

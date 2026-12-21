@@ -23,11 +23,11 @@ namespace Modules.Records.Application.Names.Matching;
 /// </param>
 /// <param name="OrganizationKeys">
 /// The key forms an organization is matched by for this word (roadmap 1.13, D9; 1.14 PR 6): its organization form
-/// (<see cref="MatchNormalizer.OrganizationName"/>: "Walgreens" is WALGREEN, "AT&amp;T" is ATANDT), so "Walgreen Co." and
-/// "Walgreens #4412" find each other, then <paramref name="Key"/>, the form every business's keys keep beside the
-/// organization forms (and the only one a business whose keys are not yet rewritten holds, D10). A word whose
-/// organization form is under three letters keeps its plain form only ("Bus" would be BU, "As" A): a key's start that
-/// short is in a large part of the index. Empty for a <paramref name="TextOnly"/> word.
+/// (<see cref="MatchNormalizer.OrganizationName"/>: "Walgreens" is WALGREEN, "AT&amp;T" is ATANDT), which a key must
+/// equal, so "Walgreen Co." and "Walgreens #4412" find each other; then <paramref name="Key"/>, whose start is looked up
+/// as for every name, the form every business's keys keep beside the organization forms (and the only one a business
+/// whose keys are not yet rewritten holds, D10). A word whose organization form is under three letters keeps its plain
+/// form only ("Bus" would be BU, "As" A). Empty for a <paramref name="TextOnly"/> word.
 /// </param>
 /// <param name="IsOrganizationNoise">
 /// A legal-form or article word (<see cref="MatchNormalizer.OrganizationNoiseWords"/>: THE, INC, LLC, CO ...), which an
@@ -141,7 +141,9 @@ internal sealed record NameSearchTerm(
             var textOnly = key.Length == 0 || token.Any(char.IsAsciiDigit);
             words.Add(new NameSearchWord(key, SearchText.Lower(token),
                 !textOnly && key.Length >= SoundexMinimumLetters ? Soundex.Encode(key) : null, surname, textOnly,
-                textOnly ? [] : OrganizationKeysOf(token, key), MatchNormalizer.OrganizationNoiseWords.Contains(key)));
+                textOnly ? [] : OrganizationKeysOf(token, key),
+                // A word with a digit ("CO2", "PC2") is no legal-form word, whatever its letters spell.
+                !textOnly && MatchNormalizer.OrganizationNoiseWords.Contains(key)));
         }
 
         // A year of birth only beside a name word: alone it is no name.
@@ -325,13 +327,17 @@ internal static class NameSearchMatcher
         if (!word.TextOnly)
         {
             var keys = Keys(context, nameType);
-            foreach (var form in Starts(word.KeysFor(nameType)))
-            {
-                var prefix = form + "%";
-                sets.Add(keys.Where(k => EF.Functions.Like(k.LastNameKey, prefix)).Select(k => k.NameId));
-                if (!word.SurnameOnly)
-                    sets.Add(keys.Where(k => k.FirstNameKey != null && EF.Functions.Like(k.FirstNameKey, prefix)).Select(k => k.NameId));
-            }
+            var prefix = word.Key + "%";
+            sets.Add(keys.Where(k => EF.Functions.Like(k.LastNameKey, prefix)).Select(k => k.NameId));
+            if (!word.SurnameOnly)
+                sets.Add(keys.Where(k => k.FirstNameKey != null && EF.Functions.Like(k.FirstNameKey, prefix)).Select(k => k.NameId));
+
+            // An organization's word also matches a key equal to its organization form (1.13 D9): "Walgreens" finds the key
+            // WALGREEN of "Walgreen Co.". Equal, not a start: the form's start would be the start of more than was typed
+            // ("Ross" as ROS% would find Rosa's and Rosewood). Every word of an organization's name is a key of its own, so
+            // a word typed whole meets it.
+            foreach (var form in word.KeysFor(nameType).Where(f => f != word.Key))
+                sets.Add(keys.Where(k => k.LastNameKey == form).Select(k => k.NameId));
         }
 
         // A word of one or two letters (an initial, "Vu") is the start of a key only (A5): as the start of any word of the
@@ -369,13 +375,6 @@ internal static class NameSearchMatcher
 
         return SearchPredicates.Union(sets)!;
     }
-
-    /// <summary>
-    /// The forms whose starts are looked up: a form another one begins is left out (WALGREENS where WALGREEN is looked up),
-    /// since every key it starts the shorter one starts too.
-    /// </summary>
-    private static IEnumerable<string> Starts(IReadOnlyList<string> forms) =>
-        forms.Where(f => !forms.Any(o => o.Length < f.Length && f.StartsWith(o, StringComparison.Ordinal)));
 
     /// <summary>The names one of whose keys the word equals (in any of its forms, an organization's too), the best rank (D4).</summary>
     private static IQueryable<Guid> EqualSet(NameMatchContext context, NameSearchWord word, string? nameType)
