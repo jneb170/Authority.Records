@@ -54,12 +54,19 @@ export function OrganizationPeople({
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(peoplePageSize);
-  const { data, error: readError } = useQuery({
+  const {
+    data,
+    error: readError,
+    isPlaceholderData,
+  } = useQuery({
     ...organizationPeopleQuery(name.id, page, pageSize),
     enabled: unlessDeleted(queryClient, name.id),
     placeholderData: keepPreviousData,
   });
   const rows = data?.items ?? [];
+  // The server answers a page past the end with its last page (a removal can leave the list there): the pager follows
+  // the page it answered, not the one asked for.
+  if (data && !isPlaceholderData && data.pageNumber >= 1 && data.pageNumber !== page) setPage(data.pageNumber);
   const canReadNames = hasPermission(user, Permissions.recordsRead);
   const recorders = canReadNames
     ? [...new Set(rows.map((r) => r.provenance.recordedByUserId).filter((id): id is string => Boolean(id)))].sort()

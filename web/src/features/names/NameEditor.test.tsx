@@ -523,6 +523,30 @@ describe('the name editor', () => {
     expect(saveName.mock.calls[1]?.[1]).toMatchObject({ keepPriorNameUntil: '2026-01-31' });
   });
 
+  it('asks again after the server refuses to keep the prior name, so it can be saved without it (1.13 PR 5b)', async () => {
+    const org = { ...base, nameType: 'Business', lastOrBusinessName: 'Quick Stop', firstName: null } as Name;
+    saveName
+      .mockRejectedValueOnce(
+        new ApiProblem(422, { code: 'name.prior-name.type', detail: 'No prior-name type.' } as never),
+      )
+      .mockResolvedValue({ ...org, version: 'v3', lastOrBusinessName: 'Quick Stop Two' });
+    const u = await open(org);
+    await u.type(screen.getByRole('textbox', { name: /Organization name/ }), ' Two');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    const ask = await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' });
+    await u.click(within(ask).getByRole('button', { name: 'Keep it and save' }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(1));
+
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    const again = await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' });
+    await u.click(within(again).getByRole('button', { name: 'Save without keeping it' }));
+    await waitFor(() => expect(saveName).toHaveBeenCalledTimes(2));
+    expect(saveName.mock.calls[1]?.[1]).toMatchObject({
+      lastOrBusinessName: 'Quick Stop Two',
+      keepPriorNameUntil: null,
+    });
+  });
+
   it('puts a server validation error on its field', async () => {
     saveName.mockRejectedValueOnce(
       new ApiProblem(400, { code: 'validation', errors: { FirstName: ['First name is too long.'] } } as never),

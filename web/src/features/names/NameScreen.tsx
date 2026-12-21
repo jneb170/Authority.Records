@@ -83,6 +83,12 @@ import { OtherAgencyHint } from '../../layout/NotFoundScreen';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** A save refused for the prior name it was asked to keep (roadmap 1.13, D6): `name.prior-name.*`, or its date. */
+const refusesPriorName = (e: unknown) =>
+  e instanceof ApiProblem &&
+  ((e.code?.startsWith('name.prior-name') ?? false) ||
+    Object.keys(e.problem.errors ?? {}).some((key) => key.toLowerCase().endsWith('keeppriornameuntil')));
+
 export function NameScreen({ id }: { id: string }) {
   const valid = uuid.test(id);
   const queryClient = useQueryClient();
@@ -353,6 +359,9 @@ function NameProfile({
       // The save is done; a failed release only leaves the lock to lapse, and is not a failed save.
       await lock.stopEditing().catch(() => undefined);
     } catch (e) {
+      // A refusal of the prior name itself (no prior-name type switched on, a date the server will not take) drops the
+      // answer, so the next save asks again and "Save without keeping it" can be chosen.
+      if (refusesPriorName(e)) setPriorName(undefined);
       const dup = duplicateProblem(e);
       if (dup) {
         setDuplicate(dup);

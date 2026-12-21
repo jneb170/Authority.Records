@@ -34,12 +34,14 @@ export const locationOrganizationsQuery = (locationId: string, page: number, pag
 export function OrganizationsHere({ locationId }: { locationId: string }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(organizationsHerePageSize);
-  const { data, error } = useQuery({
+  const { data, error, isPlaceholderData } = useQuery({
     ...locationOrganizationsQuery(locationId, page, pageSize),
     placeholderData: keepPreviousData,
   });
   const items = data?.items ?? [];
   const total = data?.totalCount ?? 0;
+  // The server answers a page past the end with its last page: the pager follows the page it answered.
+  if (data && !isPlaceholderData && data.pageNumber >= 1 && data.pageNumber !== page) setPage(data.pageNumber);
   return (
     <section className={styles.card} aria-labelledby="organizations-here">
       <h2 id="organizations-here" className={styles.cardTitle}>
