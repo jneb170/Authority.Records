@@ -4,6 +4,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Locations;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -55,15 +56,12 @@ public static class FilingPacketBuilder
     {
         var clock = await CaseCommandSupport.GetClockAsync(db, caseRecord.AgencyId, nowUtc, cancellationToken);
         var zone = clock.TimeZone;
+        var settings = await AgencySettings.ReadAsync(db, caseRecord.AgencyId, cancellationToken);
         // Juvenile age and the disclosure law cited depend on the agency's state.
-        var state = await AgencyStateSettings.GetAsync(db, caseRecord.AgencyId, cancellationToken);
+        var state = AgencyStateSettings.From(settings);
         var adultAge = state.AdultCriminalAge;
         // Times are written on the agency's 24- or 12-hour clock, as its screens show them.
-        var timeDisplay = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.AgencyId == caseRecord.AgencyId && c.Key == ConfigurationKeys.TimeDisplayFormat)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-        var dateTimePattern = TimeDisplayFormats.DateTimePattern(timeDisplay);
+        var dateTimePattern = TimeDisplayFormats.DateTimePattern(settings.Effective(ConfigurationKeys.TimeDisplayFormat));
         // Every printed time carries the abbreviation in force at that instant (#134), so a packet whose times span a
         // daylight-saving change shows CST and CDT where each applies; "Times shown in" alone cannot say which.
         string Local(DateTime utc)

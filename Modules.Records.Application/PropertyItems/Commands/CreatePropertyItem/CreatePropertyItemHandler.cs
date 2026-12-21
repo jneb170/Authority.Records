@@ -1,7 +1,7 @@
 using System.Text.Json;
 using MediatR;
-using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
@@ -81,12 +81,8 @@ public sealed class CreatePropertyItemHandler : IRequestHandler<CreatePropertyIt
         if (gated.Count == 0)
             return [];
 
-        var setting = await _dbContext.AgencyConfigurations
-            .AsNoTracking()
-            .Where(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.PropertyDuplicateMatch)
-            .Select(c => c.Value)
-            .FirstOrDefaultAsync(cancellationToken);
-        var mode = PropertyDuplicateMatchModes.Resolve(setting);
+        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var mode = settings.Effective(ConfigurationKeys.PropertyDuplicateMatch);
         if (mode == PropertyDuplicateMatchModes.Advise)
             return gated; // created at once, and audited as created past these matches
 

@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
@@ -29,10 +30,8 @@ public sealed class GenerateCitationNumHandler : IRequestHandler<GenerateCitatio
         var now = _time.GetUtcNow().UtcDateTime;
         var year = now.Year;
 
-        var config = await _dbContext.AgencyConfigurations
-            .FirstOrDefaultAsync(c => c.AgencyId == agencyId && c.Key == ConfigurationKeys.CitationFormat, cancellationToken);
-
-        var formatTemplate = config?.Value ?? ConfigurationKeys.DefaultCitationFormat;
+        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var formatTemplate = settings.Effective(ConfigurationKeys.CitationFormat)!;
 
         AgencySequenceCounter? counter = null;
 
