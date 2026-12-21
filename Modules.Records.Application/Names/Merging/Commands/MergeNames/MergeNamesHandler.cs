@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Names.Matching;
 using Modules.Records.Application.ProtectionOrders;
 using Modules.Records.Application.Warrants;
@@ -242,6 +243,7 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
 
         await MoveVehiclePersonLinksAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
         var photosMoved = await MovePhotosAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
+        await MoveAttachmentsAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
         await MoveEmployerReferencesAsync(jurisdictionId, survivorId, retiredId, merge, userId, cancellationToken);
         var contactsLeft = await MoveOrganizationContactReferencesAsync(
             jurisdictionId, survivor, retiredId, merge, userId, cancellationToken);
@@ -368,6 +370,39 @@ public sealed class MergeNamesHandler : IRequestHandler<MergeNamesCommand, Merge
         }
 
         return moved;
+    }
+
+    /// <summary>
+    /// The retired name's files move to the survivor (roadmap 1.8, D35), every agency's and removed ones too, as its photos do:
+    /// each takes the next sequence of its own agency's files on the survivor (D11: one agency's numbers never tell of
+    /// another's), keeps the reference it had in <see cref="Attachment.PreviousReference"/>, and is recorded as a merge entry
+    /// holding its old sequence, so the unmerge puts it back under the same reference. Left out of every count a user sees.
+    /// </summary>
+    private async Task MoveAttachmentsAsync(
+        Guid jurisdictionId, Guid survivorId, Guid retiredId, NameMerge merge, Guid userId, CancellationToken cancellationToken)
+    {
+        var files = await _db.Attachments
+            .IgnoreQueryFilters([QueryFilterNames.Agency, QueryFilterNames.SoftDelete])
+            .Where(a => a.JurisdictionId == jurisdictionId && a.OwnerType == AttachmentOwnerTypes.Name
+                        && (a.OwnerId == retiredId || a.OwnerId == survivorId))
+            .ToListAsync(cancellationToken);
+        if (files.All(a => a.OwnerId != retiredId))
+            return;
+
+        // Each agency's next number on the survivor: past its files there and past those an earlier merge moved there and an
+        // unmerge took back, so no reference is reused (D4).
+        var nextOf = (await NameAttachmentSequences.SpentOnSurvivorAsync(_db, survivorId, everyAgency: true, cancellationToken))
+            .ToDictionary(s => s.Key, s => s.Value + 1);
+        foreach (var onSurvivor in files.Where(a => a.OwnerId == survivorId).GroupBy(a => a.AgencyId))
+            nextOf[onSurvivor.Key] = Math.Max(nextOf.GetValueOrDefault(onSurvivor.Key, 1), onSurvivor.Max(a => a.Sequence) + 1);
+        foreach (var file in files.Where(a => a.OwnerId == retiredId).OrderBy(a => a.AgencyId).ThenBy(a => a.Sequence))
+        {
+            var sequence = nextOf.GetValueOrDefault(file.AgencyId, 1);
+            nextOf[file.AgencyId] = sequence + 1;
+            var detail = NameAttachmentSequences.Detail(file.Sequence, sequence);
+            file.MoveToName(survivorId, sequence, merge.Id, userId);
+            merge.Record(NameMergeEntryKinds.Attachment, file.Id, detail);
+        }
     }
 
     /// <summary>
