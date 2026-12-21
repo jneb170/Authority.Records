@@ -491,13 +491,9 @@ Attacked before PR 2 (9 December), against the rulings, the classic retirement p
 
 ### 1.14 Search across all indices
 
-Spec `Documents/specs/1.14-search-across-indices.md`. PR 6 waits for 1.13 PR 3b.
+Spec `Documents/specs/1.14-search-across-indices.md`. Every 1.14 PR is built (PR 6, organizations from the organization index, last), which deleted its packet. No 1.14 packet is left.
 
-Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability items, the classic retirement plan and the MVP split: [1.14-attack-notes](1.14-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 15 December 2026") and the questions, taken as recommended (`Documents/rulings/1.14.md`). It goes when the last 1.14 packet does. PR 6 is not in the MVP (1.13 is deferred).
-
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.14-pr6](1.14-pr6.md) | organizations from the organization index | M | Opus `xhigh` |  | 1.13 PR 2 and 3b |
+Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability items, the classic retirement plan and the MVP split: [1.14-attack-notes](1.14-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 15 December 2026") and the questions, taken as recommended (`Documents/rulings/1.14.md`). It stays, though every 1.14 packet is built and deleted: the specification and `Documents/rulings/1.14.md` cite it.
 
 ### 1.17 Field interviews and field contacts
 

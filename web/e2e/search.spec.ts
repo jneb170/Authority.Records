@@ -53,6 +53,27 @@ test('finds a report by number, a vehicle by plate and a person by name, and ope
   noErrors();
 });
 
+// 1.14 PR 6: an organization is found by another form of its name (the legal-form word left out), and its row says its
+// type and whether it closed (DemoOrganizations.cs: Walgreens, and the video store that closed last year).
+test('finds an organization by another form of its name, with its type and the day it closed', async ({ page }) => {
+  const noErrors = watchForErrors(page);
+  await signInAsVisitor(page);
+  await page.goto('/app/search');
+
+  await searchFor(page, 'Walgreen Company');
+  const organizations = page.getByRole('region', { name: /^Organizations,/ });
+  await expect(organizations.getByRole('link', { name: 'Walgreens', exact: true })).toBeVisible();
+
+  await searchFor(page, 'Downtown Plano Video');
+  const store = page
+    .getByRole('region', { name: /^Organizations,/ })
+    .getByRole('listitem')
+    .filter({ hasText: 'Downtown Plano Video' });
+  await expect(store.getByText('Business', { exact: true })).toBeVisible();
+  await expect(store.getByText(/^Closed on [A-Z][a-z]{2} \d{1,2}, \d{4}$/)).toBeVisible();
+  noErrors();
+});
+
 test('sends a search only when asked: not on focus, not on Back', async ({ page }) => {
   const noErrors = watchForErrors(page);
   await signInAsVisitor(page);

@@ -5,7 +5,8 @@
 // adds no rule. The term is in the history entry's state, never the URL (#342); the kind and page are URL parameters.
 // A search is sent only when the user asks (A7, api.ts): the entry's `run` request, set by the form, "More", the pager
 // and the palette, is sent once and taken off the entry, so Back shows the results still in memory, or asks the user to
-// press Search again.
+// press Search again. Organizations (1.14 PR 6) show their type and closed date, and their own view has a type filter,
+// kept in the URL as a code (`org`), since it is not typed text.
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -17,9 +18,11 @@ import { PageHeader } from '../../components/PageHeader';
 import { Pager } from '../../components/Pager';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
-import { TextField } from '../../components/fields';
+import { SelectField, TextField } from '../../components/fields';
 import { typedSearchState } from '../../components/typedSearch';
 import { formatWallDate } from '../../time/wallClock';
+import { organizationTypeNotRecorded } from '../names/api';
+import { useOrganizationTypes } from '../names/organizations/organizationTypes';
 import {
   kindLabel,
   kindList,
@@ -42,7 +45,13 @@ export const emptyTermMessage = 'Enter something to search for.';
 export function SearchScreen({ params }: { params: SearchScreenParams }) {
   const navigate = useNavigate({ from: '/search' });
   const queryClient = useQueryClient();
-  const search: SearchParams = { term: params.term, kind: params.kind, page: params.page, size: params.size };
+  const search: SearchParams = {
+    term: params.term,
+    kind: params.kind,
+    page: params.page,
+    size: params.size,
+    org: params.org,
+  };
   const { data, error, isFetching } = useQuery(searchQuery(search));
   const hasTerm = search.term !== '';
 
@@ -52,16 +61,16 @@ export function SearchScreen({ params }: { params: SearchScreenParams }) {
 
   // The entry's request to search: sent once, then taken off the entry (replaced, so Back is unchanged), so that coming
   // back to it, or reloading it, never searches by itself. Its error is the query's, shown below.
-  const { run, term, kind, page, size } = params;
+  const { run, term, kind, page, size, org } = params;
   useEffect(() => {
     if (!run) return;
-    if (term) runSearch(queryClient, { term, kind, page, size }).catch(() => undefined);
+    if (term) runSearch(queryClient, { term, kind, page, size, org }).catch(() => undefined);
     void navigate({
       search: (prev: SearchUrl) => prev,
       state: typedSearchState(typedSearchList, term ? { term } : {}),
       replace: true,
     });
-  }, [run, term, kind, page, size, queryClient, navigate]);
+  }, [run, term, kind, page, size, org, queryClient, navigate]);
 
   /**
    * Ask for a search: the term into the entry's state with its request to run, the kind and page into the URL. With
@@ -73,13 +82,20 @@ export function SearchScreen({ params }: { params: SearchScreenParams }) {
     const kept =
       unlessKept &&
       queryClient.getQueryState(
-        searchKeys.run({ term: next.term, kind: next.url.kind, page: next.url.page ?? 1, size: next.url.size ?? 50 }),
+        searchKeys.run({
+          term: next.term,
+          kind: next.url.kind,
+          page: next.url.page ?? 1,
+          size: next.url.size ?? 50,
+          org: next.url.org,
+        }),
       )?.status === 'success';
     const same =
       next.term === params.term &&
       next.url.kind === params.kind &&
       (next.url.page ?? 1) === params.page &&
-      (next.url.size ?? 50) === params.size;
+      (next.url.size ?? 50) === params.size &&
+      next.url.org === params.org;
     void navigate({
       search: next.url,
       state: typedSearchState(typedSearchList, kept ? { term: next.term } : { term: next.term, run: 1 }),
@@ -92,9 +108,15 @@ export function SearchScreen({ params }: { params: SearchScreenParams }) {
   const showKind = (k: SearchKind) => ask({ term: params.term, url: { kind: k } });
   // Back to every kind: usually still in memory from the search that led here.
   const showAll = () => ask({ term: params.term, url: {} }, true);
-  const showPage = (p: number) => ask({ term: params.term, url: { kind: params.kind, page: p, size: sizeInUrl } });
+  const showPage = (p: number) =>
+    ask({ term: params.term, url: { kind: params.kind, page: p, size: sizeInUrl, org: params.org } });
   const showSize = (s: number) =>
-    ask({ term: params.term, url: { kind: params.kind, size: s === 50 ? undefined : s } });
+    ask({ term: params.term, url: { kind: params.kind, size: s === 50 ? undefined : s, org: params.org } });
+  // A type chosen is a new search from its first page (each one is an audit row, D16), never sent for the same type.
+  const showOrg = (o: string | undefined) => {
+    if (o === params.org) return;
+    ask({ term: params.term, url: { kind: params.kind, size: sizeInUrl, org: o } });
+  };
 
   const termError = validationMessage(error);
   const pending = params.run || isFetching;
@@ -102,7 +124,7 @@ export function SearchScreen({ params }: { params: SearchScreenParams }) {
 
   return (
     <>
-      <PageHeader title="Search" meta="Names, businesses, locations, vehicles, property and reports you can open" />
+      <PageHeader title="Search" meta="Names, organizations, locations, vehicles, property and reports you can open" />
       <SearchForm
         term={params.term}
         serverError={pending ? undefined : termError}
@@ -132,9 +154,11 @@ export function SearchScreen({ params }: { params: SearchScreenParams }) {
           kind={params.kind}
           page={params.page}
           size={params.size}
+          org={params.org}
           onAll={showAll}
           onPage={showPage}
           onSize={showSize}
+          onOrg={showOrg}
         />
       ) : (
         <AllKindsView result={result} onMore={showKind} />
@@ -210,23 +234,27 @@ function AllKindsView({ result, onMore }: { result: SearchResult; onMore: (kind:
   );
 }
 
-/** One kind, paged, counted up to the server's cap. */
+/** One kind, paged, counted up to the server's cap; the organizations with their type filter. */
 function KindView({
   result,
   kind,
   page,
   size,
+  org,
   onAll,
   onPage,
   onSize,
+  onOrg,
 }: {
   result: SearchResult;
   kind: SearchKind;
   page: number;
   size: number;
+  org: string | undefined;
   onAll: () => void;
   onPage: (page: number) => void;
   onSize: (size: number) => void;
+  onOrg: (org: string | undefined) => void;
 }) {
   const group = result.groups.find((g) => g.kind === kind);
   return (
@@ -237,6 +265,10 @@ function KindView({
           All kinds
         </Button>
       </div>
+      {/* Only where the organizations were searched: a reader who cannot read names has no such group and no types. */}
+      {kind === 'Organization' && result.searchedKinds.includes('Organization') && (
+        <OrganizationTypeFilter org={org} onOrg={onOrg} />
+      )}
       {!group ? (
         <NothingFound kinds={result.searchedKinds} />
       ) : (
@@ -253,6 +285,29 @@ function KindView({
         </GroupSection>
       )}
     </div>
+  );
+}
+
+/**
+ * The organizations' type (roadmap 1.13, D2), as the Names list offers it: any type, a type, or those whose type is not
+ * recorded. The labels are the server's (GET /names/organization-types).
+ */
+function OrganizationTypeFilter({ org, onOrg }: { org: string | undefined; onOrg: (org: string | undefined) => void }) {
+  const { types, error } = useOrganizationTypes();
+  return (
+    <SelectField
+      label="Organization type"
+      className={styles.filter}
+      options={[
+        { id: '', label: 'Any type' },
+        { id: organizationTypeNotRecorded, label: 'Type not recorded' },
+        ...types.map((t) => ({ id: t.code, label: t.label })),
+      ]}
+      // A code from an address the list no longer offers is kept as itself, so the view still says what it holds.
+      selectedKey={org ?? ''}
+      onSelectionChange={(key) => onOrg(key || undefined)}
+      description={error ? 'The types could not be loaded: reload the page to try again.' : undefined}
+    />
   );
 }
 
@@ -315,6 +370,7 @@ function ResultRow({ item }: { item: SearchItem }) {
             {item.recordNumber}
           </span>
         )}
+        {item.kind === 'Organization' && <OrganizationFacts item={item} />}
         {item.details.map((d) => (
           <span key={d}>{d}</span>
         ))}
@@ -324,6 +380,17 @@ function ResultRow({ item }: { item: SearchItem }) {
         <span className={styles.matched}>Matched: {item.matchedOn}</span>
       </div>
     </li>
+  );
+}
+
+/** An organization's type and, once it closed, the day (roadmap 1.13, D2, D5), as the Names list shows them. */
+function OrganizationFacts({ item }: { item: SearchItem }) {
+  const { labelOf } = useOrganizationTypes();
+  return (
+    <>
+      <span>{item.organizationType ? labelOf(item.organizationType) : 'Type not recorded'}</span>
+      {item.closedOn && <span className={styles.closed}>Closed on {formatWallDate(item.closedOn)}</span>}
+    </>
   );
 }
 
