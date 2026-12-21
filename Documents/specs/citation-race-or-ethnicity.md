@@ -12,7 +12,7 @@ with up to three review rounds, one of them on a model other than Opus. The stop
 ## Progress
 
 - [x] **PR 1: ethnicity on the citation's defendant, the combined category on the Texas form, the complaint line.**
-      Opus 5.5 `xhigh`. Built: #PRNUMBER (see "As built" below; the packet is gone).
+      Opus 5.5 `xhigh`. Built: #817 (see "As built" below; the packet is gone).
 
 ## What the law says (read 20 December 2026)
 
@@ -103,7 +103,7 @@ Made by the attack on 20 December 2026; the owner's answer to its question 2 is 
 
 ## As built
 
-PR 1 (#PRNUMBER), on `master` `77db7c4`.
+PR 1 (#817), on `master` `77db7c4`.
 
 - **The ethnicity.** `EthnicityId` (nullable) on `CitationNameSnapshot` and `ArrestNameSnapshot`, beside `RaceId`, in
   every copy from the name and every save, and on `NameSnapshotInput`, `NameSnapshotDto` and `NameSnapshotRequest`
