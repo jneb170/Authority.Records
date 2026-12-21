@@ -103,6 +103,13 @@ Check the current code before relying on this table.
 | Time | `AgencyTimeZone` | Interfaces exchange local times, UTC, or local with offset. Convert explicitly per interface and test across daylight-saving changes |
 | Configuration and secrets | Environment variables (`deploy/aws/app.env`), user secrets in development | Per-agency interface credentials need encrypted storage. No credentials in tracked files |
 
+**The interface engine (roadmap 1G.0) is specified, not built** (`Documents/specs/1G.0-interface-engine.md`, 21
+December 2026): one message store, monitor, key scheme, release decision by kind of destination and ledger for every
+interface. Design a new interface as a connector of that engine, not as a port of its own, and read the specification's
+"Decisions taken" first: several of this skill's general patterns are narrowed there (a key is not a service identity
+that sends commands; a value the other system owns is kept beside the record; a call for service is kept as
+dispatch's record).
+
 ## Order of work for a new interface
 
 1. Obtain the interface control document, sample messages and the test environment

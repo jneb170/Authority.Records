@@ -231,12 +231,14 @@ Short version of the market research behind this roadmap (sources at the end):
 | 1.26 | Agency configuration and setup: settings catalog with defaults, new-agency setup, export and import | 1 | L | 5 | Done: settings catalog, settings over HTTP, export and import, new-agency setup and its React wizard, print logo (`Documents/specs/1.26-agency-configuration.md`) |
 | 1.27 | Victim pseudonyms on internal records (CCP ch. 58): a statutory duty met on release copies, the internal prints and exports, the internal screens and the audit log | 1 | L | 5 | Done: pseudonyms substituted in release copies (1.19 PR 3), the internal prints and exports (1.19 PR 6) and the internal screens for users without `records.pseudonym` (holders see the true name, audited; 1.27 PR 1 and PR 2), with the incident's description wherever it is listed, vehicles on reports, the release workbench and a correction of text naming a victim; the audit log withholds the text of rows tied to such an incident from non-holders and does not search it, a withdrawal moves the versions of the report and its narratives, and a release copy withholds a protected person's dates of birth (1.27 PR 3); the NIBRS victim and offender segments and the person, vehicle and property entries carry the incident's version, so a form of one loaded before a withdrawal is refused too (the 1.27 follow-up); the owner's rulings keep the true name on an arrest's and a protection order's own screens, a name's own page, and a vehicle's and a location's own pages; the search box, the Names search and list (with its export and pickers) leave a protected victim out for non-holders, and show a holder the true name, audited, with the typed name kept only as its token (1.14 PR 3b) |
 | 1.28 | Custom report builder: allow-listed fields, filters, grouping, saved and shared reports, print and CSV | 1 | L | 5 | Built (`Documents/specs/1.21-reports.md`, with 1.21): the back end (PR 7), its PDF and CSV files (PR 7b), the React builder with saved reports, sharing and code groups (PR 8), and its officer and investigator filters with saved charges named (Q2) |
+| 1G.0 | Interface engine: the shared layer every interface uses (connections, message store, keys, release decision, ledger) | 1G | XL | 5 | Specified (`Documents/specs/1G.0-interface-engine.md`, 23 build PRs, thirteen of them this item's own); not built |
 | 1G.1 | NCIC, TCIC and TLETS queries | 1G | XL | 5 | Not built |
 | 1G.2 | CAD interface | 1G | L per vendor | 5 | `CFSNum` field only |
 | 1G.3 | Texas NIBRS certification with DPS | 1G | XL | 5 | Not started |
 | 1G.4 | Criminal history reporting to DPS (TRN, fingerprints) | 1G | XL | 4 | Not built |
 | 1G.5 | Crash reports through TxDOT CRIS | 1G | XL | 3 | Not built |
 | 1G.6 | Electronic filing with the prosecutor | 1G | L per county | 4 | Packet export exists |
+| 1G.7 | Jail booking interface: the arrest sent for booking, the booking number back | 1G | L per jail system | 4 | Specified with 1G.0 (its PRs 12a to 13, against a simulator); not built |
 | 2.1 | Driver's licence barcode scan to prefill | 2 | S | 4 | Built on the classic new-name page: a scan prefills a new name (#202). Not on citations or in the React app |
 | 2.2 | "My work" queue | 2 | S | 4 | Built: the React home lists the user's drafts, the reports returned to them and the records they last created or changed, kept after a colleague's later change (`GET /api/v1/me/recent-work`), beside the review queues and the case counts, and their own open locks (`GET /api/v1/me/locks`: incidents, arrests, citations, names, locations, narratives, property, vehicles, protection orders and warrants, each with when the lock was last renewed and when it lapses, a link to the record where it has a React screen (not narratives or vehicles yet) and Release through the record's own release route, which checks ownership; every lockable type is listed) |
 | 2.3 | Per-record access log ("who viewed this") | 2 | S | 4 | Unblocked: the 1.4 audit records the records each request touched (`AuditEntrySubjects`); no per-record tab yet |
@@ -256,6 +258,7 @@ Short version of the market research behind this roadmap (sources at the end):
 | 3.8 | Prosecutor portal | 3 | L | 4 | Filing packet exists |
 | 3.9 | Turnkey hosted tier for small agencies | 3 | L | 5 | Needs 1.6 |
 | 3.10 | Offline field reporting | 3 | XL | 4 | Needs decision D1 |
+| 3.11 | Customization layers: one catalog of settings held by the product, the state, the region, the agency, a role and a user | 3 | XL | 4 | Specified (`Documents/specs/3.11-customization-layers.md`, sixteen build PRs); not built |
 | 4.1 | Crime analysis: comparisons, hot spots, repeat locations | 4 | L | 4 | Not built |
 | 4.2 | Use-of-force and pursuit reports | 4 | L | 4 | Not built |
 | 4.3 | Complaints and internal affairs | 4 | L | 3 | Not built |
@@ -1032,12 +1035,14 @@ agency is usually what gets us access.
 
 | ID | Feature | Outside party | What to do now |
 |---|---|---|---|
+| 1G.0 | Interface engine | None for the engine itself: it is the port, the fake and the operator screens every item below shares | Build it first (`Documents/specs/1G.0-interface-engine.md`): the first release is the file import of 4.6 and our own call-for-service contract, on simulators |
 | 1G.1 | NCIC, TCIC and TLETS queries and entry | Texas DPS; a certified message switch provider | Port and fake; NCIC code tables (merged in #180); query screens against the fake |
-| 1G.2 | CAD interface: incidents created from calls for service | The agency's CAD vendor | Port and fake; start with 4.6 (file import). Inbound calls use the API (1.25) |
+| 1G.2 | CAD interface: incidents created from calls for service | The agency's CAD vendor | Port and fake; start with 4.6 (file import). Inbound calls arrive on the engine's own routes for systems with a key (1G.0, D25), not the signed-in API (1.25) |
 | 1G.3 | Texas NIBRS certification | Texas DPS UCR | Finish 1.15 against published specifications first |
 | 1G.4 | Criminal history reporting to DPS (TRN, fingerprints, dispositions) | Texas DPS; Livescan vendor | Carry the TRN and TRS fields on arrests (see the `texas-arrest-to-court` skill) |
 | 1G.5 | Crash reports through TxDOT CRIS | TxDOT | Low urgency: Texas agencies can enter CR-3 reports in CRIS directly. Link a CRIS crash ID to the incident |
 | 1G.6 | Electronic filing with the prosecutor | County or district attorney's system | 3.8 (prosecutor portal) covers counties without a system |
+| 1G.7 | Jail booking interface | The county's or the agency's jail system | The arrest-for-booking message, the release decision and a jail simulator (1G.0's PRs 12a to 13). Does not need the booking record (1.22) |
 
 ## Tier 2: Easy wins
 
@@ -1203,6 +1208,23 @@ when connected, with conflict handling against record locks. Blazor Server canno
 so it needs a separate field client that talks to the API (1.25). Decide D1 before
 building more field screens.
 
+### 3.11 Customization layers
+
+Effort XL · Value 4 · Depends on: builds on 1.26, 1.3R; gains list columns when 1.23's lists land
+
+**Why.** A county or a group of agencies on one system wants shared defaults and a few values every agency must keep;
+an agency wants each role to start on its own work; a person wants their own shortcuts and starting screen wherever
+they sign in. Today the product, the state and the agency are layers, the region is nine fixed columns, six of which
+any agency's administrator can change, and nothing is held per role.
+
+**Scope.** Six layers (base, state, region, agency, role, user) over the settings catalog of 1.26: each setting
+declares the layers that may hold it, a value is kept at the layer that chose it, and every screen says where the
+value in use came from. The region (the existing jurisdiction) sets defaults and locks, with its own permission and
+audit rows, and publishes picklists to its agencies. The role and user layers hold experience only (starting screen,
+shortcuts, theme, density, templates) and are read through a reader no rule can use. State packs wait for a second
+state. Specified in `Documents/specs/3.11-customization-layers.md`; the owner's plan and rulings are in
+`Documents/rulings/3.11.md`. Field positions, labels and custom fields per layer (4.11) are not part of it.
+
 ## Tier 4: Worthwhile middle ground
 
 Not standard, not easy wins, not decisive, but each is worth building when a pilot agency
@@ -1215,7 +1237,7 @@ asks for it or when the tiers above are done.
 | 4.3 | Complaints and internal affairs | L | 3 | Strictest access rules; separate from officers' ordinary records. Its module is limited to the internal affairs unit by default (1.3), and the agency can change which units |
 | 4.4 | Notifications in-app and by email | M | 3 | Returned reports, assignments, overdue tasks, expiring deadlines |
 | 4.5 | Single sign-on (OpenID Connect or SAML) and phishing-resistant MFA (WebAuthn) | M | 3 | Larger agencies expect city SSO |
-| 4.6 | Calls-for-service import from a CAD export file | M | 3 | Prefills incidents before a full CAD interface (1G.2) exists |
+| 4.6 | Calls-for-service import from a CAD export file | M | 3 | Prefills incidents before a full CAD interface (1G.2) exists. Specified with the interface engine (1G.0, its PRs 5a and 10) |
 | 4.7 | Links to body camera and digital evidence | M | 3 | Store external evidence IDs and links; no media storage (see 6.2) |
 | 4.8 | Photo lineup builder | M | 3 | From mugshots, with fillers and administration records following the agency's eyewitness identification policy |
 | 4.9 | Public transparency portal and open data | M | 3 | Aggregated, small counts suppressed, locations generalized to block level |

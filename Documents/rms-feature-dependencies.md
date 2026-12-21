@@ -297,6 +297,7 @@ holds the full matrix of all items, including tiers 1G, 5 and 6.
 | 3.7 Texas compliance pack (stage 1) |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  | E |  |
 | 3.8 Prosecutor portal |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  | G | B |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 3.9 Turnkey hosted tier |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  | B |  |  |  |
+| 3.11 Customization layers |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |
 | 4.2 Use-of-force and pursuit reports |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 4.10 Explicit cross-agency sharing |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | 4.11 Agency-defined custom fields |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | B |  |  |  |
@@ -497,7 +498,7 @@ dependency on this one.
 | 1.1 | Supervisor report review and approval | 1 | 5 | M | Incidents | #123 |  | 1.3 | 2.6, 3.5, 3.6 |
 | 1.2 | NIBRS completion | 1 | 5 | L | NIBRS | P181, #126 | #134 | P183 | 1.10N, 1.15, 1.21 |
 | 1.3 | Permissions and default roles | 1 | 5 | L | Security | D5 |  | 1.12 | 1.3R, 3.8, 4.3, 4.10 |
-| 1.3R | Role editor and unit setup | 1 | 4 | M | Security | 1.3 |  |  |  |
+| 1.3R | Role editor and unit setup | 1 | 4 | M | Security | 1.3 |  |  | 3.11 |
 | 1.4 | Complete audit | 1 | 5 | M | Security |  |  |  | 2.3 |
 | 1.5 | Session and password hardening | 1 | 4 | S | Security |  |  |  |  |
 | 1.6D | PostgreSQL for production and demo | 1 | 5 | M | Persistence | D2 |  |  | 1.6I |
@@ -523,14 +524,16 @@ dependency on this one.
 | 1.23 | Field-usable layout | 1 | 4 | M | Platform | #132 |  |  | 3.10 |
 | 1.24 | Administrative modules | 1 | 2 | L | New modules |  |  | 1.3 |  |
 | 1.25 | Authenticated HTTP API over the MediatR requests | 1 | 4 | L | API |  | 1.3, 1.4, 1.6 |  | 1G.2, 3.10, 6.1 |
-| 1.26 | Agency configuration and setup | 1 | 5 | L | Configuration |  |  | 1.3R | 3.9, 4.11 |
+| 1.26 | Agency configuration and setup | 1 | 5 | L | Configuration |  |  | 1.3R | 3.9, 3.11, 4.11 |
 | 1.28 | Custom report builder | 1 | 5 | L | NIBRS | 1.21, 1.7 | 1.3 |  |  |
+| 1G.0 | Interface engine | 1G | 5 | XL | Interfaces | 1.25, 1.3, 1.4 | 1.6 |  | 1G.2, 1G.7, 4.6 |
 | 1G.1 | NCIC, TCIC, TLETS queries (external) | 1G | 5 | XL | Interfaces | P180 | 1.6 | 1.16, 1.14 |  |
-| 1G.2 | CAD interface (external) | 1G | 5 | L | Interfaces | 1.25 | 1.6 | 4.6 |  |
+| 1G.2 | CAD interface (external) | 1G | 5 | L | Interfaces | 1.25, 1G.0 | 1.6 | 4.6 |  |
 | 1G.3 | Texas NIBRS certification (external) | 1G | 5 | XL | Interfaces | 1.15 |  |  |  |
 | 1G.4 | Criminal history reporting to DPS (external) | 1G | 4 | XL | Interfaces |  | 1.6 |  |  |
 | 1G.5 | Crash reports through CRIS (external) | 1G | 3 | XL | Interfaces |  |  |  |  |
 | 1G.6 | Electronic filing with prosecutor (external) | 1G | 4 | L | Interfaces |  | 1.6 |  |  |
+| 1G.7 | Jail booking interface (external) | 1G | 4 | L | Interfaces | 1G.0 | 1.6 | 1.22 |  |
 | 2.1 | Driver licence barcode prefill | 2 | 4 | S | UX |  |  |  |  |
 | 2.2 | "My work" queue | 2 | 4 | S | UX |  |  | 1.1 |  |
 | 2.3 | Per-record access log | 2 | 4 | S | Security | 1.4 |  |  |  |
@@ -550,12 +553,13 @@ dependency on this one.
 | 3.8 | Prosecutor portal | 3 | 4 | L | Prosecutor | 1.3, 1.7 | 1.6 |  |  |
 | 3.9 | Turnkey hosted tier | 3 | 5 | L | Platform | 1.6, 1.26 |  |  |  |
 | 3.10 | Offline field reporting | 3 | 4 | XL | Platform | D1, 1.23, 1.25 |  |  |  |
+| 3.11 | Customization layers | 3 | 4 | XL | Configuration | 1.26, 1.3R |  | 1.23 |  |
 | 4.1 | Crime analysis | 4 | 4 | L | NIBRS | 1.21 |  | 1.12 |  |
 | 4.2 | Use-of-force and pursuit reports | 4 | 4 | L | New modules |  | 1.3 |  |  |
 | 4.3 | Complaints and internal affairs | 4 | 3 | L | Security | 1.3 |  |  |  |
 | 4.4 | Notifications | 4 | 3 | M | UX |  |  | 1.1 |  |
 | 4.5 | SSO and WebAuthn | 4 | 3 | M | Security |  |  |  |  |
-| 4.6 | Calls-for-service file import | 4 | 3 | M | Interfaces |  |  | 1.25 |  |
+| 4.6 | Calls-for-service file import | 4 | 3 | M | Interfaces | 1G.0 |  | 1.25 |  |
 | 4.7 | Body camera and evidence links | 4 | 3 | M | Evidence |  |  | 1.11 |  |
 | 4.8 | Photo lineup builder | 4 | 3 | M | New modules |  |  |  |  |
 | 4.9 | Transparency portal and open data | 4 | 3 | M | NIBRS | 1.21 | 1.3 |  |  |

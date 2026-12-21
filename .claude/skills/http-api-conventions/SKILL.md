@@ -162,6 +162,8 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
   numbers ranks the same way.
 - **Not built yet:** per-agency client credentials for systems (CAD, other agencies).
   When they come, the tenant comes from the credential, never from the request.
+  Specified, not built: the interface engine's keys (`Documents/specs/1G.0-interface-engine.md`, D25, D28), which
+  reach only its own route group `/api/v1/systems` and none of the routes this skill describes.
 
 ## Permissions: reuse, never re-implement
 
