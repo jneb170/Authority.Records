@@ -156,7 +156,8 @@ public static class NibrsApiEndpoints
             .WithSummary("The NIBRS code lists and the rules an incident's offense, victim and offender editors follow")
             .WithDescription("Needs incident.read. The FBI's values of each data element with their meanings (DE 4, 6 to 13, 25 to 35), "
                 + "how many values each element takes and which stand alone, which fields each Group A offense uses, and the segment "
-                + "limits: the tables the saves and the NIBRS check apply, so a screen holds no NIBRS rule of its own. texas (the "
+                + "limits (with the victim types that link a person or an organization, and the victim type suggested for each "
+                + "organization type): the tables the saves and the NIBRS check apply, so a screen holds no NIBRS rule of its own. texas (the "
                 + "Segment 9 sex offense codes, and Segment 8's field types, lab drug types and precursor measurements) is null for an "
                 + "agency whose state has no Texas DPS addendum. The incident's findings "
                 + "stay in GET /incidents/{id}/nibrs.");
@@ -228,13 +229,16 @@ public static class NibrsApiEndpoints
             .WithSummary("Add a victim (Victim Segment) to the incident")
             .WithDescription("Needs incident.write. " + Locks + " 201 with the victim's id. victimType (DE 25) is required. offenseCodes "
                 + "must be the incident's offenses and each relationship's offender one of its numbered offenders (422). nameId links a "
-                + "person of the name index (an individual or officer victim only): blank age, sex, race and ethnicity then take the name "
-                + "record's values as of the incident date. Linking a name needs name.read; without it, or for a name not in the index, "
-                + "the answer is a 422.");
+                + "person of the name index to an individual or officer victim (I, L): blank age, sex, race and ethnicity then take the name "
+                + "record's values as of the incident date. It links an organization to a business, financial institution, government, "
+                + "religious organization or other victim (B, F, G, R, O, the code lists' organizationVictimTypes), and nothing is "
+                + "read from it; a society/public or unknown victim links no name. A name of the other kind is a 422. Linking a name "
+                + "needs name.read; without it, or for a name not in the index, the answer is a 422.");
         incident.MapPut("/victims/{victimId:guid}", UpdateVictimAsync).Produces(StatusCodes.Status204NoContent)
             .WithSummary("Replace a victim")
-            .WithDescription("Needs incident.write. " + Locks + " Every field is replaced, blank descriptors refilled from a linked name as "
-                + "on adding. Moving the link to another name needs name.read (422); without it a save that keeps the link copies "
+            .WithDescription("Needs incident.write. " + Locks + " Every field is replaced, blank descriptors refilled from a linked person as "
+                + "on adding, and the link must be of the kind the victim's type takes, as on adding (a new type with the link kept is "
+                + "a 422 when the kinds differ). Moving the link to another name needs name.read (422); without it a save that keeps the link copies "
                 + "nothing from the name. openedNameId is the nameId you were shown: a link moved to someone else since is a 422 "
                 + "nibrs.name.changed. expectedVersion is the victim's incidentVersion as you read it: a save over a newer version of "
                 + "the incident (one a victim's pseudonym was withdrawn from since, say) is a 409 concurrency; left out, it is not "

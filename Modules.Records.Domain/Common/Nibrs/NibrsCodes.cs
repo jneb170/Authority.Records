@@ -291,6 +291,27 @@ public static partial class NibrsCodes
     /// </summary>
     public static readonly IReadOnlySet<string> PersonVictimTypes = new HashSet<string> { VictimIndividual, VictimLawEnforcement };
 
+    /// <summary>
+    /// The DE 25 types that are organizations (B, F, G, R, O): their victim can be linked to an organization of the name index
+    /// (roadmap 1.13, D17), and nothing is read from it into the segment. Society/Public (S) and Unknown (U) link nothing.
+    /// </summary>
+    public static readonly IReadOnlySet<string> OrganizationVictimTypes = new HashSet<string> { "B", "F", "G", "R", "O" };
+
+    /// <summary>
+    /// The DE 25 type suggested for an organization of each type (<see cref="OrganizationTypes"/>; roadmap 1.13, D17): a school
+    /// or a health care organization is a government's when public and a business when private, which the officer knows and
+    /// the record does not, so it has none, nor does a club, society or association, or "Other". A suggestion only: the
+    /// screen pre-selects it when no type is chosen, and no server rule picks DE 25.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> SuggestedVictimTypes = new Dictionary<string, string>
+    {
+        [OrganizationTypes.Business] = "B",
+        [OrganizationTypes.FinancialInstitution] = "F",
+        [OrganizationTypes.Government] = "G",
+        [OrganizationTypes.LawEnforcementAgency] = "G",
+        [OrganizationTypes.Religious] = "R",
+    };
+
     public static readonly NibrsCodeList VictimType = new("DE 25", "Type of Victim",
     [
         C("I", "Individual"),

@@ -297,6 +297,10 @@ public sealed class RecordVisibilityCoverageTests
         // same for every reader, so past their scope and restrictions; it counts official-role entries, and nothing of those
         // records is read or shown (D15: counts are not reduced).
         ["Incidents/Nibrs/IncidentNibrsProperty.cs"] = 1,
+        // A name's change of kind is refused while a NIBRS segment of any agency's incident, a restricted one too, links it
+        // or a name merged into it (roadmap 1.13, D2, D17); only ids are read, and the refusal names an incident only when
+        // the caller may open it and see the person there.
+        ["Incidents/Nibrs/NibrsNameLinkKinds.cs"] = 1,
     };
 
     private static readonly Regex VisibilityLift = new(@"QueryFilterNames\.Visibility\b", RegexOptions.Compiled);

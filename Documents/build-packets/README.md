@@ -123,7 +123,7 @@ No unbuilt dependency at `b3c335b`:
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 2. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) needs nothing.
-- **Since #625 merged:** 1.10N PR 6 is #627. 1.13 PR 6 needs 1.13 PR 2.
+- **Since #625 merged:** 1.10N PR 6 is #627.
 - **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
   PR that does is PR 7, after PR 5 has put the workflow's stub on `master` and the owner has done the setup step.
 - **1.6:** PR 2 (the control matrix), PR 3 (3a, field protection), PR 4 and PR 5. None needs AWS or a pilot agency.
@@ -135,7 +135,7 @@ No unbuilt dependency at `b3c335b`:
 
 - **1.3 PR 7 before most of 1.3R** (built: #704 to #708). 1.3R PR 4 (its preview half) and 5a needed its separation
   catalogue and `SetUserRolesCommand`; 5b, 5c, 6, 7 and 8a follow from those two.
-- **1.13 PR 3b before 1.14 PR 6**; **1.14 PR 3a before 1.17 PR 9**; **1.14 PR 3b before 1.17 PR 4b** if
+- **1.13 PR 3b before 1.14 PR 6** (3b is built, #796); **1.14 PR 3a before 1.17 PR 9**; **1.14 PR 3b before 1.17 PR 4b** if
   4b is to carry the protected-name exclusion (otherwise whichever lands second adds it). Since 20 December:
   1.14 PRs 3a and 3b are on `master`, and the exclusion is 1.17 PR 4c's (the contact search moved there).
 - **1.20 PR 9 and 1.17 PR 6:** 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
@@ -259,7 +259,7 @@ Counts are packets whose "Files" list names the file.
 | `.github/workflows/a11y.yml`, `web/playwright.config.ts` | 2 | 1.23 PR 2 (built: a `Layout` job, two Playwright projects); PR 6 (`web/playwright.config.ts` only: the projects' matches) |
 | `ARCHITECTURE.md` and its detail files (`Documents/architecture/`, the API and front-end skills' `references/as-built.md`), the roadmap, the item's specification | all | every build PR ticks its Progress line and updates what it made untrue. `ARCHITECTURE.md` is a map (12 December): where a packet says to update it or add a section to it, the detail goes in the spec's "As built" section and the area map; the detail files its index names are only corrected where the change makes them untrue, and the map changes only for a new project, pattern or index row (`CLAUDE.md`, "Architecture overview") |
 
-Lanes that seldom meet, for choosing what to run side by side: **NIBRS** (1.10N, 1.15, 1.13 PR 6);
+Lanes that seldom meet, for choosing what to run side by side: **NIBRS** (1.10N, 1.15);
 **access** (1.3 PR 7, 1.3R); **sign-in** (1.5; shares the accounts database with 1.3R PR 5b onward);
 **audit** (1.20 PR 9); **court orders** (1.20); **indexes** (1.12, 1.13, then 1.14);
 **new modules** (1.11, 1.17, 1.8: new folders, meeting others only in the shared files above);
@@ -485,13 +485,9 @@ Attacked before PR 2 (9 December): [1.12-attack-notes](1.12-attack-notes.md), wi
 
 Spec `Documents/specs/1.13-organization-index.md`. Shares `Locations`, `Names` and the location screen with 1.12: run one of the two items at a time, or accept the re-applies the packets name.
 
-| Packet | PR | Size | Model, effort | Split | After |
-|---|---|---|---|---|---|
-| [1.13-pr3b](1.13-pr3b.md) | matching | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (both built) |
-| [1.13-pr4](1.13-pr4.md) | contacts, the people view and organizations at a location | L | Opus `xhigh` | proposed | 1.13 PR 2 and 3a (not 3b) |
-| [1.13-pr6](1.13-pr6.md) | organizations as NIBRS victims | M | Opus `xhigh` |  | 1.13 PR 2 |
+Every packet is built and deleted: PR 3b (#796), PR 4 (#797) and PR 6 (organizations as NIBRS victims). What each built is in the specification's "As built" sections.
 
-Attacked before PR 2 (9 December), against the rulings, the classic retirement plan, 1.6I, 1.20, 1.15, 1.12 and classic B0: [1.13-attack-notes](1.13-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 9 December 2026"), the build order and the questions open for the owner. It goes when the last 1.13 packet does.
+Attacked before PR 2 (9 December), against the rulings, the classic retirement plan, 1.6I, 1.20, 1.15, 1.12 and classic B0: [1.13-attack-notes](1.13-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 9 December 2026"), the build order and the questions open for the owner. It stays, though every 1.13 packet is built and deleted: the specification and `Documents/rulings/1.13.md` cite it.
 
 ### 1.14 Search across all indices
 

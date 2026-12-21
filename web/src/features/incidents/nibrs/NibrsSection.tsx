@@ -521,7 +521,9 @@ export function NibrsSection({
           />
         )}
         onAdd={() => openEditor({ kind: 'victim', key: 'new', base: '', form: newVictimForm(nibrs, codes) })}
-        onEdit={(v) => openEditor({ kind: 'victim', key: v.id, base: entrySnapshot(v), form: victimFormFrom(v) })}
+        onEdit={(v) =>
+          openEditor({ kind: 'victim', key: v.id, base: entrySnapshot(v), form: victimFormFrom(v, codes) })
+        }
         onRemove={(v) => setRemoval(segmentRemoval('victim', v.id, `victim ${v.sequenceLabel}`, ''))}
       />
 
@@ -1022,7 +1024,7 @@ function NameOf({
   const beside = pseudonym && nameId ? ` (pseudonym on file: use ${pseudonym} on anything that leaves)` : '';
   return nameId ? (
     <>
-      <Link to="/names/$nameId" params={{ nameId }}>
+      <Link className="standaloneLink" to="/names/$nameId" params={{ nameId }}>
         {name}
       </Link>
       {beside}

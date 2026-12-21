@@ -17,6 +17,7 @@ import {
   setSlot,
   slotCount,
   slotOptions,
+  suggestedVictimType,
   toOffenderDetails,
   toOffenseDetails,
   toVictimDetails,
@@ -25,6 +26,7 @@ import {
   victimFormFrom,
   victimTypeOptions,
   withName,
+  withOrganization,
   type OffenseForm,
   type VictimForm,
 } from './forms';
@@ -310,7 +312,97 @@ describe('a victim', () => {
         relationships: [{ offenderSequenceNumber: 1, code: 'SE' }],
       },
     } as NibrsVictim;
-    expect(victimFormFrom(v)).toMatchObject({ nameId: 'name-7', openedNameId: 'name-7', relationships: { 1: 'SE' } });
+    expect(victimFormFrom(v, lists)).toMatchObject({
+      nameId: 'name-7',
+      openedNameId: 'name-7',
+      relationships: { 1: 'SE' },
+    });
+  });
+});
+
+describe('an organization victim (1.13 D17)', () => {
+  const store = { id: 'org-1', label: 'Walgreens', organizationType: 'Business' };
+
+  it('suggests the type the code lists map the organization type to, in any letter case, and none for the rest', () => {
+    expect(suggestedVictimType(lists, 'Business')).toBe('B');
+    expect(suggestedVictimType(lists, 'financialinstitution')).toBe('F');
+    expect(suggestedVictimType(lists, 'LawEnforcementAgency')).toBe('G');
+    expect(suggestedVictimType(lists, 'Religious')).toBe('R');
+    expect(suggestedVictimType(lists, 'School')).toBeUndefined();
+    expect(suggestedVictimType(lists, null)).toBeUndefined();
+  });
+
+  it('takes the suggested type only while the officer has not chosen one, and blank when none is suggested', () => {
+    const fresh = newVictimForm(emptyNibrs(), lists);
+    expect(fresh).toMatchObject({ type: 'I', typeChosen: false });
+    expect(withOrganization(fresh, store, lists)).toMatchObject({
+      type: 'B',
+      organizationId: 'org-1',
+      organizationLabel: 'Walgreens',
+    });
+    const school = withOrganization(fresh, { id: 'org-2', label: 'Plano ISD', organizationType: 'School' }, lists);
+    expect(school.type).toBe('');
+    expect(ids(victimTypeOptions(school, victimFields(school, lists), lists))[0]).toBe('');
+
+    const chosen = { ...fresh, type: 'G', typeChosen: true };
+    expect(withOrganization(chosen, store, lists).type).toBe('G');
+    expect(
+      withOrganization({ ...chosen, organizationId: 'org-1', organizationLabel: 'Walgreens' }, null, lists),
+    ).toMatchObject({
+      type: 'G',
+      organizationId: null,
+      organizationLabel: null,
+    });
+    expect(ids(victimTypeOptions(chosen, victimFields(chosen, lists), lists))).not.toContain('');
+  });
+
+  it('is not offered to a victim whose linked name is withheld from the user, which keeps its kind', () => {
+    const assault = victimFields({ type: 'I', offenseCodes: ['13A'], circumstances: [] }, lists);
+    expect(ids(victimTypeOptions({ type: 'I', nameWithheld: true }, assault, lists))).toEqual(['I', 'L']);
+    expect(ids(victimTypeOptions({ type: 'B', nameWithheld: true }, assault, lists))).toEqual([
+      'B',
+      'F',
+      'G',
+      'R',
+      'O',
+    ]);
+    expect(ids(victimTypeOptions({ type: 'I' }, assault, lists))).toContain('B');
+  });
+
+  it('sends the organization on an organization type, the person on a person type, and neither on S or U', () => {
+    const nibrs = emptyNibrs();
+    const both = {
+      ...newVictimForm(nibrs, lists),
+      nameId: 'person-1',
+      organizationId: 'org-1',
+      offenseCodes: ['220'],
+      age: '30',
+    };
+    for (const type of ['B', 'F', 'G', 'R', 'O']) {
+      expect(toVictimDetails({ ...both, type }, nibrs, lists)).toMatchObject({ nameId: 'org-1', age: null });
+    }
+    expect(toVictimDetails({ ...both, type: 'I' }, nibrs, lists)).toMatchObject({ nameId: 'person-1', age: '30' });
+    expect(toVictimDetails({ ...both, type: 'S' }, nibrs, lists).nameId).toBeNull();
+    expect(toVictimDetails({ ...both, type: 'U' }, nibrs, lists).nameId).toBeNull();
+  });
+
+  it('is edited with its link in the organization field, and a type it was saved with counts as chosen', () => {
+    const v = {
+      id: 'v-2',
+      sequenceNumber: 2,
+      sequenceLabel: '002',
+      nameDisplay: 'Walgreens',
+      nameRecordNumber: 9,
+      details: { victimType: 'B', nameId: 'org-1', offenseCodes: ['220'] },
+    } as NibrsVictim;
+    expect(victimFormFrom(v, lists)).toMatchObject({
+      nameId: null,
+      nameLabel: null,
+      organizationId: 'org-1',
+      organizationLabel: 'Walgreens',
+      openedNameId: 'org-1',
+      typeChosen: true,
+    });
   });
 });
 

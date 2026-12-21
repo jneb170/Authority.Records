@@ -3,7 +3,7 @@
 // or the element's maximum), a set of boxes, and the person fields a victim and an offender share with the name link.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { UserCheck, UserPlus, X } from 'lucide-react';
+import { Building2, UserCheck, UserPlus, X } from 'lucide-react';
 import { ApiProblem, ProblemCodes } from '../../../api/problems';
 import { Button } from '../../../components/Button';
 import { CheckboxField, SelectField, TextField } from '../../../components/fields';
@@ -12,6 +12,7 @@ import { ProblemMessage } from '../../../components/ProblemMessage';
 import { StatusMessage } from '../../../components/StatusMessage';
 import { NameSearch } from '../../arrests/ArresteePicker';
 import { NewNameDialog } from '../../arrests/NewNameDialog';
+import { BusinessPicker } from '../../names/profile/BusinessPicker';
 import type { NibrsCodeList, NibrsCodeLists } from './api';
 import {
   ageHint,
@@ -325,6 +326,126 @@ export function NameLink({
             focusAfterDialog(() => document.getElementById(searchId));
           }}
         />
+      )}
+    </div>
+  );
+}
+
+/** An organization linked to a victim: what the link chooses and how it suggests the victim's type (roadmap 1.13, D17). */
+export interface ChosenOrganization {
+  id: string;
+  label: string;
+  organizationType?: string | null | undefined;
+}
+
+/**
+ * The organization of the name index a business, financial institution, government, religious organization or other victim
+ * is linked to (roadmap 1.13, D17): the report's own organizations first, then a search of the index's organizations, both
+ * needing name.read. Nothing is copied from the organization into the segment. While the victim's type is not the user's
+ * (`suggests`), linking one chooses the type its own type suggests (the editor's `withOrganization`).
+ */
+export function OrganizationLink({
+  idPrefix,
+  organizationId,
+  organizationLabel,
+  nameWithheld,
+  canSearch,
+  suggests,
+  fromReport = [],
+  onChange,
+  onActivity,
+}: {
+  idPrefix: string;
+  organizationId: string | null;
+  organizationLabel: string | null;
+  nameWithheld?: boolean | undefined;
+  canSearch: boolean;
+  /** The victim's type is still the form's, so linking an organization sets it. */
+  suggests: boolean;
+  /** The report's own organizations that can be linked here (reportPersonChoices with organizations). */
+  fromReport?: readonly ReportPersonChoice[];
+  onChange: (organization: ChosenOrganization | null) => void;
+  onActivity: () => void;
+}) {
+  const searchId = `${idPrefix}-organization-search`;
+  if (nameWithheld)
+    return (
+      <div className={styles.block}>
+        <p className={styles.chosen}>
+          <span>Organization in the name index:</span>
+          <span>{organizationLabel ?? 'Name withheld'}</span>
+        </p>
+        <p className={styles.muted}>
+          The victim linked here has a pseudonym. Its name is withheld from you, and only a user who may see it can
+          change what is linked; saving keeps the link.
+        </p>
+      </div>
+    );
+  return (
+    <div className={styles.block}>
+      <p className={styles.chosen}>
+        <span>Organization in the name index:</span>
+        {organizationId ? (
+          <>
+            {canSearch ? (
+              <Link className="standaloneLink" to="/names/$nameId" params={{ nameId: organizationId }}>
+                {organizationLabel ?? 'Linked organization'}
+              </Link>
+            ) : (
+              <span>{organizationLabel ?? 'Linked organization'}</span>
+            )}
+            {canSearch && (
+              <Button variant="quiet" onPress={() => onChange(null)}>
+                <X aria-hidden="true" />
+                Unlink <span className="sr-only">{organizationLabel ?? 'the organization'}</span>
+              </Button>
+            )}
+          </>
+        ) : (
+          <span>none linked</span>
+        )}
+      </p>
+      {canSearch ? (
+        <>
+          {fromReport.length > 0 && (
+            <fieldset className={styles.fieldset} id={`${idPrefix}-organization-from-report`}>
+              <legend>
+                {organizationId
+                  ? 'Or link another organization on this report'
+                  : 'Add from organizations on this report'}
+              </legend>
+              <div className={styles.actions}>
+                {fromReport.map((p) => (
+                  <Button
+                    key={p.nameId}
+                    onPress={() => {
+                      onChange({ id: p.nameId, label: p.label, organizationType: p.organizationType });
+                      focusWhenPresent(() => document.getElementById(searchId));
+                    }}
+                  >
+                    <Building2 aria-hidden="true" />
+                    <span className="sr-only">Link</span> {p.label} ({p.detail})
+                  </Button>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          <BusinessPicker
+            id={searchId}
+            label={organizationId ? 'Link another organization' : 'Link an organization'}
+            noun="organization"
+            onActivity={onActivity}
+            onChoose={(o) => onChange({ id: o.id, label: o.name, organizationType: o.organizationType })}
+          />
+          <p className={styles.muted}>
+            Nothing is copied from the organization: a business or other organization victim has no age, sex, race or
+            ethnicity.
+            {suggests &&
+              ' Linking one sets the type of victim its own type suggests; choose another type if it is wrong.'}
+          </p>
+        </>
+      ) : (
+        <p className={styles.muted}>Your role cannot read the name index, so the link cannot change here.</p>
       )}
     </div>
   );

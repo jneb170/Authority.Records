@@ -83,6 +83,19 @@ vi.mock('../../arrests/ArresteePicker', () => ({
   ),
 }));
 
+// The organization search is the names profile's (tested there): here a choice is one button, a school (no suggested type).
+vi.mock('../../names/profile/BusinessPicker', () => ({
+  BusinessPicker: ({ id, label, onChoose }: { id: string; label: string; onChoose: (o: unknown) => void }) => (
+    <button
+      id={id}
+      type="button"
+      onClick={() => onChoose({ id: 'org-9', name: 'Plano ISD', recordNumber: 9, organizationType: 'School' })}
+    >
+      {label}
+    </button>
+  ),
+}));
+
 const settings = {
   timeZoneId: 'America/Chicago',
   timeDisplayFormat: '24h',
@@ -1231,5 +1244,98 @@ describe('add from people (usability item 6)', () => {
       shown.unmount();
     }
     expect(personsRead).not.toHaveBeenCalled();
+  });
+});
+
+describe('an organization victim (roadmap 1.13, D17)', () => {
+  const reader = [...writer, 'records.read'];
+  const onReport = (nameId: string, name: string, nameType: string, organizationType: string | null) =>
+    ({
+      involvementId: `inv-${nameId}`,
+      nameId,
+      nameRecordNumber: 7,
+      nameRecordDeleted: false,
+      roleId: 'role-Victim',
+      roleValue: 'Victim',
+      roleLabel: 'Victim',
+      sequenceNumber: 1,
+      snapshot: { nameType, displayName: name },
+      nameWithheld: false,
+      organizationType,
+    }) as ReportPersons['people'][number];
+
+  it("offers the report's organizations under the type, links one with the type it suggests, and sends it", async () => {
+    view = emptyNibrs({ offenses: [burglary()] });
+    persons = { people: [onReport('org-1', 'Walgreens', 'Business', 'Business')], arrestees: [] };
+    const { container } = show({ editing: true, permissions: reader });
+    await userEvent.click(await screen.findByRole('button', { name: /Add victim/ }));
+    const editor = screen.getByRole('region', { name: 'Add a victim' });
+    const first = await within(editor).findByRole('group', { name: 'Or the victim is an organization on this report' });
+    expect((await axe(container)).violations).toEqual([]);
+    expect(within(editor).getByRole('textbox', { name: /Age/ })).toBeInTheDocument();
+
+    await userEvent.click(within(first).getByRole('button', { name: 'Link Walgreens (Victim 1)' }));
+    // The type is now Business, the person's fields are gone and nothing about the organization is asked.
+    expect(within(editor).queryByRole('group', { name: 'Or the victim is an organization on this report' })).toBeNull();
+    expect(within(editor).getByRole('link', { name: 'Walgreens' })).toHaveAttribute('href', '/app/names/org-1');
+    expect(within(editor).queryByRole('textbox', { name: /Age/ })).toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(editor).getByRole('button', { name: /Type of victim/ })),
+    );
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.addVictim).toHaveBeenCalled());
+    expect(calls.addVictim.mock.calls[0]?.[1]).toMatchObject({ victimType: 'B', nameId: 'org-1', age: null });
+  });
+
+  it('leaves the type to choose when the organization suggests none, and never changes a type the officer chose', async () => {
+    view = emptyNibrs({ offenses: [burglary()] });
+    persons = { people: [onReport('org-3', 'Plano ISD', 'Business', 'School')], arrestees: [] };
+    show({ editing: true, permissions: reader });
+    await userEvent.click(await screen.findByRole('button', { name: /Add victim/ }));
+    const editor = screen.getByRole('region', { name: 'Add a victim' });
+    // A school suggests no type: it is left "Not set", and the victim cannot be saved until one is chosen.
+    const first = await within(editor).findByRole('group', { name: 'Or the victim is an organization on this report' });
+    await userEvent.click(within(first).getByRole('button', { name: 'Link Plano ISD (Victim 1)' }));
+    expect(within(editor).getByRole('button', { name: /Type of victim/ })).toHaveTextContent('Not set');
+    expect(within(editor).getByText('Choose the type of victim to save it.')).toBeInTheDocument();
+    expect(within(editor).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(within(editor).getByRole('link', { name: 'Plano ISD' })).toHaveAttribute('href', '/app/names/org-3');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Unlink Plano ISD' }));
+
+    // Government, chosen by the officer: the school linked keeps it.
+    await userEvent.click(within(editor).getByRole('button', { name: /Type of victim/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Government' }));
+    await userEvent.click(within(editor).getByRole('button', { name: 'Link an organization' }));
+    expect(within(editor).getByRole('link', { name: 'Plano ISD' })).toHaveAttribute('href', '/app/names/org-9');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.addVictim).toHaveBeenCalled());
+    expect(calls.addVictim.mock.calls[0]?.[1]).toMatchObject({ victimType: 'G', nameId: 'org-9' });
+  });
+
+  it('is shown by the name its link holds, and an individual is offered no organization picker', async () => {
+    view = emptyNibrs({
+      offenses: [burglary()],
+      victims: [
+        {
+          id: 'v-1',
+          sequenceNumber: 1,
+          sequenceLabel: '001',
+          nameDisplay: 'Walgreens',
+          nameRecordNumber: 7,
+          details: { victimType: 'B', nameId: 'org-1', offenseCodes: ['220'] },
+        } as IncidentNibrs['victims'][number],
+      ],
+    });
+    show({ editing: true });
+    await userEvent.click(await screen.findByRole('button', { name: /Edit victim 001/ }));
+    const editor = screen.getByRole('region', { name: 'Edit victim' });
+    expect(within(editor).getByRole('link', { name: 'Walgreens' })).toHaveAttribute('href', '/app/names/org-1');
+    expect(within(editor).getByRole('button', { name: 'Link another organization' })).toBeInTheDocument();
+    expect(within(editor).queryByRole('button', { name: /person$/ })).toBeNull();
+
+    await userEvent.click(within(editor).getByRole('button', { name: /Type of victim/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Individual' }));
+    expect(within(editor).queryByRole('button', { name: /organization$/ })).toBeNull();
+    expect(within(editor).getByRole('button', { name: 'Link a person' })).toBeInTheDocument();
   });
 });

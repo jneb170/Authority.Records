@@ -14,7 +14,9 @@ namespace Modules.Records.UI.Demo;
 /// <summary>
 /// NIBRS offense, victim and offender segments on the seeded incidents, so the incident page shows
 /// what a reported incident looks like. Four are complete and pass the NIBRS check; the robbery is
-/// left half-finished (no weapon, no injury) so the check has something to list.
+/// left half-finished (no weapon, no injury) so the check has something to list. Each business victim is linked to its store,
+/// the organization <see cref="DemoOrganizations"/> seeds before this runs (roadmap 1.13 PR 6), so the store's linked records
+/// list the reports it was a victim on.
 /// <para>
 /// Runs on every start and is idempotent: an incident that already has an offense, victim or offender is left alone,
 /// so a visitor's changes are kept. Several seeded incidents are closed, which no user can edit, so
@@ -26,8 +28,12 @@ internal static class DemoNibrs
 {
     internal sealed record Person(string Last, string First);
 
+    /// <param name="Organization">
+    /// For a business, government or other organization victim, the name of the organization <see cref="DemoOrganizations"/>
+    /// seeds, linked when it is there (roadmap 1.13 PR 6, D17); left unlinked otherwise.
+    /// </param>
     internal sealed record VictimSeed(string Type, string[] Offenses, Person? Name = null, string[]? Injuries = null,
-        string[]? Circumstances = null, string? Relationship = null, string? Resident = null);
+        string[]? Circumstances = null, string? Relationship = null, string? Resident = null, string? Organization = null);
 
     internal sealed record Script(string IncidentNum, (string Code, IncidentOffenseDetails Details)[] Offenses, VictimSeed[] Victims, Person[] Offenders);
 
@@ -48,13 +54,13 @@ internal static class DemoNibrs
         // Walgreens burglary: the store is the victim; Carter was identified from the prints.
         new("26-004512",
             [("220", Offense(location: "09", entry: "F"))],
-            [new VictimSeed("B", ["220"])],
+            [new VictimSeed("B", ["220"], Organization: "Walgreens")],
             [new Person("Carter", "Marcus")]),
 
         // 7-Eleven robbery, half-finished: the weapon and the clerk's injury are still blank.
         new("26-004588",
             [("120", Offense(location: "07") with { Weapons = [] })],
-            [new VictimSeed("I", ["120"], new Person("Patel", "Priya"), Relationship: "ST", Resident: "R"), new VictimSeed("B", ["120"])],
+            [new VictimSeed("I", ["120"], new Person("Patel", "Priya"), Relationship: "ST", Resident: "R"), new VictimSeed("B", ["120"], Organization: "7-Eleven")],
             [new Person("Reyes", "Anthony")]),
 
         // The Fillmore Pub fight: a simple assault by a stranger who had been drinking.
@@ -72,7 +78,7 @@ internal static class DemoNibrs
         // Walmart shoplifting: the store is the victim.
         new("26-004571",
             [("23C", Offense(location: "12"))],
-            [new VictimSeed("B", ["23C"])],
+            [new VictimSeed("B", ["23C"], Organization: "Walmart Neighborhood Market")],
             [new Person("Foster", "Jessica")]),
     ];
 
@@ -286,7 +292,9 @@ internal static class DemoNibrs
             {
                 VictimType = seed.Type,
                 OffenseCodes = seed.Offenses,
-                NameId = seed.Name is null ? null : await FindNameAsync(db, seed.Name),
+                NameId = seed.Name is not null ? await FindNameAsync(db, seed.Name)
+                    : seed.Organization is not null ? await FindOrganizationAsync(db, jurisdictionId, seed.Organization)
+                    : null,
                 Injuries = seed.Injuries ?? [],
                 Circumstances = seed.Circumstances ?? [],
                 ResidentStatus = seed.Resident,
@@ -342,6 +350,14 @@ internal static class DemoNibrs
 
         await db.SaveChangesAsync();
     }
+
+    /// <summary>The seeded organization of that name, the first recorded, not merged away; null when there is none.</summary>
+    private static async Task<Guid?> FindOrganizationAsync(AppDbContext db, Guid jurisdictionId, string name) =>
+        await db.Names.Where(n => n.JurisdictionId == jurisdictionId && n.NameType == NameTypes.Business
+                                  && n.MergedIntoNameId == null && n.LastOrBusinessName == name)
+            .OrderBy(n => n.RecordNumber)
+            .Select(n => (Guid?)n.Id)
+            .FirstOrDefaultAsync();
 
     private static async Task<Guid?> FindNameAsync(AppDbContext db, Person person) =>
         await db.Names.Where(n => n.LastOrBusinessName == person.Last.ToUpper() || n.LastOrBusinessName == person.Last)

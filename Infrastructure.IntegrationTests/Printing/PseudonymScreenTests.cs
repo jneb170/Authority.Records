@@ -1,5 +1,7 @@
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
@@ -283,6 +285,73 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
         await using var db = CreateDb();
         var incident = await db.Incidents.Include(i => i.Victims).SingleAsync(i => i.Id == report.IncidentId);
         Assert.Equal(report.VictimNameId, incident.Victims.Single(v => v.Id == victimId).NameId);
+    }
+
+    [Fact]
+    public async Task An_organization_victim_on_the_incident_holds_no_pseudonym_and_is_shown_by_its_name()
+    {
+        // Roadmap 1.13 PR 6: an organization linked to a business victim is no person with a pseudonym, so the screen
+        // shows it as linked beside the person whose pseudonym it withholds.
+        var report = await ReportAsync();
+        var store = await CreateNameAsync("Pseudo Mart", null, nameType: NameTypes.Business);
+        await Send(new AcquireIncidentLockCommand(report.IncidentId));
+        var person = await Send(new SaveIncidentVictimCommand(report.IncidentId, null,
+            new IncidentVictimDetails { VictimType = "I", NameId = report.VictimNameId }));
+        var business = await Send(new SaveIncidentVictimCommand(report.IncidentId, null,
+            new IncidentVictimDetails { VictimType = "B", NameId = store }));
+        ActWith(NonHolder);
+
+        var victims = (await Send(new GetIncidentNibrsQuery(report.IncidentId))).Victims;
+        var shown = victims.Single(v => v.Id == business);
+        Assert.Equal(("Pseudo Mart", store), (shown.NameDisplay, shown.Details.NameId));
+        Assert.Null(shown.Pseudonym);
+        Assert.Equal("A.B. (pseudonym)", victims.Single(v => v.Id == person).NameDisplay);
+
+        // Saved as shown, the organization stays linked.
+        await Send(new SaveIncidentVictimCommand(report.IncidentId, business, shown.Details, OpenedNameId: store));
+        await using (var db = CreateDb())
+        {
+            var incident = await db.Incidents.Include(i => i.Victims).SingleAsync(i => i.Id == report.IncidentId);
+            Assert.Equal(store, incident.Victims.Single(v => v.Id == business).NameId);
+        }
+
+        // An organization on the report holds no pseudonym: recording one is refused, so no screen withholds it.
+        ActWith(Holder);
+        var onReport = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, report.IncidentId, store,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new RecordVictimPseudonymCommand(
+            onReport, "P.M.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20))));
+        Assert.Equal(RecordVictimPseudonymHandler.OrganizationRefused, refused.Message);
+        await using var after = CreateDb();
+        Assert.False(await after.VictimPseudonyms.AnyAsync(p => p.InvolvementId == onReport));
+    }
+
+    [Fact]
+    public async Task A_name_type_change_refused_for_a_pseudonym_victims_nibrs_link_names_the_incident_only_to_a_holder()
+    {
+        // Roadmap 1.13 PR 6, D2: the person linked as an individual victim cannot become an organization. The incident and
+        // the name's linked records withhold the link from a user who may not see through the pseudonym, so the refusal
+        // does too.
+        var report = await ReportAsync();
+        await Send(new AcquireIncidentLockCommand(report.IncidentId));
+        await Send(new SaveIncidentVictimCommand(report.IncidentId, null,
+            new IncidentVictimDetails { VictimType = "I", NameId = report.VictimNameId }));
+        string number;
+        await using (var db = CreateDb())
+            number = await db.Incidents.Where(i => i.Id == report.IncidentId).Select(i => i.IncidentNum).SingleAsync();
+        Task MakeOrganization() => Send(Versioned(new UpdateNameDetailsCommand(
+            report.VictimNameId, NameTypes.Business, "Pseudovictim LLC", null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, false, null)));
+
+        ActWith(NonHolder);
+        var hidden = await Assert.ThrowsAsync<DomainException>(MakeOrganization);
+        Assert.Equal("name.type.linked", hidden.Code);
+        Assert.DoesNotContain(number, hidden.Message);
+        Assert.DoesNotContain("NIBRS", hidden.Message);
+
+        ActWith(Holder);
+        var shown = await Assert.ThrowsAsync<DomainException>(MakeOrganization);
+        Assert.Contains(number, shown.Message);
     }
 
     [Fact]
