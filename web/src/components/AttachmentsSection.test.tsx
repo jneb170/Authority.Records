@@ -617,8 +617,14 @@ describe('a name, whose list leaves files out (PR 6b, the ruling of 21 December 
     show(name, userWith('records.write', 'records.pseudonym'));
     const entry = await screen.findByRole('article', { name: /NAME-A1/ });
     expect(entry).toHaveTextContent(/are not shown this file/);
-    expect(entry).toHaveTextContent(/Before a mergeNAME-A3/);
+    expect(entry).toHaveTextContent(/Earlier referenceNAME-A3/);
     expect(within(entry).queryByRole('button', { name: /Clear/ })).toBeNull();
+  });
+
+  it('keeps the reference a merge gave from everyone else: a jump in the numbers could tell of files left out', async () => {
+    mock.list.mockResolvedValue(answer([file({ reference: 'NAME-A1', previousReference: 'NAME-A5' })]));
+    show(name);
+    expect(await screen.findByRole('article', { name: /NAME-A1/ })).not.toHaveTextContent(/NAME-A5|Earlier/);
   });
 });
 
@@ -712,6 +718,24 @@ describe('clearing a file of protected names (D13)', () => {
     });
     expect(mock.clear).not.toHaveBeenCalled();
     expect(screen.queryByText(/cleared\./)).toBeNull();
+  });
+
+  it('cannot be cancelled once sent, and shows a refusal that comes back', async () => {
+    let refuse: (e: unknown) => void = () => undefined;
+    mock.list.mockResolvedValue(answer([protectedFile]));
+    mock.clear.mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+    show({ isEditing: false }, holder);
+    await userEvent.click(await screen.findByRole('button', { name: /^Clear INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Clear INC-A1/ });
+    await userEvent.click(within(dialog).getByRole('button', { name: /Clear file/ }));
+    await waitFor(() => expect(mock.clear).toHaveBeenCalled());
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: /Clear INC-A1/ })).toBeInTheDocument();
+    refuse(new ApiProblem(500, { status: 500, detail: 'Something went wrong.' }));
+    expect(await within(dialog).findByText('Something went wrong.')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('takes no second confirmation after a pseudonym recorded meanwhile: the file is looked at again', async () => {

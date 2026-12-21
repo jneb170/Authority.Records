@@ -7,7 +7,7 @@
 // download are always there for a reader; a withheld file is listed as withheld, never left out (D12, 1.27),
 // except on a name, where the server leaves a protected victim's files out and nothing here may hint at them (the owner's
 // ruling of 21 December 2026). A holder of records.pseudonym clears a report's file that names no victim (D13).
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { keepPreviousData, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { Download, Eye, EyeOff, Pencil, Plus, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
 import { Dialog, Heading, Modal } from 'react-aria-components';
@@ -412,9 +412,10 @@ function AttachmentEntry({
                 {when(a.addedAtUtc)}
                 {a.addedByName ? ` by ${a.addedByName}` : ''}
               </dd>
-              {a.previousReference && (
+              {/* For holders only: on a name, a jump in the numbers could tell others that files are left out (D12 b). */}
+              {mayClear && a.previousReference && (
                 <>
-                  <dt>Before a merge</dt>
+                  <dt>Earlier reference</dt>
                   <dd className={styles.fileName}>{a.previousReference}</dd>
                 </>
               )}
@@ -663,16 +664,21 @@ function ClearDialog({
   onStale: () => void;
   onCleared: () => Promise<void>;
 }) {
+  // Once the clearing is sent it cannot be taken back here: Escape and a press outside do nothing until it is answered.
+  const sent = useRef(false);
   return (
     <FormDialog
       isOpen={attachment !== undefined}
       title={attachment ? `Clear ${attachment.reference} of protected names?` : 'Clear the file?'}
-      onCancel={onCancel}
+      onCancel={() => {
+        if (!sent.current) onCancel();
+      }}
     >
       {attachment && (
         <ClearForm
           attachment={attachment}
           changed={changed}
+          sentRef={sent}
           onCancel={onCancel}
           onStale={onStale}
           onCleared={onCleared}
@@ -685,12 +691,14 @@ function ClearDialog({
 function ClearForm({
   attachment,
   changed,
+  sentRef,
   onCancel,
   onStale,
   onCleared,
 }: {
   attachment: Attachment;
   changed: boolean;
+  sentRef: RefObject<boolean>;
   onCancel: () => void;
   onStale: () => void;
   onCleared: () => Promise<void>;
@@ -698,6 +706,7 @@ function ClearForm({
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   // The server clears the title and description as they are now, so a file changed since is not the one confirmed here.
+  const [sending, setSending] = useState(false);
   const [foundChanged, setFoundChanged] = useState(false);
   const changedSince = foundChanged || (changed && !busy);
   // Refused because the report or the file moved on: this confirmation is spent, so only Close is left.
@@ -726,9 +735,14 @@ function ClearForm({
         onStale();
         return;
       }
+      sentRef.current = true;
+      setSending(true);
       await clearAttachment(attachment.id, attachment.pseudonymsRecordedUpToUtc ?? '');
+      sentRef.current = false;
       await onCleared();
     } catch (e) {
+      sentRef.current = false;
+      setSending(false);
       setProblem(e);
       setBusy(false);
       if (e instanceof ApiProblem && e.code?.startsWith('attachment.')) onStale();
@@ -754,7 +768,7 @@ function ClearForm({
       <div className={styles.dialogActions}>
         {/* The dialog pattern: the safe choice takes the focus. */}
         {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
-        <Button autoFocus onPress={onCancel}>
+        <Button autoFocus onPress={onCancel} isDisabled={sending}>
           {spent ? 'Close' : 'Cancel'}
         </Button>
         {!spent && (
