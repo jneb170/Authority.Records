@@ -103,7 +103,7 @@ internal static partial class DemoDataset
     /// The organization <see cref="DemoOrganizations"/> seeds at a place: a history report's business or government victim there
     /// is linked to it (roadmap 1.13 PR 6, D17), when it is there.
     /// </summary>
-    private static readonly Dictionary<string, string> PlaceOrganizations = new()
+    internal static readonly Dictionary<string, string> PlaceOrganizations = new()
     {
         ["pharmacy"] = "Walgreens", ["quickstop"] = "7-Eleven", ["mall"] = "Walmart Neighborhood Market",
         ["library"] = "City of Plano Library Services",

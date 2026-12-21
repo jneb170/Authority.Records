@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 using Modules.Records.UI.Demo;
 using Shared.Infrastructure.Persistence;
@@ -114,6 +115,38 @@ public sealed class DemoHistoryTests : IClassFixture<DemoHistoryTests.HistoryHos
             .Where(a => a.Status == RecordStatus.Closed && a.ArrestedAtUtc < DateTime.UtcNow.AddDays(-DemoHistory.NewestDaysAgo + 1))
             .CountAsync();
         Assert.Equal(planned.Count(p => p.Arrest is not null), arrests);
+    }
+
+    [Fact]
+    public async Task An_organization_victim_at_a_seeded_organization_links_it_and_no_other_history_victim_links_a_name()
+    {
+        // Roadmap 1.13 PR 6 (D17): a history report's business or government victim at the premises of a seeded organization
+        // links that organization.
+        await _host.HistoryWritten;
+        using var scope = _host.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var stores = DemoDataset.PlaceOrganizations.Values.ToList();
+        var organizationAt = await db.Names.IgnoreQueryFilters().AsNoTracking()
+            .Where(n => n.NameType == NameTypes.Business && stores.Contains(n.LastOrBusinessName) && n.PrimaryLocationId != null)
+            .ToDictionaryAsync(n => n.PrimaryLocationId!.Value, n => n.Id);
+        Assert.Equal(stores.Count, organizationAt.Count);
+
+        var linked = 0;
+        foreach (var incident in await HistoryIncidentsAsync(db))
+        {
+            foreach (var victim in incident.Victims)
+            {
+                var expected = NibrsCodes.OrganizationVictimTypes.Contains(victim.VictimType)
+                               && incident.LocationId is { } at && organizationAt.TryGetValue(at, out var organization)
+                    ? organization
+                    : (Guid?)null;
+                Assert.Equal(expected, victim.NameId);
+                linked += expected is null ? 0 : 1;
+            }
+        }
+
+        Assert.True(linked > 0, "No history report written here has an organization victim at a seeded organization.");
     }
 
     [Fact]
