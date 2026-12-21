@@ -415,6 +415,11 @@ public sealed class DefaultRoleSetStepsTests
         // A Records supervisor role that manages users gets call.read but not the remarks: restricted access is kept apart.
         var usersAgency = Guid.NewGuid();
         var managesUsers = await EditAsync(h, jurisdiction, usersAgency, RoleNames.RecordsSupervisor, ["admin.users", "incident.read"], Before);
+        // An agency that enforces "User administration and restricted access" gives the remarks on its Roles page, which checks
+        // each holder's other roles: the step gives call.read only.
+        var enforcingAgency = Guid.NewGuid();
+        await SetAsync(h, jurisdiction, enforcingAgency, ConfigurationKeys.UserAdminRestrictedMode, SeparationModes.Enforce);
+        var enforced = await EditAsync(h, jurisdiction, enforcingAgency, RoleNames.Records, ["incident.read", "records.read"], Before);
 
         var before = await RolesAsync(h);
         var rowsBefore = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count;
@@ -431,6 +436,8 @@ public sealed class DefaultRoleSetStepsTests
         Assert.Equal("admin.users call.read incident.read", after[managesUsers]);
         Assert.Single(log.Warnings, w => w.Contains(usersAgency.ToString()) && w.Contains("call.remarks")
                                          && w.Contains("admin.users") && w.Contains("kept apart"));
+        Assert.Equal("call.read incident.read records.read", after[enforced]);
+        Assert.Single(log.Warnings, w => w.Contains(enforcingAgency.ToString()) && w.Contains("call.remarks") && w.Contains("enforces"));
         foreach (var untouched in new[] { officer, auditor, command })
             Assert.Equal(before.Single(r => r.Id == untouched).Permissions, after[untouched]);
         // Every permission an edited Admin role is given is one its default holds, and none is restricted access.
@@ -440,7 +447,7 @@ public sealed class DefaultRoleSetStepsTests
 
         // One change row by the system for each role changed, MAC'd, and the chains seal without a break.
         var added = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Skip(rowsBefore).ToList();
-        Assert.Equal(new[] { admin, records, investigator, holding, managesUsers }.Order(), added.Select(a => a.AggregateId).Order());
+        Assert.Equal(new[] { admin, records, investigator, holding, managesUsers, enforced }.Order(), added.Select(a => a.AggregateId).Order());
         Assert.All(added, a =>
         {
             Assert.Null(a.UserId);
@@ -592,6 +599,15 @@ public sealed class DefaultRoleSetStepsTests
         row.SetPermissions(permissions.ToArray(), defaults ?? RoleGrants.StoredDefaults(roleName).ToArray(), RoleGrants.StoredFallback(row));
         await db.SaveChangesAsync();
         return row.Id;
+    }
+
+    private static async Task SetAsync(AuditIntegrityHarness h, Guid jurisdiction, Guid agency, string key, string value)
+    {
+        await using var scope = h.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(jurisdiction);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(jurisdiction, agency, key, value));
+        await db.SaveChangesAsync();
     }
 
     private static async Task<List<AgencyRole>> RolesAsync(AuditIntegrityHarness h)

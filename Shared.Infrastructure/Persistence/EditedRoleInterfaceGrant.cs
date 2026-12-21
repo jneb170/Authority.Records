@@ -1,5 +1,7 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Domain.Common;
 
 namespace Shared.Infrastructure.Persistence;
 
@@ -18,9 +20,18 @@ namespace Shared.Infrastructure.Persistence;
 /// it: restricted access (<see cref="RolePermissions.RestrictedAccess"/>), which no administrator holds by default, so nobody
 /// could add it to the role (as the 1.15 step gave <c>nibrs.submit</c>); with <c>call.read</c>, which it requires (D35). A
 /// role that also holds <c>admin.users</c> or <c>admin.roles</c> is left without it, with a warning (<see cref="KeptApart"/>):
-/// restricted access is kept apart from managing users and roles ("User administration and restricted access", 1.3R), as
-/// <see cref="EditedRoleEvidenceGrant"/> keeps disposal approval, and the agency decides on its Roles page.</item>
+/// restricted access is kept apart from managing users and roles ("User administration and restricted access", 1.3 PR 7c),
+/// as <see cref="EditedRoleEvidenceGrant"/> keeps disposal approval, and the agency decides on its Roles page.</item>
 /// </list>
+/// <para>
+/// Why it cannot add to a conflict an agency enforces, so it does not call
+/// <c>ISeparationOfDuties.ThrowIfRoleChangesConflictAsync</c> (the roles-assignments review pack): no agency's own pair can
+/// name these permissions, which are new in this release, before the step runs at start; of what it gives, only
+/// <c>call.remarks</c> is on a side of the built-in rule (restricted access), and it is not given in an agency that enforces
+/// that rule (<see cref="EnforcingAgenciesAsync"/>), where a holder's other roles could put it beside <c>admin.users</c>:
+/// that agency gives it on its Roles page, which checks every holder. Elsewhere (Warn, the default, or Off) the rule refuses
+/// nothing, and a role that itself manages users or roles is still left without it.
+/// </para>
 /// What the other roles' defaults gained is not restricted access, and the administrator, holding it after this step, accepts
 /// it on the Roles page, where it shows as added to the default since (1.3R, R9).
 /// <para>
@@ -65,11 +76,26 @@ public static class EditedRoleInterfaceGrant
         => OneTimeDataStep.RunAsync(services, logger, StepKey, "Giving edited roles the interface engine's permissions (roadmap 1G.0 PR 1)",
             async (db, tenant, ct) =>
             {
-                var granted = await EditedRoleDefaultsGrant.GrantAsync(db, tenant, logger, Grants, ct, notWith: KeptApart);
+                var enforcing = await EnforcingAgenciesAsync(db, ct);
+                var granted = await EditedRoleDefaultsGrant.GrantAsync(db, tenant, logger, Grants, ct, notWith: KeptApart,
+                    withheldBecause: (role, permission) => RolePermissions.RestrictedAccess.Contains(permission) && enforcing.Contains(role.AgencyId)
+                        ? "the agency enforces \"User administration and restricted access\", so it is given on the Roles page, which checks each holder's other roles"
+                        : null);
                 foreach (var (role, added) in granted)
                     logger.LogWarning(
                         "Gave {Permissions} to the edited {Role} role of agency {AgencyId} (roadmap 1G.0 PR 1).",
                         string.Join(", ", added), role.RoleName, role.AgencyId);
                 return granted.Select(g => g.Role.AgencyId).Distinct().ToList();
             }, cancellationToken);
+
+    /// <summary>The agencies, in every jurisdiction, whose "User administration and restricted access" rule is Enforce.</summary>
+    internal static async Task<IReadOnlySet<Guid>> EnforcingAgenciesAsync(AppDbContext db, CancellationToken cancellationToken)
+    {
+        // Past every filter: no user is signed in, and the step covers every jurisdiction. A reset setting is soft deleted.
+        var rows = await db.AgencyConfigurations.IgnoreQueryFilters()
+            .Where(c => c.Key == ConfigurationKeys.UserAdminRestrictedMode && !c.IsDeleted)
+            .Select(c => new { c.AgencyId, c.Value })
+            .ToListAsync(cancellationToken);
+        return rows.Where(r => SeparationModes.FromConfigValue(r.Value) == SeparationModes.Enforce).Select(r => r.AgencyId).ToHashSet();
+    }
 }

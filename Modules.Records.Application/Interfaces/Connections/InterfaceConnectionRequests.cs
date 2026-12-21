@@ -456,12 +456,13 @@ public sealed class RecordInterfaceAgreementHandler(
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var connection = await InterfaceConnectionRules.FindAtVersionAsync(db, agencyId, request.ConnectionId, request.ExpectedVersion, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
-        var connector = InterfaceConnectionRules.Available(registry, connection.ConnectorKey, settings.State);
+        // Any state's: a connector withheld from the agency's state now (D6) still holds its live connection to a complete
+        // agreement, so changing the state back and forth is no way round D3. Only one gone from the release is not held to it.
+        var connector = registry.Find(connection.ConnectorKey);
         var input = request.Agreement;
         connection.RecordAgreement(
             new InterfaceAgreement(input.OtherParty, input.OtherPartyOri, input.DestinationKind, input.KindConfirmedBy, input.SignedOn,
                 input.ReviewDue, input.VendorCloud, input.SecurityAddendumSigned, input.NoOtherUseOfData),
-            // With its connector gone the agreement is not held to completeness: only a connection that runs needs it.
             connector is { Descriptor.NeedsAgreement: true } ? connector.Descriptor.DestinationKind : null,
             InterfaceConnectionRules.AgencyToday(settings, clock), tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync(cancellationToken);

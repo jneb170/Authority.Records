@@ -44,6 +44,9 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
         State = "OK",
     };
 
+    /// <summary>A state's connector to another party's real system (D6 and D3 together).</summary>
+    private static readonly InterfaceConnectorDescriptor OklahomaJail = RealJail with { Key = "test-oklahoma-jail", Name = "Oklahoma jail", State = "OK" };
+
     protected override void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton<TimeProvider>(_clock);
@@ -51,6 +54,7 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
         services.AddInterfaceConnectors();
         services.AddSingleton<IInterfaceConnector>(new DeclaredOnly(RealJail));
         services.AddSingleton<IInterfaceConnector>(new DeclaredOnly(OklahomaOnly));
+        services.AddSingleton<IInterfaceConnector>(new DeclaredOnly(OklahomaJail));
     }
 
     public InterfaceConnectionFlowTests()
@@ -177,6 +181,28 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task Two_changes_to_one_connection_at_once_are_a_conflict_to_read_again_and_retry()
+    {
+        // Both passed the version check: the second's history row takes the version the first's took. The history index
+        // answers before the row version does, and the context turns it into the same conflict (a 409, not a 500).
+        var connection = await CreateAsync();
+        var at = _clock.GetUtcNow().UtcDateTime;
+        await using var first = CreateDb();
+        await using var second = CreateDb();
+        var a = await first.InterfaceConnections.SingleAsync(c => c.Id == connection.Id);
+        var b = await second.InterfaceConnections.SingleAsync(c => c.Id == connection.Id);
+        a.Rename("First", UserA, at);
+        await first.SaveChangesAsync();
+
+        b.Rename("Second", UserB, at);
+        var conflict = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+
+        Assert.IsType<DbUpdateException>(conflict.InnerException);
+        Assert.Equal("First", (await Send(new GetInterfaceConnectionQuery(connection.Id))).Name);
+        Assert.Equal(2, (await Send(new GetInterfaceConnectionHistoryQuery(connection.Id))).Count);
+    }
+
+    [Fact]
     public async Task The_loopback_goes_live_while_real_traffic_is_off()
     {
         var connection = await InTestAsync();
@@ -258,7 +284,7 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_live_connections_agreement_stays_complete_but_one_whose_connector_is_gone_is_not_held_to_it()
+    public async Task A_live_connections_agreement_stays_complete_but_one_whose_connector_left_the_release_is_not_held_to_it()
     {
         _host.LiveTraffic = true;
         var connection = await InTestAsync("test-jail");
@@ -286,6 +312,25 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
         }
         await Send(new RecordInterfaceAgreementCommand(connection.Id, Agreement() with { OtherPartyOri = null }, connection.Version));
         Assert.Null((await Send(new GetInterfaceConnectionQuery(connection.Id))).Agreement.OtherPartyOri);
+    }
+
+    [Fact]
+    public async Task Changing_the_agencys_state_is_no_way_round_a_live_connections_complete_agreement()
+    {
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        _host.LiveTraffic = true;
+        var connection = await InTestAsync("test-oklahoma-jail");
+        await Send(new RecordInterfaceAgreementCommand(connection.Id, Agreement(), connection.Version));
+        connection = await Send(new GetInterfaceConnectionQuery(connection.Id));
+        await Send(new ActivateInterfaceConnectionCommand(connection.Id, connection.Version));
+        connection = await Send(new GetInterfaceConnectionQuery(connection.Id));
+
+        // Its connector is no longer offered to the agency (D6), but it is still in the release: the agreement stays complete.
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "TX"));
+        Assert.False((await Send(new GetInterfaceConnectionQuery(connection.Id))).ConnectorAvailable);
+        var refusal = await Assert.ThrowsAsync<DomainException>(() => Send(new RecordInterfaceAgreementCommand(
+            connection.Id, Agreement() with { OtherPartyOri = null }, connection.Version)));
+        Assert.Equal("interface.agreement-missing", refusal.Code);
     }
 
     [Fact]
@@ -367,7 +412,7 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
     }
 
     [Fact]
-    public async Task A_connection_whose_connector_is_gone_can_only_be_retired()
+    public async Task A_connection_whose_connector_is_gone_cannot_start_testing_but_can_be_retired()
     {
         var connection = await CreateAsync("test-jail");
         await using (var db = CreateDb())

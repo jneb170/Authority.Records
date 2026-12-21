@@ -80,9 +80,14 @@ public static class EditedRoleDefaultsGrant
     /// The permissions kept apart from each permission given (a separation of duties): a role holding one of them is left
     /// without it, with a warning (<see cref="EditedRoleEvidenceGrant.KeptApart"/>).
     /// </param>
+    /// <param name="withheldBecause">
+    /// Why a permission is not given to a role, or null to give it: the role is left without it, with the reason in a warning
+    /// (<see cref="EditedRoleInterfaceGrant"/>: restricted access in an agency that enforces the separation rule).
+    /// </param>
     internal static async Task<IReadOnlyList<(AgencyRole Role, IReadOnlyList<string> Added)>> GrantAsync(
         AppDbContext db, ITenantProvider tenant, ILogger logger, IReadOnlyList<(string Role, string Permission, string? OnlyWith)> grants,
-        CancellationToken cancellationToken, bool onlyWithAgencyWide = false, IReadOnlyDictionary<string, string[]>? notWith = null)
+        CancellationToken cancellationToken, bool onlyWithAgencyWide = false, IReadOnlyDictionary<string, string[]>? notWith = null,
+        Func<AgencyRole, string, string?>? withheldBecause = null)
     {
         var roleNames = grants.Select(g => g.Role).Distinct().ToList();
         // Past every filter: no user is signed in, and the step covers every jurisdiction.
@@ -127,6 +132,13 @@ public static class EditedRoleDefaultsGrant
                         logger.LogWarning(
                             "Did not give {Permission} to the edited {Role} role of agency {AgencyId}: it holds {Conflicting}, which are kept apart from it.",
                             permission, role.RoleName, role.AgencyId, string.Join(", ", conflicting));
+                        continue;
+                    }
+                    if (withheldBecause?.Invoke(role, permission) is { } reason)
+                    {
+                        logger.LogWarning(
+                            "Did not give {Permission} to the edited {Role} role of agency {AgencyId}: {Reason}.",
+                            permission, role.RoleName, role.AgencyId, reason);
                         continue;
                     }
                     add.Add(PermissionScopes.Grant(permission, RolePermissions.ScopeFor(role.RoleName, permission)));

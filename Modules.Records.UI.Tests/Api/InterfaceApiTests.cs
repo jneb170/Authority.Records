@@ -114,7 +114,7 @@ public sealed class InterfaceApiTests(ApiTestHost host) : IClassFixture<ApiTestH
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(Connections)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/interfaces/connectors")).StatusCode);
 
-        // Officers and records clerks hold no interface permission; an auditor reads and changes nothing.
+        // Officers and records clerks do not hold interface.read (a clerk reviews suggestions, PR 5b); an auditor reads and changes nothing.
         foreach (var client in new[] { officer, records })
         {
             Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await client.GetAsync(Connections), HttpStatusCode.Forbidden)));
