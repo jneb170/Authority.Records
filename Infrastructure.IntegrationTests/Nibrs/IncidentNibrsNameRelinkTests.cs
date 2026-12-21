@@ -195,9 +195,27 @@ public sealed class IncidentNibrsNameRelinkTests : MasterIndexHarness
         await RelinkAsync(NameLinkRecordTypes.IncidentVictim, victimId, wrong, right);
 
         Assert.Equal(right, (await NameIdsAsync(incidentId, victimId, Guid.Empty)).Victim);
-        await using var db = CreateDb();
-        var victim = (await db.Incidents.SingleAsync(i => i.Id == incidentId)).Victims.Single(v => v.Id == victimId);
-        Assert.Equal((null, null, null, null), (victim.Age, victim.Sex, victim.Race, victim.Ethnicity));
+        await using (var db = CreateDb())
+        {
+            var victim = (await db.Incidents.SingleAsync(i => i.Id == incidentId)).Victims.Single(v => v.Id == victimId);
+            Assert.Equal((null, null, null, null), (victim.Age, victim.Sex, victim.Race, victim.Ethnicity));
+        }
+
+        // Onto an organization the incident already lists: refused, in an organization's words.
+        var other = await CreateNameAsync("Target", null, nameType: NameTypes.Business);
+        await Send(new SaveIncidentVictimCommand(incidentId, null, new IncidentVictimDetails { VictimType = "B", NameId = other, OffenseCodes = ["23C"] }));
+        var twice = await Assert.ThrowsAsync<DomainException>(() => RelinkAsync(NameLinkRecordTypes.IncidentVictim, victimId, right, other));
+        Assert.Equal(("name.link.duplicate", "That organization is already a victim on this incident."), (twice.Code, twice.Message));
+
+        // A person victim is not moved to an organization.
+        var personVictim = await Send(new SaveIncidentVictimCommand(incidentId, null, new IncidentVictimDetails
+        {
+            VictimType = "I", NameId = person, OffenseCodes = ["23C"],
+        }));
+        var toOrganization = await Assert.ThrowsAsync<DomainException>(() =>
+            RelinkAsync(NameLinkRecordTypes.IncidentVictim, personVictim, person, wrong));
+        Assert.Equal("name.link.person", toOrganization.Code);
+        Assert.Equal(person, (await NameIdsAsync(incidentId, personVictim, Guid.Empty)).Victim);
     }
 
     [Fact]

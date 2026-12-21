@@ -132,8 +132,9 @@ public static class IncidentNibrsSupport
 
     /// <summary>
     /// Refuses a victim or offender save that links a name, or moves the link to another name, when the caller may
-    /// not read names (roadmap 1.3): linking copies the name record's age, sex, race and ethnicity into the segment,
-    /// as linking a name to an arrest or a report copies its details. Refused as the name not being there, the answer
+    /// not read names (roadmap 1.3): linking a person copies the name record's age, sex, race and ethnicity into the
+    /// segment, as linking a name to an arrest or a report copies its details, and linking an organization (roadmap 1.13,
+    /// D17) copies nothing but still tells the caller which index record the victim is. Refused as the name not being there, the answer
     /// a name that does not exist gets, so nothing is said about the record. Keeping the stored link, or removing
     /// it, is allowed. Returns whether the save may read the linked name's descriptors: only for a reader of names.
     /// </summary>

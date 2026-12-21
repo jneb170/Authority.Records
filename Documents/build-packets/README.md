@@ -135,7 +135,7 @@ No unbuilt dependency at `b3c335b`:
 
 - **1.3 PR 7 before most of 1.3R** (built: #704 to #708). 1.3R PR 4 (its preview half) and 5a needed its separation
   catalogue and `SetUserRolesCommand`; 5b, 5c, 6, 7 and 8a follow from those two.
-- **1.13 PR 3b before 1.14 PR 6**; **1.14 PR 3a before 1.17 PR 9**; **1.14 PR 3b before 1.17 PR 4b** if
+- **1.13 PR 3b before 1.14 PR 6** (3b is built, #796); **1.14 PR 3a before 1.17 PR 9**; **1.14 PR 3b before 1.17 PR 4b** if
   4b is to carry the protected-name exclusion (otherwise whichever lands second adds it). Since 20 December:
   1.14 PRs 3a and 3b are on `master`, and the exclusion is 1.17 PR 4c's (the contact search moved there).
 - **1.20 PR 9 and 1.17 PR 6:** 1.17's disposal leaves its audit residue to 1.20's tombstones (owner, 8
@@ -259,7 +259,7 @@ Counts are packets whose "Files" list names the file.
 | `.github/workflows/a11y.yml`, `web/playwright.config.ts` | 2 | 1.23 PR 2 (built: a `Layout` job, two Playwright projects); PR 6 (`web/playwright.config.ts` only: the projects' matches) |
 | `ARCHITECTURE.md` and its detail files (`Documents/architecture/`, the API and front-end skills' `references/as-built.md`), the roadmap, the item's specification | all | every build PR ticks its Progress line and updates what it made untrue. `ARCHITECTURE.md` is a map (12 December): where a packet says to update it or add a section to it, the detail goes in the spec's "As built" section and the area map; the detail files its index names are only corrected where the change makes them untrue, and the map changes only for a new project, pattern or index row (`CLAUDE.md`, "Architecture overview") |
 
-Lanes that seldom meet, for choosing what to run side by side: **NIBRS** (1.10N, 1.15, 1.13 PR 6);
+Lanes that seldom meet, for choosing what to run side by side: **NIBRS** (1.10N, 1.15);
 **access** (1.3 PR 7, 1.3R); **sign-in** (1.5; shares the accounts database with 1.3R PR 5b onward);
 **audit** (1.20 PR 9); **court orders** (1.20); **indexes** (1.12, 1.13, then 1.14);
 **new modules** (1.11, 1.17, 1.8: new folders, meeting others only in the shared files above);
@@ -487,7 +487,7 @@ Spec `Documents/specs/1.13-organization-index.md`. Shares `Locations`, `Names` a
 
 Every packet is built and deleted: PR 3b (#796), PR 4 (#797) and PR 6 (organizations as NIBRS victims). What each built is in the specification's "As built" sections.
 
-Attacked before PR 2 (9 December), against the rulings, the classic retirement plan, 1.6I, 1.20, 1.15, 1.12 and classic B0: [1.13-attack-notes](1.13-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 9 December 2026"), the build order and the questions open for the owner. It goes when the last 1.13 packet does.
+Attacked before PR 2 (9 December), against the rulings, the classic retirement plan, 1.6I, 1.20, 1.15, 1.12 and classic B0: [1.13-attack-notes](1.13-attack-notes.md), with what changed in these packets and the spec (its "Amendments of 9 December 2026"), the build order and the questions open for the owner. It stays, though every 1.13 packet is built and deleted: the specification and `Documents/rulings/1.13.md` cite it.
 
 ### 1.14 Search across all indices
 

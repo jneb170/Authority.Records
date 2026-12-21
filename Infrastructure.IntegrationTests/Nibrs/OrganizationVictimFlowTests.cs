@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Incidents.Nibrs;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
@@ -233,6 +234,43 @@ public sealed class OrganizationVictimFlowTests : MasterIndexHarness
         Assert.Equal(NibrsNameLinkKinds.TypeChangeRefusedCode, ex.Code);
         Assert.DoesNotContain(number, ex.Message);
         Assert.DoesNotContain("NIBRS", ex.Message);
+    }
+
+    [Fact]
+    public async Task A_link_in_a_deleted_incident_or_one_the_caller_may_not_read_refuses_the_change_without_naming_it()
+    {
+        async Task<string> NumberOf(Guid incidentId)
+        {
+            await using var db = CreateDb();
+            return await db.Incidents.IgnoreQueryFilters().Where(i => i.Id == incidentId).Select(i => i.IncidentNum).SingleAsync();
+        }
+
+        // A deleted report: restored, it would bring its link back.
+        var person = await CreateNameAsync("Carter", "Marcus", Dob);
+        var deleted = await ShopliftingAsync();
+        await SaveVictimAsync(deleted, "I", person);
+        await Send(new SoftDeleteIncidentCommand(deleted));
+        var ex = await Assert.ThrowsAsync<DomainException>(() => ChangeTypeAsync(person, NameTypes.Business, "Carter Holdings", null));
+        Assert.Equal(NibrsNameLinkKinds.TypeChangeRefusedCode, ex.Code);
+        Assert.DoesNotContain(await NumberOf(deleted), ex.Message);
+        Assert.DoesNotContain("NIBRS", ex.Message);
+
+        // Another officer's report, which the caller's read of incidents (their own only) does not reach.
+        var store = await OrganizationAsync("Corner Pharmacy");
+        ActAs(UserB, AgencyA);
+        var theirs = await ShopliftingAsync();
+        await SaveVictimAsync(theirs, "B", store);
+        ActAs(UserA, AgencyA);
+        ActWith(Permissions.Agency.ToHashSet(), new Dictionary<string, PermissionScope> { [Permissions.IncidentRead] = PermissionScope.Own });
+        var hidden = await Assert.ThrowsAsync<DomainException>(() => ChangeTypeAsync(store, NameTypes.Person, "Pharmacy", "Corner"));
+        Assert.Equal(NibrsNameLinkKinds.TypeChangeRefusedCode, hidden.Code);
+        Assert.DoesNotContain(await NumberOf(theirs), hidden.Message);
+        Assert.DoesNotContain("NIBRS", hidden.Message);
+
+        // Read agency-wide, the same report is named.
+        ActWith(Permissions.Agency.ToHashSet());
+        Assert.Contains(await NumberOf(theirs),
+            (await Assert.ThrowsAsync<DomainException>(() => ChangeTypeAsync(store, NameTypes.Person, "Pharmacy", "Corner"))).Message);
     }
 
     [Fact]
