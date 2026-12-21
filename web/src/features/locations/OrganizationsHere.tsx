@@ -29,6 +29,9 @@ export const locationOrganizationsQuery = (locationId: string, page: number, pag
         params: { path: { id: locationId }, query: { page, pageSize } },
       }),
     ),
+  // Read again each time the screen opens: a rename, a premises change or a contact saved on the organization's own
+  // screen changes this list without touching the location.
+  staleTime: 0,
 });
 
 export function OrganizationsHere({ locationId }: { locationId: string }) {

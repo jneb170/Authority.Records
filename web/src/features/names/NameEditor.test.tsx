@@ -572,6 +572,17 @@ describe('the name editor', () => {
     });
   });
 
+  it('closes the prior-name question unanswered when the lock lapses, and sends nothing (1.13 PR 5b)', async () => {
+    const org = { ...base, nameType: 'Business', lastOrBusinessName: 'Quick Stop', firstName: null } as Name;
+    const u = await open(org);
+    await u.type(screen.getByRole('textbox', { name: /Organization name/ }), ' Two');
+    await u.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByRole('dialog', { name: 'Keep the old name as a prior name?' })).toBeInTheDocument();
+    act(() => lock.setMode('lapsed'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /prior name/ })).toBeNull());
+    expect(saveName).not.toHaveBeenCalled();
+  });
+
   it('puts a server validation error on its field', async () => {
     saveName.mockRejectedValueOnce(
       new ApiProblem(400, { code: 'validation', errors: { FirstName: ['First name is too long.'] } } as never),

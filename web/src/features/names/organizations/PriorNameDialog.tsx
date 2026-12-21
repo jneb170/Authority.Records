@@ -22,6 +22,7 @@ export function PriorNameDialog({
   onKeep,
   onDiscard,
   onCancel,
+  onActivity,
 }: {
   oldName: string;
   newName: string;
@@ -32,6 +33,8 @@ export function PriorNameDialog({
   /** Save the new name without keeping the old one. */
   onDiscard: () => void;
   onCancel: () => void;
+  /** Keeps the record's lock alive while the date is being chosen. */
+  onActivity: () => void;
 }) {
   const [until, setUntil] = useState(today);
   const [error, setError] = useState<string>();
@@ -64,6 +67,7 @@ export function PriorNameDialog({
           onChange={(value) => {
             setUntil(value);
             setError(undefined);
+            onActivity();
           }}
           description="The last day the organization went by the old name."
           error={error}

@@ -204,10 +204,20 @@ describe('OrganizationPeople', () => {
     reviewContact.mockResolvedValue(undefined);
     removeContact.mockResolvedValue(undefined);
     const u = userEvent.setup();
-    show(true);
+    const { client } = show(true);
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
     await u.click(await screen.findByRole('button', { name: 'Mark Hutchins, Glen reviewed as Emergency contact' }));
     await waitFor(() => expect(reviewContact).toHaveBeenCalledWith('o1', 'c2'));
     expect(await screen.findByText(/Hutchins, Glen marked reviewed today/)).toBeInTheDocument();
+    // The contact's own profile ("Contact for organizations") and the premises' Organizations here read it too.
+    const keys = invalidate.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey));
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        JSON.stringify(['names', 'people', 'o1']),
+        JSON.stringify(['locations', 'organizations']),
+        JSON.stringify(['names', 'profile']),
+      ]),
+    );
     // An employee row is the person's own entry: nothing to change here.
     expect(screen.queryByRole('button', { name: /Lee, Ann/ })).toBeNull();
 

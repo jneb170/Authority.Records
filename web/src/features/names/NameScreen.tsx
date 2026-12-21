@@ -249,6 +249,8 @@ function NameProfile({
   const [wasEditing, setWasEditing] = useState(editing);
   if (editing !== wasEditing) {
     setWasEditing(editing);
+    // The prior-name question belongs to one Modify: a lapse, a take-over or a save ends it unanswered.
+    setAskingPrior(undefined);
     if (editing) {
       setSaved(false);
       setProposalApplied(false);
@@ -392,7 +394,8 @@ function NameProfile({
   const answerPriorName = (until: string | null) => {
     const asked = askingPrior;
     setAskingPrior(undefined);
-    if (!asked) return;
+    // Answered after the lock went (stale, taken over): nothing is sent, as the form's own submit.
+    if (!asked || !editing || stale || lock.takenOver) return;
     const answer = { newName: asked.values.lastOrBusinessName.trim(), until };
     setPriorName(answer);
     void send(asked.values, asked.review, answer);
@@ -864,7 +867,7 @@ function NameProfile({
       {/* As the Blazor page: for reviewers, and not on a name merged away (its records moved to the survivor). */}
       {hasPermission(user, Permissions.nameMerge) && !merged && <NameLinks nameId={name.id} />}
 
-      {askingPrior && (
+      {askingPrior && editing && !stale && !lock.takenOver && (
         <PriorNameDialog
           oldName={name.lastOrBusinessName}
           newName={askingPrior.values.lastOrBusinessName.trim()}
@@ -872,6 +875,7 @@ function NameProfile({
           onCancel={() => setAskingPrior(undefined)}
           onKeep={(until) => answerPriorName(until)}
           onDiscard={() => answerPriorName(null)}
+          onActivity={() => lock.noteActivity()}
         />
       )}
       <ConfirmDialog
