@@ -32,6 +32,7 @@ using Shared.Infrastructure.Citations;
 using Shared.Infrastructure.Maintenance;
 using Shared.Infrastructure.Persistence;
 using System;
+using Shared.Infrastructure.Interfaces;
 
 namespace Shared.Infrastructure;
 
@@ -46,6 +47,10 @@ public static class DependencyInjection
         // -------------------------------------------------------
 
         services.AddScoped<AuditInterceptor>();
+
+        // Roadmap 1G.0 (D1): the interface engine's connectors and their registry. The host switch for real traffic
+        // (Interfaces:LiveTraffic, D5) is bound by the UI host; unbound, it is off.
+        services.AddInterfaceConnectors();
 
         // Roadmap 1.4 PR 5: every audit row is MAC'd as it is saved, with the installation's key ring (kept in the
         // accounts database, protected by Data Protection), and a sealer chains the rows in the background.

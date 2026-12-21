@@ -1,0 +1,133 @@
+namespace Modules.Records.Domain.Entities.Interfaces;
+
+/// <summary>
+/// Which way a connector moves messages (roadmap 1G.0, D1). <see cref="Unspecified"/> is never a declaration: the
+/// connector contract refuses a connector that leaves it.
+/// </summary>
+public enum InterfaceDirection
+{
+    Unspecified = 0,
+
+    /// <summary>The other system sends to us: a call for service, a file of calls.</summary>
+    Inbound,
+
+    /// <summary>We send to the other system: an arrest to the jail, a filing to the prosecutor.</summary>
+    Outbound,
+
+    /// <summary>Both ways.</summary>
+    Both,
+}
+
+/// <summary>How a connector's messages travel (D1). <see cref="Unspecified"/> is never a declaration.</summary>
+public enum InterfaceTransport
+{
+    Unspecified = 0,
+
+    /// <summary>Inside this server: the loopback connector and the simulators. Nothing leaves the host.</summary>
+    InProcess,
+
+    /// <summary>A file a signed-in person uploads (roadmap 4.6).</summary>
+    FileUpload,
+
+    /// <summary>The other system calls our systems routes with a key (PR 3, PR 11).</summary>
+    HttpsIn,
+
+    /// <summary>We call the other system at an address the platform operator approved (PR 13).</summary>
+    HttpsOut,
+}
+
+/// <summary>What kind of system a connector talks to, as the catalog groups them (D1).</summary>
+public enum InterfaceSystemKind
+{
+    Unspecified = 0,
+
+    /// <summary>A test bench inside this server: nothing outside it is reached.</summary>
+    TestBench,
+    Dispatch,
+    Jail,
+    Prosecutor,
+    Court,
+    StateCrimeReporting,
+    StateSwitch,
+    CriminalHistory,
+    Crash,
+}
+
+/// <summary>
+/// What the other party is in law, for the release decision (D18; the specification's "The release table"). The
+/// connector declares it; a connection to another party's system records it again in its agreement, confirmed by a
+/// named person of the agency (D3). The five kinds after <see cref="ReceivesNothing"/> have a column in the release
+/// table; every later kind has none yet, and until one is written and checked a connector of that kind is sent no
+/// restricted, sealed, pseudonym-protected or child-victim record. <see cref="Unspecified"/> is never a declaration.
+/// </summary>
+public enum InterfaceDestinationKind
+{
+    Unspecified = 0,
+
+    /// <summary>An inbound-only connector: nothing is ever sent to it, so no release decision is made for it.</summary>
+    ReceivesNothing,
+
+    /// <summary>
+    /// A system the agency itself runs, or a vendor's under the CJIS Security Addendum that no other agency and no
+    /// analytics of the vendor's can read. The loopback connector and the simulators are this kind: what they are sent
+    /// never leaves the server.
+    /// </summary>
+    OwnSystem,
+
+    /// <summary>An adult jail, the county's or the agency's own.</summary>
+    Jail,
+
+    /// <summary>A prosecutor; a connection says whether it takes juvenile referrals.</summary>
+    Prosecutor,
+
+    /// <summary>The state's UCR program: no names.</summary>
+    StateCrimeReporting,
+
+    /// <summary>The state's criminal history repository.</summary>
+    StateRepository,
+
+    // Kinds with no column in the release table yet (the specification's "Kinds with no column yet").
+    Magistrate,
+    MunicipalOrJusticeCourt,
+    CriminalCourt,
+    JuvenileJustice,
+    OtherCriminalJusticeAgency,
+    ChildProtectiveServices,
+    StateRegistry,
+    SharedIndex,
+    VictimNotification,
+}
+
+/// <summary>Plain words for the kinds, as screens and audit rows show them.</summary>
+public static class InterfaceKindLabels
+{
+    public static string Of(InterfaceDestinationKind kind) => kind switch
+    {
+        InterfaceDestinationKind.ReceivesNothing => "Receives nothing from us",
+        InterfaceDestinationKind.OwnSystem => "The agency's own system",
+        InterfaceDestinationKind.Jail => "Jail",
+        InterfaceDestinationKind.Prosecutor => "Prosecutor",
+        InterfaceDestinationKind.StateCrimeReporting => "State crime reporting",
+        InterfaceDestinationKind.StateRepository => "State criminal history repository",
+        InterfaceDestinationKind.Magistrate => "Magistrate",
+        InterfaceDestinationKind.MunicipalOrJusticeCourt => "Municipal or justice court",
+        InterfaceDestinationKind.CriminalCourt => "Criminal court",
+        InterfaceDestinationKind.JuvenileJustice => "Juvenile court or juvenile justice agency",
+        InterfaceDestinationKind.OtherCriminalJusticeAgency => "Another criminal justice agency",
+        InterfaceDestinationKind.ChildProtectiveServices => "Child protective services",
+        InterfaceDestinationKind.StateRegistry => "State registry or crash system",
+        InterfaceDestinationKind.SharedIndex => "Shared index",
+        InterfaceDestinationKind.VictimNotification => "Victim notification service",
+        _ => "Not declared",
+    };
+
+    public static string Of(InterfaceConnectionStatus status) => status switch
+    {
+        InterfaceConnectionStatus.Setup => "Set-up",
+        InterfaceConnectionStatus.Test => "Test",
+        InterfaceConnectionStatus.Live => "Live",
+        InterfaceConnectionStatus.Paused => "Paused",
+        InterfaceConnectionStatus.Retired => "Retired",
+        _ => status.ToString(),
+    };
+}

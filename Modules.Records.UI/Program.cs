@@ -121,6 +121,11 @@ builder.Services.Configure<Shared.Infrastructure.Nibrs.NibrsRecheckWorkerOptions
     builder.Configuration.GetSection(Shared.Infrastructure.Nibrs.NibrsRecheckWorkerOptions.SectionName));
 builder.Services.AddHostedService<Shared.Infrastructure.Nibrs.NibrsRecheckWorker>();
 
+// Roadmap 1G.0 (D5): real traffic with outside systems, both ways. Off unless the platform operator sets
+// Interfaces__LiveTraffic=true, which waits for roadmap 1.6; the demo never sets it.
+builder.Services.AddOptions<Modules.Records.Application.Interfaces.InterfaceHostOptions>()
+    .BindConfiguration(Modules.Records.Application.Interfaces.InterfaceHostOptions.SectionName);
+
 // Test-data generation is refused outside demo mode (issue #125). Same default as above.
 builder.Services.Configure<Modules.Records.Application.Abstractions.DemoModeOptions>(
     o => o.Enabled = builder.Configuration.GetValue("Demo:Enabled", true));
@@ -189,6 +194,10 @@ RecordsAuthorizationPolicies.RegisterPolicies(builder.Services);
 builder.Services.AddTestClock(builder.Environment);
 
 var app = builder.Build();
+
+// Roadmap 1G.0 (D1): the connector registry is built now, so a connector whose descriptor is incomplete, or a key used twice,
+// stops the host at start (and a deploy rolls back) rather than failing the first interface request.
+app.Services.GetRequiredService<Modules.Records.Application.Interfaces.IInterfaceConnectorRegistry>();
 
 // First, so every response (error pages, static files, redirects) carries the headers (issue #133).
 app.UseMiddleware<SecurityHeadersMiddleware>();
@@ -333,6 +342,11 @@ await Shared.Infrastructure.Persistence.EditedRoleEvidenceGrant.RunAsync(
 await Shared.Infrastructure.Persistence.EditedRecordsRoleNibrsSubmitGrant.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRecordsRoleNibrsSubmitGrant)));
+// Once (roadmap 1G.0 PR 1, D35): the interface engine's permissions an edited Admin role's default gained, and a call's
+// remarks (restricted access) for the edited roles whose defaults hold them, which nobody could otherwise give.
+await Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant)));
 await Shared.Infrastructure.Persistence.StrayContributorGrantCleanup.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.StrayContributorGrantCleanup)));

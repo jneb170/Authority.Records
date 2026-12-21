@@ -1,0 +1,547 @@
+using FluentValidation;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities.Interfaces;
+
+namespace Modules.Records.Application.Interfaces.Connections;
+
+// The interface engine's connections (roadmap 1G.0 PR 1, D1 to D6, D34, D35; Documents/specs/1G.0-interface-engine.md).
+// Reading connections takes interface.read; making and changing one interface.configure; turning one on, pausing or
+// retiring it interface.activate. A connection holds no record and no person, so reads are audited as reference reads and
+// every change as administration, always recorded (CJIS AC-2(4)).
+
+/// <summary>A message type a connector reads or writes (D1).</summary>
+public sealed record InterfaceMessageTypeDto(string Key, int Version, InterfaceDirection Direction, string Name, string Description);
+
+/// <summary>
+/// A connector the agency may set up (D1, D6), as the catalog shows it. <paramref name="CanGoLive"/> is false for a
+/// connector that reaches a real system while this server allows no real traffic (D5): such a connection stays in test.
+/// </summary>
+public sealed record InterfaceConnectorDto(
+    string Key,
+    string Name,
+    string Description,
+    InterfaceSystemKind SystemKind,
+    InterfaceDirection Direction,
+    IReadOnlyList<InterfaceMessageTypeDto> MessageTypes,
+    InterfaceTransport Transport,
+    InterfaceDestinationKind DestinationKind,
+    string DestinationKindLabel,
+    string? State,
+    bool ReachesRealSystem,
+    bool NeedsAgreement,
+    bool CanGoLive,
+    string Carries);
+
+/// <summary>One of the agency's connections, as the list shows it.</summary>
+public sealed record InterfaceConnectionSummaryDto(
+    Guid Id,
+    string Name,
+    string ConnectorKey,
+    string ConnectorName,
+    InterfaceConnectionStatus Status,
+    string StatusLabel,
+    DateOnly? AgreementReviewDue,
+    bool AgreementReviewIsDue,
+    long Version);
+
+/// <summary>The agreement a connection runs under (D3), as recorded.</summary>
+public sealed record InterfaceAgreementDto(
+    string? OtherParty,
+    string? OtherPartyOri,
+    InterfaceDestinationKind DestinationKind,
+    string? KindConfirmedBy,
+    DateOnly? SignedOn,
+    DateOnly? ReviewDue,
+    bool VendorCloud,
+    bool SecurityAddendumSigned,
+    bool NoOtherUseOfData);
+
+/// <summary>
+/// One connection in full: its connector, status, agreement and, in plain words, what it still needs before it can start
+/// testing (<paramref name="OutstandingSteps"/>) and before it can go live (<paramref name="BeforeLive"/>).
+/// </summary>
+/// <param name="ConnectorAvailable">False when its connector is no longer in this release or not offered to the agency's state.</param>
+/// <param name="AgreementMissing">What the agreement lacks, when the connector needs one (D3); empty otherwise.</param>
+/// <param name="AgreementReviewIsDue">
+/// The agreement's review date has passed (CJIS CA-3 c), on a connection not retired: a live one keeps running and should be
+/// reviewed; one whose connector needs an agreement cannot go live again until the review is recorded (<paramref name="BeforeLive"/>).
+/// </param>
+public sealed record InterfaceConnectionDto(
+    Guid Id,
+    string Name,
+    InterfaceConnectorDto? Connector,
+    string ConnectorKey,
+    bool ConnectorAvailable,
+    InterfaceConnectionStatus Status,
+    string StatusLabel,
+    InterfaceAgreementDto Agreement,
+    IReadOnlyList<string> AgreementMissing,
+    bool AgreementReviewIsDue,
+    IReadOnlyList<string> OutstandingSteps,
+    IReadOnlyList<string> BeforeLive,
+    bool SecondPersonRequired,
+    long Version);
+
+/// <summary>One change in a connection's history (D2): when, by whom, what.</summary>
+public sealed record InterfaceConnectionChangeDto(DateTime ChangedAtUtc, Guid ChangedByUserId, string ChangedBy, string Kind, string Summary);
+
+/// <summary>
+/// The agreement as a request sends it (D3). A review date left out is three years after the date signed; the date signed is
+/// today or earlier and the review date at most three years from today, on the agency's date (CJIS CA-3 c).
+/// </summary>
+public sealed record InterfaceAgreementInput(
+    [property: AuditRedact(AuditMask.FreeText)] string? OtherParty,
+    string? OtherPartyOri,
+    InterfaceDestinationKind DestinationKind,
+    [property: AuditRedact(AuditMask.Omit)] string? KindConfirmedBy,
+    DateOnly? SignedOn,
+    DateOnly? ReviewDue,
+    bool VendorCloud,
+    bool SecurityAddendumSigned,
+    bool NoOtherUseOfData);
+
+/// <summary>The connectors the agency may set up (D1, D6): every one in this release, but another state's.</summary>
+[RequiresPermission(Permissions.InterfaceRead)]
+[Audited(AuditKind.Reference)]
+public sealed record GetInterfaceConnectorsQuery : IRequest<IReadOnlyList<InterfaceConnectorDto>>;
+
+/// <summary>The agency's connections, retired ones only when asked.</summary>
+[RequiresPermission(Permissions.InterfaceRead)]
+[Audited(AuditKind.Reference)]
+public sealed record GetInterfaceConnectionsQuery(bool IncludeRetired = false) : IRequest<IReadOnlyList<InterfaceConnectionSummaryDto>>;
+
+/// <summary>One of the agency's connections; another agency's is "Connection not found.".</summary>
+[RequiresPermission(Permissions.InterfaceRead)]
+[Audited(AuditKind.Reference)]
+public sealed record GetInterfaceConnectionQuery(Guid ConnectionId) : IRequest<InterfaceConnectionDto>;
+
+/// <summary>A connection's history, newest first (D2).</summary>
+[RequiresPermission(Permissions.InterfaceRead)]
+[Audited(AuditKind.Reference)]
+public sealed record GetInterfaceConnectionHistoryQuery(Guid ConnectionId) : IRequest<IReadOnlyList<InterfaceConnectionChangeDto>>;
+
+/// <summary>Makes a connection of the agency to a connector, in set-up (D2). Returns its id.</summary>
+[RequiresPermission(Permissions.InterfaceConfigure)]
+[Audited(AuditKind.Admin)]
+public sealed record CreateInterfaceConnectionCommand(string ConnectorKey, [property: AuditRedact(AuditMask.FreeText)] string Name) : IRequest<Guid>;
+
+/// <summary>Renames a connection. <paramref name="ExpectedVersion"/> is the version the editor loaded; returns the new one.</summary>
+[RequiresPermission(Permissions.InterfaceConfigure)]
+[Audited(AuditKind.Admin)]
+public sealed record RenameInterfaceConnectionCommand(Guid ConnectionId, [property: AuditRedact(AuditMask.FreeText)] string Name, long ExpectedVersion)
+    : IRequest<long>;
+
+/// <summary>Records the agreement a connection runs under (D3). Returns the new version.</summary>
+[RequiresPermission(Permissions.InterfaceConfigure)]
+[Audited(AuditKind.Admin)]
+public sealed record RecordInterfaceAgreementCommand(Guid ConnectionId, InterfaceAgreementInput Agreement, long ExpectedVersion) : IRequest<long>;
+
+/// <summary>Moves a connection from set-up to test once its set-up steps are done (D2). Returns the new version.</summary>
+[RequiresPermission(Permissions.InterfaceConfigure)]
+[Audited(AuditKind.Admin)]
+public sealed record StartTestingInterfaceConnectionCommand(Guid ConnectionId, long ExpectedVersion) : IRequest<long>;
+
+/// <summary>Puts a connection live, from test or paused (D2, D3, D5, D35). Returns the new version.</summary>
+[RequiresPermission(Permissions.InterfaceActivate)]
+[Audited(AuditKind.Admin)]
+public sealed record ActivateInterfaceConnectionCommand(Guid ConnectionId, long ExpectedVersion) : IRequest<long>;
+
+/// <summary>Pauses a live connection. Returns the new version.</summary>
+[RequiresPermission(Permissions.InterfaceActivate)]
+[Audited(AuditKind.Admin)]
+public sealed record PauseInterfaceConnectionCommand(Guid ConnectionId, long ExpectedVersion) : IRequest<long>;
+
+/// <summary>Retires a connection for good (D2): it keeps its history. Returns the new version.</summary>
+[RequiresPermission(Permissions.InterfaceActivate)]
+[Audited(AuditKind.Admin)]
+public sealed record RetireInterfaceConnectionCommand(Guid ConnectionId, long ExpectedVersion) : IRequest<long>;
+
+public sealed class CreateInterfaceConnectionValidator : AbstractValidator<CreateInterfaceConnectionCommand>
+{
+    public CreateInterfaceConnectionValidator()
+    {
+        RuleFor(x => x.ConnectorKey).NotEmpty().WithMessage("Choose a connector.")
+            .MaximumLength(InterfaceConnection.ConnectorKeyMaxLength);
+        RuleFor(x => x.Name).NotEmpty().WithMessage("Give the connection a name.")
+            .MaximumLength(InterfaceConnection.NameMaxLength)
+            .Must(name => name is null || InterfaceConnection.UnsafeInName(name.Trim()) is null)
+            .WithMessage(x => $"A connection's name cannot hold {InterfaceConnection.UnsafeInName(x.Name.Trim())}.");
+    }
+}
+
+public sealed class RenameInterfaceConnectionValidator : AbstractValidator<RenameInterfaceConnectionCommand>
+{
+    public RenameInterfaceConnectionValidator()
+    {
+        RuleFor(x => x.ConnectionId).NotEmpty();
+        RuleFor(x => x.Name).NotEmpty().WithMessage("Give the connection a name.")
+            .MaximumLength(InterfaceConnection.NameMaxLength)
+            .Must(name => name is null || InterfaceConnection.UnsafeInName(name.Trim()) is null)
+            .WithMessage(x => $"A connection's name cannot hold {InterfaceConnection.UnsafeInName(x.Name.Trim())}.");
+    }
+}
+
+public sealed class RecordInterfaceAgreementValidator : AbstractValidator<RecordInterfaceAgreementCommand>
+{
+    public RecordInterfaceAgreementValidator()
+    {
+        RuleFor(x => x.ConnectionId).NotEmpty();
+        RuleFor(x => x.Agreement).NotNull();
+        RuleFor(x => x.Agreement.OtherParty).MaximumLength(InterfaceConnection.OtherPartyMaxLength).When(x => x.Agreement is not null);
+        RuleFor(x => x.Agreement.KindConfirmedBy).MaximumLength(InterfaceConnection.ConfirmedByMaxLength).When(x => x.Agreement is not null);
+        RuleFor(x => x.Agreement.OtherPartyOri)
+            .Must(ori => string.IsNullOrWhiteSpace(ori) || NibrsSettings.IsValidOri(ori))
+            .WithMessage("An ORI is nine capital letters and digits.")
+            .When(x => x.Agreement is not null);
+        RuleFor(x => x.Agreement.DestinationKind).IsInEnum().When(x => x.Agreement is not null);
+        RuleFor(x => x.Agreement.ReviewDue)
+            .Must((x, due) => due is null || x.Agreement.SignedOn is null || due > x.Agreement.SignedOn)
+            .WithMessage("The next review comes after the date signed.")
+            .When(x => x.Agreement is not null);
+    }
+}
+
+public sealed class StartTestingInterfaceConnectionValidator : AbstractValidator<StartTestingInterfaceConnectionCommand>
+{
+    public StartTestingInterfaceConnectionValidator() => RuleFor(x => x.ConnectionId).NotEmpty();
+}
+
+public sealed class ActivateInterfaceConnectionValidator : AbstractValidator<ActivateInterfaceConnectionCommand>
+{
+    public ActivateInterfaceConnectionValidator() => RuleFor(x => x.ConnectionId).NotEmpty();
+}
+
+public sealed class PauseInterfaceConnectionValidator : AbstractValidator<PauseInterfaceConnectionCommand>
+{
+    public PauseInterfaceConnectionValidator() => RuleFor(x => x.ConnectionId).NotEmpty();
+}
+
+public sealed class RetireInterfaceConnectionValidator : AbstractValidator<RetireInterfaceConnectionCommand>
+{
+    public RetireInterfaceConnectionValidator() => RuleFor(x => x.ConnectionId).NotEmpty();
+}
+
+/// <summary>What the connection handlers share: the agency, the connector, the steps and the DTOs.</summary>
+internal static class InterfaceConnectionRules
+{
+    internal const string NotFound = "Connection not found.";
+
+    public static Guid RequireAgency(ITenantProvider tenant)
+    {
+        var agencyId = tenant.GetAgencyId();
+        if (agencyId == Guid.Empty)
+            throw new InvalidOperationException("Choose an agency before working with its connections.");
+        return agencyId;
+    }
+
+    /// <summary>The agency's connection, or "Connection not found.": another agency's is never found.</summary>
+    public static async Task<InterfaceConnection> FindAsync(
+        IApplicationDbContext db, Guid agencyId, Guid connectionId, CancellationToken cancellationToken)
+        => await db.InterfaceConnections.FirstOrDefaultAsync(c => c.Id == connectionId && c.AgencyId == agencyId, cancellationToken)
+           ?? throw new InvalidOperationException(NotFound);
+
+    /// <summary>The agency's connection at <paramref name="expectedVersion"/>; one changed meanwhile is a conflict to reload.</summary>
+    public static async Task<InterfaceConnection> FindAtVersionAsync(
+        IApplicationDbContext db, Guid agencyId, Guid connectionId, long expectedVersion, CancellationToken cancellationToken)
+    {
+        var connection = await FindAsync(db, agencyId, connectionId, cancellationToken);
+        if (connection.Version != expectedVersion)
+            throw new RecordVersionConflictException("connection");
+        return connection;
+    }
+
+    /// <summary>True when the agency may use <paramref name="connector"/>: any state's, or a state connector of its own state (D6).</summary>
+    public static bool OfferedIn(IInterfaceConnector connector, StateProfile state) =>
+        connector.Descriptor.State is null || connector.Descriptor.State == state.Code;
+
+    /// <summary>
+    /// The connector of <paramref name="connection"/> when it is in this release and offered to the agency's state (D6);
+    /// otherwise a refusal, since nothing can be done with a connector the agency may not use.
+    /// </summary>
+    public static IInterfaceConnector RequireConnector(IInterfaceConnectorRegistry registry, InterfaceConnection connection, StateProfile state)
+        => Available(registry, connection.ConnectorKey, state)
+           ?? throw new DomainException("interface.connector.unavailable",
+               "This connection's connector is not available to the agency in this release. Retire the connection.");
+
+    public static IInterfaceConnector? Available(IInterfaceConnectorRegistry registry, string key, StateProfile state) =>
+        registry.Find(key) is { } connector && OfferedIn(connector, state) ? connector : null;
+
+    /// <summary>
+    /// The set-up steps the connector needs that are not done, in plain words (D2). PR 1 has none: the connection's name
+    /// is required when it is made. PR 4 adds a live mapping for a connector that is mapped.
+    /// </summary>
+    public static IReadOnlyList<string> OutstandingSteps(IInterfaceConnector connector, InterfaceConnection connection) => [];
+
+    /// <summary>
+    /// Whether the agreement's review date has passed, on the agency's date (CJIS CA-3 c): the same test
+    /// <see cref="InterfaceConnection.Activate"/> refuses on. Never for a retired connection, which runs under nothing.
+    /// </summary>
+    public static bool ReviewIsDue(InterfaceConnection connection, DateOnly agencyToday) =>
+        connection.Status != InterfaceConnectionStatus.Retired && connection.AgreementReviewDue is { } due && due < agencyToday;
+
+    /// <summary>Today in the agency's time zone.</summary>
+    public static DateOnly AgencyToday(AgencySettings settings, TimeProvider clock) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(
+            clock.GetUtcNow().UtcDateTime, AgencyTimeZone.FromConfigValue(settings.StoredValue(ConfigurationKeys.TimeZoneId))));
+
+    public static bool SecondPersonRequired(AgencySettings settings) => InterfaceSettings.From(settings).SecondPersonActivates;
+
+    public static InterfaceConnectorDto ToDto(IInterfaceConnector connector, bool liveTraffic)
+    {
+        var d = connector.Descriptor;
+        return new InterfaceConnectorDto(d.Key, d.Name, d.Description, d.SystemKind, d.Direction,
+            d.MessageTypes.Select(t => new InterfaceMessageTypeDto(t.Key, t.Version, t.Direction, t.Name, t.Description)).ToList(),
+            d.Transport, d.DestinationKind, InterfaceKindLabels.Of(d.DestinationKind), d.State, d.ReachesRealSystem, d.NeedsAgreement,
+            CanGoLive: !d.ReachesRealSystem || liveTraffic, d.Maximum.Description);
+    }
+
+    /// <summary>
+    /// What about the connection itself still stands between it and going live (or going live again), in plain words:
+    /// its status, its connector, the host's switch, its agreement and the agreement's review. Not who may do it: the
+    /// second-person rule (<c>secondPersonRequired</c>) depends on the caller, and an activation from live is refused by
+    /// its status.
+    /// </summary>
+    public static IReadOnlyList<string> BeforeLive(
+        InterfaceConnection connection, IInterfaceConnector? connector, bool liveTraffic, DateOnly agencyToday)
+    {
+        var before = new List<string>();
+        if (connection.Status == InterfaceConnectionStatus.Retired)
+            return ["it is retired"];
+        if (connector is null)
+            return ["its connector is not available to the agency"];
+        if (connection.Status == InterfaceConnectionStatus.Setup)
+            before.Add("start testing it");
+        var d = connector.Descriptor;
+        if (d.ReachesRealSystem && !liveTraffic)
+            before.Add("this server must allow real traffic");
+        if (d.NeedsAgreement)
+        {
+            if (connection.Agreement.Missing(d.DestinationKind) is { Count: > 0 } missing)
+                before.Add("record the agreement: " + string.Join(", ", missing));
+            else if (connection.AgreementReviewDue < agencyToday)
+                before.Add("record the agreement's review");
+        }
+        return before;
+    }
+}
+
+public sealed class GetInterfaceConnectorsHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IOptions<InterfaceHostOptions> host)
+    : IRequestHandler<GetInterfaceConnectorsQuery, IReadOnlyList<InterfaceConnectorDto>>
+{
+    public async Task<IReadOnlyList<InterfaceConnectorDto>> Handle(GetInterfaceConnectorsQuery request, CancellationToken cancellationToken)
+    {
+        var settings = await AgencySettings.ReadAsync(db, InterfaceConnectionRules.RequireAgency(tenant), cancellationToken);
+        return registry.All
+            .Where(c => InterfaceConnectionRules.OfferedIn(c, settings.State))
+            .Select(c => InterfaceConnectionRules.ToDto(c, host.Value.LiveTraffic))
+            .ToList();
+    }
+}
+
+public sealed class GetInterfaceConnectionsHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, TimeProvider clock)
+    : IRequestHandler<GetInterfaceConnectionsQuery, IReadOnlyList<InterfaceConnectionSummaryDto>>
+{
+    public async Task<IReadOnlyList<InterfaceConnectionSummaryDto>> Handle(GetInterfaceConnectionsQuery request, CancellationToken cancellationToken)
+    {
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var today = InterfaceConnectionRules.AgencyToday(settings, clock);
+        var connections = await db.InterfaceConnections.AsNoTracking()
+            .Where(c => c.AgencyId == agencyId && (request.IncludeRetired || c.Status != InterfaceConnectionStatus.Retired))
+            .ToListAsync(cancellationToken);
+        return connections
+            .OrderBy(c => c.Status == InterfaceConnectionStatus.Retired)
+            .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(c => new InterfaceConnectionSummaryDto(c.Id, c.Name, c.ConnectorKey,
+                registry.Find(c.ConnectorKey)?.Descriptor.Name ?? c.ConnectorKey, c.Status, InterfaceKindLabels.Of(c.Status),
+                c.AgreementReviewDue, InterfaceConnectionRules.ReviewIsDue(c, today), c.Version))
+            .ToList();
+    }
+}
+
+public sealed class GetInterfaceConnectionHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IOptions<InterfaceHostOptions> host,
+    TimeProvider clock)
+    : IRequestHandler<GetInterfaceConnectionQuery, InterfaceConnectionDto>
+{
+    public async Task<InterfaceConnectionDto> Handle(GetInterfaceConnectionQuery request, CancellationToken cancellationToken)
+    {
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var connection = await db.InterfaceConnections.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.Id == request.ConnectionId && c.AgencyId == agencyId, cancellationToken)
+            ?? throw new InvalidOperationException(InterfaceConnectionRules.NotFound);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var today = InterfaceConnectionRules.AgencyToday(settings, clock);
+        var liveTraffic = host.Value.LiveTraffic;
+        var connector = InterfaceConnectionRules.Available(registry, connection.ConnectorKey, settings.State);
+        var a = connection.Agreement;
+        return new InterfaceConnectionDto(
+            connection.Id,
+            connection.Name,
+            connector is null ? null : InterfaceConnectionRules.ToDto(connector, liveTraffic),
+            connection.ConnectorKey,
+            connector is not null,
+            connection.Status,
+            InterfaceKindLabels.Of(connection.Status),
+            new InterfaceAgreementDto(a.OtherParty, a.OtherPartyOri, a.DestinationKind, a.KindConfirmedBy, a.SignedOn, a.ReviewDue,
+                a.VendorCloud, a.SecurityAddendumSigned, a.NoOtherUseOfData),
+            connector is { Descriptor.NeedsAgreement: true } ? a.Missing(connector.Descriptor.DestinationKind) : [],
+            InterfaceConnectionRules.ReviewIsDue(connection, today),
+            connector is null ? [] : InterfaceConnectionRules.OutstandingSteps(connector, connection),
+            InterfaceConnectionRules.BeforeLive(connection, connector, liveTraffic, today),
+            InterfaceConnectionRules.SecondPersonRequired(settings),
+            connection.Version);
+    }
+}
+
+public sealed class GetInterfaceConnectionHistoryHandler(IApplicationDbContext db, ITenantProvider tenant, IUserLookupService users)
+    : IRequestHandler<GetInterfaceConnectionHistoryQuery, IReadOnlyList<InterfaceConnectionChangeDto>>
+{
+    public async Task<IReadOnlyList<InterfaceConnectionChangeDto>> Handle(GetInterfaceConnectionHistoryQuery request, CancellationToken cancellationToken)
+    {
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        if (!await db.InterfaceConnections.AnyAsync(c => c.Id == request.ConnectionId && c.AgencyId == agencyId, cancellationToken))
+            throw new InvalidOperationException(InterfaceConnectionRules.NotFound);
+        var changes = await db.InterfaceConnectionChanges.AsNoTracking()
+            .Where(c => c.ConnectionId == request.ConnectionId && c.AgencyId == agencyId)
+            .ToListAsync(cancellationToken);
+        var names = await users.GetDisplayNamesAsync(changes.Select(c => c.ChangedByUserId).Distinct(), cancellationToken);
+        return changes
+            .OrderByDescending(c => c.ConnectionVersion)
+            .Select(c => new InterfaceConnectionChangeDto(c.ChangedAtUtc, c.ChangedByUserId,
+                names.GetValueOrDefault(c.ChangedByUserId) ?? "A former user", c.Kind, c.Summary))
+            .ToList();
+    }
+}
+
+public sealed class CreateInterfaceConnectionHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, TimeProvider clock)
+    : IRequestHandler<CreateInterfaceConnectionCommand, Guid>
+{
+    public async Task<Guid> Handle(CreateInterfaceConnectionCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        // D6: a state's connector is offered only to an agency of that state, and the handler holds it, not the screen.
+        var connector = InterfaceConnectionRules.Available(registry, request.ConnectorKey.Trim(), settings.State)
+            ?? throw new DomainException("interface.connector.unavailable", "That connector is not available to the agency.");
+        var connection = InterfaceConnection.Create(tenant.GetJurisdictionId(), agencyId, connector.Descriptor.Key, request.Name,
+            tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+        db.InterfaceConnections.Add(connection);
+        await db.SaveChangesAsync(cancellationToken);
+        return connection.Id;
+    }
+}
+
+public sealed class RenameInterfaceConnectionHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
+    : IRequestHandler<RenameInterfaceConnectionCommand, long>
+{
+    public async Task<long> Handle(RenameInterfaceConnectionCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var connection = await InterfaceConnectionRules.FindAtVersionAsync(db, agencyId, request.ConnectionId, request.ExpectedVersion, cancellationToken);
+        connection.Rename(request.Name, tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+        await db.SaveChangesAsync(cancellationToken);
+        return connection.Version;
+    }
+}
+
+public sealed class RecordInterfaceAgreementHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, TimeProvider clock)
+    : IRequestHandler<RecordInterfaceAgreementCommand, long>
+{
+    public async Task<long> Handle(RecordInterfaceAgreementCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var connection = await InterfaceConnectionRules.FindAtVersionAsync(db, agencyId, request.ConnectionId, request.ExpectedVersion, cancellationToken);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        // Any state's: a connector withheld from the agency's state now (D6) still holds its live connection to a complete
+        // agreement, so changing the state back and forth is no way round D3. Only one gone from the release is not held to it.
+        var connector = registry.Find(connection.ConnectorKey);
+        var input = request.Agreement;
+        connection.RecordAgreement(
+            new InterfaceAgreement(input.OtherParty, input.OtherPartyOri, input.DestinationKind, input.KindConfirmedBy, input.SignedOn,
+                input.ReviewDue, input.VendorCloud, input.SecurityAddendumSigned, input.NoOtherUseOfData),
+            connector is { Descriptor.NeedsAgreement: true } ? connector.Descriptor.DestinationKind : null,
+            InterfaceConnectionRules.AgencyToday(settings, clock), tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+        await db.SaveChangesAsync(cancellationToken);
+        return connection.Version;
+    }
+}
+
+public sealed class StartTestingInterfaceConnectionHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, TimeProvider clock)
+    : IRequestHandler<StartTestingInterfaceConnectionCommand, long>
+{
+    public async Task<long> Handle(StartTestingInterfaceConnectionCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var connection = await InterfaceConnectionRules.FindAtVersionAsync(db, agencyId, request.ConnectionId, request.ExpectedVersion, cancellationToken);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var connector = InterfaceConnectionRules.RequireConnector(registry, connection, settings.State);
+        connection.StartTesting(InterfaceConnectionRules.OutstandingSteps(connector, connection), tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+        await db.SaveChangesAsync(cancellationToken);
+        return connection.Version;
+    }
+}
+
+public sealed class ActivateInterfaceConnectionHandler(
+    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, IOptions<InterfaceHostOptions> host,
+    TimeProvider clock)
+    : IRequestHandler<ActivateInterfaceConnectionCommand, long>
+{
+    public async Task<long> Handle(ActivateInterfaceConnectionCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var connection = await InterfaceConnectionRules.FindAtVersionAsync(db, agencyId, request.ConnectionId, request.ExpectedVersion, cancellationToken);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var connector = InterfaceConnectionRules.RequireConnector(registry, connection, settings.State).Descriptor;
+        connection.Activate(new InterfaceActivation(
+            connector.ReachesRealSystem,
+            connector.DestinationKind,
+            connector.NeedsAgreement,
+            LiveTrafficAllowed: host.Value.LiveTraffic,
+            SecondPersonRequired: InterfaceConnectionRules.SecondPersonRequired(settings),
+            tenant.GetUserId(),
+            InterfaceConnectionRules.AgencyToday(settings, clock),
+            clock.GetUtcNow().UtcDateTime));
+        await db.SaveChangesAsync(cancellationToken);
+        return connection.Version;
+    }
+}
+
+public sealed class PauseInterfaceConnectionHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
+    : IRequestHandler<PauseInterfaceConnectionCommand, long>
+{
+    public async Task<long> Handle(PauseInterfaceConnectionCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var connection = await InterfaceConnectionRules.FindAtVersionAsync(db, agencyId, request.ConnectionId, request.ExpectedVersion, cancellationToken);
+        connection.Pause(tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+        await db.SaveChangesAsync(cancellationToken);
+        return connection.Version;
+    }
+}
+
+public sealed class RetireInterfaceConnectionHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
+    : IRequestHandler<RetireInterfaceConnectionCommand, long>
+{
+    public async Task<long> Handle(RetireInterfaceConnectionCommand request, CancellationToken cancellationToken)
+    {
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var connection = await InterfaceConnectionRules.FindAtVersionAsync(db, agencyId, request.ConnectionId, request.ExpectedVersion, cancellationToken);
+        connection.Retire(tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
+        await db.SaveChangesAsync(cancellationToken);
+        return connection.Version;
+    }
+}

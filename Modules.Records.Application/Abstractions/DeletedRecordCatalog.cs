@@ -133,6 +133,8 @@ public static class DeletedRecordCatalog
             "What left the agency (1.21, D40): the issued output, its records and its cells, kept with its stored file and never deleted."),
         new("NibrsSubmission", Kind.NotARecord, null, null, null,
             "A log of what was sent to the state program (1.15, D1, D24): a month's NIBRS submission with its items, file and responses, discarded or withdrawn but never deleted."),
+        new("InterfaceConnection", Kind.NotARecord, null, null, null,
+            "An agency's set-up of an outside system (1G.0, D2): retired, never deleted (its delete refuses), seen by its administrators with its history."),
     ];
 
     /// <summary>The entry for <paramref name="type"/> (a CLR type name), or null when the type is not listed.</summary>

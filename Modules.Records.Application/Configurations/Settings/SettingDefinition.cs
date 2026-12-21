@@ -249,6 +249,8 @@ public static class SettingAreas
 
     /// <summary>The monthly NIBRS submission to the state program (roadmap 1.15).</summary>
     public const string NibrsSubmission = "NIBRS submission";
+    /// <summary>The interface engine (roadmap 1G.0, D34): content, keys, tries, alerts and who puts a change live.</summary>
+    public const string Interfaces = "Interfaces";
 
     public const string Reports = "Reports";
     public const string Maps = "Maps";
@@ -272,5 +274,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Reports, Maps, Notices, Search, SignInAndSessions, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, SignInAndSessions, Audit, System];
 }

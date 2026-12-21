@@ -5,6 +5,7 @@ using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
 using Modules.Records.Application.ReadModels;
+using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Primitives;
@@ -137,9 +138,10 @@ internal static partial class AuditLogEntryFactory
     /// SSN- or phone-shaped run is replaced as in search text (<see cref="AuditCriteria.ScrubFreeText"/>). A property
     /// of an event is typed text when it holds text and its name ends in one of these; a custom report's or a code group's
     /// name (1.28, D25) is <c>ReportName</c> or <c>GroupName</c>, a narrative template's (2.4) <c>TemplateName</c>, and the name
-    /// and description an agency gives a role (1.3R, R4) <c>RoleDisplayName</c> and <c>RoleDescription</c>.
+    /// and description an agency gives a role (1.3R, R4) <c>RoleDisplayName</c> and <c>RoleDescription</c>, and the name it
+    /// gives an interface connection (1G.0, D2) <c>ConnectionName</c>.
     /// </summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|RoleDescription|AttachmentTitle|AttachmentDescription)$",
+    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|RoleDescription|ConnectionName|AttachmentTitle|AttachmentDescription)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex TypedTextName();
 
@@ -523,6 +525,23 @@ internal static partial class AuditLogEntryFactory
             case CourtOrderStatusChangedDomainEvent status:
                 return new AuditLogMetadata("Warning", AuditSubjects.CourtOrder, "StatusChanged",
                     $"Court order {CourtOrders.FormatNumber(status.Year, status.Number)}: {CourtOrders.StatusLabel(status.From).ToLowerInvariant()} to {CourtOrders.StatusLabel(status.To).ToLowerInvariant()}.");
+        }
+
+        // The interface engine's connections (roadmap 1G.0, D2; CJIS AC-2(4), CA-3): the connection by its name, which is typed
+        // text, scrubbed; never a record (a connection holds none) and never the agreement's values.
+        switch (domainEvent)
+        {
+            case InterfaceConnectionCreatedDomainEvent created:
+                return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "Created", Truncate(
+                    $"Interface connection \"{Scrubbed(created.ConnectionName, tokenizer)}\" made for the connector {created.ConnectorKey}, in set-up.",
+                    AuditMessageMaxLength));
+            case InterfaceConnectionChangedDomainEvent changed:
+                return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "Updated", Truncate(
+                    $"Interface connection \"{Scrubbed(changed.ConnectionName, tokenizer)}\": {changed.What}.", AuditMessageMaxLength));
+            case InterfaceConnectionStatusChangedDomainEvent status:
+                return new AuditLogMetadata("Warning", InterfaceConnectionRecordType, "StatusChanged", Truncate(
+                    $"Interface connection \"{Scrubbed(status.ConnectionName, tokenizer)}\": {InterfaceKindLabels.Of(status.From).ToLowerInvariant()} to {InterfaceKindLabels.Of(status.To).ToLowerInvariant()}.",
+                    AuditMessageMaxLength));
         }
 
         // The custom report builder's saved reports and code groups (1.28, D31): the report or group by its name, its source
@@ -1449,6 +1468,7 @@ internal static partial class AuditLogEntryFactory
     /// <summary>The audit record type of a report's state at the state program (roadmap 1.2): its own row, not the record's.</summary>
     private const string NibrsReportRecordType = "NibrsReport";
     private const string SavedReportRecordType = "SavedReport";
+    private const string InterfaceConnectionRecordType = "InterfaceConnection";
     private const string ReportCodeGroupRecordType = "ReportCodeGroup";
 
     private static string DescribeSharing(string sharing, int units) => sharing switch

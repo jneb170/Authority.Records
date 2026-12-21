@@ -25,8 +25,8 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// <item><see cref="EditedRoleDefaultsGrant"/> gives edited roles what their defaults gained (the owner's rulings of 6 December
 /// 2026);</item>
 /// <item><see cref="StrayContributorGrantCleanup"/> ends the contributor grants nothing recorded explains (#512, #513);</item>
-/// <item>and, of the same kind, <see cref="EditedRoleEvidenceGrant"/> (roadmap 1.11 PR 2) gives edited roles the evidence
-/// permissions nobody could otherwise give them.</item>
+/// <item>and, of the same kind, <see cref="EditedRoleEvidenceGrant"/> (roadmap 1.11 PR 2) and <see cref="EditedRoleInterfaceGrant"/>
+/// (roadmap 1G.0 PR 1) give edited roles the evidence and interface permissions nobody could otherwise give them.</item>
 /// </list>
 /// Each writes its change rows through the application, MAC'd and sealed without a break, and runs once.
 /// </summary>
@@ -378,6 +378,93 @@ public sealed class DefaultRoleSetStepsTests
         Assert.Equal("evidence.read incident.read reports.run", (await RolesAsync(h)).Single(r => r.Id == technician).Permissions);
     }
 
+    // ---- Interface permissions for edited roles (roadmap 1G.0 PR 1) ----
+
+    [Fact]
+    public async Task On_SQLite_edited_roles_gain_the_interface_permissions_nobody_could_give_them_once()
+    {
+        await using var h = await AuditIntegrityHarness.SqliteAsync();
+        await GrantsInterfacesToEditedRolesAsync(h);
+    }
+
+    [PostgresFact]
+    public async Task On_PostgreSQL_edited_roles_gain_the_interface_permissions_nobody_could_give_them_once()
+    {
+        using var records = new PostgresTestDatabase();
+        using var accounts = new PostgresTestDatabase();
+        await using var h = await AuditIntegrityHarness.PostgresAsync(
+            records.ConnectionString, accounts.ConnectionString, () => ValueTask.CompletedTask);
+        await GrantsInterfacesToEditedRolesAsync(h);
+    }
+
+    private static async Task GrantsInterfacesToEditedRolesAsync(AuditIntegrityHarness h)
+    {
+        var jurisdiction = AuditIntegrityHarness.Jurisdiction;
+        await h.StartAllAsync();
+        var agency = Guid.NewGuid();
+        // Edited before the interface permissions existed.
+        var admin = await EditAsync(h, jurisdiction, agency, RoleNames.Admin, ["admin.roles", "admin.users", "incident.read"], Before);
+        var records = await EditAsync(h, jurisdiction, agency, RoleNames.Records, ["incident.read", "records.read"], Before);
+        var investigator = await EditAsync(h, OtherJurisdiction, Guid.NewGuid(), RoleNames.Investigator, ["case.work", "incident.read"], Before);
+        // What their defaults gained is not restricted access, so the administrator accepts it (1.3R, R9): nothing for them.
+        var officer = await EditAsync(h, jurisdiction, agency, RoleNames.Officer, ["incident.read", "incident.write@own"], Before);
+        var auditor = await EditAsync(h, jurisdiction, agency, RoleNames.Auditor, ["audit.read"], Before);
+        var command = await EditAsync(h, jurisdiction, agency, RoleNames.Command, ["audit.read", "incident.read"], Before);
+        // Already holding call.read: kept as it is, and only the remarks added.
+        var holding = await EditAsync(h, jurisdiction, Guid.NewGuid(), RoleNames.Supervisor, ["call.read", "incident.read"], Before);
+        // A Records supervisor role that manages users gets call.read but not the remarks: restricted access is kept apart.
+        var usersAgency = Guid.NewGuid();
+        var managesUsers = await EditAsync(h, jurisdiction, usersAgency, RoleNames.RecordsSupervisor, ["admin.users", "incident.read"], Before);
+        // An agency that enforces "User administration and restricted access" gives the remarks on its Roles page, which checks
+        // each holder's other roles: the step gives call.read only.
+        var enforcingAgency = Guid.NewGuid();
+        await SetAsync(h, jurisdiction, enforcingAgency, ConfigurationKeys.UserAdminRestrictedMode, SeparationModes.Enforce);
+        var enforced = await EditAsync(h, jurisdiction, enforcingAgency, RoleNames.Records, ["incident.read", "records.read"], Before);
+
+        var before = await RolesAsync(h);
+        var rowsBefore = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count;
+        var log = await RunAsync(h, EditedRoleInterfaceGrant.RunAsync);
+
+        var after = (await RolesAsync(h)).ToDictionary(r => r.Id, r => r.Permissions);
+        Assert.Equal(
+            "admin.roles admin.users call.read incident.read interface.activate interface.audit interface.configure interface.content "
+            + "interface.keys interface.read interface.replay interface.review",
+            after[admin]);
+        Assert.Equal("call.read call.remarks incident.read records.read", after[records]);
+        Assert.Equal("call.read call.remarks case.work incident.read", after[investigator]);
+        Assert.Equal("call.read call.remarks incident.read", after[holding]);
+        Assert.Equal("admin.users call.read incident.read", after[managesUsers]);
+        Assert.Single(log.Warnings, w => w.Contains(usersAgency.ToString()) && w.Contains("call.remarks")
+                                         && w.Contains("admin.users") && w.Contains("kept apart"));
+        Assert.Equal("call.read incident.read records.read", after[enforced]);
+        Assert.Single(log.Warnings, w => w.Contains(enforcingAgency.ToString()) && w.Contains("call.remarks") && w.Contains("enforces"));
+        foreach (var untouched in new[] { officer, auditor, command })
+            Assert.Equal(before.Single(r => r.Id == untouched).Permissions, after[untouched]);
+        // Every permission an edited Admin role is given is one its default holds, and none is restricted access.
+        Assert.All(EditedRoleInterfaceGrant.Grants.Where(g => g.Role == RoleNames.Admin),
+            g => Assert.Contains(g.Permission, RolePermissions.For(RoleNames.Admin)));
+        Assert.All(EditedRoleInterfaceGrant.Grants, g => Assert.Contains(g.Permission, RolePermissions.For(g.Role)));
+
+        // One change row by the system for each role changed, MAC'd, and the chains seal without a break.
+        var added = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Skip(rowsBefore).ToList();
+        Assert.Equal(new[] { admin, records, investigator, holding, managesUsers, enforced }.Order(), added.Select(a => a.AggregateId).Order());
+        Assert.All(added, a =>
+        {
+            Assert.Null(a.UserId);
+            Assert.NotNull(a.RowMac);
+            Assert.Contains("added ", a.Message);
+        });
+        await h.SealAllAsync();
+        Assert.Equal(0, (await h.VerifyAsync(full: true)).Breaks);
+
+        // Once: a role stripped of one afterwards keeps it off.
+        await EditAsync(h, jurisdiction, agency, RoleNames.Records, ["call.read", "incident.read", "records.read"]);
+        var rowsNow = (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count;
+        await RunAsync(h, EditedRoleInterfaceGrant.RunAsync);
+        Assert.Equal(rowsNow, (await RowsAsync(h, "AgencyRolePermissionsChangedDomainEvent")).Count);
+        Assert.Equal("call.read incident.read records.read", (await RolesAsync(h)).Single(r => r.Id == records).Permissions);
+    }
+
     // ---- Stray contributor grants ----
 
     [Fact]
@@ -512,6 +599,15 @@ public sealed class DefaultRoleSetStepsTests
         row.SetPermissions(permissions.ToArray(), defaults ?? RoleGrants.StoredDefaults(roleName).ToArray(), RoleGrants.StoredFallback(row));
         await db.SaveChangesAsync();
         return row.Id;
+    }
+
+    private static async Task SetAsync(AuditIntegrityHarness h, Guid jurisdiction, Guid agency, string key, string value)
+    {
+        await using var scope = h.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(jurisdiction);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.AgencyConfigurations.Add(new AgencyConfiguration(jurisdiction, agency, key, value));
+        await db.SaveChangesAsync();
     }
 
     private static async Task<List<AgencyRole>> RolesAsync(AuditIntegrityHarness h)

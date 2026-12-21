@@ -85,6 +85,17 @@ public static class PermissionCatalog
         new(Permissions.NibrsReport, "On every record", "Record that the state accepted or deleted a NIBRS report, and see the NIBRS work queue"),
         new(Permissions.NibrsSubmit, "On every record", "Prepare, download and send the agency's monthly NIBRS submission and record the state's responses; the file holds every reported record's data, restricted records included"),
 
+        new(Permissions.InterfaceRead, "Interfaces", "See the connections to other systems, their status and history, and the message monitor, without what a message carries"),
+        new(Permissions.InterfaceConfigure, "Interfaces", "Set up connections to other systems and change their details, agreements, mappings, crosswalks, rules and settings, as drafts"),
+        new(Permissions.InterfaceActivate, "Interfaces", "Turn a connection on, pause it or retire it, and put a mapping or a rule live"),
+        new(Permissions.InterfaceKeys, "Interfaces", "Make, replace and revoke the keys other systems use, and set stored secrets; a key is shown once"),
+        new(Permissions.InterfaceReview, "Interfaces", "Work the review queue of what other systems sent; accepting also needs the record's own permission"),
+        new(Permissions.InterfaceReplay, "Interfaces", "Process a received message again, or send a message again"),
+        new(Permissions.InterfaceContent, "Interfaces", "Open what a message carried, for records you may see; each open is logged"),
+        new(Permissions.InterfaceAudit, "Interfaces", "See and print what left the agency through its interfaces, and what was held back and why"),
+        new(Permissions.CallRead, "Calls for service", "See the calls for service dispatch sent, and start a report from a call"),
+        new(Permissions.CallRemarks, "Calls for service", "See a call's remarks and its caller, on the call's own page; each view is logged"),
+
         new(Permissions.ReportsRun, "Reports", "Run the standard reports and reports shared with you, and see the analytics page; counts include only the records you may open"),
         new(Permissions.ReportsBuild, "Reports", "Build, save and share custom reports and code groups"),
         new(Permissions.ReportsOfficer, "Reports", "See report figures for each officer or investigator, such as citations by officer"),
@@ -133,6 +144,12 @@ public static class PermissionCatalog
         // must see every item of a request, and a custodian the item they move.
         Permissions.EvidenceIntake, Permissions.EvidenceCustody, Permissions.EvidenceApproveDisposition, Permissions.EvidenceHold,
         Permissions.EvidenceAudit, Permissions.EvidenceManage,
+        // The interface engine (roadmap 1G.0, D35): every act on connections, keys, messages and the ledger is on
+        // connections the actor must be able to see; working the review queue is not (its reviewers see what they review),
+        // and a call's remarks are on a call the reader must be able to see.
+        Permissions.InterfaceConfigure, Permissions.InterfaceActivate, Permissions.InterfaceKeys, Permissions.InterfaceReplay,
+        Permissions.InterfaceContent, Permissions.InterfaceAudit,
+        Permissions.CallRemarks,
     };
 
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> RequiresByPermission = BuildRequires();
@@ -188,18 +205,18 @@ public static class PermissionCatalog
     private static readonly IReadOnlyDictionary<string, string> RoleDescriptions = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         [RoleNames.Admin] = "Agency administrator: users, roles, settings and reference data, and full record access.",
-        [RoleNames.Command] = "Command staff: view agency-wide, read Internal records, run reports, issue public outputs and read the audit log; oversee the property room (evidence holds, disposal approvals and audits).",
+        [RoleNames.Command] = "Command staff: view agency-wide, read Internal records, run reports, issue public outputs and read the audit log; oversee the property room (evidence holds, disposal approvals and audits) and see the agency's interfaces with other systems and their audit.",
         [RoleNames.Supervisor] = "Patrol supervisor: everything an officer does, plus supervisory acts on their unit's records and marking records Sensitive or Internal.",
         [RoleNames.Officer] = "Patrol officer: create reports, arrests and citations, edit their own, and work the cases assigned to them.",
         [RoleNames.Investigator] = "Investigator: works the cases assigned to them and edits their incidents, arrests and citations, with an officer's record access.",
         [RoleNames.InvestigationsSupervisor] = "Investigations supervisor: screens, assigns and supervises their unit's cases, and works them.",
         [RoleNames.Dispatcher] = "Dispatcher: looks up names, locations, property, vehicles, warrants and orders, and records a court's recall; no reports.",
         [RoleNames.Records] = "Records clerk: maintain records and the name index, including merges, state reporting, releases and court orders.",
-        [RoleNames.RecordsSupervisor] = "Records supervisor: a records clerk's work, plus deleting and restoring reports, and the sensitive and internal records a court order reaches.",
+        [RoleNames.RecordsSupervisor] = "Records supervisor: a records clerk's work, plus deleting and restoring reports, the sensitive and internal records a court order reaches, and seeing the agency's interfaces with other systems.",
         [RoleNames.EvidenceTechnician] = "Evidence technician: the property room's custodian, who takes evidence in, stores, moves and hands it off, and manages the storage locations; views records.",
         [RoleNames.InternalAffairs] = "Internal affairs investigator: reads the agency's records, Sensitive and Internal ones included, edits the reports they wrote, and marks records Sensitive or Internal and lifts either.",
         [RoleNames.Analyst] = "Crime analyst: view agency-wide and build reports, with no changes to records.",
-        [RoleNames.Auditor] = "Auditor: reads the audit log and audits evidence storage locations, with no access to reports, arrests or citations.",
+        [RoleNames.Auditor] = "Auditor: reads the audit log, audits evidence storage locations and sees the agency's interfaces with other systems and their audit, with no access to reports, arrests or citations.",
     };
 
     /// <summary>What a default role is for; empty for a role without one.</summary>

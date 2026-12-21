@@ -10,6 +10,7 @@ using Modules.Records.Application.Citations;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Locks;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Interfaces;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
@@ -298,6 +299,21 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.NibrsDrugPriority, null }, { ConfigurationKeys.NibrsDrugPriority, " e; a b,c,d,f,g,h,i,j,k,l,m,n,o,p,u " },
         { ConfigurationKeys.NibrsDrugPriority, "D,H,A" }, { ConfigurationKeys.NibrsDrugPriority, "A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,X" },
         { ConfigurationKeys.CourtOrderConfirmation, null }, { ConfigurationKeys.CourtOrderConfirmation, " SameUserMayConfirm " }, { ConfigurationKeys.CourtOrderConfirmation, "Nobody" },
+        // The interface engine's settings (roadmap 1G.0, D34), read through InterfaceSettings.
+        { ConfigurationKeys.InterfaceContentDays, null }, { ConfigurationKeys.InterfaceContentDays, " 30 " },
+        { ConfigurationKeys.InterfaceContentDays, "29" }, { ConfigurationKeys.InterfaceContentDays, "366" }, { ConfigurationKeys.InterfaceContentDays, "forever" },
+        { ConfigurationKeys.InterfaceKeyGraceHours, null }, { ConfigurationKeys.InterfaceKeyGraceHours, "0" },
+        { ConfigurationKeys.InterfaceKeyGraceHours, "-1" }, { ConfigurationKeys.InterfaceKeyGraceHours, "73" },
+        { ConfigurationKeys.InterfaceKeyLifetimeDays, null }, { ConfigurationKeys.InterfaceKeyLifetimeDays, "30" },
+        { ConfigurationKeys.InterfaceKeyLifetimeDays, "29" }, { ConfigurationKeys.InterfaceKeyLifetimeDays, "366" },
+        { ConfigurationKeys.InterfaceSendTries, null }, { ConfigurationKeys.InterfaceSendTries, "3" },
+        { ConfigurationKeys.InterfaceSendTries, "2" }, { ConfigurationKeys.InterfaceSendTries, "21" },
+        { ConfigurationKeys.InterfaceNoAnswerAlertMinutes, null }, { ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "60" },
+        { ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "0" }, { ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "61" },
+        { ConfigurationKeys.InterfaceQueueFlagMinutes, null }, { ConfigurationKeys.InterfaceQueueFlagMinutes, "1440" },
+        { ConfigurationKeys.InterfaceQueueFlagMinutes, "4" }, { ConfigurationKeys.InterfaceQueueFlagMinutes, "1441" },
+        { ConfigurationKeys.InterfaceSecondPersonActivates, null }, { ConfigurationKeys.InterfaceSecondPersonActivates, " on " },
+        { ConfigurationKeys.InterfaceSecondPersonActivates, "Off" }, { ConfigurationKeys.InterfaceSecondPersonActivates, "Sometimes" },
         { ConfigurationKeys.CourtOrderTargetDays, null }, { ConfigurationKeys.CourtOrderTargetDays, " 014 " }, { ConfigurationKeys.CourtOrderTargetDays, "0" }, { ConfigurationKeys.CourtOrderTargetDays, "366" },
         { ConfigurationKeys.ReportWeekStartsOn, null }, { ConfigurationKeys.ReportWeekStartsOn, " monday " }, { ConfigurationKeys.ReportWeekStartsOn, "Funday" },
         { ConfigurationKeys.ReportFiscalYearStartMonth, null }, { ConfigurationKeys.ReportFiscalYearStartMonth, "07" },
@@ -573,6 +589,14 @@ public sealed class SettingsCatalogTests
                 return await Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.IsOnAsync(db, agencyId, ct)
                     ? Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.On
                     : Modules.Records.Application.Release.Pseudonyms.PseudonymScreens.Off;
+            case ConfigurationKeys.InterfaceContentDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).ContentDays.ToString();
+            case ConfigurationKeys.InterfaceKeyGraceHours: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).KeyGraceHours.ToString();
+            case ConfigurationKeys.InterfaceKeyLifetimeDays: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).KeyLifetimeDays.ToString();
+            case ConfigurationKeys.InterfaceSendTries: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).SendTries.ToString();
+            case ConfigurationKeys.InterfaceNoAnswerAlertMinutes: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).NoAnswerAlertMinutes.ToString();
+            case ConfigurationKeys.InterfaceQueueFlagMinutes: return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).QueueFlagMinutes.ToString();
+            case ConfigurationKeys.InterfaceSecondPersonActivates:
+                return (await InterfaceSettings.ReadAsync(db, agencyId, ct)).SecondPersonActivates ? AttachmentSettingValues.On : AttachmentSettingValues.Off;
             case ConfigurationKeys.OrganizationContactReviewMonths:
             case ConfigurationKeys.SessionAbsoluteLimitHours:
             case ConfigurationKeys.SessionIdleLockMinutes:

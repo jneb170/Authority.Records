@@ -83,6 +83,10 @@ public interface IApplicationDbContext
     DbSet<SavedReport> SavedReports => throw new NotSupportedException("This context has no saved reports.");
     /// <summary>An agency's narrative templates (2.4).</summary>
     DbSet<NarrativeTemplate> NarrativeTemplates => throw new NotSupportedException("This context has no narrative templates.");
+    /// <summary>The interface engine's connections (roadmap 1G.0, D2). The default is for the application tests' contexts.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => throw new NotSupportedException("This context has no interface connections.");
+    /// <summary>Each connection's history (D2), written only by the connection's own methods.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => throw new NotSupportedException("This context has no interface connection history.");
     /// <summary>Agency code groups for the custom report builder (1.28, D26).</summary>
     DbSet<ReportCodeGroup> ReportCodeGroups => throw new NotSupportedException("This context has no report code groups.");
     /// <summary>Media blotters and public statistics prepared for issue (1.21, D40). The default is for the application tests' contexts.</summary>

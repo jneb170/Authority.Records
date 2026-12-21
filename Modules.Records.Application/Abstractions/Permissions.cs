@@ -212,6 +212,32 @@ public static class Permissions
     /// </summary>
     public const string NibrsSubmit = "nibrs.submit";
 
+    // The interface engine (roadmap 1G.0, D35; Documents/specs/1G.0-interface-engine.md, "Permissions, visibility and audit"):
+    // module "interfaces". Configure and activate are separate so an agency can require a second person.
+    /// <summary>See connections, their status and the monitor, without what a message carries.</summary>
+    public const string InterfaceRead = "interface.read";
+    /// <summary>Create and edit a connection, its mapping, crosswalks and rules, as drafts; change the interface settings.</summary>
+    public const string InterfaceConfigure = "interface.configure";
+    /// <summary>Turn a connection on, pause or retire it; put a mapping or a rule live.</summary>
+    public const string InterfaceActivate = "interface.activate";
+    /// <summary>Make, rotate and revoke a system's keys; set stored secrets (from PR 3).</summary>
+    public const string InterfaceKeys = "interface.keys";
+    /// <summary>Work the inbound review queue (from PR 5b). Accepting also needs the record's own permission.</summary>
+    public const string InterfaceReview = "interface.review";
+    /// <summary>Process a message again, send again (from PR 9).</summary>
+    public const string InterfaceReplay = "interface.replay";
+    /// <summary>Open what a message carries (from PR 2), with the reader's own access to every record it names (D32).</summary>
+    public const string InterfaceContent = "interface.content";
+    /// <summary>See and print what left the agency and what was withheld (from PR 12a).</summary>
+    public const string InterfaceAudit = "interface.audit";
+    /// <summary>See the calls for service list and a call; start a report from one, with the incident's own create permission (from PR 5a).</summary>
+    public const string CallRead = "call.read";
+    /// <summary>
+    /// See a call's remarks and its caller (D11, from PR 5a), as an audited view on the call's own page only. Restricted access:
+    /// dispatch remarks often hold query results, and a 9-1-1 caller's identity is confidential.
+    /// </summary>
+    public const string CallRemarks = "call.remarks";
+
     // Reports and statistics (roadmap 1.21 and 1.28, Documents/specs/1.21-reports.md, D27). Each run also needs the read
     // permission of every record type it counts, and counts only the records the reader may open (D10): none of these
     // widens what a user can see.
@@ -329,6 +355,8 @@ public static class Permissions
         ReleaseRead, ReleaseWrite, ReleasePrepare, ReleaseIssue,
         CourtOrderRead, CourtOrderWrite, CourtOrderConfirm, CourtOrderCarryOut,
         NibrsReport, NibrsSubmit,
+        InterfaceRead, InterfaceConfigure, InterfaceActivate, InterfaceKeys, InterfaceReview, InterfaceReplay, InterfaceContent, InterfaceAudit,
+        CallRead, CallRemarks,
         ReportsRun, ReportsBuild, ReportsOfficer, ReportsPublic,
         RestrictedJuvenile, RestrictedSensitive, RestrictedInternal, RecordRestrict,
         CaseRead, CaseWork, CaseSupervise,

@@ -99,6 +99,24 @@ public static class SettingsCatalog
     private static IReadOnlyList<SettingChoice> Choices(params (string Code, string Label)[] choices) =>
         choices.Select(c => new SettingChoice(c.Code, c.Label)).ToList();
 
+    /// <summary>A whole-number interface setting (roadmap 1G.0, "Settings"), changed with <c>interface.configure</c>.</summary>
+    private static SettingDefinition InterfaceWholeNumber(
+        string key, string title, string description, int min, int max, int defaultValue, string? legalBasis = null) => new()
+    {
+        Key = key,
+        Area = SettingAreas.Interfaces,
+        Title = title,
+        Description = description,
+        Kind = SettingKind.WholeNumber,
+        Minimum = min,
+        Maximum = max,
+        DefaultFor = _ => defaultValue.ToString(),
+        ToCanonical = WholeNumber,
+        Check = WholeNumberCheck(min, max, $"{key} must be a whole number between {min} and {max}."),
+        LegalBasisFor = legalBasis is null ? null : _ => legalBasis,
+        Permission = Abstractions.Permissions.InterfaceConfigure,
+    };
+
     private static Func<string, string?> FormatCheck(string key) =>
         v => IncidentNumFormatter.Problem(v) is { } problem ? $"{key}: {problem}" : null;
 
@@ -1511,6 +1529,47 @@ public static class SettingsCatalog
             ToCanonical = WholeNumber,
             Check = WholeNumberCheck(ConfigurationKeys.MinNibrsSubmissionDueDay, ConfigurationKeys.MaxNibrsSubmissionDueDay,
                 $"NibrsSubmissionDueDay must be a whole number between {ConfigurationKeys.MinNibrsSubmissionDueDay} and {ConfigurationKeys.MaxNibrsSubmissionDueDay}."),
+        },
+
+        // ---- Interfaces (roadmap 1G.0, Documents/specs/1G.0-interface-engine.md, "Settings"; D34) ----
+        // Agency settings until the customization layers are built (3.11 D37: none takes the region layer). Changed with
+        // interface.configure; the second-person rule with interface.activate, since it decides who may put a change live.
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceContentDays, "Days a message's content is kept",
+            "How many days what a message carried is kept, encrypted, before it is deleted. Its summary, its outcome and the record of " +
+            "what left the agency are kept longer. A hold on a record the message names keeps its content too.",
+            ConfigurationKeys.MinInterfaceContentDays, ConfigurationKeys.MaxInterfaceContentDays, ConfigurationKeys.DefaultInterfaceContentDays),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceKeyGraceHours, "Hours an old key works after a rotation",
+            "After a system's key is replaced, how many hours the old key still works, so the other party has time to change it. 0 stops it at once.",
+            ConfigurationKeys.MinInterfaceKeyGraceHours, ConfigurationKeys.MaxInterfaceKeyGraceHours, ConfigurationKeys.DefaultInterfaceKeyGraceHours),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceKeyLifetimeDays, "Days before a key must be replaced",
+            "How many days a system's key works before it must be replaced. At most 365: the CJIS Security Policy has authenticators changed " +
+            "every year. A key not used for 90 days stops working whatever this says.",
+            ConfigurationKeys.MinInterfaceKeyLifetimeDays, ConfigurationKeys.MaxInterfaceKeyLifetimeDays, ConfigurationKeys.DefaultInterfaceKeyLifetimeDays,
+            legalBasis: "CJIS Security Policy IA-5 f: authenticators changed at least every year; AC-2(3): a key unused for 90 days is disabled."),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceSendTries, "Tries before a message is marked failed",
+            "How many times a message the other system did not take is tried before it is marked failed for a person to look at.",
+            ConfigurationKeys.MinInterfaceSendTries, ConfigurationKeys.MaxInterfaceSendTries, ConfigurationKeys.DefaultInterfaceSendTries),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "Minutes without an answer before the alert",
+            "How many minutes a connection goes without an answer before the banner and the count in the menu show it. The alert is in the " +
+            "application only: it wakes nobody.",
+            ConfigurationKeys.MinInterfaceNoAnswerAlertMinutes, ConfigurationKeys.MaxInterfaceNoAnswerAlertMinutes, ConfigurationKeys.DefaultInterfaceNoAnswerAlertMinutes),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceQueueFlagMinutes, "Minutes before the review queue's oldest item is flagged",
+            "How many minutes an item may wait in the inbound review queue before the queue flags it.",
+            ConfigurationKeys.MinInterfaceQueueFlagMinutes, ConfigurationKeys.MaxInterfaceQueueFlagMinutes, ConfigurationKeys.DefaultInterfaceQueueFlagMinutes),
+        new()
+        {
+            Key = ConfigurationKeys.InterfaceSecondPersonActivates,
+            Area = SettingAreas.Interfaces,
+            Title = "A second person must put a change live",
+            Description = "On: the person who last changed a connection cannot put it live; someone else who may turn connections on " +
+                          "must. Off: one person may do both.",
+            Kind = SettingKind.Choice,
+            AllowedValues = Choices((AttachmentSettingValues.On, "On: a second person puts it live"), (AttachmentSettingValues.Off, "Off: one person may do both")),
+            DefaultFor = _ => ConfigurationKeys.DefaultInterfaceSecondPersonActivates,
+            ToCanonical = v => AttachmentSettingValues.ParseOnOff(v) ?? v.Trim(),
+            Check = ChoiceCheck(ConfigurationKeys.InterfaceSecondPersonActivates, [AttachmentSettingValues.On, AttachmentSettingValues.Off]),
+            // Who may switch the rule off decides who may put a change live by themselves (D35).
+            Permission = Abstractions.Permissions.InterfaceActivate,
         },
 
         // ---- Reports and statistics (roadmap 1.21, Documents/specs/1.21-reports.md, "Configuration and defaults") ----

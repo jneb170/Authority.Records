@@ -58,9 +58,9 @@ Under `Modules.Records.Application/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Abstractions/Permissions.cs` | 15-352 | `AuditRead` (281), `AuditManage` (288), `All` (316), `Retired` (348) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
+| `Abstractions/Permissions.cs` | 15-380 | `AuditRead` (307), `AuditManage` (314), `All` (342), `Retired` (376) | Permission names; the retired ones (`demo.test-data`, classic A3b) that a stored or imported role may still name and nobody holds. |
 | `Abstractions/PermissionScope.cs` | 13-226 | `AllowedFor` (153), `Grant` (181) | Scopes; stored as `permission@scope`. |
-| `Abstractions/RolePermissions.cs` | 14-346 | `RestrictedAccess` (241), `For` (279), `ScopeFor` (287), `LockedFor` (291) | Default role sets. |
+| `Abstractions/RolePermissions.cs` | 14-384 | `RestrictedAccess` (275), `For` (317), `ScopeFor` (325), `LockedFor` (329) | Default role sets. |
 | `Abstractions/RecordTargets.cs` | 19-149 | `ITargetsRecords` (19), `RecordTarget` (87), `CreatesRecordAttribute` (141), `ScopeCheckedInHandlerAttribute` (149) | How a command names its records. |
 | `Abstractions/QueryFilterNames.cs`, `Abstractions/SystemAccess.cs` | Named filters; system mode for background work. |
 | `Common/Behaviors/AuthorizationBehavior.cs` | 14-43 | `Handle` (24) | Enforces `RequiresPermissionAttribute`. |
@@ -78,8 +78,8 @@ Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 605-746 | `SaveChangesAsync` (605), `Collect` (726), `ApplyAsync` (739) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1363-1407 | `ApplyGlobalFilters` (1363) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 627-768 | `SaveChangesAsync` (627), `Collect` (748), `ApplyAsync` (761) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1390-1434 | `ApplyGlobalFilters` (1390) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-60 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 135-259 | `Collect` (135), `ApplyAsync` (259) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |

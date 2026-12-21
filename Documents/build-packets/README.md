@@ -103,6 +103,7 @@ Eight more, for 1.6I, were written with its specification at `a2a588c` (9 Decemb
 Eleven more, for 1.6, were written with its specification at `1704dbd` (9 December 2026); four propose a split. A twelfth,
 `1.6-pr6`, is the packet written as `1.6I-pr9` (the malware scanner), renamed and extended when 1.6 took that PR.
 Eight more, for 1.20R, were written with its specification at `6364275` (9 December 2026); two propose a split.
+Four more, for 1G.0 (PRs 2, 4, 5a and 5b), were written at `ccc2e29` (21 December 2026) by the session that built its PR 1.
 One more, `citation-race-or-ethnicity`, was written at `0935447` (20 December 2026) with the attack on 1.17's stop data part
 (`1.17-attack-notes.md`); it is a post-MVP item's PR, not a core item's, so its name does not follow `<item>-pr<N>`. The same
 attack put an amendments block in seven of the 1.17 packets and re-ordered that item (see its section below).
@@ -462,6 +463,19 @@ Attacked before PR 2 (16 December), against the MVP split, 1.1's review freeze, 
 code at `a829246`: [1.8-attack-notes](1.8-attack-notes.md), with what changed in these packets and the spec (its
 "Amendments of 16 December 2026"), the build order and the questions for the owner. It goes when the last 1.8 packet does.
 
+### 1G.0 Interface engine
+
+Spec `Documents/specs/1G.0-interface-engine.md`; area map [interfaces](../area-maps/interfaces.md). PR 1 (the module, the
+connection, the registry and the loopback connector) is built; it wrote these four packets. The PRs after 5b have no
+packet: each one's scope is its Progress line.
+
+| Packet | PR | Size | Model, effort | Split | After |
+|---|---|---|---|---|---|
+| [1G.0-pr2](1G.0-pr2.md) | the field key ring, the message store, the inbound worker, content and its expiry | L | Opus `xhigh` |  | 1G.0 PR 1 |
+| [1G.0-pr4](1G.0-pr4.md) | mapping: the sample readers, versions, the fixed changes, crosswalks, the preview | L | Opus `xhigh` |  | 1G.0 PR 2 |
+| [1G.0-pr5a](1G.0-pr5a.md) | calls for service (item 4.6): the call, the file import connector, start a report | L | Opus `xhigh` |  | 1G.0 PR 4 |
+| [1G.0-pr5b](1G.0-pr5b.md) | suggestions: the queue, accept, edit, reject, undo | M | Opus `xhigh` |  | 1G.0 PR 5a |
+
 ### 1.12 Location index upgrade
 
 Spec `Documents/specs/1.12-location-index.md`. PR 10 and PR 11 are the two contract steps; a deploy the owner asks for must fall between them.
@@ -582,9 +596,10 @@ Classic A0 (#651), A1 (A1a #671, A1b #676) and A2 (#679) are built, which delete
 
 - **1G.0 Interface engine** (and 1G.7, with the no-vendor parts of 4.6, 1G.2, 1G.3, 1G.6, 1G.1, 1G.4 and 1G.5):
   specified and attacked on 21 December ([1G.0-attack-notes](1G.0-attack-notes.md), eight questions, all answered as
-  recommended on 21 December, `Documents/rulings/1G.0.md`; no PR waits for an answer). No packets yet: each PR's scope is its Progress line in
-  `Documents/specs/1G.0-interface-engine.md`, built in that list's build order (PR 3 comes directly before PR 11), and
-  the session that builds PR 1 writes the packets for PRs 2 to 5b.
+  recommended on 21 December, `Documents/rulings/1G.0.md`; no PR waits for an answer). PR 1 is built and wrote the
+  packets for PRs 2 to 5b ([its section](#1g0-interface-engine)); the PRs after 5b have none: each one's scope is its
+  Progress line in `Documents/specs/1G.0-interface-engine.md`, built in that list's build order (PR 3 comes directly
+  before PR 11).
 - **3.11 Customization layers** (tier 3): specified and attacked on 21 December
   ([3.11-attack-notes](3.11-attack-notes.md); its eight questions were answered on 21 December, all as recommended,
   `Documents/rulings/3.11.md`, so no PR waits for an answer). No packets yet: each PR's scope is its Progress

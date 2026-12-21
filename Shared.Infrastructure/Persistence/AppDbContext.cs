@@ -144,6 +144,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<ReleaseRequest> ReleaseRequests => Set<ReleaseRequest>();
     public DbSet<SavedReport> SavedReports => Set<SavedReport>();
     public DbSet<NarrativeTemplate> NarrativeTemplates => Set<NarrativeTemplate>();
+    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection>();
+    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange>();
     public DbSet<ReportCodeGroup> ReportCodeGroups => Set<ReportCodeGroup>();
     public DbSet<PreparedPublicOutput> PreparedPublicOutputs => Set<PreparedPublicOutput>();
     public DbSet<IssuedPublicOutput> IssuedPublicOutputs => Set<IssuedPublicOutput>();
@@ -352,6 +354,26 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         };
 
     private const string CustodySequenceIndex = "IX_EvidenceCustodyEvents_EvidenceItemId_Sequence";
+
+    /// <summary>
+    /// True for two changes to one interface connection saved at once (roadmap 1G.0, D2): both passed the version check, and
+    /// the second's history row takes the connection version the first's has just taken. EF writes the history row before the
+    /// connection's update, so this shows as the collision rather than the stale row version; either is a conflict to read
+    /// again and retry, as <see cref="IsCustodySequenceRace"/> is.
+    /// </summary>
+    internal static bool IsInterfaceHistoryRace(DbUpdateException ex) =>
+        IsUniqueViolation(ex.InnerException)
+        && ex.Entries.Any(e => e.Entity is Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange)
+        && ex.InnerException switch
+        {
+            Npgsql.PostgresException pg => pg.ConstraintName == InterfaceHistoryIndex,
+            Microsoft.Data.Sqlite.SqliteException lite => lite.Message.Contains(
+                "InterfaceConnectionChanges.AgencyId, InterfaceConnectionChanges.ConnectionId, InterfaceConnectionChanges.ConnectionVersion",
+                StringComparison.Ordinal),
+            _ => false,
+        };
+
+    private const string InterfaceHistoryIndex = "IX_InterfaceConnectionChanges_Agency_Connection_Version";
 
     /// <summary>
     /// True when the unique violation names one of the restriction tables (PostgreSQL gives the table; SQLite names it in its
@@ -746,6 +768,11 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         {
             throw new DbUpdateConcurrencyException(
                 "Someone else recorded an act on this evidence item at the same moment. Read it again and retry.", ex);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsInterfaceHistoryRace(ex))
+        {
+            throw new DbUpdateConcurrencyException(
+                "Someone else changed this interface connection at the same moment. Read it again and retry.", ex);
         }
         catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && IsRestrictionRace(ex))
         {
