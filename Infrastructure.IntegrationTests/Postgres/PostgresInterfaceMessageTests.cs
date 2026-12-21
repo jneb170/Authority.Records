@@ -1,0 +1,220 @@
+using System.Text;
+using Infrastructure.IntegrationTests.Common;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Interfaces;
+using Modules.Records.Application.Interfaces.Messages;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Entities.Interfaces;
+using Shared.Infrastructure.Interfaces;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Postgres;
+
+/// <summary>
+/// Roadmap 1G.0 PR 2 on PostgreSQL, which production runs and the pipeline tests do not: the message store's unique source
+/// identifier, two workers claiming one message at once, and the worker's and the cleaner's queries (the waiting list, the
+/// repeat by digest, the bulk deletes) as PostgreSQL runs them.
+/// </summary>
+public sealed class PostgresInterfaceMessageTests : IDisposable
+{
+    private static readonly Guid Admin = Guid.NewGuid();
+    private readonly PostgresTestDatabase? _database;
+    private readonly TestFieldKeys _keys = new();
+    private readonly MovableClock _time = new(new DateTimeOffset(2026, 12, 21, 18, 0, 0, TimeSpan.Zero));
+    private readonly ServiceProvider? _services;
+
+    public PostgresInterfaceMessageTests()
+    {
+        if (!PostgresTestServer.IsConfigured)
+            return;
+
+        _database = new PostgresTestDatabase();
+        try
+        {
+            using var app = _database.CreateAppContext();
+            app.Database.EnsureCreated();
+        }
+        catch
+        {
+            _database.Dispose();
+            throw;
+        }
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(_time);
+        services.AddTransient(_ => _database.CreateAppContext());
+        services.AddTransient<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddScoped<ITenantProvider>(_ => new TestTenantProvider(_database.TenantId, _database.AgencyId));
+        services.AddInterfaceConnectors();
+        services.AddSingleton(_keys.Protector);
+        _services = services.BuildServiceProvider();
+    }
+
+    private PostgresTestDatabase Database => _database!;
+
+    private DateTime Now => _time.GetUtcNow().UtcDateTime;
+
+    public void Dispose()
+    {
+        _services?.Dispose();
+        _keys.Dispose();
+        _database?.Dispose();
+    }
+
+    [PostgresFact]
+    public async Task A_source_identifier_is_received_once_per_connection_and_mode()
+    {
+        var connection = await ConnectionAsync();
+
+        var first = await ReceiveAsync(connection, "One", "CAD-1");
+        var again = await ReceiveAsync(connection, "Two", "CAD-1");
+        Assert.True(again.AlreadyHad);
+        Assert.Equal(first.MessageId, again.MessageId);
+
+        // Sources that give no identifier are any number.
+        await ReceiveAsync(connection, "Three", null);
+        await ReceiveAsync(connection, "Four", null);
+
+        // The index itself refuses a second row the store's look-up missed (two hand-overs at once), in the same mode only.
+        await using (var db = Database.CreateAppContext())
+        {
+            db.InterfaceMessages.Add(Message(connection, "CAD-1", testMode: true));
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+        await using (var db = Database.CreateAppContext())
+        {
+            db.InterfaceMessages.Add(Message(connection, "CAD-1", testMode: false));
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = Database.CreateAppContext();
+        Assert.Equal(4, await read.InterfaceMessages.IgnoreQueryFilters().CountAsync(m => m.ConnectionId == connection.Id));
+    }
+
+    [PostgresFact]
+    public async Task Two_workers_claiming_one_message_at_once_conflict_on_postgres()
+    {
+        var connection = await ConnectionAsync();
+        var id = (await ReceiveAsync(connection, "One", "CAD-1")).MessageId;
+
+        await using (var first = Database.CreateAppContext())
+        await using (var second = Database.CreateAppContext())
+        {
+            var a = await first.InterfaceMessages.SingleAsync(m => m.Id == id);
+            var b = await second.InterfaceMessages.SingleAsync(m => m.Id == id);
+            Assert.True(a.Claim(Now, 10));
+            await first.SaveChangesAsync();
+
+            Assert.True(b.Claim(Now, 10));
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+        }
+
+        await using var read = Database.CreateAppContext();
+        Assert.Equal(1, (await read.InterfaceMessages.SingleAsync(m => m.Id == id)).Attempts);
+    }
+
+    [PostgresFact]
+    public async Task The_worker_takes_the_oldest_first_finds_repeats_and_the_cleaner_clears_on_postgres()
+    {
+        var connection = await ConnectionAsync();
+        var oldest = (await ReceiveAsync(connection, "Same", null)).MessageId;
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var repeat = (await ReceiveAsync(connection, "Same", null)).MessageId;
+        _time.Advance(TimeSpan.FromSeconds(1));
+        var newest = (await ReceiveAsync(connection, "Other", "CAD-3")).MessageId;
+
+        Assert.Equal(2, await Worker(batchSize: 2).RunOnceAsync(CancellationToken.None));
+        Assert.Equal(InterfaceMessageOutcome.Held, (await MessageAsync(oldest)).Outcome);
+        var duplicate = await MessageAsync(repeat);
+        Assert.Equal((InterfaceMessageOutcome.Duplicate, (Guid?)oldest), (duplicate.Outcome, duplicate.DuplicateOfMessageId));
+        Assert.Equal(InterfaceMessageOutcome.Waiting, (await MessageAsync(newest)).Outcome);
+        Assert.Equal(1, await Worker(batchSize: 2).RunOnceAsync(CancellationToken.None));
+        Assert.Equal(InterfaceMessageOutcome.Held, (await MessageAsync(newest)).Outcome);
+
+        // The connection was in test: after 7 days its messages go whole, content and tries with them.
+        _time.Advance(InterfaceMessage.TestMessagesKept + TimeSpan.FromMinutes(1));
+        var cleaner = new InterfaceContentCleaner(_services!, new StartedLifetime(), Options.Create(new InterfaceContentCleanerOptions()), _time,
+            NullLogger<InterfaceContentCleaner>.Instance);
+        Assert.Equal((0, 3), await cleaner.RunOnceAsync(CancellationToken.None));
+        await using var read = Database.CreateAppContext();
+        Assert.Equal(0, await read.InterfaceMessages.IgnoreQueryFilters().CountAsync());
+        Assert.Equal(0, await read.InterfaceMessageContents.CountAsync());
+        Assert.Equal(0, await read.Set<InterfaceMessageAttempt>().CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task The_cleaner_clears_live_content_after_the_period_and_keeps_the_message_on_postgres()
+    {
+        var connection = await ConnectionAsync(live: true);
+        var id = (await ReceiveAsync(connection, "Live", "CAD-1")).MessageId;
+        await Worker().RunOnceAsync(CancellationToken.None);
+
+        _time.Advance(TimeSpan.FromDays(Modules.Records.Domain.Common.ConfigurationKeys.DefaultInterfaceContentDays) + TimeSpan.FromMinutes(1));
+        var cleaner = new InterfaceContentCleaner(_services!, new StartedLifetime(), Options.Create(new InterfaceContentCleanerOptions()), _time,
+            NullLogger<InterfaceContentCleaner>.Instance);
+        Assert.Equal((1, 0), await cleaner.RunOnceAsync(CancellationToken.None));
+
+        var message = await MessageAsync(id);
+        Assert.Equal(InterfaceMessageOutcome.Held, message.Outcome);
+        Assert.Equal(Now, message.ContentClearedUtc);
+        await using var read = Database.CreateAppContext();
+        Assert.False(await read.InterfaceMessageContents.AnyAsync(c => c.MessageId == id));
+    }
+
+    private InboundMessageWorker Worker(int batchSize = 50) => new(
+        _services!, new StartedLifetime(), Options.Create(new InboundMessageWorkerOptions { BatchSize = batchSize }), _time,
+        NullLogger<InboundMessageWorker>.Instance);
+
+    private async Task<InterfaceConnection> ConnectionAsync(bool live = false)
+    {
+        var connection = InterfaceConnection.Create(Database.TenantId, Database.AgencyId, "loopback", "Bench", Admin, Now);
+        connection.StartTesting([], Admin, Now);
+        if (live)
+            connection.Activate(new InterfaceActivation(false, InterfaceDestinationKind.OwnSystem, false, false, false, Admin,
+                DateOnly.FromDateTime(Now), Now));
+        await using var db = Database.CreateAppContext();
+        db.InterfaceConnections.Add(connection);
+        await db.SaveChangesAsync();
+        return connection;
+    }
+
+    private async Task<InterfaceReceipt> ReceiveAsync(InterfaceConnection connection, string content, string? sourceId)
+    {
+        await using var db = Database.CreateAppContext();
+        return await InterfaceMessageStore.ReceiveAsync(db, _keys.Protector, _services!.GetRequiredService<IInterfaceConnectorRegistry>(),
+            connection, InterfaceMessageTypes.LoopbackTestIn, Encoding.UTF8.GetBytes(content), sourceId, InterfaceHandedInBy.Person(Admin),
+            Now, CancellationToken.None);
+    }
+
+    private InterfaceMessage Message(InterfaceConnection connection, string sourceId, bool testMode) => InterfaceMessage.Receive(
+        Database.TenantId, Database.AgencyId, connection.Id, InterfaceMessageTypes.LoopbackTestIn.Key, InterfaceMessageTypes.LoopbackTestIn.Version,
+        testMode, Now, sourceId, new string('a', InterfaceMessage.DigestLength), null, Admin);
+
+    private async Task<InterfaceMessage> MessageAsync(Guid id)
+    {
+        await using var db = Database.CreateAppContext();
+        return await db.InterfaceMessages.IgnoreQueryFilters().AsNoTracking().SingleAsync(m => m.Id == id);
+    }
+
+    private sealed class StartedLifetime : IHostApplicationLifetime
+    {
+        public CancellationToken ApplicationStarted => new(canceled: true);
+        public CancellationToken ApplicationStopping => CancellationToken.None;
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+        public void StopApplication() { }
+    }
+
+    private sealed class MovableClock(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan by) => _now += by;
+    }
+}

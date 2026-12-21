@@ -146,6 +146,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<NarrativeTemplate> NarrativeTemplates => Set<NarrativeTemplate>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection> InterfaceConnections => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnection>();
     public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange> InterfaceConnectionChanges => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionChange>();
+    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessage>();
+    public DbSet<Modules.Records.Domain.Entities.Interfaces.InterfaceMessageContent> InterfaceMessageContents => Set<Modules.Records.Domain.Entities.Interfaces.InterfaceMessageContent>();
     public DbSet<ReportCodeGroup> ReportCodeGroups => Set<ReportCodeGroup>();
     public DbSet<PreparedPublicOutput> PreparedPublicOutputs => Set<PreparedPublicOutput>();
     public DbSet<IssuedPublicOutput> IssuedPublicOutputs => Set<IssuedPublicOutput>();
@@ -629,6 +631,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         // Roadmap 1.11 (D6): the chain of custody is append-only and an evidence item is never deleted, in every save, with no
         // exemption, before anything else so a refused save writes nothing.
         var addedCustodyEvents = EvidenceAppendOnlyGuard.Apply(ChangeTracker);
+        // Roadmap 1G.0 (D24): no interface engine worker saves an incident, arrest, citation or case, or a part of a report.
+        InterfaceEngineSaveGuard.Apply(ChangeTracker);
 
         // Roadmap 1.1: refuse changes to a report waiting for review and record who changed each report, before
         // anything else so a refused save writes nothing. It does not move the incident's concurrency token (see

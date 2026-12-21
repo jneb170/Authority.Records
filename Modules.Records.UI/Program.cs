@@ -126,6 +126,16 @@ builder.Services.AddHostedService<Shared.Infrastructure.Nibrs.NibrsRecheckWorker
 builder.Services.AddOptions<Modules.Records.Application.Interfaces.InterfaceHostOptions>()
     .BindConfiguration(Modules.Records.Application.Interfaces.InterfaceHostOptions.SectionName);
 
+// Roadmap 1G.0 PR 2 (D8, D9, D32, D4): the inbound worker processes each stored message in system mode, pinned to its
+// connection's agency, and the content cleaner deletes content past the agency's period and test messages after 7 days.
+// Here, in the one deployed host, so two processes never work the same message at once.
+builder.Services.Configure<Shared.Infrastructure.Interfaces.InboundMessageWorkerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.InboundMessageWorkerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.InboundMessageWorker>();
+builder.Services.Configure<Shared.Infrastructure.Interfaces.InterfaceContentCleanerOptions>(
+    builder.Configuration.GetSection(Shared.Infrastructure.Interfaces.InterfaceContentCleanerOptions.SectionName));
+builder.Services.AddHostedService<Shared.Infrastructure.Interfaces.InterfaceContentCleaner>();
+
 // Test-data generation is refused outside demo mode (issue #125). Same default as above.
 builder.Services.Configure<Modules.Records.Application.Abstractions.DemoModeOptions>(
     o => o.Enabled = builder.Configuration.GetValue("Demo:Enabled", true));
@@ -294,6 +304,10 @@ else
 // Roadmap 1.4 PR 5: the audit key ring, and the epoch of the audit chain heads (a new one when the records database holds
 // nothing, as after the demo's reset), before anything below writes an audit row.
 await Shared.Infrastructure.Audit.Integrity.AuditIntegrityStartup.RunAsync(app.Services, recordsDatabaseEmpty);
+
+// Roadmap 1.6 D13 (c), built by 1G.0 PR 2 (D30): the field key ring (accounts database, keys wrapped by Data Protection),
+// loaded before the host serves anything, so a key that cannot be read is replaced and logged at start, not mid-request.
+await app.Services.GetRequiredService<Shared.Infrastructure.Security.FieldKeyRing>().EnsureLoadedAsync();
 
 // One-time, idempotent: point mugshots uploaded while images were public static files
 // (/uploads/mugshots/...) at the authorized /mugshots/{id} endpoint. No-op once clean.

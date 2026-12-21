@@ -199,8 +199,8 @@ public abstract class InterfaceConnectorContract
         Assert.Empty(OtherSideHolds(connection));
     }
 
-    /// <summary>Every line a connector logs, formatted, with its arguments.</summary>
-    protected sealed class CapturingLogs
+    /// <summary>Every line a connector (or an engine worker, PR 2) logs, formatted, with its arguments.</summary>
+    public sealed class CapturingLogs
     {
         private readonly ConcurrentQueue<string> _lines = new();
 

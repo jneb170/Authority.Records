@@ -387,7 +387,7 @@ public abstract class MasterIndexHarness : IDisposable
             await RoleAsync(PicklistTypes.PropertyInvolvementRole, NibrsCodes.LossStolen), null, new ReportPropertyFactsInput { Value = value }));
     }
 
-    public void Dispose()
+    public virtual void Dispose()
     {
         Provider.Dispose();
         _connection.Dispose();

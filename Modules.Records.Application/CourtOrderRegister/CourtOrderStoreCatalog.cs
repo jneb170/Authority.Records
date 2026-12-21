@@ -350,6 +350,14 @@ public static class CourtOrderStoreCatalog
         // about an organization and an agency employee, never a record or a person in one.
         new("InterfaceConnections", CourtOrderStoreClass.NoPersonData),
         new("InterfaceConnectionChanges", CourtOrderStoreClass.NoPersonData),
+        // The interface engine's message store (1G.0, D8, D9, D32, D36): every message's row and its tries are a log, cleared
+        // by their own rules (a test message after 7 days); the content of a received message is a log too, encrypted and
+        // deleted after the agency's content period. What is sent keeps its content in a table of its own, class Sent (PR 12b).
+        // A message names no record or person by column until PR 4 maps one (InterfaceMessageRecords, D36); its summary
+        // counts items and fields and quotes nothing.
+        new("InterfaceMessages", CourtOrderStoreClass.Log),
+        new("InterfaceMessageAttempts", CourtOrderStoreClass.Log),
+        new("InterfaceMessageContents", CourtOrderStoreClass.Log),
     ];
 
     private static readonly IReadOnlyDictionary<string, CourtOrderStore> ByTable =
