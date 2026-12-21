@@ -20,6 +20,12 @@ namespace Modules.Records.Application.Search.Sources;
 /// every name lookup (D12, D13, A1: <see cref="NameSearchScreen"/>). Ranked: every word a key, then every word a start,
 /// then sounds-like (persons, D5), then by last and first name. The row: the name, and for a person the date of birth,
 /// sex and race, never an identifier (D9); for a holder, a protected victim's pseudonym beside the name.
+/// <para>
+/// Organizations (D14 as 1.13 decided it, PR 6) are the name index's <c>Business</c> names, with no visibility rule of
+/// their own: matched by their organization forms (1.13 D9, through the matcher), so "Walgreen Co." finds "Walgreens";
+/// a closed one after the open ones of its rank (1.13 D5); narrowed by the type filter, if the search has one; and the
+/// row carries the type and the closed date, never a contact, a premises or an identifier (D9: no ties).
+/// </para>
 /// </summary>
 internal sealed class NameSearchSource(string kind, string nameType) : ISearchSource
 {
@@ -38,7 +44,15 @@ internal sealed class NameSearchSource(string kind, string nameType) : ISearchSo
             return [];
         var query = Names(context).Matching(match, term, nameType);
         var rank = NameSearchMatcher.Rank(match, term, nameType);
-        var ordered = rank is null ? query.OrderBy(n => n.LastOrBusinessName) : query.OrderBy(rank).ThenBy(n => n.LastOrBusinessName);
+        // A closed organization after the open ones it ranks with (1.13, D5): still found, as last year's victim is.
+        Expression<Func<NameReadModel, bool>> closed = n => n.ClosedOn != null;
+        var ordered = (rank, nameType == NameTypes.Business) switch
+        {
+            (null, false) => query.OrderBy(n => n.LastOrBusinessName),
+            (null, true) => query.OrderBy(closed).ThenBy(n => n.LastOrBusinessName),
+            (_, false) => query.OrderBy(rank).ThenBy(n => n.LastOrBusinessName),
+            (_, true) => query.OrderBy(rank).ThenBy(closed).ThenBy(n => n.LastOrBusinessName),
+        };
         return await ordered.ThenBy(n => n.FirstName).ThenBy(n => n.MiddleName).ThenBy(n => n.RecordNumber)
             .Select(n => n.Id)
             .Take(take)
@@ -55,7 +69,7 @@ internal sealed class NameSearchSource(string kind, string nameType) : ISearchSo
             n.Id, n.RecordNumber, n.NameType, n.LastOrBusinessName, n.FirstName, n.MiddleName, n.DateOfBirth,
             db.PicklistItems.Where(p => p.Id == n.SexId).Select(p => p.Label).FirstOrDefault(),
             db.PicklistItems.Where(p => p.Id == n.RaceId).Select(p => p.Label).FirstOrDefault(),
-            isSoundsLike);
+            isSoundsLike, n.OrganizationTypeCode, n.ClosedOn);
         var projection = Expression.Lambda<Func<NameReadModel, Row>>(
             ReplacingExpressionVisitor.Replace(make.Parameters[1],
                 ReplacingExpressionVisitor.Replace(soundsLike.Parameters[0], make.Parameters[0], soundsLike.Body), make.Body),
@@ -66,14 +80,16 @@ internal sealed class NameSearchSource(string kind, string nameType) : ISearchSo
         // A holder sees a protected victim's true name with the pseudonym beside it, as on the incident's screens, and the
         // view is recorded (D13); the pseudonym itself only where it is shown on a screen they can open (an incident they read).
         var pseudonyms = await context.Names.ShownAsync(shown, cancellationToken);
+        var organization = nameType == NameTypes.Business;
         return shown.Select(id => rows[id]).Select(r => new SearchResultItemDto(
             Kind, r.Id, r.RecordNumber, Title(r), Details(r), null, null, MatchedOn(term, r), r.SoundsLike,
-            pseudonyms.TryGetValue(r.Id, out var victim) && victim.NameCell != PrintPseudonyms.NameWithheld ? victim.Pseudonym : null)).ToList();
+            pseudonyms.TryGetValue(r.Id, out var victim) && victim.NameCell != PrintPseudonyms.NameWithheld ? victim.Pseudonym : null,
+            organization ? r.OrganizationType : null, organization ? r.ClosedOn : null)).ToList();
     }
 
     private sealed record Row(
         Guid Id, long RecordNumber, string NameType, string Last, string? First, string? Middle, DateTime? DateOfBirth,
-        string? Sex, string? Race, bool SoundsLike);
+        string? Sex, string? Race, bool SoundsLike, string? OrganizationType, DateOnly? ClosedOn);
 
     private (NameMatchContext Match, NameSearchTerm Term) Read(SearchContext context)
     {
@@ -84,14 +100,24 @@ internal sealed class NameSearchSource(string kind, string nameType) : ISearchSo
 
     /// <summary>
     /// The names of this type the caller may see (D15 through <c>WhereVisibleTo</c>), not merged away, without a protected
-    /// victim the caller may not see the true name of (D12, by record id whatever reading matched): the one query both the
-    /// matching ids and the rows are read from, so the count is what the rows show.
+    /// victim the caller may not see the true name of (D12, by record id whatever reading matched), and for organizations
+    /// those of the type filter's type (1.14 PR 6): the one query both the matching ids and the rows are read from, so the
+    /// count is what the rows show.
     /// </summary>
     private IQueryable<NameReadModel> Names(SearchContext context)
     {
         var jurisdictionId = context.JurisdictionId;
-        return context.Names.Findable(context.Db.NameReadModels.AsNoTracking().WhereVisibleTo(context.Access)
-            .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null && n.NameType == nameType));
+        var names = context.Db.NameReadModels.AsNoTracking().WhereVisibleTo(context.Access)
+            .Where(n => n.JurisdictionId == jurisdictionId && n.MergedIntoNameId == null && n.NameType == nameType);
+        if (nameType == NameTypes.Business)
+        {
+            if (context.OrganizationType is { } type)
+                names = names.Where(n => n.OrganizationTypeCode == type);
+            else if (context.OrganizationTypeNotRecorded)
+                names = names.Where(n => n.OrganizationTypeCode == null);
+        }
+
+        return context.Names.Findable(names);
     }
 
     private static string Title(Row r)

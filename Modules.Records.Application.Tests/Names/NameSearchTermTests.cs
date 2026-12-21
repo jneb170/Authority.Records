@@ -47,6 +47,22 @@ public sealed class NameSearchTermTests
     }
 
     [Theory]
+    [InlineData("Walgreen Co.", new[] { "WALGREEN" })]
+    [InlineData("The Walgreens Company", new[] { "WALGREEN|WALGREENS" })]
+    [InlineData("AT&T", new[] { "ATANDT|ATT" })]
+    [InlineData("Ross Dress", new[] { "ROS|ROSS", "DRES|DRESS" })]
+    [InlineData("Bus Depot", new[] { "BUS", "DEPOT" })] // BU would be the start of too much
+    [InlineData("The Company", new[] { "THE", "COMPANY" })] // nothing else: kept
+    [InlineData("3M Co", new[] { "M" })] // the word with a digit is text only, so the legal form goes
+    public void An_organization_is_matched_by_its_words_organization_forms_without_its_legal_form_words(string term, string[] forms)
+    {
+        var read = Read(term).For(Domain.Common.NameTypes.Business);
+        Assert.Equal(forms, read.Words.Select(w => string.Join("|", w.KeysFor(Domain.Common.NameTypes.Business))));
+        // A person, or a search of every name, reads the term as typed.
+        Assert.Equal(Read(term).Words.Select(w => w.Key), Read(term).For(null).Words.Select(w => string.Join("|", w.KeysFor(null))));
+    }
+
+    [Theory]
     [InlineData("Garza 1985", 1985)]
     [InlineData("1900 Garza", 1900)]
     [InlineData("Garza 2026", 2026)]

@@ -5,12 +5,15 @@ using Modules.Records.Application.Names.Commands.CreateName;
 using Modules.Records.Application.Names.Commands.SaveNameAdditionalDateOfBirth;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
+using Modules.Records.Application.Names.Organizations;
+using Modules.Records.Application.Names.Organizations.SaveOrganizationDetails;
 using Modules.Records.Application.Names.Queries.GetNamesPage;
 using Modules.Records.Application.Names.Queries.SearchNames;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Search;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Authority.Records.Testing;
 
 namespace Infrastructure.IntegrationTests.Search;
 
@@ -249,5 +252,136 @@ public sealed class SearchNameGroupTests : MasterIndexHarness
         Assert.Equal(2, (await NamesListAsync("pellegrino")).Count);
         Assert.Equal([joanne.Id], (await Send(new SearchNamesQuery(NameType: NameTypes.Person, NameContains: "Joanne Pellegrino"))).Select(n => n.Id));
         Assert.Equal([joanne.Id], await NamesListAsync(joanne.RecordNumber.ToString()));
+    }
+
+    // ---- 1.14 PR 6: organizations from the organization index (1.13) ----
+
+    private async Task<Guid> OrganizationAsync(
+        string name, string? type = null, DateOnly? closedOn = null, Guid? premises = null,
+        IReadOnlyList<OrganizationIdentifierInput>? identifiers = null)
+    {
+        var created = await CreateNamePastDuplicateCheckAsync(new CreateNameCommand(
+            NameTypes.Business, name, null, null, null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, false, null, OrganizationType: type, PremisesLocationId: premises, Identifiers: identifiers));
+        await using var db = CreateDb();
+        var id = await db.Names.Where(n => n.RecordNumber == created.RecordNumber).Select(n => n.Id).SingleAsync();
+        if (closedOn is { } day)
+            await Send(Versioned(new SaveOrganizationDetailsCommand(id, type, day, null)));
+        return id;
+    }
+
+    private Task<SearchAllResult> SearchOrganizationsAsync(string term, string? type = null, bool notRecorded = false) =>
+        Send(new SearchAllQuery(term, SearchKinds.Organization, 1, 25, type, notRecorded));
+
+    private static IReadOnlyList<SearchResultItemDto> OrganizationRows(SearchAllResult result) =>
+        result.Groups.SingleOrDefault(g => g.Kind == SearchKinds.Organization)?.Items ?? [];
+
+    [Fact]
+    public async Task An_organization_is_found_without_its_legal_form_and_a_final_s_so_its_names_find_each_other()
+    {
+        var store = await OrganizationAsync("Walgreens #4412");
+        var company = await OrganizationAsync("Walgreen Co.");
+        var walgreen = await PersonAsync("Walgreen", "Ada");
+        var telephone = await OrganizationAsync("AT&T Store");
+
+        // 1.13 D9's organization name: "Walgreen Co." and "Walgreens #4412" are both WALGREEN, whichever is typed. Every word
+        // equals one of their keys, so they rank together and are listed by name.
+        foreach (var term in new[] { "Walgreen Co.", "Walgreens #4412", "walgreens", "The Walgreen Company" })
+        {
+            var result = await SearchAsync(term);
+            Assert.Equal([company, store], IdsOf(result, SearchKinds.Organization));
+            Assert.Equal([company, store], await NamesListAsync(term, NameTypes.Business));
+        }
+
+        // A person keeps the person's reading: the legal-form word is a word of the name to match, and no S is dropped, so
+        // "Walgreens" finds the person only by how it sounds (D5).
+        Assert.Equal([walgreen.Id], PersonsOf(await SearchAsync("Walgreen")));
+        Assert.Empty(PersonsOf(await SearchAsync("Walgreen Co.")));
+        Assert.True(Assert.Single(PersonRows(await SearchAsync("Walgreens")), r => r.RecordId == walgreen.Id).SoundsLike);
+
+        // "&" is AND, as the organization's keys read it; a name of legal-form words only is matched by them.
+        Assert.Equal([telephone], IdsOf(await SearchAsync("AT and T"), SearchKinds.Organization));
+        Assert.Equal([telephone], IdsOf(await SearchAsync("AT&T"), SearchKinds.Organization));
+        var theCompany = await OrganizationAsync("The Company Store");
+        Assert.Equal([theCompany], IdsOf(await SearchAsync("The Company"), SearchKinds.Organization));
+    }
+
+    [Fact]
+    public async Task A_business_whose_keys_are_not_yet_rewritten_is_still_found_by_its_organization_name()
+    {
+        var store = await OrganizationAsync("Walgreens #4412");
+
+        // An index from before 1.13 PR 3b's backfill: only the form names had before (WALGREENS), not WALGREEN (D10).
+        await using (var db = CreateDb())
+        {
+            await db.NameMatchKeyReadModels.Where(k => k.NameId == store && k.LastNameKey == "WALGREEN").ExecuteDeleteAsync();
+            Assert.Equal(["WALGREENS"], await db.NameMatchKeyReadModels.Where(k => k.NameId == store).Select(k => k.LastNameKey).ToListAsync());
+        }
+
+        Assert.Equal([store], IdsOf(await SearchAsync("Walgreen Co."), SearchKinds.Organization));
+        Assert.Equal([store], IdsOf(await SearchAsync("Walgreens"), SearchKinds.Organization));
+    }
+
+    [Fact]
+    public async Task A_closed_organization_follows_the_open_ones_it_ranks_with_and_its_row_carries_the_type_and_the_date()
+    {
+        var closedOn = new DateOnly(2025, 8, 31);
+        var arcade = await OrganizationAsync("Plano Video Arcade", OrganizationTypes.Business, closedOn);
+        var zone = await OrganizationAsync("Plano Video Zone", OrganizationTypes.Business);
+        var unclassified = await OrganizationAsync("Plano Videoland");
+
+        // Every word a key: the open Zone before the closed Arcade, though the Arcade comes first by name. Videoland's
+        // name only begins with the word, so it ranks after both, open as it is.
+        var rows = OrganizationRows(await SearchAsync("Plano Video"));
+        Assert.Equal([zone, arcade, unclassified], rows.Select(r => r.RecordId));
+        Assert.Equal((OrganizationTypes.Business, (DateOnly?)closedOn), (rows[1].OrganizationType, rows[1].ClosedOn));
+        Assert.Equal((OrganizationTypes.Business, (DateOnly?)null), (rows[0].OrganizationType, rows[0].ClosedOn));
+        Assert.Equal(((string?)null, (DateOnly?)null), (rows[2].OrganizationType, rows[2].ClosedOn));
+
+        // A person's row carries neither.
+        await PersonAsync("Plano", "Video");
+        var person = Assert.Single(PersonRows(await SearchAsync("Plano Video")));
+        Assert.Equal(((string?)null, (DateOnly?)null), (person.OrganizationType, person.ClosedOn));
+    }
+
+    [Fact]
+    public async Task The_type_filter_narrows_the_organizations_alone_to_a_type_or_to_those_not_recorded()
+    {
+        var school = await OrganizationAsync("Plano Senior High School", OrganizationTypes.School);
+        var pharmacy = await OrganizationAsync("Plano Pharmacy", OrganizationTypes.Business);
+        var lanes = await OrganizationAsync("Plano Lanes");
+        var person = await PersonAsync("Plano", "Ada");
+
+        Assert.Equal([lanes, pharmacy, school], IdsOf(await SearchOrganizationsAsync("Plano"), SearchKinds.Organization));
+        Assert.Equal([school], IdsOf(await SearchOrganizationsAsync("Plano", OrganizationTypes.School), SearchKinds.Organization));
+        // The code is read in any letter case, as the Names list reads it.
+        Assert.Equal([school], IdsOf(await SearchOrganizationsAsync("Plano", "school"), SearchKinds.Organization));
+        Assert.Equal([lanes], IdsOf(await SearchOrganizationsAsync("Plano", notRecorded: true), SearchKinds.Organization));
+        Assert.Empty(IdsOf(await SearchOrganizationsAsync("Plano", OrganizationTypes.Religious), SearchKinds.Organization));
+
+        // Without a kind the filter narrows the organizations group and leaves every other group as it was: a person, whose
+        // type is never recorded, is not among the organizations "not recorded" and is still among the persons.
+        var all = await Send(new SearchAllQuery("Plano", null, 1, 25, OrganizationTypeNotRecorded: true));
+        Assert.Equal([lanes], IdsOf(all, SearchKinds.Organization));
+        Assert.Equal([person.Id], PersonsOf(all));
+    }
+
+    [Fact]
+    public async Task An_organization_row_names_no_premises_identifier_or_other_record()
+    {
+        var premises = await CreateLocationAsync("Spring Creek Pkwy", "Plano");
+        var fein = await RoleAsync(PicklistTypes.NameIdentifierType, OrganizationIdentifierTypes.Fein);
+        var store = await OrganizationAsync("Kessler Hardware", OrganizationTypes.Business, premises: premises,
+            identifiers: [new OrganizationIdentifierInput(fein, "74-6031823", "IRS")]);
+
+        var row = Assert.Single(OrganizationRows(await SearchAsync("Kessler Hardware")));
+        Assert.Equal((store, "Kessler Hardware", "Name"), (row.RecordId, row.Title, row.MatchedOn));
+        Assert.Empty(row.Details);
+        Assert.Null(row.Date);
+        Assert.Null(row.Status);
+        var json = System.Text.Json.JsonSerializer.Serialize(row);
+        Assert.DoesNotContain("Spring Creek", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(premises.ToString(), json, StringComparison.OrdinalIgnoreCase);
+        IdentifierLeakAssert.NotInJson(json, "6031823");
     }
 }

@@ -21,7 +21,26 @@ namespace Modules.Records.Application.Names.Matching;
 /// Holds a digit ("3M", or a plate typed in the box), or letters the keys do not keep (Cyrillic, Han: the keys hold A to Z
 /// only): such a word is matched as the start of a word of the name's own text alone, never by a key its letters would make.
 /// </param>
-internal sealed record NameSearchWord(string Key, string Lower, string? Soundex, bool SurnameOnly, bool TextOnly);
+/// <param name="OrganizationKeys">
+/// The key forms an organization is matched by for this word (roadmap 1.13, D9; 1.14 PR 6): its organization form
+/// (<see cref="MatchNormalizer.OrganizationName"/>: "Walgreens" is WALGREEN, "AT&amp;T" is ATANDT), so "Walgreen Co." and
+/// "Walgreens #4412" find each other, then <paramref name="Key"/>, the form every business's keys keep beside the
+/// organization forms (and the only one a business whose keys are not yet rewritten holds, D10). A word whose
+/// organization form is under three letters keeps its plain form only ("Bus" would be BU, "As" A): a key's start that
+/// short is in a large part of the index. Empty for a <paramref name="TextOnly"/> word.
+/// </param>
+/// <param name="IsOrganizationNoise">
+/// A legal-form or article word (<see cref="MatchNormalizer.OrganizationNoiseWords"/>: THE, INC, LLC, CO ...), which an
+/// organization's name is matched without unless it is nothing else (<see cref="NameSearchTerm.ForOrganizations"/>).
+/// </param>
+internal sealed record NameSearchWord(
+    string Key, string Lower, string? Soundex, bool SurnameOnly, bool TextOnly,
+    IReadOnlyList<string>? OrganizationKeys = null, bool IsOrganizationNoise = false)
+{
+    /// <summary>The forms this word is looked up by among names of <paramref name="nameType"/>: an organization's (D9) or the key alone.</summary>
+    public IReadOnlyList<string> KeysFor(string? nameType) =>
+        nameType == NameTypes.Business && OrganizationKeys is { Count: > 0 } organization ? organization : [Key];
+}
 
 /// <summary>
 /// A name term read once (roadmap 1.14, D4, A8), for the search box and the Names search and list alike: the words
@@ -67,6 +86,21 @@ internal sealed record NameSearchTerm(
     /// <summary>Whether the term holds anything a name could match.</summary>
     public bool IsEmpty => Words.Count == 0 && DateOfBirth is null && BirthYear is null && RecordNumber is null;
 
+    /// <summary>
+    /// The term as an organization's name is matched (roadmap 1.13, D9; 1.14 PR 6): without its legal-form and article
+    /// words ("Walgreen Co." is matched as "Walgreen"), as the organization keys are written without them, unless the term
+    /// is nothing else ("The Company"). Each word is then looked up by its organization forms
+    /// (<see cref="NameSearchWord.KeysFor"/>).
+    /// </summary>
+    public NameSearchTerm ForOrganizations()
+    {
+        var kept = Words.Where(w => !w.IsOrganizationNoise).ToList();
+        return kept.Count == 0 || kept.Count == Words.Count ? this : this with { Words = kept };
+    }
+
+    /// <summary>The term for names of <paramref name="nameType"/>: an organization's reading for businesses alone, else as read.</summary>
+    public NameSearchTerm For(string? nameType) => nameType == NameTypes.Business ? ForOrganizations() : this;
+
     public static NameSearchTerm Read(string? text, DateOnly today)
     {
         var trimmed = text?.Trim() ?? string.Empty;
@@ -106,12 +140,25 @@ internal sealed record NameSearchTerm(
             var key = MatchNormalizer.Name(token);
             var textOnly = key.Length == 0 || token.Any(char.IsAsciiDigit);
             words.Add(new NameSearchWord(key, SearchText.Lower(token),
-                !textOnly && key.Length >= SoundexMinimumLetters ? Soundex.Encode(key) : null, surname, textOnly));
+                !textOnly && key.Length >= SoundexMinimumLetters ? Soundex.Encode(key) : null, surname, textOnly,
+                textOnly ? [] : OrganizationKeysOf(token, key), MatchNormalizer.OrganizationNoiseWords.Contains(key)));
         }
 
         // A year of birth only beside a name word: alone it is no name.
         return new NameSearchTerm(words, dateOfBirth, words.Count > 0 ? year : null, null);
     }
+
+    /// <summary>A word's organization forms (<see cref="NameSearchWord.OrganizationKeys"/>): its organization form, then its key.</summary>
+    private static IReadOnlyList<string> OrganizationKeysOf(string token, string key)
+    {
+        var organization = MatchNormalizer.OrganizationName(token);
+        return organization.Length < OrganizationFormMinimumLetters || organization == key
+            ? [key]
+            : [organization, key];
+    }
+
+    /// <summary>An organization form under this many letters is not looked up (<see cref="NameSearchWord.OrganizationKeys"/>).</summary>
+    private const int OrganizationFormMinimumLetters = 3;
 
     /// <summary>Split on any white space (a pasted non-breaking space or line break too) and on commas.</summary>
     private static string[] Split(string text)
@@ -163,7 +210,10 @@ internal sealed record NameMatchContext(IApplicationDbContext Db, Guid Jurisdict
 /// sounds-like on, also a key row's Soundex. A date of birth must equal a key row's, a year of birth hold one (beside a
 /// business name, the year is a word of it). Each word's names are a union of id sets one index serves each, so the
 /// planner never reads the whole name index for an <c>OR</c>; a name is in every word's set. A name flagged
-/// unidentified is found by its record number and date of birth only, as the duplicate check treats it. Visibility,
+/// unidentified is found by its record number and date of birth only, as the duplicate check treats it. Where only
+/// businesses are searched (the box's organizations group, a Names search or list of organizations), a word is looked up
+/// by its organization forms and the legal-form and article words are left out (roadmap 1.13, D9; 1.14 PR 6:
+/// <see cref="NameSearchTerm.ForOrganizations"/>), so "Walgreen Co." finds "Walgreens #4412". Visibility,
 /// jurisdiction and merges are the caller's query's.
 /// </summary>
 internal static class NameSearchMatcher
@@ -174,6 +224,7 @@ internal static class NameSearchMatcher
     {
         if (term.RecordNumber is { } number)
             return query.Where(n => n.RecordNumber == number);
+        term = term.For(nameType);
         foreach (var word in term.Words)
         {
             var set = WordSet(context, word, nameType, soundsLike: context.SoundsLike);
@@ -210,6 +261,7 @@ internal static class NameSearchMatcher
     {
         if (term.RecordNumber is not null || term.Words.Count == 0)
             return null;
+        term = term.For(nameType);
         var equal = InAll(term.Words.Select(w => EqualSet(context, w, nameType)).ToList());
         if (!SoundsLikeApplies(context, term, nameType))
             return Ranked(equal, null);
@@ -221,6 +273,7 @@ internal static class NameSearchMatcher
     {
         if (term.RecordNumber is not null || !SoundsLikeApplies(context, term, nameType))
             return null;
+        term = term.For(nameType);
         var exact = InAll(term.Words.Select(w => WordSet(context, w, nameType, soundsLike: false)).ToList());
         return Expression.Lambda<Func<NameReadModel, bool>>(Expression.Not(exact.Body), exact.Parameters);
     }
@@ -272,10 +325,13 @@ internal static class NameSearchMatcher
         if (!word.TextOnly)
         {
             var keys = Keys(context, nameType);
-            var prefix = word.Key + "%";
-            sets.Add(keys.Where(k => EF.Functions.Like(k.LastNameKey, prefix)).Select(k => k.NameId));
-            if (!word.SurnameOnly)
-                sets.Add(keys.Where(k => k.FirstNameKey != null && EF.Functions.Like(k.FirstNameKey, prefix)).Select(k => k.NameId));
+            foreach (var form in Starts(word.KeysFor(nameType)))
+            {
+                var prefix = form + "%";
+                sets.Add(keys.Where(k => EF.Functions.Like(k.LastNameKey, prefix)).Select(k => k.NameId));
+                if (!word.SurnameOnly)
+                    sets.Add(keys.Where(k => k.FirstNameKey != null && EF.Functions.Like(k.FirstNameKey, prefix)).Select(k => k.NameId));
+            }
         }
 
         // A word of one or two letters (an initial, "Vu") is the start of a key only (A5): as the start of any word of the
@@ -314,15 +370,28 @@ internal static class NameSearchMatcher
         return SearchPredicates.Union(sets)!;
     }
 
-    /// <summary>The names one of whose keys the word equals, the best rank (D4).</summary>
+    /// <summary>
+    /// The forms whose starts are looked up: a form another one begins is left out (WALGREENS where WALGREEN is looked up),
+    /// since every key it starts the shorter one starts too.
+    /// </summary>
+    private static IEnumerable<string> Starts(IReadOnlyList<string> forms) =>
+        forms.Where(f => !forms.Any(o => o.Length < f.Length && f.StartsWith(o, StringComparison.Ordinal)));
+
+    /// <summary>The names one of whose keys the word equals (in any of its forms, an organization's too), the best rank (D4).</summary>
     private static IQueryable<Guid> EqualSet(NameMatchContext context, NameSearchWord word, string? nameType)
     {
         var keys = Keys(context, nameType);
         if (word.TextOnly)
             return keys.Where(_ => false).Select(k => k.NameId);
-        var key = word.Key;
-        var last = keys.Where(k => k.LastNameKey == key).Select(k => k.NameId);
-        return word.SurnameOnly ? last : last.Union(keys.Where(k => k.FirstNameKey == key).Select(k => k.NameId));
+        var sets = new List<IQueryable<Guid>>();
+        foreach (var form in word.KeysFor(nameType))
+        {
+            sets.Add(keys.Where(k => k.LastNameKey == form).Select(k => k.NameId));
+            if (!word.SurnameOnly)
+                sets.Add(keys.Where(k => k.FirstNameKey == form).Select(k => k.NameId));
+        }
+
+        return SearchPredicates.Union(sets)!;
     }
 
     /// <summary>The names with a key row born on the date or in the year; unidentified ones too (D4, A8).</summary>
