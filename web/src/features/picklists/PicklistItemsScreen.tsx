@@ -338,6 +338,7 @@ function ItemTable({
       id: 'actions',
       header: 'Actions',
       width: 16.5,
+      wraps: true,
       cell: (i) => (
         <span className={styles.rowActions}>
           <Button id={changeButtonId(i)} onPress={() => onChange(i)} isDisabled={pending !== undefined}>

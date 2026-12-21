@@ -270,6 +270,8 @@ function UserTable({
       id: 'name',
       header: 'Name and email',
       width: 16,
+      // Several lines and controls: wraps in its column, never cut (1.23 D16).
+      wraps: true,
       isRowHeader: true,
       phone: 'title',
       cell: (u) => (
@@ -292,12 +294,19 @@ function UserTable({
         </span>
       ),
     },
-    { id: 'roles', header: 'Roles', width: 12, cell: (u) => text(u, u.roles.map(roleName).join(', ') || '—') },
+    {
+      id: 'roles',
+      header: 'Roles',
+      width: 12,
+      wraps: true,
+      cell: (u) => text(u, u.roles.map(roleName).join(', ') || '—'),
+    },
     { id: 'agency', header: 'Primary agency', width: 9, cell: (u) => text(u, agencyName(u.primaryAgencyId)) },
     {
       id: 'password',
       header: 'Password',
       width: 8,
+      wraps: true,
       cell: (u) => (
         <span className={styles.cellActions}>
           {u.isLockedOut ? (
@@ -326,6 +335,7 @@ function UserTable({
       id: 'two-step',
       header: 'Two-step',
       width: 6.5,
+      wraps: true,
       cell: (u) =>
         u.mfaEnabled ? (
           <span className={styles.cellActions}>

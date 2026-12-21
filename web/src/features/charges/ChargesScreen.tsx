@@ -346,7 +346,9 @@ function ChargeTable({
     columns.push({
       id: 'actions',
       header: 'Actions',
-      width: 23,
+      // Its buttons wrap inside the column rather than being cut (1.23 D16).
+      width: 14,
+      wraps: true,
       cell: (c) => (
         <span className={styles.rowActions}>
           {/* A row imported from the state's list is read-only: it is switched off, never edited or deleted. */}

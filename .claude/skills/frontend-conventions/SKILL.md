@@ -240,7 +240,8 @@ skips `[data-info-tip]`.
 - Tables are React Aria grids with a label, `aria-sort` on sortable headers, and, when the list's own width has no room
   for its columns' widths, cards in which every value keeps a visible label and sorting has its own control
   (`DataTable.tsx`, roadmap 1.23 D16). A column declares `width` in rem where the default (title 12, badge or number 6,
-  else 8) is wrong: a date and time 11.5, a column of buttons the room its buttons need. A list of records never
+  else 8) is wrong: a date and time 11.5; a column of buttons or of several lines is `wraps`, with the room its
+  widest control needs (any other cell is one line cut with an ellipsis). A list of records never
   scrolls sideways and is never put in a scroll region; only a two-dimensional report table scrolls, in a
   `ScrollRegion` (D17). The pager is a labelled `nav` with a
   polite range (`Pager.tsx`).

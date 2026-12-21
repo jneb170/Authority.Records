@@ -131,6 +131,15 @@ test.describe('the rules in a browser', () => {
     assert.deepEqual(targets(found, 'R1'), ['div#clip']);
   });
 
+  test('R1 flags an ellipsis line that cuts off a control, not one that cuts only text (1.23 PR 5)', async () => {
+    const found = await run(`<main>
+      <div id="text" style="width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">a long line of text that is cut with dots</div>
+      <div id="button" style="width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Text <button>Switch off the charge</button></div>
+      <div id="fits" style="width:300px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis"><a href="#x">Open</a> and text</div>
+    </main>`, ['R1']);
+    assert.deepEqual(targets(found, 'R1'), ['div#button']);
+  });
+
   test('R1 leaves out a field whose value is longer than the field', async () => {
     const found = await run('<main><input style="width:60px" value="a value much longer than the field shows"></main>', ['R1']);
     assert.deepEqual(found, []);

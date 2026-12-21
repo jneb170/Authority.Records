@@ -168,6 +168,25 @@ describe('DataTable', () => {
     expect(observerCount(wrapper)).toBe(0);
   });
 
+  it('lets a column of controls wrap in the table rather than cut it to one line', () => {
+    render(
+      <DataTable
+        label="Things"
+        rows={things}
+        rowKey={(r) => r.id}
+        columns={[
+          ...thingColumns,
+          { id: 'act', header: 'Actions', wraps: true, cell: () => <button>Switch off</button> },
+        ]}
+        layout="table"
+      />,
+    );
+    const [, firstRow] = screen.getAllByRole('row');
+    const cells = firstRow?.querySelectorAll('[role="gridcell"]') ?? [];
+    expect(cells[cells.length - 1]).toHaveClass('wraps');
+    expect(cells[0]).not.toHaveClass('wraps');
+  });
+
   it('takes a forced layout and does not measure', () => {
     const { container } = list(things, 'cards');
     const wrapper = wrapperOf(container);

@@ -31,6 +31,12 @@ export interface DataColumn<T> {
    * anything else 8. The table shows only when the list has room for every column's width.
    */
   width?: number;
+  /**
+   * The cell holds controls or several lines (buttons, a name over an e-mail address): in the table it wraps inside its
+   * column instead of being cut to one line, so a control is never cut. Give the column the width its widest control
+   * needs (1.23 PR 5).
+   */
+  wraps?: boolean;
 }
 
 /** A column's declared width in rem (D16). */
@@ -200,6 +206,7 @@ export function DataTable<T>({
                     styles.td,
                     styles[`phone-${c.phone ?? 'detail'}`],
                     c.phone === 'title' && !hasBadge ? styles.titleWide : '',
+                    c.wraps ? styles.wraps : '',
                     c.align === 'end' ? styles.end : '',
                   ].join(' ')}
                 >

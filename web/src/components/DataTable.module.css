@@ -86,7 +86,7 @@
   outline: none;
 }
 
-.tr:nth-child(even) {
+.wrapper[data-layout='cards'] .tr:nth-child(even) {
   background: var(--table-stripe);
 }
 
@@ -94,7 +94,7 @@
   cursor: pointer;
 }
 
-.tr[data-hovered] {
+.wrapper[data-layout='cards'] .tr[data-hovered] {
   background: var(--color-row-hover);
 }
 
@@ -114,11 +114,28 @@
   white-space: nowrap;
 }
 
-.tr:last-child .td:first-child {
+/* A column of controls or of several lines wraps inside its column and is never cut (DataColumn.wraps). */
+.wrapper[data-layout='table'] .wraps {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* In the table the stripe and the hover are painted on the cells, so the last row's corner cells can follow the
+   wrapper's rounded corners (it no longer clips them). */
+.wrapper[data-layout='table'] .tr:nth-child(even) > .td {
+  background: var(--table-stripe);
+}
+
+.wrapper[data-layout='table'] .tr[data-hovered] > .td {
+  background: var(--color-row-hover);
+}
+
+.wrapper[data-layout='table'] .tr:last-child > .td:first-child {
   border-bottom-left-radius: calc(var(--radius-lg) - var(--border-width));
 }
 
-.tr:last-child .td:last-child {
+.wrapper[data-layout='table'] .tr:last-child > .td:last-child {
   border-bottom-right-radius: calc(var(--radius-lg) - var(--border-width));
 }
 

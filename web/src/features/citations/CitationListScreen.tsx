@@ -115,7 +115,7 @@ export function CitationListScreen({ params }: { params: CitationListParams }) {
     {
       id: 'description',
       header: 'Description',
-      width: 12,
+      width: 11.5,
       sortKey: CitationSort.description,
       cell: (c) =>
         c.description ? (
