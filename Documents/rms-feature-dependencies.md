@@ -525,12 +525,14 @@ dependency on this one.
 | 1.25 | Authenticated HTTP API over the MediatR requests | 1 | 4 | L | API |  | 1.3, 1.4, 1.6 |  | 1G.2, 3.10, 6.1 |
 | 1.26 | Agency configuration and setup | 1 | 5 | L | Configuration |  |  | 1.3R | 3.9, 4.11 |
 | 1.28 | Custom report builder | 1 | 5 | L | NIBRS | 1.21, 1.7 | 1.3 |  |  |
+| 1G.0 | Interface engine | 1G | 5 | XL | Interfaces | 1.25, 1.3, 1.4 | 1.6 |  | 1G.2, 1G.7, 4.6 |
 | 1G.1 | NCIC, TCIC, TLETS queries (external) | 1G | 5 | XL | Interfaces | P180 | 1.6 | 1.16, 1.14 |  |
-| 1G.2 | CAD interface (external) | 1G | 5 | L | Interfaces | 1.25 | 1.6 | 4.6 |  |
+| 1G.2 | CAD interface (external) | 1G | 5 | L | Interfaces | 1.25, 1G.0 | 1.6 | 4.6 |  |
 | 1G.3 | Texas NIBRS certification (external) | 1G | 5 | XL | Interfaces | 1.15 |  |  |  |
 | 1G.4 | Criminal history reporting to DPS (external) | 1G | 4 | XL | Interfaces |  | 1.6 |  |  |
 | 1G.5 | Crash reports through CRIS (external) | 1G | 3 | XL | Interfaces |  |  |  |  |
 | 1G.6 | Electronic filing with prosecutor (external) | 1G | 4 | L | Interfaces |  | 1.6 |  |  |
+| 1G.7 | Jail booking interface (external) | 1G | 4 | L | Interfaces | 1G.0 | 1.6 | 1.22 |  |
 | 2.1 | Driver licence barcode prefill | 2 | 4 | S | UX |  |  |  |  |
 | 2.2 | "My work" queue | 2 | 4 | S | UX |  |  | 1.1 |  |
 | 2.3 | Per-record access log | 2 | 4 | S | Security | 1.4 |  |  |  |
@@ -555,7 +557,7 @@ dependency on this one.
 | 4.3 | Complaints and internal affairs | 4 | 3 | L | Security | 1.3 |  |  |  |
 | 4.4 | Notifications | 4 | 3 | M | UX |  |  | 1.1 |  |
 | 4.5 | SSO and WebAuthn | 4 | 3 | M | Security |  |  |  |  |
-| 4.6 | Calls-for-service file import | 4 | 3 | M | Interfaces |  |  | 1.25 |  |
+| 4.6 | Calls-for-service file import | 4 | 3 | M | Interfaces | 1G.0 |  | 1.25 |  |
 | 4.7 | Body camera and evidence links | 4 | 3 | M | Evidence |  |  | 1.11 |  |
 | 4.8 | Photo lineup builder | 4 | 3 | M | New modules |  |  |  |  |
 | 4.9 | Transparency portal and open data | 4 | 3 | M | NIBRS | 1.21 | 1.3 |  |  |
