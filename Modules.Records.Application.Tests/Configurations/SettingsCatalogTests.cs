@@ -478,6 +478,50 @@ public sealed class SettingsCatalogTests
         Assert.Equal(expected, await ReadAsync(db, agencyId, key));
     }
 
+    /// <summary>
+    /// The readers that acted on the agency's own row until roadmap 3.11 PR 3, and now on the value in use, answer as they
+    /// did: the warrants', protection orders' and court orders' adult age and time zone, the orders' warning window, and the
+    /// hot spots' floor, which a stored value above the range raises to the largest and never lowers to the default.
+    /// </summary>
+    [Theory]
+    [InlineData("TX", null, null, 17, "America/Chicago")]
+    [InlineData("TX", "16", "Mountain Standard Time", 17, "America/Denver")]
+    [InlineData("TX", " 19 ", "Mars/Olympus", 19, "America/Chicago")]
+    [InlineData("NV", null, " America/Los_Angeles ", 18, "America/Los_Angeles")]
+    [InlineData("NV", "17", "", 17, "America/Chicago")]
+    [InlineData("NV", "x", null, 18, "America/Chicago")]
+    public async Task The_readers_that_took_the_stored_row_answer_as_they_did(
+        string agencyState, string? storedAge, string? storedZone, int adultAge, string zone)
+    {
+        await using var db = RecordPageSaveTestDbContextFactory.Create();
+        var agencyId = Guid.NewGuid();
+        void Store(string key, string? value)
+        {
+            if (value is not null)
+                db.AgencyConfigurations.Add(new AgencyConfiguration(Guid.NewGuid(), agencyId, key, value));
+        }
+        Store(ConfigurationKeys.AgencyState, agencyState);
+        Store(ConfigurationKeys.AdultCriminalAge, storedAge);
+        Store(ConfigurationKeys.TimeZoneId, storedZone);
+        Store(ConfigurationKeys.ProtectionOrderExpiringSoonDays, "91");
+        Store(ConfigurationKeys.HotSpotCellMeters, " 500 ");
+        Store(ConfigurationKeys.HotSpotWindowDays, "6");
+        Store(ConfigurationKeys.HotSpotMinimumCount, "5000");
+        await db.SaveChangesAsync();
+        var ct = CancellationToken.None;
+
+        var warrants = await Modules.Records.Application.Warrants.WarrantAgency.ReadAsync(db, agencyId, ct);
+        Assert.Equal((agencyState, adultAge, zone), (warrants.State.Code, warrants.AdultCriminalAge, AgencyTimeZone.IanaId(warrants.TimeZone)));
+        var orders = await Modules.Records.Application.ProtectionOrders.ProtectionOrderAgency.ReadAsync(db, agencyId, ct);
+        Assert.Equal((agencyState, adultAge, zone), (orders.State.Code, orders.AdultCriminalAge, AgencyTimeZone.IanaId(orders.TimeZone)));
+        Assert.Equal(ConfigurationKeys.DefaultProtectionOrderExpiringSoonDays, orders.ExpiringSoonDays);
+        var courtOrders = await Modules.Records.Application.CourtOrderRegister.CourtOrderSettings.ReadAsync(db, agencyId, ct);
+        Assert.Equal((agencyState, adultAge), (courtOrders.State.Code, courtOrders.AdultCriminalAge));
+        Assert.Equal(
+            (500, ConfigurationKeys.DefaultHotSpotWindowDays, ConfigurationKeys.MaxHotSpotMinimumCount),
+            Modules.Records.Application.Reports.Queries.HotSpotSettings.Read(await AgencySettings.ReadAsync(db, agencyId, ct)));
+    }
+
     private static async Task ReaderDoesWhatTheCatalogSaysAsync(string key, string? stored, string? agencyState)
     {
         await using var db = RecordPageSaveTestDbContextFactory.Create();
@@ -684,7 +728,7 @@ public sealed class SettingsCatalogTests
             case ConfigurationKeys.PasswordMinimumLength:
                 // Shared.Infrastructure's AgencySessionLimits and AgencyAccountRules resolve each agency's row through
                 // AgencySettings, as here; their reads across agencies are tested in Infrastructure.IntegrationTests
-                // (AgencySessionLimitsTests, PasswordRulesTests).
+                // (AgencySessionLimitsTests, PasswordRulesTests, AgencySettingsAcrossAgenciesTests).
                 return (await AgencySettings.ReadAsync(db, agencyId, ct)).EffectiveInt(key).ToString();
             default: throw new ArgumentOutOfRangeException(nameof(key), key, "No reader test for this key.");
         }

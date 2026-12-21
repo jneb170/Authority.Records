@@ -1,0 +1,305 @@
+using Infrastructure.IntegrationTests.Common;
+using Infrastructure.IntegrationTests.TestInfrastructure;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Cases.Filing;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Implementations;
+using Modules.Records.Domain.Common.Policies;
+using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
+using Modules.Records.Domain.ValueObjects;
+using Shared.Infrastructure.Identity;
+using Shared.Infrastructure.Locks;
+using Shared.Infrastructure.Persistence;
+
+namespace Infrastructure.IntegrationTests.Configurations;
+
+/// <summary>
+/// The bulk form of the settings reader (<see cref="AgencySettingsByAgency"/>, roadmap 3.11, D10) and what is built on it,
+/// against the real <c>AppDbContext</c>: the sign-in limits, the password length, the lock sweep and the filing clock. The
+/// agencies are the ones a hosted system really mixes: a town that changed nothing, a sheriff's office with stricter rules,
+/// another region's city, and an agency nobody ever set up. The sign-in and the sweep run with nobody signed in, so their
+/// tenant provider has no jurisdiction to give and any query that still asks for one fails.
+/// </summary>
+public sealed class AgencySettingsAcrossAgenciesTests : IDisposable
+{
+    private static readonly Guid Region = Guid.NewGuid();
+    private static readonly Guid OtherRegion = Guid.NewGuid();
+    private static readonly Guid User = Guid.NewGuid();
+
+    private readonly Guid _town = Guid.NewGuid();
+    private readonly Guid _sheriff = Guid.NewGuid();
+    private readonly Guid _otherRegionsCity = Guid.NewGuid();
+    private readonly Guid _neverSetUp = Guid.NewGuid();
+
+    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly DbContextOptions<SqliteTestAppDbContext> _options;
+    private readonly ServiceProvider _nobodySignedIn;
+    private readonly MovableClock _clock = new() { Now = new DateTimeOffset(2026, 12, 21, 14, 0, 0, TimeSpan.Zero) };
+
+    public AgencySettingsAcrossAgenciesTests()
+    {
+        _connection.Open();
+        _options = new DbContextOptionsBuilder<SqliteTestAppDbContext>().UseSqlite(_connection).Options;
+        using var context = ContextIn(Region);
+        context.Database.EnsureCreated();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddScoped<ITenantProvider, NobodySignedIn>();
+        services.AddScoped<IDomainEventDispatcher, TestDomainEventDispatcher>();
+        services.AddDbContext<AppDbContext, SqliteTestAppDbContext>(o => o.UseSqlite(_connection));
+        services.AddSingleton<LockCleanupService>();
+        _nobodySignedIn = services.BuildServiceProvider();
+    }
+
+    // ---- The bulk read ----
+
+    [Fact]
+    public async Task A_read_of_every_agency_keeps_to_the_jurisdiction_unless_it_is_lifted()
+    {
+        await StoreAsync(Region, _town, (ConfigurationKeys.AgencyState, "TX"));
+        await StoreAsync(Region, _sheriff, (ConfigurationKeys.AgencyState, "TX"), (ConfigurationKeys.PropertyStolenNotice, PropertyStolenNoticeModes.AgencyName));
+        await StoreAsync(OtherRegion, _otherRegionsCity,
+            (ConfigurationKeys.AgencyState, "NV"), (ConfigurationKeys.PropertyStolenNotice, PropertyStolenNoticeModes.AgencyName));
+
+        await using var db = ContextIn(Region);
+        var ours = await AgencySettings.ReadEveryAgencyAsync(db, [ConfigurationKeys.PropertyStolenNotice], anyJurisdiction: false, CancellationToken.None);
+        var all = await AgencySettings.ReadEveryAgencyAsync(db, [ConfigurationKeys.PropertyStolenNotice], anyJurisdiction: true, CancellationToken.None);
+
+        Assert.Equal(new[] { _town, _sheriff }.Order(), ours.AgencyIds.Order());
+        Assert.Equal(PropertyStolenNoticeModes.AgencyName, ours.For(_sheriff).Effective(ConfigurationKeys.PropertyStolenNotice));
+        // The other region's agency chose to be named, but not to this region: here it is an agency that stores nothing.
+        Assert.Equal(PropertyStolenNoticeModes.None, ours.For(_otherRegionsCity).Effective(ConfigurationKeys.PropertyStolenNotice));
+
+        Assert.Equal(new[] { _town, _sheriff, _otherRegionsCity }.Order(), all.AgencyIds.Order());
+        Assert.Equal(PropertyStolenNoticeModes.AgencyName, all.For(_otherRegionsCity).Effective(ConfigurationKeys.PropertyStolenNotice));
+        Assert.Equal("NV", all.For(_otherRegionsCity).State.Code);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_agency_that_stores_nothing_or_reset_its_value_has_the_defaults_of_its_own_state(bool anyJurisdiction)
+    {
+        var nevada = Guid.NewGuid();
+        await StoreAsync(Region, _sheriff, (ConfigurationKeys.AgencyState, "TX"), (ConfigurationKeys.AdultCriminalAge, "19"));
+        await StoreAsync(Region, nevada, (ConfigurationKeys.AgencyState, "NV"), (ConfigurationKeys.AdultCriminalAge, "20"));
+        await ResetAsync(Region, nevada, ConfigurationKeys.AdultCriminalAge);
+
+        await using var db = ContextIn(Region);
+        foreach (var settings in new[]
+                 {
+                     await AgencySettings.ReadEveryAgencyAsync(db, [ConfigurationKeys.AdultCriminalAge], anyJurisdiction, CancellationToken.None),
+                     await AgencySettings.ReadAgenciesAsync(db, [_sheriff, nevada, _neverSetUp], [ConfigurationKeys.AdultCriminalAge], anyJurisdiction, CancellationToken.None),
+                 })
+        {
+            Assert.Equal(19, settings.For(_sheriff).EffectiveInt(ConfigurationKeys.AdultCriminalAge));
+            // Nevada's age, not Texas's: the state comes with the settings asked for, though this caller did not name it.
+            Assert.Equal(18, settings.For(nevada).EffectiveInt(ConfigurationKeys.AdultCriminalAge));
+            Assert.Null(settings.For(nevada).StoredValue(ConfigurationKeys.AdultCriminalAge));
+            Assert.Equal(17, settings.For(_neverSetUp).EffectiveInt(ConfigurationKeys.AdultCriminalAge));
+            Assert.DoesNotContain(_neverSetUp, settings.AgencyIds);
+        }
+    }
+
+    [Fact]
+    public async Task What_a_read_did_not_name_is_refused_and_never_answered_with_a_default()
+    {
+        await StoreAsync(Region, _sheriff, (ConfigurationKeys.SessionIdleLockMinutes, "10"), (ConfigurationKeys.PasswordMinimumLength, "16"));
+
+        await using var db = ContextIn(Region);
+        var settings = await AgencySettings.ReadAgenciesAsync(
+            db, [_sheriff], [ConfigurationKeys.SessionIdleLockMinutes], anyJurisdiction: false, CancellationToken.None);
+
+        Assert.Equal(10, settings.For(_sheriff).EffectiveInt(ConfigurationKeys.SessionIdleLockMinutes));
+        // The sheriff's 16 characters, asked of a read that did not fetch them: a default of 12 would pass for its choice.
+        var notRead = Assert.Throws<InvalidOperationException>(() => settings.For(_sheriff).EffectiveInt(ConfigurationKeys.PasswordMinimumLength));
+        Assert.Contains(ConfigurationKeys.PasswordMinimumLength, notRead.Message, StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => settings.For(_sheriff).StoredValue(ConfigurationKeys.PasswordMinimumLength));
+        Assert.Throws<InvalidOperationException>(() => settings.For(_town));
+
+        var none = await AgencySettings.ReadAgenciesAsync(db, [], [ConfigurationKeys.SessionIdleLockMinutes], anyJurisdiction: false, CancellationToken.None);
+        Assert.Empty(none.AgencyIds);
+        Assert.Throws<InvalidOperationException>(() => none.For(_sheriff));
+        // A key no setting declares is refused before the table is asked.
+        await Assert.ThrowsAnyAsync<Exception>(() => AgencySettings.ReadEveryAgencyAsync(db, ["NoSuchSetting"], anyJurisdiction: false, CancellationToken.None));
+    }
+
+    // ---- Sign-in ----
+
+    /// <summary>
+    /// A town officer who also works a second job for the sheriff is held to the stricter of the two, and the agency that
+    /// chose nothing counts with the default. A value the setting's rules refuse, stored by hand, is not used.
+    /// </summary>
+    [Fact]
+    public async Task The_session_limits_are_the_strictest_of_the_accounts_agencies_with_nobody_signed_in()
+    {
+        await StoreAsync(Region, _town, (ConfigurationKeys.AgencyState, "TX"));
+        await StoreAsync(Region, _sheriff, (ConfigurationKeys.SessionIdleLockMinutes, "10"), (ConfigurationKeys.SessionAbsoluteLimitHours, "24"));
+        await StoreAsync(OtherRegion, _otherRegionsCity, (ConfigurationKeys.SessionIdleLockMinutes, "20"), (ConfigurationKeys.SessionAbsoluteLimitHours, "8"));
+        var limits = new AgencySessionLimits(_nobodySignedIn.GetRequiredService<IServiceScopeFactory>(), _clock);
+
+        Assert.Equal((30, 12), await LimitsAsync(_town));
+        Assert.Equal((10, 12), await LimitsAsync(_sheriff));
+        Assert.Equal((10, 12), await LimitsAsync(_town, _sheriff));
+        Assert.Equal((20, 8), await LimitsAsync(_otherRegionsCity));
+        Assert.Equal((10, 8), await LimitsAsync(_otherRegionsCity, _sheriff, _neverSetUp));
+        Assert.Equal((30, 12), await LimitsAsync(_neverSetUp));
+        Assert.Equal((30, 12), await LimitsAsync());
+
+        // The sheriff goes back to the default: not before the kept answer runs out, and then at once.
+        await ResetAsync(Region, _sheriff, ConfigurationKeys.SessionIdleLockMinutes);
+        Assert.Equal((10, 12), await LimitsAsync(_sheriff));
+        _clock.Now += AgencySessionLimits.CacheLifetime;
+        Assert.Equal((30, 12), await LimitsAsync(_sheriff));
+
+        async Task<(int IdleMinutes, int AbsoluteHours)> LimitsAsync(params Guid[] agencies) =>
+            ((int)(await limits.IdleLockAsync(agencies)).TotalMinutes, (int)(await limits.AbsoluteLimitAsync(agencies)).TotalHours);
+    }
+
+    [Fact]
+    public async Task The_password_length_is_the_agencys_own_whatever_its_region_and_a_reset_one_is_the_default()
+    {
+        await StoreAsync(Region, _town, (ConfigurationKeys.AgencyState, "TX"));
+        await StoreAsync(Region, _sheriff, (ConfigurationKeys.PasswordMinimumLength, "16"));
+        await StoreAsync(OtherRegion, _otherRegionsCity, (ConfigurationKeys.PasswordMinimumLength, "20"));
+        var rules = new AgencyAccountRules(_nobodySignedIn.GetRequiredService<IServiceScopeFactory>(), _clock);
+
+        Assert.Equal(16, await rules.PasswordMinimumLengthAsync(_sheriff));
+        Assert.Equal(20, await rules.PasswordMinimumLengthAsync(_otherRegionsCity));
+        Assert.Equal(ConfigurationKeys.DefaultPasswordMinimumLength, await rules.PasswordMinimumLengthAsync(_town));
+        Assert.Equal(ConfigurationKeys.DefaultPasswordMinimumLength, await rules.PasswordMinimumLengthAsync(_neverSetUp));
+
+        await ResetAsync(Region, _sheriff, ConfigurationKeys.PasswordMinimumLength);
+        _clock.Now += AgencyAccountRules.CacheLifetime;
+        Assert.Equal(ConfigurationKeys.DefaultPasswordMinimumLength, await rules.PasswordMinimumLengthAsync(_sheriff));
+    }
+
+    // ---- The lock sweep ----
+
+    /// <summary>
+    /// Every lock is two minutes old. The sweep frees one only when its own agency's time is up, in either region: a
+    /// one-minute agency's is freed; a town on the default, an agency that went back to it and one whose stored value is no
+    /// number keep theirs.
+    /// </summary>
+    [Fact]
+    public async Task The_lock_sweep_takes_each_agencys_own_time_in_every_region_with_nobody_signed_in()
+    {
+        var wentBack = Guid.NewGuid();
+        var unreadable = Guid.NewGuid();
+        await StoreAsync(Region, _town, (ConfigurationKeys.AgencyState, "TX"));
+        await StoreAsync(Region, _sheriff, (ConfigurationKeys.LockTimeoutSeconds, "60"));
+        await StoreAsync(OtherRegion, _otherRegionsCity, (ConfigurationKeys.LockTimeoutSeconds, "60"));
+        await StoreAsync(Region, wentBack, (ConfigurationKeys.LockTimeoutSeconds, "60"));
+        await ResetAsync(Region, wentBack, ConfigurationKeys.LockTimeoutSeconds);
+        await StoreAsync(Region, unreadable, (ConfigurationKeys.LockTimeoutSeconds, "ten minutes"));
+        var locks = new Dictionary<Guid, Guid>();
+        foreach (var (region, agency) in new[]
+                 { (Region, _town), (Region, _sheriff), (OtherRegion, _otherRegionsCity), (Region, wentBack), (Region, unreadable) })
+            locks[agency] = await LockedCitationAsync(region, agency, DateTime.UtcNow.AddMinutes(-2), $"CT-{locks.Count}");
+
+        await _nobodySignedIn.GetRequiredService<LockCleanupService>().ReleaseExpiredLocksAsync(CancellationToken.None);
+
+        await using var db = ContextIn(Region);
+        var held = await db.Citations.IgnoreQueryFilters().Where(c => c.LockedAtUtc != null).Select(c => c.AgencyId).ToListAsync();
+        Assert.Equal(new[] { _town, wentBack, unreadable }.Order(), held.Order());
+    }
+
+    // ---- The filing clock ----
+
+    /// <summary>
+    /// An arrest with no stored instant is read in its case's agency's own zone: 9:15 in the morning is an hour later on the
+    /// clock of El Paso than on Dallas's.
+    /// </summary>
+    [Fact]
+    public async Task The_filing_clocks_rebuild_reads_an_old_arrest_time_in_each_agencys_own_zone()
+    {
+        var dallas = Guid.NewGuid();
+        var elPaso = Guid.NewGuid();
+        await StoreAsync(Region, dallas, (ConfigurationKeys.TimeZoneId, "America/Chicago"));
+        await StoreAsync(Region, elPaso, (ConfigurationKeys.TimeZoneId, "America/Denver"));
+        var arrestedAt = new DateTime(2025, 1, 10, 9, 15, 0, DateTimeKind.Unspecified);
+        var cases = new List<Case>();
+        await using var db = ContextIn(Region);
+        foreach (var agency in new[] { dallas, elPaso, _neverSetUp })
+        {
+            var incident = new IncidentFactory().Create(new CreateIncidentRequest
+            {
+                JurisdictionId = Region,
+                AgencyId = agency,
+                Details = new IncidentDetails { IncidentNum = $"25-{cases.Count}", LocalNum = "", Description = "Burglary", CFSNum = "" },
+            });
+            incident.Open(new UserModificationContext(User), new DefaultLifecyclePolicy<Incident>(new DefaultClosePolicy<Incident>()));
+            var arrest = new Arrest(Region, agency, nameId: null, arrestedAt, $"A25-{cases.Count}", primaryIncidentId: null);
+            db.AddRange(incident, arrest, new IncidentArrestLink(Region, incident.Id, arrest.Id, User));
+            cases.Add(CaseFactory.Open(incident, User, new DateTime(2025, 1, 11, 0, 0, 0, DateTimeKind.Utc)));
+        }
+        await db.SaveChangesAsync();
+        await db.Arrests.IgnoreQueryFilters().ExecuteUpdateAsync(u => u.SetProperty(a => a.ArrestedAtUtc, (DateTime?)null));
+
+        var states = await CaseFilingClock.ReadAsync(db, cases, Region, CancellationToken.None);
+
+        Assert.Equal(
+            [new DateTime(2025, 1, 10, 15, 15, 0), new DateTime(2025, 1, 10, 16, 15, 0), new DateTime(2025, 1, 10, 15, 15, 0)],
+            cases.Select(c => states[c.Id].UnfiledArrestAtUtc!.Value));
+    }
+
+    // ---- Support ----
+
+    private async Task<Guid> LockedCitationAsync(Guid jurisdiction, Guid agency, DateTime lockedAtUtc, string number)
+    {
+        await using var db = ContextIn(jurisdiction);
+        var citation = new Citation(jurisdiction, agency, "Speeding", new DateTime(2026, 12, 1, 9, 0, 0), number);
+        db.Citations.Add(citation);
+        await db.SaveChangesAsync();
+        await db.Citations.IgnoreQueryFilters().Where(c => c.Id == citation.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(c => c.LockedByUserId, User)
+            .SetProperty(c => c.LockedAtUtc, lockedAtUtc));
+        return citation.Id;
+    }
+
+    private async Task StoreAsync(Guid jurisdiction, Guid agency, params (string Key, string Value)[] rows)
+    {
+        await using var db = ContextIn(jurisdiction);
+        db.AgencyConfigurations.AddRange(rows.Select(r => new AgencyConfiguration(jurisdiction, agency, r.Key, r.Value)));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task ResetAsync(Guid jurisdiction, Guid agency, string key)
+    {
+        await using var db = ContextIn(jurisdiction);
+        (await db.AgencyConfigurations.SingleAsync(c => c.AgencyId == agency && c.Key == key)).SoftDelete(User);
+        await db.SaveChangesAsync();
+    }
+
+    private SqliteTestAppDbContext ContextIn(Guid jurisdiction) =>
+        new(_options, new TestTenantProvider(jurisdiction), new TestDomainEventDispatcher());
+
+    public void Dispose()
+    {
+        _nobodySignedIn.Dispose();
+        _connection.Dispose();
+    }
+
+    /// <summary>As <c>HttpTenantProvider</c> is with no request: it has no jurisdiction, agency or user to give.</summary>
+    private sealed class NobodySignedIn : ITenantProvider
+    {
+        public Guid GetJurisdictionId() => throw new InvalidOperationException("Missing required claim: jurisdiction");
+        public Guid GetAgencyId() => throw new InvalidOperationException("The request has no active agency.");
+        public Guid GetUserId() => throw new InvalidOperationException("Missing required claim: user");
+        public void SetJurisdictionId(Guid jurisdictionId) { }
+    }
+
+    private sealed class MovableClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}

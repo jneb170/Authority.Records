@@ -1,0 +1,174 @@
+using System.Text.RegularExpressions;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.UI.Tests.Architecture;
+
+/// <summary>
+/// Roadmap 3.11, D10: a setting's value is read in one place, <see cref="AgencySettings"/>, which resolves it through the
+/// layers (the agency's, the region's, the state's, the product's). Code that queried the table itself would see the
+/// agency's row alone, and once a region can hold a value it would ignore a stricter one in silence. So these are the only
+/// source files that may touch the table, and the only ones that may ask for the stored row in place of the value in use,
+/// each with why. An entry whose file no longer needs it fails too, so a list only shrinks or grows on purpose.
+/// </summary>
+public sealed partial class SettingsTableAccessTests
+{
+    /// <summary>The files that may name the settings table, by path from the repository root.</summary>
+    private static readonly Dictionary<string, string> TableFiles = new(StringComparer.Ordinal)
+    {
+        ["Modules.Records.Application/Configurations/Settings/AgencySettings.cs"] = "The reader.",
+
+        ["Modules.Records.Application/Abstractions/IApplicationDbContext.cs"] = "Declares the table.",
+        ["Shared.Infrastructure/Persistence/AppDbContext.cs"] = "Declares the table.",
+        ["Shared.Infrastructure/Persistence/Configurations/AgencyConfigurationEntityConfiguration.cs"] = "Maps the table.",
+        ["Modules.Records.Application/CourtOrderRegister/CourtOrderStoreCatalog.cs"] = "Names every table, to say this one holds no person's data.",
+
+        ["Modules.Records.Application/Configurations/Commands/SetAgencyConfiguration/SetAgencyConfigurationHandler.cs"] = "Writes: sets a value.",
+        ["Modules.Records.Application/Configurations/Commands/ResetAgencySetting/ResetAgencySettingCommand.cs"] = "Writes: resets a value.",
+        ["Modules.Records.Application/Configurations/Commands/DeleteAgencyConfiguration/DeleteAgencyConfigurationHandler.cs"] = "Writes: deletes a row.",
+        ["Modules.Records.Application/Admin/Commands/SetAuditSettings/SetAuditSettingsCommand.cs"] = "Writes: sets the audit log's settings.",
+        ["Modules.Records.Application/Configurations/Transfer/ImportAgencyConfigurationCommand.cs"] = "Writes: imports a configuration.",
+        ["Modules.Records.Application/Configurations/Setup/AgencyDefaults.cs"] = "Writes: a new agency's missing rows.",
+
+        ["Modules.Records.Application/Configurations/Queries/GetAgencyConfiguration/GetAgencyConfigurationHandler.cs"] =
+            "Returns one row as stored; what the pages' clock reads through it is held by a test here.",
+        ["Modules.Records.Application/Configurations/Queries/GetAgencyConfigurations/GetAgencyConfigurationsHandler.cs"] = "Returns the rows as stored.",
+        ["Modules.Records.Application/Admin/Queries/GetAuditLogs/AuditLogQueryExecutor.cs"] = "Reads row ids, to leave the audit settings' changes out.",
+
+        ["Modules.Records.Application/Reports/Facts/ReportFactsWork.cs"] = "Lists which agencies exist, no value.",
+        ["Shared.Infrastructure/Reports/ReportFactsWorker.cs"] = "Lists which jurisdictions exist, no value.",
+        ["Shared.Infrastructure/Persistence/LegacyRoleBasis.cs"] = "Start-up step: lists which agencies exist, no value.",
+        ["Shared.Infrastructure/Persistence/RecordTimeBackfill.cs"] = "Start-up step: fills old records' times from the stored time zone.",
+        ["Shared.Infrastructure/Persistence/EditedRoleInterfaceGrant.cs"] = "Start-up step: a one-time grant that depends on a stored value.",
+
+        ["Modules.Records.UI/Demo/DemoSeeder.cs"] = "Seeds the demo.",
+        ["Modules.Records.UI/Demo/DemoDataset.cs"] = "Seeds the demo.",
+        ["Modules.Records.UI/Demo/DemoNibrsSubmissions.cs"] = "Seeds the demo.",
+        ["Modules.Records.UI/Demo/DemoPublicOutputs.cs"] = "Seeds the demo.",
+    };
+
+    /// <summary>
+    /// The files that may ask <see cref="AgencySettings.StoredValue"/>, the agency's own row. A reader that acts on a value
+    /// asks <see cref="AgencySettings.Effective(string)"/>, which the region's value joins.
+    /// </summary>
+    private static readonly Dictionary<string, string> StoredValueFiles = new(StringComparer.Ordinal)
+    {
+        ["Modules.Records.Application/Configurations/Queries/GetAgencySettings/GetAgencySettingsQuery.cs"] = "The settings page shows the row beside the value in use.",
+        ["Modules.Records.Application/Admin/Queries/GetAuditSettings/GetAuditSettingsQuery.cs"] = "The audit settings' page, the same.",
+        ["Modules.Records.Application/Configurations/Commands/SetAgencyConfiguration/SetAgencyConfigurationHandler.cs"] =
+            "Checks the agency's other rows against the state it moves to.",
+        ["Modules.Records.Application/Configurations/Transfer/ExportAgencyConfigurationQuery.cs"] = "Exports the agency's own rows.",
+        ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.cs"] = "Compares the agency's own rows with the file's.",
+        ["Modules.Records.Application/Reports/Queries/GetAnalyticsHotSpotsQuery.cs"] =
+            "Asks whether the agency set a map start at all: the default, the middle of the country, would size its squares wrongly.",
+    };
+
+    [Fact]
+    public void Only_the_listed_files_touch_the_settings_table() =>
+        AssertOnly(TableFiles, SettingsTable(),
+            "read a setting through AgencySettings (ReadAsync, or ReadEveryAgencyAsync and ReadAgenciesAsync for many agencies), " +
+            "which resolves it through the layers");
+
+    [Fact]
+    public void Only_the_listed_files_ask_for_the_stored_row() =>
+        AssertOnly(StoredValueFiles, StoredValueCall(), "act on AgencySettings.Effective, the value in use, not on the agency's own row");
+
+    /// <summary>
+    /// The Blazor pages' clock reads four time settings a row at a time (<c>GetAgencyConfigurationQuery</c>), which the scan
+    /// above cannot tell from a page showing the row. It is right while those settings are the agency's alone; one that a
+    /// region may hold has to be read in <c>AgencyClock</c> as the value in use first.
+    /// </summary>
+    [Fact]
+    public void A_setting_the_pages_read_by_its_row_is_the_agencys_alone()
+    {
+        var read = Sources()
+            .Where(f => f.Path.StartsWith("Modules.Records.UI/", StringComparison.Ordinal))
+            .SelectMany(f => RowRead().Matches(f.Code).Select(m => m.Groups["key"].Value))
+            .Distinct()
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        Assert.Equal(
+            [ConfigurationKeys.AmbiguousLocalTime, ConfigurationKeys.NonexistentLocalTime, ConfigurationKeys.TimeDisplayFormat, ConfigurationKeys.TimeZoneId],
+            read);
+        Assert.All(read, key => Assert.Equal(SettingLayers.Agency, SettingsCatalog.Get(key).Layers));
+    }
+
+    [Theory]
+    [InlineData("        var rows = await db.AgencyConfigurations.IgnoreQueryFilters()", true)]
+    [InlineData("            .Concat(_dbContext?.AgencyConfigurations.Select(c => c.Value))", true)]
+    [InlineData("        var rows = db.Set<AgencyConfiguration>().AsNoTracking();", true)]
+    [InlineData("        var row = await db.FindAsync<AgencyConfiguration>(id);", true)]
+    [InlineData("        db.Database.SqlQueryRaw<string>(\"SELECT \\\"Value\\\" FROM \\\"AgencyConfigurations\\\"\")", true)]
+    [InlineData("using Modules.Records.Application.Configurations.Queries.GetAgencyConfigurations;", false)]
+    [InlineData("        _sender.Send(new GetAgencyConfigurationsQuery());", false)]
+    [InlineData("        var row = new AgencyConfiguration(jurisdictionId, agencyId, key, value);", false)]
+    [InlineData("    /// Reads <see cref=\"IApplicationDbContext.AgencyConfigurations\"/> itself.", false)]
+    [InlineData("        // The rows of db.AgencyConfigurations, deleted ones left out.", false)]
+    public void The_scan_finds_a_read_of_the_table_and_nothing_else(string line, bool found) =>
+        Assert.Equal(found, SettingsTable().IsMatch(WithoutComments([line])));
+
+    [Theory]
+    [InlineData("            AgencyTimeZone.FromConfigValue(settings.StoredValue(ConfigurationKeys.TimeZoneId)),", true)]
+    [InlineData("            .Where(row => row.StoredValue is not null)", false)]
+    public void The_scan_finds_a_call_for_the_stored_row_and_nothing_else(string line, bool found) =>
+        Assert.Equal(found, StoredValueCall().IsMatch(WithoutComments([line])));
+
+    private static void AssertOnly(Dictionary<string, string> allowed, Regex matcher, string instead)
+    {
+        var matching = Sources().Where(f => matcher.IsMatch(f.Code)).Select(f => f.Path).ToHashSet(StringComparer.Ordinal);
+
+        var offenders = matching.Where(p => !allowed.ContainsKey(p)).Order(StringComparer.Ordinal).ToList();
+        Assert.True(offenders.Count == 0,
+            $"These files read the settings past the one reader (roadmap 3.11, D10). Please {instead}, or list the file here with why it must:\n" +
+            string.Join("\n", offenders));
+
+        var stale = allowed.Keys.Where(p => !matching.Contains(p)).Order(StringComparer.Ordinal).ToList();
+        Assert.True(stale.Count == 0, "These files are listed but no longer need it. Take them off the list:\n" + string.Join("\n", stale));
+    }
+
+    /// <summary>Every source file of the product's projects: not the tests', a migration's or a built one.</summary>
+    private static IEnumerable<(string Path, string Code)> Sources()
+    {
+        var root = RepositoryRoot();
+        foreach (var project in Directory.EnumerateDirectories(root)
+                     .Where(d => !d.EndsWith("Tests", StringComparison.Ordinal) && Directory.EnumerateFiles(d, "*.csproj").Any()))
+            foreach (var file in Directory.EnumerateFiles(project, "*.*", SearchOption.AllDirectories)
+                         .Where(f => f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".razor", StringComparison.Ordinal)
+                                     || f.EndsWith(".cshtml", StringComparison.Ordinal)))
+            {
+                var path = Path.GetRelativePath(root, file).Replace('\\', '/');
+                if (!path.Contains("/bin/", StringComparison.Ordinal) && !path.Contains("/obj/", StringComparison.Ordinal)
+                    && !path.Contains("/Migrations/", StringComparison.Ordinal))
+                    yield return (path, WithoutComments(File.ReadLines(file)));
+            }
+    }
+
+    /// <summary>The code without the lines that are only a comment, which may name the table, as the reader's own does.</summary>
+    private static string WithoutComments(IEnumerable<string> lines) =>
+        string.Join('\n', lines.Where(l => !CommentLine().IsMatch(l)));
+
+    /// <summary>
+    /// The table's name on its own (the context's property, or quoted in SQL) or its entity as a type argument
+    /// (<c>Set</c>, <c>FindAsync</c>); a longer name that ends the same way, such as the query that lists the rows, is not it.
+    /// </summary>
+    [GeneratedRegex(@"\bAgencyConfigurations\b|<AgencyConfiguration>")]
+    private static partial Regex SettingsTable();
+
+    [GeneratedRegex(@"\.StoredValue\(")]
+    private static partial Regex StoredValueCall();
+
+    [GeneratedRegex(@"\b(GetAsync|new GetAgencyConfigurationQuery)\(ConfigurationKeys\.(?<key>\w+)\)")]
+    private static partial Regex RowRead();
+
+    [GeneratedRegex(@"^\s*(//|/\*|\*|@\*)")]
+    private static partial Regex CommentLine();
+
+    private static string RepositoryRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Authority.Records.sln")))
+            dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("The repository root was not found.");
+    }
+}

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -44,15 +45,12 @@ internal static class PropertyStolenNotices
         if (itemIds.Count == 0)
             return none;
 
-        // Agencies that switched the notice on. Settings are per agency but readable in the
-        // jurisdiction (the jurisdiction filter stays on).
-        var noticing = await db.AgencyConfigurations.AsNoTracking()
-            .Where(c => c.Key == ConfigurationKeys.PropertyStolenNotice && c.AgencyId != viewerAgencyId)
-            .Select(c => new { c.AgencyId, c.Value })
-            .ToListAsync(cancellationToken);
-        var agencies = noticing
-            .Where(c => PropertyStolenNoticeModes.Resolve(c.Value) == PropertyStolenNoticeModes.AgencyName)
-            .Select(c => c.AgencyId)
+        // Agencies that switched the notice on. Settings are per agency but readable in the jurisdiction, and only
+        // there: read past its filter, this would name another jurisdiction's agency.
+        var settings = await AgencySettings.ReadEveryAgencyAsync(db, [ConfigurationKeys.PropertyStolenNotice], anyJurisdiction: false, cancellationToken);
+        var agencies = settings.AgencyIds
+            .Where(a => a != viewerAgencyId
+                        && settings.For(a).Effective(ConfigurationKeys.PropertyStolenNotice) == PropertyStolenNoticeModes.AgencyName)
             .ToHashSet();
         if (agencies.Count == 0)
             return none;
