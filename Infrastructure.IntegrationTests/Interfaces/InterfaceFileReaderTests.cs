@@ -202,6 +202,7 @@ public sealed class InterfaceFileReaderTests
     [InlineData("<r><ref>&x;</ref></r>")] // an entity never declared
     [InlineData("<r><ref>Quillfeather</r>")]
     [InlineData("<r/><r/>")]
+    [InlineData("<DTD></x>")] // an element named DTD is not a document type
     public void Xml_that_is_not_well_formed_is_refused_without_quoting_it(string text) =>
         Assert.Equal("The file is not well-formed XML.", Refusal(Read(text)));
 
@@ -214,6 +215,10 @@ public sealed class InterfaceFileReaderTests
 
         var deep = string.Concat(Enumerable.Repeat("<a>", 20_000)) + string.Concat(Enumerable.Repeat("</a>", 20_000));
         Assert.Equal("The file nests deeper than 16.", Refusal(Read(deep)));
+
+        // Refused as the reader streams, before a tree is built: building one this deep would take minutes.
+        var neverClosed = string.Concat(Enumerable.Repeat("<a>", 250_000));
+        Assert.Equal("The file nests deeper than 16.", Refusal(Read(neverClosed)));
     }
 
     // ---- bytes: size, encoding, archives ----

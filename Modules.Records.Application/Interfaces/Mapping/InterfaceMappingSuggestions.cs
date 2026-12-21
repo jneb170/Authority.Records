@@ -20,9 +20,24 @@ public static class InterfaceMappingSuggestions
         InterfaceDatePattern.Compact, InterfaceDatePattern.UnixSeconds,
     ];
 
+    /// <summary>How many of a field's values (the first with any text) its shape is judged by.</summary>
+    private const int ValuesLooked = 20;
+
     public static IReadOnlyList<InterfaceMappingSuggestion> For(InterfaceMessageType type, IReadOnlyList<InterfaceReadItem> sample)
     {
-        var theirs = sample.SelectMany(i => i.Fields.Keys).Distinct(StringComparer.Ordinal).ToList();
+        // One pass over the sample: each of their names, in the order first met, with its first values (at most 20).
+        var firstValues = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var theirs = new List<string>();
+        foreach (var (name, value) in sample.SelectMany(i => i.Fields))
+        {
+            if (!firstValues.TryGetValue(name, out var these))
+            {
+                firstValues[name] = these = [];
+                theirs.Add(name);
+            }
+            if (these.Count < ValuesLooked && value?.Trim() is { Length: > 0 } trimmed)
+                these.Add(trimmed);
+        }
         var candidates = new List<(InterfaceMessageField Field, string Theirs, int Score, InterfaceMappingChange Change, string Why)>();
         foreach (var field in type.Fields)
         {
@@ -35,9 +50,7 @@ public static class InterfaceMappingSuggestions
                 var score = names.Contains(plain) ? 3 : names.Any(n => n.Length >= 3 && plain.Contains(n, StringComparison.Ordinal)) ? 2 : 0;
                 if (score == 0)
                     continue;
-                var values = sample.Select(i => i.Fields.TryGetValue(their, out var v) ? v?.Trim() : null)
-                    .Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).Take(20).ToList();
-                var (change, shape) = ChangeFor(field, their, values);
+                var (change, shape) = ChangeFor(field, their, firstValues[their]);
                 if (change is null)
                     continue;
                 candidates.Add((field, their, score + shape, change, score == 3 ? "the same name" : "a similar name"));

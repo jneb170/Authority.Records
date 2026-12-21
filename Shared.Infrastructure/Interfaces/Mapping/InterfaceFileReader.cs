@@ -388,22 +388,35 @@ public sealed class InterfaceFileReader : IInterfaceFileReader
             };
 
             System.Xml.Linq.XElement root;
+            var reachedRoot = false;
             try
             {
-                using var reader = XmlReader.Create(new StringReader(text), settings);
-                root = System.Xml.Linq.XElement.Load(reader, System.Xml.Linq.LoadOptions.None);
+                // First the reader alone, which knows each node's depth as it passes: a file nested past the limit is refused
+                // before any tree is built, because building one costs more the deeper it goes. Then the tree, from the start.
+                using (var reader = XmlReader.Create(new StringReader(text), settings))
+                {
+                    while (reader.Read())
+                    {
+                        if (reader.NodeType != XmlNodeType.Element)
+                            continue;
+                        reachedRoot = true;
+                        if (reader.Depth >= limits.MaxDepth) // The root is at depth 0.
+                            return InterfaceReading.Unreadable($"The file nests deeper than {limits.MaxDepth}.");
+                    }
+                }
+                using var again = XmlReader.Create(new StringReader(text), settings);
+                root = System.Xml.Linq.XElement.Load(again, System.Xml.Linq.LoadOptions.None);
             }
-            catch (XmlException ex) when (ex.Message.Contains("DTD", StringComparison.OrdinalIgnoreCase))
+            catch (XmlException) when (!reachedRoot && text.Contains("<!DOCTYPE", StringComparison.Ordinal))
             {
+                // A document type comes before the root, and the prohibited setting refuses it as it is met. Judged by the
+                // file's own words, not the exception's message (which can be translated, and can quote the file).
                 return InterfaceReading.Unreadable("The file declares a document type (DTD), which this server never reads.");
             }
             catch (XmlException)
             {
                 return InterfaceReading.Unreadable("The file is not well-formed XML.");
             }
-
-            if (Depth(root) > limits.MaxDepth)
-                return InterfaceReading.Unreadable($"The file nests deeper than {limits.MaxDepth}.");
 
             var children = root.Elements().ToList();
             IReadOnlyList<System.Xml.Linq.XElement> elements =
@@ -427,21 +440,6 @@ public sealed class InterfaceFileReader : IInterfaceFileReader
                 items.Add(item.Build());
             }
             return InterfaceReading.Read(items);
-        }
-
-        private static int Depth(System.Xml.Linq.XElement root)
-        {
-            var deepest = 0;
-            var stack = new Stack<(System.Xml.Linq.XElement Element, int Depth)>();
-            stack.Push((root, 1));
-            while (stack.Count > 0)
-            {
-                var (element, depth) = stack.Pop();
-                deepest = Math.Max(deepest, depth);
-                foreach (var child in element.Elements())
-                    stack.Push((child, depth + 1));
-            }
-            return deepest;
         }
 
         /// <summary>The children of <paramref name="parent"/> as fields named by their path; a name repeated among siblings by position.</summary>

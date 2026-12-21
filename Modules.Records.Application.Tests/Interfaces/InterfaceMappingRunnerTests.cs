@@ -419,6 +419,8 @@ public sealed class InterfaceMappingRunnerTests
         ], wrong);
         Assert.Equal(["Occurred: this server does not know the time zone chosen"], InterfaceMappingRunner.Problems(Type,
             [Line("occurred", new InterfaceDateTimeChange("a", InterfaceDatePattern.Iso8601, "Mars/Olympus_Mons"))], toGoLive: false));
+        Assert.Equal(["Occurred: this server does not know the time zone chosen"], InterfaceMappingRunner.Problems(Type,
+            [Line("occurred", new InterfaceDateTimeChange("a", InterfaceDatePattern.Iso8601, "America"))], toGoLive: false)); // a folder, not a zone
     }
 
     [Fact]

@@ -51,16 +51,19 @@ public sealed record InterfaceCrosswalkDto(
 
 /// <summary>
 /// The connection's crosswalks, one per code list its mapped message types use. With <paramref name="UnmatchedOnly"/>, only
-/// the values with no answer yet: the unmatched list.
+/// the values with no answer yet: the unmatched list. Audited as administration, so always recorded: for a holder of
+/// interface.content it shows values that came from messages (D32), which a reference read would leave unrecorded.
 /// </summary>
 [RequiresPermission(Permissions.InterfaceRead)]
-[Audited(AuditKind.Reference)]
+[Audited(AuditKind.Admin)]
 public sealed record GetInterfaceCrosswalksQuery(Guid ConnectionId, bool UnmatchedOnly = false) : IRequest<IReadOnlyList<InterfaceCrosswalkDto>>;
 
 /// <summary>
 /// Answers one value of theirs in one of the connection's crosswalks (D9): map to one of our codes, unknown, not recorded,
 /// skip the message, or back to no answer. A value not met yet is added answered. <paramref name="ExpectedRevision"/> is the
-/// revision the editor loaded, null for a value it adds; returns the new revision.
+/// revision the editor loaded, null for a value it adds; returns the new revision. Takes interface.content as well: the
+/// values with no answer are shown only to its holders, and an answer (or the conflict a guess meets) would tell anyone
+/// else which values a message carried.
 /// </summary>
 [RequiresPermission(Permissions.InterfaceConfigure)]
 [Audited(AuditKind.Admin)]
@@ -131,11 +134,13 @@ public sealed class GetInterfaceCrosswalksHandler(
 }
 
 public sealed class SetInterfaceCrosswalkEntryHandler(
-    IApplicationDbContext db, ITenantProvider tenant, IInterfaceConnectorRegistry registry, TimeProvider clock)
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IInterfaceConnectorRegistry registry,
+    TimeProvider clock)
     : IRequestHandler<SetInterfaceCrosswalkEntryCommand, long>
 {
     public async Task<long> Handle(SetInterfaceCrosswalkEntryCommand request, CancellationToken cancellationToken)
     {
+        InterfaceMappingSampleRules.RequireContent(currentUser, "Answering a crosswalk");
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var connection = await InterfaceMappingRules.ConnectionForChangeAsync(db, agencyId, request.ConnectionId, cancellationToken);
         var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);

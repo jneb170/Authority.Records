@@ -120,7 +120,10 @@ public static class AgencyTimeZone
             zone = TimeZoneInfo.FindSystemTimeZoneById(id);
             return true;
         }
-        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
+        // On Linux an id naming a folder of the zone database ("America", "Etc") is refused as a SecurityException, and one
+        // the system cannot open as another I/O error: each is a zone this server does not know, never an error of ours.
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException or System.Security.SecurityException
+                                       or UnauthorizedAccessException or IOException or ArgumentException)
         {
             zone = TimeZoneInfo.Utc;
             return false;

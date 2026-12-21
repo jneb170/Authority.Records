@@ -198,7 +198,10 @@ public sealed class InterfaceCrosswalkEntry : AggregateRoot, IMultiTenant, IAgen
         LastHeldUtc = atUtc;
     }
 
-    /// <summary>A crosswalk entry is never deleted: answer it instead.</summary>
+    /// <summary>
+    /// A person never deletes a crosswalk entry: they answer it instead. (The content cleaner deletes a value no one has
+    /// answered once the content of the messages that carried it is gone, D32.)
+    /// </summary>
     public override void SoftDelete(Guid userId) =>
         throw new DomainException("interface.crosswalk.never-deleted", "A crosswalk entry is never deleted. Answer it instead.");
 

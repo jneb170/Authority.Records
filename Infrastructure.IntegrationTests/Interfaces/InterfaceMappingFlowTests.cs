@@ -1,6 +1,9 @@
 using System.Text;
 using System.Text.Json;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Interfaces;
@@ -28,6 +31,35 @@ public sealed class InterfaceMappingFlowTests : InterfaceMessageHarness
 
     /// <summary>A person's name in a sample or a message (the harness's <see cref="InterfaceMessageHarness.Secret"/> holds a comma).</summary>
     private const string Name = "Quillfeather";
+
+    private readonly SaveHook _hook = new();
+
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        base.ConfigureServices(services);
+        services.ConfigureDbContext<SqliteTestAppDbContext>(options => options.AddInterceptors(_hook));
+    }
+
+    /// <summary>
+    /// Runs <see cref="Before"/> once, as the next save that adds or changes a crosswalk entry starts: another writer (a person
+    /// answering, or the worker listing) getting there first.
+    /// </summary>
+    private sealed class SaveHook : SaveChangesInterceptor
+    {
+        public Func<Task>? Before { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Before is { } before && eventData.Context is { } context
+                && context.ChangeTracker.Entries<InterfaceCrosswalkEntry>().Any(e => e.State is EntityState.Added or EntityState.Modified))
+            {
+                Before = null;
+                await before();
+            }
+            return result;
+        }
+    }
 
     private static readonly InterfaceMappingLineDto[] Complete =
     [
@@ -315,6 +347,11 @@ public sealed class InterfaceMappingFlowTests : InterfaceMessageHarness
         Assert.Equal(("interface.sample.unreadable", "The sample cannot be read: The file declares a document type (DTD), which this server never reads."),
             (refusal.Code, refusal.Message));
 
+        // A sample is read within the sample's limits (1,000 items), not a message's (5,000).
+        var tooMany = "ref,type\n" + string.Concat(Enumerable.Range(1, InterfaceFileLimits.Sample.MaxItems + 1).Select(n => $"A-{n},P1\n"));
+        Assert.Equal("The sample cannot be read: The file has more than 1000 rows.",
+            (await Assert.ThrowsAsync<DomainException>(() => UploadAsync(connection.Id, tooMany))).Message);
+
         await UploadAsync(connection.Id, Csv(("A-1", "P1")));
         var second = await UploadAsync(connection.Id, """[{"ref":"B-1"},{"ref":"B-2"},{"ref":"B-3"}]""");
         await using (var db = CreateDb())
@@ -474,5 +511,97 @@ public sealed class InterfaceMappingFlowTests : InterfaceMessageHarness
         Assert.Equal(InterfaceHeldCause.UnmatchedCode, (await MessageAsync(id)).HeldCause);
         Assert.Null(await EntryAsync(connection.Id, "NEW"));
         Assert.Contains(Logs.Lines, l => l.Contains("a new one is not listed", StringComparison.Ordinal));
+    }
+    [Fact]
+    public async Task A_person_answering_while_the_worker_lists_the_value_leaves_the_answer_and_the_messages_outcome()
+    {
+        var connection = await TestFileAsync();
+        await LiveAsync(connection.Id);
+        await ReceiveAsync(connection, Csv(("A-1", "X9")), type: Type);
+        await RunWorkerAsync();
+        Time.Advance(TimeSpan.FromSeconds(1));
+        var second = (await ReceiveAsync(connection, Csv(("A-2", "X9")), type: Type)).MessageId;
+
+        // As the worker saves "held once more", someone answers the value.
+        _hook.Before = async () =>
+        {
+            await using var db = CreateDb();
+            var entry = await db.InterfaceCrosswalkEntries.IgnoreQueryFilters().SingleAsync(e => e.MatchKey == "X9");
+            entry.Answer(InterfaceCrosswalkDisposition.MapTo, "urgent", Guid.NewGuid(), Now);
+            await db.SaveChangesAsync();
+        };
+        Assert.Equal(1, await RunWorkerAsync());
+
+        Assert.Null(_hook.Before);
+        Assert.Equal(InterfaceHeldCause.UnmatchedCode, (await MessageAsync(second)).HeldCause); // read before the answer
+        var entry = Assert.Single(Assert.Single(await Send(new GetInterfaceCrosswalksQuery(connection.Id))).Entries);
+        Assert.Equal((InterfaceCrosswalkDisposition.MapTo, "urgent", 1), (entry.Disposition, entry.OurValue, entry.TimesHeld));
+        Assert.Contains(Logs.Lines, l => l.Contains("the unmatched list could not be updated", StringComparison.Ordinal));
+        AssertNoLogLineHoldsTheContent();
+    }
+
+    [Fact]
+    public async Task A_value_the_worker_lists_while_a_person_adds_it_is_a_conflict_to_read_again()
+    {
+        var connection = await TestFileAsync();
+        await LiveAsync(connection.Id);
+
+        _hook.Before = async () =>
+        {
+            await using var db = CreateDb();
+            db.InterfaceCrosswalkEntries.Add(InterfaceCrosswalkEntry.Unmatched(JurisdictionId, AgencyA, InterfaceCrosswalkOwnerKind.Connection,
+                connection.Id, KindList, "y7", Now));
+            await db.SaveChangesAsync();
+        };
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => AnswerAsync(connection.Id, "Y7", InterfaceCrosswalkDisposition.Unknown));
+
+        var listed = await EntryAsync(connection.Id, "y7");
+        Assert.NotNull(listed);
+        Assert.Equal((InterfaceCrosswalkDisposition.NoneYet, 0L), (listed.Disposition, listed.Revision));
+        await AnswerAsync(connection.Id, "Y7", InterfaceCrosswalkDisposition.Unknown, revision: listed.Revision); // read again, then answered
+    }
+
+    [Fact]
+    public async Task Two_changes_to_one_connection_at_once_end_with_a_conflict_for_the_second()
+    {
+        var connection = await TestFileAsync();
+
+        _hook.Before = async () =>
+        {
+            await using var db = CreateDb();
+            db.TouchConcurrencyToken(await db.InterfaceConnections.IgnoreQueryFilters().SingleAsync(c => c.Id == connection.Id));
+            await db.SaveChangesAsync();
+        };
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => AnswerAsync(connection.Id, "P1", InterfaceCrosswalkDisposition.Unknown));
+        Assert.Null(await EntryAsync(connection.Id, "P1"));
+    }
+
+    [Fact]
+    public async Task Answering_a_crosswalk_takes_interface_content_so_no_answer_tells_what_a_message_carried()
+    {
+        var connection = await TestFileAsync();
+        ActWith(new HashSet<string> { Permissions.InterfaceRead, Permissions.InterfaceConfigure });
+        await Assert.ThrowsAnyAsync<UnauthorizedAccessException>(() => AnswerAsync(connection.Id, "P1", InterfaceCrosswalkDisposition.Unknown));
+    }
+
+    [Fact]
+    public async Task A_value_no_one_answered_goes_with_the_content_that_brought_it_and_an_answered_one_stays()
+    {
+        var connection = await TestFileAsync();
+        await LiveAsync(connection.Id);
+        await AnswerAsync(connection.Id, "P1", InterfaceCrosswalkDisposition.MapTo, "urgent");
+        await ReceiveAsync(connection, Csv(("A-1", "X9")), type: Type);
+        await RunWorkerAsync();
+        Assert.NotNull(await EntryAsync(connection.Id, "X9"));
+
+        Time.Advance(TimeSpan.FromDays(ConfigurationKeys.DefaultInterfaceContentDays) - TimeSpan.FromMinutes(1));
+        await RunCleanerAsync();
+        Assert.NotNull(await EntryAsync(connection.Id, "X9"));
+
+        Time.Advance(TimeSpan.FromMinutes(2));
+        await RunCleanerAsync();
+        Assert.Null(await EntryAsync(connection.Id, "X9"));
+        Assert.NotNull(await EntryAsync(connection.Id, "P1"));
+        Assert.Contains(Logs.Lines, l => l.Contains("1 unanswered crosswalk values deleted", StringComparison.Ordinal));
     }
 }

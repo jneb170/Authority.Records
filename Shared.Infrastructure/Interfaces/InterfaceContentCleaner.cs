@@ -27,7 +27,8 @@ public sealed class InterfaceContentCleanerOptions
 /// Keeps message content short and the record of it long (roadmap 1G.0, D32, D4). Each pass, per agency: the content of every
 /// message received more than the agency's content period ago (<see cref="InterfaceSettings.ContentDays"/>) is deleted, and the
 /// message keeps its summary, digest, outcome and tries, with the time its content was cleared; a message received in test
-/// mode more than 7 days ago is deleted whole, content and tries with it, since it was a test result and moved no record.
+/// mode more than 7 days ago is deleted whole, content and tries with it, since it was a test result and moved no record; and a
+/// crosswalk value no one has answered, last met before the period, is deleted (a message brought it: it is content too).
 /// </summary>
 /// <remarks>
 /// A hold on a record a message names (1.20R) will keep that message's content: no hold exists yet, and no message names a
@@ -60,7 +61,10 @@ public sealed class InterfaceContentCleaner(
         }
     }
 
-    /// <summary>One pass over every agency with messages. Returns what it cleared: contents, and test-mode messages deleted.</summary>
+    /// <summary>
+    /// One pass over every agency with messages or unanswered crosswalk values. Returns what it cleared: contents, and test-mode
+    /// messages deleted (the unanswered values deleted are logged).
+    /// </summary>
     public async Task<(int Contents, int TestMessages)> RunOnceAsync(CancellationToken cancellationToken)
     {
         List<(Guid JurisdictionId, Guid AgencyId)> agencies;
@@ -68,11 +72,18 @@ public sealed class InterfaceContentCleaner(
         {
             using var scope = services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            // Every agency with messages, and every one with values no one has answered (its messages can all be gone).
             agencies = (await db.InterfaceMessages.IgnoreQueryFilters().AsNoTracking()
                     .Select(m => new { m.JurisdictionId, m.AgencyId })
                     .Distinct()
                     .ToListAsync(cancellationToken))
+                .Concat(await db.InterfaceCrosswalkEntries.IgnoreQueryFilters().AsNoTracking()
+                    .Where(e => e.Disposition == InterfaceCrosswalkDisposition.NoneYet)
+                    .Select(e => new { e.JurisdictionId, e.AgencyId })
+                    .Distinct()
+                    .ToListAsync(cancellationToken))
                 .Select(a => (a.JurisdictionId, a.AgencyId))
+                .Distinct()
                 .ToList();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -155,11 +166,18 @@ public sealed class InterfaceContentCleaner(
         await messages.Where(m => m.ReceivedUtc < contentBefore && m.ContentClearedUtc == null && m.ContentDigest != null)
             .ExecuteUpdateAsync(set => set.SetProperty(m => m.ContentClearedUtc, now), cancellationToken);
 
+        // A value of theirs no one has answered came from a message (D9) and goes with that message's content (D32), unless
+        // a later message carries it again or someone answers it. An answered value is the agency's configuration and stays.
+        var unanswered = await db.InterfaceCrosswalkEntries.IgnoreQueryFilters()
+            .Where(e => e.JurisdictionId == jurisdictionId && e.AgencyId == agencyId && e.Disposition == InterfaceCrosswalkDisposition.NoneYet
+                        && (e.LastHeldUtc == null || e.LastHeldUtc < contentBefore) && (e.AnsweredUtc == null || e.AnsweredUtc < contentBefore))
+            .ExecuteDeleteAsync(cancellationToken);
+
         await transaction.CommitAsync(cancellationToken);
-        if (contents > 0 || testMessages > 0)
+        if (contents > 0 || testMessages > 0 || unanswered > 0)
             logger.LogInformation(
-                "Interface content of agency {AgencyId}: {Contents} messages' content cleared after {Days} days, {TestMessages} test messages deleted after 7 days.",
-                agencyId, contents, (now - contentBefore).Days, testMessages);
+                "Interface content of agency {AgencyId}: {Contents} messages' content cleared after {Days} days, {TestMessages} test messages deleted after 7 days, {Unanswered} unanswered crosswalk values deleted.",
+                agencyId, contents, (now - contentBefore).Days, testMessages, unanswered);
         return (contents, testMessages);
     }
 

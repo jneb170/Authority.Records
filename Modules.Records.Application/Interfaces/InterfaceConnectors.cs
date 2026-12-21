@@ -148,6 +148,9 @@ public sealed record InterfaceConnectorDescriptor
             foreach (var type in (MessageTypes ?? []).Where(t => t is { Direction: InterfaceDirection.Inbound } && t.Fields.Count == 0))
                 problems.Add($"it is mapped, so its message type {type.Key} version {type.Version} must declare its fields");
         }
+        // Every type's fields are checked as the registry is built, so a code field with no list never reaches a mapping.
+        foreach (var type in (MessageTypes ?? []).Where(t => t is not null))
+            problems.AddRange(type.FieldProblems());
         return problems;
     }
 
@@ -186,7 +189,10 @@ public sealed record InterfaceMessageType(string Key, int Version, InterfaceDire
     /// <summary>The field with <paramref name="key"/>, or null.</summary>
     public InterfaceMessageField? Field(string? key) => Fields.FirstOrDefault(f => f.Key == key);
 
-    /// <summary>What is wrong with its fields, in plain words; empty when nothing is. The catalog's guard test runs it on every type.</summary>
+    /// <summary>
+    /// What is wrong with its fields, in plain words; empty when nothing is. A descriptor's <c>Problems</c> runs it on each of
+    /// its types, so a registry with a connector whose type declares a bad field does not build.
+    /// </summary>
     public IReadOnlyList<string> FieldProblems()
     {
         var problems = new List<string>();

@@ -35,5 +35,5 @@ public sealed class TestFileConnector(IInterfaceFileReader files) : IInterfaceRe
     public InterfaceConnectorDescriptor Descriptor => Declared;
 
     public Task<InterfaceReading> ReadAsync(InterfaceReceived message, InterfaceReadContext context, CancellationToken cancellationToken) =>
-        Task.FromResult(files.Read(message.Content, InterfaceFileLimits.Default));
+        Task.FromResult(files.Read(message.Content, context.Sample ? InterfaceFileLimits.Sample : InterfaceFileLimits.Default));
 }

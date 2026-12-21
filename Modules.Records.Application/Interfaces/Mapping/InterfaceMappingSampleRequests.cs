@@ -113,12 +113,15 @@ internal static class InterfaceMappingSampleRules
     /// <summary>How many different values of one field a sample shows, and how long each may be.</summary>
     public const int Examples = 3, ExampleLength = 100;
 
-    /// <summary>Opening a sample is opening content (D32): interface.content as well as interface.configure.</summary>
-    public static void RequireContent(ICurrentUserContext currentUser)
+    /// <summary>
+    /// Opening a sample is opening content (D32): interface.content as well as interface.configure. <paramref name="doing"/>
+    /// names the act in the refusal ("Opening a sample", "Answering a crosswalk").
+    /// </summary>
+    public static void RequireContent(ICurrentUserContext currentUser, string doing = "Opening a sample")
     {
         if (!currentUser.HasPermission(Permissions.InterfaceContent))
             throw new UnauthorizedAccessException(
-                "Opening a sample shows what another system sent, so it takes the permission to open what a message carries (interface.content).");
+                $"{doing} shows what another system sent, so it takes the permission to open what a message carries (interface.content).");
     }
 
     /// <summary>The connection's mapped receiver; a connector that is mapped and does not receive is refused.</summary>
@@ -140,7 +143,7 @@ internal static class InterfaceMappingSampleRules
         try
         {
             var reading = await receiver.ReadAsync(new InterfaceReceived(sample.Id, type, content),
-                new InterfaceReadContext(connection.Id, connection.AgencyId, TestMode: true), cancellationToken);
+                new InterfaceReadContext(connection.Id, connection.AgencyId, TestMode: true, Sample: true), cancellationToken);
             return (sample, reading);
         }
         finally
@@ -171,7 +174,7 @@ public sealed class UploadInterfaceMappingSampleHandler(
         // Read as the worker will read a message, so a sample the connector cannot read is refused now, not when mapped.
         var id = Guid.NewGuid();
         var reading = await receiver.ReadAsync(new InterfaceReceived(id, type, request.Content),
-            new InterfaceReadContext(connection.Id, agencyId, TestMode: true), cancellationToken);
+            new InterfaceReadContext(connection.Id, agencyId, TestMode: true, Sample: true), cancellationToken);
         if (!reading.Readable)
             throw new DomainException("interface.sample.unreadable", "The sample cannot be read: " + reading.UnreadableReason);
 
@@ -208,12 +211,22 @@ public sealed class GetInterfaceMappingSampleHandler(
             return null;
         var (sample, reading) = read.Value;
 
-        var fields = reading.Items.SelectMany(i => i.Fields.Keys).Distinct(StringComparer.Ordinal)
-            .Select(name => new InterfaceSampleFieldDto(name, reading.Items
-                .Select(i => i.Fields.TryGetValue(name, out var v) ? v?.Trim() : null)
-                .Where(v => !string.IsNullOrEmpty(v)).Select(v => InterfaceMappingRunner.Shortened(v!, InterfaceMappingSampleRules.ExampleLength))
-                .Distinct(StringComparer.Ordinal).Take(InterfaceMappingSampleRules.Examples).ToList()))
-            .ToList();
+        // One pass over the items: each of their field names, in the order first met, with its first distinct examples.
+        var examples = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var order = new List<string>();
+        foreach (var (name, value) in reading.Items.SelectMany(i => i.Fields))
+        {
+            if (!examples.TryGetValue(name, out var these))
+            {
+                examples[name] = these = [];
+                order.Add(name);
+            }
+            if (these.Count < InterfaceMappingSampleRules.Examples && value?.Trim() is { Length: > 0 } trimmed
+                && InterfaceMappingRunner.Shortened(trimmed, InterfaceMappingSampleRules.ExampleLength) is var example
+                && !these.Contains(example, StringComparer.Ordinal))
+                these.Add(example);
+        }
+        var fields = order.Select(name => new InterfaceSampleFieldDto(name, examples[name])).ToList();
         var suggestions = InterfaceMappingSuggestions.For(type, reading.Items)
             .Select(s => new InterfaceMappingSuggestionDto(InterfaceMappingLineDto.Of(new InterfaceMappingLine(s.To, s.Change)), s.Why))
             .ToList();

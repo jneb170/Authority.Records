@@ -131,6 +131,19 @@ public sealed class InterfaceConnectorGuardTests
             p => p.Contains("runs inside this server"));
     }
 
+    [Fact]
+    public void Every_message_types_fields_are_checked_as_its_connector_is_registered()
+    {
+        Assert.All(InterfaceMessageTypes.All, t => Assert.Empty(t.FieldProblems()));
+
+        // A code field with no list would reach a mapping's crosswalk with nothing to translate into: refused.
+        var noList = TestFileConnector.Declared with
+        {
+            MessageTypes = [InterfaceMessageTypes.TestItemIn with { Fields = [new("kind", "Kind", InterfaceFieldKind.Code, MaxLength: 40)] }],
+        };
+        Assert.Contains(noList.Problems(), p => p == "the code field kind of test-item needs its list of codes");
+    }
+
     private sealed class Declared(InterfaceConnectorDescriptor descriptor) : IInterfaceConnector
     {
         public InterfaceConnectorDescriptor Descriptor => descriptor;
