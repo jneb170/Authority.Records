@@ -63,6 +63,63 @@ public sealed class ConfigurationApiTests(ApiTestHost host) : IClassFixture<ApiT
     }
 
     [Fact]
+    public async Task EachSetting_SaysWhereItsValueCameFrom_AndWhoChangedIt()
+    {
+        // Roadmap 3.11 PR 1 (D29): the source of the value in use (Default, State, Agency), and the name of the account that
+        // last changed a stored value.
+        var admin = await host.CreateUserAsync(RoleNames.Admin, agencyId: ApiTestHost.AgencyB);
+        using var client = await host.SignedInAsync(admin);
+
+        var view = await ReadSettingsAsync(client);
+        Assert.Equal("TX", view.GetProperty("state").GetString());
+        Assert.Equal("State", Setting(view, ConfigurationKeys.AdultCriminalAge).GetProperty("source").GetString());
+        Assert.Equal("Default", Setting(view, ConfigurationKeys.CaseSupplementIntervalDays).GetProperty("source").GetString());
+        // The state's floor is named as such, so a client can say "Texas minimum" rather than "Texas default", even where
+        // the product's own default is the same number (the citation's 10 days to appear).
+        Assert.True(Setting(view, ConfigurationKeys.AdultCriminalAge).GetProperty("atStateMinimum").GetBoolean());
+        var citation = Setting(view, ConfigurationKeys.CitationMinimumDaysToAppearance);
+        Assert.Equal(("State", true), (citation.GetProperty("source").GetString(), citation.GetProperty("atStateMinimum").GetBoolean()));
+        Assert.False(Setting(view, ConfigurationKeys.CaseSupplementIntervalDays).GetProperty("atStateMinimum").GetBoolean());
+
+        Assert.Equal(JsonValueKind.Null, Setting(view, ConfigurationKeys.CaseSupplementIntervalDays).GetProperty("changedBy").ValueKind);
+
+        // The first administrator stores a value, then loses their name; a second one changes it: the name is the one who
+        // changed it last, not the one who first stored it.
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.CaseSupplementIntervalDays}", new { value = "45" })).StatusCode);
+        var supplement = Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseSupplementIntervalDays);
+        Assert.Equal("Agency", supplement.GetProperty("source").GetString());
+        Assert.Equal(admin.DisplayName, supplement.GetProperty("changedBy").GetString());
+
+        // Every role reads the settings, but who changed one is for those who change them or read the audit log.
+        var officer = await host.CreateUserAsync(RoleNames.Officer, agencyId: ApiTestHost.AgencyB);
+        using (var officerClient = await host.SignedInAsync(officer))
+        {
+            var seen = Setting(await ReadSettingsAsync(officerClient), ConfigurationKeys.CaseSupplementIntervalDays);
+            Assert.Equal("Agency", seen.GetProperty("source").GetString());
+            Assert.Equal(JsonValueKind.Null, seen.GetProperty("changedBy").ValueKind);
+        }
+        var auditor = await host.CreateUserAsync(RoleNames.Auditor, agencyId: ApiTestHost.AgencyB);
+        using (var auditorClient = await host.SignedInAsync(auditor))
+        {
+            Assert.Equal(admin.DisplayName,
+                Setting(await ReadSettingsAsync(auditorClient), ConfigurationKeys.CaseSupplementIntervalDays).GetProperty("changedBy").GetString());
+        }
+
+        // An account with no name of its own is not named: the page never shows an e-mail address in place of a name.
+        await host.ClearUserNamesAsync(admin.UserId);
+        supplement = Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseSupplementIntervalDays);
+        Assert.Equal(JsonValueKind.Null, supplement.GetProperty("changedBy").ValueKind);
+
+        var second = await host.CreateUserAsync(RoleNames.Admin, agencyId: ApiTestHost.AgencyB);
+        using var secondClient = await host.SignedInAsync(second);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await secondClient.PutAsync($"/api/v1/configuration/settings/{ConfigurationKeys.CaseSupplementIntervalDays}", new { value = "50" })).StatusCode);
+        Assert.Equal(second.DisplayName,
+            Setting(await ReadSettingsAsync(client), ConfigurationKeys.CaseSupplementIntervalDays).GetProperty("changedBy").GetString());
+    }
+
+    [Fact]
     public async Task Refusals_Are400s_WithTheValidatorsFields()
     {
         var admin = await host.CreateUserAsync(RoleNames.Admin);
