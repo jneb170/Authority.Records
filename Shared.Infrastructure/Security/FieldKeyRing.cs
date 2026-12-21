@@ -165,12 +165,13 @@ public sealed class FieldKeyRing(
 
     /// <summary>
     /// The key of <paramref name="purpose"/> a stored value names, if this ring can read it. A key id this process has not
-    /// seen is looked for again in the accounts database (another process may have made it), at most once a second.
+    /// seen (another process may have made it), or one it could not read (its Data Protection key may be back), is looked
+    /// for again in the accounts database, at most once a second.
     /// </summary>
     public async ValueTask<(FieldKeyState State, FieldKeyMaterial? Key)> FindAsync(string purpose, Guid id, CancellationToken cancellationToken = default)
     {
         var loaded = await LoadAsync(purpose, cancellationToken);
-        if (!loaded.Keys.ContainsKey(id) && time.GetUtcNow() - loaded.RefreshedAt >= UnknownKeyRefresh)
+        if ((!loaded.Keys.TryGetValue(id, out var known) || known is null) && time.GetUtcNow() - loaded.RefreshedAt >= UnknownKeyRefresh)
             loaded = await RefreshAsync(purpose, cancellationToken);
         if (!loaded.Keys.TryGetValue(id, out var key))
             return (FieldKeyState.Unknown, null);
@@ -262,7 +263,7 @@ public sealed class FieldKeyRing(
             var rows = await scope.ServiceProvider.GetRequiredService<AuthDbContext>().FieldKeys.AsNoTracking()
                 .Where(k => k.Purpose == purpose).ToListAsync(cancellationToken);
             var keys = new Dictionary<Guid, FieldKeyMaterial?>(loaded.Keys);
-            foreach (var row in rows.Where(r => !keys.ContainsKey(r.Id)))
+            foreach (var row in rows.Where(r => !keys.TryGetValue(r.Id, out var had) || had is null))
                 keys[row.Id] = Read(row, protector);
             // A key another process made current since is current here too, once readable.
             var current = rows.SingleOrDefault(r => r.RetiredUtc is null) is { } currentRow && keys[currentRow.Id] is { } readable ? readable : loaded.Current;

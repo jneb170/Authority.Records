@@ -1,4 +1,5 @@
 using System.Text;
+using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.MasterIndices;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -29,11 +30,15 @@ public abstract class InterfaceMessageHarness : MasterIndexHarness
     protected readonly InterfaceConnectorContract.CapturingLogs Logs = new();
     protected readonly Clock Time = new(new DateTimeOffset(2026, 12, 21, 18, 0, 0, TimeSpan.Zero));
 
+    /// <summary>A reader that waits, mid-try, until the worker is stopped: what a host stopping during a try meets.</summary>
+    protected readonly StallingReader Stalling = new();
+
     protected override void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton<TimeProvider>(Time);
         services.AddSingleton(Logs.Factory);
         services.AddInterfaceConnectors();
+        services.AddSingleton<IInterfaceConnector>(Stalling);
         // Through the test's key ring as it is now, so a test can restart it or lose its Data Protection keys mid-test.
         services.AddSingleton<IFieldProtector>(new CurrentFieldProtector(FieldKeys));
     }
@@ -43,9 +48,10 @@ public abstract class InterfaceMessageHarness : MasterIndexHarness
     protected DateTime Now => Time.GetUtcNow().UtcDateTime;
 
     /// <summary>A loopback connection of <paramref name="agencyId"/> (agency A by default) in <paramref name="status"/>.</summary>
-    protected async Task<InterfaceConnection> ConnectionAsync(InterfaceConnectionStatus status = InterfaceConnectionStatus.Test, Guid? agencyId = null)
+    protected async Task<InterfaceConnection> ConnectionAsync(
+        InterfaceConnectionStatus status = InterfaceConnectionStatus.Test, Guid? agencyId = null, string connectorKey = LoopbackConnector.ConnectorKey)
     {
-        var connection = InterfaceConnection.Create(JurisdictionId, agencyId ?? AgencyA, LoopbackConnector.ConnectorKey, "Test bench", UserA, Now);
+        var connection = InterfaceConnection.Create(JurisdictionId, agencyId ?? AgencyA, connectorKey, "Test bench", UserA, Now);
         if (status != InterfaceConnectionStatus.Setup)
             connection.StartTesting([], UserA, Now);
         if (status is InterfaceConnectionStatus.Live or InterfaceConnectionStatus.Paused)
@@ -137,11 +143,14 @@ public abstract class InterfaceMessageHarness : MasterIndexHarness
     }
 
     /// <summary>Every log line written so far holds nothing of <see cref="Secret"/>.</summary>
-    protected void AssertNoLogLineHoldsTheContent() => Assert.All(Logs.Lines, line =>
+    protected void AssertNoLogLineHoldsTheContent() => Assert.All(Logs.Lines, AssertHoldsNothingOfTheContent);
+
+    /// <summary><paramref name="text"/> holds nothing of <see cref="Secret"/>: its name, or its digits once ids and times are blanked.</summary>
+    protected static void AssertHoldsNothingOfTheContent(string? text)
     {
-        Assert.DoesNotContain("Quillfeather", line, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("41235678", line, StringComparison.Ordinal);
-    });
+        Assert.DoesNotContain("Quillfeather", text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        IdentifierLeakAssert.NotInText(text ?? string.Empty, "41235678", "1990-04-12");
+    }
 
     public override void Dispose()
     {
@@ -156,6 +165,32 @@ public abstract class InterfaceMessageHarness : MasterIndexHarness
         public CancellationToken ApplicationStopping => CancellationToken.None;
         public CancellationToken ApplicationStopped => CancellationToken.None;
         public void StopApplication() { }
+    }
+
+    /// <summary>
+    /// A receiving connector for the tests only: it notes whether the worker read it inside the engine's scope and in system
+    /// mode, says it has started, and waits until the try is cancelled.
+    /// </summary>
+    protected sealed class StallingReader : IInterfaceReceiver
+    {
+        public const string Key = "stalling-test-reader";
+
+        public InterfaceConnectorDescriptor Descriptor { get; } = LoopbackConnector.Declared with { Key = Key, Name = "Stalling test reader" };
+
+        public TaskCompletionSource Reading { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool ReadInEngineScope { get; private set; }
+
+        public bool ReadInSystemMode { get; private set; }
+
+        public async Task<InterfaceReading> ReadAsync(InterfaceReceived message, InterfaceReadContext context, CancellationToken cancellationToken)
+        {
+            ReadInEngineScope = InterfaceEngineWork.IsActive;
+            ReadInSystemMode = SystemAccess.IsActive;
+            Reading.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("Unreachable.");
+        }
     }
 
     /// <summary>The protector of the test's key ring as it is at each call.</summary>

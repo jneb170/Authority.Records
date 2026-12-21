@@ -17,12 +17,14 @@ public sealed class TestFieldKeys : IDisposable
 {
     private readonly SqliteConnection _accounts = new("DataSource=:memory:");
     private readonly TimeProvider _time;
-    private IDataProtectionProvider _protection = new EphemeralDataProtectionProvider();
+    private readonly IDataProtectionProvider _original = new EphemeralDataProtectionProvider();
+    private readonly SwitchableProtection _protection;
     private ServiceProvider _services;
 
     public TestFieldKeys(TimeProvider? time = null)
     {
         _time = time ?? TimeProvider.System;
+        _protection = new SwitchableProtection(_original);
         _accounts.Open();
         _services = Build();
         using var scope = _services.CreateScope();
@@ -48,9 +50,12 @@ public sealed class TestFieldKeys : IDisposable
     /// <summary>A new process whose Data Protection keys are new, so no key stored before can be read.</summary>
     public void LoseDataProtectionKeys()
     {
-        _protection = new EphemeralDataProtectionProvider();
+        _protection.Inner = new EphemeralDataProtectionProvider();
         Replace(Build());
     }
+
+    /// <summary>The Data Protection keys lost before are back (the volume restored), while this process keeps running.</summary>
+    public void RestoreDataProtectionKeys() => _protection.Inner = _original;
 
     /// <summary>A second process at once, over the same accounts database and Data Protection keys, with its own ring.</summary>
     public (FieldKeyRing Ring, IFieldProtector Protector, IDisposable Process) SecondProcess()
@@ -70,7 +75,7 @@ public sealed class TestFieldKeys : IDisposable
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton(_protection);
+        services.AddSingleton<IDataProtectionProvider>(_protection);
         services.AddSingleton(_time);
         services.AddDbContext<AuthDbContext>(o => o.UseSqlite(_accounts));
         services.AddSingleton<FieldKeyRing>();
@@ -82,5 +87,13 @@ public sealed class TestFieldKeys : IDisposable
     {
         _services.Dispose();
         _accounts.Dispose();
+    }
+
+    /// <summary>The host's Data Protection keys as they are now: a test can lose them and bring them back.</summary>
+    private sealed class SwitchableProtection(IDataProtectionProvider inner) : IDataProtectionProvider
+    {
+        public IDataProtectionProvider Inner { get; set; } = inner;
+
+        public IDataProtector CreateProtector(string purpose) => Inner.CreateProtector(purpose);
     }
 }

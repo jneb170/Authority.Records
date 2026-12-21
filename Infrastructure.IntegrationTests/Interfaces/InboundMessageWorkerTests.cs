@@ -46,6 +46,7 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
         var connection = await ConnectionAsync();
         Loopback.ScriptReading(connection.Id, LoopbackRead.Unreadable);
         var told = (await ReceiveAsync(connection)).MessageId;
+        Time.Advance(TimeSpan.FromSeconds(1)); // So it is read second, after the scripted refusal.
         var notText = (await ReceiveBytesAsync(connection, [0xC3, 0x28, 0xFF, 0xFE])).MessageId;
 
         Assert.Equal(2, await RunWorkerAsync());
@@ -176,6 +177,87 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
     }
 
     [Fact]
+    public async Task A_paused_connections_waiting_messages_never_crowd_out_the_others()
+    {
+        var paused = await ConnectionAsync(InterfaceConnectionStatus.Live);
+        var older = new List<Guid>();
+        for (var i = 0; i < 3; i++)
+            older.Add((await ReceiveAsync(paused, $"Older {i}")).MessageId);
+        await ChangeAsync(paused, c => c.Pause(UserA, Now));
+        Time.Advance(TimeSpan.FromSeconds(1));
+        var other = (await ReceiveAsync(await ConnectionAsync(agencyId: AgencyB), "Newer")).MessageId;
+
+        // A batch of one, and the paused connection's three are older: the other agency's message is still taken.
+        Assert.Equal(1, await RunWorkerAsync(new InboundMessageWorkerOptions { BatchSize = 1 }));
+
+        Assert.Equal(InterfaceMessageOutcome.Held, (await MessageAsync(other)).Outcome);
+        foreach (var id in older)
+        {
+            var message = await MessageAsync(id);
+            Assert.Equal((InterfaceMessageOutcome.Waiting, 0), (message.Outcome, message.Attempts));
+        }
+    }
+
+    [Fact]
+    public async Task A_repeat_of_a_message_still_being_tried_waits_for_it_and_gets_its_own_chance_if_that_one_fails()
+    {
+        await SetAgencySettingAsync(ConfigurationKeys.InterfaceSendTries, "3");
+        var connection = await ConnectionAsync();
+        Loopback.ScriptReading(connection.Id, LoopbackRead.Fail, LoopbackRead.Fail, LoopbackRead.Fail);
+        var first = (await ReceiveAsync(connection)).MessageId;
+        Time.Advance(TimeSpan.FromSeconds(1));
+        var repeat = (await ReceiveAsync(connection)).MessageId;
+
+        // The first fails its try and waits; the repeat waits for it, without a try of its own.
+        Assert.Equal(0, await RunWorkerAsync());
+        var waiting = await MessageAsync(repeat);
+        Assert.Equal((InterfaceMessageOutcome.Waiting, 0), (waiting.Outcome, waiting.Attempts));
+        Assert.Empty(waiting.AttemptHistory);
+        Assert.Equal(Now + InterfaceMessage.FirstWait, waiting.NextAttemptUtc);
+
+        foreach (var wait in new[] { 30, 60 })
+        {
+            Time.Advance(TimeSpan.FromSeconds(wait));
+            await RunWorkerAsync();
+        }
+        Assert.Equal(InterfaceMessageOutcome.Failed, (await MessageAsync(first)).Outcome);
+
+        // The first failed: the repeat is read on its own (the loopback's script is spent, so it reads).
+        Time.Advance(TimeSpan.FromSeconds(30));
+        await RunWorkerAsync();
+        var own = await MessageAsync(repeat);
+        Assert.Equal(InterfaceMessageOutcome.Held, own.Outcome);
+        Assert.Null(own.DuplicateOfMessageId);
+        Assert.Equal(1, own.Attempts);
+    }
+
+    [Fact]
+    public async Task A_host_that_stops_mid_try_gives_the_claim_back_and_the_try_runs_in_the_engines_scope_in_system_mode()
+    {
+        var connection = await ConnectionAsync(connectorKey: StallingReader.Key);
+        var id = (await ReceiveAsync(connection)).MessageId;
+        using var stop = new CancellationTokenSource();
+
+        var run = AsTheHost(() => Worker().RunOnceAsync(stop.Token));
+        await Stalling.Reading.Task.WaitAsync(TimeSpan.FromMinutes(1));
+
+        Assert.True(Stalling.ReadInEngineScope);
+        Assert.True(Stalling.ReadInSystemMode);
+        var claimed = await MessageAsync(id);
+        Assert.Equal(1, claimed.Attempts);
+        Assert.Equal(Now, claimed.ProcessingStartedUtc);
+
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(TimeSpan.FromMinutes(1)));
+
+        var back = await MessageAsync(id);
+        Assert.Equal(InterfaceMessageOutcome.Waiting, back.Outcome);
+        Assert.Equal(0, back.Attempts);
+        Assert.Null(back.ProcessingStartedUtc);
+        Assert.Empty(back.AttemptHistory);
+    }
+
+    [Fact]
     public async Task A_message_whose_content_is_gone_is_held()
     {
         var connection = await ConnectionAsync();
@@ -261,7 +343,8 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
         // Inside the engine's scope, a new incident, a change to one, and a row that names one are each refused.
         using (InterfaceEngineWork.Begin())
         {
-            await Assert.ThrowsAnyAsync<InvalidOperationException>(() => CreateIncidentAsync());
+            var made = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => CreateIncidentAsync());
+            Assert.Contains("D24", made.Message, StringComparison.Ordinal);
 
             await using var db = CreateDb();
             var incident = await db.Incidents.SingleAsync(i => i.Id == incidentId);
@@ -302,9 +385,6 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
     private static void AssertHoldsNothingOfTheContent(InterfaceMessage message)
     {
         foreach (var text in new[] { message.OutcomeReason, message.Summary }.Concat(message.AttemptHistory.Select(a => a.Reason)))
-        {
-            Assert.DoesNotContain("Quillfeather", text ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("41235678", text ?? string.Empty, StringComparison.Ordinal);
-        }
+            AssertHoldsNothingOfTheContent(text);
     }
 }

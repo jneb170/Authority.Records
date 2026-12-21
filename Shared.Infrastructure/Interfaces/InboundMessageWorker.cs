@@ -104,10 +104,14 @@ public sealed class InboundMessageWorker(
             var claimedBefore = now - _options.ClaimTimeout;
             using var scope = services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            // A paused connection's messages wait where they are, outside the batch, so they never crowd out the others.
+            var connections = db.InterfaceConnections.IgnoreQueryFilters();
             due = await db.InterfaceMessages.IgnoreQueryFilters().AsNoTracking()
                 .Where(m => m.Outcome == InterfaceMessageOutcome.Waiting && m.Direction == InterfaceDirection.Inbound
                             && (m.ProcessingStartedUtc == null || m.ProcessingStartedUtc <= claimedBefore)
-                            && (m.NextAttemptUtc == null || m.NextAttemptUtc <= now))
+                            && (m.NextAttemptUtc == null || m.NextAttemptUtc <= now)
+                            && !connections.Any(c => c.Id == m.ConnectionId
+                                                     && (c.Status == InterfaceConnectionStatus.Paused || c.Status == InterfaceConnectionStatus.Setup)))
                 .OrderBy(m => m.ReceivedUtc).ThenBy(m => m.Id)
                 .Take(Math.Max(1, _options.BatchSize))
                 .Select(m => new Due(m.Id, m.JurisdictionId, m.AgencyId))
@@ -176,8 +180,14 @@ public sealed class InboundMessageWorker(
 
         try
         {
-            await TryAsync(db, message, connection, cancellationToken);
+            var decided = await TryAsync(db, message, connection, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
+            if (!decided)
+            {
+                logger.LogInformation("Interface message {MessageId} on connection {ConnectionId} waits for an earlier message of the same content.",
+                    message.Id, message.ConnectionId);
+                return false;
+            }
             logger.LogInformation("Interface message {MessageId} on connection {ConnectionId}: {Outcome} ({Cause}), try {Try}.",
                 message.Id, message.ConnectionId, message.Outcome, message.HeldCause, message.Attempts);
             return true;
@@ -205,18 +215,21 @@ public sealed class InboundMessageWorker(
             logger.LogError("Interface message {MessageId} on connection {ConnectionId}: try {Try} failed with {ErrorType}{Detail}.",
                 due.Id, message.ConnectionId, message.Attempts, (ex as ConnectorFailedException)?.InnerType ?? ex.GetType().FullName,
                 ex is FieldProtectionException protection ? $" ({protection.Reason}, key {protection.KeyId})" : string.Empty);
-            return await MarkTryFailedAsync(due, message.Attempts, reason, tries, cancellationToken);
+            return await MarkTryFailedAsync(due, message.Attempts, reason, tries);
         }
     }
 
-    /// <summary>The try itself. Sets the outcome on <paramref name="message"/>; the caller saves it.</summary>
-    private async Task TryAsync(AppDbContext db, InterfaceMessage message, InterfaceConnection? connection, CancellationToken cancellationToken)
+    /// <summary>
+    /// The try itself. Sets the outcome on <paramref name="message"/> and returns true; or, when an earlier message of the same
+    /// content is still being tried, gives the claim back for a later look and returns false. The caller saves either.
+    /// </summary>
+    private async Task<bool> TryAsync(AppDbContext db, InterfaceMessage message, InterfaceConnection? connection, CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow().UtcDateTime;
         if (connection is null || connection.Status == InterfaceConnectionStatus.Retired)
         {
             message.Hold(InterfaceHeldCause.ConnectionRetired, "The connection was retired before this message was processed.", null, null, now);
-            return;
+            return true;
         }
 
         var type = InterfaceMessageTypes.Find(message.MessageTypeKey, message.MessageTypeVersion);
@@ -226,13 +239,19 @@ public sealed class InboundMessageWorker(
         {
             message.Hold(InterfaceHeldCause.ConnectorCannotRead,
                 "The connection's connector does not read this message type in this release.", null, null, now);
-            return;
+            return true;
         }
 
         if (message.SourceMessageId is null && await FirstWithSameContentAsync(db, message, cancellationToken) is { } first)
         {
-            message.MarkDuplicateOf(first, now);
-            return;
+            if (first.StillTrying)
+            {
+                // Not yet a repeat: if the earlier one fails, this one gets its own chance. Not a try of its own.
+                message.Defer(now + InterfaceMessage.FirstWait);
+                return false;
+            }
+            message.MarkDuplicateOf(first.Id, now);
+            return true;
         }
 
         var stored = await db.InterfaceMessageContents
@@ -242,7 +261,7 @@ public sealed class InboundMessageWorker(
         if (stored is null)
         {
             message.Hold(InterfaceHeldCause.ContentGone, "Its content was no longer kept when it came to be processed.", null, null, now);
-            return;
+            return true;
         }
 
         var content = await services.GetRequiredService<IFieldProtector>()
@@ -268,7 +287,7 @@ public sealed class InboundMessageWorker(
         if (!reading.Readable)
         {
             message.Hold(InterfaceHeldCause.Unreadable, reading.UnreadableReason!, reading.Summary(), null, now);
-            return;
+            return true;
         }
 
         // PR 4: the live mapping turns the items into the message type, each crosswalk translates a code, and the outcome
@@ -277,14 +296,16 @@ public sealed class InboundMessageWorker(
         message.Hold(InterfaceHeldCause.NoMapping,
             "It was read, and nothing turns it into a call or a suggestion yet: mapping comes in a later release.",
             reading.Summary(), null, now);
+        return true;
     }
 
     /// <summary>
     /// The earliest message received before this one on the same connection, in the same mode, of the same type, with the
-    /// same content digest, and not failed (a repeat of a failed message gets its own chance): this one repeats it (D8). The
-    /// earliest by time received, then id, so two workers decide alike whichever they take first.
+    /// same content digest, and not failed (a repeat of a failed message gets its own chance): this one repeats it (D8),
+    /// unless that one is still waiting for an outcome (<see cref="EarlierContent.StillTrying"/>), in which case this one
+    /// waits for it. The earliest by time received, then id, so two workers decide alike whichever they take first.
     /// </summary>
-    private static async Task<Guid?> FirstWithSameContentAsync(AppDbContext db, InterfaceMessage message, CancellationToken cancellationToken)
+    private static async Task<EarlierContent?> FirstWithSameContentAsync(AppDbContext db, InterfaceMessage message, CancellationToken cancellationToken)
     {
         if (message.ContentDigest is null)
             return null;
@@ -294,20 +315,28 @@ public sealed class InboundMessageWorker(
                         && m.MessageTypeKey == message.MessageTypeKey && m.MessageTypeVersion == message.MessageTypeVersion
                         && m.ContentDigest == message.ContentDigest && m.ReceivedUtc <= message.ReceivedUtc
                         && m.Outcome != InterfaceMessageOutcome.Failed)
-            .Select(m => new { m.Id, m.ReceivedUtc })
+            .Select(m => new { m.Id, m.ReceivedUtc, m.Outcome })
             .ToListAsync(cancellationToken);
         return earlier
             .Where(m => m.ReceivedUtc < message.ReceivedUtc || m.Id.CompareTo(message.Id) < 0)
             .OrderBy(m => m.ReceivedUtc).ThenBy(m => m.Id)
-            .Select(m => (Guid?)m.Id)
+            .Select(m => new EarlierContent(m.Id, m.Outcome == InterfaceMessageOutcome.Waiting))
             .FirstOrDefault();
     }
 
-    /// <summary>Records the failed try in a scope of its own, so nothing of the failed one is saved with it.</summary>
-    private async Task<bool> MarkTryFailedAsync(Due due, int attempt, string reason, int tries, CancellationToken cancellationToken)
+    /// <summary>An earlier message of the same content, and whether it is still waiting for its outcome.</summary>
+    private sealed record EarlierContent(Guid Id, bool StillTrying);
+
+    /// <summary>
+    /// Records the failed try in a scope of its own, so nothing of the failed one is saved with it. Not cut short by the host
+    /// stopping (a few seconds at most): the try failed on our side, and a stop is not what ended it.
+    /// </summary>
+    private async Task<bool> MarkTryFailedAsync(Due due, int attempt, string reason, int tries)
     {
         try
         {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var cancellationToken = timeout.Token;
             using var scope = services.CreateScope();
             scope.ServiceProvider.GetRequiredService<ITenantProvider>().SetJurisdictionId(due.JurisdictionId);
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -322,7 +351,7 @@ public sealed class InboundMessageWorker(
             await db.SaveChangesAsync(cancellationToken);
             return message.Outcome == InterfaceMessageOutcome.Failed;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             // Left claimed: its claim runs out, and the next try records it as abandoned.
             logger.LogError(ex, "Interface message {MessageId}: the failed try could not be recorded; its claim runs out and it is tried again.", due.Id);

@@ -172,6 +172,20 @@ public sealed class FieldProtectionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_key_that_could_not_be_read_opens_again_once_its_Data_Protection_key_is_back_without_a_restart()
+    {
+        var stored = await _keys.Protector.ProtectAsync(Secret, Context);
+        _keys.LoseDataProtectionKeys();
+        Assert.Equal(FieldProtectionFailure.KeyUnreadable,
+            (await Assert.ThrowsAsync<FieldProtectionException>(() => _keys.Protector.RevealAsync(stored, Context))).Reason);
+
+        _keys.RestoreDataProtectionKeys();
+        _clock.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.Equal(Secret, await _keys.Protector.RevealAsync(stored, Context));
+    }
+
+    [Fact]
     public async Task A_second_process_uses_the_keys_the_first_made_and_makes_none_of_its_own()
     {
         await _keys.Ring.EnsureLoadedAsync();

@@ -121,6 +121,36 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task Two_workers_at_once_give_each_message_one_try_on_postgres()
+    {
+        var connection = await ConnectionAsync();
+        var ids = new List<Guid>();
+        for (var i = 0; i < 20; i++)
+            ids.Add((await ReceiveAsync(connection, $"Message {i}", $"CAD-{i}")).MessageId);
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var passes = new[] { Worker(), Worker() }.Select(async worker =>
+        {
+            await start.Task;
+            return await worker.RunOnceAsync(CancellationToken.None);
+        }).ToList();
+        start.SetResult();
+        var done = await Task.WhenAll(passes).WaitAsync(TimeSpan.FromMinutes(2));
+
+        // Each message reached its outcome once, by one worker: the other's claim was refused by the row version.
+        Assert.Equal(ids.Count, done.Sum());
+        await using var read = Database.CreateAppContext();
+        var messages = await read.InterfaceMessages.IgnoreQueryFilters().AsNoTracking().Include(m => m.AttemptHistory)
+            .Where(m => ids.Contains(m.Id)).ToListAsync();
+        Assert.All(messages, m =>
+        {
+            Assert.Equal(InterfaceMessageOutcome.Held, m.Outcome);
+            Assert.Equal(1, m.Attempts);
+            Assert.Single(m.AttemptHistory);
+        });
+    }
+
+    [PostgresFact]
     public async Task The_worker_takes_the_oldest_first_finds_repeats_and_the_cleaner_clears_on_postgres()
     {
         var connection = await ConnectionAsync();

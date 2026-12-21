@@ -238,14 +238,20 @@ public sealed class InterfaceMessageTests
     }
 
     [Fact]
-    public void Clearing_its_content_keeps_the_first_time()
+    public void A_try_that_cannot_decide_yet_gives_its_claim_back_without_counting_and_waits()
     {
         var message = Received();
+        Assert.True(message.Claim(Now, 3));
 
-        message.ContentCleared(Now);
-        message.ContentCleared(Now.AddDays(1));
+        message.Defer(Now.AddSeconds(30));
 
-        Assert.Equal(Now, message.ContentClearedUtc);
+        Assert.Equal(InterfaceMessageOutcome.Waiting, message.Outcome);
+        Assert.Equal(0, message.Attempts);
+        Assert.Null(message.ProcessingStartedUtc);
+        Assert.Empty(message.AttemptHistory);
+        Assert.False(message.IsDue(Now.AddSeconds(29), TimeSpan.FromMinutes(5)));
+        Assert.True(message.IsDue(Now.AddSeconds(30), TimeSpan.FromMinutes(5)));
+        Assert.Throws<InvalidOperationException>(() => message.Defer(Now)); // Only a try under way.
     }
 
     [Fact]

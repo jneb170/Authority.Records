@@ -157,7 +157,10 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
     /// <summary>What it held, by field name and count, never by value (D32): kept after its content is gone.</summary>
     public string? Summary { get; private set; }
 
-    /// <summary>For a <see cref="InterfaceMessageOutcome.Duplicate"/>: the message it repeats.</summary>
+    /// <summary>
+    /// For a <see cref="InterfaceMessageOutcome.Duplicate"/>: the message it repeats. A plain id, not a foreign key: in test
+    /// mode the first can be deleted (after 7 days, D4) before its repeat is.
+    /// </summary>
     public Guid? DuplicateOfMessageId { get; private set; }
 
     /// <summary>How many tries were started, the one running included.</summary>
@@ -285,6 +288,18 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
         ProcessingStartedUtc = null;
     }
 
+    /// <summary>
+    /// Gives back the claim of a try that could not decide yet (an earlier message of the same content is still being tried,
+    /// D8): the try does not count, and the message is looked at again at <paramref name="untilUtc"/>.
+    /// </summary>
+    public void Defer(DateTime untilUtc)
+    {
+        EnsureTrying();
+        Attempts--;
+        ProcessingStartedUtc = null;
+        NextAttemptUtc = untilUtc;
+    }
+
     /// <summary>The try found it repeats <paramref name="firstMessageId"/> on the same connection (D8): acknowledged, not applied again.</summary>
     public void MarkDuplicateOf(Guid firstMessageId, DateTime nowUtc)
     {
@@ -348,8 +363,6 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
         return wait < LongestWait ? wait : LongestWait;
     }
 
-    /// <summary>Its content was deleted, its period having passed (D32): the summary, digest, outcome and tries stay.</summary>
-    public void ContentCleared(DateTime nowUtc) => ContentClearedUtc ??= nowUtc;
 
     /// <summary>A message is a log, never soft deleted: its own rules clear it.</summary>
     public override void SoftDelete(Guid userId) =>

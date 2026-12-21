@@ -316,10 +316,12 @@ no longer be checked, and the chain-of-custody print says "could not be checked"
 **The field key ring (roadmap 1.6 D13; built by 1G.0 PR 2).** Interface message content (and, with 1.6 PR 3a, Social
 Security numbers) is encrypted with field keys kept in `auth.FieldKeys`, protected by the Data Protection keys, with no
 host setting. Retired keys are kept, so everything encrypted stays readable while the accounts database and the
-`app-keys` volume are kept together. Lose either and the next start retires the unreadable key, logs a critical line
-naming it and makes a new one: new values are protected again, and what the lost key protected fails closed (an
-interface message is tried again until its tries run out, then marked failed). Restore the keys volume or the accounts
-database if one can be found; there is no other way to read those values.
+`app-keys` volume are kept together. Lose the keys volume and the next start retires each key it cannot read, logs a
+critical line naming it and makes a new one; lose the accounts database (or restore an older copy) and the keys made
+since are gone, and new ones are made. Either way new values are protected again, and what the lost keys protected
+fails closed (an interface message is tried again until its tries run out, then marked failed). Restore the keys
+volume or the accounts database if one can be found: a running server reads a key again once its Data Protection key
+is back, with no restart. There is no other way to read those values.
 
 **The SQLite files from before the 1.6D cutover** are on the `app-db` volume, which nothing has mounted since 1.6D
 PR 8. They are not part of a backup: `auth.db` holds every account, password hash and authenticator key as they were on
