@@ -127,7 +127,12 @@ public sealed record CitationTexasPrintModel
     public string FineAlternativesNotice { get; init; } = string.Empty;
     /// <summary>The statutory firearm admonishment (art. 14.06(b)(5)), printed in bold as the article allows.</summary>
     public string FirearmAdmonishment { get; init; } = string.Empty;
-    public bool HasNotices => FineAlternativesNotice.Length > 0 || FirearmAdmonishment.Length > 0;
+    /// <summary>
+    /// The agency's compliment and complaint contacts that are set (Texas: CCP art. 2B.0053(b)(4)), as one line after the
+    /// heading "Compliments or complaints:"; empty when none is set.
+    /// </summary>
+    public string ComplaintContacts { get; init; } = string.Empty;
+    public bool HasNotices => FineAlternativesNotice.Length > 0 || FirearmAdmonishment.Length > 0 || ComplaintContacts.Length > 0;
 
     /// <summary>The structured violation flags that should print (manual flags, plus any active
     /// charge-derived flags once that feature lands). The PDF marks a checkbox iff its key is here.</summary>

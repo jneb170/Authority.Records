@@ -626,7 +626,8 @@ public sealed class CitationTexasPdfDocument : IDocument
     /// The notices a Texas citation must carry under CCP art. 14.06(b): (4) alternatives to full payment of
     /// the fine and costs for a person unable to pay, and (5) the firearm admonishment, which the article
     /// requires in boldfaced or underlined type or in capital letters (printed in bold, word for word).
-    /// The text comes from the agency's state (<c>StateProfile</c>), so it is empty outside Texas.
+    /// The text comes from the agency's state (<c>StateProfile</c>), so it is empty outside Texas. Last, where to make a
+    /// compliment or complaint (art. 2B.0053(b)(4)), when the agency has set any of its contacts.
     /// </summary>
     private void ComposeNotices(IContainer container)
     {
@@ -650,6 +651,17 @@ public sealed class CitationTexasPdfDocument : IDocument
                 // Bold, in the statute's own case: capitals would turn "46.04(b)" into "46.04(B)".
                 col.Item().Text(_model.FirearmAdmonishment)
                     .FontSize(BodySize + 0.4f).Bold().LineHeight(1.1f);
+            }
+
+            if (!string.IsNullOrWhiteSpace(_model.ComplaintContacts))
+            {
+                // CCP art. 2B.0053(b)(4): where to make a compliment or complaint about this citation.
+                col.Item().Text(t =>
+                {
+                    t.DefaultTextStyle(x => x.FontSize(BodySize + 0.4f).LineHeight(1.1f));
+                    t.Span("Compliments or complaints: ").Bold();
+                    t.Span(_model.ComplaintContacts);
+                });
             }
         });
     }

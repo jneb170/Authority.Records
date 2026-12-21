@@ -1157,6 +1157,38 @@ public static class SettingsCatalog
             // StateProfile.CitationFineAlternativesNotice: printed only where the state has the notice.
             ResolveWith = (stored, s) => s.CitationFineAlternativesNotice(stored),
         },
+        ComplaintContactSetting(
+            ConfigurationKeys.CitationComplaintPhone,
+            "Compliment and complaint telephone number",
+            "The telephone number a person calls to make a compliment or complaint about a ticket, citation or warning an " +
+            "officer issued, for example \"972-555-0100\" or \"311\". The state's citation prints it, with the mailing address " +
+            "and e-mail address below that are set, on a line headed \"Compliments or complaints\". Unset, none is printed.",
+            ConfigurationKeys.MaxCitationComplaintPhoneLength,
+            CitationComplaintContact.IsPhone,
+            "CitationComplaintPhone is the telephone number printed on a citation for compliments and complaints: three to " +
+            "fifteen digits, with spaces, dashes, dots or brackets between them, an optional leading +, and an extension written " +
+            $"as \"ext. 12\" or \"x12\". At most {ConfigurationKeys.MaxCitationComplaintPhoneLength} characters. Reset the setting to print none."),
+        ComplaintContactSetting(
+            ConfigurationKeys.CitationComplaintMailingAddress,
+            "Compliment and complaint mailing address",
+            "The mailing address to send a compliment or complaint about a ticket, citation or warning an officer issued, on " +
+            "one line, for example \"Office of Professional Standards, PO Box 100, Example, TX 75000\". The state's citation " +
+            "prints it on the \"Compliments or complaints\" line. Unset, none is printed.",
+            ConfigurationKeys.MaxCitationComplaintMailingAddressLength,
+            CitationComplaintContact.IsMailingAddress,
+            "CitationComplaintMailingAddress is the mailing address printed on a citation for compliments and complaints, on " +
+            $"one line: from 1 to {ConfigurationKeys.MaxCitationComplaintMailingAddressLength} characters with no line breaks. " +
+            "Reset the setting to print none."),
+        ComplaintContactSetting(
+            ConfigurationKeys.CitationComplaintEmail,
+            "Compliment and complaint e-mail address",
+            "The e-mail address to send a compliment or complaint about a ticket, citation or warning an officer issued, for " +
+            "example \"complaints@example.org\". The state's citation prints it on the \"Compliments or complaints\" line. " +
+            "Unset, none is printed.",
+            ConfigurationKeys.MaxCitationComplaintEmailLength,
+            CitationComplaintContact.IsEmail,
+            "CitationComplaintEmail is the e-mail address printed on a citation for compliments and complaints: one address " +
+            $"such as complaints@example.org, at most {ConfigurationKeys.MaxCitationComplaintEmailLength} characters. Reset the setting to print none."),
         new()
         {
             Key = ConfigurationKeys.CitationCorrectionReason,
@@ -2126,6 +2158,37 @@ public static class SettingsCatalog
         // PrintSections.PrintedByDefault prints every section this value does not list: none left out when unset or invalid.
         ResolveWith = (stored, _state) =>
             JoinOrNone(allowed.Except(PrintSections.PrintedByDefault(stored, allowed), StringComparer.Ordinal), PrintSections.None),
+    };
+
+    /// <summary>
+    /// One of the agency's compliment and complaint contacts, which the state's citation prints (Texas: Code of Criminal
+    /// Procedure art. 2B.0053(b)(4)). Empty by default; offered and printed only where the state has the duty
+    /// (<see cref="StateProfile.CitationComplaintContactAuthority"/>). The value is this agency's own, so it is never
+    /// exported and an import leaves it as it is.
+    /// </summary>
+    private static SettingDefinition ComplaintContactSetting(
+        string key, string title, string description, int maxLength, Func<string, bool> isShaped, string refusal) => new()
+    {
+        Key = key,
+        IdentifiesAgency = true,
+        Area = SettingAreas.Citations,
+        AppliesIn = st => st.CitationComplaintContactAuthority is not null,
+        Title = title,
+        Description = description,
+        Kind = SettingKind.Text,
+        MaxLength = maxLength,
+        UnsetMeans = "Not printed",
+        DefaultFor = _ => null,
+        ToCanonical = Trim,
+        Check = v => isShaped(v) ? null : refusal,
+        LegalBasisFor = s => s.CitationComplaintContactAuthority is { } law
+            ? $"An agency in {s.Name} must give the telephone number, mailing address and e-mail address to make a compliment or " +
+              $"complaint about each ticket, citation or warning ({law}). Printing them on the citation is one way to do that."
+            : null,
+        // GetCitationPrintNoticesHandler: the trimmed value when it has the shape, nothing otherwise, and nothing at all in a
+        // state without the duty, whatever is stored.
+        ResolveWith = (stored, s) =>
+            s.CitationComplaintContactAuthority is not null && stored?.Trim() is { } value && isShaped(value) ? value : null,
     };
 
     private static SettingDefinition NumberFormat(string key, string title, string defaultFormat) => new()

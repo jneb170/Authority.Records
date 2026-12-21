@@ -5795,6 +5795,24 @@
       },
       "CitationPrintNoticesDto": {
         "properties": {
+          "complaintEmail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complaintMailingAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "complaintPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "fineAlternatives": {
             "type": [
               "null",

@@ -1,4 +1,5 @@
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Citations.Queries.GetCitationPrintNotices;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Violations;
 using Modules.Records.UI.Services;
@@ -191,6 +192,7 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
 
             FineAlternativesNotice = Display(notices.FineAlternatives),
             FirearmAdmonishment = Display(notices.FirearmAdmonishment),
+            ComplaintContacts = ComplaintContactsDisplay(notices),
 
             VisibleFlags = ComputeVisibleFlagKeys(citation.ViolationFlags),
         };
@@ -466,6 +468,26 @@ public sealed class CitationTexasPrintModelBuilder : ICitationTexasPrintModelBui
             age--;
 
         return age.ToString();
+    }
+
+    /// <summary>
+    /// The agency's compliment and complaint contacts that are set (Texas: Code of Criminal Procedure art. 2B.0053(b)(4)),
+    /// each with what it is, in the order telephone, mail, e-mail: "Telephone 972-555-0100; mail PO Box 100, Example, TX
+    /// 75000; e-mail complaints@example.gov". Empty when none is set, or the agency's state has no such duty.
+    /// </summary>
+    internal static string ComplaintContactsDisplay(CitationPrintNoticesDto notices)
+    {
+        var parts = new List<string>(3);
+        if (!string.IsNullOrWhiteSpace(notices.ComplaintPhone))
+            parts.Add("telephone " + notices.ComplaintPhone.Trim());
+        if (!string.IsNullOrWhiteSpace(notices.ComplaintMailingAddress))
+            parts.Add("mail " + notices.ComplaintMailingAddress.Trim());
+        if (!string.IsNullOrWhiteSpace(notices.ComplaintEmail))
+            parts.Add("e-mail " + notices.ComplaintEmail.Trim());
+        if (parts.Count == 0)
+            return string.Empty;
+        var line = string.Join("; ", parts) + ".";
+        return char.ToUpperInvariant(line[0]) + line[1..];
     }
 
     private static string Display(string? primary, string? fallback = null)

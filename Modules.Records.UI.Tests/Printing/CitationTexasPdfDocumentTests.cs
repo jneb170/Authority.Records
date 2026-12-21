@@ -326,6 +326,12 @@ public class CitationTexasPdfDocumentTests
     {
         FineAlternativesNotice = Modules.Records.Domain.Common.StateProfile.TexasCitationFineAlternativesNotice,
         FirearmAdmonishment = Modules.Records.Domain.Common.StateProfile.TexasCitationFirearmAdmonishment,
+        // CCP art. 2B.0053(b)(4), each contact at its longest, so the fit below holds for any agency's values.
+        ComplaintContacts = CitationTexasPrintModelBuilder.ComplaintContactsDisplay(new(
+            null, null, false,
+            new string('9', Modules.Records.Domain.Common.ConfigurationKeys.MaxCitationComplaintPhoneLength),
+            string.Concat(Enumerable.Repeat("Office of Professional Standards, ", 5))[..Modules.Records.Domain.Common.ConfigurationKeys.MaxCitationComplaintMailingAddressLength],
+            new string('c', Modules.Records.Domain.Common.ConfigurationKeys.MaxCitationComplaintEmailLength - 12) + "@example.org")),
     };
 
     [Theory]
@@ -345,6 +351,15 @@ public class CitationTexasPdfDocumentTests
     public void Notices_AreLeftOutWhenTheStateHasNone()
     {
         Assert.False(SampleModel().HasNotices);
+    }
+
+    [Fact]
+    public void ComplaintContacts_AloneStillPrintTheNoticesBox()
+    {
+        var model = SampleModel() with { ComplaintContacts = "Telephone 972-555-0100." };
+
+        Assert.True(model.HasNotices);
+        Assert.Single(new CitationTexasPdfDocument(model, CitationPrintSize.Letter).GenerateImages());
     }
 
     [Fact]

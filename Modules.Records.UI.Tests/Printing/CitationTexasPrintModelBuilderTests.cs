@@ -507,6 +507,50 @@ public class CitationTexasPrintModelBuilderTests
         Assert.Equal(StateProfile.TexasCitationFirearmAdmonishment, model.FirearmAdmonishment);
     }
 
+    [Fact]
+    public async Task ComplaintContacts_PrintTheOnesSet_InOrder()
+    {
+        var citation = NewCitation();
+        var builder = new CitationTexasPrintModelBuilder(
+            new FakeCitationService(citation)
+            {
+                Notices = new(null, null, ComplaintPhone: " 972-555-0100 ", ComplaintEmail: "complaints@example.org"),
+            },
+            new FakePicklistService(new()),
+            new FakeLocationService());
+
+        var model = (await builder.BuildAsync(citation.RecordNumber))!;
+
+        Assert.Equal("Telephone 972-555-0100; e-mail complaints@example.org.", model.ComplaintContacts);
+        Assert.True(model.HasNotices);
+    }
+
+    [Fact]
+    public void ComplaintContacts_AllThree_AndNone()
+    {
+        Assert.Equal(
+            "Telephone 311; mail PO Box 100, Example, TX 75000; e-mail complaints@example.org.",
+            CitationTexasPrintModelBuilder.ComplaintContactsDisplay(
+                new(null, null, false, "311", "PO Box 100, Example, TX 75000", "complaints@example.org")));
+        Assert.Equal("Mail PO Box 100.", CitationTexasPrintModelBuilder.ComplaintContactsDisplay(new(null, null, ComplaintMailingAddress: "PO Box 100")));
+        Assert.Equal(string.Empty, CitationTexasPrintModelBuilder.ComplaintContactsDisplay(new(null, null, ComplaintPhone: " ")));
+    }
+
+    [Fact]
+    public async Task ComplaintContacts_NotSet_PrintNothing()
+    {
+        var citation = NewCitation();
+        var builder = new CitationTexasPrintModelBuilder(
+            new FakeCitationService(citation) { Notices = new(null, null) },
+            new FakePicklistService(new()),
+            new FakeLocationService());
+
+        var model = (await builder.BuildAsync(citation.RecordNumber))!;
+
+        Assert.Equal(string.Empty, model.ComplaintContacts);
+        Assert.False(model.HasNotices);
+    }
+
     private static readonly Guid EthnicityId = Guid.NewGuid();
 
     /// <summary>The RACE box of a citation whose defendant has the race and ethnicity given, as codes and labels.</summary>

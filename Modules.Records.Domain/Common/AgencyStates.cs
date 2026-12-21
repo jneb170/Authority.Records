@@ -240,6 +240,15 @@ public sealed record StateProfile(string Code)
     public string? CitationFineAlternativesNoticeAuthority => IsTexas ? "Code of Criminal Procedure art. 14.06(b)(4)" : null;
 
     /// <summary>
+    /// The law that has the agency give the telephone number, mailing address and e-mail address to make a compliment
+    /// or complaint about each ticket, citation or warning a peace officer issues (the racial profiling policy's public
+    /// education, Texas: Code of Criminal Procedure art. 2B.0053(b)(4), recodified by HB 4504, effective 1 January 2025).
+    /// The agency sets them (<see cref="ConfigurationKeys.CitationComplaintPhone"/> and the two beside it) and the Texas
+    /// citation prints those set. Null where no such duty is on file, so the settings are not offered there.
+    /// </summary>
+    public string? CitationComplaintContactAuthority => IsTexas ? "Code of Criminal Procedure art. 2B.0053(b)(4)" : null;
+
+    /// <summary>
     /// Default for the law the prosecutor-filing statement cites as the disclosure duty, as it reads in
     /// the sentence "required to be disclosed to the defendant under ...". Null where none is known: the
     /// statement then cites no law until the agency sets <see cref="ConfigurationKeys.CaseFilingDisclosureLaw"/>.
