@@ -488,7 +488,9 @@ function LocationEditor({
           <h2 id="location-attachments" tabIndex={-1} className={styles.cardTitle}>
             Attachments
           </h2>
+          {/* Keyed: this editor is not remounted for another location, and an open upload must not follow to it. */}
           <AttachmentsSection
+            key={location.id}
             owner={indexAttachmentOwner('locations', location.id, user, {
               heldByOther,
               onActivity: () => lock.noteActivity(),

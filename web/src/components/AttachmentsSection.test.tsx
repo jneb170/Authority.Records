@@ -16,6 +16,7 @@ const mock = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   restore: vi.fn(),
+  read: vi.fn(),
   clear: vi.fn(),
   unclear: vi.fn(),
   content: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('../api/attachments', async (original) => {
     updateAttachment: mock.update,
     removeAttachment: mock.remove,
     restoreAttachment: mock.restore,
+    readAttachment: mock.read,
     clearAttachment: mock.clear,
     unclearAttachment: mock.unclear,
     readAttachmentContent: mock.content,
@@ -621,6 +623,8 @@ describe('a name, whose list leaves files out (PR 6b, the ruling of 21 December 
 });
 
 describe('clearing a file of protected names (D13)', () => {
+  beforeEach(() => mock.read.mockResolvedValue(file()));
+
   const holder = userWith('records.pseudonym');
   const protectedFile = file({
     mayNameProtectedVictim: true,
@@ -664,6 +668,31 @@ describe('clearing a file of protected names (D13)', () => {
     expect(await screen.findByText(/File INC-A1 cleared\./)).toBeInTheDocument();
     expect(await screen.findByText(/by Sgt\. Ortiz/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('heading', { name: /INC-A1/ })).toHaveFocus());
+  });
+
+  it('does not clear a file whose details changed after Clear was pressed', async () => {
+    mock.list.mockResolvedValue(answer([{ ...protectedFile, version: 1 }]));
+    const { client } = show({ isEditing: false }, holder);
+    await userEvent.click(await screen.findByRole('button', { name: /^Clear INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Clear INC-A1/ });
+    mock.list.mockResolvedValue(answer([{ ...protectedFile, version: 2, title: 'Statement of the victim' }]));
+    await client.invalidateQueries();
+    expect(await within(dialog).findByText('This file changed after you looked at it')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /Clear file/ })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(mock.clear).not.toHaveBeenCalled();
+  });
+
+  it('reads the file again before clearing, and does not clear one retitled since the list was read', async () => {
+    mock.list.mockResolvedValue(answer([protectedFile]));
+    mock.read.mockResolvedValue(file({ ...protectedFile, version: 4, title: 'Statement of the victim' }));
+    show({ isEditing: false }, holder);
+    await userEvent.click(await screen.findByRole('button', { name: /^Clear INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Clear INC-A1/ });
+    await userEvent.click(within(dialog).getByRole('button', { name: /Clear file/ }));
+    expect(await within(dialog).findByText('This file changed after you looked at it')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /Clear file/ })).toBeNull();
+    expect(mock.clear).not.toHaveBeenCalled();
   });
 
   it('takes no second confirmation after a pseudonym recorded meanwhile: the file is looked at again', async () => {

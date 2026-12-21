@@ -18,6 +18,7 @@ import {
   clearAttachment,
   downloadAttachment,
   previewableTypes,
+  readAttachment,
   readAttachmentContent,
   removeAttachment,
   restoreAttachment,
@@ -517,6 +518,7 @@ function AttachmentEntry({
       />
       <ClearDialog
         attachment={clearing}
+        changed={clearing !== undefined && clearing.version !== a.version}
         onCancel={() => setClearing(undefined)}
         onStale={onStale}
         onCleared={async () => {
@@ -649,11 +651,14 @@ function ReasonForm({
  */
 function ClearDialog({
   attachment,
+  changed,
   onCancel,
   onStale,
   onCleared,
 }: {
   attachment: Attachment | undefined;
+  /** The list, read again since Clear was pressed, shows a newer version of the file (a new title, say). */
+  changed: boolean;
   onCancel: () => void;
   onStale: () => void;
   onCleared: () => Promise<void>;
@@ -664,31 +669,52 @@ function ClearDialog({
       title={attachment ? `Clear ${attachment.reference} of protected names?` : 'Clear the file?'}
       onCancel={onCancel}
     >
-      {attachment && <ClearForm attachment={attachment} onCancel={onCancel} onStale={onStale} onCleared={onCleared} />}
+      {attachment && (
+        <ClearForm
+          attachment={attachment}
+          changed={changed}
+          onCancel={onCancel}
+          onStale={onStale}
+          onCleared={onCleared}
+        />
+      )}
     </FormDialog>
   );
 }
 
 function ClearForm({
   attachment,
+  changed,
   onCancel,
   onStale,
   onCleared,
 }: {
   attachment: Attachment;
+  changed: boolean;
   onCancel: () => void;
   onStale: () => void;
   onCleared: () => Promise<void>;
 }) {
   const [problem, setProblem] = useState<unknown>();
   const [busy, setBusy] = useState(false);
+  // The server clears the title and description as they are now, so a file changed since is not the one confirmed here.
+  const [foundChanged, setFoundChanged] = useState(false);
+  const changedSince = foundChanged || (changed && !busy);
   // Refused because the report or the file moved on: this confirmation is spent, so only Close is left.
-  const spent = problem instanceof ApiProblem && (problem.code?.startsWith('attachment.') ?? false);
+  const spent = changedSince || (problem instanceof ApiProblem && (problem.code?.startsWith('attachment.') ?? false));
   const clear = async () => {
     if (busy || spent) return;
     setBusy(true);
     setProblem(undefined);
     try {
+      // The list may be minutes old and the request carries no version: the file is read again first.
+      const now = await readAttachment(attachment.id);
+      if (now.version !== attachment.version) {
+        setFoundChanged(true);
+        setBusy(false);
+        onStale();
+        return;
+      }
       await clearAttachment(attachment.id, attachment.pseudonymsRecordedUpToUtc ?? '');
       await onCleared();
     } catch (e) {
@@ -707,6 +733,11 @@ function ClearForm({
         Users who may not see the victim’s name can then open it, until another pseudonym is recorded on the report or
         its title or description changes. Your confirmation is recorded in the audit log.
       </p>
+      {changedSince && problem === undefined && (
+        <StatusMessage kind="warning" title="This file changed after you looked at it">
+          Close this dialog and look at the file, its title and its description again before clearing it.
+        </StatusMessage>
+      )}
       {problem !== undefined && <ProblemMessage error={problem} action="Could not clear the file" />}
       <div className={styles.dialogActions}>
         {/* The dialog pattern: the safe choice takes the focus. */}

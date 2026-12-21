@@ -84,6 +84,10 @@ export function uploadAttachment(
   return postFormWithProgress<Attachment>(`/api/v1/${route}/${encodeURIComponent(id)}/attachments`, form, options);
 }
 
+/** One file's details as they are now (GET /attachments/{id}): 404 once it is withheld from the caller. */
+export const readAttachment = (id: string) =>
+  unwrap(() => api.GET('/api/v1/attachments/{id}', { params: { path: { id } } }));
+
 /** Saves the file's label (D7): every detail is sent, a description or time left empty is cleared. */
 export const updateAttachment = (id: string, body: UpdateAttachmentRequest) =>
   unwrap(() => api.PATCH('/api/v1/attachments/{id}', { params: { path: { id } }, body }));
