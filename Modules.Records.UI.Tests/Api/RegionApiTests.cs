@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Common;
@@ -109,6 +110,40 @@ public sealed class RegionApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         // Which agencies have a value of their own, never what it is.
         Assert.Equal(["Inherited", "Own"], idle.GetProperty("agencies").EnumerateArray().Select(a => Text(a, "use")));
         Assert.DoesNotContain("\"25\"", idle.GetRawText(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// What the region decides is told to whoever sets an agency up, goes with an agency's exported file, and holds against
+    /// a file imported into another of its agencies (D17).
+    /// </summary>
+    [Fact]
+    public async Task Setup_and_an_agencys_file_say_what_the_region_gives_and_an_import_keeps_to_its_lock()
+    {
+        var region = await NewRegionAsync();
+        using var admin = await host.SignedInAsync(region.Admin);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsync($"{Route}/{Idle}", Body("15", true))).StatusCode);
+
+        var given = Assert.Single((await JsonAsync(await admin.GetAsync("/api/v1/agencies/setup-defaults"))).GetProperty("fromRegion").EnumerateArray());
+        Assert.Equal((Idle, "Limit", false), (Text(given, "key"), Text(given, "lock"), given.GetProperty("regionOnly").GetBoolean()));
+
+        using var a = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, region.AgencyA, jurisdictionId: region.Jurisdiction));
+        using var b = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Admin, region.AgencyB, jurisdictionId: region.Jurisdiction));
+        var document = JsonNode.Parse((await JsonAsync(await a.GetAsync("/api/v1/configuration/export"))).GetRawText())!;
+        var inherited = Assert.Single(document["inherited"]!.AsArray())!;
+        Assert.Equal((Idle, "15", true), ((string?)inherited["key"], (string?)inherited["value"], (bool?)inherited["locked"]));
+
+        document["settings"]!.AsArray().Add(new JsonObject { ["key"] = Idle, ["value"] = "25" });
+        document["settings"]!.AsArray().Add(new JsonObject { ["key"] = ConfigurationKeys.CaseStalledAfterDays, ["value"] = "21" });
+        var preview = await JsonAsync(await b.PostAsync("/api/v1/configuration/import/preview", new { document }));
+        var row = preview.GetProperty("rows").EnumerateArray().Single(r => Text(r, "key") == Idle);
+        Assert.Equal(("Skipped", "15"), (Text(row, "kind"), Text(row, "regionValue")));
+        Assert.Contains("region", Text(row, "reason"), StringComparison.OrdinalIgnoreCase);
+
+        await JsonAsync(await b.PostAsync("/api/v1/configuration/import", new { document, baseFingerprint = Text(preview, "baseFingerprint") }));
+        var settings = (await JsonAsync(await b.GetAsync("/api/v1/configuration/settings"))).GetProperty("areas").EnumerateArray()
+            .SelectMany(area => area.GetProperty("settings").EnumerateArray()).ToDictionary(x => Text(x, "key")!);
+        Assert.Equal("21", Text(settings[ConfigurationKeys.CaseStalledAfterDays], "storedValue"));
+        Assert.Equal((null, "15"), (Text(settings[Idle], "storedValue"), Text(settings[Idle], "effectiveValue")));
     }
 
     [Fact]

@@ -286,7 +286,7 @@ in the remarks on `ApiProblems`:
 | 409 | `concurrency` | `DbUpdateConcurrencyException` |
 | 409 | `agency-changed` | `X-Active-Agency` names another agency than the session works in (`ApiActiveAgencyFilter`, classic B0 D12): nothing ran, and a client never replays it |
 | 409 | `last-administrator` | A role taken away, an account deactivated or deleted, that would leave one of the user's agencies with no administrator (`LastAdministratorRefusedException`, roadmap 1.3 PR 7b): nothing changed |
-| 409 | `configuration-changed` | A configuration import whose agency changed after its preview (`ImportAgencyConfigurationCommand.ConfigurationChangedCode`) |
+| 409 | `configuration-changed` | A configuration import whose agency, or its region's settings, changed after its preview (`ImportAgencyConfigurationCommand.ConfigurationChangedCode`) |
 | 409 | `evidence-defaults.changed` | Two seeds of the evidence defaults at once (`EvidenceDefaults.ChangedMeanwhileCode`): seed again |
 | 409 | `evidence-inventory.open` | A count of the location, or of one above or beneath it, is already open (`EvidenceInventoryCodes.AlreadyOpen`, roadmap 1.11 PR 6); it does not say of which kind |
 | 409 | `name.possible-duplicate`, `name.duplicate-blocked` | The name duplicate check (issue #128), with `matches`, `blocked`, `reasonRequired`, `reasonMissing` |

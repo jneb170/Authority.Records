@@ -182,7 +182,7 @@ public static class EvidenceApiEndpoints
                 + "on was voided and not released (ReportVoided), a case on it is not closed (CaseOpen), or a prosecution it leads to is not recorded as concluded "
                 + "(ProsecutionPending). " + whatIsShown + " includeLifted=true adds the holds since lifted, with lift, for a holder of evidence.hold. retention "
                 + "is as GET /evidence/eligible gives it, null once the item's custody has ended: its eligibleOn is null while something that keeps the item has not "
-                + "ended, when time alone never ends it or when a report you may not see decides it, and a hold keeps the item whatever it says.");
+                + "ended, when time alone never ends it or when a report you may not see decides it (a case and a prosecution count as their report), and a hold keeps the item whatever it says.");
         items.MapPost("/{id:guid}/holds", async (Guid id, PlaceEvidenceHoldRequest body, ISender sender, CancellationToken ct) =>
             {
                 var holdId = await sender.Send(new PlaceEvidenceHoldCommand(

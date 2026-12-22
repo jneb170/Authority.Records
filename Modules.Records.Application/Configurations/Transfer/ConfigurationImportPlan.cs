@@ -21,16 +21,22 @@ public enum ImportRowKind
     /// <summary>Stored with another value; replaced by the file's.</summary>
     Change,
 
-    /// <summary>The agency already has the file's value.</summary>
+    /// <summary>The agency already has the file's value, or of its own what the file's agency had from its region or by default.</summary>
     Unchanged,
 
-    /// <summary>Stored in the agency but absent from the file, which means the default: the stored value is removed.</summary>
+    /// <summary>
+    /// Stored in the agency but absent from the file, which means none of its own: the stored value is removed, and the agency
+    /// has its region's value or the default.
+    /// </summary>
     ResetToDefault,
 
     /// <summary>A picklist item the agency has but the file leaves out: switched off, never deleted, because records use it.</summary>
     Deactivate,
 
-    /// <summary>Left as it is, with the reason: kept by the application, not a setting the agency stored, not used in the state, or needing a permission the importer lacks.</summary>
+    /// <summary>
+    /// Left as it is, with the reason: kept by the application, not a setting the agency stored, not used in the state, kept out
+    /// of use by the region's lock, the region's to set, or needing a permission the importer lacks.
+    /// </summary>
     Skipped,
 
     /// <summary>The file's value is refused, with the reason. Any refused row stops the whole import.</summary>
@@ -39,6 +45,12 @@ public enum ImportRowKind
 
 /// <summary>One row of an import preview.</summary>
 /// <param name="Title">The setting's title, or null for a key that is not a setting.</param>
+/// <param name="CurrentValue">What the agency stores of its own; null when nothing.</param>
+/// <param name="Reason">Why the row is what it is, or what to know before importing it; null when there is nothing to say.</param>
+/// <param name="RegionValue">
+/// The value the agency's region gives it (roadmap 3.11), in use where the agency stores none of its own or a lock keeps its
+/// own out; null where the region gives it none.
+/// </param>
 public sealed record ImportRow(
     string Section,
     string Key,
@@ -46,7 +58,8 @@ public sealed record ImportRow(
     ImportRowKind Kind,
     string? CurrentValue,
     string? IncomingValue,
-    string? Reason);
+    string? Reason,
+    string? RegionValue = null);
 
 /// <summary>
 /// What importing a file would change in the caller's agency, without changing it (roadmap 1.26). Pass
@@ -125,26 +138,28 @@ internal static partial class ConfigurationImportPlan
 
         if (fileSettings is not null && chosen.Contains(ConfigurationSections.Settings))
         {
+            var layers = new AgencyLayers(target, context);
             // The settings whose loosening waits (roadmap 1.11, D27), one the file leaves out going back to its default.
             var delayed = SettingWaits.PlanTogether(
                 target, SettingWaits.Delayed.ToDictionary(d => d.Key, d => Incoming(d.Key) is { } v ? d.Canonical(v) : null, StringComparer.Ordinal), state);
             foreach (var setting in fileSettings)
-                rows.Add(PlanIncoming(setting, target, context, changeStateAndTimeZone, currentUser, delayed, convertedFrom.GetValueOrDefault(setting.Key),
+                rows.Add(PlanIncoming(setting, target, layers, context, changeStateAndTimeZone, currentUser, delayed, convertedFrom.GetValueOrDefault(setting.Key),
                     configuration.HoldsEvidence));
 
-            // Stored but absent from the file: the file means the default.
+            // Stored but absent from the file: the file means none of the agency's own.
             foreach (var stored in target.StoredRows.OrderBy(s => s.Key, StringComparer.Ordinal))
             {
                 if (incoming.ContainsKey(stored.Key))
                     continue;
                 if (PlanAbsent(stored, target, context, currentUser, delayed) is { } row)
-                    rows.Add(row);
+                    rows.Add(KeptWhereTheRegionsDiffer(row, document, layers));
             }
             // At its default with a change waiting (roadmap 1.11, D27): the file means the default, so the change is withdrawn.
             foreach (var definition in SettingWaits.Delayed.Where(d =>
                          !incoming.ContainsKey(d.Key) && target.StoredValue(d.Key) is null && target.Waiting(d.Key) is not null))
                 rows.Add(PlanAbsent(definition, null, target, context, currentUser, delayed)!);
             LeaveOutSharedShortcuts(rows, target);
+            CompareLayers(rows, document, incoming, layers, context.State, currentUser);
         }
 
         // The takeover roles after the import must still edit records once the roles change: the file's value was checked
@@ -264,7 +279,7 @@ internal static partial class ConfigurationImportPlan
 
     /// <param name="convertedFrom">The file's own setting this one was converted from (<see cref="Upgraded"/>), or null.</param>
     private static ImportRow PlanIncoming(
-        ExportedSetting setting, AgencySettings target, SettingContext context, bool changeStateAndTimeZone, ICurrentUserContext? currentUser,
+        ExportedSetting setting, AgencySettings target, AgencyLayers layers, SettingContext context, bool changeStateAndTimeZone, ICurrentUserContext? currentUser,
         IReadOnlyDictionary<string, SettingWaits.Move> delayed, ExportedSetting? convertedFrom = null, bool holdsEvidence = false)
     {
         var definition = SettingsCatalog.Find(setting.Key);
@@ -294,9 +309,13 @@ internal static partial class ConfigurationImportPlan
         if (definition.IdentifiesAgency)
             return Row(ImportRowKind.Skipped, setting.Value, "It identifies one agency, so it is never imported; your agency keeps its own.");
         if (!MayChange(definition, currentUser))
-            return KeptWithoutPermission(definition, current, target, context) is { } refusal
-                ? Row(ImportRowKind.Refused, setting.Value, refusal)
-                : Row(ImportRowKind.Skipped, setting.Value, $"Changing it needs the {definition.Permission} permission.");
+        {
+            if (KeptWithoutPermission(definition, current, target, context) is { } refusal)
+                return Row(ImportRowKind.Refused, setting.Value, refusal);
+            // Somebody who has the permission would meet the region's lock next, so both are said.
+            var lockedOut = definition.Validate(setting.Value, context) is null ? layers.LockRefusal(definition, definition.Canonical(setting.Value)) : null;
+            return Row(ImportRowKind.Skipped, setting.Value, $"Changing it needs the {definition.Permission} permission.{(lockedOut is null ? "" : $" {lockedOut}")}");
+        }
 
         var value = definition.Canonical(setting.Value);
         // The set command measures the stored form against the column; so does the import.
@@ -324,6 +343,14 @@ internal static partial class ConfigurationImportPlan
         // A move that needs a permission besides the setting's own (OrganizationScope back to AgencyWide needs admin.roles).
         if (MissingToMove(definition, target, value, currentUser) is { } needed)
             return Row(ImportRowKind.Skipped, value, $"Changing it to this value needs the {needed} permission as well.");
+
+        // A value the region's lock would keep out of use is not written (roadmap 3.11, D17); one stricter than its limit is (D8).
+        if (layers.LockRefusal(definition, value) is { } locked)
+            return current is not null && SameStored(definition, current, value)
+                ? Row(ImportRowKind.Unchanged, value, $"{locked} Your agency has this value already; it is kept and not used.")
+                : Row(ImportRowKind.Skipped, value, current is null ? $"{locked} It is not imported."
+                    : layers.OwnIsLockedOut(definition) ? $"{locked} It is not imported; the value your agency has is kept and not used, as now."
+                    : $"{locked} It is not imported; your agency keeps the value it has.");
 
         // What the import loosens of these waits, as it does when it is saved by hand (roadmap 1.11, D27).
         if (delayed.TryGetValue(definition.Key, out var move))

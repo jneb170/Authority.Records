@@ -316,7 +316,20 @@ describe('the region settings screen', () => {
     await u.click(within(dialog).getByRole('button', { name: 'Save for the region' }));
     expect(await within(dialog).findByText(/Read it again/)).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Save for the region' })).toBeDisabled();
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    // The button pressed is turned off: the focus goes to the one that is left.
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus());
+  });
+
+  it('says that the list is out of date when it cannot be read again after a save', async () => {
+    const u = userEvent.setup();
+    show();
+    await u.click(within(await card(idle.title)).getByRole('button', { name: /Reset to the default/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(screen.queryByText('The list below could not be read again')).not.toBeInTheDocument();
+    mock.read.mockRejectedValue(new Error('offline'));
+    await u.click(within(dialog).getByRole('button', { name: 'Save for the region' }));
+    expect(await screen.findByText('The list below could not be read again')).toBeInTheDocument();
+    expect(await card(idle.title)).toBeInTheDocument();
   });
 
   it('has nothing left to save when the one who saved at the same moment made the same change', async () => {

@@ -64,6 +64,16 @@ const defaults = {
       suggestions: [],
     })),
   ],
+  fromRegion: [
+    {
+      key: 'MustCloseAllArrests',
+      title: 'Arrests closed before the incident',
+      value: 'Off',
+      lock: 'Fixed',
+      regionOnly: false,
+    },
+    { key: 'SessionAbsoluteLimitHours', title: 'Session limit (hours)', value: '10', lock: 'None', regionOnly: false },
+  ],
   applies: ['The state and time zone, and any clock or number format you chose that is not the default.'],
   stillToAdd: ["The agency's first administrator: add them on the Users page."],
 };
@@ -142,6 +152,10 @@ test('a jurisdiction admin walks through setup with previews, and gets what to d
   await expect(page.getByRole('heading', { name: 'Step 3 of 3: Review and set up' })).toBeVisible();
   expect(sent).toEqual([]);
   await expect(page.getByText('INC-yyyy-xxxx')).toBeVisible();
+  const fromRegion = page.getByRole('region', { name: 'What it has from the region' });
+  await expect(fromRegion).toContainText(
+    'Arrests closed before the incident: Off (locked: the agency can’t choose its own)',
+  );
 
   // Leaving now asks first.
   await page.getByRole('link', { name: 'Names' }).first().click();

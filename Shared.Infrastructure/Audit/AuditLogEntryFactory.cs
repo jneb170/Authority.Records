@@ -11,6 +11,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Evidence;
 using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Domain.Entities;
 
