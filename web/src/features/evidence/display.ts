@@ -27,9 +27,14 @@ export function endpointText(endpoint: Endpoint | null | undefined, partyLabel: 
 
 type Placed = Pick<
   EvidenceListItem,
-  'status' | 'locationPath' | 'holderUserId' | 'holderUserName' | 'holderPartyCode' | 'pendingReceiverUserId'
-> &
-  Partial<Pick<EvidenceItem, 'disposedKind'>>;
+  | 'status'
+  | 'disposedKind'
+  | 'locationPath'
+  | 'holderUserId'
+  | 'holderUserName'
+  | 'holderPartyCode'
+  | 'pendingReceiverUserId'
+>;
 
 /** Where the item is now, in a few words: a location's path, who has it, or what it waits for. */
 export function whereText(item: Placed, partyLabel: PartyLabel, meId?: string): string {

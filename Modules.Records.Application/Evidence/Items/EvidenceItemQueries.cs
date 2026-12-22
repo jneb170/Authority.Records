@@ -155,7 +155,7 @@ internal static class EvidenceItemViews
     public static EvidenceItemListItemDto ToListItem(EvidenceItem i, IReadOnlySet<Guid> visibleReports)
     {
         var showsReport = visibleReports.Contains(i.OwnerId);
-        return new EvidenceItemListItemDto(i.Id, i.TagNumber, i.Status, i.CustodyReason, i.CategoryCode, i.RetentionClass,
+        return new EvidenceItemListItemDto(i.Id, i.TagNumber, i.Status, i.DisposedKind, i.CustodyReason, i.CategoryCode, i.RetentionClass,
             i.IntakeCopy.PropertyDescriptionCode, i.LocationId, i.LocationPath, i.HolderUserId, i.HolderUserName, i.HolderPartyCode,
             i.PendingReceiverUserId, i.PendingWitnessUserId, i.DueOn,
             showsReport ? i.OwnerType : null, showsReport ? i.OwnerId : null, showsReport ? i.ReportItemNumber : null,

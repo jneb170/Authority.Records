@@ -216,6 +216,9 @@ public sealed partial class EvidenceHoldFlowTests
             db.EvidenceCustodyEvents.Add(item.CarryOut(sale, EvidenceDispositionKind.Sale, new EvidenceDispositionTerms("No longer needed."), null, null,
                 new EvidenceAct(new EvidencePerson(Custodian, "Tech Cole", null), DateTime.UtcNow)));
         }));
+        // And an outcome alone, with no act of an item.
+        Assert.Equal("What is on a disposition request, or carries it out, is saved only with the request (D14).", await RefusedAsync(async db =>
+            db.Entry(await db.EvidenceDispositionOutcomes.AsNoTracking().SingleAsync()).State = EntityState.Added));
         Assert.Equal((EvidenceStatus.Disposed, EvidenceStatus.InStorage), ((await ItemAsync(gone)).Status, (await ItemAsync(open)).Status));
     }
 
@@ -261,6 +264,72 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal((0, recorded.ToString()), ((await Send(new GetEligibleEvidenceQuery())).TotalCount, (await Send(new GetEvidenceItemQuery(held.Item)))!.DisposedKind));
         var shown = (await ReadAsync(request)).Items.Single().Outcome!;
         Assert.Equal((false, (Guid?)null), (shown.AwaitsWitness, shown.WitnessUserId));
+        if (kind == EvidenceDispositionKind.WriteOff)
+            return;
+        // Also once its report is gone, which only what was written off is asked about.
+        await SetStatusAsync<Incident>(held.Incident, RecordStatus.Draft);
+        await Send(new SoftDeleteIncidentCommand(held.Incident));
+        AsCustodian();
+        Assert.Equal(["evidence.disposed"], (await RefusedAsync(() => Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.Found, [held.Item], LocationId: shelf)))).Values);
+    }
+
+    [Fact]
+    public async Task What_a_kind_of_disposal_does_not_take_is_refused_and_never_dropped()
+    {
+        var drop = await RoomAsync();
+        var (sold, kept) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
+        AsCustodian(Custodian2);
+        await Send(new RecordCustodyEventsCommand(EvidenceCustodyKind.CheckedOut, [kept.Item], Party: new EvidenceOutsidePartyInput("CrimeLaboratory", "Analyst Kim", "L-55"),
+            PurposeCode: "LaboratoryAnalysis", DueOn: Today().AddDays(30)));
+        var sale = await ApprovedAsync(EvidenceDispositionKind.Sale, new EvidenceDispositionTerms("No longer needed."), sold);
+        var keeping = await ApprovedAsync(EvidenceDispositionKind.KeptByParty, new EvidenceDispositionTerms("The lab keeps it.", "CrimeLaboratory", "LAB 26-9"), kept);
+        InDirectory(Reader, RoleNames.Officer);
+        AsCustodian();
+        async Task<string> FieldAsync(CarryOutEvidenceDispositionCommand command) =>
+            Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => Send(command))).Errors).PropertyName;
+        var fox = new EvidencePartyReceipt("Dana Fox", "P-12", null);
+        Assert.Equal("WitnessUserId", await FieldAsync(new CarryOutEvidenceDispositionCommand(sale, 1, [sold.Item], WitnessUserId: Reader)));
+        Assert.Equal("Receipt", await FieldAsync(new CarryOutEvidenceDispositionCommand(sale, 1, [sold.Item], Receipt: fox)));
+        Assert.Equal("Receipt.Reference", await FieldAsync(new CarryOutEvidenceDispositionCommand(keeping, 1, [kept.Item], Receipt: fox with { Reference = "LAB 26-10" })));
+        Assert.Equal((EvidenceStatus.InStorage, EvidenceStatus.CheckedOut), ((await ItemAsync(sold)).Status, (await ItemAsync(kept)).Status));
+    }
+
+    [Fact]
+    public async Task A_destruction_whose_approval_was_set_aside_is_corrected_before_anyone_decides_the_item_again()
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        var request = await ApprovedAsync(held);
+        AsCommander();
+        Assert.Equal(1, (await Send(new GetEligibleEvidenceQuery())).TotalCount);
+        await DestroyAsync(request, held);
+        // Nobody looks at it again to dispose of it while it waits for the witness, and a list says why it is not on its shelf.
+        AsCommander();
+        Assert.Equal(0, (await Send(new GetEligibleEvidenceQuery())).TotalCount);
+        var listed = Assert.Single((await Send(new GetEvidenceItemsPageQuery())).Items);
+        Assert.Equal((EvidenceStatus.InStorage, nameof(EvidenceCustodyKind.Destroyed)), (listed.Status, listed.DisposedKind));
+
+        // A hold sets the approval aside, and lifting it brings none back.
+        var hold = await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.Prosecutor, held.Item, Note: "Asked by the DA."));
+        AsApprover();
+        Assert.Equal(AwaitsWitness, await CodeAsync(() => DenyAsync(request, held)));
+        AsCommander();
+        await Send(new LiftEvidenceHoldCommand(hold, "The DA is done."));
+        await BothSignAsync(request, held);
+        var read = Assert.Single((await ReadAsync(request)).Items);
+        Assert.Equal((0, EvidenceDispositionRequest.NotApprovedCode), (read.SignOffsNeeded.Count, Assert.Single(read.Blockers)));
+        Assert.Equal(EvidenceDispositionRequest.NotApprovedCode, await CodeAsync(() => ConfirmsAsync(held)));
+        AsApprover();
+        Assert.Equal([EvidenceDispositionCodes.State], (await RefusedAsync(() => ApproveAsync(request, held))).Values);
+
+        // Corrected, the item is approved again on the sign-offs given meanwhile, and goes.
+        AsCustodian();
+        await Send(new CorrectCustodyEventCommand(held.Item, (await ItemAsync(held)).PendingWitnessEventId!.Value, "It was held before the burn."));
+        AsApprover();
+        Assert.Empty(Assert.Single((await ReadAsync(request)).Items).Blockers);
+        await ApproveAsync(request, held);
+        await DestroyAsync(request, held);
+        await ConfirmsAsync(held);
+        Assert.Equal(EvidenceStatus.Disposed, (await ItemAsync(held)).Status);
     }
 
     [Fact]
@@ -392,7 +461,10 @@ public sealed partial class EvidenceHoldFlowTests
         var (held, other) = (await ShelvedItemAsync(drop), await ShelvedItemAsync(drop));
         var request = await ApprovedAsync(held, other);
         await DestroyAsync(request, other);
+        Assert.True((await ReadAsync(request)).Items.Single(i => i.ItemId == held.Item).CallerMayCarryOut);
         await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        AsCustodian();
+        Assert.All((await ReadAsync(request)).Items, i => Assert.Equal((false, true), (i.CallerMayCarryOut, i.Blockers.Contains(EvidenceDispositionCodes.NotAvailable))));
         Assert.Equal(EvidenceDispositionCodes.NotAvailable, await CodeAsync(() => DestroyAsync(request, held)));
         Assert.Equal(EvidenceDispositionCodes.NotAvailable, await CodeAsync(() => ConfirmsAsync(other)));
     }
@@ -499,9 +571,11 @@ public sealed partial class EvidenceHoldFlowTests
         As(Approver, RoleNames.Supervisor, Permissions.CourtOrderRead);
         await ApproveAsync(asked.Id, held);
 
-        // A custodian who may not open the register sees that part of the request is out of their sight.
+        // A custodian who may not open the register sees that part of the request is out of their sight, and is not offered it.
         Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => DestroyAsync(asked.Id, held)));
+        Assert.False(Assert.Single((await ReadAsync(asked.Id)).Items).CallerMayCarryOut);
         As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
+        Assert.True(Assert.Single((await ReadAsync(asked.Id)).Items).CallerMayCarryOut);
         await Send(new CarryOutEvidenceDispositionCommand(asked.Id, 1, [held.Item], Reader));
         // Withdrawn meanwhile: the witness is not told that there is an order, unless they may know of one.
         await EndOrderAsync(order);
@@ -516,6 +590,28 @@ public sealed partial class EvidenceHoldFlowTests
         // Received again it holds the item from then on, so the approval is gone, and the witness is told that much.
         Assert.Equal(EvidenceDispositionCodes.SignOffRequired, await CodeAsync(() => ConfirmsAsync(held)));
         Assert.Equal(EvidenceStatus.InStorage, (await ItemAsync(held)).Status);
+    }
+
+    [Fact]
+    public async Task What_rests_on_an_order_withdrawn_since_is_offered_to_no_custodian_whether_or_not_they_may_know_of_it()
+    {
+        var held = await ShelvedItemAsync(await RoomAsync());
+        var (order, _) = await OrderAsync(CourtOrders.IncidentRecord, held.Incident, CourtOrders.Remove);
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
+        var asked = await Send(new RequestEvidenceDispositionCommand(EvidenceDispositionKind.Destroy, Incinerate with { CourtOrderId = order }, [held.Item]));
+        await BothSignAsync(asked.Id, held);
+        As(Approver, RoleNames.Supervisor, Permissions.CourtOrderRead);
+        await ApproveAsync(asked.Id, held);
+        await EndOrderAsync(order);
+
+        As(Custodian, RoleNames.EvidenceTechnician, Permissions.CourtOrderRead);
+        var told = Assert.Single((await ReadAsync(asked.Id)).Items);
+        Assert.Equal((false, EvidenceDispositionCodes.Order), (told.CallerMayCarryOut, Assert.Single(told.Blockers)));
+        // To someone who may not open the register nothing stands in the item's way, but part of the request is out of their sight.
+        AsCustodian();
+        var read = await ReadAsync(asked.Id);
+        Assert.Equal((true, false, 0), (read.PartNotShown, read.Items.Single().CallerMayCarryOut, read.Items.Single().Blockers.Count));
+        Assert.Equal("evidence.disposition.unseen", await CodeAsync(() => DestroyAsync(asked.Id, held)));
     }
 
     [Fact]

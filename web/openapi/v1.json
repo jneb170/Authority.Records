@@ -13423,6 +13423,12 @@
           "custodyReason": {
             "$ref": "#/components/schemas/EvidenceCustodyReason"
           },
+          "disposedKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "dueOn": {
             "format": "date",
             "type": [
@@ -13529,6 +13535,7 @@
           "id",
           "tagNumber",
           "status",
+          "disposedKind",
           "custodyReason",
           "categoryCode",
           "retentionClass",
@@ -58162,7 +58169,7 @@
     },
     "/api/v1/evidence-dispositions/{id}": {
       "get": {
-        "description": "Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on the terms in force, blockers the codes of the rules that would refuse its approval now, isCaseOfficer that you are its case officer, callerMaySignAsCaseOfficer that it needs that sign-off and you may give it (as a supervisor in place of an officer who left, too), callerMayDecide that you may approve or deny it, and callerMayCarryOut that it is approved and you may carry it out now. outcome says who carried the item out, when and by which event of its chain; awaitsWitness that it is a destruction whose witness has not confirmed it, so that the item is not disposed of yet. stands on a sign-off or a decision says that it still counts: changed terms set it aside, and so does what happened to the item since: a hold that began (though it has ended; not for a Retain), a new class or custody reason, or that it was found after it was missing. It is then given again. partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references and prosecutor's particulars are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it.",
+        "description": "Needs evidence.read and an item of it you may see, or whose case officer you are (404 otherwise). For each item, signOffsNeeded are the sign-offs still missing on the terms in force, blockers the codes of the rules that would refuse its approval now (of a destruction that waits for its witness, their confirmation: not-approved is then an approval set aside, and the destruction has to be corrected before anyone approves the item again), isCaseOfficer that you are its case officer, callerMaySignAsCaseOfficer that it needs that sign-off and you may give it (as a supervisor in place of an officer who left, too), callerMayDecide that you may approve or deny it, and callerMayCarryOut that it is approved and you may carry it out now. outcome says who carried the item out, when and by which event of its chain; awaitsWitness that it is a destruction whose witness has not confirmed it, so that the item is not disposed of yet. stands on a sign-off or a decision says that it still counts: changed terms set it aside, and so does what happened to the item since: a hold that began (though it has ended; not for a Retain), a new class or custody reason, or that it was found after it was missing. It is then given again. partNotShown says that part of the request is out of your sight, so that you can neither change what it asks for nor decide it (with evidence.custody you may still take an item you see off it, or cancel it). wordsWithheld says that the reasons, notes, references and prosecutor's particulars are left out: they are for holders of evidence.custody or evidence.approve-disposition and for the case officer of an item on it.",
         "parameters": [
           {
             "in": "path",

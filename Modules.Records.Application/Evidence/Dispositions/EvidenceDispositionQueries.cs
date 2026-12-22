@@ -120,7 +120,8 @@ public sealed record EvidenceDispositionTermsDto(
 /// <param name="SignOffsNeeded">The sign-offs it still needs before it can be approved, on the terms in force. None once it has left the request.</param>
 /// <param name="Blockers">
 /// The codes of the rules an approval, or carrying it out, would be refused by now, the sign-offs aside; for a destruction that waits for its
-/// witness, their confirmation. None once it has left the request.
+/// witness, their confirmation, an approval set aside since included: that destruction is corrected before the item is approved again. None once
+/// it has left the request.
 /// </param>
 /// <param name="IsCaseOfficer">The caller is its case officer, who signs it off (not said of an item that has left the request).</param>
 /// <param name="CallerMaySignAsCaseOfficer">
@@ -265,7 +266,9 @@ public sealed class GetEvidenceDispositionHandler(
             return new EvidenceDispositionItemDto(
                 item.Id, item.TagNumber, item.CategoryCode, item.RetentionClass, item.Status, item.LocationPath, row.State, row.EndedAtUtc, row.EndedByName,
                 missing.GetValueOrDefault(item.Id) ?? [],
-                verdict is null ? [] : verdict.Problems.Select(p => p.Code).Concat(unavailable is null ? [] : [unavailable.Code]).Distinct().ToList(),
+                verdict is null ? [] : verdict.Problems.Select(p => p.Code).Concat(unavailable is null ? [] : [unavailable.Code])
+                    .Concat(awaitsWitness && !disposition.IsApproved(item.Id, checks.People[item.Id]) ? [EvidenceDispositionRequest.NotApprovedCode] : [])
+                    .Distinct().ToList(),
                 isOpen && access.OwnCases.ContainsKey(item.Id),
                 NeedsCaseOfficer(item) && !disposition.HasApproved(item.Id, me) && (access.OwnCases.ContainsKey(item.Id) || standsInFor.Contains(item.OwnerId)),
                 isOpen && !awaitsWitness && approves && !access.PartUnseen && !disposition.IsApproved(item.Id, checks.People[item.Id])

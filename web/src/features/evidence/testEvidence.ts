@@ -88,6 +88,7 @@ export const aListItem = (over: Partial<EvidenceListItem> = {}): EvidenceListIte
     id: i.id,
     tagNumber: i.tagNumber,
     status: i.status,
+    disposedKind: i.disposedKind,
     categoryCode: i.categoryCode,
     custodyReason: i.custodyReason,
     retentionClass: i.retentionClass,

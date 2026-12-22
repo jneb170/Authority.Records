@@ -1386,6 +1386,27 @@ public sealed class EvidenceItemTests
         }
     }
 
+    /// <summary>What no act of the item records, found in a chain read back.</summary>
+    [Fact]
+    public void A_replay_refuses_a_disposal_that_names_no_request_or_says_what_its_kind_does_not()
+    {
+        static string? Tampered(EvidenceDispositionKind kind, string property, object? value)
+        {
+            var h = Ready(kind);
+            var e = h.Do(i => CarryOut(h, i, kind));
+            typeof(EvidenceCustodyEvent).GetProperty(property)!.SetValue(e, value);
+            var replay = EvidenceChainReplay.Replay(h.Chain);
+            Assert.Equal((false, (int?)e.Sequence), (replay.Succeeded, replay.FailedSequence));
+            return replay.Code;
+        }
+        Assert.Equal("evidence.disposition.request", Tampered(EvidenceDispositionKind.Sale, nameof(EvidenceCustodyEvent.DispositionRequestId), null));
+        Assert.Equal("evidence.disposition.request", Tampered(EvidenceDispositionKind.Retain, nameof(EvidenceCustodyEvent.DispositionRequestId), null));
+        Assert.Equal("evidence.disposition.to", Tampered(EvidenceDispositionKind.DeliverForDisposition, nameof(EvidenceCustodyEvent.Kind), EvidenceCustodyKind.Sold));
+        Assert.Equal("evidence.chain.from", Tampered(EvidenceDispositionKind.Sale, nameof(EvidenceCustodyEvent.Kind), EvidenceCustodyKind.Retained));
+        Assert.Equal("evidence.disposition.method", Tampered(EvidenceDispositionKind.Destroy, nameof(EvidenceCustodyEvent.Kind), EvidenceCustodyKind.Sold));
+        Assert.Equal("evidence.disposition.method", Tampered(EvidenceDispositionKind.Destroy, nameof(EvidenceCustodyEvent.DestructionMethodCode), null));
+    }
+
     [Fact]
     public void An_item_that_goes_to_a_party_names_who_took_it_or_who_there_has_it()
     {

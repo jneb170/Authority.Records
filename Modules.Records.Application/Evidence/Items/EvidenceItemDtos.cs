@@ -200,10 +200,14 @@ public sealed record EvidenceChainDto(Guid ItemId, string TagNumber, IReadOnlyLi
 /// One item on a list, the tag search or "my evidence": its tag, what it is, where it is and who has it. The report is named
 /// only to a reader who may see that report.
 /// </summary>
+/// <param name="DisposedKind">
+/// The kind of the custody event that ended its custody; of an item still in storage, of the destruction that waits for its witness.
+/// </param>
 public sealed record EvidenceItemListItemDto(
     Guid Id,
     string TagNumber,
     EvidenceStatus Status,
+    string? DisposedKind,
     EvidenceCustodyReason CustodyReason,
     string CategoryCode,
     string RetentionClass,

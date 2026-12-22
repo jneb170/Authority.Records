@@ -477,7 +477,8 @@ public sealed class RecordCustodyEventsHandler(
 
     private async Task<EvidenceCustodyEvent> FoundAsync(EvidenceItem item, EvidencePlace into, EvidenceAct act, CancellationToken cancellationToken)
     {
-        if (item.Status == EvidenceStatus.Disposed)
+        // Any other disposal is final, which the item says itself.
+        if (item.Status == EvidenceStatus.Disposed && item.DisposedKind == nameof(EvidenceCustodyKind.WrittenOff))
             await EvidenceReportGuard.EnsureMayBeHeldAgainAsync(db, item, cancellationToken);
         return item.Found(into, act);
     }
