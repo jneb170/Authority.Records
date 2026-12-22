@@ -203,6 +203,9 @@ public sealed class ReadToDecideCoverageTests
                 "Which records' copies count for a line the clerk can open: its case, its person's merged records, its reports "
                 + "and their rows on them, ended ones too. "
                 + "A copy goes out as to whom, when and its own number, never what a record it reached through says (D30)."),
+            ["CourtOrderRegister/CourtOrderCarryOut.cs"] = (2,
+                "The person of each arrest and citation the order takes away: whose filings and waiting proposals go with it. "
+                + "Nothing of it goes out: a refusal names the line and never the record (D25)."),
             ["CourtOrderRegister/CourtOrderReturnPackage.cs"] = (7,
                 "An incident's case, printed only when the clerk can open it, and how many of the records are deleted: the package "
                 + "is refused, with the count alone."),

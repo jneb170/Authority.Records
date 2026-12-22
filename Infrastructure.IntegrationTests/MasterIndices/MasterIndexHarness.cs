@@ -85,7 +85,7 @@ public abstract class MasterIndexHarness : IDisposable
         services.AddScoped<ITenantProvider>(sp => new ActorTenant(sp.GetRequiredService<Actor>(), JurisdictionId));
         services.AddScoped<IModificationContext>(sp => new UserModificationContext(sp.GetRequiredService<Actor>().UserId));
         services.AddScoped<ICurrentUserContext>(sp => sp.GetRequiredService<Actor>() is { Permissions: { } held } actor
-            ? new PermissionSetUser(held, actor.Roles, actor.Scopes)
+            ? new PermissionSetUser(held, actor.Roles, actor.Scopes, actor.IsDemoUser)
             : new TestCurrentUser());
         services.AddScoped<IDomainEventDispatcher, MediatRDomainEventDispatcher>();
         services.AddApplication();
@@ -431,7 +431,13 @@ public abstract class MasterIndexHarness : IDisposable
 
         /// <summary>The scope of each permission held narrower than agency (roadmap 1.3, PR 5); every other is agency-wide.</summary>
         public IReadOnlyDictionary<string, PermissionScope>? Scopes { get; set; }
+
+        /// <summary>A visitor's account of the public demo.</summary>
+        public bool IsDemoUser { get; set; }
     }
+
+    /// <summary>Whether the user acted as is a visitor of the public demo, with whatever they are given by <c>ActWith</c>.</summary>
+    protected void ActAsDemoVisitor(bool demo = true) => _actor.IsDemoUser = demo;
 
     /// <summary>Acts with exactly <paramref name="permissions"/>: <c>null</c> restores the default Admin.</summary>
     protected void ActWith(IReadOnlySet<string>? permissions)
@@ -498,13 +504,14 @@ public abstract class MasterIndexHarness : IDisposable
     }
 
     private sealed class PermissionSetUser(
-        IReadOnlySet<string> held, IReadOnlySet<string>? roles = null, IReadOnlyDictionary<string, PermissionScope>? scopes = null) : ICurrentUserContext
+        IReadOnlySet<string> held, IReadOnlySet<string>? roles = null, IReadOnlyDictionary<string, PermissionScope>? scopes = null,
+        bool isDemoUser = false) : ICurrentUserContext
     {
         public bool IsInRole(string roleName) => roles?.Contains(roleName) == true;
         public bool HasPermission(string permission) => held.Contains(permission);
         public PermissionScope? ScopeOf(string permission)
             => !held.Contains(permission) ? null : scopes?.TryGetValue(permission, out var scope) == true ? scope : PermissionScope.Agency;
-        public bool IsDemoUser => false;
+        public bool IsDemoUser => isDemoUser;
     }
 
     private sealed class ActorTenant(Actor actor, Guid jurisdictionId) : ITenantProvider
