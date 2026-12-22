@@ -84,7 +84,8 @@ public sealed class AcceptSuggestionHandler(
             : null;
 
         suggestion.Claim(me, Now);
-        await SuggestionRules.SaveAnswerAsync(db, suggestion, Now, cancellationToken);
+        // Not given up half way: a request that ends while its mark is being saved would leave it marked.
+        await SuggestionRules.SaveAnswerAsync(db, suggestion, Now, CancellationToken.None);
         // Its answer is written by the save that makes or changes the report, in that command's own context.
         db.Detach(suggestion);
         try

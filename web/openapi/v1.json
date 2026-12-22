@@ -48776,7 +48776,7 @@
     },
     "/api/v1/calls/{id}/links": {
       "post": {
-        "description": "Needs incident.write on the report, and the call visible to you. Only for a report that carries the call's own number (422 call.link.other-number otherwise): a link is never taken off, and from then on only who may read the report sees the call. Nothing of the call goes into the report. Linked already is a 204 too.",
+        "description": "Needs incident.write on the report, and the call visible to you. Only for a report that carries the call's own number (422 call.link.other-number otherwise) and is not voided (call.link.voided): a link is never taken off, and from then on only who may read the report sees the call. Nothing of the call goes into the report. Linked already is a 204 too.",
         "parameters": [
           {
             "in": "path",
@@ -69866,7 +69866,7 @@
     },
     "/api/v1/suggestions/{id}/undo": {
       "post": {
-        "description": "Needs interface.review, and what the report's own screen needs to do the same: incident.write for a change, incident.delete for a report it made. A change puts back what the fields held, refused (422) once one of them was changed since (interface.suggestion.undo-changed) or the report is approved (interface.suggestion.undo-approved). A report it made is deleted while it is a draft nothing was added to (interface.suggestion.undo-added-to).",
+        "description": "Needs interface.review, and what the report's own screen needs to do the same: incident.write for a change, incident.delete for a report it made. A change puts back what the fields held, refused (422) once one of them was changed since (interface.suggestion.undo-changed), the report was approved (interface.suggestion.undo-approved) or the place it had was deleted (interface.suggestion.undo-place-gone). A report it made is deleted while it is a draft nothing was added to (interface.suggestion.undo-added-to).",
         "parameters": [
           {
             "in": "path",

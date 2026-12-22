@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
+using Modules.Records.Application.Incidents.Commands.CorrectIncidentNumber;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Application.Incidents.Commands.SaveIncidentPage;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
@@ -126,6 +127,59 @@ public sealed class UndoSuggestionTests : SuggestionHarness
         await Send(new StartIncidentAmendmentCommand(report, "Dispatch was right the first time."));
         await RefusedAsync(UndoSuggestionHandler.ApprovedCode, suggestion);
         Assert.Equal(Corrected, (await ReportAsync(report)).ReportedOnUtc);
+    }
+
+    [Fact]
+    public async Task A_change_is_not_undone_once_the_report_was_approved_with_it_even_when_it_is_returned_after_an_amendment()
+    {
+        var (report, suggestion, _, _) = await ChangedAsync();
+        As(Officer);
+        var review = await SubmitAsync(report);
+        AsAdmin();
+        await using (var db = CreateDb())
+        {
+            db.AgencyConfigurations.Add(new AgencyConfiguration(
+                JurisdictionId, AgencyA, ConfigurationKeys.ReportAmendmentMode, "RequiresReapproval"));
+            await db.SaveChangesAsync();
+        }
+        Time.Advance(TimeSpan.FromMinutes(5));
+        await Send(new ApproveIncidentReportCommand(report, review));
+        As(Officer);
+        await Send(new StartIncidentAmendmentCommand(report, "Say what was taken."));
+        await SaveAsync(report, d => d with { Description = "Amended." });
+        var again = await Send(new SubmitIncidentForReviewCommand(report));
+        AsAdmin();
+        await Send(new ReturnIncidentReportCommand(report, again, "Say more."));
+        Assert.Equal(ReviewStatuses.Returned, (await ReportAsync(report)).ReviewStatus);
+
+        await RefusedAsync(UndoSuggestionHandler.ApprovedCode, suggestion);
+        Assert.Equal(Corrected, (await ReportAsync(report)).ReportedOnUtc);
+    }
+
+    [Fact]
+    public async Task A_change_is_not_undone_onto_a_place_deleted_since()
+    {
+        var (report, suggestion, oak, elm) = await ChangedAsync();
+        await using (var db = CreateDb())
+        {
+            (await db.Locations.SingleAsync(l => l.Id == oak)).SoftDelete(UserA);
+            await db.SaveChangesAsync();
+        }
+
+        AsAdmin();
+        await RefusedAsync(UndoSuggestionHandler.PlaceGoneCode, suggestion);
+        Assert.Equal(elm, (await ReportAsync(report)).LocationId);
+    }
+
+    [Fact]
+    public async Task A_draft_only_renumbered_since_is_deleted_all_the_same()
+    {
+        var (report, suggestion) = await MadeAsync();
+        AsAdmin();
+        await Send(new CorrectIncidentNumberCommand(report, "26-777777", "The number was given out already."));
+
+        await Send(new UndoSuggestionCommand(suggestion));
+        Assert.True((await ReportAsync(report)).IsDeleted);
     }
 
     [Fact]

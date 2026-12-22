@@ -5,6 +5,8 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
+using Modules.Records.Application.Incidents.Commands.OpenIncident;
+using Modules.Records.Application.Incidents.Commands.VoidIncident;
 using Modules.Records.Application.Interfaces.Suggestions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -123,6 +125,7 @@ public sealed class SuggestionVisibilityTests : SuggestionHarness
         Assert.Equal(
             [
                 AuditSubject.ById(AuditSubjects.InterfaceSuggestion, suggestion.Id),
+                AuditSubject.ById(AuditSubjects.CallForService, suggestion.CallId),
                 new AuditSubject(AuditSubjects.Incident, typed.Id, typed.RecordNumber),
                 new AuditSubject(AuditSubjects.Location, shown.PossiblePlaces[0].LocationId, shown.PossiblePlaces[0].RecordNumber),
             ],
@@ -138,6 +141,52 @@ public sealed class SuggestionVisibilityTests : SuggestionHarness
         As(UserB);
         Assert.Empty((await Send(new GetSuggestionQuery(suggestion.Id)))!.PossibleReports);
         Assert.Equal(1, (await QueueAsync()).TotalCount);
+    }
+
+    [Fact]
+    public async Task The_queue_names_each_call_and_report_it_shows_in_the_audit_log()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, new Row("26-0001") { Seq = "1" }, Needed("26-0002"));
+        var report = await StartAsync(Officer, "26-0001");
+        AsAdmin();
+        await ImportAsync(connection, new Row("26-0001") { Seq = "2", Received = "12/20/2026 13:45" });
+
+        As(Supervisor);
+        var items = (await QueueAsync()).Items;
+        Assert.Equal(2, items.Count);
+        var row = Assert.Single(Audit.Entries, e => e.UserId == Supervisor && e.RequestName == nameof(GetSuggestionsPageQuery));
+        Assert.Equal(
+            items.SelectMany(i => new[] { (AuditSubjects.InterfaceSuggestion, (Guid?)i.Id), (AuditSubjects.CallForService, i.CallId) })
+                .Append((AuditSubjects.Incident, report)).Order(),
+            row.Subjects.Select(s => (s.RecordType, s.RecordId)).Order());
+    }
+
+    [Fact]
+    public async Task A_voided_report_is_not_the_calls_and_leaves_the_suggestion_waiting()
+    {
+        var connection = await DispatchAsync();
+        await ImportAsync(connection, Needed("26-0001"));
+        var call = await StoredCallAsync("26-0001");
+        var started = await StartAsync(Officer, "26-0001");
+        await Send(new CreateIncidentCommand(Details() with { CFSNum = "26-0001" }));
+        var typed = (await ReportsAsync()).Single(r => r.Id != started);
+        AsAdmin();
+        Assert.Empty((await QueueAsync()).Items);
+
+        await OpenAsync(started);
+        await Send(new OpenIncidentCommand(typed.Id));
+        await Send(new VoidIncidentCommand(started, "Written in error."));
+        await Send(new VoidIncidentCommand(typed.Id, "Written in error."));
+        Assert.True(Assert.Single((await QueueAsync()).Items).CanAnswer);
+
+        As(Officer);
+        Assert.Equal(LinkCallToReportHandler.VoidedCode,
+            (await Assert.ThrowsAsync<DomainException>(() => Send(new LinkCallToReportCommand(call.Id, typed.Id)))).Code);
+        // Dispatch's next message finds it waiting still.
+        AsAdmin();
+        await ImportAsync(connection, Needed("26-0001") with { Seq = "2", Address = "700 Elm St" });
+        Assert.Equal((InterfaceSuggestionStatus.Waiting, "700 Elm St"), ((await StoredSuggestionAsync()).Status, Proposed(await StoredSuggestionAsync(), "address")));
     }
 
     [Fact]

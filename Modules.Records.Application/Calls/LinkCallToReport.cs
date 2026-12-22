@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Incidents.Commands.CreateIncident;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Interfaces;
 
@@ -35,6 +36,9 @@ public sealed class LinkCallToReportHandler(IApplicationDbContext db, ITenantPro
     /// <summary>The refusal of a report that does not carry the call's number.</summary>
     public const string OtherNumberCode = "call.link.other-number";
 
+    /// <summary>The refusal of a voided report, which is not the call's report.</summary>
+    public const string VoidedCode = "call.link.voided";
+
     public async Task Handle(LinkCallToReportCommand request, CancellationToken cancellationToken)
     {
         var call = await db.CallsForService.AsNoTracking().WhereVisibleTo(db.Access, db).FirstOrDefaultAsync(c => c.Id == request.CallId, cancellationToken)
@@ -43,6 +47,8 @@ public sealed class LinkCallToReportHandler(IApplicationDbContext db, ITenantPro
                        ?? throw new InvalidOperationException("Incident not found.");
         if (await db.CallIncidentLinks.AnyAsync(l => l.CallId == call.Id && l.IncidentId == incident.Id, cancellationToken))
             return;
+        if (incident.Status == RecordStatus.Voided)
+            throw new DomainException(VoidedCode, "The report is voided, so it can't be linked to a call.");
         if (!string.Equals(incident.CFSNum.Trim(), call.CallNumber, StringComparison.OrdinalIgnoreCase))
             throw new DomainException(OtherNumberCode, "The report doesn't have this call's number. Put the number on the report first, then link them.");
 

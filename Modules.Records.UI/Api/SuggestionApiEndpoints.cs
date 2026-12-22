@@ -72,7 +72,8 @@ public static class SuggestionApiEndpoints
             .WithSummary("Undo an accept")
             .WithDescription("Needs interface.review, and what the report's own screen needs to do the same: incident.write for a change, "
                 + "incident.delete for a report it made. A change puts back what the fields held, refused (422) once one of them was changed since "
-                + $"({UndoSuggestionHandler.ChangedSinceCode}) or the report is approved ({UndoSuggestionHandler.ApprovedCode}). A report it made "
+                + $"({UndoSuggestionHandler.ChangedSinceCode}), the report was approved ({UndoSuggestionHandler.ApprovedCode}) or the place it "
+                + $"had was deleted ({UndoSuggestionHandler.PlaceGoneCode}). A report it made "
                 + $"is deleted while it is a draft nothing was added to ({UndoSuggestionHandler.AddedToCode}).");
 
         api.MapGet("/incidents/{id:guid}/sources", async (Guid id, ISender sender, CancellationToken ct) =>
@@ -90,7 +91,7 @@ public static class SuggestionApiEndpoints
             .WithTags("Calls")
             .WithSummary("Say that a report written already is of this call")
             .WithDescription("Needs incident.write on the report, and the call visible to you. Only for a report that carries the call's own number "
-                + $"(422 {LinkCallToReportHandler.OtherNumberCode} otherwise): a link is never taken off, and from then on only who may read the "
+                + $"(422 {LinkCallToReportHandler.OtherNumberCode} otherwise) and is not voided ({LinkCallToReportHandler.VoidedCode}): a link is never taken off, and from then on only who may read the "
                 + "report sees the call. Nothing of the call goes into the report. Linked already is a 204 too.");
 
         return api;

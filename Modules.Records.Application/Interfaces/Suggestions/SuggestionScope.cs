@@ -25,9 +25,9 @@ internal static class SuggestionScope
     }
 
     /// <summary>
-    /// Those a person can still answer. One for a new report is settled once a report is started from its call another way, and
-    /// one for a change once its report is deleted or voided, without a word written on the suggestion: deleting that draft
-    /// opens the first again. What decides is read whatever the user may see, so the queue's count of those withheld is of the
+    /// Those a person can still answer. One for a new report is settled while a report started from its call another way, or linked
+    /// to it, stands, and one for a change once its report is deleted or voided, without a word written on the suggestion: deleting
+    /// or voiding that report opens the first again, and restoring this one the second. What decides is read whatever the user may see, so the queue's count of those withheld is of the
     /// ones that wait.
     /// </summary>
     public static IQueryable<InterfaceSuggestion> WhereOpen(this IQueryable<InterfaceSuggestion> query, RecordAccess access, IApplicationDbContext db)
@@ -36,7 +36,7 @@ internal static class SuggestionScope
         return query.Where(s =>
             (s.Status == InterfaceSuggestionStatus.Waiting || s.Status == InterfaceSuggestionStatus.BeingAccepted)
             && (s.Kind == InterfaceSuggestionKind.NewReport
-                ? !db.CallIncidentLinks.Any(l => l.CallId == s.CallId && reports.Any(i => i.Id == l.IncidentId))
+                ? !db.CallIncidentLinks.Any(l => l.CallId == s.CallId && reports.Any(i => i.Id == l.IncidentId && !i.Voided))
                 : reports.Any(i => i.Id == s.RecordId && !i.Voided)));
     }
 

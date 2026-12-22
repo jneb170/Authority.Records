@@ -49,6 +49,8 @@ public sealed class DraftAdditionsCoverageTests : SuggestionHarness
         [typeof(RecordAccessGrant)] = "kept from who took part in the record: its author, and those the other questions find",
         [typeof(JuvenileOnlyNameRecord)] = "kept from the people on the report, whose links write a contributor",
         [typeof(UserRecordChange)] = "whose recent work the report is (2.2), written with the change that makes a contributor",
+        [typeof(RecordOutput)] = "who printed or exported the draft (1.7): a record of the copy, kept whatever becomes of the draft",
+        [typeof(NameDescriptorEntry)] = "a person's own history: its subject is the name",
         [typeof(ReportFactsQueueEntry)] = "a request to the fact builder",
         [typeof(IncidentFact)] = "a report fact, written by the fact builder",
         [typeof(OffenseFact)] = "a report fact, written by the fact builder",
@@ -63,7 +65,7 @@ public sealed class DraftAdditionsCoverageTests : SuggestionHarness
         await using var db = CreateDb();
         var pointing = db.Model.GetEntityTypes()
             .Where(t => !t.ClrType.Name.EndsWith("ReadModel", StringComparison.Ordinal) && t.ClrType != typeof(Incident) && t.GetTableName() is not null)
-            .Where(t => t.GetProperties().Any(p => p.Name is "RecordId" || p.Name.EndsWith("IncidentId", StringComparison.Ordinal))
+            .Where(t => t.GetProperties().Any(p => p.Name is "RecordId" or "SubjectId" || p.Name.EndsWith("IncidentId", StringComparison.Ordinal))
                         || t.GetForeignKeys().Any(fk => fk.PrincipalEntityType.ClrType == typeof(Incident))
                         || (t.FindProperty("OwnerType") is not null && t.FindProperty("OwnerId") is not null))
             .DistinctBy(t => t.ClrType).ToList();

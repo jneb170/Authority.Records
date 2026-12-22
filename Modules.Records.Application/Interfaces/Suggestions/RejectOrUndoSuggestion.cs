@@ -23,7 +23,7 @@ public sealed record RejectSuggestionCommand(Guid SuggestionId, int Revision, In
 
 /// <summary>
 /// Undoes an accept (D16), as the person undoing. A change: the fields it changed are put back through the report's own save, refused
-/// once one of them differs from what the accept wrote, or the report was approved. A report it made: the draft is deleted by the
+/// once one of them differs from what the accept wrote, the place it held is gone, or the report was approved. A report it made: the draft is deleted by the
 /// command that deletes any, refused once it is no longer a draft or anything was added to it.
 /// </summary>
 [RequiresPermission(Permissions.InterfaceReview)]
@@ -61,8 +61,11 @@ public sealed class UndoSuggestionHandler(IApplicationDbContext db, ISender send
     /// <summary>The refusal once a field the accept changed says something else.</summary>
     public const string ChangedSinceCode = "interface.suggestion.undo-changed";
 
-    /// <summary>The refusal once the report is approved.</summary>
+    /// <summary>The refusal once the report is approved, or was since the accept, whatever became of the approval.</summary>
     public const string ApprovedCode = "interface.suggestion.undo-approved";
+
+    /// <summary>The refusal when the place the report held before was deleted since.</summary>
+    public const string PlaceGoneCode = "interface.suggestion.undo-place-gone";
 
     /// <summary>The refusal once the report it made is more than the draft it made.</summary>
     public const string AddedToCode = "interface.suggestion.undo-added-to";
@@ -83,15 +86,21 @@ public sealed class UndoSuggestionHandler(IApplicationDbContext db, ISender send
     private async Task PutBackAsync(InterfaceSuggestion suggestion, InterfaceRecordSource source, CancellationToken cancellationToken)
     {
         var report = await SuggestedReport.ReadAsync(sender, source.RecordId, cancellationToken);
-        if (report.ReviewStatus is ReviewStatuses.Approved or ReviewStatuses.Amended)
-            throw new DomainException(ApprovedCode, "The report is approved, so this can't be undone. Correct the report with an amendment.");
+        if (report.ReviewStatus is ReviewStatuses.Approved or ReviewStatuses.Amended
+            || await db.Incidents.AsNoTracking().WhereVisibleTo(db.Access)
+                .AnyAsync(i => i.Id == source.RecordId && i.ApprovedAtUtc >= source.AcceptedUtc, cancellationToken))
+            throw new DomainException(ApprovedCode, "The report was approved, so this can't be undone. Correct the report itself.");
         var now = SuggestedReport.FieldsOf(report);
         var changes = source.Changes;
         if (changes.Any(c => now.Text(c.Field) != c.After))
             throw new DomainException(ChangedSinceCode, "The report was changed after this was accepted, so it can't be undone. Correct the report itself.");
+        var before = now.PutBack(changes);
+        if (before.LocationId is { } place && place != now.LocationId
+            && !await db.Locations.AsNoTracking().AnyAsync(l => l.Id == place && l.JurisdictionId == suggestion.JurisdictionId, cancellationToken))
+            throw new DomainException(PlaceGoneCode, "The place the report had before was deleted, so this can't be undone. Correct the report itself.");
         // Against the version just compared, so a save made in between refuses this one.
         await SuggestedReport.SaveAsync(
-            sender, report, now.PutBack(changes), report.Version, new SuggestionStep(suggestion.Id, Undo: true), tenant.GetUserId(), logger, cancellationToken);
+            sender, report, before, report.Version, new SuggestionStep(suggestion.Id, Undo: true), tenant.GetUserId(), logger, cancellationToken);
     }
 
     private async Task DeleteDraftAsync(InterfaceSuggestion suggestion, InterfaceRecordSource source, CancellationToken cancellationToken)
@@ -114,7 +123,8 @@ internal static class DraftAdditions
     /// <summary>
     /// The first question covers what the report says, its people, property, narratives, files, charges and officers included: whoever
     /// changes any of it is written down as a contributor in the same save (<c>IncidentReviewFreeze</c>), and making the draft writes
-    /// none. The others are of the records that name a report without being part of what it says; <c>DraftAdditionsCoverageTests</c>
+    /// none. Correcting its number and moving it to another unit are supervisory acts that make nobody one, add nothing to it, and come
+    /// back with it when it is restored, so they don't stop an undo. The others are of the records that name a report without being part of what it says; <c>DraftAdditionsCoverageTests</c>
     /// fails when a new table names one and is not asked about here.
     /// </summary>
     public static async Task<bool> AnyAsync(IApplicationDbContext db, Guid incidentId, Guid callId, CancellationToken cancellationToken)

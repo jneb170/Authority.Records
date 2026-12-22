@@ -23,7 +23,7 @@ internal sealed record CallAsHeld(
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item><b>New report</b>: the call's disposition says a report is needed and no report is linked to it, deleted ones aside.
+/// <item><b>New report</b>: the call's disposition says a report is needed and no report is linked to it, deleted and voided ones aside.
 /// Made once for each time dispatch comes to say so: a call whose suggestion was answered makes no other until dispatch has said
 /// otherwise in between.</item>
 /// <item><b>Change to a report</b>: a value the report took from the call and still holds has changed: the call number, when the
@@ -31,7 +31,7 @@ internal sealed record CallAsHeld(
 /// and the caller and the remarks are neither compared nor mentioned (D11).</item>
 /// </list>
 /// One that waits while its question is settled (a report was started from the call, or the report a change is for was deleted) is kept
-/// in step with what dispatch says rather than withdrawn, because deleting or restoring that report opens it again
+/// in step with what dispatch says rather than withdrawn, because deleting, voiding or restoring that report can open it again
 /// (<see cref="SuggestionScope.WhereOpen"/>), and dispatch may never send another message of the call.
 /// </remarks>
 internal static class CallSuggestionWriter
@@ -81,7 +81,7 @@ internal static class CallSuggestionWriter
             return false;
         }
 
-        var settled = reports.Any(r => !r.Deleted);
+        var settled = reports.Any(r => !r.Deleted && r.Status != RecordStatus.Voided);
         var proposed = NewReportValues(call);
         if (waiting is not null)
             return waiting.Refresh(message, proposed, nowUtc) && !settled;

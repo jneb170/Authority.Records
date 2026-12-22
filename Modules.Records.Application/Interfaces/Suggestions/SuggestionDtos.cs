@@ -57,17 +57,29 @@ public sealed record SuggestionListItemDto(
     string? AnsweredBy,
     DateTime? AnsweredUtc,
     string? UndoneBy,
-    DateTime? UndoneUtc) : IAuditSubject
+    DateTime? UndoneUtc) : IAuditSubjects
 {
-    /// <summary>The suggestion, for the audit row of the queue that listed it (roadmap 1.4).</summary>
-    public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.InterfaceSuggestion, Id);
+    /// <summary>
+    /// For the audit row of what showed it (roadmap 1.4): the suggestion, the call, whose number, type, time and address are shown,
+    /// and the report it names. The suggestion's own id leads nowhere once it is gone with its call.
+    /// </summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects()
+    {
+        yield return AuditSubject.ById(AuditSubjects.InterfaceSuggestion, Id);
+        yield return AuditSubject.ById(AuditSubjects.CallForService, CallId);
+        if (IncidentId is { } incidentId)
+            yield return new AuditSubject(AuditSubjects.Incident, incidentId, RecordNumber);
+    }
 }
 
 /// <summary>
 /// One page of the review queue. <paramref name="Withheld"/> is how many of the agency's suggestions wait that the reader may not see
 /// (D14), whatever the page's filters; it says nothing else of them.
 /// </summary>
-public sealed record SuggestionPageDto(IReadOnlyList<SuggestionListItemDto> Items, int TotalCount, int PageNumber, int PageSize, int Withheld);
+public sealed record SuggestionPageDto(IReadOnlyList<SuggestionListItemDto> Items, int TotalCount, int PageNumber, int PageSize, int Withheld) : IAuditSubjects
+{
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Items.SelectMany(i => i.GetAuditSubjects());
+}
 
 /// <summary>How many suggestions wait: those the reader can answer, how many of them are overdue, and those they may not see.</summary>
 public sealed record SuggestionCountsDto(int Open, int Overdue, int Withheld);
@@ -99,13 +111,13 @@ public sealed record SuggestionDto(
     IReadOnlyList<SuggestedPlaceDto> PossiblePlaces) : IAuditSubjects
 {
     /// <summary>
-    /// Every record shown, beside the suggestion the request names: the report, and the reports and places found. A search sent from
-    /// inside a request leaves no row of its own (D4), so this one names what they found.
+    /// Every record shown: the suggestion's own, and the reports and places found. A search sent from inside a request leaves no row
+    /// of its own (D4), so this one names what they found.
     /// </summary>
     public IEnumerable<AuditSubject> GetAuditSubjects()
     {
-        if (Report is { } report)
-            yield return new AuditSubject(AuditSubjects.Incident, report.IncidentId, report.RecordNumber);
+        foreach (var subject in Suggestion.GetAuditSubjects())
+            yield return subject;
         foreach (var match in PossibleReports)
             yield return match.GetAuditSubject();
         foreach (var place in PossiblePlaces)
