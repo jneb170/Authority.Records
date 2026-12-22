@@ -69,11 +69,16 @@ const text: [string, string][] = [
   ['--status-archived-fg', '--status-archived-bg'],
   ['--status-voided-fg', '--status-voided-bg'],
   ['--lock-fg', '--lock-bg'],
+  // Test mode (roadmap 1G.0): the status mark, and the banner's chip.
+  ['--color-test', '--color-test-subtle'],
+  ['--color-on-test', '--color-test'],
 ];
 
 // Filled buttons are identified by their label (text pairs above), so --color-accent itself needs no 3:1 against the
 // canvas (WCAG 1.4.11 asks it only of what identifies a component); Night shift's light amber relies on that.
 const ui: [string, string][] = [
+  ['--color-test', '--color-canvas'],
+  ['--color-test', '--color-surface'],
   ['--color-accent-text', '--color-surface-sunken'],
   ['--color-warning', '--color-warning-subtle'],
   ['--color-danger', '--color-danger-subtle'],
