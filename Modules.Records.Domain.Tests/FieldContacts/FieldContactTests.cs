@@ -384,6 +384,29 @@ public sealed class FieldContactTests
             [.. IdentifierLeakAssert.SsnFragments("123-45-6789"), "D1234567", "ABC1234", "Sample", "Jordan", "Red cap", "store", "Matched", "Spoke", "waistband"]);
     }
 
+    // ---- Officers of record (A6: as an incident's) ----
+
+    [Fact]
+    public void A_contact_has_one_reporting_officer_of_the_agency_and_any_who_assisted_and_no_other_part()
+    {
+        Guid oscar = Guid.NewGuid(), olga = Guid.NewGuid();
+        var people = new Dictionary<Guid, OfficerIdentity> { [oscar] = new("Oscar Officer", "1234"), [olga] = new("Olga Officer", null) };
+        var owner = OfficerOwner.Of(Create());
+        Assert.Equal((RestrictableRecordTypes.FieldContact, Jurisdiction, Agency), (owner.Type, owner.JurisdictionId, owner.AgencyId));
+        Assert.Equal([OfficerOfRecordRoles.Reporting, OfficerOfRecordRoles.Assisting], OfficerOfRecordRoles.For(RestrictableRecordTypes.FieldContact));
+        OfficerChanges Apply(params OfficerChoice[] desired) => RecordOfficers.Apply(owner, [], desired, people, User, DateTime.UtcNow);
+        DomainException Refuse(params OfficerChoice[] desired) => Assert.Throws<DomainException>(() => Apply(desired));
+
+        var named = Apply(new(OfficerOfRecordRoles.Reporting, oscar), new(OfficerOfRecordRoles.Assisting, olga));
+        Assert.Equal([(OfficerOfRecordRoles.Reporting, oscar), (OfficerOfRecordRoles.Assisting, olga)],
+            named.Added.Select(o => (o.Role, o.UserId!.Value)));
+
+        Refuse(new OfficerChoice(OfficerOfRecordRoles.Arresting, oscar));
+        Assert.StartsWith("A field contact", Refuse(new(OfficerOfRecordRoles.Reporting, oscar), new(OfficerOfRecordRoles.Reporting, olga)).Message);
+        Refuse(new OfficerChoice(OfficerOfRecordRoles.Reporting, null, "Tom Trooper", "Texas DPS"));
+        Assert.Contains("a field contact", Refuse(new(OfficerOfRecordRoles.Reporting, oscar), new(OfficerOfRecordRoles.Assisting, oscar)).Message);
+    }
+
     // ---- The person role picklist ----
 
     [Fact]

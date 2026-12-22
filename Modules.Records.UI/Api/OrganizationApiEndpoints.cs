@@ -134,18 +134,24 @@ public static class OrganizationApiEndpoints
             .WithDescription("limited true with unitIds: only members of those units (and of units beneath them) hold the module's "
                 + "permissions; limited true with no units hides it from everyone; limited false lifts the limit. Core modules cannot be limited.");
 
-        api.MapPut("/records/{type}/{id:guid}/owning-unit", (string type, Guid id, SetOwningUnitRequest body, ISender sender,
+        api.MapPut("/records/{type}/{id:guid}/owning-unit", async Task<IResult> (string type, Guid id, SetOwningUnitRequest body, ISender sender,
                 IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
             {
                 var recordType = OwningUnitRecordType(type);
+                var move = new SetRecordOwningUnitCommand(recordType, id, body.UnitId);
+                // Field contacts have no lock routes yet (roadmap 1.17 PR 4a), so a refusal has no holder to name.
+                if (recordType == RestrictableRecordTypes.FieldContact)
+                {
+                    await sender.Send(move, ct);
+                    return TypedResults.NoContent();
+                }
                 // A lock refusal is the lock routes' 409, naming who has the record open.
-                return ApiRecordWrites.SendAsync(new SetRecordOwningUnitCommand(recordType, id, body.UnitId),
-                    LockedOwner(recordType, id, sender), sender, users, user, ct);
+                return await ApiRecordWrites.SendAsync(move, LockedOwner(recordType, id, sender), sender, users, user, ct);
             })
             .WithTags("Organization")
             .Produces(StatusCodes.Status204NoContent)
-            .WithSummary("Move an incident, arrest or citation to another of the agency's active units")
-            .WithDescription("type is incidents, arrests or citations. Needs records.route, at a scope that covers both the record and "
+            .WithSummary("Move an incident, arrest, citation or field contact to another of the agency's active units")
+            .WithDescription("type is incidents, arrests, citations or field-contacts. Needs records.route, at a scope that covers both the record and "
                 + "the new unit, and the record type's write permission; refused (409) while another user has the record open. "
                 + "Audited on the record.");
 
@@ -189,6 +195,7 @@ public static class OrganizationApiEndpoints
         "incidents" => InvolvementOwnerTypes.Incident,
         "arrests" => InvolvementOwnerTypes.Arrest,
         "citations" => InvolvementOwnerTypes.Citation,
+        "field-contacts" => RestrictableRecordTypes.FieldContact,
         _ => type,
     };
 }

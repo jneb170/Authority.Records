@@ -30691,6 +30691,15 @@
             "format": "date-time",
             "type": "string"
           },
+          "limitedTo": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -30702,7 +30711,8 @@
         "required": [
           "userId",
           "name",
-          "addedAtUtc"
+          "addedAtUtc",
+          "limitedTo"
         ],
         "type": "object"
       },
@@ -52119,7 +52129,7 @@
     },
     "/api/v1/court-orders/{id}/candidates": {
       "get": {
-        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role. Deleted records are proposed too. Beside them, otherRecords lists the person's warrants and the protection orders naming them, which no scope line can carry: each is shown to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless deleted, with its roles (Subject, Restrained, Protected), and decided by a set-aside alone (HandledByHand where the order reaches it and the agency deals with it outside the register). Each candidate has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown; a sealed record is neither shown nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it under otherPersonsRecordNote. Audited as a view of the order; the records are not named in the trail.",
+        "description": "Needs court-order.write and court-order.read. From the subject's name and date of birth and the matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to them; and the reports the person is on in any role. Deleted records are proposed too. Beside them, otherRecords lists the person's warrants, the protection orders naming them and the field contacts they are on (by name record, or by the name recorded on the contact), which no scope line can carry: each is shown to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless it is deleted and you may not see deleted ones, with its roles (Subject; Restrained, Protected; Contacted, Driver, Passenger, Companion), and decided by a set-aside alone (HandledByHand where the order reaches it and the agency deals with it outside the register). Each candidate has its reasons (Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it (suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, Undecided). A record you cannot open is counted in hiddenCount, never shown; a sealed record is neither shown nor counted. undecidedCount counts every undecided candidate, hidden ones included: the scope cannot be declared, nor the order closed as no records or cannot identify, while it is above nought. Without name.read every candidate is counted and none shown: the list is a search of the name index. juvenile marks a record whose line needs the adviser's instruction under juvenileNote; concernsOthers an incident or case whose removal whole needs it under sharedReportNote, or someone else's arrest or citation whose removal needs it under otherPersonsRecordNote. Audited as a view of the order; the records are not named in the trail.",
         "parameters": [
           {
             "in": "path",
@@ -52862,7 +52872,7 @@
     },
     "/api/v1/court-orders/{id}/set-aside": {
       "post": {
-        "description": "Needs court-order.write. records are up to 500 candidates or other records (recordType Arrest, Citation, Incident, Case, Warrant or ProtectionOrder, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a warrant or a protection order only (otherwise a 422 court-order.set-aside), with a note saying how and by whom it is dealt with outside the register. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
+        "description": "Needs court-order.write. records are up to 500 candidates or other records (recordType Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a warrant, a protection order or a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by whom it is dealt with outside the register. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
         "parameters": [
           {
             "in": "path",
@@ -67235,7 +67245,7 @@
     },
     "/api/v1/records/{type}/{id}/access-list": {
       "put": {
-        "description": "Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those assigned to it or to a unit beneath it, on the day they look. An entry a unit's default restriction wrote lets its members past that category only (limitedTo in the read), and stays as it is while the unit stays on the list.",
+        "description": "Needs record.restrict. Users of the caller's agency and its active units only; a unit covers those assigned to it or to a unit beneath it, on the day they look. An entry with limitedTo in the read lets its user or unit past those categories only: a unit's default restriction wrote it, or it came with a field contact from the record that was made from. It stays as it is while the user or unit stays on the list; to let them past everything the record carries, take them off in one request and name them again in another.",
         "parameters": [
           {
             "in": "path",
@@ -67278,7 +67288,7 @@
     },
     "/api/v1/records/{type}/{id}/owning-unit": {
       "put": {
-        "description": "type is incidents, arrests or citations. Needs records.route, at a scope that covers both the record and the new unit, and the record type's write permission; refused (409) while another user has the record open. Audited on the record.",
+        "description": "type is incidents, arrests, citations or field-contacts. Needs records.route, at a scope that covers both the record and the new unit, and the record type's write permission; refused (409) while another user has the record open. Audited on the record.",
         "parameters": [
           {
             "in": "path",
@@ -67313,7 +67323,7 @@
             "description": "No Content"
           }
         },
-        "summary": "Move an incident, arrest or citation to another of the agency's active units",
+        "summary": "Move an incident, arrest, citation or field contact to another of the agency's active units",
         "tags": [
           "Organization"
         ]
@@ -70100,7 +70110,7 @@
     },
     "/api/v1/units/{unitId}/default-restriction": {
       "put": {
-        "description": "category Sensitive or Internal restricts every incident, arrest and citation created afterwards with the unit as its owning unit, with the unit on its access list for that category only; a null or empty category clears it. A reason is required either way. Records already created keep what they carry. Needs record.restrict and, by role, the permission of the category set and of the one it replaces or clears (403 otherwise).",
+        "description": "category Sensitive or Internal restricts every incident, arrest, citation and field contact created afterwards with the unit as its owning unit, with the unit on its access list for that category only; a null or empty category clears it. A reason is required either way. Records already created keep what they carry. Needs record.restrict and, by role, the permission of the category set and of the one it replaces or clears (403 otherwise).",
         "parameters": [
           {
             "in": "path",

@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Officers;
 /// <list type="bullet">
 /// <item>an active user of the agency (one who works in it, as its user directory lists them), or the user saving;</item>
 /// <item>the officer who answers for the record (the reporting or arresting officer) holds the record's write permission
-/// (<c>incident.write</c>, <c>arrest.write</c>) in the agency, since being named lets them work on it as its writer does (the
+/// (<c>incident.write</c>, <c>arrest.write</c>, <c>fieldcontact.write</c>) in the agency, since being named lets them work on it as its writer does (the
 /// <see cref="Domain.Common.RecordAccessReason.OfficerOfRecord"/> grant);</item>
 /// <item>and, on a restricted record, an answering officer who could not see it already is refused: a grant is never a way
 /// to come to see a record (D21), so naming someone does not open a restricted record to them. The refusal reads as the one
@@ -128,11 +128,15 @@ public sealed class OfficersOfRecordWriter(
                     // qualifies for the record is not known yet: another user is named in a save that keeps what it reads. The
                     // refusal is the same whoever is named, so it tells the writer nothing of a colleague's access.
                     if (mayBecomeJuvenile)
-                        throw owner.Type == RestrictableRecordTypes.Arrest
-                            ? new DomainException("officers.arresting.date-changed",
-                                "Change the arrest's date, arrestee or linked reports and who the arresting officer is in separate saves: save those first, then name the arresting officer.")
-                            : new DomainException("officers.reporting.date-changed",
-                                "Change when it happened and who the reporting officer is in separate saves: save the time first, then name the reporting officer.");
+                        throw owner.Type switch
+                        {
+                            RestrictableRecordTypes.Arrest => new DomainException("officers.arresting.date-changed",
+                                "Change the arrest's date, arrestee or linked reports and who the arresting officer is in separate saves: save those first, then name the arresting officer."),
+                            RestrictableRecordTypes.FieldContact => new DomainException("officers.reporting.date-changed",
+                                "Change when the contact happened or who was contacted and who the reporting officer is in separate saves: save those first, then name the reporting officer."),
+                            _ => new DomainException("officers.reporting.date-changed",
+                                "Change when it happened and who the reporting officer is in separate saves: save the time first, then name the reporting officer."),
+                        };
                     await EnsureMayAnswerAsync(db, owner, user, cancellationToken);
                 }
                 identities[userId] = new OfficerIdentity(user.DisplayName, badges.GetValueOrDefault(userId));
@@ -149,20 +153,29 @@ public sealed class OfficersOfRecordWriter(
 
     /// <summary>
     /// The officer who answers for a record works on it as its writer does: they hold its write permission in the agency
-    /// (<c>incident.write</c>, <c>arrest.write</c>), and on a restricted record they already qualify for what it carries
+    /// (<c>incident.write</c>, <c>arrest.write</c>, <c>fieldcontact.write</c>), and on a restricted record they already qualify for what it carries
     /// (D21). One refusal for both, naming no restriction.
     /// </summary>
     private async Task EnsureMayAnswerAsync(IApplicationDbContext db, OfficerOwner owner, AgencyUserDto user, CancellationToken cancellationToken)
     {
         bool IsInRole(string role) => user.Roles.Contains(role, StringComparer.Ordinal);
-        var isArrest = owner.Type == RestrictableRecordTypes.Arrest;
-        if (!roles!.IsGranted(owner.AgencyId, user.UserId, isArrest ? Permissions.ArrestWrite : Permissions.IncidentWrite, IsInRole)
+        var write = owner.Type switch
+        {
+            RestrictableRecordTypes.Arrest => Permissions.ArrestWrite,
+            RestrictableRecordTypes.FieldContact => Permissions.FieldContactWrite,
+            _ => Permissions.IncidentWrite,
+        };
+        if (!roles!.IsGranted(owner.AgencyId, user.UserId, write, IsInRole)
             || !await SeesRestrictionsAsync(db, owner, user.UserId, cancellationToken))
-            throw isArrest
-                ? new DomainException("officers.arresting.cannot-act",
-                    $"{user.DisplayName} cannot be the arresting officer: they may not work on this arrest.")
-                : new DomainException("officers.reporting.cannot-act",
-                    $"{user.DisplayName} cannot be the reporting officer: they may not work on this report.");
+            throw owner.Type switch
+            {
+                RestrictableRecordTypes.Arrest => new DomainException("officers.arresting.cannot-act",
+                    $"{user.DisplayName} cannot be the arresting officer: they may not work on this arrest."),
+                RestrictableRecordTypes.FieldContact => new DomainException("officers.reporting.cannot-act",
+                    $"{user.DisplayName} cannot be the reporting officer: they may not work on this field contact."),
+                _ => new DomainException("officers.reporting.cannot-act",
+                    $"{user.DisplayName} cannot be the reporting officer: they may not work on this report."),
+            };
     }
 
     /// <summary>True when the record carries no restriction, or <paramref name="userId"/> qualifies for those it does.</summary>
@@ -171,19 +184,24 @@ public sealed class OfficersOfRecordWriter(
         if (!await db.RestrictedRecords.AnyAsync(r => r.RecordId == owner.Id && r.Restrictions != 0, cancellationToken))
             return true;
         var access = await AccessOfAsync(db, owner, userId, cancellationToken);
-        return owner.Type == RestrictableRecordTypes.Arrest
-            ? await db.ArrestReadModels.Where(a => a.Id == owner.Id)
+        return owner.Type switch
+        {
+            RestrictableRecordTypes.Arrest => await db.ArrestReadModels.Where(a => a.Id == owner.Id)
                 .WhereRestrictionsAllow(access, a => a.Id, a => a.OwningUnitId)
-                .AnyAsync(cancellationToken)
-            : await db.IncidentReadModels.Where(i => i.Id == owner.Id)
+                .AnyAsync(cancellationToken),
+            RestrictableRecordTypes.FieldContact => await db.FieldContactReadModels.Where(c => c.Id == owner.Id)
+                .WhereRestrictionsAllow(access, c => c.Id, c => c.OwningUnitId)
+                .AnyAsync(cancellationToken),
+            _ => await db.IncidentReadModels.Where(i => i.Id == owner.Id)
                 .WhereRestrictionsAllow(access, i => i.Id, i => i.OwningUnitId)
-                .AnyAsync(cancellationToken);
+                .AnyAsync(cancellationToken),
+        };
     }
 
     private async Task<RecordAccess> AccessOfAsync(IApplicationDbContext db, OfficerOwner owner, Guid userId, CancellationToken cancellationToken) =>
         (await userAccess!.ForAsync(owner.AgencyId, userId, cancellationToken))
         .WithRestrictionSources(db.RestrictedRecords, db.RecordAccessGrants, db.RecordAccessListEntries,
-            recordUnits: new RecordUnitSources(db.IncidentReadModels, db.ArrestReadModels, db.CitationReadModels));
+            recordUnits: new RecordUnitSources(db.IncidentReadModels, db.ArrestReadModels, db.CitationReadModels, db.FieldContactReadModels));
 
     /// <summary>
     /// The user creating a citation as its issuing officer (post-MVP item 1, PR 2; the Patrol review's P23): their account's

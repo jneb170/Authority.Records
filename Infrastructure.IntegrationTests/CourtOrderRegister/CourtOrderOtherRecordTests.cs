@@ -1,5 +1,6 @@
 using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.MasterIndices;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
@@ -13,6 +14,7 @@ using Modules.Records.Application.Warrants.Queries;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Domain.Warrants;
 
@@ -296,5 +298,107 @@ public sealed class CourtOrderOtherRecordTests : MasterIndexHarness
         Assert.Equal("court-order.scope", noRecords.Code);
         await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
         Assert.Equal(CourtOrders.Scoped, (await Send(new GetCourtOrderQuery(logged.Id)))!.Status);
+    }
+
+    /// <summary>A field contact (roadmap 1.17) the clerk recorded, saved directly: no request writes one before 1.17 PR 4a.</summary>
+    private async Task<FieldContact> ContactAsync(params FieldContactPersonInput[] persons)
+    {
+        var place = await CreateLocationAsync("Main " + Guid.NewGuid().ToString("N")[..6]);
+        var contact = TestFieldContacts.New(JurisdictionId, AgencyA, place, UserA, persons);
+        await using var db = CreateDb();
+        db.FieldContacts.Add(contact);
+        await db.SaveChangesAsync();
+        return contact;
+    }
+
+    private async Task<Name> NameRecordAsync(string last, string first, DateTime birth)
+    {
+        var id = await CreateNameAsync(last, first, birth);
+        await using var db = CreateDb();
+        return await db.Names.AsNoTracking().SingleAsync(n => n.Id == id);
+    }
+
+    [Fact]
+    public async Task The_field_contacts_that_name_the_person_are_listed_deleted_ones_too_and_decided_before_the_scope()
+    {
+        var person = await NameRecordAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var stranger = await NameRecordAsync("Brackenridge", "Ottoline", new DateTime(1960, 2, 2));
+        var contacted = await ContactAsync(TestFieldContacts.Named(stranger, UserA, FieldContactPersonRole.Driver),
+            TestFieldContacts.Named(person, UserA, FieldContactPersonRole.Passenger));
+        // A stop recorded from a citation with no name record keeps the driver's copy only.
+        var byCopy = await ContactAsync(TestFieldContacts.Named(person, UserA, FieldContactPersonRole.Driver) with { NameId = null });
+        var deleted = await ContactAsync(TestFieldContacts.Named(person, UserA));
+        await ContactAsync(TestFieldContacts.Named(stranger, UserA), TestFieldContacts.Unidentified(20, 30));
+        await using (var db = CreateDb())
+        {
+            (await db.FieldContacts.SingleAsync(c => c.Id == deleted.Id)).SoftDelete(UserA, "Entered twice");
+            await db.SaveChangesAsync();
+        }
+
+        var logged = await LogAsync();
+        var found = await CandidatesAsync(logged.Id);
+        Assert.Empty(found.Candidates);
+        Assert.All(found.OtherRecords, o => Assert.Equal(CourtOrders.FieldContactRecord, o.RecordType));
+        Assert.Equal(new HashSet<Guid> { contacted.Id, byCopy.Id, deleted.Id }, found.OtherRecords.Select(o => o.RecordId).ToHashSet());
+        var item = Assert.Single(found.OtherRecords, o => o.RecordId == contacted.Id);
+        Assert.Equal([nameof(FieldContactPersonRole.Passenger)], item.Roles);
+        Assert.Equal([person.Id], item.PersonNameIds);
+        Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow.Date.AddDays(-2)), item.On); // the day at the agency
+        Assert.True(item.RecordNumber >= 70000);
+        var copied = Assert.Single(found.OtherRecords, o => o.RecordId == byCopy.Id);
+        Assert.Equal([nameof(FieldContactPersonRole.Driver)], copied.Roles);
+        Assert.Empty(copied.PersonNameIds);
+        Assert.NotNull(Assert.Single(found.OtherRecords, o => o.RecordId == deleted.Id).On); // the clerk may see deleted contacts
+
+        // One who may not is shown a deleted one by its number alone (D30).
+        ActWith(new HashSet<string>(Clerk.Except([Permissions.FieldContactDelete])));
+        var byNumber = Assert.Single((await CandidatesAsync(logged.Id)).OtherRecords, o => o.RecordId == deleted.Id);
+        Assert.Null(byNumber.On);
+        Assert.NotNull(byNumber.RecordNumber);
+
+        // Never a scope line, and the scope waits until each is decided.
+        ActWith(Clerk);
+        await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new AddCourtOrderScopeLineCommand(logged.Id, null, CourtOrders.FieldContactRecord, contacted.Id, CourtOrders.Remove)));
+        const string byHand = "The records supervisor takes the person off each contact.";
+        await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null,
+            [new(CourtOrders.FieldContactRecord, contacted.Id), new(CourtOrders.FieldContactRecord, byCopy.Id)], CourtOrders.HandledByHand, byHand));
+        var undecided = await Assert.ThrowsAsync<DomainException>(() => Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null)));
+        Assert.Equal("court-order.candidates-undecided", undecided.Code);
+        await Send(new SetAsideCourtOrderCandidatesCommand(logged.Id, null, [new(CourtOrders.FieldContactRecord, deleted.Id)],
+            CourtOrders.HandledByHand, byHand));
+        Assert.Equal(0, (await CandidatesAsync(logged.Id)).UndecidedCount);
+        await Send(new DeclareCourtOrderScopeCompleteCommand(logged.Id, null));
+        Assert.Equal(CourtOrders.Scoped, (await Send(new GetCourtOrderQuery(logged.Id)))!.Status);
+    }
+
+    [Fact]
+    public async Task A_field_contact_the_clerk_cannot_open_is_counted_never_shown_nor_set_aside_by_them_and_a_sealed_one_is_neither()
+    {
+        var person = await NameRecordAsync("Quillfeather", "Marlowe", SubjectBirth);
+        var contact = await ContactAsync(TestFieldContacts.Named(person, UserA), TestFieldContacts.Unidentified(12, 14, FieldContactPersonRole.Companion));
+        var logged = await LogAsync();
+
+        // Juvenile, for the child beside the person; and read by nobody without the contacts' read.
+        foreach (var without in new[] { Permissions.RestrictedJuvenile, Permissions.FieldContactRead })
+        {
+            ActAs(Supervisor, AgencyA);
+            ActWith(new HashSet<string>(Clerk.Except([without])));
+            var found = await CandidatesAsync(logged.Id);
+            Assert.Empty(found.OtherRecords);
+            Assert.Equal((1, 1), (found.HiddenCount, found.HiddenUndecidedCount));
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new SetAsideCourtOrderCandidatesCommand(
+                logged.Id, null, [new(CourtOrders.FieldContactRecord, contact.Id)], CourtOrders.DifferentPerson)));
+            Assert.Equal("Record not found.", refused.Message);
+        }
+
+        // A sealed contact is neither listed nor counted (D25).
+        await using (var db = CreateDb())
+            await db.Set<RestrictedRecord>().Where(r => r.RecordId == contact.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Restrictions, (int)RecordRestrictions.Sealed));
+        ActWith(Clerk);
+        var none = await CandidatesAsync(logged.Id);
+        Assert.Empty(none.OtherRecords);
+        Assert.Equal((0, 0), (none.UndecidedCount, none.HiddenCount));
     }
 }

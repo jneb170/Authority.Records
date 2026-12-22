@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -279,6 +280,28 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
         // Written around the roles command, so drop the agency's cached roles as it does.
         using var scope = Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<IAgencyRolePermissions>().Invalidate(agencyId);
+    }
+
+    /// <summary>
+    /// Test arrangement only: a field contact (roadmap 1.17) <paramref name="author"/> recorded in <paramref name="agencyId"/>,
+    /// saved directly: no request writes one before 1.17 PR 4a.
+    /// </summary>
+    public async Task<Guid> AddFieldContactAsync(Guid agencyId, Guid author, params Modules.Records.Domain.Entities.FieldContactPersonInput[] persons)
+    {
+        await using var connection = new SqliteConnection(AppConnection);
+        await connection.OpenAsync();
+        await using var db = new global::Shared.Infrastructure.Persistence.AppDbContext(
+            new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<global::Shared.Infrastructure.Persistence.AppDbContext>()
+                .UseSqlite(connection).Options,
+            new FixedTenant(JurisdictionId, agencyId),
+            new NoDispatch());
+        var place = new Modules.Records.Domain.Entities.Location(JurisdictionId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin");
+        db.Locations.Add(place);
+        await db.SaveChangesAsync();
+        var contact = TestFieldContacts.New(JurisdictionId, agencyId, place.Id, author, persons);
+        db.FieldContacts.Add(contact);
+        await db.SaveChangesAsync();
+        return contact.Id;
     }
 
     /// <summary>

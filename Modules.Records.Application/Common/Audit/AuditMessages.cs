@@ -1,4 +1,5 @@
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.Application.Common.Audit;
 
@@ -71,8 +72,8 @@ public static class AuditMessages
 
     private static string Name(AuditSubject subject) =>
         subject.RecordNumber is { } number
-            ? $"{subject.RecordType.ToLowerInvariant()} {number}"
-            : subject.RecordType.ToLowerInvariant();
+            ? $"{RestrictableRecordTypes.Noun(subject.RecordType)} {number}"
+            : RestrictableRecordTypes.Noun(subject.RecordType);
 
     private static string Humanize(string requestName)
     {
