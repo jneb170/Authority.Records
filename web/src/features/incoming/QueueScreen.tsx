@@ -176,7 +176,7 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
         title="Incoming review"
         meta="Nothing from another system changes a report until a person accepts it"
         actions={
-          <Link className={styles.secondaryLink} to="/calls/import" search={{}}>
+          <Link className={styles.secondaryLink} to="/calls/import" search={{}} onClick={stayWhileAnswering}>
             Import a file
           </Link>
         }
@@ -188,6 +188,7 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
             key={`${answer.kind} ${answer.title}`}
             answer={answer}
             onDismiss={() => setAnswer(undefined)}
+            onLeave={stayWhileAnswering}
           />
         </div>
       )}
@@ -351,7 +352,15 @@ function ItemText({ item: s, view, now }: { item: SuggestionItem; view: View; no
 }
 
 /** What was done, with the way to the report and to undoing it. */
-function AnswerNotice({ answer, onDismiss }: { answer: Answer; onDismiss: () => void }) {
+function AnswerNotice({
+  answer,
+  onDismiss,
+  onLeave,
+}: {
+  answer: Answer;
+  onDismiss: () => void;
+  onLeave: (event: MouseEvent) => void;
+}) {
   if (answer.kind === 'accepted') {
     const { accepted } = answer;
     const isNew = accepted.kind === 'NewReport';
@@ -368,6 +377,7 @@ function AnswerNotice({ answer, onDismiss }: { answer: Answer; onDismiss: () => 
               to="/incidents/$incidentId"
               params={{ incidentId: accepted.incidentId }}
               search={{}}
+              onClick={onLeave}
             >
               Open {accepted.recordNumber ? `incident ID ${accepted.recordNumber}` : 'the report'}
             </Link>
@@ -375,7 +385,10 @@ function AnswerNotice({ answer, onDismiss }: { answer: Answer; onDismiss: () => 
               className={styles.secondaryLink}
               to="/incoming"
               search={{ view: 'Accepted', item: accepted.suggestionId }}
-              onClick={onDismiss}
+              onClick={(event) => {
+                onLeave(event);
+                if (!event.defaultPrevented) onDismiss();
+              }}
             >
               Look at it again or undo it
             </Link>

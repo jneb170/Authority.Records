@@ -7,6 +7,7 @@
 //     the POST's answer, which carries the number the agency generated for a blank one; the snapshot is left out
 //     (atTimeOfName null), so the server keeps the one it copied.
 // The POST is never repeated: whatever happens after it, the arrest exists.
+import { yesNoValue } from '../../components/ChoiceField';
 import { z } from 'zod';
 import type { AgencySettings } from '../../api/agency';
 import type { components } from '../../api/schema.gen';
@@ -37,6 +38,8 @@ export const newArrestSchema = (ctx: { zone: string; modes: TimeModes }) =>
       // A date and time (datetime-local), or only a date when the time is unknown.
       arrestedAt: z.string(),
       arrestedAtChoice: z.enum(['earlier', 'later']).optional(),
+      /** From a motor vehicle stop (1.17, A5): 'yes', 'no' or '' while not answered. */
+      fromMotorVehicleStop: z.string(),
     })
     .superRefine((v, issue) => {
       const add = (path: 'arrestedAt' | 'arrestedAtChoice', message: string) =>
@@ -76,6 +79,7 @@ export const newArrestLabels: Record<keyof NewArrestValues, string> = {
   timeUnknown: 'Time unknown',
   arrestedAt: 'Arrested at',
   arrestedAtChoice: 'Which time',
+  fromMotorVehicleStop: 'From a motor vehicle stop',
 };
 
 /** CreateArrestCommandValidator's and SaveArrestPageCommandValidator's names, lower-cased last segment. */
@@ -86,6 +90,7 @@ export const newArrestServerFields: Record<string, keyof NewArrestValues> = {
   locationid: 'locationId',
   arrestedat: 'arrestedAt',
   arrestedatchoice: 'arrestedAtChoice',
+  frommotorvehiclestop: 'fromMotorVehicleStop',
 };
 
 /** The form's starting values: now, on the agency's clock. */
@@ -97,6 +102,7 @@ export const newArrestDefaults = (zone: string, now = Date.now()): NewArrestValu
   timeUnknown: false,
   arrestedAt: toLocalInput(now, zone),
   arrestedAtChoice: undefined,
+  fromMotorVehicleStop: '',
 });
 
 /**
@@ -111,6 +117,7 @@ export const nextArrestDefaults = (zone: string, previous: NewArrestValues, now 
   timeUnknown: previous.timeUnknown,
   arrestedAt: previous.arrestedAt,
   arrestedAtChoice: previous.arrestedAtChoice,
+  fromMotorVehicleStop: previous.fromMotorVehicleStop,
 });
 
 /** The user's answer for a repeated hour, sent only when the agency asks (otherwise its setting applies). */
@@ -139,6 +146,7 @@ export function toCreateRequest(
     incidentRecordNumbers: incidents.map((i) => i.recordNumber),
     primaryIncidentId: picks.primary?.id ?? null,
     locationId: v.locationId || null,
+    fromMotorVehicleStop: yesNoValue(v.fromMotorVehicleStop),
   } satisfies CreateArrestRequest;
 }
 
@@ -174,7 +182,7 @@ export function toFollowUpRequest(
     refreshAtTimeOfName: false,
     // Post-MVP item 1: null keeps the officers the create named (the creator as arresting officer).
     officers: null,
-    // Roadmap 1.17 PR 5: null keeps the answer; PR 8a asks the question on the form.
+    // Null keeps the answer the create took.
     fromMotorVehicleStop: null,
   } satisfies Required<UpdateArrestRequest>;
 }

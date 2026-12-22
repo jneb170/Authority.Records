@@ -190,7 +190,7 @@ public sealed class InterfaceCrosswalkEntry : AggregateRoot, IMultiTenant, IAgen
 
     /// <summary>
     /// A message carrying it was held because it has no answer yet. One that only repeats a message held before
-    /// (<paramref name="repeat"/>) keeps the value listed (<see cref="LastHeldUtc"/>) and is not counted again.
+    /// (<paramref name="repeat"/>) keeps the value listed (<see cref="LastHeldUtc"/>, which never goes back) and is not counted again.
     /// </summary>
     public void Held(DateTime atUtc, bool repeat = false)
     {
@@ -199,7 +199,8 @@ public sealed class InterfaceCrosswalkEntry : AggregateRoot, IMultiTenant, IAgen
         if (!repeat && TimesHeld < int.MaxValue)
             TimesHeld++;
         FirstHeldUtc ??= atUtc;
-        LastHeldUtc = atUtc;
+        if (LastHeldUtc is not { } last || last < atUtc)
+            LastHeldUtc = atUtc;
     }
 
     /// <summary>

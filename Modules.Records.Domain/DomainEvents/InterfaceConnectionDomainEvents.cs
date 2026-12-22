@@ -17,3 +17,8 @@ public sealed record InterfaceConnectionChangedDomainEvent(
 /// <summary>A connection moved from one status to another: to test, live, paused or retired.</summary>
 public sealed record InterfaceConnectionStatusChangedDomainEvent(
     Guid ConnectionId, Guid AgencyId, string ConnectionName, InterfaceConnectionStatus From, InterfaceConnectionStatus To) : DomainEvent;
+
+/// <summary>A person had a connection's messages of one cause processed again (PR 9): the cause and how many, never what they carry.</summary>
+public sealed record InterfaceMessagesSentBackDomainEvent(
+    Guid ConnectionId, Guid AgencyId, string ConnectionName, bool TestMode, InterfaceMessageOutcome Outcome, InterfaceHeldCause HeldCause,
+    int Messages) : DomainEvent;

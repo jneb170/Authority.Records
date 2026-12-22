@@ -34,6 +34,15 @@ public abstract class AggregateRoot : Entity
     protected void AddDomainEvent(IDomainEvent @event)
     {
         Version++;
+        AddEventWithoutChange(@event);
+    }
+
+    /// <summary>
+    /// Adds an event about the record that changes nothing of it, so <see cref="Version"/> stays and whoever has it open may still
+    /// save. The caller marks the row changed (<c>TouchConcurrencyToken</c>): only a saved row's events are stored.
+    /// </summary>
+    protected void AddEventWithoutChange(IDomainEvent @event)
+    {
         if (@event is DomainEvent domainEvent)
         {
             domainEvent.AggregateId = Id;

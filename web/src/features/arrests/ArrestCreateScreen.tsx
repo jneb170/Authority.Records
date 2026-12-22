@@ -66,6 +66,7 @@ import { PicklistField } from './PicklistField';
 import { useAnnouncement } from './useAnnouncement';
 import { formatWallDate } from './wallClock';
 import { ArrestWarrants } from '../warrants/ArrestWarrants';
+import { StopQuestion } from '../field-contacts/StopQuestion';
 import styles from './arrests.module.css';
 import { focusWhenPresent } from '../../components/focusAfterDialog';
 
@@ -527,6 +528,7 @@ function ArrestCreateForm({ settings, incidentId }: { settings: AgencySettings; 
                 description={arrestTypeRequired && !typedType ? arrestTypeDraftWarning : undefined}
               />
             )}
+            <StopQuestion formId={formId} control={control} name="fromMotorVehicleStop" className={styles.wide} />
           </div>
           {can.locations && (
             <LocationPicker

@@ -121,6 +121,8 @@ public static class InterfaceApiEndpoints
         connections.MapInterfaceMappingApi();
         // Files uploaded to a connection, and what became of them (PR 5a).
         interfaces.MapInterfaceFileApi(connections);
+        // What became of the messages, "process again" and the alert (PR 9).
+        interfaces.MapInterfaceMessageApi(connections);
 
         return interfaces;
     }
@@ -134,6 +136,7 @@ public static class InterfaceApiEndpoints
         options.Converters.Add(new JsonStringEnumConverter<InterfaceSystemKind>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceTransport>());
         options.Converters.Add(new JsonStringEnumConverter<InterfaceMessageOutcome>());
+        InterfaceMessageApiEndpoints.AddJsonConverters(options);
         InterfaceMappingApiEndpoints.AddJsonConverters(options);
     }
 

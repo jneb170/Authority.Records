@@ -16,7 +16,7 @@ export const maxAssisting = 20;
 /** What a record calls its officers (OfficerOfRecordRoles.For): the one who answers for it, and whether it has a driver. */
 export interface OfficerParts {
   /** The record the officers are on, which says whose list of officers to offer (officerChoicesQuery). */
-  record: 'incident' | 'arrest';
+  record: 'incident' | 'arrest' | 'field-contact';
   /** The role that answers for the record, works on it as its writer does and is never taken off, only replaced. */
   answering: typeof OfficerRoles.reporting | typeof OfficerRoles.arresting;
   answeringLabel: string;
@@ -25,6 +25,8 @@ export interface OfficerParts {
   transporting: boolean;
   /** "report" or "arrest", as a sentence names the record. */
   noun: string;
+  /** The answering officer is shown and not chosen here (a new field contact is its writer's). */
+  answeringFixed?: boolean;
 }
 
 export const incidentOfficerParts: OfficerParts = {
@@ -44,6 +46,17 @@ export const arrestOfficerParts: OfficerParts = {
   transporting: true,
   noun: 'arrest',
 };
+
+/** A field contact's (roadmap 1.17). `mayName` is false where its reporting officer cannot be changed now. */
+export const fieldContactOfficerParts = (mayName: boolean): OfficerParts => ({
+  record: 'field-contact',
+  answering: OfficerRoles.reporting,
+  answeringLabel: 'Reporting officer',
+  answeringDescription: 'Answers for the contact and works on it as its writer does. Defaults to whoever created it.',
+  transporting: false,
+  noun: 'contact',
+  answeringFixed: !mayName,
+});
 
 /** The longest name, agency and badge the server keeps (OfficerOfRecord, Personnel). */
 export const officerLimits = { name: 120, agency: 120, badge: 20 } as const;

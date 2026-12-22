@@ -23,8 +23,8 @@ namespace Modules.Records.UI.Demo;
 /// <item>the motor vehicle stop the seeded stop sign citation was written on, linked to it, with its stop data.</item>
 /// </list>
 /// Each is submitted by its reporting officer, so a supervisor who signs in can review the one that waits. Built with the domain
-/// factory and the aggregate's methods, as the warrants are, so the seed runs while the module is still switched off
-/// (<see cref="DemoModules.WithoutScreens"/>). Everyone in them is synthetic. Runs once per agency.
+/// factory and the aggregate's methods, as the warrants are, so the seed runs also where the module is switched off
+/// (<c>Demo:DisabledModules</c>). Everyone in them is synthetic. Runs once per agency.
 /// </summary>
 internal static class DemoFieldContacts
 {

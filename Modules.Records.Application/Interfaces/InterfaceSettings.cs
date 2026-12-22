@@ -20,6 +20,7 @@ public sealed record InterfaceSettings(
     int KeyLifetimeDays,
     int SendTries,
     int NoAnswerAlertMinutes,
+    int AlertDays,
     int QueueFlagMinutes,
     bool SecondPersonActivates)
 {
@@ -33,6 +34,7 @@ public sealed record InterfaceSettings(
         settings.EffectiveInt(ConfigurationKeys.InterfaceKeyLifetimeDays),
         settings.EffectiveInt(ConfigurationKeys.InterfaceSendTries),
         settings.EffectiveInt(ConfigurationKeys.InterfaceNoAnswerAlertMinutes),
+        settings.EffectiveInt(ConfigurationKeys.InterfaceAlertDays),
         settings.EffectiveInt(ConfigurationKeys.InterfaceQueueFlagMinutes),
         string.Equals(settings.Effective(ConfigurationKeys.InterfaceSecondPersonActivates), AttachmentSettingValues.On, StringComparison.Ordinal));
 }

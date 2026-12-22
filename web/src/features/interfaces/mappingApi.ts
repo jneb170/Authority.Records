@@ -88,6 +88,8 @@ export const crosswalksQuery = (id: string) =>
     queryKey: mappingKeys.crosswalks(id),
     queryFn: ({ signal }) =>
       unwrap(() => api.GET('/api/v1/interfaces/connections/{id}/crosswalks', { params: { path: { id } }, signal })),
+    // A message held a moment ago has put its codes on these lists, and what says so leads here: never from the cache.
+    refetchOnMount: 'always',
   });
 
 export const startDraft = (id: string, type: TypeRef, copyFromMappingId?: string) =>

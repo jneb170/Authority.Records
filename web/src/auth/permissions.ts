@@ -66,8 +66,10 @@ export const Permissions = {
   warrantValidate: 'warrant.validate',
   warrantConfidential: 'warrant.confidential',
   warrantDelete: 'warrant.delete',
-  // Field contacts (roadmap 1.17): their screens come with PR 8a; moving a link to another name asks for the write.
+  // Field contacts (roadmap 1.17): stops, detentions and other contacts. Moving a link to another name asks for the write.
+  fieldContactRead: 'fieldcontact.read',
   fieldContactWrite: 'fieldcontact.write',
+  fieldContactDelete: 'fieldcontact.delete',
   // Reports (roadmap 1.21, D27): run the standard reports and the analytics page; figures per officer or investigator;
   // the builder; and outputs released outside the agency.
   reportsRun: 'reports.run',
@@ -87,11 +89,12 @@ export const Permissions = {
   recordRestrict: 'record.restrict',
   restrictedSensitive: 'restricted.sensitive',
   restrictedInternal: 'restricted.internal',
-  // The interface engine (roadmap 1G.0): see the connections; set one up; turn one on, pause or retire it; open what a
-  // message (or a mapping's sample) carries.
+  // The interface engine (roadmap 1G.0): see the connections and what became of their messages; set one up; turn one on,
+  // pause or retire it; have a message processed again (PR 9); open what a message (or a mapping's sample) carries.
   interfaceRead: 'interface.read',
   interfaceConfigure: 'interface.configure',
   interfaceActivate: 'interface.activate',
+  interfaceReplay: 'interface.replay',
   interfaceContent: 'interface.content',
   // Work the queue of what other systems suggest, and import a day's file; see dispatch's calls; see a call's caller and
   // remarks (PR 8).

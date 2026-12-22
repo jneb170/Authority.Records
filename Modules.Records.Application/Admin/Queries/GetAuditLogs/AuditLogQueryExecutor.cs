@@ -1078,8 +1078,7 @@ internal static class AuditLogQueryExecutor
             links,
             cancellationToken);
 
-        // Roadmap 1.17: field contacts, whose read model keeps the deleted ones, by the incidents' rules. No link until their
-        // screen is built (PR 8a), only the number.
+        // Roadmap 1.17: field contacts, whose read model keeps the deleted ones, by the incidents' rules.
         await AddLinksAsync(
             rows, AuditSubjects.FieldContact,
             ids => Visible(db.FieldContactReadModels, static (q, a) => a.CanReadFieldContacts && a.AgencyId != Guid.Empty
@@ -1088,7 +1087,7 @@ internal static class AuditLogQueryExecutor
                     : q.Where(_ => false))
                 .Where(x => ids.Contains(x.Id))
                 .Select(x => new RecordLinkProjection(x.Id, x.RecordNumber, x.JurisdictionId, (Guid?)x.AgencyId, x.IsDeleted)),
-            routePrefix: null,
+            "/app/field-contacts/by-number/",
             links,
             cancellationToken,
             seeDeleted: (access ?? db.Access).CanSeeDeletedFieldContacts);
@@ -1140,7 +1139,7 @@ internal static class AuditLogQueryExecutor
         IReadOnlyList<AuditLogReadModel> rows,
         string recordType,
         Func<List<Guid>, IQueryable<RecordLinkProjection>> queryFactory,
-        string? routePrefix,
+        string routePrefix,
         IDictionary<Guid, RecordLink> links,
         CancellationToken cancellationToken,
         bool seeDeleted = true)
@@ -1159,7 +1158,7 @@ internal static class AuditLogQueryExecutor
         {
             links[match.Id] = match.IsDeleted && !seeDeleted
                 ? new RecordLink(null, null, match.JurisdictionId, match.AgencyId, Deleted: true)
-                : new RecordLink(match.RecordNumber, routePrefix is null ? null : $"{routePrefix}{match.RecordNumber}", match.JurisdictionId, match.AgencyId, match.IsDeleted);
+                : new RecordLink(match.RecordNumber, $"{routePrefix}{match.RecordNumber}", match.JurisdictionId, match.AgencyId, match.IsDeleted);
         }
     }
 

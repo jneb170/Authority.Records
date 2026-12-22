@@ -1,6 +1,6 @@
 // The officers of record (post-MVP item 1): who answers for a report or an arrest, who took the arrestee in, and who
-// assisted. Read mode lists them; edit mode stages a change the save sends whole, as the charges are staged. The incident
-// and arrest screens share it (`parts`).
+// assisted. Read mode lists them; edit mode stages a change the save sends whole, as the charges are staged. The incident,
+// arrest and field contact screens share it (`parts`).
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { Button } from '../../components/Button';
@@ -32,7 +32,7 @@ export interface OfficersSectionProps {
   /** The signed-in user, who may always name themselves (a demo visitor is not in the agency's list). */
   me: { userId: string; name: string };
   onChange: (next: StagedOfficer[]) => void;
-  /** What the record calls its officers: a report's (the default) or an arrest's. */
+  /** What the record calls its officers: a report's (the default), an arrest's or a field contact's. */
   parts?: OfficerParts;
 }
 
@@ -157,18 +157,25 @@ function OfficersEditor({
   return (
     <div className={styles.column}>
       {choices.error && <ProblemMessage error={choices.error} action="Could not load the agency’s officers" />}
-      <SelectField
-        id={`${id}-reporting`}
-        label={parts.answeringLabel}
-        description={parts.answeringDescription}
-        options={reportingOptions}
-        selectedKey={reporting?.userId ?? ''}
-        placeholder={`Choose the ${parts.answeringLabel.toLowerCase()}`}
-        onSelectionChange={(key) => {
-          const chosen = key === reporting?.userId ? undefined : pick(key);
-          if (chosen) onChange(setAnswering(officers, chosen, parts.answering));
-        }}
-      />
+      {parts.answeringFixed ? (
+        <dl className={styles.facts}>
+          <dt>{parts.answeringLabel}</dt>
+          <dd>{reporting ? describeOfficer(reporting) : <span className={styles.muted}>Not named</span>}</dd>
+        </dl>
+      ) : (
+        <SelectField
+          id={`${id}-reporting`}
+          label={parts.answeringLabel}
+          description={parts.answeringDescription}
+          options={reportingOptions}
+          selectedKey={reporting?.userId ?? ''}
+          placeholder={`Choose the ${parts.answeringLabel.toLowerCase()}`}
+          onSelectionChange={(key) => {
+            const chosen = key === reporting?.userId ? undefined : pick(key);
+            if (chosen) onChange(setAnswering(officers, chosen, parts.answering));
+          }}
+        />
+      )}
       {parts.transporting && (
         <div>
           <h3 className={styles.subTitle} id={`${id}-transporting-heading`}>
@@ -224,7 +231,7 @@ function OfficersEditor({
         )}
         {full ? (
           <p className={styles.muted}>
-            {parts.noun === 'arrest' ? 'An arrest' : 'A report'} lists at most {maxAssisting} assisting officers.
+            {parts.noun === 'arrest' ? 'An' : 'A'} {parts.noun} lists at most {maxAssisting} assisting officers.
           </p>
         ) : (
           <SelectField
