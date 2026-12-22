@@ -16,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common;
+using Modules.Records.Domain.Factories;
 using Shared.Infrastructure.Identity;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -295,7 +296,7 @@ public class ApiTestHost : WebApplicationFactory<Program>, IAsyncLifetime
                 .UseSqlite(connection).Options,
             new FixedTenant(JurisdictionId, agencyId),
             new NoDispatch());
-        var place = new Modules.Records.Domain.Entities.Location(JurisdictionId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin");
+        var place = new LocationFactory().Create(JurisdictionId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin");
         db.Locations.Add(place);
         await db.SaveChangesAsync();
         var contact = TestFieldContacts.New(JurisdictionId, agencyId, place.Id, author, persons);
