@@ -384,7 +384,8 @@ public sealed class PrintEvidenceReceiptHandler(
         var handOffs = request.HandOffs.Select(h => (Item: items[h.ItemId], HandOff: EvidenceHandOff.Read(chains[h.ItemId].ToList(), h.EventId))).ToList();
         var handOff = handOffs[0].HandOff;
         if (handOffs.Any(h => !h.HandOff.IsOneActWith(handOff)))
-            throw new DomainException("evidence.receipt.several", "These items were not handed over together: print a receipt for each hand-off.");
+            throw new DomainException("evidence.receipt.several", 
+                "One receipt covers items handed over together, to one receiver, for one purpose and due date. Print these separately.");
 
         var printer = new ReportPrinter(db, tenant, currentUser, timeZones, directory, users, storage);
         await printer.LoadAsync(cancellationToken);

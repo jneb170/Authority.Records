@@ -85,7 +85,8 @@ public sealed record EvidenceHandOff
 
     /// <summary>
     /// True when both were one act on several items (a batch, D9), so one receipt covers them: recorded together by one person, from
-    /// the same giver to the same receiver, for the same purpose, due date and reference.
+    /// the same giver to the same receiver, for the same purpose, due date and reference. Items handed on together can still be out for
+    /// different purposes or dates, each its own checkout's, and a receipt says one of each: those take a receipt each.
     /// </summary>
     public bool IsOneActWith(EvidenceHandOff other)
     {

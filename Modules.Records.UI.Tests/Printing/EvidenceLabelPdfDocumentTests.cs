@@ -2,9 +2,11 @@ using Modules.Records.Application.Evidence.Prints;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Evidence;
 using Modules.Records.UI.Printing;
+using QRCoder;
 using QuestPDF.Fluent;
 using QuestPDF.Infrastructure;
 using UglyToad.PdfPig;
+using UglyToad.PdfPig.Core;
 
 namespace Modules.Records.UI.Tests.Printing;
 
@@ -89,6 +91,56 @@ public sealed class EvidenceLabelPdfDocumentTests
         Assert.Equal(pages, pdf.NumberOfPages);
         var printed = pdf.GetPages().SelectMany(p => p.GetWords()).Select(w => w.Text).Where(w => w.StartsWith("EV-", StringComparison.Ordinal));
         Assert.Equal(items.Select(i => i.Text).Order(), printed.Order());
+    }
+
+    /// <summary>
+    /// The barcode as the PDF draws it, read back from its shapes: what it says is the label's barcode, not the words beside it, or a
+    /// location's label would scan as a tag (D10).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Stocks))]
+    public void The_barcode_drawn_says_the_tag_or_the_locations_code_after_LOC(string size, string symbology)
+    {
+        foreach (var label in (EvidenceLabel[])[Item, new(null, "MAIN-VAULT", "LOC:MAIN-VAULT", ["Vault"])])
+        {
+            using var pdf = PdfDocument.Open(Pdf(size, symbology, label));
+            var drawn = pdf.GetPage(1).Paths.MaxBy(p => p.Count)!.Select(s => s.GetBoundingRectangle()!.Value).ToList();
+            if (symbology == EvidenceBarcodeSymbologies.QrCode)
+                Assert.Equal(Modules(label.Barcode), Modules(drawn));
+            else
+                Assert.Equal(Code128.Encode(label.Barcode), Widths(drawn));
+        }
+    }
+
+    /// <summary>The width of each bar and of the space after it, in modules (the narrowest is one).</summary>
+    private static List<int> Widths(List<PdfRectangle> bars)
+    {
+        var module = bars.Min(b => b.Width);
+        var inOrder = bars.OrderBy(b => b.Left).ToList();
+        var widths = new List<int>();
+        for (var i = 0; i < inOrder.Count; i++)
+        {
+            widths.Add((int)Math.Round(inOrder[i].Width / module));
+            if (i + 1 < inOrder.Count)
+                widths.Add((int)Math.Round((inOrder[i + 1].Left - inOrder[i].Right) / module));
+        }
+        return widths;
+    }
+
+    /// <summary>The dark modules drawn, by row from the top and column from the left; each shape is a run of them in one row.</summary>
+    private static List<(int Row, int Column)> Modules(List<PdfRectangle> runs)
+    {
+        var (module, left, top) = (runs.Min(r => r.Height), runs.Min(r => r.Left), runs.Max(r => r.Top));
+        return runs.SelectMany(r => Enumerable.Range((int)Math.Round((r.Left - left) / module), (int)Math.Round(r.Width / module))
+            .Select(column => ((int)Math.Round((top - r.Top) / module), column))).Order().ToList();
+    }
+
+    private static List<(int Row, int Column)> Modules(string text)
+    {
+        using var data = new QRCodeGenerator().CreateQrCode(text, QRCodeGenerator.ECCLevel.M);
+        var blank = data.ModuleMatrix.TakeWhile(row => !row.Cast<bool>().Any(dark => dark)).Count();
+        return data.ModuleMatrix.SelectMany((row, y) => row.Cast<bool>().Select((dark, x) => (dark, y, x)))
+            .Where(m => m.dark).Select(m => (m.y - blank, m.x - blank)).Order().ToList();
     }
 
     [Theory]

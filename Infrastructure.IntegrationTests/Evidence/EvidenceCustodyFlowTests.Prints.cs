@@ -302,6 +302,25 @@ public sealed partial class EvidenceCustodyFlowTests
     }
 
     [Fact]
+    public async Task A_receipt_prints_no_further_than_the_print_permissions_scope_save_for_whoever_handed_it_over()
+    {
+        var locations = await SeedAsync();
+        var item = await InStorageAsync(locations);
+        var toLab = await HandedOffAsync(Tech, ToLab(item));
+        async Task<RecordReport> WithOwnPrintsAsync(Guid by)
+        {
+            ActAs(by, AgencyA);
+            ActWith(RolePermissions.For(RoleNames.EvidenceTechnician), new Dictionary<string, PermissionScope> { [Permissions.RecordsPrint] = PermissionScope.Own });
+            return await Send(new PrintEvidenceReceiptCommand([new EvidenceHandOffInput(item, toLab)]));
+        }
+
+        // Another custodian reads the item, and prints their own records only.
+        await Assert.ThrowsAsync<EvidencePrintScopeException>(() => WithOwnPrintsAsync(Tech2));
+        Assert.Empty(await OutputsAsync());
+        Assert.Equal("Analyst Kim (L-55), Crime laboratory", Field(await WithOwnPrintsAsync(Tech), "To"));
+    }
+
+    [Fact]
     public async Task A_withdrawn_hand_off_an_act_that_hands_nothing_over_and_another_items_event_have_no_receipt()
     {
         var locations = await SeedAsync();

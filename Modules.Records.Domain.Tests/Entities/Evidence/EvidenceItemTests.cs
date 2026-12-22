@@ -1174,6 +1174,22 @@ public sealed class EvidenceItemTests
         var lab = new Harness().AtLab();
         Assert.False(first.IsOneActWith(EvidenceHandOff.Read(lab.Chain, lab.Last.Id)));
     }
+
+    [Fact]
+    public void Items_handed_on_together_but_out_for_different_purposes_take_a_receipt_each()
+    {
+        static EvidenceHandOff HandedOn(string purpose)
+        {
+            var h = new Harness().Accepted();
+            var toDetective = h.Do(i => i.CheckOut(Detective, purpose, Due, h.By(Custodian)));
+            h.Do(i => i.Receive(toDetective, h.By(Detective)));
+            h.Do(i => i.HandOver(Officer, h.By(Detective)));
+            return EvidenceHandOff.Read(h.Chain, h.Last.Id);
+        }
+
+        Assert.True(HandedOn("COURT").IsOneActWith(HandedOn("COURT")));
+        Assert.False(HandedOn("COURT").IsOneActWith(HandedOn("LAB")));
+    }
 }
 
 internal static class HarnessExtensions

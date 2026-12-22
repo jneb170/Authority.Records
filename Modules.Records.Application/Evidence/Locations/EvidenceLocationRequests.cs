@@ -329,8 +329,9 @@ public sealed class UpdateEvidenceLocationHandler(IApplicationDbContext db, ITen
         if (EvidenceStorageLocation.NormalizeCode(request.Code) is { } code && code != location.Code)
         {
             // An act that puts an item in this location, or in one beneath it, keeps a path with the code as it was, and writes the
-            // token of the location the item goes into; a scan in a count writes the scanned location's, and printing a label its location's. This writes them all,
-            // read before the check, so a code cannot be changed while it is being used for the first time.
+            // token of the location the item goes into (a correction, which must fit the acts around it, names no other for the first
+            // time); a scan in a count writes the scanned location's, and a label print those of the locations it prints. This writes
+            // them all, read before the check, so a code cannot be changed while it is being used for the first time.
             foreach (var beneath in await EvidenceLocationRules.DescendantsAsync(db, agencyId, location, cancellationToken))
                 db.TouchConcurrencyToken(beneath);
             codeUsed = await EvidenceLocationRules.CodeUsedAsync(db, agencyId, location, cancellationToken);
