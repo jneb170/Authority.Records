@@ -241,13 +241,16 @@ public sealed class ArrestTrackingFindingTests : MasterIndexHarness
 
         await SearchAsync("TX 05123456");
         await SearchAsync("26-00118");
+        // A page past the last shows no row, and its term is the same number.
+        await Send(new SearchAllQuery("TX 05123456", SearchKinds.Arrest, PageNumber: 2));
 
         await using var db = CreateDb();
         var criteria = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.RequestName == nameof(SearchAllQuery)).OrderBy(r => r.OccurredOnUtc).Select(r => r.Payload).ToListAsync();
-        Assert.Equal(2, criteria.Count);
+        Assert.Equal(3, criteria.Count);
         Assert.DoesNotContain("5123456", criteria[0]);
         Assert.Contains(nameof(SearchAllQuery.StateIdToken), criteria[0]);
         Assert.Contains("26-00118", criteria[1]);
+        Assert.DoesNotContain("5123456", criteria[2]);
     }
 }

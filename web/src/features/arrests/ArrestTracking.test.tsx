@@ -166,6 +166,19 @@ describe('the booking and tracking numbers', () => {
     expect(box('Tracking number (TRN)')).toHaveFocus();
   });
 
+  it('leaves the focus in the field being corrected while another still needs attention', async () => {
+    mount();
+    await edit();
+    await userEvent.type(box(/^TRS, charge 1/), 'A001, A002');
+    await userEvent.type(box(/^TRS, charge 2/), 'A003, A004, A005');
+    await save();
+    expect(await screen.findByText('2 fields need attention')).toBeInTheDocument();
+    await userEvent.clear(box(/^TRS, charge 1/));
+    expect(box(/^TRS, charge 1/)).toHaveFocus();
+    await userEvent.keyboard('A001');
+    expect(box(/^TRS, charge 1/)).toHaveValue('A001');
+  });
+
   it('uses the state’s own words: no TRN, TRS or hint of Texas in another state', async () => {
     stored = { ...blank, labels: elsewhere };
     const { container } = mount();

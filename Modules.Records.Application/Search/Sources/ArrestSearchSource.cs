@@ -24,7 +24,8 @@ internal sealed class ArrestSearchSource : ISearchSource
         var m = ReportNumberMatch.For(context.Term);
         var (jurisdictionId, number) = (context.JurisdictionId, m.RecordNumber);
         // Read by themselves: inside the OR below they would keep the database from its indexes over the other numbers.
-        var numbered = (await NumbersAsync(context, null, cancellationToken)).Select(n => n.ArrestId).ToList();
+        var found = await NumbersAsync(context, null, cancellationToken);
+        var numbered = found.Select(n => n.ArrestId).ToList();
         var query = context.Db.ArrestReadModels.AsNoTracking().WhereVisibleTo(context.Access)
             .Where(r => r.JurisdictionId == jurisdictionId);
         query = m.RecordNumberOnly
@@ -32,7 +33,7 @@ internal sealed class ArrestSearchSource : ISearchSource
             : query.Where(r => (r.JurisdictionId == jurisdictionId && r.RecordNumber == number)
                                || EF.Functions.Like(r.ArrestNum.ToLower(), m.Pattern, SearchText.Escape)
                                || numbered.Contains(r.Id));
-        return await query
+        var ids = await query
             .OrderBy(r => r.RecordNumber == number || r.ArrestNum.ToLower() == m.Exact || numbered.Contains(r.Id) ? 0
                 : EF.Functions.Like(r.ArrestNum.ToLower(), m.Prefix, SearchText.Escape) ? 1
                 : 2)
@@ -40,6 +41,10 @@ internal sealed class ArrestSearchSource : ISearchSource
             .Select(r => r.Id)
             .Take(take)
             .ToListAsync(cancellationToken);
+        // Here, not with the rows: a page past the last shows none, and its term is the same number.
+        if (found.Any(n => n.ByStateId && ids.Contains(n.ArrestId)))
+            AuditScope.Current?.WithholdTypedCriteria();
+        return ids;
     }
 
     public async Task<IReadOnlyList<SearchResultItemDto>> RowsAsync(
@@ -51,8 +56,6 @@ internal sealed class ArrestSearchSource : ISearchSource
             .Select(r => new { r.Id, r.RecordNumber, r.ArrestNum, r.ArrestedAt, r.Status })
             .ToDictionaryAsync(r => r.Id, cancellationToken);
         var numbered = (await NumbersAsync(context, rows.Keys.ToList(), cancellationToken)).ToDictionary(n => n.ArrestId);
-        if (numbered.Values.Any(n => n.ByStateId))
-            AuditScope.Current?.WithholdTypedCriteria();
         return ids.Where(rows.ContainsKey).Select(id => rows[id]).Select(r => new SearchResultItemDto(
                 Kind,
                 r.Id,
