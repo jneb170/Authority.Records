@@ -120,7 +120,7 @@ No unbuilt dependency at `b3c335b`:
 
 - **Next in a started item:** 1.15 PR 6b (PR 5 is built: 5a #654, 5b #661, 5c #662; 6a is #664), 1.5 PR 4, PR 5, PR 6a, PR 7a
   and PR 8 (PR 3a and 3b are built, #668 and #669, and merge together; see "Order between items"), 1.20 PR 4
-  (4a) and PR 7a, 1.11 PR 4 and PR 7a (PRs 3c, 6, 8 and 9 are built), 1.8 PR 4a (PRs 2, 8a and 3 are built:
+  (4a) and PR 7a, 1.11 PR 4 (PRs 3c, 6, 7a, 8 and 9 are built), 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
   1.14 PR 2, 1.17 PR 4a (PRs 2 and 3 are built). 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
@@ -427,16 +427,15 @@ Spec `Documents/specs/1.20R-records-retention.md`; rulings `Documents/rulings/1.
 
 ### 1.11 Property and evidence custody
 
-Spec `Documents/specs/1.11-evidence-custody.md`. After PR 3c, PRs 4 and 7a are independent of each other (6, 8 and 9 are built).
+Spec `Documents/specs/1.11-evidence-custody.md`. After PR 3c, PR 4 is next (6, 7a, 8 and 9 are built).
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.11-pr4](1.11-pr4.md) | holds and retention | L | Opus `xhigh` | proposed | 1.11 PR 3c |
 | [1.11-pr5a](1.11-pr5a.md) | the disposition workflow | L | Opus `xhigh` | proposed | 1.11 PR 4 |
 | [1.11-pr5b](1.11-pr5b.md) | state rules and the return to owner | L | Opus `xhigh` | proposed | 1.11 PR 5a |
-| [1.11-pr7a](1.11-pr7a.md) | labels and receipts | M | Opus `xhigh` |  | 1.11 PR 3c (5b for the conditional return lines) |
-| [1.11-pr7b](1.11-pr7b.md) | the chain of custody for court and its verification | L | Opus `xhigh` | proposed | 1.11 PR 5b and 7a |
-| [1.11-pr10](1.11-pr10.md) | React screens, part 2 | L | Opus `high` | proposed | 1.11 PR 4, 5b, 7a and 7b |
+| [1.11-pr7b](1.11-pr7b.md) | the chain of custody for court and its verification | L | Opus `xhigh` | proposed | 1.11 PR 5b |
+| [1.11-pr10](1.11-pr10.md) | React screens, part 2 | L | Opus `high` | proposed | 1.11 PR 4, 5b and 7b |
 
 Attacked before PR 3a (9 December): [1.11-attack-notes](1.11-attack-notes.md), with what changed in these packets and the spec, and the questions open for the owner. It goes when the last 1.11 packet does.
 

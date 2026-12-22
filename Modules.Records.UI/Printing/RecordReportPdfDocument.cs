@@ -198,6 +198,28 @@ public sealed class RecordReportPdfDocument : IDocument
             case ReportNote note:
                 c.Text(note.Text).Italic().FontColor(Muted);
                 break;
+
+            case ReportSignatures signatures:
+                c.ShowEntire().Row(row =>
+                {
+                    row.Spacing(24);
+                    foreach (var signature in signatures.Signatures)
+                        row.RelativeItem().Element(x => Signature(x, signature));
+                });
+                break;
         }
     }
+
+    private static void Signature(IContainer c, ReportSignature signature) => c.Column(col =>
+    {
+        col.Item().Text(signature.Role).FontColor(Muted).FontSize(SmallSize);
+        col.Item().Text(signature.Name).Bold();
+        if (signature.Detail is { } detail)
+            col.Item().Text(detail).FontSize(SmallSize);
+        foreach (var line in (string[])["Signature", "Date and time"])
+        {
+            col.Item().Height(26).BorderBottom(0.75f).BorderColor(Colors.Black);
+            col.Item().Text(line).FontSize(SmallSize).FontColor(Muted);
+        }
+    });
 }

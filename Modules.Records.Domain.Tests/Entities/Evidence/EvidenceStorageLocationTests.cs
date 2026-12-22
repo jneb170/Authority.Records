@@ -71,9 +71,9 @@ public sealed class EvidenceStorageLocationTests
 
         // A facility that becomes a room keeps no address: the change is refused until the address is cleared.
         var facility = Location("F1", kind: EvidenceLocationKind.Facility);
-        facility.Update("F1", "F1 name", EvidenceLocationKind.Facility, false, "1 Main St", 0);
+        facility.Update("F1", "F1 name", EvidenceLocationKind.Facility, false, "1 Main St", 0, codeUsed: false);
         Assert.Equal(EvidenceStorageLocation.AddressCode, Assert.Throws<DomainException>(() =>
-            facility.Update("F1", "F1 name", EvidenceLocationKind.Room, false, "1 Main St", 0)).Code);
+            facility.Update("F1", "F1 name", EvidenceLocationKind.Room, false, "1 Main St", 0, codeUsed: false)).Code);
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class EvidenceStorageLocationTests
     {
         var facility = Location("HQ", kind: EvidenceLocationKind.Facility);
 
-        facility.Update("hq-2", "Headquarters annex", EvidenceLocationKind.Facility, true, "9 Quiet Lane", 4);
+        facility.Update("hq-2", "Headquarters annex", EvidenceLocationKind.Facility, true, "9 Quiet Lane", 4, codeUsed: false);
 
         var updated = Assert.IsType<EvidenceLocationChangedDomainEvent>(Assert.Single(facility.DomainEvents));
         Assert.Equal((EvidenceLocationChanges.Updated, "HQ-2", "code,name,temporary,address,order", "HQ"),
@@ -192,7 +192,25 @@ public sealed class EvidenceStorageLocationTests
         Assert.DoesNotContain("annex", updated.ToString());
 
         facility.ClearDomainEvents();
-        facility.Update("HQ-2", "Headquarters annex", EvidenceLocationKind.Facility, true, " 9 Quiet Lane ", 4);
+        facility.Update("HQ-2", "Headquarters annex", EvidenceLocationKind.Facility, true, " 9 Quiet Lane ", 4, codeUsed: false);
         Assert.Empty(facility.DomainEvents);
+    }
+
+    [Fact]
+    public void A_used_code_is_fixed_and_everything_else_still_changes()
+    {
+        // The label on the shelf, a scan of it and the printed history name one place for good (roadmap 1.11 PR 7a).
+        var shelf = Location("S1");
+        var refused = Assert.Throws<DomainException>(() => shelf.Update("S2", "S1 name", EvidenceLocationKind.Shelf, false, null, 0, codeUsed: true));
+        Assert.Equal(EvidenceStorageLocation.CodeUsedCode, refused.Code);
+        Assert.Equal("S1", shelf.Code);
+
+        // The same code in another letter case is the same code.
+        shelf.Update(" s1 ", "Shelf one", EvidenceLocationKind.Shelf, true, null, 3, codeUsed: true);
+        Assert.Equal(("S1", "Shelf one", true, 3), (shelf.Code, shelf.Name, shelf.IsTemporary, shelf.SortOrder));
+
+        // A code that could not be one is refused as that, used or not.
+        Assert.Equal(EvidenceStorageLocation.CodeCode, Assert.Throws<DomainException>(() =>
+            shelf.Update("S 2", "Shelf one", EvidenceLocationKind.Shelf, true, null, 3, codeUsed: true)).Code);
     }
 }

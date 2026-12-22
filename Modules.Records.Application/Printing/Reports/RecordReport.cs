@@ -1,3 +1,5 @@
+using Modules.Records.Application.Abstractions.Audit;
+
 namespace Modules.Records.Application.Printing.Reports;
 
 /// <summary>
@@ -15,8 +17,15 @@ public sealed record RecordReport(
     string RecordLabel,
     string? Watermark,
     IReadOnlyList<ReportSection> Sections,
-    IReadOnlyList<string> NotIncluded)
+    IReadOnlyList<string> NotIncluded) : IAuditSubjects
 {
+    /// <summary>
+    /// Records the paper names beside those the print was asked for (an evidence receipt's reports), for the audit row; not printed.
+    /// </summary>
+    public IReadOnlyList<AuditSubject> AlsoNames { get; init; } = [];
+
+    IEnumerable<AuditSubject> IAuditSubjects.GetAuditSubjects() => AlsoNames;
+
     /// <summary>A file name for the PDF, from the record label and the output number.</summary>
     public string FileName
     {
@@ -46,7 +55,7 @@ public sealed record ReportHeader(
 /// <summary>One titled section of a report, of one or more blocks.</summary>
 public sealed record ReportSection(string Code, string Title, IReadOnlyList<ReportBlock> Blocks);
 
-/// <summary>A piece of a section: labelled fields, a table, a block of text, or an image.</summary>
+/// <summary>A piece of a section: labelled fields, a table, a block of text, an image, or lines to sign on.</summary>
 public abstract record ReportBlock;
 
 /// <summary>Label and value pairs, laid out in columns.</summary>
@@ -71,3 +80,12 @@ public sealed record ReportImage(byte[] Content, string Caption) : ReportBlock;
 
 /// <summary>A single line of plain text, e.g. "No narratives."</summary>
 public sealed record ReportNote(string Text) : ReportBlock;
+
+/// <summary>Lines for people to sign on, side by side and never split across pages (roadmap 1.11, D7: a hand-off's receipt).</summary>
+public sealed record ReportSignatures(IReadOnlyList<ReportSignature> Signatures) : ReportBlock;
+
+/// <summary>One person's place to sign and date.</summary>
+/// <param name="Role">What they sign as, e.g. "Received by".</param>
+/// <param name="Name">Their name as printed above the line.</param>
+/// <param name="Detail">What identifies them beside the name: their organisation, their staff or badge number.</param>
+public sealed record ReportSignature(string Role, string Name, string? Detail);

@@ -775,6 +775,16 @@ public sealed record RecordCustodyEventsRequest(
     DateTimeOffset? OccurredAt = null,
     string? Reason = null);
 
+/// <summary>Body of <c>POST /api/v1/evidence/labels</c>: the items to label, by id, tag or both.</summary>
+public sealed record PrintEvidenceLabelsRequest(IReadOnlyList<Guid>? ItemIds = null, IReadOnlyList<string>? Tags = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence-locations/labels</c>: the storage locations to label.</summary>
+public sealed record PrintEvidenceLocationLabelsRequest(IReadOnlyList<Guid>? LocationIds = null);
+
+/// <summary>Body of <c>POST /api/v1/evidence/receipts</c>: each item handed over and its checkout or hand-over event.</summary>
+public sealed record PrintEvidenceReceiptRequest(
+    IReadOnlyList<Modules.Records.Application.Evidence.Prints.EvidenceHandOffInput>? HandOffs = null);
+
 /// <summary>Body of <c>POST /api/v1/evidence/confirmations</c>: the item and the act waiting for you (a hand-off to receive, an act to witness).</summary>
 public sealed record ConfirmEvidenceActRequest(Guid ItemId, Guid EventId, DateTimeOffset? OccurredAt = null, string? Reason = null);
 

@@ -11202,6 +11202,23 @@
         },
         "type": "object"
       },
+      "EvidenceHandOffInput": {
+        "properties": {
+          "eventId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "itemId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId",
+          "eventId"
+        ],
+        "type": "object"
+      },
       "EvidenceIntakeCopyDto": {
         "properties": {
           "articleTypeCode": {
@@ -27475,6 +27492,59 @@
           "value",
           "locked"
         ],
+        "type": "object"
+      },
+      "PrintEvidenceLabelsRequest": {
+        "properties": {
+          "itemIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "PrintEvidenceLocationLabelsRequest": {
+        "properties": {
+          "locationIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "PrintEvidenceReceiptRequest": {
+        "properties": {
+          "handOffs": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceHandOffInput"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
         "type": "object"
       },
       "PrintReportRequest": {
@@ -53027,9 +53097,40 @@
         ]
       }
     },
+    "/api/v1/evidence-locations/labels": {
+      "post": {
+        "description": "One label for each of locationIds, 1 to 200, in that order and each location once: its code, its name and a barcode that says LOC: and the code, on the agency's label stock (EvidenceLabelSize, EvidenceBarcodeSymbology). Answers the PDF. An inactive location is refused (422 evidence-location.inactive). A location whose label is printed keeps its code for good.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintEvidenceLocationLabelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print barcode labels for storage locations (evidence.manage and records.print)",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
     "/api/v1/evidence-locations/{id}": {
       "put": {
-        "description": "Replaces every field but the parent: kind, isTemporary and sortOrder are required, and a missing address clears it. Send back the version the list returned.",
+        "description": "Replaces every field but the parent: kind, isTemporary and sortOrder are required, and a missing address clears it. Send back the version the list returned. The code can be changed only while nothing names it: once its label is printed, or a custody event or a count records it, the code is fixed (422 evidence-location.code-used).",
         "parameters": [
           {
             "in": "path",
@@ -53252,6 +53353,37 @@
         ]
       }
     },
+    "/api/v1/evidence/labels": {
+      "post": {
+        "description": "One label for each item of itemIds and then of tags, 1 to 200 together, each item once: the agency, the tag and its barcode, the category and the intake date, and the report and item number only when you may see that report. It never names a person, an owner, a value or an offense. On the agency's label stock (EvidenceLabelSize, EvidenceBarcodeSymbology). Answers the PDF; an item you may not see is a 404 and nothing is printed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintEvidenceLabelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print barcode labels for evidence items (records.print, and evidence.custody or evidence.intake)",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
     "/api/v1/evidence/mine": {
       "get": {
         "description": "toReceive are received through /evidence/confirmations; toAccept, submissions handed to you as custodian, are accepted or rejected through /evidence/custody-events.",
@@ -53292,6 +53424,37 @@
           }
         },
         "summary": "The agency's users an act may name: a witness, the person an item goes to, or a custodian",
+        "tags": [
+          "Evidence"
+        ]
+      }
+    },
+    "/api/v1/evidence/receipts": {
+      "post": {
+        "description": "handOffs names each item and its CheckedOut or HandedOver event, 1 to 200 items handed over in one act (else 422 evidence.receipt.several). For holders of evidence.custody, and for the person who has the items or recorded handing them over. Printed as a later correction left the hand-off; one withdrawn (evidence.receipt.withdrawn), set aside (evidence.receipt.set-aside) or to nobody else (evidence.receipt.not-a-hand-off) is a 422. The items' reports are named only when you may see them. Answers the PDF.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintEvidenceReceiptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "$ref": "#/components/schemas/IFormFile"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Print the receipt of a recorded hand-off, for both to sign (records.print)",
         "tags": [
           "Evidence"
         ]
