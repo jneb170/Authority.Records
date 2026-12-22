@@ -1083,7 +1083,7 @@ public sealed class SettingsCatalogTests
         var refusals = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier] = "is set for the whole region",
-            [ConfigurationKeys.MustCloseAllCitations] = "what it asks for is not settled",
+            [ConfigurationKeys.MustCloseAllCitations] = "a citation can't be closed yet",
             [ConfigurationKeys.Theme] = "is each person's own choice, not the agency's",
             [ConfigurationKeys.Density] = "is each person's own choice, not the agency's",
         };

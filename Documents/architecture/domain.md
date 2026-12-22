@@ -79,7 +79,7 @@ Policies are pure domain objects injected into aggregates (no infrastructure dep
 Concrete close policies:
 - `IncidentClosePolicy` — asks `IJurisdictionRulesService`, for the incident's own jurisdiction and agency, whether its arrests must be closed first
 - `ArrestClosePolicy` — checks `IsFinalized` if that rule is on
-- `CitationClosePolicy` — refuses every close if the citation rule is on; nothing can switch it on (roadmap 3.11, "Left for PR 5")
+- `CitationClosePolicy` — refuses every close if the citation rule is on; nothing can switch it on (roadmap 3.11, "The citation close rule waits for closing citations")
 - `CompositeClosePolicy<T>` — chains multiple policies with AND semantics
 
 ### Specifications (`Common/Specifications/`)

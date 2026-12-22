@@ -58,7 +58,7 @@ public sealed class SettingLayerRulesTests
                 .ToDictionary(d => d.Key, d => (d.Layers, d.Purpose)).OrderBy(p => p.Key, StringComparer.Ordinal));
 
         // What an agency may not hold: the shared index's rule, a person's own theme and density, and the citation close rule,
-        // which nobody may set until what it asks for is settled.
+        // which nobody may set until citations can be closed.
         Assert.Equal([ConfigurationKeys.MustCloseAllCitations], SettingLayerRules.NotOpenYet.Keys);
         Assert.Equal(
             [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, ConfigurationKeys.Density, ConfigurationKeys.MustCloseAllCitations, ConfigurationKeys.Theme],
@@ -526,7 +526,7 @@ public sealed class SettingLayerRulesTests
     }
 
     /// <summary>
-    /// D15: name linking is the region's alone, and so is the citation close rule until what it asks for is settled. A row an
+    /// D15: name linking is the region's alone, and so is the citation close rule until citations can be closed. A row an
     /// agency holds under one all the same (a hand edit of the table, or a file from a newer version) neither loosens nor
     /// tightens anything.
     /// </summary>
