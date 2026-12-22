@@ -70,11 +70,11 @@ function MatchCodes({ connection, when, search }: PageParts & { search: MatchSea
   const { version, mapping, isLoading, error: mappingError } = useMapping(connection, search);
   const hasSample = canOpen && connection.status !== 'Retired' && mapping !== undefined && mapping.sample !== null;
   const preview = useQuery({ ...previewQuery(connection.id, mapping ?? noMapping), enabled: hasSample });
-  // Until the sample is read, a list with nothing from messages may still have codes to answer: it never says it has none.
+  // While a stored sample is not read (still, by failure, or because the reader may not), a list with nothing from messages
+  // may still have codes to answer: it never says it has none.
   const isSampleKnown =
-    !canOpen ||
     connection.status === 'Retired' ||
-    (!isLoading && (version ? mapping !== undefined && (!hasSample || preview.data !== undefined) : true));
+    (!isLoading && (!version || (mapping !== undefined && (!mapping.sample || preview.data !== undefined))));
   const inSample = (hasSample && preview.data?.unmatchedCodes) || [];
 
   const [staged, setStaged] = useState<ReadonlyMap<string, Staged>>(new Map());
@@ -179,7 +179,17 @@ function MatchCodes({ connection, when, search }: PageParts & { search: MatchSea
         <ProblemMessage error={mappingError} action="Could not look for codes in the sample" />
       )}
       {hasSample && preview.error && (
-        <ProblemMessage error={preview.error} action="Could not read the codes in the sample" />
+        <ProblemMessage
+          error={preview.error}
+          action="Could not read the codes in the sample"
+          actions={
+            isProblem(preview.error, ProblemCodes.forbidden) ? undefined : (
+              <Button isPending={preview.isFetching} onPress={() => void preview.refetch()}>
+                Try again
+              </Button>
+            )
+          }
+        />
       )}
       {hasSample && preview.data && preview.data.unmatchedCodeCount > preview.data.unmatchedCodes.length && (
         <p className={styles.note}>

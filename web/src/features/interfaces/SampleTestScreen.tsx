@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { RefreshCw } from 'lucide-react';
 import { useAgencySettings } from '../../api/agency';
+import { isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
 import { Button } from '../../components/Button';
@@ -197,7 +198,14 @@ function Result({
       Run it again
     </Button>
   );
-  if (preview.error) return <ProblemMessage error={preview.error} action="Could not run the test" actions={again} />;
+  if (preview.error)
+    return (
+      <ProblemMessage
+        error={preview.error}
+        action="Could not run the test"
+        actions={isProblem(preview.error, ProblemCodes.forbidden) ? undefined : again}
+      />
+    );
   if (!preview.data) return <p role="status">Running the sample through version {mapping.version.number}…</p>;
   const p = preview.data;
   const head = headline(p);

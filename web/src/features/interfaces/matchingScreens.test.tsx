@@ -40,7 +40,7 @@ let versions: MappingVersion[];
 let mapping: Mapping;
 let lists: Crosswalk[];
 let preview: Preview;
-let previewFails = false;
+let previewFails: Error | false = false;
 const openSample = vi.fn();
 const runPreview = vi.fn();
 const calls = {
@@ -82,7 +82,7 @@ vi.mock('./mappingApi', async (original) => {
       queryKey: [...real.mappingKeys.previews(id), m.version.id, m.version.revision, m.sample?.id],
       queryFn: () => {
         runPreview();
-        return previewFails ? Promise.reject(new Error('unread')) : Promise.resolve(preview);
+        return previewFails ? Promise.reject(previewFails) : Promise.resolve(preview);
       },
     }),
     crosswalksQuery: (id: string) => ({
@@ -243,6 +243,8 @@ describe('matching fields', () => {
     await client.invalidateQueries({ queryKey: mappingKeys.mapping(id, mappingId) });
     expect(await screen.findByText(/changed by someone else while you worked on it/)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: /Our fields/ })).toHaveTextContent('Ref');
+    // A copy is made of what was saved, so it is not offered over what was not.
+    expect(screen.queryByRole('button', { name: 'Change the matches' })).toBeNull();
   });
 
   it('keeps the version with unsaved matches on the page when someone else ended the draft and began another', async () => {
@@ -256,10 +258,20 @@ describe('matching fields', () => {
     await client.invalidateQueries({ queryKey: ['interfaces'] });
     expect(await screen.findByText(/changed by someone else while you worked on it/)).toBeInTheDocument();
     expect(screen.getByRole('list', { name: /Our fields/ })).toHaveTextContent('Ref');
+    expect(screen.queryByRole('button', { name: 'Copy into a new draft' })).toBeNull();
 
     // Once they are dropped, the page is on the draft of now.
     await userEvent.click(screen.getByRole('button', { name: 'Drop my changes and load it' }));
     expect(await screen.findByText('Version 3 (shown)')).toBeInTheDocument();
+  });
+
+  it('says that unsaved matches were not saved when the connection was retired meanwhile', async () => {
+    await fieldsPage();
+    await userEvent.click(screen.getByRole('button', { name: 'Fill in 1 suggested match' }));
+    connection = aCadConnection({ status: 'Retired' });
+    await client.invalidateQueries({ queryKey: ['interfaces'] });
+    expect(await screen.findByText('The matches you changed were not saved')).toBeInTheDocument();
+    expect(screen.getByText(/0 of 6 matched/)).toBeInTheDocument();
   });
 
   it('discards the draft with what was not saved, and says so', async () => {
@@ -509,10 +521,21 @@ describe('matching codes', () => {
 
   it('never says a list has no code to answer before the sample was read', async () => {
     lists = [aList()];
-    previewFails = true;
+    previewFails = new Error('unread');
     await codesPage();
     expect(await screen.findByText('Could not read the codes in the sample')).toBeInTheDocument();
     expect(screen.getByText(/^No code from a message is waiting/)).toBeInTheDocument();
+    previewFails = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('In 2 items of the sample')).toBeInTheDocument();
+    expect(screen.queryByText(/^No code/)).toBeNull();
+  });
+
+  it('never says so to one who may not open the sample either', async () => {
+    permissions = ['interface.read', 'interface.configure'];
+    lists = [aList()];
+    await codesPage();
+    expect(await screen.findByText(/^No code from a message is waiting/)).toBeInTheDocument();
   });
 
   it('stops at the first answer the server could not take, and keeps the rest', async () => {
@@ -624,12 +647,24 @@ describe('the sample test', () => {
   });
 
   it('can be run again after a failure', async () => {
-    previewFails = true;
+    previewFails = new Error('unread');
     await testPage();
     expect(await screen.findByText('Could not run the test')).toBeInTheDocument();
     previewFails = false;
     await userEvent.click(screen.getByRole('button', { name: 'Run it again' }));
     expect(await screen.findByText('The item is read in full')).toBeInTheDocument();
+  });
+
+  it('offers no second run where the reader may not open what the sample holds', async () => {
+    previewFails = new ApiProblem(403, {
+      status: 403,
+      code: 'forbidden',
+      title: 'No',
+      detail: 'This takes call.remarks.',
+    });
+    await testPage();
+    expect(await screen.findByText('This takes call.remarks.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Run it again' })).toBeNull();
   });
 
   it('says beside the button that a second person puts it live, where the agency asks for one', async () => {

@@ -64,9 +64,10 @@ function MatchFields({ connection, when, search }: PageParts & { search: MatchSe
   // address changes: which version is worked on is otherwise read from the list.
   const [held, setHeld] = useState<{ mapping: string; at: string }>();
   const at = `${search.mapping ?? ''} ${search.type ?? ''}`;
+  const isHeld = held?.at === at;
   const { types, type, versions, version, mapping, isLoading, error } = useMapping(
     connection,
-    held?.at === at ? { mapping: held.mapping } : search,
+    isHeld ? { mapping: held.mapping } : search,
   );
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -131,7 +132,9 @@ function MatchFields({ connection, when, search }: PageParts & { search: MatchSe
           (draft ? (
             <Button onPress={() => void open(draft.id)}>Open the draft, version {draft.number}</Button>
           ) : (
-            canConfigure && (
+            // Not over matches that are not saved: the copy is made from the saved ones, before the page could ask.
+            canConfigure &&
+            !isHeld && (
               <Button variant="primary" isPending={isStarting} onPress={() => void start(version)}>
                 {version.status === 'Live' ? 'Change the matches' : 'Copy into a new draft'}
               </Button>
@@ -217,6 +220,7 @@ function Editor({
   const [lines, setLines] = useState<Lines>(() => linesOf(mapping.lines));
   const [how, setHow] = useState<OurField>();
   const [isChecked, setIsChecked] = useState(false);
+  const [isDropped, setIsDropped] = useState(false);
   const [busy, setBusy] = useState<'save' | 'test' | 'discard'>();
   const [isDiscarding, setIsDiscarding] = useState(false);
   const leaving = useRef(false);
@@ -235,6 +239,11 @@ function Editor({
   };
   // Nothing typed is at stake: show what the server has now.
   if (isBehind && !isDirty && !busy) adopt(mapping);
+  // The connection was retired, or lost its connector, under matches not saved: they are not the version's, and cannot be.
+  if (!canConfigure && !sameLines(lines, linesOf(base.lines))) {
+    adopt(mapping);
+    setIsDropped(true);
+  }
 
   const blocker = useUnsavedGuard(isDirty, { shouldBlock: () => isDirty && !leaving.current });
 
@@ -331,6 +340,11 @@ function Editor({
           <p>Your changes cannot be saved over theirs.</p>
         </StatusMessage>
       )}
+      {isDropped && (
+        <StatusMessage kind="warning" title="The matches you changed were not saved">
+          <p>Nothing on this connection can be changed any more. This is the version as it was last saved.</p>
+        </StatusMessage>
+      )}
       {(isDraft || mapping.version.status === 'Live') && (canConfigure || sample) && (
         <SamplePanel connection={connection} type={type} sample={sample} canUpload={canConfigure} when={when} />
       )}
@@ -346,7 +360,15 @@ function Editor({
             <p>{opened.error.message}</p>
           </StatusMessage>
         ) : (
-          <ProblemMessage error={opened.error} action="Could not open the sample" />
+          <ProblemMessage
+            error={opened.error}
+            action="Could not open the sample"
+            actions={
+              <Button isPending={opened.isFetching} onPress={() => void opened.refetch()}>
+                Try again
+              </Button>
+            }
+          />
         ))}
       <section aria-labelledby="fields-title" className={styles.section}>
         <div className={styles.head}>
