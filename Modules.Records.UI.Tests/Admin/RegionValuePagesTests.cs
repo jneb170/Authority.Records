@@ -156,6 +156,21 @@ public sealed class RegionValuePagesTests : IDisposable
         Assert.Equal(new UpdateAgencyHotkeysCommand(null, "Alt+M", null, null, new AgencyHotkeyLocks(Modify: true)), Assert.Single(_sender.Sent));
     }
 
+    /// <summary>Recording the keys the agency inherits is no choice of its own, but for a locked action it is: the lock is on them.</summary>
+    [Fact]
+    public void Recording_the_inherited_keys_of_a_locked_action_keeps_them_and_the_lock()
+    {
+        _sender.Hotkeys[1] = _sender.Hotkeys[1] with { LockedForPeople = true };
+        _context.JSInterop.SetupModule("/js/keyCapture.js").Setup<string>("captureNextKey").SetResult("Alt+E");
+        var page = _context.Render<HotkeySettings>();
+
+        page.FindAll("button").Single(b => b.TextContent.Contains("Record a shortcut for Modify / Edit", StringComparison.Ordinal)).Click();
+        Assert.True(SameForEveryone(page, "Modify / Edit").HasAttribute("checked"));
+        Button(page, "Save Changes").Click();
+
+        Assert.Equal(new UpdateAgencyHotkeysCommand(null, "Alt+E", null, null), Assert.Single(_sender.Sent));
+    }
+
     [Fact]
     public void A_lock_is_shown_and_lifted_and_a_save_of_something_else_does_not_mention_it()
     {

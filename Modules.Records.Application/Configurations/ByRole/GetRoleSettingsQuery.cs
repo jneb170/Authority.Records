@@ -29,22 +29,24 @@ public sealed record RoleRankDto(string Role, string Name, bool IsRetired);
 
 /// <param name="AgencyValue">What the agency's people have where their role has no value: the agency's, its region's or the product's.</param>
 /// <param name="AgencySource">The layer it came from.</param>
-/// <param name="LockedAbove">The layer above the roles whose lock stops a role's value, or null when a role may have its own.</param>
 /// <param name="MayLock">Whether a role's value may be locked against the people's own.</param>
 /// <param name="Roles">Every role of the agency, in the order of <see cref="RoleSettingsDto.Order"/>.</param>
 public sealed record SettingByRoleDto(
     string Key, string Title, string Description, IReadOnlyList<SettingChoice> Choices, string? AgencyValue, SettingSource AgencySource,
-    SettingSource? LockedAbove, bool MayLock, IReadOnlyList<RoleSettingDto> Roles);
+    bool MayLock, IReadOnlyList<RoleSettingDto> Roles);
 
 /// <param name="Role">The role's key.</param>
 /// <param name="OwnValue">What the agency gave the role, in use or not; null when nothing.</param>
 /// <param name="Locked">Whether it is locked against the people's own.</param>
-/// <param name="Value">What the people of the role have with nothing of their own.</param>
+/// <param name="Value">What somebody has who holds this role and no other, with nothing of their own.</param>
 /// <param name="Source">The layer that came from.</param>
+/// <param name="LockedAbove">The layer above the role whose lock stops a value of its own, or null when it may have one.</param>
 /// <param name="CanOpen">
-/// False where the value names a screen the role alone does not open: it is passed over for anyone whose other roles do not open it.
+/// False where <paramref name="OwnValue"/> names a screen the role alone does not open: it is passed over for anyone whose other
+/// roles do not open it.
 /// </param>
-public sealed record RoleSettingDto(string Role, string? OwnValue, bool Locked, string? Value, SettingSource Source, bool CanOpen);
+public sealed record RoleSettingDto(
+    string Role, string? OwnValue, bool Locked, string? Value, SettingSource Source, SettingSource? LockedAbove, bool CanOpen);
 
 public sealed class GetRoleSettingsHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyRolePermissions permissions)
     : IRequestHandler<GetRoleSettingsQuery, RoleSettingsDto>
@@ -68,7 +70,7 @@ public sealed class GetRoleSettingsHandler(IApplicationDbContext db, ITenantProv
                 {
                     var above = all.InUse(d);
                     return new SettingByRoleDto(
-                        d.Key, d.Title, d.Description, d.AllowedValues, above.Value, above.Source, all.LockedBy(d), SettingLayerRules.RoleMayLock(d),
+                        d.Key, d.Title, d.Description, d.AllowedValues, above.Value, above.Source, SettingLayerRules.RoleMayLock(d),
                         [.. order.Select(r => Describe(d, r))]);
                 }),
             ]);
@@ -76,10 +78,13 @@ public sealed class GetRoleSettingsHandler(IApplicationDbContext db, ITenantProv
         RoleSettingDto Describe(SettingDefinition definition, string role)
         {
             var own = rows[role].FirstOrDefault(s => s.Key == definition.Key);
-            var inUse = MySettings.OverRole(settings, rows[role].Select(s => new RoleSetting(s.Key, s.Value, s.Locked))).InUse(definition);
+            var holds = RoleSettingChange.Holds(permissions, agencyId, role);
+            var theirs = MySettings.OverRole(settings, rows[role].Select(s => new RoleSetting(s.Key, s.Value, s.Locked)), holds);
+            var inUse = theirs.InUse(definition);
             return new RoleSettingDto(
                 role, own?.Value, own?.Locked == true, inUse.Value, inUse.Source,
-                definition.CanOpen(inUse.Value!, p => permissions.IsGranted(agencyId, p, r => r == role)));
+                theirs.LockedBy(definition) is { } by && by != SettingSource.Role ? by : null,
+                own is null || definition.CanOpen(own.Value, holds));
         }
     }
 }

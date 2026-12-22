@@ -57,8 +57,9 @@ public sealed class GetAgencyHotkeysHandler(IApplicationDbContext db, ITenantPro
 /// or that the browser keeps, and for keys two of the four would share.
 /// </summary>
 /// <param name="Locks">
-/// Which of them people may not choose their own over (roadmap 3.11, D20); null leaves every lock as it is. Keys that are locked are
-/// the agency's own, also where its region or the product gives the same.
+/// Which of them people may not choose their own over (roadmap 3.11, D20); null leaves every lock as it is, but for an action that
+/// is sent with no keys: the lock goes with the agency's own, as a reset's does. Keys that are locked are the agency's own, also
+/// where its region or the product gives the same.
 /// </param>
 [RequiresPermission(Permissions.AdminConfig)]
 [Audited(AuditKind.Admin)]
@@ -100,7 +101,8 @@ public sealed class UpdateAgencyHotkeysHandler(IApplicationDbContext db, ITenant
         var choices = AgencyShortcuts.All.Select(s => Choose(s.Action, s.Setting, request.For(s.Action), request.LockOf(s.Action), settings, mine)).ToList();
 
         var failures = choices.Where(c => c.Refusal is not null).Select(c => new ValidationFailure(Property(c.Action), c.Refusal)).ToList();
-        foreach (var choice in choices.Where(c => c.Changes))
+        // Only keys that change are judged against the others: a clash the region has made since is not a lock's to part.
+        foreach (var choice in choices.Where(c => c.NewKeys))
             if (AgencyShortcuts.Shared(choice.Key, choice.InUse, key => choices.Single(c => c.Key == key).InUse) is { } shared)
                 failures.Add(new ValidationFailure(Property(choice.Action), shared));
         if (failures.Count > 0)
@@ -131,19 +133,21 @@ public sealed class UpdateAgencyHotkeysHandler(IApplicationDbContext db, ITenant
 
     /// <param name="Own">The agency's own keys after the change; null when it has none.</param>
     /// <param name="InUse">The keys its people press after the change.</param>
+    /// <param name="NewKeys">Whether those are other keys than they press now.</param>
     /// <param name="Locked">Whether its people may not choose their own after the change.</param>
-    private sealed record Choice(string Action, string Key, string? Own, string InUse, bool Changes, string? Refusal = null, bool Locked = false);
+    private sealed record Choice(
+        string Action, string Key, string? Own, string InUse, bool Changes, string? Refusal = null, bool NewKeys = false, bool Locked = false);
 
     private static Choice Choose(string action, SettingDefinition setting, string? asked, bool? askedLock, AgencySettings settings, MySettings mine)
     {
         var stored = settings.Row(setting)?.Value;
         var wasLocked = settings.Row(setting)?.Locked == true;
         var inherited = mine.Inherited(setting).Value!;
+        // Only a value of the agency's own can be locked, so keys it would inherit are its own while they are locked.
         var wanted = string.IsNullOrWhiteSpace(asked) ? null
             : stored is not null && HotkeyRules.Same(asked, stored) ? stored
-            : HotkeyRules.Same(asked, inherited) ? null
+            : !(askedLock ?? wasLocked) && HotkeyRules.Same(asked, inherited) ? null
             : setting.Canonical(asked);
-        // Only a value of the agency's own can be locked, so locking keys it inherits makes them its own.
         if (askedLock == true)
             wanted ??= stored is not null && HotkeyRules.Same(stored, inherited) ? stored : setting.Canonical(inherited);
         var locked = wanted is not null && (askedLock ?? wasLocked);
@@ -155,12 +159,13 @@ public sealed class UpdateAgencyHotkeysHandler(IApplicationDbContext db, ITenant
                 (wanted is null || kept) && (askedLock ?? wasLocked) == wasLocked ? null : SettingWrites.LockRefusal(setting, inherited));
         if (kept && locked == wasLocked)
             return new Choice(action, setting.Key, stored, stored ?? inherited, Changes: false);
+        // Keys its people press already are not judged again: a lock says nothing new of them.
+        var newKeys = !HotkeyRules.Same(wanted ?? inherited, stored ?? inherited);
         return new Choice(action, setting.Key, wanted, wanted ?? inherited, Changes: true,
-            // Keys it has already are not judged again: a lock says nothing new of them.
-            wanted is null || kept ? null
+            wanted is null || !newKeys ? null
             : wanted.Length > ConfigurationKeys.MaxValueLength ? "That is too long to be a shortcut."
             : HotkeyRules.Problem(wanted),
-            locked);
+            newKeys, locked);
     }
 
     private static string Property(string action) => action switch

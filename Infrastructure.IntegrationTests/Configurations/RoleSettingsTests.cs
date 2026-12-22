@@ -10,6 +10,7 @@ using Modules.Records.Application.Configurations.Commands.ResetAgencySetting;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Configurations.Mine;
 using Modules.Records.Application.Configurations.Queries.GetClientSettings;
+using Modules.Records.Application.Configurations.Region;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.ReadModels;
@@ -173,7 +174,7 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         Assert.Equal(new MySettingDto(Screen, FirstList, SettingSource.Agency, SettingSource.Agency, Home, FirstList, SettingSource.Agency, null), await MineAsync(RoleNames.Records));
         Assert.Equal(["Your agency has set \"Starting screen\" to First list they can read and locked it, so a role can't have its own."],
             Messages(await Assert.ThrowsAsync<ValidationException>(() => GiveAsync(RoleNames.Officer, Home))));
-        Assert.Equal(SettingSource.Agency, (await RoleSettingsAsync()).Settings.Single(s => s.Key == Screen).LockedAbove);
+        Assert.Equal(SettingSource.Agency, (await RoleSettingsAsync()).Settings.Single(s => s.Key == Screen).Roles.Single(r => r.Role == RoleNames.Officer).LockedAbove);
         // What a role has can still be taken away under it.
         await GiveAndTakeUnderLockAsync();
 
@@ -210,6 +211,49 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         await AdminAsync(new UpdateAgencyHotkeysCommand(null, null, "Alt+S", null, new AgencyHotkeyLocks(Save: false)));
         ActInRole(RoleNames.Officer);
         Assert.Equal("Alt+P", (await Send(new GetClientSettingsQuery())).Hotkeys.Save);
+    }
+
+    /// <summary>
+    /// A lock stays until somebody lifts it: recording the keys the agency would have anyway keeps them its own, and locked. Going
+    /// back to what it inherits takes the lock away.
+    /// </summary>
+    [Fact]
+    public async Task A_locked_shortcut_changed_to_the_inherited_keys_stays_locked()
+    {
+        await ShortcutsAsync(new(null, null, "Alt+J", null, new AgencyHotkeyLocks(Save: true)));
+
+        await ShortcutsAsync(new(null, null, "alt+s", null));
+        Assert.Equal((SettingSource.Agency, "Alt+S", true), await SaveKeysAsync());
+
+        await ShortcutsAsync(new(null, null, null, null));
+        Assert.Equal((SettingSource.Default, "Alt+S", false), await SaveKeysAsync());
+        // Unlocked, the keys it would have anyway are no choice of its own, as before.
+        await ShortcutsAsync(new(null, null, "Alt+J", null));
+        await ShortcutsAsync(new(null, null, "Alt+S", null));
+        Assert.Equal((SettingSource.Default, "Alt+S", false), await SaveKeysAsync());
+    }
+
+    /// <summary>The region may give one action keys the agency chose for another. That is not a lock's to part, so one can still be placed or lifted.</summary>
+    [Fact]
+    public async Task A_lock_alone_does_not_judge_keys_that_are_in_use_already()
+    {
+        await ShortcutsAsync(new(null, "Alt+J", null, null));
+        await AsRegionAdminAsync(() => Send(new SetRegionSettingCommand(ConfigurationKeys.HotkeySave, "Alt+J", Locked: false)));
+
+        await ShortcutsAsync(new(null, "Alt+J", null, null, new AgencyHotkeyLocks(Modify: true, Save: true)));
+        Assert.Equal((SettingSource.Agency, "Alt+J", true), await SaveKeysAsync());
+        await ShortcutsAsync(new(null, "Alt+J", "Alt+J", null, new AgencyHotkeyLocks(Modify: false)));
+        // Another action's new keys are judged against them, as ever.
+        await Assert.ThrowsAsync<ValidationException>(() => ShortcutsAsync(new("Alt+J", "Alt+J", "Alt+J", null)));
+    }
+
+    private Task ShortcutsAsync(UpdateAgencyHotkeysCommand command) => AdminAsync(command);
+
+    private async Task<(SettingSource, string, bool)> SaveKeysAsync()
+    {
+        ActInRole(RoleNames.Admin);
+        var save = (await Send(new GetAgencyHotkeysQuery())).Single(h => h.Action == HotkeyActions.Save);
+        return (save.Source, save.InUse, save.LockedForPeople);
     }
 
     /// <summary>A rule has nobody below the agency, so there is nothing to lock, and saying so beats storing a lock that does nothing.</summary>
@@ -271,6 +315,37 @@ public sealed class RoleSettingsTests : MasterIndexHarness
 
     // ---- The screen that sets them ----
 
+    /// <summary>D20: a lock on a screen a role can't open stops nothing for its people, so the role may still be given another.</summary>
+    [Fact]
+    public async Task An_agencys_lock_on_a_screen_a_role_cannot_open_does_not_stop_that_role()
+    {
+        await CustomAsync(Reserve, "Evidence helper", Permissions.EvidenceRead);
+        await AgencyAsync(Screen, Search, locked: true);
+
+        await GiveAsync(Reserve, FirstList);
+
+        ActInRoles(new HashSet<string> { Permissions.EvidenceRead }, Reserve);
+        var theirs = (await Send(new GetMySettingsQuery())).Settings.Single(s => s.Key == Screen);
+        Assert.Equal((FirstList, SettingSource.Role, null), (theirs.Value, theirs.Source, theirs.LockedBy));
+        var roles = Assert.Single((await RoleSettingsAsync()).Settings).Roles;
+        Assert.Equal(new RoleSettingDto(Reserve, FirstList, false, FirstList, SettingSource.Role, null, true), roles.Single(r => r.Role == Reserve));
+        Assert.Equal(new RoleSettingDto(RoleNames.Officer, null, false, Search, SettingSource.Agency, SettingSource.Agency, true), roles.Single(r => r.Role == RoleNames.Officer));
+        await Assert.ThrowsAsync<ValidationException>(() => GiveAsync(RoleNames.Officer, FirstList));
+    }
+
+    /// <summary>D21: with no order chosen the agency's own roles rank as they were made, whatever their keys sort as.</summary>
+    [Fact]
+    public async Task Custom_roles_nobody_ranked_rank_as_they_were_made()
+    {
+        await CustomAsync(Cadet, "Cadet");
+        await CustomAsync(Reserve, "Reserve officer");
+        await GiveAsync(Reserve, Search);
+        await GiveAsync(Cadet, FirstList);
+
+        Assert.Equal([.. RoleNames.Agency, Cadet, Reserve], (await RoleSettingsAsync()).Order.Select(r => r.Role));
+        Assert.Equal((FirstList, SettingSource.Role), await HasAsync(Reserve, Cadet));
+    }
+
     [Fact]
     public async Task What_each_role_has_is_listed_in_the_order_of_the_roles()
     {
@@ -288,12 +363,12 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         Assert.True(seen.OrderIsOwn);
         Assert.Equal([RoleNames.Records, Reserve, .. RoleNames.Agency.Where(r => r != RoleNames.Records)], seen.Order.Select(r => r.Role));
         var setting = Assert.Single(seen.Settings);
-        Assert.Equal((Screen, FirstList, SettingSource.Agency, null, true), (setting.Key, setting.AgencyValue, setting.AgencySource, setting.LockedAbove, setting.MayLock));
+        Assert.Equal((Screen, FirstList, SettingSource.Agency, true), (setting.Key, setting.AgencyValue, setting.AgencySource, setting.MayLock));
         Assert.Equal(seen.Order.Select(r => r.Role), setting.Roles.Select(r => r.Role));
-        Assert.Equal(new RoleSettingDto(RoleNames.Records, Search, true, Search, SettingSource.Role, true), setting.Roles[0]);
-        Assert.Equal(new RoleSettingDto(RoleNames.Officer, null, false, FirstList, SettingSource.Agency, true), setting.Roles.Single(r => r.Role == RoleNames.Officer));
-        // An auditor opens no records, so theirs is passed over for anyone who is only that.
-        Assert.Equal(new RoleSettingDto(RoleNames.Auditor, Search, false, Search, SettingSource.Role, false), setting.Roles.Single(r => r.Role == RoleNames.Auditor));
+        Assert.Equal(new RoleSettingDto(RoleNames.Records, Search, true, Search, SettingSource.Role, null, true), setting.Roles[0]);
+        Assert.Equal(new RoleSettingDto(RoleNames.Officer, null, false, FirstList, SettingSource.Agency, null, true), setting.Roles.Single(r => r.Role == RoleNames.Officer));
+        // An auditor can't open the search, so theirs is passed over for anyone who is only that, and they have the agency's.
+        Assert.Equal(new RoleSettingDto(RoleNames.Auditor, Search, false, FirstList, SettingSource.Agency, null, false), setting.Roles.Single(r => r.Role == RoleNames.Auditor));
     }
 
     // ---- The audit trail (D28) ----
@@ -399,11 +474,11 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         return [.. (await db.AgencyRoleSettings.AsNoTracking().OrderBy(s => s.CreatedAt).ToListAsync()).Select(s => (s.RoleName, s.Value, s.Locked))];
     }
 
-    private async Task CustomAsync(string key, string name)
+    private async Task CustomAsync(string key, string name, params string[] permissions)
     {
         await using var db = CreateDb();
         db.AgencyRoles.Add(AgencyRole.CreateCustom(JurisdictionId, AgencyA, key, name, null, RoleNames.Officer,
-            [Permissions.RecordsRead, Permissions.IncidentRead], RoleGrants.StoredDefaults(RoleNames.Officer)));
+            permissions is [] ? [Permissions.RecordsRead, Permissions.IncidentRead] : permissions, RoleGrants.StoredDefaults(RoleNames.Officer)));
         await db.SaveChangesAsync();
         Provider.GetRequiredService<IAgencyRolePermissions>().Invalidate(AgencyA);
     }

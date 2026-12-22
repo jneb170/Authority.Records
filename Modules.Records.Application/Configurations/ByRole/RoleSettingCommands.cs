@@ -40,13 +40,13 @@ public sealed class SetRoleSettingValidator : AbstractValidator<SetRoleSettingCo
     }
 }
 
-public sealed class SetRoleSettingHandler(IApplicationDbContext db, ITenantProvider tenant) : IRequestHandler<SetRoleSettingCommand>
+public sealed class SetRoleSettingHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyRolePermissions permissions) : IRequestHandler<SetRoleSettingCommand>
 {
     public Task Handle(SetRoleSettingCommand request, CancellationToken cancellationToken)
     {
         var definition = SettingsCatalog.Get(request.Key);
         return RoleSettingChange.ApplyAsync(
-            db, tenant, request.Role, definition, new RoleSetting(definition.Key, definition.Canonical(request.Value), request.Locked == true),
+            db, tenant, permissions, request.Role, definition, new RoleSetting(definition.Key, definition.Canonical(request.Value), request.Locked == true),
             cancellationToken);
     }
 }
@@ -65,10 +65,10 @@ public sealed class ResetRoleSettingValidator : AbstractValidator<ResetRoleSetti
     }
 }
 
-public sealed class ResetRoleSettingHandler(IApplicationDbContext db, ITenantProvider tenant) : IRequestHandler<ResetRoleSettingCommand>
+public sealed class ResetRoleSettingHandler(IApplicationDbContext db, ITenantProvider tenant, IAgencyRolePermissions permissions) : IRequestHandler<ResetRoleSettingCommand>
 {
     public Task Handle(ResetRoleSettingCommand request, CancellationToken cancellationToken) =>
-        RoleSettingChange.ApplyAsync(db, tenant, request.Role, SettingsCatalog.Get(request.Key), after: null, cancellationToken);
+        RoleSettingChange.ApplyAsync(db, tenant, permissions, request.Role, SettingsCatalog.Get(request.Key), after: null, cancellationToken);
 }
 
 /// <summary>The one path a role's value changes by. The row's own event is its audit row, in the agency's trail (D28).</summary>
@@ -82,14 +82,14 @@ internal static class RoleSettingChange
 
     /// <param name="after">The value and lock wanted; null takes both away.</param>
     public static async Task ApplyAsync(
-        IApplicationDbContext db, ITenantProvider tenant, string roleKey, SettingDefinition definition, RoleSetting? after,
-        CancellationToken cancellationToken)
+        IApplicationDbContext db, ITenantProvider tenant, IAgencyRolePermissions permissions, string roleKey, SettingDefinition definition,
+        RoleSetting? after, CancellationToken cancellationToken)
     {
         var agencyId = AgencyRoleWriter.ActiveAgency(tenant);
         // One of the agency's roles, and not a retired one: its values are kept as they were and used by nobody (D22).
         var role = await AgencyRoleWriter.FindAsync(db, agencyId, roleKey, expectedVersion: null, cancellationToken, refuseRetired: true);
         if (after is not null)
-            await EnsureUsableAsync(db, agencyId, definition, cancellationToken);
+            await EnsureUsableAsync(db, permissions, agencyId, roleKey, definition, cancellationToken);
 
         // A value taken away is a deleted row that still holds its place in the unique index, so it is restored.
         var row = await db.AgencyRoleSettings
@@ -115,12 +115,22 @@ internal static class RoleSettingChange
     }
 
     /// <summary>
-    /// Refuses a value that the agency's lock, or its region's, would keep out of use (D7, D20), rather than store it where nobody
-    /// would see it work.
+    /// What somebody who has this role and no other holds, by which a screen opens for them; for a retired role, what it keeps for
+    /// when it is reinstated.
     /// </summary>
-    private static async Task EnsureUsableAsync(IApplicationDbContext db, Guid agencyId, SettingDefinition definition, CancellationToken cancellationToken)
+    public static Func<string, bool> Holds(IAgencyRolePermissions permissions, Guid agencyId, string role) =>
+        permissions.ActiveRoles(agencyId).Contains(role)
+            ? permission => permissions.IsGranted(agencyId, permission, r => r == role)
+            : permissions.KeptGrantsFor(agencyId, role).ContainsKey;
+
+    /// <summary>
+    /// Refuses a value that the agency's lock, or its region's, would keep out of use (D7, D20), rather than store it where nobody
+    /// would see it work. A lock on a screen the role can't open stops nothing for its people, so it refuses nothing here.
+    /// </summary>
+    private static async Task EnsureUsableAsync(
+        IApplicationDbContext db, IAgencyRolePermissions permissions, Guid agencyId, string role, SettingDefinition definition, CancellationToken cancellationToken)
     {
-        var above = await MySettings.ReadAsync(db, agencyId, cancellationToken);
+        var above = MySettings.OverRole(await AgencySettings.ReadAsync(db, agencyId, cancellationToken), [], Holds(permissions, agencyId, role));
         if (above.LockedBy(definition) is { } by)
             throw new ValidationException([new ValidationFailure(nameof(SetRoleSettingCommand.Value),
                 $"Your {(by == SettingSource.Region ? "region" : "agency")} has set \"{definition.Title}\" to {definition.Shown(above.InUse(definition).Value)} "

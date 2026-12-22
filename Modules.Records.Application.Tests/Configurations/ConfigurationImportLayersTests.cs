@@ -346,6 +346,19 @@ public sealed class ConfigurationImportLayersTests
             Assert.StartsWith(said, row.Reason, StringComparison.Ordinal);
     }
 
+    /// <summary>A file without the setting, as every one from before it is, removes the agency's value and its lock: the preview says both.</summary>
+    [Fact]
+    public void A_locked_value_the_file_leaves_out_goes_with_its_lock_and_the_preview_says_so()
+    {
+        const string key = ConfigurationKeys.HotkeySave;
+        ImportRow Absent(bool locked, params RegionSetting[] region) =>
+            Row(Plan(File(), AgencySettings.From([new StoredSetting(key, "Alt+J", null, Locked: locked)], region)), key);
+
+        Assert.Equal((ImportRowKind.ResetToDefault, "Its lock is removed with it."), (Absent(true).Kind, Absent(true).Reason));
+        Assert.Equal((ImportRowKind.ResetToDefault, null), (Absent(false).Kind, Absent(false).Reason));
+        Assert.Equal("Its lock is removed with it. Your agency goes back to its region's value, Alt+K.", Absent(true, new RegionSetting(key, "Alt+K")).Reason);
+    }
+
     /// <summary>A file edited to lock a rule changes the value and locks nothing: nobody below the agency could hold one.</summary>
     [Fact]
     public void A_lock_on_a_setting_that_has_none_is_not_taken_from_a_file()

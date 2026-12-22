@@ -437,7 +437,8 @@ internal static partial class ConfigurationImportPlan
 
         return delayed.TryGetValue(definition.Key, out var move)
             ? Row(move.ChangesAnything ? ImportRowKind.ResetToDefault : ImportRowKind.Unchanged, WaitReason(move))
-            : Row(ImportRowKind.ResetToDefault);
+            : Row(ImportRowKind.ResetToDefault, stored is not null && SettingLayerRules.AgencyMayLock(definition) && target.Row(definition)?.Locked == true
+                ? "Its lock is removed with it." : null);
     }
 
     /// <summary>

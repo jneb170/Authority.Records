@@ -67,7 +67,7 @@ public sealed class PostgresRoleSettingTests : IDisposable
     {
         await GiveAsync(StartingScreens.Home);
         await using (var context = Database.CreateAppContext())
-            await new ResetRoleSettingHandler(context, Tenant).Handle(new ResetRoleSettingCommand(RoleNames.Records, Screen), CancellationToken.None);
+            await new ResetRoleSettingHandler(context, Tenant, new DefaultRoles()).Handle(new ResetRoleSettingCommand(RoleNames.Records, Screen), CancellationToken.None);
         Assert.Empty(await StoredAsync());
         Assert.Equal(SettingSource.Default, (await MineAsync()).Source);
         await GiveAsync(StartingScreens.Search);
@@ -111,7 +111,7 @@ public sealed class PostgresRoleSettingTests : IDisposable
     private async Task GiveAsync(string value)
     {
         await using var context = Database.CreateAppContext();
-        await new SetRoleSettingHandler(context, Tenant).Handle(Value(value), CancellationToken.None);
+        await new SetRoleSettingHandler(context, Tenant, new DefaultRoles()).Handle(Value(value), CancellationToken.None);
     }
 
     /// <summary>Gives the role <paramref name="first"/>, with <paramref name="rival"/> given on another connection in the middle of it.</summary>
@@ -123,7 +123,7 @@ public sealed class PostgresRoleSettingTests : IDisposable
             new TestTenantProvider(Database.TenantId, Database.AgencyId), new TestDomainEventDispatcher());
         try
         {
-            await new SetRoleSettingHandler(context, Tenant).Handle(Value(first), CancellationToken.None);
+            await new SetRoleSettingHandler(context, Tenant, new DefaultRoles()).Handle(Value(first), CancellationToken.None);
         }
         finally
         {

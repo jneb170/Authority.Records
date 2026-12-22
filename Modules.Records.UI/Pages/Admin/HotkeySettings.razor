@@ -208,9 +208,9 @@ else
         /// <summary>Back to what the agency inherits, its lock with it: only keys of its own can be locked.</summary>
         public void RemoveOwn() => (Own, LockedForPeople) = (null, false);
 
-        /// <summary>Keys the agency would have anyway are no choice of its own, unless they are its own already.</summary>
+        /// <summary>Keys the agency would have anyway are no choice of its own, unless they are its own already or it locks them.</summary>
         public void Choose(string keys) =>
-            Own = HotkeyRules.Same(keys, Saved.InUse) ? OwnOf(Saved) : HotkeyRules.Same(keys, Saved.Inherited) ? null : keys;
+            Own = HotkeyRules.Same(keys, Saved.InUse) ? OwnOf(Saved) : !LockedForPeople && HotkeyRules.Same(keys, Saved.Inherited) ? null : keys;
 
         public static string? OwnOf(AgencyHotkeyDto? shortcut) => shortcut is { Source: SettingSource.Agency } ? shortcut.InUse : null;
     }

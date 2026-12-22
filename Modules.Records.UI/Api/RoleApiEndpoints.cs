@@ -116,9 +116,10 @@ public static class RoleApiEndpoints
             .WithDescription("Settings that say how the product starts for the people of a role (the starting screen), never what they may "
                 + "do. order is every role from the highest-ranked down, a retired one marked and keeping its place: somebody who holds "
                 + "several active roles gets the settings of the first alone, and where it has none the agency's. For each role, ownValue "
-                + "is what the agency gave it, locked says people can't choose their own over it, and value with source is what its people "
-                + "have with nothing of their own. canOpen is false where value names a screen the role alone does not open: it is passed "
-                + "over for anyone whose other roles do not open it. lockedAbove (Agency or Region) stops every role's own value.");
+                + "is what the agency gave it, locked says people can't choose their own over it, and value with source is what somebody "
+                + "has who holds this role and no other, with nothing of their own. canOpen is false where ownValue names a screen the role "
+                + "alone does not open: it is passed over for anyone whose other roles do not open it. lockedAbove (Agency or Region) stops "
+                + "a value of the role's own.");
 
         roles.MapPut("/order", async (SetRoleOrderRequest request, ISender sender, CancellationToken ct) =>
                 {

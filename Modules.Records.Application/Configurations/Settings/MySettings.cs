@@ -119,11 +119,12 @@ public sealed class MySettings
         new(settings, own, role?.ToDictionary(s => s.Key, StringComparer.Ordinal), holds);
 
     /// <summary>
-    /// What the people of one role have with nothing of their own (D3): the chain down to the role, for the screen that sets its
-    /// values, where there is no person to ask what they may open.
+    /// What the people of one role have with nothing of their own (D3): the chain down to the role, for the request that sets its
+    /// values and the screen that shows them. There is no person to ask what they may open, so <paramref name="holds"/> answers for
+    /// somebody with this role and no other.
     /// </summary>
-    internal static MySettings OverRole(AgencySettings settings, IEnumerable<RoleSetting> role) =>
-        new(settings, role: role.ToDictionary(s => s.Key, StringComparer.Ordinal));
+    internal static MySettings OverRole(AgencySettings settings, IEnumerable<RoleSetting> role, Func<string, bool> holds) =>
+        new(settings, role: role.ToDictionary(s => s.Key, StringComparer.Ordinal), holds: holds);
 
     private static readonly Dictionary<string, string> NoneOfTheirOwn = [];
     private static readonly Dictionary<string, RoleSetting> NoneOfTheirRole = [];
