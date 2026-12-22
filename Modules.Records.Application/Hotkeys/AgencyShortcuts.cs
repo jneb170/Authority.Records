@@ -20,13 +20,17 @@ internal static class AgencyShortcuts
         (HotkeyActions.Release, SettingsCatalog.Get(ConfigurationKeys.HotkeyRelease)),
     ];
 
-    /// <summary>Why the agency may not have <paramref name="keys"/> for one shortcut, its others left as they are; null when it may.</summary>
+    /// <summary>
+    /// Why the agency may not have <paramref name="keys"/> for one shortcut, its others left as they are; null when it may. Keys its
+    /// people press for it already are not judged again, so a lock is placed or lifted also where the region has since given another
+    /// action the same ones.
+    /// </summary>
     public static string? Refusal(AgencySettings settings, SettingDefinition definition, string keys)
     {
         var mine = MySettings.Over(settings);
         if (mine.IsLocked(definition))
             return SettingWrites.LockRefusal(definition, mine.Inherited(definition).Value);
-        return Shared(definition.Key, keys, key => mine.Effective(key)!);
+        return HotkeyRules.Same(keys, mine.Effective(definition.Key)!) ? null : Shared(definition.Key, keys, key => mine.Effective(key)!);
     }
 
     /// <summary>
@@ -43,21 +47,23 @@ internal static class AgencyShortcuts
 
     /// <summary>
     /// Several shortcuts changed together, as an import does: those left out, each with why, because another action would have
-    /// the same keys once the rest are made. A shortcut the region locked is not judged: its new keys would not be in use.
+    /// the same keys once the rest are made. A shortcut the region locked is not judged: its new keys would not be in use. Nor is one
+    /// whose keys stay the ones in use, its lock alone changing.
     /// </summary>
     /// <param name="changes">The new keys by setting; null to go back to what the agency inherits.</param>
     public static IReadOnlyDictionary<string, string> Clashes(AgencySettings settings, IReadOnlyDictionary<string, string?> changes)
     {
         var mine = MySettings.Over(settings);
         var made = All.Select(s => s.Setting).Where(s => changes.ContainsKey(s.Key) && !mine.IsLocked(s))
-            .ToDictionary(s => s.Key, s => changes[s.Key] ?? mine.Inherited(s).Value!, StringComparer.Ordinal);
+            .ToDictionary(s => s.Key, s => changes[s.Key] ?? mine.Inherited(s).Value!, StringComparer.Ordinal)
+            .Where(c => !HotkeyRules.Same(c.Value, mine.Effective(c.Key)!)).ToDictionary(StringComparer.Ordinal);
         return LeftOut(made, key => mine.Effective(key)!).ToDictionary(c => c.Key, c => AlreadyUsed(c.Value.Keys, c.Value.By), StringComparer.Ordinal);
     }
 
     /// <summary>
     /// A person's own shortcuts that are not used in the agency they are working in, each with the setting of the action that has
     /// its keys there (D25). Theirs is one for every agency, so keys free in one can be taken in another; the agency's stand,
-    /// because its other people and its training use them. One the region locked is not judged: the lock keeps it out already.
+    /// because its other people and its training use them. A locked one is not judged: the lock keeps it out already.
     /// </summary>
     public static IReadOnlyDictionary<string, SettingDefinition> OwnKeysTaken(MySettings mine)
     {

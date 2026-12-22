@@ -44,7 +44,7 @@ Under `Shared.Infrastructure/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Audit/AppDbContextAuditWriter.cs` | 41-50 | `WriteAsync` (50) | The access row, in a context and scope of its own. |
-| `Audit/AuditLogEntryFactory.cs` | 46-295 | `CreateFromDomainEvent` (46), `ScrubTypedTextPayload` (166) | Change rows from domain events; typed reasons scrubbed. |
+| `Audit/AuditLogEntryFactory.cs` | 46-308 | `CreateFromDomainEvent` (46), `ScrubTypedTextPayload` (166) | Change rows from domain events; typed reasons scrubbed. |
 | `Audit/AuditLogEntryFactory.Payload.cs` | 17-115 | `MaskProperties` (87) | What a row's payload keeps of its event: identifiers masked by name, and the few kept on purpose. |
 | `Audit/AuditRecordStamp.cs` | 26-36 | `ApplyAsync` (36) | Stamps `RestrictedRecordId`; the viewer withholds by it. |
 | `Audit/Integrity/AuditRowMacInterceptor.cs` | 19-84 | `Mac` (78) | Digest and MAC on every audit row. |
@@ -70,7 +70,7 @@ Under `Modules.Records.Application/`:
 | `Abstractions/RolePermissions.cs` | 14-398 | `RestrictedAccess` (289), `For` (331), `ScopeFor` (339), `LockedFor` (343) | Default role sets. |
 | `Abstractions/RecordTargets.cs` | 19-153 | `ITargetsRecords` (19), `RecordTarget` (90), `CreatesRecordAttribute` (145), `ScopeCheckedInHandlerAttribute` (153) | How a command names its records. |
 | `Abstractions/QueryFilterNames.cs`, `Abstractions/SystemAccess.cs` | Named filters; system mode for background work. |
-| `Common/Behaviors/AuthorizationBehavior.cs` | 14-62 | `Handle` (26) | Enforces `RequiresPermissionAttribute`, and a signed-in user on the two requests about a person's own settings: theme, density and shortcuts (`OwnAccountRequestAttribute`, roadmap 3.11). |
+| `Common/Behaviors/AuthorizationBehavior.cs` | 14-62 | `Handle` (26) | Enforces `RequiresPermissionAttribute`, and a signed-in user on the two requests about a person's own settings: theme, density, shortcuts and starting screen (`OwnAccountRequestAttribute`, roadmap 3.11). |
 | `Common/Scopes/RecordScopeCheck.cs` | 29-102 | `EnsureCoversAsync` (37), `CoversAsync` (71) | For `RecordScopeBehavior`: unseen is "not found", beyond scope is refused. |
 | `Common/AgencyRecordAccess.cs`, `Attachments/AttachmentReads.cs`, `Attachments/AttachmentOwnerRules.cs` | The owner check every part of a record asks (a narrative, person, photo or attachment; an owner type with no arm is refused), and an attachment's reads and writers through it (roadmap 1.8, D10, D6 with A9). |
 | `Narratives/IncidentNarrativeGuard.cs`, `Narratives/SupplementWriting.cs` | Who writes a report's narratives, and who its supplements: the agency's `SupplementWriting` choice (post-MVP item 3, `Documents/specs/supplements-from-the-incident.md`), the case's workers always; never past what the writer can see. |
@@ -86,8 +86,8 @@ Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 731-880 | `SaveChangesAsync` (731), `Collect` (859), `ApplyAsync` (875) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1499-1543 | `ApplyGlobalFilters` (1532) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 732-881 | `SaveChangesAsync` (732), `Collect` (860), `ApplyAsync` (876) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1500-1544 | `ApplyGlobalFilters` (1533) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-64 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
 | `Persistence/RecordRestrictionStamper.cs` | 151-316 | `Collect` (151), `ApplyAsync` (316) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |

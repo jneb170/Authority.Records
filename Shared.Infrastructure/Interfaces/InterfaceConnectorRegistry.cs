@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Interfaces;
 using Shared.Infrastructure.Interfaces.Connectors;
+using Shared.Infrastructure.Interfaces.Simulators;
 
 namespace Shared.Infrastructure.Interfaces;
 
@@ -56,6 +57,19 @@ public static class InterfaceConnectorRegistration
         services.TryAddSingleton<CadFileImportConnector>();
         services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<CadFileImportConnector>());
         services.TryAddSingleton<IInterfaceConnectorRegistry, InterfaceConnectorRegistry>();
+        return services;
+    }
+
+    /// <summary>
+    /// The simulators (PR 10): invented systems whose other side runs inside this host. Only a host that shows the demo adds them,
+    /// before its registry is built, so one with the demo off offers none.
+    /// </summary>
+    public static IServiceCollection AddInterfaceSimulators(this IServiceCollection services)
+    {
+        if (services.Any(d => d.ServiceType == typeof(NorthlineCadConnector)))
+            return services;
+        services.AddSingleton<NorthlineCadConnector>();
+        services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<NorthlineCadConnector>());
         return services;
     }
 }

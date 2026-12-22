@@ -3,8 +3,8 @@
 // the keys, a report accepted from a call, one started from a call by hand, a later change from dispatch compared, accepted
 // and undone, and the calls list. The connection is retired at the end, so a run leaves nothing on.
 //
-// The crawl (scripts/demo-browser/a11y.js) reaches these screens only empty until the demo holds calls (PR 10), so the
-// layout rules are checked here, with calls in them, on a touch screen of each size.
+// The crawl (scripts/demo-browser/a11y.js) checks these screens over the calls the demo is seeded with (PR 10); the states only
+// this test reaches are checked against the layout rules here, on a touch screen of each size.
 import { expect, test } from './test';
 import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 import { answer, keepsLayoutRules, matchDispatchFile, retire, setUp, upload } from './interfaceHelpers';

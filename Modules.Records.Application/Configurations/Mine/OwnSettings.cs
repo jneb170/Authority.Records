@@ -27,14 +27,14 @@ internal static class OwnSettings
     /// <param name="field">The field of the request that holds the value of the change at an index, for a refusal of it.</param>
     /// <returns>What the person has after the change.</returns>
     public static async Task<MySettings> ChangeAsync(
-        IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser,
+        IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyRolePermissions roles,
         IReadOnlyList<MySettingChange> changes, Func<int, string> field, CancellationToken cancellationToken)
     {
         SharedDemoAccount.RefuseOwnSettings(currentUser);
 
         var me = tenant.GetUserId();
         var region = MySettings.RegionOf(tenant);
-        var mine = await MySettings.ReadMineAsync(db, tenant, cancellationToken);
+        var mine = await MySettings.ReadMineAsync(db, tenant, currentUser, roles, cancellationToken);
         var rows = await MySettings.OwnRows(db, region, me).ToListAsync(cancellationToken);
         var before = rows.ToDictionary(r => r.Key, r => r.Value, StringComparer.Ordinal);
         var wanted = changes.Select(c => (Setting: SettingsCatalog.Get(c.Key), To: Wanted(c, mine))).ToList();
@@ -94,7 +94,7 @@ internal static class OwnSettings
                 throw;
             }
         }
-        return await MySettings.ReadMineAsync(db, tenant, cancellationToken);
+        return await MySettings.ReadMineAsync(db, tenant, currentUser, roles, cancellationToken);
     }
 
     /// <summary>
@@ -111,7 +111,7 @@ internal static class OwnSettings
     }
 
     /// <summary>
-    /// Refuses a value a lock would keep out of use (D7, D20), and a change that leaves two of the person's actions with the same
+    /// Refuses a value a lock would keep out of use (D7, D20), a screen the person can't open, and a change that leaves two of the person's actions with the same
     /// keys. A value sent as it is stored is no change and is not judged, so what a lock or another agency's keys put aside is kept
     /// while something else is saved. Two actions that share the agency's own keys are the agency's to part.
     /// </summary>
@@ -126,8 +126,10 @@ internal static class OwnSettings
             var (setting, to) = wanted[i];
             if (before.GetValueOrDefault(setting.Key) == to)
                 continue;
-            var refusal = to is not null && mine.LockedBy(setting) is not null
-                ? $"Your region has set \"{setting.Title}\" to {mine.WithoutOwn(setting).Value} and locked it, so you can't choose your own."
+            var refusal = to is not null && mine.LockedBy(setting) is { } by
+                ? $"{Whose(by)} has set \"{setting.Title}\" to {setting.Shown(mine.WithoutOwn(setting).Value)} and locked it, so you can't choose your own."
+                : to is not null && !mine.CanOpen(setting, to)
+                ? $"You can't open {setting.Shown(to)}, so you can't choose it for \"{setting.Title}\"."
                 : setting.Kind == SettingKind.KeyCombination ? SharedKeys(setting, to)
                 : null;
             if (refusal is not null)
@@ -151,6 +153,9 @@ internal static class OwnSettings
                 ? $"{AgencyShortcuts.Label(shortcut)} would go back to {back}, which you chose for {AgencyShortcuts.Label(by)}. Change {AgencyShortcuts.Label(by)} first."
                 : null;
         }
+
+        // A role's value is the agency's to give and to lock.
+        static string Whose(SettingSource by) => by == SettingSource.Region ? "Your region" : "Your agency";
 
         string? Chosen(SettingDefinition shortcut) => after.LockedBy(shortcut) is null ? after.Own(shortcut) : null;
     }
