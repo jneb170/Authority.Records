@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222173820_AddEvidenceDispositionOutcomes")]
+    [Migration("20261222182126_AddEvidenceDispositionOutcomes")]
     partial class AddEvidenceDispositionOutcomes
     {
         /// <inheritdoc />
@@ -3122,35 +3122,11 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<bool>("AutoLinkNamesOnDefinitiveIdentifier")
-                        .HasColumnType("boolean");
-
                     b.Property<string>("GoogleMapsApiKey")
-                        .HasColumnType("text");
-
-                    b.Property<string>("HotkeyModify")
-                        .HasColumnType("text");
-
-                    b.Property<string>("HotkeyNew")
-                        .HasColumnType("text");
-
-                    b.Property<string>("HotkeyRelease")
-                        .HasColumnType("text");
-
-                    b.Property<string>("HotkeySave")
                         .HasColumnType("text");
 
                     b.Property<Guid>("JurisdictionId")
                         .HasColumnType("uuid");
-
-                    b.Property<bool>("MustCloseAllArrests")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("MustCloseAllCitations")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("MustCloseArrestsBeforeIncidentClose")
-                        .HasColumnType("boolean");
 
                     b.HasKey("Id");
 
@@ -5506,6 +5482,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<DateOnly?>("ReceivedOn")
                         .HasColumnType("date");
+
+                    b.Property<DateTime?>("RemovalAwaitedSinceUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<bool>("ReturnOnly")
                         .HasColumnType("boolean");
