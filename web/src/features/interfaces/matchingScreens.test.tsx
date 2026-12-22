@@ -3,7 +3,7 @@
 // by one who may open it.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -178,6 +178,21 @@ describe('matching fields', () => {
     ]);
     expect(screen.queryByText('Changes not saved')).toBeNull();
     expect(screen.getByRole('button', { name: /Put version 1 live|Put it live/ })).toBeInTheDocument();
+  });
+
+  it('can open the sample again after a failure, with the fields kept meanwhile', async () => {
+    const opens = { sample: aSample(), fields: [{ name: 'Ref', examples: ['1'] }], suggestions: [] };
+    let arrive: (sample: unknown) => void = () => undefined;
+    openSample.mockRejectedValueOnce(new Error('unread')).mockReturnValueOnce(new Promise((r) => (arrive = r)));
+    await fieldsPage();
+    expect(await screen.findByText('Could not open the sample')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    // Still read: the message, its button and the fields stay.
+    expect(screen.getByText('Could not open the sample')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: /Our fields/ })).toBeInTheDocument();
+    arrive(opens);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Our fields' })).toHaveFocus());
+    expect(screen.queryByText('Could not open the sample')).toBeNull();
   });
 
   it('does not save a match that lacks a setting, and says which', async () => {
@@ -529,13 +544,18 @@ describe('matching codes', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('In 2 items of the sample')).toBeInTheDocument();
     expect(screen.queryByText(/^No code/)).toBeNull();
+    // The button is gone, and the focus is on the list it was about.
+    await waitFor(() => expect(document.activeElement).toHaveProperty('tagName', 'H2'));
   });
 
   it('never says so to one who may not open the sample either', async () => {
     permissions = ['interface.read', 'interface.configure'];
     lists = [aList()];
     await codesPage();
-    expect(await screen.findByText(/^No code from a message is waiting/)).toBeInTheDocument();
+    // Once the mapping is read too: the same words show while it is not.
+    await waitFor(() => expect(client.getQueryData(mappingKeys.mapping(id, mapping.version.id))).toBeDefined());
+    await act(() => Promise.resolve());
+    expect(screen.getByText(/^No code from a message is waiting/)).toBeInTheDocument();
   });
 
   it('stops at the first answer the server could not take, and keeps the rest', async () => {

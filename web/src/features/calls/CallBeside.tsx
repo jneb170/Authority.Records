@@ -1,11 +1,13 @@
 // The call beside a report being started from it (roadmap 1G.0 PR 8, D12): the server copies the number and the time, and
 // the rest is dispatch's to read and the officer's to write. Its address is looked for among the agency's locations; the
 // officer chooses one, and dispatch's text is never stored as a place (D14).
+import { useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, MapPin } from 'lucide-react';
 import type { AgencySettings } from '../../api/agency';
 import { locationSearchQuery } from '../../api/lookups';
 import { Button } from '../../components/Button';
+import { focusWhenPresent } from '../../components/focusAfterDialog';
 import { locationLine, locationSub } from '../../components/LocationPicker';
 import type { Call } from './api';
 import { CallFacts, CallTimes } from './CallParts';
@@ -30,6 +32,12 @@ export function CallBeside({
   const address = call.address?.trim() ?? '';
   const places = useQuery({ ...locationSearchQuery(address), enabled: canSearchPlaces && address.length >= 2 });
   const matches = places.data?.items ?? [];
+  const id = useId();
+  const use = (locationId: string) => {
+    onUsePlace(locationId);
+    // The button gives way to the word that says it is done.
+    focusWhenPresent(() => document.getElementById(`${id}-${locationId}`));
+  };
   return (
     <aside className={styles.card} aria-labelledby="call-beside">
       <h2 id="call-beside" className={styles.cardTitle}>
@@ -55,9 +63,11 @@ export function CallBeside({
                   </span>
                 </span>
                 {l.id === chosenPlace ? (
-                  <span className={styles.muted}>In the report</span>
+                  <span id={`${id}-${l.id}`} tabIndex={-1} className={styles.muted}>
+                    In the report
+                  </span>
                 ) : (
-                  <Button onPress={() => onUsePlace(l.id)} aria-label={`Use this place: ${locationLine(l)}`}>
+                  <Button onPress={() => use(l.id)} aria-label={`Use this place: ${locationLine(l)}`}>
                     <MapPin aria-hidden="true" />
                     Use this place
                   </Button>
@@ -69,7 +79,7 @@ export function CallBeside({
       )}
       {(call.hasCaller || call.hasRemarks) && (
         <p>
-          <a href={`/app/calls/${call.id}`} target="_blank" rel="noopener noreferrer">
+          <a className="standaloneLink" href={`/app/calls/${call.id}`} target="_blank" rel="noopener noreferrer">
             Caller and remarks are on the call’s page
             <ExternalLink aria-hidden="true" className={styles.inlineIcon} />
             <span className="sr-only"> (opens in a new tab)</span>

@@ -48,11 +48,18 @@ export function FileUpload({
   const upload = useMutation({
     mutationFn: ({ to, chosen }: { to: string; chosen: File }) =>
       uploadFile(kind, to, chosen, sampleContentType(chosen) ?? ''),
-    onSuccess: ({ batchId }) => {
-      setFile(undefined);
-      onUploaded(batchId);
-    },
   });
+  const send = (to: string, chosen: File) =>
+    upload.mutate(
+      { to, chosen },
+      // Given with the call, so it does not run once the person has left: the work goes on, and they stay where they went.
+      {
+        onSuccess: ({ batchId }) => {
+          setFile(undefined);
+          onUploaded(batchId);
+        },
+      },
+    );
   return (
     <>
       <FileField
@@ -74,7 +81,7 @@ export function FileUpload({
           variant="primary"
           isDisabled={isDisabled || !connectionId || !file || fileProblem !== undefined}
           isPending={upload.isPending}
-          onPress={() => file && connectionId && upload.mutate({ to: connectionId, chosen: file })}
+          onPress={() => file && connectionId && send(connectionId, file)}
         >
           {submitLabel}
         </Button>
@@ -123,7 +130,13 @@ export function BatchResult({
         <p>What an upload brought in stays. Upload the file again if you are not sure of it.</p>
       </StatusMessage>
     );
-  if (error && !batch) return <ProblemMessage error={error} action="Could not load what became of the file" />;
+  const checkAgain = (
+    <Button isPending={isFetching} onPress={() => void refetch()}>
+      Check again
+    </Button>
+  );
+  if (error && !batch)
+    return <ProblemMessage error={error} action="Could not load what became of the file" actions={checkAgain} />;
 
   const lines = batch ? outcomeLines(batch.counts) : [];
   const waiting = batch?.counts.find((c) => c.outcome === 'Waiting')?.messages ?? 0;
@@ -152,13 +165,8 @@ export function BatchResult({
           <p className={styles.note}>
             {done.toLocaleString('en-US')} of {batch.messages.toLocaleString('en-US')} worked through
           </p>
-          {(stopped || error) && (
-            <div className={styles.actions}>
-              <Button isPending={isFetching} onPress={() => void refetch()}>
-                Check again
-              </Button>
-            </div>
-          )}
+          {error && <ProblemMessage error={error} action="Could not look again: these counts are the last ones read" />}
+          {(stopped || error) && <div className={styles.actions}>{checkAgain}</div>}
         </>
       )}
       {lines.length > 0 && (

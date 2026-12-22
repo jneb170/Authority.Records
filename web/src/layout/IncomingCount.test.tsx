@@ -44,8 +44,10 @@ it('says how many wait, and that some waited too long, in words', async () => {
 
 it('shows nothing when none waits', async () => {
   read.mockReturnValue({ open: 0, overdue: 0, withheld: 5 });
-  mount();
-  await waitFor(() => expect(read).toHaveBeenCalled());
+  const { client } = mount();
+  await waitFor(() => expect(client.getQueryData(incomingKeys.counts)).toBeDefined());
+  // The render that follows what was read.
+  await act(() => Promise.resolve());
   expect(screen.getByRole('link')).toBeEmptyDOMElement();
 });
 

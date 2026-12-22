@@ -33,7 +33,7 @@ export const batchPolls = 90;
 
 /**
  * One upload. It is read again while its items are being worked through, and only then: the work ends on its own, and
- * after `batchPolls` reads the page offers "Check again" instead (a paused connection's items wait for as long as it is).
+ * after `batchPolls` reads, or one that failed, the page offers "Check again" instead (a paused connection's items wait for as long as it is).
  */
 export const fileBatchQuery = (kind: FileKind, id: string) =>
   queryOptions({
@@ -44,8 +44,11 @@ export const fileBatchQuery = (kind: FileKind, id: string) =>
         ? unwrap(() => api.GET('/api/v1/interfaces/batches/{batchId}', init))
         : unwrap(() => api.GET('/api/v1/interfaces/test-batches/{batchId}', init));
     },
-    refetchInterval: (query) =>
-      query.state.data?.finished === false && query.state.dataUpdateCount < batchPolls ? batchPollMs : false,
+    // Not after a read that failed either: the last counts stay, and a read every two seconds for ever would not help.
+    refetchInterval: ({ state }) =>
+      state.data?.finished === false && state.status !== 'error' && state.dataUpdateCount < batchPolls
+        ? batchPollMs
+        : false,
   });
 
 /** The file goes as it is, with its own type: the server takes no form for it. */

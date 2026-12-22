@@ -2,7 +2,7 @@
 // the queue goes on to, and that nothing is opened, answered or left without being asked for.
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -135,7 +135,11 @@ function Host({ start }: { start: QueueSearch }) {
   useEffect(() => {
     setSearch = (change) => set((s) => change(s));
   }, []);
-  return <QueueScreen search={search} />;
+  return (
+    <main>
+      <QueueScreen search={search} />
+    </main>
+  );
 }
 
 function mount(start: QueueSearch = {}) {
@@ -212,6 +216,15 @@ describe('the keys', () => {
     expect(await panel('THEFT, call 26-1001')).toBeInTheDocument();
     expect(screen.queryByText('That was the last one.')).toBeNull();
     expect(accept).not.toHaveBeenCalled();
+  });
+
+  it('work from the heading, which has the focus on arrival', async () => {
+    holds(aNewReport());
+    mount();
+    await screen.findByRole('link', { name: /26-1001/ });
+    screen.getByRole('heading', { level: 1 }).focus();
+    await userEvent.keyboard('j');
+    expect(await panel('THEFT, call 26-1001')).toBeInTheDocument();
   });
 
   it('go on to the first of the next page', async () => {
@@ -340,6 +353,61 @@ describe('a new report', () => {
     expect(linkCall).toHaveBeenCalledExactlyOnceWith('call1', 'i5');
   });
 
+  it('does not leave one a report is being linked to, and says when it could not be', async () => {
+    const report = {
+      incidentId: 'i5',
+      incidentNum: '2026-00005',
+      recordNumber: 5,
+      status: 'Open',
+      cfsNumber: '26-1001',
+      location: null,
+      minutesApart: null,
+      occurredOnUtc: null,
+      sameCfsNumber: true,
+      sameLocationNearTime: false,
+    };
+    holds(aNewReport({ possibleReports: [report] }), second());
+    let refuse: (e: unknown) => void = () => undefined;
+    linkCall.mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+    mount({ item: 's1' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'This is its report: 2026-00005' }));
+    await user.click(await screen.findByRole('button', { name: 'Link them' }));
+    await waitFor(() => expect(linkCall).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: /Accept and next/ })).toBeDisabled();
+    await user.click(screen.getByRole('link', { name: /26-1003/ }));
+    expect(opened).not.toHaveBeenCalledWith('s3');
+    refuse(new ApiProblem(422, { code: 'x', detail: 'That report was voided.' }));
+    expect(await screen.findByText('That report was voided.')).toBeInTheDocument();
+  });
+
+  it('puts the focus in the box a problem is about, not on the choice above it', async () => {
+    holds(aNewReport());
+    mount({ item: 's1' });
+    const user = userEvent.setup();
+    await panel('THEFT, call 26-1001');
+    await user.click(screen.getByRole('radio', { name: /Another number/ }));
+    const box = screen.getByRole('textbox', { name: /number/i });
+    await user.clear(box);
+    await user.click(screen.getByRole('button', { name: /Accept and next/ }));
+    expect(await screen.findByText('Enter the call number.')).toBeInTheDocument();
+    await waitFor(() => expect(box).toHaveFocus());
+  });
+
+  it('is an audited look each time it is opened, and never one nobody asked for', async () => {
+    holds(aNewReport(), second());
+    mount({ item: 's1' });
+    const user = userEvent.setup();
+    expect(await panel('THEFT, call 26-1001')).toHaveFocus();
+    act(() => void window.dispatchEvent(new Event('visibilitychange')));
+    await user.keyboard('j');
+    await panel('ALARM, call 26-1003');
+    expect(opened.mock.calls).toEqual([['s1'], ['s3']]);
+    await user.keyboard('k');
+    await panel('THEFT, call 26-1001');
+    expect(opened.mock.calls).toEqual([['s1'], ['s3'], ['s1']]);
+  });
+
   it('is refused in the server’s words, and stays', async () => {
     holds(aNewReport());
     accept.mockRejectedValue(new ApiProblem(422, { code: 'x', detail: 'The demo allows 10 reports.' }));
@@ -411,6 +479,12 @@ describe('a change to a report', () => {
       expectedVersion: 'v7',
       values: { reportedOn: '2026-12-20T20:05:00Z', locationId: 'place2' },
     });
+  });
+
+  it('says why it needs no answer any more', async () => {
+    holds(aChange({}, { canAnswer: false }));
+    mount({ view: 'Settled', item: 's2' });
+    expect(await screen.findByText('The report it would change was deleted or voided.')).toBeInTheDocument();
   });
 
   it('cannot be accepted by who may not read the report', async () => {

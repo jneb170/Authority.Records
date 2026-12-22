@@ -239,7 +239,7 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/interfaces/catalog', admin: true, waitFor: 'h2:has-text("Planned")' },
     { route: '/app/admin/interfaces/catalog', admin: true, clicks: ['button:has-text("Set up")'], waitFor: '[role="dialog"]', as: 'connection name dialog' },
     // What dispatch sent and what of it waits (roadmap 1G.0 PR 8). The demo holds no calls yet (PR 10): the screens with
-    // calls in them are checked by their Vitest tests and web/e2e/incoming.spec.ts.
+    // calls in them are checked by web/e2e/incoming.spec.ts (the layout rules) and their Vitest tests (axe).
     { route: '/app/incoming', admin: true },
     { route: '/app/calls', admin: true },
     { route: '/app/calls/import', admin: true },

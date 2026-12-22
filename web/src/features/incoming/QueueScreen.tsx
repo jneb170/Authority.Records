@@ -109,7 +109,8 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
     if (items.length > 0) setAtEnd(step === 1 ? 'last' : 'first');
   };
 
-  // One listener on the queue itself: a dialog is outside it, so its keys never reach this.
+  // One listener on the page's main part, whose heading has the focus on arrival: the menu and any dialog are outside it,
+  // so their keys never reach this.
   const onKey = useRef<(event: KeyboardEvent) => void>(undefined);
   useEffect(() => {
     onKey.current = (event) => {
@@ -122,7 +123,7 @@ export function QueueScreen({ search }: { search: QueueSearch }) {
     };
   });
   useEffect(() => {
-    const element = region.current;
+    const element = region.current?.closest('main') ?? region.current;
     const listen = (event: KeyboardEvent) => onKey.current?.(event);
     element?.addEventListener('keydown', listen);
     return () => element?.removeEventListener('keydown', listen);

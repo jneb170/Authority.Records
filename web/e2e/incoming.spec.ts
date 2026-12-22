@@ -2,10 +2,44 @@
 // the test's own: a file tried out while it is in test, a day's file imported once it is live, the review queue worked with
 // the keys, a report accepted from a call, one started from a call by hand, a later change from dispatch compared, accepted
 // and undone, and the calls list. The connection is retired at the end, so a run leaves nothing on.
+//
+// The crawl (scripts/demo-browser/a11y.js) reaches these screens only empty until the demo holds calls (PR 10), so the
+// layout rules are checked here, with calls in them, on a touch screen of each size.
+import { createRequire } from 'node:module';
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import { signInAsAdmin, signInAsVisitor, watchForErrors } from './helpers';
 import { answer, callColumns, matchDispatchFile, retire, setUp } from './interfaceHelpers';
+
+test.use({ hasTouch: true });
+
+interface LayoutChecks {
+  PROFILES: { name: string; width: number; height: number; hasTouch: boolean }[];
+  FLOOR: { name: string; width: number; height: number; hasTouch: boolean };
+  rulesAt: (profile: string) => string[];
+  measureInPage: (of: { rules: string[]; touch: boolean }) => { rule: string; target: string; detail: string }[];
+}
+const { PROFILES, FLOOR, rulesAt, measureInPage } = createRequire(import.meta.url)(
+  '../../scripts/demo-browser/layout-checks.js',
+) as LayoutChecks;
+
+/**
+ * The page as it stands keeps the layout rules R1 to R5 at every touch size (Documents/specs/1.23-field-usable-layout.md).
+ * `of` narrows it to targets of ours on a page with debts of its own (the incident's: layout-baseline.json, 1.23 PR 7).
+ */
+const keepsLayoutRules = async (page: Page, state: string, of = /./s) => {
+  const before = page.viewportSize();
+  for (const { name, width, height } of [...PROFILES.filter((p) => p.hasTouch), FLOOR]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const found = await page.evaluate(measureInPage, { rules: rulesAt(name), touch: true });
+    expect(
+      found.filter((f) => of.test(f.target)),
+      `${state}, ${name}`,
+    ).toEqual([]);
+  }
+  if (before) await page.setViewportSize(before);
+};
 
 const upload = async (page: Page, press: string, lines: string[]) => {
   await page.locator('input[type=file]').setInputFiles({
@@ -34,6 +68,7 @@ test('imports a day’s calls, reviews what waits, and shows dispatch on the rep
   await page.getByRole('link', { name: 'Test with a file' }).click();
   await upload(page, 'Test the file', [`${first},12/20/2026 08:05,THEFT,2,101 Main St,Plano,RPT`]);
   await expect(page.getByText(/1 read and matched\. Nothing was added/)).toBeVisible();
+  await keepsLayoutRules(page, 'a test file');
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name }).click();
   await answer(page, 'Turn on', `Turn on ${name}?`);
   await expect(page.getByText(`${name} is on.`)).toBeVisible();
@@ -57,6 +92,7 @@ test('imports a day’s calls, reviews what waits, and shows dispatch on the rep
   };
   await importTo(day('08:05'));
   await expect(page.getByText(/2 stored, with something to review/)).toBeVisible();
+  await keepsLayoutRules(page, 'an import');
 
   // The queue: the count in the menu, one accepted and one rejected with the keys.
   await page.getByRole('link', { name: 'See what waits for review' }).click();
@@ -65,11 +101,13 @@ test('imports a day’s calls, reviews what waits, and shows dispatch on the rep
   const queue = page.getByRole('list').filter({ has: page.getByRole('link', { name: new RegExp(first) }) });
   await queue.getByRole('link', { name: new RegExp(first) }).click();
   await expect(page.getByRole('heading', { level: 2, name: `THEFT, call ${first}` })).toBeFocused();
+  await keepsLayoutRules(page, 'a new report in the queue');
   await page.keyboard.press('a');
   await expect(page.getByText(`THEFT, call ${first}: a draft report was started`)).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: `THEFT, call ${second}` })).toBeFocused();
   await page.keyboard.press('r');
   const reject = page.getByRole('dialog', { name: `Reject THEFT, call ${second}?` });
+  await keepsLayoutRules(page, 'the rejection');
   await reject.getByText('No report is needed').click();
   await reject.getByRole('button', { name: 'Reject it' }).click();
   await expect(page.getByText(`THEFT, call ${second}: rejected`)).toBeVisible();
@@ -83,14 +121,17 @@ test('imports a day’s calls, reviews what waits, and shows dispatch on the rep
   expect(page.url()).not.toContain(third);
   await page.getByRole('row').filter({ hasText: third }).click();
   await expect(page.getByRole('heading', { level: 1, name: `Call ${third}` })).toBeVisible();
+  await keepsLayoutRules(page, 'a call');
 
   // A report started from the call by hand, with the call beside it.
   await page.getByRole('link', { name: 'Start a report' }).click();
   await expect(page.getByRole('textbox', { name: 'CFS number' })).toHaveValue(third);
   await expect(page.getByRole('complementary', { name: `Call ${third}` })).toContainText('303 Elm St');
+  await keepsLayoutRules(page, 'a report beside its call');
   await page.getByRole('button', { name: /Create report/ }).click();
   const dispatch = page.getByRole('region', { name: 'Dispatch' });
   await expect(dispatch.getByRole('link', { name: `Call ${third}` })).toBeVisible();
+  await keepsLayoutRules(page, 'dispatch on a report', /Call |what was accepted/);
 
   // Dispatch corrects when it received the first call: compared with the report, accepted, and undone.
   await page.goto('/app/calls/import');
@@ -100,6 +141,7 @@ test('imports a day’s calls, reviews what waits, and shows dispatch on the rep
   const time = page.getByRole('radiogroup', { name: 'Reported on' });
   await expect(time.getByRole('radio', { name: /When dispatch received it.*08:25/ })).toBeChecked();
   await expect(time.getByRole('radio', { name: /In the report now.*08:05/ })).toBeVisible();
+  await keepsLayoutRules(page, 'a change in the queue');
   await page.getByRole('button', { name: /^Accept/ }).click();
   await expect(page.getByText(`THEFT, call ${first}: the report was changed`)).toBeVisible();
   await page.getByRole('link', { name: 'Open incident', exact: false }).click();

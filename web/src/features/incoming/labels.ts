@@ -14,7 +14,7 @@ export const emptyViews: Record<View, string> = {
   Accepted: 'Nothing was accepted yet.',
   Rejected: 'Nothing was rejected yet.',
   Undone: 'No accept was undone.',
-  Settled: 'None. What dispatch took back, or a report already covers, is listed here.',
+  Settled: 'None. What dispatch took back, or a report made needless, is listed here.',
 };
 
 export const kindLabels: Record<SuggestionKind, string> = {

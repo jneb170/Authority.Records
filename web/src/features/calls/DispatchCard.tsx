@@ -51,7 +51,7 @@ export function DispatchCard({ incidentId, settings }: { incidentId: string; set
       {linked.map((c) => (
         <div key={c.id} className={styles.linkedCall}>
           <p>
-            <Link to="/calls/$callId" params={{ callId: c.id }}>
+            <Link className="standaloneLink" to="/calls/$callId" params={{ callId: c.id }}>
               Call {c.callNumber}
             </Link>
           </p>
@@ -81,7 +81,7 @@ export function DispatchCard({ incidentId, settings }: { incidentId: string; set
                 </p>
               ) : (
                 hasPermission(user, Permissions.interfaceReview) && (
-                  <Link to="/incoming" search={{ view: 'Accepted', item: s.suggestionId }}>
+                  <Link className="standaloneLink" to="/incoming" search={{ view: 'Accepted', item: s.suggestionId }}>
                     See what was accepted, or undo it
                   </Link>
                 )

@@ -37,6 +37,7 @@ import {
 import { lineProblem, linesOf, missingRequired, sameLines, toRequest, type Lines } from './matching';
 import { MatchPicture } from './MatchPicture';
 import { PutLiveButton, SecondPerson } from './PutLive';
+import { ReadProblem } from './ReadProblem';
 import { SamplePanel } from './SamplePanel';
 import { useMapping, type MappedType, type MatchSearch } from './useMapping';
 import styles from './matching.module.css';
@@ -239,7 +240,7 @@ function Editor({
   };
   // Nothing typed is at stake: show what the server has now.
   if (isBehind && !isDirty && !busy) adopt(mapping);
-  // The connection was retired, or lost its connector, under matches not saved: they are not the version's, and cannot be.
+  // The connection was retired under matches not saved: they are not the version's, and cannot be.
   if (!canConfigure && !sameLines(lines, linesOf(base.lines))) {
     adopt(mapping);
     setIsDropped(true);
@@ -254,7 +255,8 @@ function Editor({
     enabled: canOpen && isDraft && sample !== null,
   });
   const theirs = sample && isDraft && canOpen ? opened.data?.fields : undefined;
-  const isOpening = canOpen && isDraft && sample !== null && opened.isPending;
+  // The first time only: tried again after a failure, the fields and what was typed in them stay.
+  const isOpening = canOpen && isDraft && sample !== null && opened.isPending && opened.errorUpdateCount === 0;
   const suggested = (canEdit && sample && opened.data?.suggestions ? opened.data.suggestions : []).filter(
     (s) => !lines.has(s.line.to),
   );
@@ -354,25 +356,22 @@ function Editor({
           content can choose them from a list.
         </p>
       )}
-      {opened.error &&
-        (isProblem(opened.error, ProblemCodes.forbidden) ? (
-          <StatusMessage kind="info" title="You may not open this sample, so type the other system’s field names">
-            <p>{opened.error.message}</p>
-          </StatusMessage>
-        ) : (
-          <ProblemMessage
-            error={opened.error}
-            action="Could not open the sample"
-            actions={
-              <Button isPending={opened.isFetching} onPress={() => void opened.refetch()}>
-                Try again
-              </Button>
-            }
-          />
-        ))}
+      {isProblem(opened.error, ProblemCodes.forbidden) ? (
+        <StatusMessage kind="info" title="You may not open this sample, so type the other system’s field names">
+          <p>{opened.error.message}</p>
+        </StatusMessage>
+      ) : (
+        <ReadProblem
+          query={opened}
+          action="Could not open the sample"
+          focusAfter={() => document.getElementById('fields-title')}
+        />
+      )}
       <section aria-labelledby="fields-title" className={styles.section}>
         <div className={styles.head}>
-          <h2 id="fields-title">Our fields</h2>
+          <h2 id="fields-title" tabIndex={-1}>
+            Our fields
+          </h2>
           <p className={styles.note}>
             {fields.filter((f) => lines.has(f.key)).length} of {fields.length} matched
             {missing.length > 0 && `; required and not matched: ${missing.map((f) => f.name).join(', ')}`}

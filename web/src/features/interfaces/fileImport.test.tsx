@@ -2,7 +2,7 @@
 // the connection chosen as it is, what each outcome is called, and that following it stops.
 import { useEffect, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -33,15 +33,20 @@ let connections: FileConnection[] = [];
 let batches: FileBatch[] = [];
 const sent = vi.fn();
 const answer = (data: unknown) => Promise.resolve({ data });
+/** Holds the upload's answer back, for what happens meanwhile. */
+let uploadWaits = Promise.resolve();
+let readFails = false;
 vi.mock('../../api/client', async (original) => ({
   ...(await original<typeof import('../../api/client')>()),
   unwrap: async (send: () => Promise<{ data: unknown }>) => (await send()).data,
   api: {
     GET: (path: string) =>
-      answer(path.endsWith('file-connections') ? connections : batches.length > 1 ? batches.shift() : batches[0]),
+      readFails
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : answer(path.endsWith('file-connections') ? connections : batches.length > 1 ? batches.shift() : batches[0]),
     POST: (path: string, init: { params: { path: { id: string } }; body: File; headers: object }) => {
       sent(path, init.params.path.id, init.body.name, init.headers);
-      return answer({ batchId: 'b1', items: 3 });
+      return uploadWaits.then(() => answer({ batchId: 'b1', items: 3 }));
     },
   },
 }));
@@ -89,6 +94,8 @@ beforeEach(() => {
   user = reviewer;
   connections = [cad];
   batches = [aBatch()];
+  uploadWaits = Promise.resolve();
+  readFails = false;
   vi.clearAllMocks();
 });
 
@@ -133,12 +140,13 @@ it('follows an upload until its last call is worked through', async () => {
 
 it('stops following when the work is done, or has gone on too long', () => {
   const { refetchInterval } = fileBatchQuery('live', 'b1');
-  const after = (dataUpdateCount: number, data?: FileBatch) =>
-    (refetchInterval as (q: unknown) => number | false)({ state: { data, dataUpdateCount } });
+  const after = (dataUpdateCount: number, data?: FileBatch, status = 'success') =>
+    (refetchInterval as (q: unknown) => number | false)({ state: { data, dataUpdateCount, status } });
   expect(after(1, aBatch({ finished: false }))).toBeGreaterThan(0);
   expect(after(1, aBatch())).toBe(false);
   expect(after(1000, aBatch({ finished: false }))).toBe(false);
   expect(after(0)).toBe(false);
+  expect(after(1, aBatch({ finished: false }), 'error')).toBe(false);
 });
 
 it('offers to check again once it stopped following an upload whose counts never move', async () => {
@@ -148,6 +156,35 @@ it('offers to check again once it stopped following an upload whose counts never
   for (let read = 1; read < batchPolls; read++) client.setQueryData(fileBatchQuery('live', 'b1').queryKey, paused);
   mount('b1', client);
   expect(await screen.findByRole('button', { name: 'Check again' })).toBeInTheDocument();
+});
+
+it('stops at a read that failed, keeps the last counts, and goes on when asked', async () => {
+  batches = [aBatch({ finished: false, counts: [{ outcome: 'Waiting', heldCause: null, messages: 3 }] })];
+  const client = newClient();
+  mount('b1', client);
+  expect(await screen.findByText('0 of 3 worked through')).toBeInTheDocument();
+  readFails = true;
+  await act(() => client.refetchQueries({ queryKey: fileBatchQuery('live', 'b1').queryKey }));
+  expect(await screen.findByText('Could not look again: these counts are the last ones read')).toBeInTheDocument();
+  expect(screen.getByText('0 of 3 worked through')).toBeInTheDocument();
+  readFails = false;
+  batches = [aBatch()];
+  await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+  expect(await screen.findByText('Every call in the file has been worked through.')).toBeInTheDocument();
+});
+
+it('does not bring back who left while the file was sent', async () => {
+  let arrive: () => void = () => undefined;
+  uploadWaits = new Promise((resolve) => (arrive = resolve));
+  const { unmount } = mount();
+  await screen.findByText('Day file');
+  await choose(aFile());
+  await userEvent.click(screen.getByRole('button', { name: 'Import the file' }));
+  expect(sent).toHaveBeenCalled();
+  unmount();
+  arrive();
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(navigate).not.toHaveBeenCalled();
 });
 
 it('takes no file from a demo visitor, and says why', async () => {

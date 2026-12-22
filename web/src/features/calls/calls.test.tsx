@@ -2,7 +2,7 @@
 // never reaches the URL, that the caller and remarks are read only when asked for, and a report's link to a call.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -177,7 +177,8 @@ describe('a call', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Show the caller and remarks' }));
     expect(await screen.findByText('Pat Example')).toBeInTheDocument();
-    window.dispatchEvent(new Event('focus'));
+    act(() => void window.dispatchEvent(new Event('visibilitychange')));
+    await act(() => Promise.resolve());
     expect(remarks).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: 'Hide the caller and remarks' }));
     expect(screen.queryByText('Pat Example')).toBeNull();
@@ -269,6 +270,8 @@ describe('a call', () => {
     expect(question).toHaveTextContent('A link cannot be taken off.');
     await user.click(within(question).getByRole('button', { name: 'Link them' }));
     await waitFor(() => expect(link).toHaveBeenCalledExactlyOnceWith({ incidentId: 'a' }));
+    // Its button goes, so what was done is said and has the focus.
+    await waitFor(() => expect(screen.getByText('Incident N-a is linked to this call.')).toHaveFocus());
   });
 });
 

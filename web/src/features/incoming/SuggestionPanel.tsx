@@ -23,6 +23,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { StatusMessage } from '../../components/StatusMessage';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { formatInstant, resolveLocal, utcInstant } from '../../time/zonedTime';
+import { linkCall } from '../calls/api';
 import { linkable, LinkableReports } from '../calls/LinkReport';
 import { occurredOnChoices } from '../incidents/incidentForm';
 import {
@@ -150,7 +151,7 @@ function Panel({
   const [form, setForm] = useState<AcceptForm>(started);
   const [problems, setProblems] = useState<FormProblems>({});
   const [refused, setRefused] = useState<{ error: unknown; action: string }>();
-  const [busy, setBusy] = useState<'accept' | 'reject' | 'undo'>();
+  const [busy, setBusy] = useState<'accept' | 'reject' | 'undo' | 'link'>();
   const [asking, setAsking] = useState<'duplicates' | 'reject' | 'undo'>();
   const [answer, setAnswer] = useState<Answer>();
   const root = useRef<HTMLDivElement>(null);
@@ -172,7 +173,7 @@ function Panel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answer]);
 
-  const run = async (what: 'accept' | 'reject' | 'undo', action: string, send: () => Promise<Answer>) => {
+  const run = async (what: 'accept' | 'reject' | 'undo' | 'link', action: string, send: () => Promise<Answer>) => {
     if (inFlight.current || answer) return;
     inFlight.current = true;
     setBusy(what);
@@ -276,7 +277,12 @@ function Panel({
 
         {s.report && (
           <p className={styles.reportLine}>
-            <a href={`/app/incidents/${s.report.incidentId}`} target="_blank" rel="noopener noreferrer">
+            <a
+              className="standaloneLink"
+              href={`/app/incidents/${s.report.incidentId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               Incident {reportName(s.report)}
               <NewTab />
             </a>{' '}
@@ -327,10 +333,15 @@ function Panel({
                   call, link it, and nothing waits any more.
                 </p>
                 <LinkableReports
-                  callId={item.callId}
                   callNumber={item.callNumber}
                   reports={toLink}
-                  onLinked={(r) => setAnswer({ kind: 'linked', title: titleOf(item), report: reportName(r) })}
+                  isBusy={locked}
+                  onLink={(r) =>
+                    void run('link', 'Could not link the report', async () => {
+                      await linkCall(item.callId, r.incidentId);
+                      return { kind: 'linked', title: titleOf(item), report: reportName(r) };
+                    })
+                  }
                 />
               </>
             ) : (
@@ -480,13 +491,14 @@ const NewTab = () => (
 /** Someone else, or dispatch, got there first: what is on screen is no longer what waits. */
 const isStale = (error: unknown) => error instanceof ApiProblem && error.status === 409 && !error.isLockConflict;
 
+/** The box for a value of the reviewer's own while there is one, else the chosen value, else the first. */
+const controlsInOrder = ['input:not([type="radio"])', 'input[type="radio"]:checked', 'input[type="radio"]'];
+
 /** The first control of the field a problem is about, or of the first field there is. */
 function focusIn(root: HTMLElement | null, field?: FormField | 'form') {
   requestAnimationFrame(() => {
     const part = root?.querySelector<HTMLElement>(field ? `[data-field="${field}"]` : '[data-field]');
-    const control = part?.querySelector<HTMLElement>(
-      'input[type="text"], input[type="date"], input:not([type]), input[role="combobox"], input[type="radio"]:checked, input[type="radio"]',
-    );
+    const control = controlsInOrder.map((c) => part?.querySelector<HTMLElement>(c)).find(Boolean);
     (control ?? part)?.focus();
   });
 }
@@ -539,14 +551,25 @@ function Answered({
   if (item.undoneBy) lines.push(`Undone by ${item.undoneBy}${item.undoneUtc ? `, ${when(item.undoneUtc)}` : ''}.`);
   if (item.status === 'BeingAccepted') lines.push('Someone is accepting it now. Look again in a moment.');
   if (item.status === 'Waiting' || item.status === 'Withdrawn')
-    lines.push('Dispatch took it back, or a report already covers it.');
+    lines.push(
+      item.kind === 'NewReport'
+        ? 'Dispatch took it back, or a report already covers it.'
+        : item.status === 'Withdrawn'
+          ? 'Dispatch took it back, or the report already says so.'
+          : 'The report it would change was deleted or voided.',
+    );
   return (
     <StatusMessage kind="info" title={item.status === 'Waiting' ? statusLabels.Withdrawn : statusLabels[item.status]}>
       {lines.map((line, i) => (
         <p key={i}>{line}</p>
       ))}
       {item.status === 'Accepted' && item.incidentId && (
-        <Link to="/incidents/$incidentId" params={{ incidentId: item.incidentId }} search={{}}>
+        <Link
+          className="standaloneLink"
+          to="/incidents/$incidentId"
+          params={{ incidentId: item.incidentId }}
+          search={{}}
+        >
           Open incident {reportName(item)}
         </Link>
       )}

@@ -1,5 +1,5 @@
 // The queue's single keys (the approved design): J and K move through the list, A accepts, E edits, R rejects, S skips.
-// They work only while the focus is in the queue, never while typing or in a dialog or an open list, and can be turned
+// They work only while the focus is in the page (not the menu), never while typing or in a dialog or an open list, and can be turned
 // off for the visit (WCAG 2.1.4: a dictation user's words must not answer a suggestion).
 import { useSyncExternalStore } from 'react';
 
