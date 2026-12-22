@@ -212,6 +212,14 @@ describe('the save body', () => {
     });
   });
 
+  it('sends the answer to "from a motor vehicle stop" only when it was given here, no as well as yes', () => {
+    const sent = (answer: string, changed = dirty('fromMotorVehicleStop')) =>
+      build({ ...values, fromMotorVehicleStop: answer }, arrest(), changed).fromMotorVehicleStop;
+    expect(sent('yes')).toBe(true);
+    expect(sent('no')).toBe(false);
+    expect(sent('yes', dirty())).toBeNull();
+  });
+
   it('sends a changed field as typed, and a cleared one as null', () => {
     const body = build({ ...values, arrestNum: 'A-9', arrestTypeId: '' }, arrest(), dirty('arrestNum', 'arrestTypeId'));
     expect(body.arrestNum).toBe('A-9');

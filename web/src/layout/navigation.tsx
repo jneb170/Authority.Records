@@ -32,6 +32,7 @@ import {
   MapPin,
   MapPinned,
   Megaphone,
+  MessagesSquare,
   Network,
   Newspaper,
   Package,
@@ -153,6 +154,13 @@ export const navigation: NavSection[] = [
       },
       // A new module: React screens only, no Blazor page (roadmap 1.16).
       { label: 'Warrants', icon: icon(FileWarning), anyOf: [Permissions.warrantRead], to: '/warrants' },
+      // Stops, detentions and other contacts (roadmap 1.17): React screens only.
+      {
+        label: 'Field contacts',
+        icon: icon(MessagesSquare),
+        anyOf: [Permissions.fieldContactRead],
+        to: '/field-contacts',
+      },
       {
         // The queue lists only reports of records the reader may open: without any record read it is always empty.
         label: 'NIBRS work queue',

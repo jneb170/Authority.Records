@@ -268,7 +268,7 @@ describe('NameLinks', () => {
       recordType: 'FieldContactPerson',
       recordId: 'f1',
       description: 'Driver on field contact 70001',
-      url: '',
+      url: '/app/field-contacts/by-number/70001',
       date: null,
     };
     links = [order, warrant, contact];
@@ -278,8 +278,7 @@ describe('NameLinks', () => {
     expect(o).toHaveTextContent('Moving it to another name needs permission to change protection orders.');
     expect(within(w).queryByRole('button')).toBeNull();
     expect(w).toHaveTextContent('Moving it to another name needs permission to change warrants.');
-    // No screen to open yet (roadmap 1.17 PR 8a): the line is said, not linked.
-    expect(within(c).queryByRole('link')).toBeNull();
+    expect(within(c).getByRole('link')).toHaveAttribute('href', '/app/field-contacts/by-number/70001');
     expect(within(c).queryByRole('button')).toBeNull();
     expect(c).toHaveTextContent('Driver on field contact 70001');
     expect(c).toHaveTextContent('Moving it to another name needs permission to change field contacts.');

@@ -2,6 +2,7 @@
 // screen, and how their values become the API's bodies (Documents/specs/web-citations.md, "Record", "Times", "New
 // citation"). The server stays the authority: each rule names the validator it mirrors, and only the rules a typed value
 // can be checked against without the server are mirrored here.
+import { yesNoText, yesNoValue } from '../../components/ChoiceField';
 import { z } from 'zod';
 import type { AgencySettings } from '../../api/agency';
 import type { components } from '../../api/schema.gen';
@@ -264,6 +265,8 @@ export const citationFormSchema = (ctx: EditContext) =>
       locationId: z.string(),
       // Why an issued citation is corrected; never read back (each correction is its own entry in the history).
       correctionReason: z.string(),
+      /** From a motor vehicle stop (1.17, A5): 'yes', 'no' or '' while not answered. */
+      fromMotorVehicleStop: z.string(),
       // The defendant as recorded on the citation (the snapshot, prefixed `s`, as the arrest's): never the name record.
       ...snapshotShape,
       ...partShape,
@@ -316,6 +319,7 @@ export const citationLabels: Record<keyof CitationFormValues, string> = {
   courtId: 'Court',
   locationId: 'Location',
   correctionReason: 'Reason for the correction',
+  fromMotorVehicleStop: 'From a motor vehicle stop',
   ...snapshotLabels,
   oName: 'Officer name',
   oTitle: 'Title',
@@ -363,6 +367,7 @@ export const citationServerFields: Record<string, keyof CitationFormValues> = {
   courtid: 'courtId',
   locationid: 'locationId',
   correctionreason: 'correctionReason',
+  frommotorvehiclestop: 'fromMotorVehicleStop',
   // The snapshot's (AtTimeOfName.FirstName → firstname). Its two addresses share `address`, so their errors go to the
   // summary, which quotes the message.
   ...snapshotServerFields,
@@ -421,6 +426,7 @@ export function citationValues(c: Citation, zone: string): CitationFormValues {
     locationId: c.locationId ?? '',
     // Each correction gives its own reason: a read never fills it.
     correctionReason: '',
+    fromMotorVehicleStop: yesNoText(c.fromMotorVehicleStop),
     // The SSN is only ever the mask the API returned.
     ...snapshotValues(c.atTimeOfName),
     ...partValues(c),
@@ -647,8 +653,8 @@ export function toUpdateCitationRequest(
     chargeIdsToAdd: links.chargeIdsToAdd,
     chargeIdsToRemove: links.chargeIdsToRemove,
     correctionReason: latest.isIssued && values.correctionReason.trim() ? values.correctionReason.trim() : null,
-    // Roadmap 1.17 PR 5: null keeps the citation's answer; PR 8a asks the question here.
-    fromMotorVehicleStop: null,
+    // Null keeps the citation's answer.
+    fromMotorVehicleStop: changed('fromMotorVehicleStop') ? yesNoValue(values.fromMotorVehicleStop) : null,
   } satisfies Required<UpdateCitationRequest>;
 }
 
@@ -858,6 +864,8 @@ export const newCitationSchema = (ctx: TimeCheck & { defendantRequired?: boolean
       defendantNameId: z.string(),
       courtId: z.string(),
       locationId: z.string(),
+      /** From a motor vehicle stop (1.17, A5): 'yes', 'no' or '' while not answered. */
+      fromMotorVehicleStop: z.string(),
     })
     .superRefine((v, issues) => {
       const add = (path: 'issueDate' | 'issueDateChoice' | 'defendantNameId', message: string) =>
@@ -881,6 +889,7 @@ export const newCitationLabels: Record<keyof NewCitationValues, string> = {
   defendantNameId: 'Defendant',
   courtId: 'Court',
   locationId: 'Location',
+  fromMotorVehicleStop: 'From a motor vehicle stop',
 };
 
 /** CreateCitationCommandValidator's names, lower-cased last segment. */
@@ -893,6 +902,7 @@ export const newCitationServerFields: Record<string, keyof NewCitationValues> = 
   defendantnameid: 'defendantNameId',
   courtid: 'courtId',
   locationid: 'locationId',
+  frommotorvehiclestop: 'fromMotorVehicleStop',
 };
 
 /** The form's starting values: now, on the agency's clock. "Create and start another" keeps the court and place. */
@@ -909,6 +919,7 @@ export const newCitationDefaults = (
   defendantNameId: '',
   courtId: keep?.courtId ?? '',
   locationId: keep?.locationId ?? '',
+  fromMotorVehicleStop: '',
 });
 
 /** What is chosen beside the form: the incidents (by record number, as the create takes them) and the charges. */
@@ -943,7 +954,6 @@ export function toCreateCitationRequest(
     locationId: v.locationId || null,
     incidentRecordNumbers: picks.incidents.map((i) => i.recordNumber),
     chargeIds: picks.chargeIds,
-    // Roadmap 1.17 PR 5: not answered; PR 8a asks the question here.
-    fromMotorVehicleStop: null,
+    fromMotorVehicleStop: yesNoValue(v.fromMotorVehicleStop),
   } satisfies Required<CreateCitationRequest>;
 }

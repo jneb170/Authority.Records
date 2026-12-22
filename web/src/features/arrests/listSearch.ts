@@ -30,6 +30,7 @@ export const arrestListSearch = z.object({
   from: date,
   to: date,
   status: text(50),
+  stopDataMissing: z.boolean().optional().catch(undefined),
   sort: z
     .enum(Object.values(ArrestSort) as [string, ...string[]])
     .optional()
