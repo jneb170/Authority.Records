@@ -118,6 +118,7 @@ describe('HotkeySettingsScreen', () => {
     const { container } = show();
     expect(await screen.findByText(/shared by several visitors/)).toBeInTheDocument();
     expect(screen.getByLabelText('Save')).toHaveAttribute('readonly');
+    expect(screen.queryByText(/Type a shortcut such as/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
   });

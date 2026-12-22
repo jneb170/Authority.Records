@@ -92,14 +92,13 @@ public sealed class MySettingsTests
         Assert.Equal(new SettingInUse("system", SettingSource.Default), WithOwn(ConfigurationKeys.Theme, "sepia").InUse(ConfigurationKeys.Theme));
     }
 
-    /// <summary>A stray row of a setting no person may hold changes nothing.</summary>
+    /// <summary>
+    /// So far no setting this reads is one a person may not hold, so nothing shows that a stray row of such a setting is passed
+    /// over (<c>MySettings.Own</c>). The first one to be added fails here, and brings that test with it.
+    /// </summary>
     [Fact]
-    public void An_own_row_of_a_setting_no_person_holds_is_never_read()
-    {
+    public void Every_experience_setting_is_one_a_person_may_hold() =>
         Assert.All(SettingsCatalog.All.Where(d => d.Purpose == SettingPurpose.Experience), d => Assert.True(d.Layers.HasFlag(SettingLayers.User)));
-        Assert.Throws<InvalidOperationException>(() =>
-            WithOwn(ConfigurationKeys.SessionIdleLockMinutes, "600").InUse(ConfigurationKeys.SessionIdleLockMinutes));
-    }
 
     [Fact]
     public void A_rule_setting_is_refused_so_no_rule_depends_on_who_asks()

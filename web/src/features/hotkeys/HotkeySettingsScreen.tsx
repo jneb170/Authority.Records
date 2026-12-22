@@ -38,11 +38,13 @@ export function HotkeySettingsScreen() {
         title="My shortcuts"
         meta="Your own keyboard shortcuts, in place of the agency's"
       />
-      <p className={styles.note}>
-        Leave a shortcut empty to use the agency&rsquo;s. Type a shortcut such as Alt+N, Ctrl+Shift+S, F2 or Escape; a
-        letter or digit needs Alt or Ctrl. Keys the browser keeps for itself, and a key two of your shortcuts would
-        share, are refused.
-      </p>
+      {data?.canSave !== false && (
+        <p className={styles.note}>
+          Leave a shortcut empty to use the agency&rsquo;s. Type a shortcut such as Alt+N, Ctrl+Shift+S, F2 or Escape; a
+          letter or digit needs Alt or Ctrl. Keys the browser keeps for itself, and a key two of your shortcuts would
+          share, are refused.
+        </p>
+      )}
       {error ? (
         <ProblemMessage error={error} action="Could not load your shortcuts" />
       ) : !data ? (

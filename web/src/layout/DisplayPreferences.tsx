@@ -12,7 +12,7 @@ import {
   setMySettings,
   type MySettingChange,
 } from '../api/mySettings';
-import { ApiProblem } from '../api/problems';
+import { ApiProblem, ProblemCodes } from '../api/problems';
 import { Button } from '../components/Button';
 import { CheckboxField, SelectField } from '../components/fields';
 import { StatusMessage } from '../components/StatusMessage';
@@ -77,9 +77,17 @@ export function useDisplayDefaults() {
       else mutate([change]);
     },
     unsaved,
-    saveAgain: (onSaved: () => void) => unsaved && mutate(unsaved.changes, { onSuccess: onSaved }),
+    saveAgain: (settled: { onSuccess: () => void; onError: () => void }) => unsaved && mutate(unsaved.changes, settled),
     isSaving: isPending,
   };
+}
+
+/** Why a default was not saved, and what is so meanwhile. */
+function whyUnsaved(error: unknown) {
+  if (!(error instanceof ApiProblem)) return 'It is changed on this device. The server could not be reached.';
+  if (error.code === ProblemCodes.concurrency)
+    return 'It is changed on this device. Another device of yours changed your default at the same moment: try again to use this one instead.';
+  return `It is changed on this device. ${error.problem.detail ?? ''}`.trim();
 }
 
 const themeIcons: Record<ThemeChoice, ReactNode> = {
@@ -93,9 +101,10 @@ export function DisplayPreferences({ display }: { display: ReturnType<typeof use
   const { canSave, onlyHere, setOnlyHere, unsaved, saveAgain, isSaving } = display;
   const group = useRef<HTMLDivElement>(null);
   const warning = useRef<HTMLDivElement>(null);
-  const [savedAgain, setSavedAgain] = useState(false);
+  // What a second try came to, for a screen reader: the message goes, or stays with the words it had.
+  const [outcome, setOutcome] = useState('');
   const chosen = (change: MySettingChange) => {
-    setSavedAgain(false);
+    setOutcome('');
     display.chosen(change);
   };
   return (
@@ -150,28 +159,28 @@ export function DisplayPreferences({ display }: { display: ReturnType<typeof use
               actions={
                 <Button
                   isPending={isSaving}
-                  onPress={() =>
-                    saveAgain(() => {
-                      setSavedAgain(true);
-                      // The button goes with the message, and the keyboard would start at the top of the page again.
-                      if (warning.current?.contains(document.activeElement)) group.current?.focus();
-                    })
-                  }
+                  onPress={() => {
+                    setOutcome('');
+                    saveAgain({
+                      onSuccess: () => {
+                        setOutcome('Saved as your default.');
+                        // The button goes with the message, and the keyboard would start at the top of the page again.
+                        if (warning.current?.contains(document.activeElement)) group.current?.focus();
+                      },
+                      onError: () => setOutcome('Still not saved as your default.'),
+                    });
+                  }}
                 >
                   Try again
                 </Button>
               }
             >
-              {`It is changed on this device. ${
-                unsaved.error instanceof ApiProblem
-                  ? (unsaved.error.problem.detail ?? '')
-                  : 'The server could not be reached.'
-              }`}
+              {whyUnsaved(unsaved.error)}
             </StatusMessage>
           </div>
         )}
         <p role="status" className="sr-only">
-          {savedAgain && 'Saved as your default.'}
+          {outcome}
         </p>
       </div>
     </div>

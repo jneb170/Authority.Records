@@ -61,8 +61,7 @@ async function choose(field: 'Theme' | 'Density', option: string) {
   await user.click(await screen.findByRole('option', { name: option }));
 }
 
-const refused = () =>
-  new ApiProblem(409, { status: 409, code: 'concurrency', title: 'Changed', detail: 'It was changed meanwhile.' });
+const refused = () => new ApiProblem(503, { status: 503, title: 'Unavailable', detail: 'Try again in a minute.' });
 
 beforeEach(() => {
   Object.values(mock).forEach((f) => f.mockReset());
@@ -119,7 +118,7 @@ describe('display preferences', () => {
     const { container, drawer } = show();
     await choose('Theme', 'Dark');
     expect(await screen.findByText('Not saved as your default')).toBeInTheDocument();
-    expect(screen.getByText('It is changed on this device. It was changed meanwhile.')).toBeInTheDocument();
+    expect(screen.getByText('It is changed on this device. Try again in a minute.')).toBeInTheDocument();
     expect((await axe(container)).violations).toEqual([]);
 
     drawer(false);
@@ -135,16 +134,54 @@ describe('display preferences', () => {
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
-  it('says so at once when the browser is offline', async () => {
+  it('says so at once when the browser is offline, and again when a second try fails the same way', async () => {
     mock.save.mockRejectedValue(new TypeError('Failed to fetch'));
     onlineManager.setOnline(false);
     try {
       show();
       await choose('Theme', 'Dark');
       expect(await screen.findByText(/The server could not be reached/)).toBeInTheDocument();
+      const again = screen.getByRole('button', { name: 'Try again' });
+      await user.click(again);
+      // The message has the words it had, which a screen reader would not read again.
+      expect(await screen.findByText('Still not saved as your default.')).toBeInTheDocument();
+      expect(again).toHaveFocus();
     } finally {
       onlineManager.setOnline(true);
     }
+  });
+
+  it('says that another device changed the default, in words that fit a page with nothing to reload', async () => {
+    mock.save.mockRejectedValue(
+      new ApiProblem(409, {
+        status: 409,
+        code: 'concurrency',
+        title: 'Changed',
+        detail: 'Reload it to see the changes.',
+      }),
+    );
+    show();
+    await choose('Theme', 'Dark');
+    expect(
+      await screen.findByText(/Another device of yours changed your default at the same moment/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Reload/)).not.toBeInTheDocument();
+  });
+
+  it('saves one choice after another, so the last one made is the last one kept', async () => {
+    let answerFirst: (saved: MySettings) => void = () => {};
+    mock.save
+      .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValueOnce(mine('light'));
+    show();
+    await choose('Theme', 'Dark');
+    await choose('Theme', 'Light');
+    expect(mock.setTheme).toHaveBeenLastCalledWith('light');
+    expect(mock.save.mock.calls).toEqual([[[{ key: 'Theme', value: 'dark' }]]]);
+
+    answerFirst(mine('dark'));
+    await waitFor(() => expect(mock.save).toHaveBeenLastCalledWith([{ key: 'Theme', value: 'light' }]));
+    await waitFor(() => expect(mock.setDefaults).toHaveBeenLastCalledWith('light', 'auto'));
   });
 
   it('saves again every default that was not saved, the last choice of each', async () => {
@@ -153,7 +190,7 @@ describe('display preferences', () => {
     await choose('Theme', 'Dark');
     expect(await screen.findByText(/The server could not be reached/)).toBeInTheDocument();
     await choose('Density', 'Compact');
-    await screen.findByText(/It was changed meanwhile/);
+    await screen.findByText(/Try again in a minute/);
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(mock.save).toHaveBeenLastCalledWith([
       { key: 'Theme', value: 'dark' },
