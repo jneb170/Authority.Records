@@ -142,7 +142,7 @@ export function DisplayPreferences({ display }: { display: ReturnType<typeof use
         ) : (
           <p className={styles.note}>This demo account is shared, so a change here stays on this device.</p>
         )}
-        {unsaved && (
+        {canSave && unsaved && (
           <div ref={warning}>
             <StatusMessage
               kind="warning"

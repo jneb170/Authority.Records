@@ -6,7 +6,8 @@ namespace Modules.Records.Application.Tests.Authorization;
 /// <summary>
 /// Architecture guard: every command and query in the application layer names the permission it needs, so the
 /// server, not a page attribute or a hidden button, decides who can change or read records (issue #125, roadmap
-/// 1.3). A new request without <see cref="RequiresPermissionAttribute"/> fails this test.
+/// 1.3). A new request without <see cref="RequiresPermissionAttribute"/> fails this test, unless it is on the closed list
+/// of a person's own settings (<see cref="OwnAccountRequestAttribute"/>), which ask only that somebody is signed in.
 /// </summary>
 public sealed class CommandAuthorizationCoverageTests
 {

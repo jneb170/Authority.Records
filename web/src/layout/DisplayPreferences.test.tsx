@@ -175,10 +175,25 @@ describe('display preferences', () => {
 
   it('works on this device when the defaults cannot be read', async () => {
     mock.read.mockRejectedValue(refused());
+    mock.save.mockRejectedValue(refused());
     show();
     await waitFor(() => expect(mock.read).toHaveBeenCalled());
     await choose('Theme', 'Dark');
     expect(mock.setTheme).toHaveBeenCalledWith('dark');
-    expect(mock.setDefaults).not.toHaveBeenCalledWith(null, null);
+    await screen.findByText('Not saved as your default');
+    // The defaults this browser knew stay in use.
+    expect(mock.setDefaults).not.toHaveBeenCalled();
+  });
+
+  it('offers the shared demo account no second try, when it chose before the server had said it keeps nothing', async () => {
+    mock.read.mockRejectedValueOnce(refused()).mockResolvedValue(mine('system', 'auto', false));
+    mock.save.mockRejectedValue(refused());
+    show();
+    await waitFor(() => expect(mock.read).toHaveBeenCalled());
+    await choose('Theme', 'Dark');
+    expect(await screen.findByText(/This demo account is shared/)).toBeInTheDocument();
+    expect(mock.save).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Not saved as your default')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });

@@ -406,7 +406,7 @@ are a person's own theme and density (`GetMySettingsQuery`, `SetMySettingsComman
 that somebody is signed in.
 
 `Dispatcher` holds only the reads. `Super` and users with no role are refused every command and
-every records query. The record pages hide what the server would refuse, asking the same permission:
+every records query, their own theme and density aside. The record pages hide what the server would refuse, asking the same permission:
 `<AuthorizeView Policy="@Permissions.X">` in markup, and `ICurrentUserContext.HasPermission` (injected as
 `CurrentUser`) in code paths (shortcuts, `?autoModify`, the list actions column). Never ask the
 `ClaimsPrincipal` or `RolePermissions` directly in the UI: only the agency's roles give the right answer. Hiding is a convenience; `AuthorizationBehavior` remains the guard. Never branch on a

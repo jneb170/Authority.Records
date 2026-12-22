@@ -57,8 +57,11 @@ test('a theme and density follow the user to a new device, where a choice comes 
   await expect(display(page).getByRole('button', { name: /Theme/ })).toContainText('Dark');
 
   // Chosen for this device alone: in use here, and still not the user's default.
-  await display(page).getByText('Only on this device').click();
-  await expect(display(page).getByRole('checkbox', { name: 'Only on this device' })).toBeChecked();
+  // A React Aria checkbox: Space on the box, as from the keyboard.
+  const onlyHere = display(page).getByRole('checkbox', { name: 'Only on this device' });
+  await onlyHere.focus();
+  await page.keyboard.press('Space');
+  await expect(onlyHere).toBeChecked();
   await choose(page, 'Theme', 'Light');
   await expect(root(page)).toHaveAttribute('data-theme', 'light');
   await page.reload();
