@@ -16,7 +16,9 @@ using Modules.Records.Application.Citations.Commands.UnlinkCitationFromIncident;
 using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
+using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Involvements.Commands.LinkPropertyInvolvement;
+using Modules.Records.Application.Involvements.Commands.UnlinkInvolvement;
 using Modules.Records.Application.PropertyItems;
 using Modules.Records.Application.PropertyItems.Commands.CreatePropertyItem;
 using Modules.Records.Domain.Common;
@@ -438,6 +440,20 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
     private static async Task AssertNotFoundAsync(Func<Task> act) =>
         Assert.EndsWith(" not found.", (await Assert.ThrowsAsync<InvalidOperationException>(act)).Message, StringComparison.Ordinal);
 
+    [Fact]
+    public async Task A_report_the_item_was_taken_off_before_it_came_into_evidence_holds_nothing()
+    {
+        var drop = await DropLockerAsync();
+        AsCommander();
+        var (mistaken, incident) = (await CreateIncidentAsync(), await CreateIncidentAsync()); // both stay open
+        var property = await PropertyAsync();
+        await Send(new UnlinkInvolvementCommand(MasterIndexTypes.Property, await EntryAsync(InvolvementOwnerTypes.Incident, mistaken, property)));
+        var taken = await Send(new TakeEvidenceInCommand(InvolvementOwnerTypes.Incident, incident, await EntryAsync(InvolvementOwnerTypes.Incident, incident, property),
+            EvidenceCustodyReason.Evidence, EvidenceCategories.GeneralEvidence, new EvidenceValuesInput(1, "PaperBag", "S-1"), DropOffLocationId: drop));
+
+        Assert.Equal(["ReportOpen report"], await HoldsAsync(new Held(incident, property, taken.Id, taken.TagNumber)));
+    }
+
     // ---- Every way a hold starts stops a disposition that read the item before it (D9) ----
 
     public static TheoryData<string> Starts =>
@@ -446,7 +462,8 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         "the report voided", "a second report reopened", "an open report lists the item", "an arrest linked to the report", "a citation linked to the report",
         "an arrest that lists the item voided", "the incident of its arrest reopened", "a case opened", "a case reopened", "a filing sent", "a filing drafted earlier sent",
         "a filing sent after the conclusion", "an order removes the report", "an order's line changed to remove", "an order removes the case", "an order opened again",
-        "a deleted report restored",
+        "a deleted report restored", "a citation that lists the item voided", "a deleted arrest restored", "a deleted citation restored",
+        "a deleted case restored", "an entry of the item put back", "an arrest's link put back", "a citation's link put back",
     ];
 
     [Theory]
@@ -559,19 +576,48 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
             case "a deleted report restored":
                 var deleted = await CreateIncidentAsync();
                 await EntryAsync(InvolvementOwnerTypes.Incident, deleted, held.Property);
-                await SetDeletedAsync(deleted, true);
-                return () => SetDeletedAsync(deleted, false);
+                return await DeletedAsync<Incident>(deleted);
+            case "a citation that lists the item voided":
+                var voidedCitation = await CitationAsync();
+                await EntryAsync(InvolvementOwnerTypes.Citation, voidedCitation, held.Property);
+                await ConcludeAsync(InvolvementOwnerTypes.Citation, voidedCitation);
+                return () => SetStatusAsync<Citation>(voidedCitation, RecordStatus.Voided);
+            case "a deleted arrest restored":
+                return await DeletedAsync<Arrest>(await ArrestAsync(held.Incident));
+            case "a deleted citation restored":
+                return await DeletedAsync<Citation>(await CitationAsync(held.Incident));
+            case "a deleted case restored":
+                return await DeletedAsync<Case>(await CaseAsync(held.Incident, CaseStatus.Active));
+            case "an entry of the item put back":
+                return await DeletedAsync<PropertyInvolvement>(await EntryAsync(InvolvementOwnerTypes.Incident, await CreateIncidentAsync(), held.Property));
+            case "an arrest's link put back":
+                return await DeletedAsync<IncidentArrestLink>(await LinkAsync<IncidentArrestLink>(await ArrestAsync(held.Incident), l => l.ArrestId));
+            case "a citation's link put back":
+                return await DeletedAsync<IncidentCitationLink>(await LinkAsync<IncidentCitationLink>(await CitationAsync(held.Incident), l => l.CitationId));
             default:
                 throw new ArgumentOutOfRangeException(nameof(how), how, null);
         }
     }
 
-    private async Task SetDeletedAsync(Guid incident, bool deleted)
+    /// <summary>The record deleted, and the save that brings it back.</summary>
+    private async Task<Func<Task>> DeletedAsync<T>(Guid id) where T : AggregateRoot
+    {
+        await SetDeletedAsync(true);
+        return () => SetDeletedAsync(false);
+
+        async Task SetDeletedAsync(bool deleted)
+        {
+            await using var db = CreateDb();
+            var record = await db.Set<T>().IgnoreQueryFilters().SingleAsync(r => r.Id == id);
+            db.Entry(record).Property(r => r.IsDeleted).CurrentValue = deleted;
+            await db.SaveChangesAsync();
+        }
+    }
+
+    private async Task<Guid> LinkAsync<T>(Guid report, System.Linq.Expressions.Expression<Func<T, Guid>> of) where T : AggregateRoot
     {
         await using var db = CreateDb();
-        var record = await db.Incidents.IgnoreQueryFilters().SingleAsync(i => i.Id == incident);
-        db.Entry(record).Property(i => i.IsDeleted).CurrentValue = deleted;
-        await db.SaveChangesAsync();
+        return (await db.Set<T>().AsNoTracking().ToListAsync()).Single(l => of.Compile()(l) == report).Id;
     }
 
     [Fact]
@@ -681,6 +727,8 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         Assert.Equal(4, changes.Count);
         Assert.Equal(2, changes.Count(r => (r.Message + r.Payload).Contains(held.Tag, StringComparison.Ordinal)));
         Assert.All(all, r => Assert.DoesNotContain("zeb", r.Message + r.Payload, StringComparison.OrdinalIgnoreCase));
+        // Those of a report are withheld with it, whatever they name: both the hold placed on it and the release of its voiding.
+        Assert.Equal(2, changes.Count(r => r.RestrictedRecordId == held.Incident));
     }
 
     // ---- What a reader is told (D24) ----
@@ -729,6 +777,29 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         // With holds to place but no register: still nothing of an order, and nothing to lift.
         AsCommander(Permissions.CourtOrderRead);
         Assert.Equal(hidden, Assert.Single((await Send(new GetEvidenceHoldsQuery(ordered.Item)))!.Holds, h => h.Reason == EvidenceHoldReason.LegalHold));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_list_never_ties_an_item_on_hold_to_a_report_the_reader_may_not_see(bool onHold)
+    {
+        var drop = await DropLockerAsync();
+        ActAs(UserA, AgencyA); // someone else's: its author sees a restricted report
+        var secret = await CreateIncidentAsync();
+        var entry = await EntryAsync(InvolvementOwnerTypes.Incident, secret, await PropertyAsync());
+        AsCommander();
+        var taken = await Send(new TakeEvidenceInCommand(InvolvementOwnerTypes.Incident, secret, entry, EvidenceCustodyReason.Evidence,
+            EvidenceCategories.GeneralEvidence, new EvidenceValuesInput(1, "PaperBag", "S-1"), DropOffLocationId: drop));
+        await RestrictAsync(secret);
+        async Task<bool> ListedAsync(string? ownerType, Guid? ownerId) => (await Send(new GetEvidenceItemsPageQuery(
+            OwnerType: ownerType, OwnerId: ownerId, OnHold: onHold, PageSize: 100))).Items.Any(i => i.Id == taken.Id);
+        Assert.True(await ListedAsync(InvolvementOwnerTypes.Incident, secret));
+
+        AsCommander(Permissions.RestrictedInternal);
+        Assert.True(await ListedAsync(null, null)); // a custodian's to see, its report not
+        Assert.False(await ListedAsync(InvolvementOwnerTypes.Incident, secret));
+        Assert.False(await ListedAsync(InvolvementOwnerTypes.Incident, null));
     }
 
     [Fact]
@@ -803,6 +874,57 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         AsCommander();
         await SaveCitationAsync(citation, held.Incident);
         Assert.Empty(await HoldsAsync(held));
+    }
+
+    [Theory]
+    [InlineData(InvolvementOwnerTypes.Arrest, "the incident is a draft")]
+    [InlineData(InvolvementOwnerTypes.Arrest, "its case is open")]
+    [InlineData(InvolvementOwnerTypes.Arrest, "its case was filed")]
+    [InlineData(InvolvementOwnerTypes.Citation, "the incident is a draft")]
+    [InlineData(InvolvementOwnerTypes.Citation, "its case is open")]
+    [InlineData(InvolvementOwnerTypes.Citation, "its case was filed")]
+    public async Task An_incident_that_holds_the_evidence_of_its_arrest_or_citation_stays_linked_and_is_not_deleted(string ownerType, string because)
+    {
+        var held = await FreeItemAsync(await DropLockerAsync());
+        var incident = await CreateIncidentAsync(open: because != "the incident is a draft"); // lists nothing itself
+        var isArrest = ownerType == InvolvementOwnerTypes.Arrest;
+        var report = isArrest ? await ArrestAsync(incident) : await CitationAsync(incident);
+        await EntryAsync(ownerType, report, held.Property);
+        await ConcludeAsync(ownerType, report);
+        if (because != "the incident is a draft")
+        {
+            var caseId = await CaseAsync(incident, because == "its case is open" ? CaseStatus.Active : CaseStatus.Closed);
+            if (because == "its case was filed")
+                await FilingAsync(caseId);
+            await SetStatusAsync<Incident>(incident, RecordStatus.Closed);
+        }
+        Func<Task> unlink = isArrest ? () => SaveArrestAsync(report, incident) : () => SaveCitationAsync(report, incident);
+        if (isArrest)
+            await Send(new AcquireArrestLockCommand(report));
+        else
+            await Send(new AcquireCitationLockCommand(report));
+        var before = await HoldsAsync(held);
+        Assert.Single(before);
+
+        AsCommander(Permissions.EvidenceHold);
+        Assert.Equal(EvidenceReportGuard.Code, (await Assert.ThrowsAsync<DomainException>(unlink)).Code);
+        if (because == "the incident is a draft")
+            Assert.Equal(EvidenceReportGuard.Code, (await Assert.ThrowsAsync<DomainException>(() => Send(new SoftDeleteIncidentCommand(incident)))).Code);
+        Assert.Equal(before, await HoldsAsync(held));
+
+        AsCommander();
+        await unlink();
+        Assert.Empty(await HoldsAsync(held));
+    }
+
+    [Fact]
+    public async Task A_citations_prosecution_does_not_conclude_before_the_citation_was_issued()
+    {
+        AsCommander();
+        var citation = await CitationAsync();
+        Assert.Equal("evidence.hold.concluded-on", (await Assert.ThrowsAsync<DomainException>(() =>
+            ConcludeAsync(InvolvementOwnerTypes.Citation, citation, new DateOnly(2026, 11, 30)))).Code);
+        await ConcludeAsync(InvolvementOwnerTypes.Citation, citation, new DateOnly(2026, 12, 1));
     }
 
     private async Task SaveArrestAsync(Guid id, Guid incidentToRemove)

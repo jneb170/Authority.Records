@@ -750,7 +750,8 @@ internal static class AgencyScopeExtensions
     // birth), but never outside the jurisdiction or, for agency-owned records, the caller's active agency. Its values
     // decide and are never shown: never select them into a DTO, a page, a CSV or a PDF, and take the ids from rows the
     // caller already got. Without an active agency nothing agency-owned is read, so the check must fail closed
-    // (withhold) when it cannot decide. Prefer it to a bare IgnoreQueryFilters, so every such read is greppable.
+    // (withhold) when it cannot decide. Prefer it to a bare IgnoreQueryFilters, so every such read is greppable. EF Core
+    // switches a filter off for the WHOLE query: joined into another, it says WhereVisibleTo and !IsDeleted for the rest itself.
 
     /// <summary>The active agency's incidents, deleted ones included, read only to decide a protective check.</summary>
     public static IQueryable<Incident> ReadToDecide(this IQueryable<Incident> query, RecordAccess access)

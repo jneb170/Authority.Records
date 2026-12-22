@@ -180,7 +180,7 @@ public static class EvidenceApiEndpoints
                 return TypedResults.Created((string?)null, new CreatedIdResponse(holdId));
             })
             .WithSummary("Hold one evidence item; 201 with the hold's id")
-            .WithDescription(placing + "422 evidence.hold.disposed when its custody has ended. It moves the item's version, so whoever read it before must read it again.");
+            .WithDescription(placing + "422 evidence.hold.disposed when its custody has ended. Placing it moves no version of the item.");
 
         var holds = api.MapGroup("/evidence-holds").WithTags("Evidence");
         holds.MapGet("/", async (string ownerType, Guid ownerId, bool? includeLifted, ISender sender, CancellationToken ct) =>

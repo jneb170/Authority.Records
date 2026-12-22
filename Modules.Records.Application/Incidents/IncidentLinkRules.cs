@@ -44,13 +44,13 @@ internal static class IncidentLinkRules
 
     /// <summary>
     /// The rules of ending the links of an arrest or a citation to <paramref name="incidentIds"/>: those of any change to them, and
-    /// that no evidence of those incidents loses its hold for a prosecution still open (roadmap 1.11, D11 and D26).
+    /// that no evidence is on hold through them (roadmap 1.11, D11 and D26).
     /// </summary>
-    public static async Task EnsureLinksMayEndAsync(IApplicationDbContext db, ICurrentUserContext? currentUser, Guid agencyId,
+    public static async Task EnsureLinksMayEndAsync(IApplicationDbContext db, ICurrentUserContext? currentUser,
         string ownerType, Guid ownerId, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
     {
         await EnsureLinksMayChangeAsync(db, incidentIds, cancellationToken);
-        await EvidenceReportGuard.EnsureProsecutionMayBeUnlinkedAsync(db, currentUser, agencyId, ownerType, ownerId, incidentIds, cancellationToken);
+        await EvidenceReportGuard.EnsureLinksMayEndAsync(db, currentUser, ownerType, [ownerId], incidentIds, cancellationToken);
     }
 
     /// <param name="refused">What may not happen to the incident, for the message: by default its links.</param>

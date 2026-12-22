@@ -41,6 +41,10 @@ internal sealed record EvidenceHoldFact(
 /// A report here is one of the agency that lists the item, in any role; the incidents "on" it are itself, or those an arrest or
 /// citation is linked to (D11). A deleted report holds nothing: one that lists an item in evidence cannot be deleted (D26).
 /// </para>
+/// <para>
+/// <c>ReadToDecide</c> switches the soft-delete and visibility filters off for the whole query it is part of, not for its own records alone, so
+/// everything read here says <c>!IsDeleted</c> itself.
+/// </para>
 /// </remarks>
 internal static class EvidenceHoldFacts
 {
@@ -65,7 +69,9 @@ internal static class EvidenceHoldFacts
         var access = db.Access;
         var incidents = db.Incidents.ReadToDecide(access).Where(i => !i.IsDeleted);
         var cases = db.Cases.ReadToDecide(access).Where(c => !c.IsDeleted);
-        var orders = db.CourtOrders.ReadToDecide(access).Where(o => CourtOrders.OpenStatuses.Contains(o.Status));
+        var orders = db.CourtOrders.ReadToDecide(access).Where(o => !o.IsDeleted && CourtOrders.OpenStatuses.Contains(o.Status));
+        var arrestLinks = db.IncidentArrestLinks.Where(l => !l.IsDeleted);
+        var citationLinks = db.IncidentCitationLinks.Where(l => !l.IsDeleted);
 
         var onIncidents = listed.Where(p => p.OwnerType == InvolvementOwnerTypes.Incident);
         var onArrests = listed.Where(p => p.OwnerType == InvolvementOwnerTypes.Arrest);
@@ -73,13 +79,13 @@ internal static class EvidenceHoldFacts
 
         // The incidents on each item: those that list it, and those an arrest or citation that lists it is linked to.
         var incidentsOf = onIncidents.Select(p => new { p.PropertyItemId, IncidentId = p.OwnerId })
-            .Concat(onArrests.Join(db.IncidentArrestLinks, p => p.OwnerId, l => l.ArrestId, (p, l) => new { p.PropertyItemId, l.IncidentId }))
-            .Concat(onCitations.Join(db.IncidentCitationLinks, p => p.OwnerId, l => l.CitationId, (p, l) => new { p.PropertyItemId, l.IncidentId }));
+            .Concat(onArrests.Join(arrestLinks, p => p.OwnerId, l => l.ArrestId, (p, l) => new { p.PropertyItemId, l.IncidentId }))
+            .Concat(onCitations.Join(citationLinks, p => p.OwnerId, l => l.CitationId, (p, l) => new { p.PropertyItemId, l.IncidentId }));
         // The arrests and citations on each item: those that list it, and those linked to an incident that does.
         var arrestsOf = onArrests.Select(p => new { p.PropertyItemId, ArrestId = p.OwnerId })
-            .Concat(onIncidents.Join(db.IncidentArrestLinks, p => p.OwnerId, l => l.IncidentId, (p, l) => new { p.PropertyItemId, l.ArrestId }));
+            .Concat(onIncidents.Join(arrestLinks, p => p.OwnerId, l => l.IncidentId, (p, l) => new { p.PropertyItemId, l.ArrestId }));
         var citationsOf = onCitations.Select(p => new { p.PropertyItemId, CitationId = p.OwnerId })
-            .Concat(onIncidents.Join(db.IncidentCitationLinks, p => p.OwnerId, l => l.IncidentId, (p, l) => new { p.PropertyItemId, l.CitationId }));
+            .Concat(onIncidents.Join(citationLinks, p => p.OwnerId, l => l.IncidentId, (p, l) => new { p.PropertyItemId, l.CitationId }));
 
         var reportOpen = incidentsOf
             .Join(incidents.Where(i => i.Status == RecordStatus.Draft || i.Status == RecordStatus.Open), p => p.IncidentId, i => i.Id,
@@ -207,7 +213,7 @@ internal static class EvidenceHoldFacts
     private static IQueryable<CaseFiling> SentFilings(IApplicationDbContext db)
     {
         var cases = db.Cases.ReadToDecide(db.Access).Where(c => !c.IsDeleted);
-        return db.CaseFilings.Where(f => f.AgencyId == db.Access.AgencyId && f.Status != CaseFilings.Draft && f.Status != CaseFilings.Discarded
+        return db.CaseFilings.Where(f => !f.IsDeleted && f.AgencyId == db.Access.AgencyId && f.Status != CaseFilings.Draft && f.Status != CaseFilings.Discarded
                                          && cases.Any(c => c.Id == f.CaseId));
     }
 
@@ -240,9 +246,9 @@ internal static class EvidenceHoldFacts
             (r.OwnerId == f.IncidentId || r.OwnerId == f.ArrestId) && r.CoversFilingsUntilUtc >= (f.FiledAtUtc ?? f.DraftedAtUtc)));
     }
 
-    /// <summary>The agency's entries of property on its reports, in any role; an unlinked one is deleted and left out by its filter.</summary>
+    /// <summary>The agency's entries of property on its reports, in any role; one taken off its report is deleted.</summary>
     internal static IQueryable<PropertyInvolvement> Listed(IApplicationDbContext db) =>
-        db.PropertyInvolvements.AsNoTracking().Where(p => p.AgencyId == db.Access.AgencyId);
+        db.PropertyInvolvements.AsNoTracking().Where(p => !p.IsDeleted && p.AgencyId == db.Access.AgencyId);
 
     /// <summary>The agency's holds someone placed that nobody has lifted.</summary>
     internal static IQueryable<EvidenceHold> InForce(IApplicationDbContext db) =>
@@ -251,6 +257,10 @@ internal static class EvidenceHoldFacts
     /// <summary>
     /// The agency's active items under any hold: what the list's "on hold" keeps, and what the eligible queue leaves out (PR 4b).
     /// </summary>
+    /// <remarks>
+    /// The whole query it becomes part of loses the soft-delete and visibility filters (see the class): whatever else that query reads
+    /// of a report must ask <c>WhereVisibleTo</c> and <c>!IsDeleted</c> by name, or it would tell the caller what they may not see.
+    /// </remarks>
     internal static IQueryable<EvidenceItem> WhereOnHold(IApplicationDbContext db, IQueryable<EvidenceItem> items)
     {
         var listed = Listed(db);
@@ -317,6 +327,26 @@ internal static class EvidenceHoldFacts
             await PendingCitations(db).AnyAsync(x => x.Id == ownerId, cancellationToken)),
         _ => throw new ArgumentOutOfRangeException(nameof(ownerType), ownerType, "A report is an incident, arrest or citation."),
     };
+
+    /// <summary>
+    /// Whether the links between <paramref name="reportIds"/> (arrests or citations) and <paramref name="incidentIds"/> hold any active
+    /// item: one an incident lists, for the prosecution of the arrest or citation, or one the arrest or citation lists, for the incident,
+    /// its case or its filings. A report's own items it holds without a link. An item held through another link as well still counts.
+    /// </summary>
+    internal static async Task<bool> AnyThroughLinksAsync(IApplicationDbContext db, IReadOnlyCollection<Guid> reportIds,
+        IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+    {
+        var ends = reportIds.Concat(incidentIds).ToList();
+        var agencyId = db.Access.AgencyId;
+        var listed = Listed(db).Where(p => ends.Contains(p.OwnerId)
+            && db.EvidenceItems.Any(i => i.AgencyId == agencyId && i.PropertyItemId == p.PropertyItemId && i.Status != EvidenceStatus.Disposed));
+        var entries = (await listed.Select(p => new { p.PropertyItemId, p.OwnerId }).ToListAsync(cancellationToken)).ToHashSet();
+        if (entries.Count == 0)
+            return false;
+        var holds = await Derived(db, listed).Where(h => ends.Contains(h.SourceId))
+            .Select(h => new { h.PropertyItemId, OwnerId = h.SourceId }).Distinct().ToListAsync(cancellationToken);
+        return holds.Any(h => !entries.Contains(h));
+    }
 
     /// <summary>When an incident's case first went to the prosecutor, or null: until then it has no prosecution to conclude.</summary>
     internal static Task<DateTime?> FirstSentAtUtcAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken) =>

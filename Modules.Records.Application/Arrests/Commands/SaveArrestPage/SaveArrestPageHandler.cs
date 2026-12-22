@@ -220,7 +220,7 @@ public sealed class SaveArrestPageHandler : IRequestHandler<SaveArrestPageComman
                 .ToListAsync(cancellationToken);
 
             // Not from a voided or archived incident (1.25 PR 8).
-            await IncidentLinkRules.EnsureLinksMayEndAsync(_dbContext, _currentUser, arrest.AgencyId, InvolvementOwnerTypes.Arrest, arrest.Id,
+            await IncidentLinkRules.EnsureLinksMayEndAsync(_dbContext, _currentUser, InvolvementOwnerTypes.Arrest, arrest.Id,
                 linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
 
             foreach (var link in linksToRemove)

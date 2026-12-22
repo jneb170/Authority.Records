@@ -14,15 +14,18 @@ public sealed class SoftDeleteIncidentHandler : IRequestHandler<SoftDeleteIncide
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext? _currentUser;
 
     public SoftDeleteIncidentHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        ICurrentUserContext? currentUser = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public Task Handle(SoftDeleteIncidentCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);
@@ -46,6 +49,11 @@ public sealed class SoftDeleteIncidentHandler : IRequestHandler<SoftDeleteIncide
         incident.Delete(_modificationContext, lockTimeout);
         // Roadmap 1.11, D26: not while property it records is held in evidence (voiding stays allowed).
         await EvidenceReportGuard.EnsureReportMayBeDeletedAsync(_dbContext, incident.AgencyId, InvolvementOwnerTypes.Incident, incident.Id, cancellationToken);
+        // Nor while its link to an arrest or a citation holds theirs (D11).
+        var linkedIds = await _dbContext.IncidentArrestLinks.Where(l => l.IncidentId == incident.Id).Select(l => l.ArrestId)
+            .Concat(_dbContext.IncidentCitationLinks.Where(l => l.IncidentId == incident.Id).Select(l => l.CitationId))
+            .ToListAsync(cancellationToken);
+        await EvidenceReportGuard.EnsureLinksMayEndAsync(_dbContext, _currentUser, InvolvementOwnerTypes.Incident, linkedIds, [incident.Id], cancellationToken);
 
         if (!save)
             return;

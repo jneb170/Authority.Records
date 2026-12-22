@@ -48,7 +48,7 @@ public sealed class UnlinkCitationFromIncidentHandler : IRequestHandler<UnlinkCi
         citation.EnsureCanChangeNibrs(_modificationContext);
         // Not from a voided or archived incident (the conductor's ruling, IncidentLinkRules).
         await IncidentLinkRules.EnsureLinksMayEndAsync(
-            _dbContext, _currentUser, citation.AgencyId, InvolvementOwnerTypes.Citation, citation.Id, [request.IncidentId], cancellationToken);
+            _dbContext, _currentUser, InvolvementOwnerTypes.Citation, citation.Id, [request.IncidentId], cancellationToken);
 
         link.Unlink(userId);
         _dbContext.IncidentCitationLinks.Remove(link);

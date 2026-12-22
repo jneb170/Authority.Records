@@ -236,7 +236,7 @@ public sealed class SaveCitationPageHandler : IRequestHandler<SaveCitationPageCo
 
             // A link to a voided or archived incident stays (the conductor's ruling, IncidentLinkRules); only the links
             // this save removes are asked about.
-            await IncidentLinkRules.EnsureLinksMayEndAsync(_dbContext, _currentUser, citation.AgencyId, InvolvementOwnerTypes.Citation, citation.Id,
+            await IncidentLinkRules.EnsureLinksMayEndAsync(_dbContext, _currentUser, InvolvementOwnerTypes.Citation, citation.Id,
                 linksToRemove.Select(l => l.IncidentId).ToList(), cancellationToken);
 
             foreach (var link in linksToRemove)

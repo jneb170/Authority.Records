@@ -54169,7 +54169,7 @@
         ]
       },
       "post": {
-        "description": "Needs evidence.hold. reason (required) is CourtOrder (a court's order to keep it: court and orderNumber are required, and go with no other reason), LegalHold (pending civil or discovery matters), Prosecutor (their request to keep it) or Other (note is required). The rest of the list are holds the records give, and are refused (400). 422 evidence.hold.disposed when its custody has ended. It moves the item's version, so whoever read it before must read it again.",
+        "description": "Needs evidence.hold. reason (required) is CourtOrder (a court's order to keep it: court and orderNumber are required, and go with no other reason), LegalHold (pending civil or discovery matters), Prosecutor (their request to keep it) or Other (note is required). The rest of the list are holds the records give, and are refused (400). 422 evidence.hold.disposed when its custody has ended. Placing it moves no version of the item.",
         "parameters": [
           {
             "in": "path",

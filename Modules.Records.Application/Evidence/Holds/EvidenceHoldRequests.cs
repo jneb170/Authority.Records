@@ -431,6 +431,10 @@ public sealed class ReleaseDerivedHoldHandler(
                 if (sent > release.CoversFilingsUntilUtc)
                     throw new DomainException("evidence.hold.concluded-on", "The case was first sent to the prosecutor after that day.");
             }
+            // A citation begins its prosecution. An arrest may follow one that is over, as on a warrant after judgment.
+            else if (request.OwnerType == InvolvementOwnerTypes.Citation
+                     && concludedOn < DateOnly.FromDateTime(await db.Citations.Where(c => c.Id == request.OwnerId).Select(c => c.IssueDate).SingleAsync(cancellationToken)))
+                throw new DomainException("evidence.hold.concluded-on", "The citation was issued after that day.");
         }
         db.EvidenceHoldReleases.Add(release);
         await db.SaveChangesAsync(cancellationToken);

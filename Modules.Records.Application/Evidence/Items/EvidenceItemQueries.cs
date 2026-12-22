@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -272,7 +273,7 @@ public sealed class GetEvidenceItemsPageHandler(
             query = EvidenceHoldFacts.WhereOnHold(db, query);
         if (request.OwnerType is { } ownerType)
         {
-            // Only the reports the caller may see (their kind, and the record itself through the read filters: scope,
+            // Only the reports the caller may see (their kind, and the record itself through its own visibility: scope,
             // restrictions, deletion), as the items name them: a filter by a report they may not see would tie the items to it.
             var reports = VisibleReportIds(ownerType);
             query = query.Where(i => i.OwnerType == ownerType && reports.Contains(i.OwnerId));
@@ -287,14 +288,17 @@ public sealed class GetEvidenceItemsPageHandler(
             request.PageSize);
     }
 
-    /// <summary>The ids of the reports of <paramref name="ownerType"/> the caller may see: none of a kind their roles do not read.</summary>
+    /// <summary>
+    /// The ids of the reports of <paramref name="ownerType"/> the caller may see: none of a kind their roles do not read. It says so
+    /// itself, not by the read filters, which the on-hold filter switches off for the whole query (<c>WhereOnHold</c>).
+    /// </summary>
     private IQueryable<Guid> VisibleReportIds(string ownerType) => !db.Access.CanReadOwner(ownerType)
         ? db.Incidents.Where(_ => false).Select(x => x.Id)
         : ownerType switch
         {
-            InvolvementOwnerTypes.Incident => db.Incidents.Select(x => x.Id),
-            InvolvementOwnerTypes.Arrest => db.Arrests.Select(x => x.Id),
-            InvolvementOwnerTypes.Citation => db.Citations.Select(x => x.Id),
+            InvolvementOwnerTypes.Incident => db.Incidents.WhereVisibleTo(db.Access).Where(x => !x.IsDeleted).Select(x => x.Id),
+            InvolvementOwnerTypes.Arrest => db.Arrests.WhereVisibleTo(db.Access).Where(x => !x.IsDeleted).Select(x => x.Id),
+            InvolvementOwnerTypes.Citation => db.Citations.WhereVisibleTo(db.Access).Where(x => !x.IsDeleted).Select(x => x.Id),
             _ => db.Incidents.Where(_ => false).Select(x => x.Id),
         };
 }
