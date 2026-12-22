@@ -100,7 +100,8 @@ public sealed class SettingWaitsTests
     public void Each_setting_that_waits_has_a_companion_of_its_own_that_only_the_application_writes()
     {
         // The categories' classes last: they are judged by the other two (PlanTogether).
-        Assert.Equal([Witness, Rules, Classes], SettingWaits.Delayed.Select(d => d.Key));
+        Assert.Equal([Witness, Rules, ConfigurationKeys.EvidenceDispositionSignOffs, ConfigurationKeys.EvidenceDestructionWitness, Classes],
+            SettingWaits.Delayed.Select(d => d.Key));
         foreach (var definition in SettingWaits.Delayed)
         {
             var companion = SettingsCatalog.Get(definition.Loosening!.WaitingKey);
@@ -143,6 +144,21 @@ public sealed class SettingWaitsTests
         var (now, later) = (EvidenceRetentionRules.FromSetting(move.Own), EvidenceRetentionRules.FromSetting(move.Waiting!.Value));
         Assert.Equal((90, 365), (now["General"].Days, now["Weapon"].Days));
         Assert.Equal((30, 365), (later["General"].Days, later["Weapon"].Days));
+    }
+
+    /// <summary>Roadmap 1.11, D14 and D15: a sign-off or the destruction's witness dropped waits, one added asks at once.</summary>
+    [Theory]
+    [InlineData(ConfigurationKeys.EvidenceDispositionSignOffs, null, "CaseOfficer", null, "CaseOfficer")]
+    [InlineData(ConfigurationKeys.EvidenceDispositionSignOffs, "CaseOfficer", "Prosecutor", "CaseOfficer,Prosecutor", "Prosecutor")]
+    [InlineData(ConfigurationKeys.EvidenceDispositionSignOffs, "CaseOfficer,Prosecutor", "None", "CaseOfficer,Prosecutor", "None")]
+    [InlineData(ConfigurationKeys.EvidenceDispositionSignOffs, "None", "Prosecutor", "Prosecutor", null)]
+    [InlineData(ConfigurationKeys.EvidenceDestructionWitness, null, "NotRequired", null, "NotRequired")]
+    [InlineData(ConfigurationKeys.EvidenceDestructionWitness, "NotRequired", "Required", "Required", null)]
+    public void Who_must_sign_off_or_watch_is_asked_for_at_once_and_let_go_in_thirty_days(string key, string? stored, string wanted, string? own, string? waiting)
+    {
+        var move = Plan(key, wanted, stored is null ? [] : [(key, stored)]);
+        Assert.Equal((own, waiting), (move.Own, move.Waiting?.Value));
+        Assert.Equal(waiting is null ? null : Later, move.Waiting?.TakesEffectAtUtc);
     }
 
     [Fact]

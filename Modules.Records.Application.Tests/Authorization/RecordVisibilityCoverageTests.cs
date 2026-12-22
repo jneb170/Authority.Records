@@ -202,6 +202,13 @@ public sealed class RecordVisibilityCoverageTests
         // told of the incident it is on only when they see that incident (EvidenceHoldViews, D24). And whether a link between two reports holds
         // an active item, whoever may see the item: yes or no, for D26's guard.
         ["Evidence/Holds/EvidenceHoldFacts.cs"] = 2,
+        // The items on a disposition request (1.11 PR 5a, D14), whoever may see them: which of them the caller sees decides what they are told
+        // and may do (EvidenceDispositionAccess), and an item they do not see is counted, never named. And the open requests a case officer
+        // may sign, by the ids of the request and the item.
+        ["Evidence/Dispositions/EvidenceDispositionAccess.cs"] = 1,
+        ["Evidence/Dispositions/EvidenceDispositionChecks.cs"] = 1,
+        // The caller's own cases' items on open requests, whether or not they see them otherwise: only which requests wait for their sign-off.
+        ["Evidence/Dispositions/EvidenceDispositionQueries.cs"] = 1,
         // Whether the agency holds any active item, whoever may see it (1.11 PR 4b, D18): changing its state then needs evidence.manage as
         // well. Yes or no, of no item in particular.
         ["Evidence/EvidenceStateChange.cs"] = 1,

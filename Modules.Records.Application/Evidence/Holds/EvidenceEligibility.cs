@@ -126,6 +126,34 @@ internal sealed class EvidenceEligibility
         });
     }
 
+    /// <summary>
+    /// Where the agency's rules leave each of <paramref name="items"/>, by the item's id, for the disposition workflow to decide with
+    /// (<see cref="EvidenceDispositionRules"/>): past the reader's sight, and never told but as a rule's code.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, EvidenceRetentionStanding>> StandingsAsync(
+        IReadOnlyCollection<EvidenceItem> items, CancellationToken cancellationToken)
+    {
+        var property = items.Select(i => i.PropertyItemId).Distinct().ToList();
+        var listed = EvidenceHoldFacts.Listed(_db).Where(p => property.Contains(p.PropertyItemId));
+        var ended = (await Ended(_db, listed).ToListAsync(cancellationToken)).ToLookup(e => e.PropertyItemId);
+        var concluded = (await Concluded(_db, listed).ToListAsync(cancellationToken)).ToLookup(c => c.PropertyItemId);
+        return items.ToDictionary(i => i.Id, i =>
+        {
+            var ends = ended[i.PropertyItemId].ToList();
+            var days = ends.Where(e => e.AtUtc is not null).Select(e => Day(e.AtUtc!.Value)).Concat(concluded[i.PropertyItemId].Select(c => c.On)).ToList();
+            return EvidenceRetention.StandingOf(i.CustodyReason, i.RetentionClass, Day(i.SubmittedAtUtc),
+                new EvidenceEnds(ends.Count > 0 && ends.All(e => e.HasEnded), ends.Any(e => e.HasEnded && e.AtUtc is null), days.Count == 0 ? null : days.Max()),
+                _rules, _floors);
+        });
+    }
+
+    /// <summary>The law's floors for the agency, those of a state it left lately included, and its date now.</summary>
+    public IReadOnlyList<EvidenceRetentionFloor> Floors => _floors;
+    public DateOnly Today => _today;
+
+    /// <summary>The day the item was taken in, on the agency's calendar.</summary>
+    public DateOnly TakenInOn(EvidenceItem item) => Day(item.SubmittedAtUtc);
+
     private DateOnly? EligibleOn(EvidenceItem item, IReadOnlyCollection<EndOf> ends, IReadOnlyCollection<ConclusionOf> conclusions)
     {
         var endedOn = ends.Count > 0 && ends.All(e => e.AtUtc is not null)
@@ -151,6 +179,9 @@ internal sealed class EvidenceEligibility
     private sealed class EndOf : OfReport
     {
         public DateTime? AtUtc { get; init; }
+
+        /// <summary>It ended, though nobody may have kept when: a report closed, or a case, before its time was.</summary>
+        public bool HasEnded { get; init; }
     }
 
     private sealed class ConclusionOf : OfReport
@@ -198,6 +229,8 @@ internal sealed class EvidenceEligibility
                 ListedOnType = x.p.OwnerType, ListedOnId = x.p.OwnerId,
                 AtUtc = x.r.Status == RecordStatus.Voided ? released.Where(v => v.OwnerId == x.r.Id).Max(v => (DateTime?)v.RecordedAtUtc)
                     : x.r.Status == RecordStatus.Closed || x.r.Status == RecordStatus.Archived ? x.r.ClosedAtUtc : null,
+                HasEnded = x.r.Status == RecordStatus.Voided ? released.Any(v => v.OwnerId == x.r.Id)
+                    : x.r.Status == RecordStatus.Closed || x.r.Status == RecordStatus.Archived,
             });
         var ofArrests = listed.Where(p => p.OwnerType == InvolvementOwnerTypes.Arrest).Join(arrests, p => p.OwnerId, r => r.Id, (p, r) => new EndOf
         {
@@ -205,6 +238,8 @@ internal sealed class EvidenceEligibility
             ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
             AtUtc = r.Status == RecordStatus.Voided ? released.Where(v => v.OwnerId == r.Id).Max(v => (DateTime?)v.RecordedAtUtc)
                 : r.Status == RecordStatus.Closed || r.Status == RecordStatus.Archived ? r.ClosedAtUtc : null,
+            HasEnded = r.Status == RecordStatus.Voided ? released.Any(v => v.OwnerId == r.Id)
+                : r.Status == RecordStatus.Closed || r.Status == RecordStatus.Archived,
         });
         var ofCitations = listed.Where(p => p.OwnerType == InvolvementOwnerTypes.Citation).Join(citations, p => p.OwnerId, r => r.Id, (p, r) => new EndOf
         {
@@ -212,12 +247,15 @@ internal sealed class EvidenceEligibility
             ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
             AtUtc = r.Status == RecordStatus.Voided ? released.Where(v => v.OwnerId == r.Id).Max(v => (DateTime?)v.RecordedAtUtc)
                 : r.Status == RecordStatus.Closed || r.Status == RecordStatus.Archived ? r.ClosedAtUtc : null,
+            HasEnded = r.Status == RecordStatus.Voided ? released.Any(v => v.OwnerId == r.Id)
+                : r.Status == RecordStatus.Closed || r.Status == RecordStatus.Archived,
         });
         var ofCases = incidentsOf.Join(cases, p => p.ReportId, c => c.IncidentId, (p, c) => new EndOf
         {
             PropertyItemId = p.PropertyItemId, ReportType = InvolvementOwnerTypes.Incident, ReportId = c.IncidentId,
             ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
             AtUtc = c.Status == CaseStatus.Closed ? c.ClosedAtUtc : null,
+            HasEnded = c.Status == CaseStatus.Closed,
         });
         return ofIncidents.Concat(ofArrests).Concat(ofCitations).Concat(ofCases);
     }

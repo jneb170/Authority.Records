@@ -28,11 +28,13 @@ namespace Shared.Infrastructure.Persistence;
 /// </remarks>
 internal static class EvidenceHoldTokens
 {
-    public static async Task ApplyAsync(AppDbContext db, CancellationToken cancellationToken)
+    /// <returns>The items reached, for <see cref="EvidenceDispositionMarks"/>.</returns>
+    public static async Task<IReadOnlySet<Guid>> ApplyAsync(AppDbContext db, CancellationToken cancellationToken)
     {
+        var reached = new HashSet<Guid>();
         var starts = Collect(db.ChangeTracker);
         if (!starts.Any)
-            return;
+            return reached;
 
         // A case's order lines and an order opened again lead to the records themselves.
         if (starts.Orders.Count > 0)
@@ -95,15 +97,18 @@ internal static class EvidenceHoldTokens
         var items = starts.Items;
         var property = starts.PropertyItems.Select(p => p.ItemId).Distinct().ToList();
         if (items.Count == 0 && property.Count == 0)
-            return;
+            return reached;
         // Tracked: an item the caller has already read keeps the token it read, so a change since then is a conflict.
         foreach (var item in await db.Set<EvidenceItem>().IgnoreQueryFilters()
                      .Where(i => i.Status != EvidenceStatus.Disposed && (items.Contains(i.Id) || property.Contains(i.PropertyItemId)))
                      .ToListAsync(cancellationToken))
         {
-            if (items.Contains(item.Id) || starts.PropertyItems.Contains((item.AgencyId, item.PropertyItemId)))
-                db.TouchConcurrencyToken(item);
+            if (!items.Contains(item.Id) && !starts.PropertyItems.Contains((item.AgencyId, item.PropertyItemId)))
+                continue;
+            db.TouchConcurrencyToken(item);
+            reached.Add(item.Id);
         }
+        return reached;
     }
 
     private static Starts Collect(ChangeTracker tracker)
