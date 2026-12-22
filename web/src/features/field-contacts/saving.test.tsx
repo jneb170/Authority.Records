@@ -114,7 +114,7 @@ describe('recording a contact', () => {
     await screen.findByRole('radiogroup', { name: /^Kind of contact/ });
     await choose(/^Kind of contact/, 'Motor vehicle stop');
     await userEvent.click(screen.getByRole('button', { name: 'Choose the place' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Add a vehicle by plate or description' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a vehicle not in the index' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Plate seen' }), 'ABC123');
   }
 
@@ -123,7 +123,7 @@ describe('recording a contact', () => {
     await screen.findByRole('radiogroup', { name: /^Kind of contact/ });
     await choose(/^Kind of contact/, 'Detention');
     await userEvent.click(screen.getByRole('button', { name: 'Choose the place' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Add a vehicle by plate or description' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a vehicle not in the index' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Plate seen' }), 'ABC123');
     await userEvent.click(screen.getByRole('button', { name: 'Add a person not identified' }));
     await userEvent.type(screen.getByRole('textbox', { name: /^Description at the time/ }), 'Red cap');

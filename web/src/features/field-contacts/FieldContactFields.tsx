@@ -425,7 +425,7 @@ function Vehicles({
           <div>
             <Button onPress={() => add(emptyVehicle(settings.state))}>
               <Car aria-hidden="true" />
-              Add a vehicle by plate or description
+              Add a vehicle not in the index
             </Button>
           </div>
         </div>
