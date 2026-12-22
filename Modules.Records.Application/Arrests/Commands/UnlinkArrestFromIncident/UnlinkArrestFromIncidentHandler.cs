@@ -1,5 +1,6 @@
 using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Incidents;
+using Modules.Records.Domain.Common;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -12,12 +13,15 @@ public sealed class UnlinkArrestFromIncidentHandler : IRequestHandler<UnlinkArre
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext? _currentUser;
 
-    public UnlinkArrestFromIncidentHandler(IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext)
+    public UnlinkArrestFromIncidentHandler(
+        IApplicationDbContext dbContext, ITenantProvider tenantProvider, IModificationContext modificationContext, ICurrentUserContext? currentUser = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public async Task Handle(UnlinkArrestFromIncidentCommand request, CancellationToken cancellationToken)
@@ -44,7 +48,8 @@ public sealed class UnlinkArrestFromIncidentHandler : IRequestHandler<UnlinkArre
         arrest.EnsureCanChangeNibrs(_modificationContext);
 
         // A link to a voided or archived incident stays as it is (1.25 PR 8), as the incident's own records do.
-        await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, [request.IncidentId], cancellationToken);
+        await IncidentLinkRules.EnsureLinksMayEndAsync(
+            _dbContext, _currentUser, arrest.AgencyId, InvolvementOwnerTypes.Arrest, arrest.Id, [request.IncidentId], cancellationToken);
 
         link.Unlink(userId);
         _dbContext.IncidentArrestLinks.Remove(link);

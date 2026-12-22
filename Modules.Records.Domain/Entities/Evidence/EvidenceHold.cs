@@ -164,6 +164,12 @@ public sealed class EvidenceHoldRelease : AggregateRoot, IMultiTenant, IAgencyOw
     /// <summary>The day the prosecution concluded, on the agency's calendar.</summary>
     public DateOnly? ProsecutionConcludedOn { get; private set; }
 
+    /// <summary>
+    /// The filings a prosecution's conclusion ends the hold of: those sent by the end of the day it concluded, on the agency's calendar,
+    /// and before it was recorded. One sent later is another prosecution, whenever the conclusion was written down.
+    /// </summary>
+    public DateTime? CoversFilingsUntilUtc { get; private set; }
+
     /// <summary>Why, in words: required but for a prosecution's conclusion, which its court, reference and date explain.</summary>
     public string? Reason { get; private set; }
 
@@ -214,8 +220,9 @@ public sealed class EvidenceHoldRelease : AggregateRoot, IMultiTenant, IAgencyOw
     /// </summary>
     /// <param name="court">The court, or the prosecutor's office that declined it.</param>
     /// <param name="today">The agency's date now: a conclusion is never in the future.</param>
+    /// <param name="dayEndUtc">When the day it concluded ended, in the agency's time zone (<see cref="CoversFilingsUntilUtc"/>).</param>
     public static EvidenceHoldRelease OfProsecution(Guid jurisdictionId, Guid agencyId, string ownerType, Guid ownerId, string? court,
-        string? reference, DateOnly concludedOn, string? note, EvidencePerson by, DateTime nowUtc, DateOnly today)
+        string? reference, DateOnly concludedOn, string? note, EvidencePerson by, DateTime nowUtc, DateOnly today, DateTime dayEndUtc)
     {
         var release = OnReport(jurisdictionId, agencyId, EvidenceHoldReleaseKind.ProsecutionConcluded, ownerType, ownerId, by, nowUtc);
         release.Court = EvidenceHoldText.Line(court, EvidenceHold.CourtMaxLength, "evidence.hold.court", "court's name")
@@ -225,6 +232,7 @@ public sealed class EvidenceHoldRelease : AggregateRoot, IMultiTenant, IAgencyOw
         if (ConclusionProblem(concludedOn, today) is { } problem)
             throw new DomainException("evidence.hold.concluded-on", problem);
         release.ProsecutionConcludedOn = concludedOn;
+        release.CoversFilingsUntilUtc = dayEndUtc < nowUtc ? dayEndUtc : nowUtc;
         release.Reason = EvidenceHoldText.Words(note, "evidence.hold.reason", "note");
         release.Released();
         return release;

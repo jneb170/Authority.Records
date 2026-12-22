@@ -213,14 +213,14 @@ internal static class EvidenceHoldFacts
 
     /// <summary>
     /// Arrests whose prosecution nobody recorded as concluded: every arrest is one until then, a voided one included, since voiding a
-    /// report does not end a prosecution (D11). A filing sent for the arrest afterwards starts it again.
+    /// report does not end a prosecution (D11). A filing sent for the arrest after the day it concluded starts it again.
     /// </summary>
     private static IQueryable<Arrest> PendingArrests(IApplicationDbContext db)
     {
         var concluded = Releases(db, EvidenceHoldReleaseKind.ProsecutionConcluded);
         var filings = SentFilings(db);
         return db.Arrests.ReadToDecide(db.Access).Where(a => !a.IsDeleted
-            && !concluded.Any(r => r.OwnerId == a.Id && !filings.Any(f => f.ArrestId == a.Id && (f.FiledAtUtc ?? f.DraftedAtUtc) > r.RecordedAtUtc)));
+            && !concluded.Any(r => r.OwnerId == a.Id && !filings.Any(f => f.ArrestId == a.Id && (f.FiledAtUtc ?? f.DraftedAtUtc) > r.CoversFilingsUntilUtc)));
     }
 
     private static IQueryable<Citation> PendingCitations(IApplicationDbContext db)
@@ -230,13 +230,14 @@ internal static class EvidenceHoldFacts
     }
 
     /// <summary>
-    /// Filings whose prosecution nobody recorded as concluded, since they were sent, for the incident or for the arrest they name.
+    /// Filings whose prosecution nobody recorded as concluded, on the day they were sent or later, for the incident or for the arrest
+    /// they name.
     /// </summary>
     private static IQueryable<CaseFiling> PendingFilings(IApplicationDbContext db)
     {
         var concluded = Releases(db, EvidenceHoldReleaseKind.ProsecutionConcluded);
         return SentFilings(db).Where(f => !concluded.Any(r =>
-            (r.OwnerId == f.IncidentId || r.OwnerId == f.ArrestId) && r.RecordedAtUtc >= (f.FiledAtUtc ?? f.DraftedAtUtc)));
+            (r.OwnerId == f.IncidentId || r.OwnerId == f.ArrestId) && r.CoversFilingsUntilUtc >= (f.FiledAtUtc ?? f.DraftedAtUtc)));
     }
 
     /// <summary>The agency's entries of property on its reports, in any role; an unlinked one is deleted and left out by its filter.</summary>
@@ -282,7 +283,6 @@ internal static class EvidenceHoldFacts
         var reportIds = reports.Select(r => r.OwnerId).Distinct().ToList();
         var placed = await InForce(db)
             .Where(h => (h.EvidenceItemId != null && itemIds.Contains(h.EvidenceItemId.Value)) || (h.OwnerId != null && reportIds.Contains(h.OwnerId.Value)))
-            .OrderBy(h => h.PlacedAtUtc)
             .ToListAsync(cancellationToken);
 
         var result = new Dictionary<Guid, IReadOnlyList<EvidenceHoldFact>>();
@@ -293,7 +293,6 @@ internal static class EvidenceHoldFacts
                 .Where(h => h.EvidenceItemId == item.Id || (h.OwnerType is not null && on.Contains((h.OwnerType, h.OwnerId!.Value))))
                 .Select(h => new EvidenceHoldFact(h.Reason, false, h, h.OwnerType, h.OwnerId, null))
                 .Concat(derived.Where(d => d.PropertyItemId == item.PropertyItemId)
-                    .OrderBy(d => d.Reason).ThenBy(d => d.SourceType).ThenBy(d => d.SourceId)
                     .Select(d => new EvidenceHoldFact(d.Reason, true, null, d.SourceType.ToString(), d.SourceId,
                         d.Reason == EvidenceHoldReason.CourtOrder ? d.CauseId : null)))
                 .ToList();
@@ -319,10 +318,7 @@ internal static class EvidenceHoldFacts
         _ => throw new ArgumentOutOfRangeException(nameof(ownerType), ownerType, "A report is an incident, arrest or citation."),
     };
 
-    /// <summary>
-    /// Whether a prosecution can be recorded as concluded on a report: an arrest's or citation's always, an incident's once its case
-    /// was filed. One already recorded can be recorded again, to put a wrong court, reference or date right.
-    /// </summary>
-    internal static async Task<bool> LeadsToProsecutionAsync(IApplicationDbContext db, string ownerType, Guid ownerId, CancellationToken cancellationToken) =>
-        ownerType != InvolvementOwnerTypes.Incident || await SentFilings(db).AnyAsync(f => f.IncidentId == ownerId, cancellationToken);
+    /// <summary>When an incident's case first went to the prosecutor, or null: until then it has no prosecution to conclude.</summary>
+    internal static Task<DateTime?> FirstSentAtUtcAsync(IApplicationDbContext db, Guid incidentId, CancellationToken cancellationToken) =>
+        SentFilings(db).Where(f => f.IncidentId == incidentId).MinAsync(f => (DateTime?)(f.FiledAtUtc ?? f.DraftedAtUtc), cancellationToken);
 }

@@ -13,13 +13,16 @@ public sealed class SoftDeleteCitationHandler : IRequestHandler<SoftDeleteCitati
 {
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
+    private readonly ICurrentUserContext? _currentUser;
 
     public SoftDeleteCitationHandler(
         IApplicationDbContext dbContext,
-        ITenantProvider tenantProvider)
+        ITenantProvider tenantProvider,
+        ICurrentUserContext? currentUser = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
+        _currentUser = currentUser;
     }
 
     public async Task Handle(SoftDeleteCitationCommand request, CancellationToken cancellationToken)
@@ -38,6 +41,10 @@ public sealed class SoftDeleteCitationHandler : IRequestHandler<SoftDeleteCitati
 
         // Roadmap 1.11, D26: not while property it records is held in evidence (voiding stays allowed).
         await EvidenceReportGuard.EnsureReportMayBeDeletedAsync(_dbContext, citation.AgencyId, InvolvementOwnerTypes.Citation, citation.Id, cancellationToken);
+        // Nor while its prosecution holds evidence of an incident it is linked to (D11).
+        var incidentIds = await _dbContext.IncidentCitationLinks.Where(l => l.CitationId == citation.Id).Select(l => l.IncidentId).ToListAsync(cancellationToken);
+        await EvidenceReportGuard.EnsureProsecutionMayBeUnlinkedAsync(
+            _dbContext, _currentUser, citation.AgencyId, InvolvementOwnerTypes.Citation, citation.Id, incidentIds, cancellationToken);
         citation.SoftDelete(_tenantProvider.GetUserId());
 
         await _dbContext.SaveChangesAsync(cancellationToken);

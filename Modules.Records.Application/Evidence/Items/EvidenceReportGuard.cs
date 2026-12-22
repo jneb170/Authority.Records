@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Evidence.Holds;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
 
@@ -9,7 +11,8 @@ namespace Modules.Records.Application.Evidence.Items;
 /// The report guards of roadmap 1.11, D26: while the agency holds a property item in evidence (an evidence item of the agency
 /// not disposed of), the item stays on every one of the agency's reports that records it, and none of those reports is
 /// deleted, so the evidence always leads back to the report that explains it and no report correction quietly ends a hold
-/// (D11: each report holds it). Voiding such a report stays allowed (it holds the item, <c>ReportVoided</c>, PR 4).
+/// (D11: each report holds it). Voiding such a report stays allowed (it holds the item, <c>ReportVoided</c>, PR 4a). The link of an
+/// arrest or a citation to an incident is part of it (PR 4a): it is what holds the incident's evidence for that prosecution.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -55,6 +58,30 @@ internal static class EvidenceReportGuard
         if (await HeldAsync(db, agencyId, items, cancellationToken))
             throw new DomainException(Code,
                 "Property on this report is held in evidence, so the report cannot be deleted. Void it instead.");
+    }
+
+    /// <summary>
+    /// Refuses ending the links of an arrest or a citation (<paramref name="ownerType"/>) to <paramref name="incidentIds"/>, or deleting
+    /// it, while its prosecution holds evidence of one of them and nobody recorded that it concluded (D11): the hold would end with no
+    /// release and no trace of one. Someone who may release a hold may (<c>evidence.hold</c>), for an arrest linked to the wrong
+    /// incident: that is no conclusion to record.
+    /// </summary>
+    public static async Task EnsureProsecutionMayBeUnlinkedAsync(IApplicationDbContext db, ICurrentUserContext? currentUser, Guid agencyId,
+        string ownerType, Guid ownerId, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+    {
+        if (incidentIds.Count == 0 || currentUser?.HasPermission(Permissions.EvidenceHold) == true)
+            return;
+        var items = await db.PropertyInvolvements.AsNoTracking()
+            .Where(p => p.AgencyId == agencyId && p.OwnerType == InvolvementOwnerTypes.Incident && incidentIds.Contains(p.OwnerId))
+            .Select(p => p.PropertyItemId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        if (items.Count == 0 || !await HeldAsync(db, agencyId, items, cancellationToken))
+            return;
+        if ((await EvidenceHoldFacts.OnReportAsync(db, ownerType, ownerId, cancellationToken)).ProsecutionPending)
+            throw new DomainException(Code,
+                $"The agency holds evidence of a linked incident for this {ownerType.ToLowerInvariant()}'s prosecution, so only someone who may "
+                + "release that evidence, such as a supervisor, can take it off the incident.");
     }
 
     /// <summary>

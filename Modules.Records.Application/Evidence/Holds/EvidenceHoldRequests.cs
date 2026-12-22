@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Evidence.Items;
+using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -53,7 +54,7 @@ public sealed record LiftEvidenceHoldCommand(
 /// (<see cref="EvidenceHoldReleaseKind.VoidedReport"/>, with the reason) or a prosecution's
 /// (<see cref="EvidenceHoldReleaseKind.ProsecutionConcluded"/>, with the court or prosecutor's office, the cause number or reference
 /// and the day it concluded). It attests a fact about the report, so the caller must see it. A conclusion recorded wrongly is recorded
-/// again; a filing sent afterwards starts the hold again. Returns the release's id.
+/// again; a filing sent after the day it concluded holds the evidence still. Returns the release's id.
 /// </summary>
 [RequiresPermission(Permissions.EvidenceHold)]
 [Audited(AuditKind.Change)]
@@ -272,6 +273,11 @@ internal static class EvidenceHoldAccess
 /// The court, the number, the words typed and who placed it are for a holder of <c>evidence.hold</c> who may see the report it is on: a
 /// note can name an internal investigation, and the officer it is about can hold the item.
 /// </summary>
+/// <remarks>
+/// It hides which it is from whoever may not place holds. A holder of <c>evidence.hold</c> who sees every report, and not the register,
+/// reads the particulars of every placed hold, so a legal hold without any tells them an order may be behind it. Accepted (the
+/// builder's decision, 22 December 2026): they must be able to tell a hold they can lift from one they cannot.
+/// </remarks>
 internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrders, IReadOnlySet<Guid> visibleReports)
 {
     public static async Task<EvidenceHoldViews> ForAsync(IApplicationDbContext db, ICurrentUserContext currentUser,
@@ -281,10 +287,23 @@ internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrde
         await EvidenceItemViews.VisibleReportsAsync(
             db, facts.Where(f => f.SourceType is not null).Select(f => (f.SourceType!, f.SourceId!.Value)), cancellationToken));
 
-    /// <summary>Each hold as the reader may know it, those that read alike told once: how many reports they may not see is not theirs to count.</summary>
+    /// <summary>
+    /// Each hold as the reader may know it, those that read alike told once: how many reports they may not see is not theirs to count. In
+    /// the order of what is shown and of nothing else, since a placed hold standing before a derived one would tell them apart. A lifted
+    /// hold only with its lift: without it, it would read as one in force.
+    /// </summary>
     public IReadOnlyList<EvidenceHoldDto> Show(IEnumerable<EvidenceHoldFact> facts, IReadOnlyDictionary<Guid, EvidenceHoldRelease>? lifts = null) =>
-        facts.Select(f => Show(f, lifts is not null && f.Placed is { } placed ? lifts.GetValueOrDefault(placed.Id) : null))
+        facts.Select(f => (Lift: lifts is not null && f.Placed is { } placed ? lifts.GetValueOrDefault(placed.Id) : null, Fact: f))
+            .Select(f => (f.Lift, Shown: Show(f.Fact, f.Lift)))
+            .Where(f => f.Lift is null || f.Shown.Lift is not null)
+            .Select(f => f.Shown)
             .Distinct()
+            .OrderBy(h => h.Lift is not null)
+            .ThenBy(h => h.Reason)
+            .ThenBy(h => h.OnUnseenReport)
+            .ThenBy(h => h.PlacedAtUtc)
+            .ThenBy(h => h.OwnerType, StringComparer.Ordinal)
+            .ThenBy(h => h.OwnerId)
             .ToList();
 
     private EvidenceHoldDto Show(EvidenceHoldFact fact, EvidenceHoldRelease? lift)
@@ -395,12 +414,23 @@ public sealed class ReleaseDerivedHoldHandler(
         }
         else
         {
-            if (!await EvidenceHoldFacts.LeadsToProsecutionAsync(db, request.OwnerType, request.OwnerId, cancellationToken))
-                throw new DomainException("evidence.hold.nothing-to-release",
-                    "This incident's case was never sent to the prosecutor. Record the conclusion on the arrest or citation it is about.");
+            var concludedOn = request.ProsecutionConcludedOn ?? throw new DomainException("evidence.hold.concluded-on", "Give the day the prosecution concluded.");
+            var today = EvidenceItemRules.AgencyDate(timeZones, agencyId, now);
+            // Checked before its next day is asked for: the last day there is has none.
+            if (EvidenceHoldRelease.ConclusionProblem(concludedOn, today) is { } problem)
+                throw new DomainException("evidence.hold.concluded-on", problem);
             release = EvidenceHoldRelease.OfProsecution(tenant.GetJurisdictionId(), agencyId, request.OwnerType, request.OwnerId, request.Court,
-                request.Reference, request.ProsecutionConcludedOn ?? throw new DomainException("evidence.hold.concluded-on", "Give the day the prosecution concluded."),
-                request.Reason, actor, now, EvidenceItemRules.AgencyDate(timeZones, agencyId, now));
+                request.Reference, concludedOn, request.Reason, actor, now, today,
+                NibrsDueReports.DayStartUtc(concludedOn.AddDays(1), timeZones.GetTimeZone(agencyId)));
+            // An arrest or a citation leads to a prosecution by itself, an incident only through its case.
+            if (request.OwnerType == InvolvementOwnerTypes.Incident)
+            {
+                var sent = await EvidenceHoldFacts.FirstSentAtUtcAsync(db, request.OwnerId, cancellationToken)
+                    ?? throw new DomainException("evidence.hold.nothing-to-release",
+                        "This incident's case was never sent to the prosecutor. Record the conclusion on the arrest or citation it is about.");
+                if (sent > release.CoversFilingsUntilUtc)
+                    throw new DomainException("evidence.hold.concluded-on", "The case was first sent to the prosecutor after that day.");
+            }
         }
         db.EvidenceHoldReleases.Add(release);
         await db.SaveChangesAsync(cancellationToken);
@@ -431,14 +461,13 @@ public sealed class GetEvidenceHoldsHandler(IApplicationDbContext db, ITenantPro
         return new EvidenceItemHoldsDto(item.Id, item.TagNumber, views.Show(facts, lifts));
     }
 
-    /// <summary>The placed holds since lifted, newest first, with their lifts put in <paramref name="lifts"/>.</summary>
+    /// <summary>The placed holds since lifted, with their lifts put in <paramref name="lifts"/>.</summary>
     internal static async Task<IReadOnlyList<EvidenceHoldFact>> LiftedAsync(IApplicationDbContext db,
         System.Linq.Expressions.Expression<Func<EvidenceHold, bool>> on, Dictionary<Guid, EvidenceHoldRelease> lifts, CancellationToken cancellationToken)
     {
         var agencyId = db.Access.AgencyId;
         var rows = await db.EvidenceHolds.AsNoTracking().Where(h => h.AgencyId == agencyId).Where(on)
             .Join(db.EvidenceHoldReleases.AsNoTracking(), h => h.Id, r => r.EvidenceHoldId, (h, r) => new { Hold = h, Lift = r })
-            .OrderByDescending(x => x.Lift.RecordedAtUtc)
             .ToListAsync(cancellationToken);
         foreach (var row in rows)
             lifts[row.Hold.Id] = row.Lift;
@@ -456,7 +485,6 @@ public sealed class GetReportEvidenceHoldsHandler(IApplicationDbContext db, ICur
 
         IReadOnlyList<EvidenceHoldFact> facts = (await EvidenceHoldFacts.InForce(db)
                 .Where(h => h.OwnerType == request.OwnerType && h.OwnerId == request.OwnerId)
-                .OrderBy(h => h.PlacedAtUtc)
                 .ToListAsync(cancellationToken))
             .Select(h => new EvidenceHoldFact(h.Reason, false, h, h.OwnerType, h.OwnerId, null))
             .ToList();

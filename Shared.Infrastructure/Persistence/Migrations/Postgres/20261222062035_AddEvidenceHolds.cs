@@ -66,6 +66,7 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     Court = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
                     Reference = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
                     ProsecutionConcludedOn = table.Column<DateOnly>(type: "date", nullable: true),
+                    CoversFilingsUntilUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     Reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
                     RecordedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     RecordedByUserId = table.Column<Guid>(type: "uuid", nullable: false),

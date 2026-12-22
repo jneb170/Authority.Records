@@ -14,15 +14,18 @@ public sealed class SoftDeleteArrestHandler : IRequestHandler<SoftDeleteArrestCo
     private readonly IApplicationDbContext _dbContext;
     private readonly ITenantProvider _tenantProvider;
     private readonly IModificationContext _modificationContext;
+    private readonly ICurrentUserContext? _currentUser;
 
     public SoftDeleteArrestHandler(
         IApplicationDbContext dbContext,
         ITenantProvider tenantProvider,
-        IModificationContext modificationContext)
+        IModificationContext modificationContext,
+        ICurrentUserContext? currentUser = null)
     {
         _dbContext = dbContext;
         _tenantProvider = tenantProvider;
         _modificationContext = modificationContext;
+        _currentUser = currentUser;
     }
 
     public Task Handle(SoftDeleteArrestCommand request, CancellationToken cancellationToken) => RunAsync(request, save: true, cancellationToken);
@@ -46,6 +49,10 @@ public sealed class SoftDeleteArrestHandler : IRequestHandler<SoftDeleteArrestCo
         arrest.Delete(_tenantProvider.GetUserId(), lockTimeout);
         // Roadmap 1.11, D26: not while property it records is held in evidence (voiding stays allowed).
         await EvidenceReportGuard.EnsureReportMayBeDeletedAsync(_dbContext, arrest.AgencyId, InvolvementOwnerTypes.Arrest, arrest.Id, cancellationToken);
+        // Nor while its prosecution holds evidence of an incident it is linked to (D11).
+        var incidentIds = await _dbContext.IncidentArrestLinks.Where(l => l.ArrestId == arrest.Id).Select(l => l.IncidentId).ToListAsync(cancellationToken);
+        await EvidenceReportGuard.EnsureProsecutionMayBeUnlinkedAsync(
+            _dbContext, _currentUser, arrest.AgencyId, InvolvementOwnerTypes.Arrest, arrest.Id, incidentIds, cancellationToken);
 
         if (!save)
             return;

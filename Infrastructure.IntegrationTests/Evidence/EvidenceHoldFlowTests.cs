@@ -4,7 +4,15 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
+using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
+using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
 using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
+using Modules.Records.Application.Citations.Commands.SaveCitationPage;
+using Modules.Records.Application.Citations.Commands.SoftDeleteCitation;
+using Modules.Records.Application.Citations.Commands.UnlinkCitationFromIncident;
 using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Evidence.Locations;
@@ -158,6 +166,7 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
     /// <summary>Drafts a filing on the case and, unless told not to, sends it to the prosecutor; the case is left closed.</summary>
     private async Task<Guid> FilingAsync(Guid caseId, Guid? arrestId = null, bool send = true, DateTime? sentAt = null)
     {
+        var at = sentAt ?? new DateTime(2026, 12, 10, 15, 0, 0, DateTimeKind.Utc);
         await using var db = CreateDb();
         var c = await db.Cases.SingleAsync(x => x.Id == caseId);
         if (c.PrimaryInvestigatorUserId is null)
@@ -168,10 +177,10 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         db.Entry(c).Property(x => x.Status).CurrentValue = CaseStatus.Active;
         var number = 1 + await db.CaseFilings.CountAsync(f => f.CaseId == caseId);
         var filing = c.StartFiling(number, new CaseFilingDetails(Guid.NewGuid(), arrestId, Guid.NewGuid(), CaseFilings.OnBond,
-            [new CaseFilingChargeDetails(Guid.NewGuid(), 1, "Theft", null, null, null)]), Commander, sentAt ?? Now);
+            [new CaseFilingChargeDetails(Guid.NewGuid(), 1, "Theft", null, null, null)]), Commander, at);
         db.CaseFilings.Add(filing);
         if (send)
-            c.File(filing, CaseFilings.Portal, null, true, [new CaseDisclosedItemRef(CaseFilings.NarrativeItem, Guid.NewGuid(), "f")], false, Commander, sentAt ?? Now);
+            c.File(filing, CaseFilings.Portal, null, true, [new CaseDisclosedItemRef(CaseFilings.NarrativeItem, Guid.NewGuid(), "f")], false, Commander, at);
         await db.SaveChangesAsync();
         await SetCaseStatusAsync(caseId, CaseStatus.Closed);
         return filing.Id;
@@ -209,8 +218,8 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         return second;
     }
 
-    private Task<Guid> ConcludeAsync(string ownerType, Guid ownerId) => Send(new ReleaseDerivedHoldCommand(
-        EvidenceHoldReleaseKind.ProsecutionConcluded, ownerType, ownerId, null, "199th District Court", "199-80412-2026", new DateOnly(2026, 12, 15)));
+    private Task<Guid> ConcludeAsync(string ownerType, Guid ownerId, DateOnly? on = null) => Send(new ReleaseDerivedHoldCommand(
+        EvidenceHoldReleaseKind.ProsecutionConcluded, ownerType, ownerId, null, "199th District Court", "199-80412-2026", on ?? new DateOnly(2026, 12, 15)));
 
     // ---- Reading ----
 
@@ -349,8 +358,11 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         await ConcludeAsync(InvolvementOwnerTypes.Arrest, arrest);
         Assert.Empty(await HoldsAsync(held));
 
-        // Filed again afterwards (a case refiled, a co-defendant): held again, by both, until concluded again.
-        await FilingAsync(caseId, arrest, sentAt: DateTime.UtcNow.AddMinutes(1));
+        // Filed again after the day it concluded (a case refiled), though before anyone wrote the conclusion down: held by both, until
+        // that one is concluded too. The day is the agency's: 11:30 PM on the 15th in Texas is the 16th in UTC, and still covered.
+        await FilingAsync(caseId, arrest, sentAt: new DateTime(2026, 12, 16, 5, 30, 0, DateTimeKind.Utc));
+        Assert.Empty(await HoldsAsync(held));
+        await FilingAsync(caseId, arrest, sentAt: new DateTime(2026, 12, 16, 6, 30, 0, DateTimeKind.Utc));
         Assert.Equal(2, (await HoldsAsync(held)).Length);
         Assert.True((await Send(new GetReportEvidenceHoldsQuery(InvolvementOwnerTypes.Arrest, arrest)))!.ProsecutionPending);
         Assert.True((await Send(new GetReportEvidenceHoldsQuery(InvolvementOwnerTypes.Incident, held.Incident)))!.ProsecutionPending);
@@ -363,9 +375,11 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         var caseId = await CaseAsync(held.Incident, CaseStatus.Closed);
         await FilingAsync(caseId);
         Assert.Equal(["ProsecutionPending report"], await HoldsAsync(held));
+        Assert.Equal("evidence.hold.concluded-on", (await Assert.ThrowsAsync<DomainException>(
+            () => ConcludeAsync(InvolvementOwnerTypes.Incident, held.Incident, new DateOnly(2026, 12, 9)))).Code); // the day before it was sent
         await ConcludeAsync(InvolvementOwnerTypes.Incident, held.Incident);
         Assert.Empty(await HoldsAsync(held));
-        // Recorded again to put the date right: the later row stands, and nothing is held by it.
+        // Recorded again to put a number right: both rows are kept, and nothing is held.
         await ConcludeAsync(InvolvementOwnerTypes.Incident, held.Incident);
         Assert.Empty(await HoldsAsync(held));
         Assert.Equal(2, (await Send(new GetReportEvidenceHoldsQuery(InvolvementOwnerTypes.Incident, held.Incident)))!.Releases.Count);
@@ -700,12 +714,21 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         Assert.Equal(plain, hidden);
         Assert.Equal(EvidenceHoldReason.LegalHold, hidden.Reason);
 
+        // Nor does its place in the list tell them apart, when another hold is placed on each.
+        AsCommander();
+        foreach (var item in new[] { ordered.Item, placed.Item })
+            await Send(new PlaceEvidenceHoldCommand(EvidenceHoldReason.Prosecutor, item));
+        AsCommander(Permissions.CourtOrderRead, Permissions.EvidenceHold);
+        var both = (await Send(new GetEvidenceHoldsQuery(ordered.Item)))!.Holds;
+        Assert.Equal([EvidenceHoldReason.LegalHold, EvidenceHoldReason.Prosecutor], both.Select(h => h.Reason));
+        Assert.Equal((await Send(new GetEvidenceHoldsQuery(placed.Item)))!.Holds, both);
+
         // The report's own answer never says it, whoever asks: opening a report must not tell that an order exists.
         AsCommander();
         Assert.Empty((await Send(new GetReportEvidenceHoldsQuery(InvolvementOwnerTypes.Incident, ordered.Incident)))!.Holds);
         // With holds to place but no register: still nothing of an order, and nothing to lift.
         AsCommander(Permissions.CourtOrderRead);
-        Assert.Equal(hidden, Assert.Single((await Send(new GetEvidenceHoldsQuery(ordered.Item)))!.Holds));
+        Assert.Equal(hidden, Assert.Single((await Send(new GetEvidenceHoldsQuery(ordered.Item)))!.Holds, h => h.Reason == EvidenceHoldReason.LegalHold));
     }
 
     [Fact]
@@ -736,6 +759,65 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         AsCommander();
         Assert.Contains((await Send(new GetEvidenceHoldsQuery(held.Item)))!.Holds, h => h.HoldId == hold && h.OwnerId == secret && h.Note == "About Sgt. Vane.");
         await Send(new LiftEvidenceHoldCommand(hold, "The prosecutor is done."));
+
+        // Lifted, it is no hold in force: whoever may not see its report is not told of it as one.
+        AsCommander(Permissions.RestrictedInternal);
+        var later = (await Send(new GetEvidenceHoldsQuery(held.Item, IncludeLifted: true)))!.Holds;
+        Assert.Equal([EvidenceHoldReason.LegalHold, EvidenceHoldReason.ReportOpen], later.Select(h => h.Reason).Order());
+        Assert.All(later, h => Assert.Null(h.Lift));
+    }
+
+    [Fact]
+    public async Task An_arrest_or_a_citation_keeps_its_incident_while_its_prosecution_holds_the_evidence()
+    {
+        var held = await FreeItemAsync(await DropLockerAsync());
+        var elsewhere = await CreateIncidentAsync(); // lists nothing in evidence
+        var (arrest, citation) = (await ArrestAsync(held.Incident), await CitationAsync(held.Incident));
+        await SaveAsync(db => db.IncidentArrestLinks.Add(new IncidentArrestLink(JurisdictionId, elsewhere, arrest, Commander)));
+        var before = await HoldsAsync(held);
+        Assert.Equal(2, before.Length);
+        await Send(new AcquireArrestLockCommand(arrest));
+        await Send(new AcquireCitationLockCommand(citation));
+
+        AsCommander(Permissions.EvidenceHold);
+        foreach (var end in new Func<Task>[]
+                 {
+                     () => Send(new UnlinkArrestFromIncidentCommand(arrest, held.Incident)),
+                     () => SaveArrestAsync(arrest, held.Incident),
+                     () => Send(new SoftDeleteArrestCommand(arrest)),
+                     () => Send(new UnlinkCitationFromIncidentCommand(citation, held.Incident)),
+                     () => SaveCitationAsync(citation, held.Incident),
+                     () => Send(new SoftDeleteCitationCommand(citation)),
+                 })
+            Assert.Equal(EvidenceReportGuard.Code, (await Assert.ThrowsAsync<DomainException>(end)).Code);
+        Assert.Equal(before, await HoldsAsync(held));
+
+        // Off an incident with nothing in evidence, and off this one once its prosecution is recorded as concluded.
+        await SaveArrestAsync(arrest, elsewhere);
+        AsCommander();
+        await ConcludeAsync(InvolvementOwnerTypes.Arrest, arrest);
+        AsCommander(Permissions.EvidenceHold);
+        await SaveArrestAsync(arrest, held.Incident);
+
+        // Someone who may release a hold takes a citation off the wrong incident.
+        AsCommander();
+        await SaveCitationAsync(citation, held.Incident);
+        Assert.Empty(await HoldsAsync(held));
+    }
+
+    private async Task SaveArrestAsync(Guid id, Guid incidentToRemove)
+    {
+        await using var db = CreateDb();
+        var arrest = await db.Arrests.AsNoTracking().SingleAsync(a => a.Id == id);
+        await Send(Versioned(new SaveArrestPageCommand(id, arrest.NameId!.Value, arrest.ArrestedAt, arrest.ArrestTypeId, arrest.ArrestNum, IncidentIdsToRemove: [incidentToRemove])));
+    }
+
+    private async Task SaveCitationAsync(Guid id, Guid incidentToRemove)
+    {
+        await using var db = CreateDb();
+        var citation = await db.Citations.AsNoTracking().SingleAsync(c => c.Id == id);
+        await Send(Versioned(new SaveCitationPageCommand(id, citation.DefendantNameId, citation.Description, citation.IssueDate, citation.CourtId, citation.CitationNum,
+            IncidentIdsToRemove: [incidentToRemove])));
     }
 
     [Fact]

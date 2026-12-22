@@ -783,13 +783,13 @@ internal static partial class AuditLogEntryFactory
         if (domainEvent is EvidenceHoldPlacedDomainEvent placed)
         {
             return new AuditLogMetadata("Information", "EvidenceHold", "Placed",
-                Truncate($"Evidence hold placed ({placed.Reason}) on {HeldBy(placed.TagNumber, placed.OwnerType)}.", AuditMessageMaxLength));
+                Truncate($"Evidence hold placed ({placed.ReasonCode}) on {HeldBy(placed.TagNumber, placed.OwnerType)}.", AuditMessageMaxLength));
         }
 
         if (domainEvent is EvidenceHoldLiftedDomainEvent lifted)
         {
             return new AuditLogMetadata("Warning", "EvidenceHold", "Lifted",
-                Truncate($"Evidence hold lifted ({lifted.Reason}) from {HeldBy(lifted.TagNumber, lifted.OwnerType)}.", AuditMessageMaxLength));
+                Truncate($"Evidence hold lifted ({lifted.ReasonCode}) from {HeldBy(lifted.TagNumber, lifted.OwnerType)}.", AuditMessageMaxLength));
         }
 
         if (domainEvent is EvidenceDerivedHoldReleasedDomainEvent released)

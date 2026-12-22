@@ -24,8 +24,8 @@ public class EvidenceHoldTests
         EvidenceHold.OnReport(Jurisdiction, Agency, InvolvementOwnerTypes.Incident, Report, new EvidenceHoldTerms(reason, court, number, note), by ?? Command, Now);
 
     private static EvidenceHoldRelease Concluded(string? court = "199th District Court", string? reference = "199-80412-2026",
-        DateOnly? on = null, string? note = null, string ownerType = InvolvementOwnerTypes.Arrest) =>
-        EvidenceHoldRelease.OfProsecution(Jurisdiction, Agency, ownerType, Report, court, reference, on ?? Today, note, Command, Now, Today);
+        DateOnly? on = null, string? note = null, string ownerType = InvolvementOwnerTypes.Arrest, DateTime? dayEndUtc = null) =>
+        EvidenceHoldRelease.OfProsecution(Jurisdiction, Agency, ownerType, Report, court, reference, on ?? Today, note, Command, Now, Today, dayEndUtc ?? Now.AddHours(15));
 
     private static string Refused(Action act) => Assert.Throws<DomainException>(act).Code;
 
@@ -38,7 +38,7 @@ public class EvidenceHoldTests
         Assert.Equal(("199th District Court", "199-80412-2026", "Keep the bag as it is."), (hold.Court, hold.OrderNumber, hold.Note));
         Assert.Equal((Now, Command.UserId, "Cdr. Osei"), (hold.PlacedAtUtc, hold.PlacedByUserId, hold.PlacedByName));
         var raised = Assert.IsType<EvidenceHoldPlacedDomainEvent>(Assert.Single(hold.DomainEvents));
-        Assert.Equal((hold.Id, "CourtOrder", (Guid?)Report), (raised.EvidenceHoldId, raised.Reason, raised.OwnerId));
+        Assert.Equal((hold.Id, "CourtOrder", (Guid?)Report), (raised.EvidenceHoldId, raised.ReasonCode, raised.OwnerId));
         Assert.DoesNotContain("199-80412", raised.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("District", raised.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("Keep the bag", raised.ToString(), StringComparison.Ordinal);
@@ -109,6 +109,10 @@ public class EvidenceHoldTests
         Assert.Equal(("ProsecutionConcluded", Report), (raised.Release, raised.OwnerId));
         Assert.DoesNotContain("District", raised.ToString(), StringComparison.Ordinal);
         Assert.Null(Concluded().Reason);
+
+        // It covers what was sent by the end of that day, and nothing sent after it was recorded.
+        Assert.Equal(Now, release.CoversFilingsUntilUtc);
+        Assert.Equal(Now.AddDays(-3), Concluded(on: Today.AddDays(-4), dayEndUtc: Now.AddDays(-3)).CoversFilingsUntilUtc);
     }
 
     [Fact]

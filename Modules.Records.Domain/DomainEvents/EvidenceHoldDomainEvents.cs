@@ -4,23 +4,25 @@ namespace Modules.Records.Domain.DomainEvents;
 // number, the date a prosecution ended, or the words typed. One on a report names it, so its row is withheld with the report.
 
 /// <summary>A hold was placed (D11) on an item, by its tag, or on a report, which covers every item of the agency on it.</summary>
+/// <param name="ReasonCode">An <c>EvidenceHoldReason</c>, a code: a name ending in "Reason" is masked as typed text.</param>
 public sealed record EvidenceHoldPlacedDomainEvent(
     Guid EvidenceHoldId,
     Guid JurisdictionId,
     Guid AgencyId,
-    string Reason,
+    string ReasonCode,
     Guid? EvidenceItemId,
     string? TagNumber,
     string? OwnerType,
     Guid? OwnerId) : DomainEvent;
 
 /// <summary>A hold someone placed was lifted (D11).</summary>
+/// <param name="ReasonCode">The lifted hold's code, never why it was lifted.</param>
 public sealed record EvidenceHoldLiftedDomainEvent(
     Guid EvidenceHoldId,
     Guid JurisdictionId,
     Guid AgencyId,
     Guid ReleaseId,
-    string Reason,
+    string ReasonCode,
     Guid? EvidenceItemId,
     string? TagNumber,
     string? OwnerType,
