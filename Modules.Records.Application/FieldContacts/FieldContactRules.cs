@@ -20,11 +20,6 @@ internal static class FieldContactRules
 {
     public const string NotFoundMessage = "Field contact not found.";
 
-    /// <summary>A name, vehicle or place the request names that the caller cannot find: about its body, not the contact.</summary>
-    public const string PersonNotFoundMessage = "A person's name record was not found.";
-    public const string VehicleNotFoundMessage = "A vehicle's record was not found.";
-    public const string LocationNotFoundMessage = "The place's location record was not found.";
-
     /// <summary>
     /// The contact, tracked, when the caller can see it (their agency, the module on, the read permission and scope, its
     /// restrictions); otherwise "not found", so a contact hidden from them looks the same as none at all.
@@ -141,7 +136,7 @@ internal static class FieldContactRules
             throw new UnauthorizedAccessException("Choosing the place of a contact needs permission to read the location index.");
         return await db.Locations.AnyAsync(l => l.Id == entered, cancellationToken)
             ? entered.Value
-            : throw new InvalidOperationException(LocationNotFoundMessage);
+            : throw new InvalidOperationException("Location not found.");
     }
 
     /// <summary>
@@ -182,7 +177,7 @@ internal static class FieldContactRules
                     throw new UnauthorizedAccessException("Identifying a person on a contact needs permission to read the name index.");
                 // A name merged since the caller found it is the record it was merged into, which may be on the contact already.
                 var name = await ActiveNames.FindAsync(db, entry.NameId.Value, tenant.GetJurisdictionId(), cancellationToken)
-                    ?? throw new InvalidOperationException(PersonNotFoundMessage);
+                    ?? throw new InvalidOperationException("Name record not found.");
                 line ??= Unclaimed(name.Id);
                 if (line is null || line.NameId != name.Id)
                 {
@@ -246,7 +241,7 @@ internal static class FieldContactRules
                 var jurisdictionId = tenant.GetJurisdictionId();
                 var vehicle = await db.Vehicles.AsNoTracking().Include(v => v.Plates)
                     .FirstOrDefaultAsync(v => v.Id == entry.VehicleId && v.JurisdictionId == jurisdictionId, cancellationToken)
-                    ?? throw new InvalidOperationException(VehicleNotFoundMessage);
+                    ?? throw new InvalidOperationException("Vehicle not found.");
                 vehicleId = vehicle.Id;
                 copy = ReportVehicleSnapshot.Of(vehicle, PlateSeen(vehicle, entry), tenant.GetUserId());
             }

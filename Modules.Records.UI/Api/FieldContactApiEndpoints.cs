@@ -1,0 +1,200 @@
+using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Audit;
+using Modules.Records.Application.Common.Locks;
+using Modules.Records.Application.FieldContacts;
+using Modules.Records.Application.FieldContacts.Commands;
+using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Incidents.Officers;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.FieldContacts;
+
+namespace Modules.Records.UI.Api;
+
+/// <summary>
+/// Field contacts (roadmap 1.17, <c>Documents/specs/1.17-field-interviews.md</c>, D24) over HTTP. PR 4a's routes: enter,
+/// correct under the record lock, submit, review and return, link, delete and restore, the lock steps, and what a form offers.
+/// The view, the list and the review queue come with PR 4b. Each endpoint sends the application's own request, so
+/// permissions, whose contact it is to change, validation, the demo quota, the audit and lock ownership are the server's.
+/// </summary>
+/// <remarks>
+/// <para>A contact is its agency's only: another agency's, a deleted one (except on restore), and one restricted from the
+/// caller are a 404 on every route. A contact the caller may see but not change now is a 403 that says whose it is to change.
+/// With the module switched off its permissions are gone, so every route answers 403 (<c>module-switched-off</c>).</para>
+/// <para>Nothing a contact says about a person travels in a URL. A change answers where the contact stands
+/// (<see cref="FieldContactSavedDto"/>), not what it says.</para>
+/// </remarks>
+public static class FieldContactApiEndpoints
+{
+    public static RouteGroupBuilder MapFieldContactApi(this RouteGroupBuilder api)
+    {
+        var contacts = api.MapGroup("/field-contacts").WithTags("Field contacts");
+
+        contacts.MapGet("/options", (ISender sender, CancellationToken ct) => sender.Send(new GetFieldContactOptionsQuery(), ct))
+            .Produces<FieldContactOptionsDto>()
+            .WithSummary("What a field contact form offers the agency: the kinds, its reasons and actions, and its labels for the roles")
+            .WithDescription("needsLegalBasis and goesToReview say what the agency's settings ask of each kind; needsBasis marks a frisk or a "
+                + "search, which needs its own basis before the contact is submitted. Needs fieldcontact.read.");
+        contacts.MapGet("/officer-choices", (ISender sender, CancellationToken ct) => sender.Send(new GetFieldContactOfficerChoicesQuery(), ct))
+            .Produces<IReadOnlyList<OfficerChoiceDto>>()
+            .WithSummary("The agency's users a field contact can name as its officers, by name, with their badge or ID number")
+            .WithDescription("canReport is true for one who may be the reporting officer (they hold fieldcontact.write); anyone listed may be "
+                + "named as present. You may always name yourself. Needs fieldcontact.write.");
+
+        contacts.MapPost("/", CreateAsync).Produces<FieldContactSavedDto>(StatusCodes.Status201Created)
+            .WithSummary("Enter a field contact as a draft (201 with its id, record number and version)")
+            .WithDescription("Needs fieldcontact.write. You are its reporting officer; officers may name the others present. A person, a vehicle and "
+                + "the place are records you can find (a 422 when one is not there), or for a person or vehicle a description. A draft may "
+                + "lack its legal basis, and a stop its reason, which submitting it asks for.");
+        contacts.MapPut("/{id:guid}", SaveAsync).Produces<FieldContactSavedDto>()
+            .WithSummary("Change what a field contact says (requires the lock)")
+            .WithDescription("Replaces every field in details; a field left out is cleared. A person or vehicle sent with its lineId stays the "
+                + "line it was, and keeps the copy of its record taken then; one whose record you may not see is kept when sent without it. "
+                + "A draft is changed by its author, its reporting officer or a reviewer; a submitted contact by its author or reporting "
+                + "officer until it is reviewed; a reviewed one by a reviewer, with a reason. A submitted contact stays complete "
+                + "(field-contact.incomplete). Naming another reporting officer is a reviewer's. expectedVersion is the version you read; a "
+                + "save over a newer one is a 409 (concurrency).");
+        contacts.MapPost("/{id:guid}/submit", SubmitAsync).Produces<FieldContactSavedDto>()
+            .WithSummary("Submit a draft (requires the lock)")
+            .WithDescription("Needs the reason, the legal basis where the agency asks for it (always for a detention and a stop, which a linked "
+                + "citation also gives a stop), a stop's vehicle and driver, and a basis for each frisk and search; what is missing is a "
+                + "422 field-contact.incomplete, all of it at once. No approval follows: awaitsReview says whether it waits in the review queue.");
+        contacts.MapPost("/{id:guid}/review", ReviewAsync).Produces<FieldContactSavedDto>()
+            .WithSummary("Mark a submitted contact reviewed (requires the lock)")
+            .WithDescription("Needs fieldcontact.review. Your own contact is another reviewer's, unless the agency lets authors approve their own "
+                + "reports (field-contact.review.own).");
+        contacts.MapPost("/{id:guid}/return", ReturnAsync).Produces<FieldContactSavedDto>()
+            .WithSummary("Return a submitted contact to its officer as a draft, with the reason (requires the lock)")
+            .WithDescription("Needs fieldcontact.review.");
+
+        contacts.MapPost("/{id:guid}/links", LinkAsync).Produces<FieldContactSavedDto>()
+            .WithSummary("Tie the contact to an incident, arrest or citation you can read (requires the lock)")
+            .WithDescription("Its author or reporting officer links their own draft, and their own contact to a citation or arrest until it is "
+                + "reviewed. Anyone else, and any other link once it is submitted, needs fieldcontact.review and a reason "
+                + "(field-contact.reason-required). A record that is not there is a 422. One already linked changes nothing.");
+        contacts.MapDelete("/{id:guid}/links/{recordType}/{recordId:guid}", UnlinkAsync).Produces<FieldContactSavedDto>()
+            .WithSummary("Take away a tie to an incident, arrest or citation (requires the lock)")
+            .WithDescription("recordType is Incident, Arrest or Citation. By whoever may make the tie, with a reason where making it takes one. "
+                + "Refused where a submitted stop has the citation for its legal basis. A tie to a record you cannot read is a 404, as none is.");
+
+        contacts.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Delete a field contact entered in error, with the reason (it can be restored)")
+            .WithDescription("Needs fieldcontact.delete. Refused while another user is editing it.");
+        contacts.MapPost("/{id:guid}/restore", RestoreAsync).Produces<FieldContactSavedDto>()
+            .WithSummary("Restore a deleted field contact")
+            .WithDescription("Needs fieldcontact.delete.");
+
+        contacts.MapGet("/{id:guid}/lock", (Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+                ApiRecordWrites.LockStatusAsync(Locked(id, sender), sender, users, user, ct))
+            .Produces<RecordLockResponse>()
+            .WithSummary("The contact's edit lock as it stands, without taking it")
+            .WithDescription("Who holds a live lock, whether you may take it over now, and who took your own lock over while they still hold it: the lock refusal's answers, read without taking, renewing or changing anything.");
+        contacts.MapPost("/{id:guid}/lock", (Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+                ApiRecordWrites.SendAsync(new AcquireFieldContactLockCommand(id), Locked(id, sender), sender, users, user, ct))
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Acquire the contact's edit lock")
+            .WithDescription("Only for who may change it now: its author or reporting officer until it is reviewed, or a reviewer.");
+        contacts.MapPost("/{id:guid}/lock/renew", (Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+                ApiRecordWrites.SendAsync(new RenewFieldContactLockCommand(id), Locked(id, sender), sender, users, user, ct))
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Renew the edit lock you hold");
+        contacts.MapDelete("/{id:guid}/lock", (Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+                ApiRecordWrites.SendAsync(new ReleaseFieldContactLockCommand(id), Locked(id, sender), sender, users, user, ct))
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Release the edit lock you hold");
+        contacts.MapPost("/{id:guid}/lock/take-over", (Guid id, TakeOverRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+                ApiRecordWrites.SendAsync(new TakeOverFieldContactLockCommand(id, request.Reason ?? string.Empty, request.ExpectedHolderUserId),
+                    Locked(id, sender), sender, users, user, ct))
+            .Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Take over another user's live lock on the contact, with the reason")
+            .WithDescription("Allowed where the agency's lock takeover setting includes one of your roles and you could take the lock were it free. "
+                + "expectedHolderUserId is the holder you were shown; someone else holding it by now is a 409.");
+
+        return contacts;
+    }
+
+    /// <summary>The contact's enumerations as strings over HTTP, in bodies, answers and the OpenAPI document (the API skill, "Enums").</summary>
+    public static void AddJsonConverters(JsonSerializerOptions options)
+    {
+        options.Converters.Add(new JsonStringEnumConverter<FieldContactKind>());
+        options.Converters.Add(new JsonStringEnumConverter<FieldContactStatus>());
+        options.Converters.Add(new JsonStringEnumConverter<FieldContactPersonRole>());
+    }
+
+    /// <summary>The contact as a lock refusal names it: its holder now, or not found for a caller who may not see it.</summary>
+    internal static LockedRecord Locked(Guid id, ISender sender) => new(LockableRecord.FieldContact, id, async ct =>
+        await sender.Send(new GetFieldContactLockQuery(id), ct) is { } state ? new LockState(state.IsLocked, state.LockedByUserId) : null);
+
+    private static async Task<IResult> CreateAsync(CreateFieldContactRequest request, ISender sender, CancellationToken ct)
+    {
+        try
+        {
+            // No route reads a contact yet (PR 4b), so the answer gives no address.
+            return TypedResults.Created((string?)null, await sender.Send(request.ToCommand(), ct));
+        }
+        catch (InvalidOperationException ex) when (ApiProblems.ForReferencedRecord(ex) is { } referenced)
+        {
+            return referenced; // a person, vehicle or place the body names that the caller cannot find
+        }
+    }
+
+    private static Task<IResult> SaveAsync(
+        Guid id, UpdateFieldContactRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(id, request.ToCommand(id), sender, users, user, ct);
+
+    private static Task<IResult> SubmitAsync(
+        Guid id, FieldContactStepRequest? request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(id, new SubmitFieldContactCommand(id, request?.ExpectedVersion), sender, users, user, ct);
+
+    private static Task<IResult> ReviewAsync(
+        Guid id, FieldContactStepRequest? request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(id, new ReviewFieldContactCommand(id, request?.ExpectedVersion), sender, users, user, ct);
+
+    private static Task<IResult> ReturnAsync(
+        Guid id, ReturnFieldContactRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(id, new ReturnFieldContactCommand(id, request.Reason ?? string.Empty, request.ExpectedVersion), sender, users, user, ct);
+
+    private static Task<IResult> LinkAsync(
+        Guid id, LinkFieldContactRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(id, new LinkFieldContactCommand(id, request.RecordType ?? string.Empty, request.RecordId ?? Guid.Empty, request.Reason),
+            sender, users, user, ct);
+
+    private static Task<IResult> UnlinkAsync(
+        Guid id, string recordType, Guid recordId, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ReasonRequest? request,
+        ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(id, new UnlinkFieldContactCommand(id, recordType, recordId, request?.Reason), sender, users, user, ct);
+
+    private static Task<IResult> DeleteAsync(
+        Guid id, [FromBody] ReasonRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.SendAsync(new SoftDeleteFieldContactCommand(id, request.Reason ?? string.Empty), Locked(id, sender), sender, users, user, ct);
+
+    private static Task<IResult> RestoreAsync(Guid id, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ChangeAsync(id, new RestoreFieldContactCommand(id), sender, users, user, ct);
+
+    /// <summary>
+    /// Sends a change of the contact: 200 with where it stands, the lock conflict (409) naming who holds it, a tie that is not
+    /// on it a 404, as a child the route names under its parent is, and a record the body names that is not there a 422. Any
+    /// other refusal is mapped by <see cref="ApiProblems"/>, the route's own contact not found among them (404).
+    /// </summary>
+    private static async Task<IResult> ChangeAsync(
+        Guid id, IRequest<FieldContactSavedDto> command, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct)
+    {
+        try
+        {
+            return await ApiRecordWrites.SendAsync(command, Locked(id, sender), sender, users, user, ct);
+        }
+        catch (DomainException ex) when (ex.Code == FieldContactLinkHandlers.LinkNotFoundCode)
+        {
+            return ApiProblems.Problem(StatusCodes.Status404NotFound, ApiProblems.NotFoundCode, "Not found", ex.Message);
+        }
+        catch (InvalidOperationException ex) when (RequestExceptionClassifier.NotFoundRecordType(ex.Message) != "field contact"
+                                                   && ApiProblems.ForReferencedRecord(ex) is { } referenced)
+        {
+            return referenced;
+        }
+    }
+}

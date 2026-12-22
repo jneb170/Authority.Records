@@ -91,6 +91,7 @@ public static class RecordsApi
             CallApiEndpoints.AddJsonConverters(options.SerializerOptions);
             NibrsSubmissionApiEndpoints.AddJsonConverters(options.SerializerOptions);
             EvidenceApiEndpoints.AddJsonConverters(options.SerializerOptions);
+            FieldContactApiEndpoints.AddJsonConverters(options.SerializerOptions);
         });
 
         services.AddOpenApi(ApiRoutes.DocumentName, options =>
@@ -272,6 +273,7 @@ public static class RecordsApi
         api.MapRelationshipApi();
         api.MapProtectionOrderApi();
         api.MapWarrantApi();
+        api.MapFieldContactApi();
         api.MapLookupApi();
         api.MapChargeAdminApi();
         api.MapPicklistAdminApi();
