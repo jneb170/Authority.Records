@@ -9,7 +9,7 @@ using Modules.Records.Domain.Entities.Evidence;
 namespace Modules.Records.Application.Common.Extensions;
 
 /// <summary>
-/// Limits agency-owned records (incidents, arrests, citations, cases, and the involvements that belong to their
+/// Limits agency-owned records (incidents, arrests, citations, field contacts, cases, and the involvements that belong to their
 /// report's agency) to what the current user may see (<see cref="RecordAccess"/>): the active agency, and only the
 /// record types the user can read, so a type whose module is switched off or whose read permission the user lacks is
 /// absent from every list, count and related-record query, not only from its own pages (roadmap 1.3). Names and
@@ -17,8 +17,8 @@ namespace Modules.Records.Application.Common.Extensions;
 /// read permission alone. The aggregates are also covered by the Agency global query filter on AppDbContext.
 /// <para>
 /// Deleted records (D30): a deleted record is kept only for a user who may see that type's deleted records
-/// (<see cref="RecordAccess.CanSeeDeletedIncidents"/> and the like). The incident read model keeps deleted incidents,
-/// so this is what hides them; the aggregates' SoftDelete filter hides deleted rows already, so the rule matters on an
+/// (<see cref="RecordAccess.CanSeeDeletedIncidents"/> and the like). The incident and field contact read models keep deleted
+/// records, so this is what hides them; the aggregates' SoftDelete filter hides deleted rows already, so the rule matters on an
 /// aggregate query that switches it off (<c>IgnoreQueryFilters([QueryFilterNames.SoftDelete])</c>) to reach deleted
 /// records: such a query applies <c>WhereVisibleTo</c> to keep them for those who may see them only.
 /// </para>
@@ -49,6 +49,23 @@ internal static class AgencyScopeExtensions
             ? query.Where(_ => false)
             : query.Where(x => x.AgencyId == access.AgencyId).WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId)
                 .WhereInReadScope(access, RestrictableRecordTypes.Citation, x => x.Id, x => x.OwningUnitId);
+
+    /// <summary>
+    /// The agency's field contacts the user can read (roadmap 1.17, D17), with the module on and <c>fieldcontact.read</c> held.
+    /// The read model keeps deleted contacts, as the incidents' does, so this is what hides them. Every list, count and link
+    /// of contacts reads through here.
+    /// </summary>
+    public static IQueryable<FieldContactReadModel> WhereVisibleTo(this IQueryable<FieldContactReadModel> query, RecordAccess access)
+    {
+        if (!access.CanReadFieldContacts || access.AgencyId == Guid.Empty)
+            return query.Where(_ => false);
+        var agencyId = access.AgencyId;
+        query = access.CanSeeDeletedFieldContacts
+            ? query.Where(x => x.AgencyId == agencyId)
+            : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
+        return query.WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId)
+            .WhereInReadScope(access, RestrictableRecordTypes.FieldContact, x => x.Id, x => x.OwningUnitId);
+    }
 
     /// <summary>
     /// The agency's cases the user can read; a case follows its incident's restrictions and grants (a unit or division grant
@@ -196,6 +213,20 @@ internal static class AgencyScopeExtensions
             .WhereInReadScope(access, RestrictableRecordTypes.Citation, x => x.Id, x => x.OwningUnitId);
     }
 
+    /// <summary>The agency's field contacts the user can read (roadmap 1.17, D17), as <c>WhereVisibleTo</c> on their read model keeps them.</summary>
+    public static IQueryable<FieldContact> WhereVisibleTo(this IQueryable<FieldContact> query, RecordAccess access)
+    {
+        if (!access.CanReadFieldContacts || access.AgencyId == Guid.Empty)
+            return query.Where(_ => false);
+        var agencyId = access.AgencyId;
+        query = access.CanSeeDeletedFieldContacts
+            ? query.Where(x => x.AgencyId == agencyId)
+            : query.Where(x => x.AgencyId == agencyId && !x.IsDeleted);
+        // The Visibility filter applies this already; repeated for a query that switches every filter off.
+        return query.WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId)
+            .WhereInReadScope(access, RestrictableRecordTypes.FieldContact, x => x.Id, x => x.OwningUnitId);
+    }
+
     /// <summary>
     /// The shared name index (D29) for users who can read names; a deleted name only for those who may see deleted
     /// names (D30), jurisdiction-wide. For a query that switches the SoftDelete filter off to reach deleted names.
@@ -294,6 +325,16 @@ internal static class AgencyScopeExtensions
     public static IQueryable<Citation> WhereReadableDeletedOrNot(this IQueryable<Citation> query, RecordAccess access)
     {
         if (!access.CanReadCitations || access.AgencyId == Guid.Empty)
+            return query.Where(_ => false);
+        var agencyId = access.AgencyId;
+        return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == agencyId)
+            .WhereRestrictionsAllow(access, x => x.Id, x => x.OwningUnitId);
+    }
+
+    /// <summary>The active agency's field contacts the user could read were none of them deleted. See the note above.</summary>
+    public static IQueryable<FieldContact> WhereReadableDeletedOrNot(this IQueryable<FieldContact> query, RecordAccess access)
+    {
+        if (!access.CanReadFieldContacts || access.AgencyId == Guid.Empty)
             return query.Where(_ => false);
         var agencyId = access.AgencyId;
         return query.IgnoreQueryFilters([QueryFilterNames.SoftDelete]).Where(x => x.AgencyId == agencyId)
@@ -567,7 +608,9 @@ internal static class AgencyScopeExtensions
                     || (r.RecordType == RestrictableRecordTypes.Arrest
                         && sources.Arrests.Any(a => a.Id == r.RecordId && (a.OwningUnitId == null || ids.Contains(a.OwningUnitId.Value))))
                     || (r.RecordType == RestrictableRecordTypes.Citation
-                        && sources.Citations.Any(c => c.Id == r.RecordId && (c.OwningUnitId == null || ids.Contains(c.OwningUnitId.Value))));
+                        && sources.Citations.Any(c => c.Id == r.RecordId && (c.OwningUnitId == null || ids.Contains(c.OwningUnitId.Value))))
+                    || (r.RecordType == RestrictableRecordTypes.FieldContact
+                        && sources.FieldContacts.Any(f => f.Id == r.RecordId && (f.OwningUnitId == null || ids.Contains(f.OwningUnitId.Value))));
                 lookedUpBody = new ReplaceParameter(lookedUp.Parameters[0], record).Visit(lookedUp.Body);
             }
             if (unitOf == UnitOf.LookedUp)
@@ -621,8 +664,8 @@ internal static class AgencyScopeExtensions
     {
         var names = access.JuvenileOnlyNames!;
         var agencyId = access.AgencyId;
-        var types = access.ReadableReportTypes.ToList();
-        var deleted = access.DeletedReportTypesSeen.ToList();
+        var types = access.ReadableRestrictableTypes.ToList();
+        var deleted = access.DeletedRestrictableTypesSeen.ToList();
         Expression<Func<Guid, bool>> template = id => !names.Any(j => j.NameId == id)
             || names.Any(j => j.NameId == id
                               && j.AgencyId == agencyId
@@ -700,6 +743,12 @@ internal static class AgencyScopeExtensions
 
     /// <summary>The active agency's citations, deleted ones included, read only to decide a protective check.</summary>
     public static IQueryable<Citation> ReadToDecide(this IQueryable<Citation> query, RecordAccess access)
+        => access.AgencyId == Guid.Empty
+            ? query.Where(_ => false)
+            : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).Where(x => x.AgencyId == access.AgencyId);
+
+    /// <summary>The active agency's field contacts, deleted ones included, read only to decide a protective check (roadmap 1.17, D18).</summary>
+    public static IQueryable<FieldContact> ReadToDecide(this IQueryable<FieldContact> query, RecordAccess access)
         => access.AgencyId == Guid.Empty
             ? query.Where(_ => false)
             : query.IgnoreQueryFilters([QueryFilterNames.SoftDelete, QueryFilterNames.Visibility]).Where(x => x.AgencyId == access.AgencyId);

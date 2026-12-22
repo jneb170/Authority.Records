@@ -41,7 +41,7 @@ public enum RecordAccessReason
     AccessList = 5,
 
     /// <summary>
-    /// Named the record's officer of record who answers for it (post-MVP item 1): an incident's reporting officer, an arrest's arresting officer (PR 2). Counts as
+    /// Named the record's officer of record who answers for it (post-MVP item 1): an incident's or a field contact's reporting officer, an arrest's arresting officer (PR 2). Counts as
     /// <see cref="Author"/> does, at own scope and wider, so an officer can finish a report someone else started for them;
     /// ends when someone else is named in their place.
     /// </summary>
@@ -55,7 +55,19 @@ public static class RestrictableRecordTypes
     public const string Arrest = "Arrest";
     public const string Citation = "Citation";
 
-    public static readonly IReadOnlyList<string> All = [Incident, Arrest, Citation];
+    /// <summary>A field contact (roadmap 1.17, D18), called what its events, links and officers call it.</summary>
+    public const string FieldContact = Entities.FieldContact.RecordType;
+
+    public static readonly IReadOnlyList<string> All = [Incident, Arrest, Citation, FieldContact];
+
+    /// <summary>The type as a sentence starts with it: "Incident", "Arrest", "Citation", "Field contact".</summary>
+    public static string Title(string recordType) => recordType == FieldContact ? "Field contact" : recordType;
+
+    /// <summary>The type inside a sentence: "incident", "arrest", "citation", "field contact".</summary>
+    public static string Noun(string recordType) => Title(recordType).ToLowerInvariant();
+
+    /// <summary>What a request that names a record of no restrictable type is told.</summary>
+    public const string ChooseOne = "Choose an incident, an arrest, a citation or a field contact.";
 }
 
 /// <summary>

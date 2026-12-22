@@ -154,6 +154,24 @@ public sealed class RecordAccessListEntry : IMultiTenant, IAgencyOwned
         return entry;
     }
 
+    /// <summary>
+    /// The same user or unit on the list of <paramref name="recordId"/>, let past the same categories (roadmap 1.17, A9: a
+    /// contact made from a restricted record).
+    /// </summary>
+    public RecordAccessListEntry CopyTo(string recordType, Guid recordId, DateTime nowUtc)
+    {
+        var copy = Create(JurisdictionId, AgencyId, recordType, recordId, UserId, UnitId, AddedBy, nowUtc);
+        copy.LimitedTo = LimitedTo;
+        return copy;
+    }
+
+    /// <summary>Lets the entry's unit past <paramref name="category"/> as well; an entry that lets it past every category stays so.</summary>
+    public void AlsoPast(RecordRestrictions category)
+    {
+        if (LimitedTo is { } limited)
+            LimitedTo = limited | (int)category;
+    }
+
     private static RecordAccessListEntry Create(
         Guid jurisdictionId, Guid agencyId, string recordType, Guid recordId, Guid? userId, Guid? unitId, Guid addedBy, DateTime nowUtc)
     {

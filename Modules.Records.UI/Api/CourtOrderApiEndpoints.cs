@@ -156,10 +156,10 @@ public static class CourtOrderApiEndpoints
         orders.MapPost("/{id:guid}/set-aside", SetAsideAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record that the order does not cover these candidates, or that they are handled by hand, with one reason; 200 with the order")
             .WithDescription($"Needs court-order.write. records are up to {CourtOrders.MaxSetAsidesPerRequest} candidates or other "
-                + "records (recordType Arrest, Citation, Incident, Case, Warrant or ProtectionOrder, and recordId), each one the "
+                + "records (recordType Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact, and recordId), each one the "
                 + "search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). "
                 + "reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a "
-                + "warrant or a protection order only (otherwise a 422 court-order.set-aside), with a note saying how and by "
+                + "warrant, a protection order or a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by "
                 + "whom it is dealt with outside the register. A record in the scope is refused until it is taken out. It opens "
                 + "a declared or confirmed scope again, as a change to the scope does.");
 
@@ -461,11 +461,11 @@ public sealed record ChangeCourtOrderScopeLineBody(
     string? Instruction = null);
 
 /// <summary>A candidate or one of the person's other records, named in a body.</summary>
-/// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant or ProtectionOrder.</param>
+/// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact.</param>
 public sealed record CourtOrderCandidateBody(string? RecordType, Guid? RecordId);
 
 /// <summary>The body of <c>POST /court-orders/{id}/set-aside</c>.</summary>
-/// <param name="Reason">DifferentPerson, NotCoveredByOrder, Other, or HandledByHand (a warrant or a protection order only).</param>
+/// <param name="Reason">DifferentPerson, NotCoveredByOrder, Other, or HandledByHand (a warrant, a protection order or a field contact only).</param>
 public sealed record SetAsideCourtOrderCandidatesBody(
     IReadOnlyList<CourtOrderCandidateBody?>? Records, string? Reason, string? Note = null, Guid? ExpectedVersion = null);
 

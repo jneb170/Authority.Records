@@ -9,14 +9,15 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.FieldContacts;
 using Shared.Infrastructure.Audit;
 
 namespace Shared.Infrastructure.Persistence;
 
 /// <summary>
 /// Keeps record restrictions and access grants current inside the save that changes them (roadmap 1.3, D12 to D14, D20,
-/// D21). <see cref="Collect"/> notes, before the save, every incident, arrest and citation the save touched directly or
-/// through a subject (a person on the report, an arrestee or defendant, a NIBRS offender, a link, a name's date of birth,
+/// D21). <see cref="Collect"/> notes, before the save, every incident, arrest, citation and field contact the save touched directly or
+/// through a subject (a person on the report or the contact, an arrestee or defendant, a NIBRS offender, a link, a name's date of birth,
 /// a merge or relink) and every part a user took in one. <see cref="ApplyAsync"/>, after the save and in its transaction,
 /// recomputes the Juvenile flag of each of them, writes an audit row for each flag that turns on or off, and writes the
 /// grants: author, contributor (the user saving), and the case's investigator and open-task assignees. If it fails, the
@@ -34,8 +35,12 @@ internal static class RecordRestrictionStamper
         public HashSet<Guid> Incidents { get; } = [];
         public HashSet<Guid> Arrests { get; } = [];
         public HashSet<Guid> Citations { get; } = [];
+        public HashSet<Guid> FieldContacts { get; } = [];
         public HashSet<Guid> Names { get; } = [];
         public HashSet<Guid> Narratives { get; } = [];
+
+        /// <summary>Every record touched, of each restrictable type.</summary>
+        public IEnumerable<Guid> Records => Incidents.Concat(Arrests).Concat(Citations).Concat(FieldContacts);
 
         /// <summary>Incidents whose case's investigator or tasks changed, or which gained or lost a linked arrest or citation.</summary>
         public HashSet<Guid> CaseIncidents { get; } = [];
@@ -46,11 +51,11 @@ internal static class RecordRestrictionStamper
         /// <summary>Records the saving user took part in: (record type, id).</summary>
         public HashSet<(string Type, Guid Id)> Contributed { get; } = [];
 
-        /// <summary>Incidents, arrests and citations this save creates.</summary>
+        /// <summary>Incidents, arrests, citations and field contacts this save creates.</summary>
         public HashSet<Guid> Created { get; } = [];
 
         /// <summary>
-        /// The owning unit each incident, arrest and citation this save moved had when the save began (roadmap 1.3, PR 5,
+        /// The owning unit each incident, arrest, citation and field contact this save moved had when the save began (roadmap 1.3, PR 5,
         /// second part): a contributor grant asks whether its user could see the record then, which a unit or division grant
         /// decides by where it was.
         /// </summary>
@@ -91,7 +96,7 @@ internal static class RecordRestrictionStamper
         public HashSet<Guid> SeedRecords { get; } = [];
 
         public bool Any =>
-            Incidents.Count + Arrests.Count + Citations.Count + Names.Count + Narratives.Count
+            Incidents.Count + Arrests.Count + Citations.Count + FieldContacts.Count + Names.Count + Narratives.Count
             + CaseIncidents.Count + Agencies.Count + Contributed.Count + AccessLists.Count + NameIds.Count > 0;
 
         /// <summary>The name ids <paramref name="entry"/>'s <paramref name="property"/> holds now and held when it was read.</summary>
@@ -111,6 +116,7 @@ internal static class RecordRestrictionStamper
                 case RestrictableRecordTypes.Incident: Incidents.Add(ownerId); break;
                 case RestrictableRecordTypes.Arrest: Arrests.Add(ownerId); break;
                 case RestrictableRecordTypes.Citation: Citations.Add(ownerId); break;
+                case RestrictableRecordTypes.FieldContact: FieldContacts.Add(ownerId); break;
                 default: return;
             }
             if (contributed)
@@ -119,7 +125,7 @@ internal static class RecordRestrictionStamper
     }
 
     private static readonly HashSet<string> RecomputingKeys =
-        [ConfigurationKeys.AdultCriminalAge, ConfigurationKeys.JuvenileRestrictionRoles, ConfigurationKeys.AgencyState];
+        [ConfigurationKeys.AdultCriminalAge, ConfigurationKeys.JuvenileRestrictionRoles, ConfigurationKeys.FieldContactJuvenileRestrictionRoles, ConfigurationKeys.AgencyState];
 
     /// <summary>
     /// Opening a record for editing is not taking part in it (D20's contributor is someone who changed the report): a
@@ -157,6 +163,30 @@ internal static class RecordRestrictionStamper
                     if (entry.State == EntityState.Added) touched.Created.Add(citation.Id);
                     touched.NoteUnitBefore(entry, citation.Id);
                     touched.AddNameIds(entry, nameof(Citation.DefendantNameId));
+                    break;
+                // A field contact (roadmap 1.17, D18), and its people, vehicles, actions and links: owned rows of it, which can
+                // change without the contact's own row (whoever changes one took part in the contact).
+                case FieldContact contact:
+                    touched.Add(RestrictableRecordTypes.FieldContact, contact.Id, hasUser && !OnlyTakesTheLock(db, entry, contact));
+                    if (entry.State == EntityState.Added) touched.Created.Add(contact.Id);
+                    touched.NoteUnitBefore(entry, contact.Id);
+                    break;
+                case FieldContactPerson person:
+                    touched.Add(RestrictableRecordTypes.FieldContact, person.FieldContactId, hasUser);
+                    touched.AddNameIds(entry, nameof(FieldContactPerson.NameId));
+                    break;
+                case FieldContactVehicle vehicle:
+                    touched.Add(RestrictableRecordTypes.FieldContact, vehicle.FieldContactId, hasUser);
+                    break;
+                case FieldContactActionTaken action:
+                    touched.Add(RestrictableRecordTypes.FieldContact, action.FieldContactId, hasUser);
+                    break;
+                case FieldContactLink link:
+                    touched.Add(RestrictableRecordTypes.FieldContact, link.FieldContactId, hasUser);
+                    break;
+                // A contact person's copy, corrected with the person's own row untouched: its date of birth decides the flag.
+                case ReportPersonSnapshot when ContactOfSnapshot(db, entry) is { } copiedOn:
+                    touched.Add(RestrictableRecordTypes.FieldContact, copiedOn, hasUser);
                     break;
                 case IncidentOffender offender:
                     touched.Add(RestrictableRecordTypes.Incident, offender.IncidentId, hasUser);
@@ -248,6 +278,16 @@ internal static class RecordRestrictionStamper
         return touched;
     }
 
+    /// <summary>The field contact whose person <paramref name="entry"/>, a person's copy, belongs to; null for a copy on a report.</summary>
+    private static Guid? ContactOfSnapshot(DbContext db, EntityEntry entry)
+    {
+        if (entry.Metadata.FindOwnership() is not { } ownership || ownership.PrincipalEntityType.ClrType != typeof(FieldContactPerson))
+            return null;
+        // An owned row is tracked with its owner, so the person is in the change tracker, as deleted when it was taken off.
+        var personId = entry.Property(ownership.Properties[0]).CurrentValue;
+        return db.ChangeTracker.Entries<FieldContactPerson>().FirstOrDefault(p => p.Entity.Id.Equals(personId))?.Entity.FieldContactId;
+    }
+
     /// <summary>
     /// Recomputes and writes what <paramref name="touched"/> depends on, and saves it with <paramref name="save"/> (the
     /// base save, which skips the persistence layer's own steps). Run after the save, inside its transaction.
@@ -262,7 +302,7 @@ internal static class RecordRestrictionStamper
         var now = DateTime.UtcNow;
         await ExpandAsync(db, touched, cancellationToken);
 
-        await LockRecordsAsync(db, [.. touched.Incidents, .. touched.Arrests, .. touched.Citations], cancellationToken);
+        await LockRecordsAsync(db, [.. touched.Records], cancellationToken);
         await EndOrphanedListsAsync(db, touched, userId, now, cancellationToken);
 
         var facts = new FactsCache(db);
@@ -270,11 +310,12 @@ internal static class RecordRestrictionStamper
         changes.AddRange(await StampAsync(db, facts, RestrictableRecordTypes.Incident, touched.Incidents, now, cancellationToken));
         changes.AddRange(await StampAsync(db, facts, RestrictableRecordTypes.Arrest, touched.Arrests, now, cancellationToken));
         changes.AddRange(await StampAsync(db, facts, RestrictableRecordTypes.Citation, touched.Citations, now, cancellationToken));
+        changes.AddRange(await StampAsync(db, facts, RestrictableRecordTypes.FieldContact, touched.FieldContacts, now, cancellationToken));
         // The names on those records that are only a juvenile subject (D15), from the same facts.
         await JuvenileOnlyNames.StampAsync(db, touched, facts, now, cancellationToken);
 
         var grants = new GrantWriter(db, now);
-        await grants.LoadAsync([.. touched.Incidents, .. touched.Arrests, .. touched.Citations], cancellationToken);
+        await grants.LoadAsync(touched.Records, cancellationToken);
         await grants.AddAuthorsAsync(touched, cancellationToken);
         if (userId is { } user && user != Guid.Empty)
         {
@@ -288,8 +329,8 @@ internal static class RecordRestrictionStamper
         await grants.SyncCaseGrantsAsync(touched.CaseIncidents, touched.Arrests, touched.Citations, cancellationToken);
         await grants.SyncOfficerGrantsAsync(RestrictableRecordTypes.Incident, touched.Incidents, cancellationToken);
         await grants.SyncOfficerGrantsAsync(RestrictableRecordTypes.Arrest, touched.Arrests, cancellationToken);
-        await SyncAccessListGrantsAsync(db,
-            touched.EveryAccessList ? [.. touched.Incidents, .. touched.Arrests, .. touched.Citations] : touched.AccessLists, now, cancellationToken);
+        await grants.SyncOfficerGrantsAsync(RestrictableRecordTypes.FieldContact, touched.FieldContacts, cancellationToken);
+        await SyncAccessListGrantsAsync(db, touched.EveryAccessList ? [.. touched.Records] : touched.AccessLists, now, cancellationToken);
 
         foreach (var change in changes)
             db.AuditLogReadModels.Add(AuditRow(change, userId, now));
@@ -332,7 +373,7 @@ internal static class RecordRestrictionStamper
 
         foreach (var (grant, given) in changed)
         {
-            var type = grant.RecordType.ToLowerInvariant();
+            var type = RestrictableRecordTypes.Noun(grant.RecordType);
             var part = GrantPart(grant.Reason, grant.RecordType);
             db.AuditLogReadModels.Add(GrantRow(
                 grant.JurisdictionId, grant.AgencyId, userId, now,
@@ -357,7 +398,7 @@ internal static class RecordRestrictionStamper
             db.AuditLogReadModels.Add(GrantRow(
                 grant.JurisdictionId, grant.AgencyId, userId: null, now,
                 "RecordAccessGrantEnded",
-                $"A user's sight of the {grant.RecordType.ToLowerInvariant()} as its contributor ended: only opening a narrative for editing had given it.",
+                $"A user's sight of the {RestrictableRecordTypes.Noun(grant.RecordType)} as its contributor ended: only opening a narrative for editing had given it.",
                 new
                 {
                     grantedUserId = grant.UserId,
@@ -375,7 +416,7 @@ internal static class RecordRestrictionStamper
         RecordAccessReason.Investigator => "case's investigator",
         RecordAccessReason.TaskAssignee => "case's task assignee",
         RecordAccessReason.AccessList => "access list's member",
-        // The incident's reporting officer, the arrest's arresting officer (post-MVP item 1).
+        // The incident's or field contact's reporting officer, the arrest's arresting officer (post-MVP item 1).
         RecordAccessReason.OfficerOfRecord => OfficerOfRecordRoles.Part(OfficerOfRecordRoles.Answering(recordType)),
         _ => reason.ToString().ToLowerInvariant(),
     };
@@ -419,21 +460,25 @@ internal static class RecordRestrictionStamper
         var incidents = db.Set<Incident>().IgnoreQueryFilters().AsNoTracking();
         var arrests = db.Set<Arrest>().IgnoreQueryFilters().AsNoTracking();
         var citations = db.Set<Citation>().IgnoreQueryFilters().AsNoTracking();
+        var contacts = db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking();
         if (jurisdictionId is { } jid)
         {
             incidents = incidents.Where(x => x.JurisdictionId == jid);
             arrests = arrests.Where(x => x.JurisdictionId == jid);
             citations = citations.Where(x => x.JurisdictionId == jid);
+            contacts = contacts.Where(x => x.JurisdictionId == jid);
         }
         if (agencyIds is not null)
         {
             incidents = incidents.Where(x => agencyIds.Contains(x.AgencyId));
             arrests = arrests.Where(x => agencyIds.Contains(x.AgencyId));
             citations = citations.Where(x => agencyIds.Contains(x.AgencyId));
+            contacts = contacts.Where(x => agencyIds.Contains(x.AgencyId));
         }
         touched.Incidents.UnionWith(await incidents.Select(x => x.Id).ToListAsync(cancellationToken));
         touched.Arrests.UnionWith(await arrests.Select(x => x.Id).ToListAsync(cancellationToken));
         touched.Citations.UnionWith(await citations.Select(x => x.Id).ToListAsync(cancellationToken));
+        touched.FieldContacts.UnionWith(await contacts.Select(x => x.Id).ToListAsync(cancellationToken));
         touched.CaseIncidents.UnionWith(touched.Incidents);
         // The rebuild and the backfill set every record's access-list grants to its list; a setting's recompute leaves them.
         touched.EveryAccessList = agencyIds is null;
@@ -474,12 +519,13 @@ internal static class RecordRestrictionStamper
 
     /// <summary>
     /// The start-up backfill and the rebuild also restore the contributor grants that exist in other tables: who changed
-    /// each incident (roadmap 1.1), who linked a person or a narrative, so a record restricted later stays visible to them.
+    /// each incident (roadmap 1.1), who linked a person or a narrative, who submitted, reviewed or linked a field contact, so a
+    /// record restricted later stays visible to them.
     /// </summary>
     public static async Task BackfillContributorsAsync(AppDbContext db, Touched touched, Func<CancellationToken, Task<int>> save, CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
-        var ids = touched.Incidents.Concat(touched.Arrests).Concat(touched.Citations).ToList();
+        var ids = touched.Records.ToList();
         var grants = new GrantWriter(db, now);
         await grants.LoadAsync(ids, cancellationToken);
 
@@ -506,6 +552,19 @@ internal static class RecordRestrictionStamper
         foreach (var w in writers)
             await grants.EnsureAsync(w.OwnerType, w.OwnerId, w.LinkedByUserId, RecordAccessReason.Contributor, cancellationToken);
 
+        if (touched.FieldContacts.Count > 0)
+        {
+            var contacts = db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking().Where(c => touched.FieldContacts.Contains(c.Id));
+            var parts = (await contacts.Where(c => c.SubmittedByUserId != null)
+                    .Select(c => new { c.Id, UserId = c.SubmittedByUserId!.Value }).ToListAsync(cancellationToken))
+                .Concat(await contacts.Where(c => c.ReviewedByUserId != null)
+                    .Select(c => new { c.Id, UserId = c.ReviewedByUserId!.Value }).ToListAsync(cancellationToken))
+                .Concat(await contacts.SelectMany(c => c.Links)
+                    .Select(l => new { Id = l.FieldContactId, UserId = l.LinkedByUserId }).Distinct().ToListAsync(cancellationToken));
+            foreach (var p in parts)
+                await grants.EnsureAsync(RestrictableRecordTypes.FieldContact, p.Id, p.UserId, RecordAccessReason.Contributor, cancellationToken);
+        }
+
         AuditGrants(db, userId: null, now);
         await save(cancellationToken);
     }
@@ -523,12 +582,13 @@ internal static class RecordRestrictionStamper
             touched.Incidents.UnionWith(everything.Incidents);
             touched.Arrests.UnionWith(everything.Arrests);
             touched.Citations.UnionWith(everything.Citations);
+            touched.FieldContacts.UnionWith(everything.FieldContacts);
         }
         // The incidents and arrests linked to what the save touched: an arrest's conduct date is its linked incident's date
         // when earlier, so an incident's date, deletion or restoring changes whether its linked arrests' arrestees are juvenile
         // subjects (review), and those arrests are seeds of D15 as the touched records are.
         await AddLinkedAsync(db, touched, cancellationToken);
-        touched.SeedRecords.UnionWith(touched.Incidents.Concat(touched.Arrests).Concat(touched.Citations));
+        touched.SeedRecords.UnionWith(touched.Records);
 
         if (touched.Names.Count > 0)
         {
@@ -543,6 +603,11 @@ internal static class RecordRestrictionStamper
                 .Where(a => a.NameId != null && names.Contains(a.NameId.Value)).Select(a => a.Id).ToListAsync(cancellationToken));
             touched.Citations.UnionWith(await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
                 .Where(c => c.DefendantNameId != null && names.Contains(c.DefendantNameId.Value)).Select(c => c.Id).ToListAsync(cancellationToken));
+            touched.FieldContacts.UnionWith(await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
+                .SelectMany(c => c.Persons)
+                .Where(p => p.NameId != null && names.Contains(p.NameId.Value))
+                .Select(p => p.FieldContactId)
+                .Distinct().ToListAsync(cancellationToken));
             touched.Incidents.UnionWith(await db.Set<Incident>().IgnoreQueryFilters().AsNoTracking()
                 .SelectMany(i => i.Offenders)
                 .Where(o => o.NameId != null && names.Contains(o.NameId.Value))
@@ -582,13 +647,14 @@ internal static class RecordRestrictionStamper
     private sealed record FlagChange(
         string RecordType, Guid RecordId, Guid JurisdictionId, Guid AgencyId, long? RecordNumber, bool Applied);
 
-    /// <summary>The juvenile age and the restricting role ids of an agency.</summary>
-    private sealed record AgencyRule(int JuvenileAge, IReadOnlySet<Guid> RoleIds);
+    /// <summary>The juvenile age of an agency, its restricting role ids on reports, and its restricting roles on field contacts (roadmap 1.17, D15).</summary>
+    private sealed record AgencyRule(int JuvenileAge, IReadOnlySet<Guid> RoleIds, IReadOnlySet<FieldContactPersonRole> ContactRoles);
 
     private static async Task<Dictionary<Guid, AgencyRule>> RulesAsync(DbContext db, IEnumerable<(Guid Jurisdiction, Guid Agency)> agencies, CancellationToken cancellationToken)
     {
         var rules = new Dictionary<Guid, AgencyRule>();
-        string[] keys = [ConfigurationKeys.AgencyState, ConfigurationKeys.AdultCriminalAge, ConfigurationKeys.JuvenileRestrictionRoles];
+        string[] keys = [ConfigurationKeys.AgencyState, ConfigurationKeys.AdultCriminalAge, ConfigurationKeys.JuvenileRestrictionRoles,
+            ConfigurationKeys.FieldContactJuvenileRestrictionRoles];
         foreach (var (jurisdictionId, agencyId) in agencies.Distinct())
         {
             // Read past the filters (another agency's record may be recomputed, and no user may be signed in), then through
@@ -609,7 +675,10 @@ internal static class RecordRestrictionStamper
                             && roles.Contains(p.Value))
                 .Select(p => p.Id)
                 .ToListAsync(cancellationToken);
-            rules[agencyId] = new AgencyRule(juvenileAge, roleIds.ToHashSet());
+            // The persons a contact is about always restrict it, whatever is stored (Family Code 58.008; D15's floor).
+            var contactRoles = FieldContactSettings.JuvenileRestrictionRoles
+                .FromSetting(settings.Effective(ConfigurationKeys.FieldContactJuvenileRestrictionRoles)).ToHashSet();
+            rules[agencyId] = new AgencyRule(juvenileAge, roleIds.ToHashSet(), contactRoles);
         }
         return rules;
     }
@@ -710,7 +779,9 @@ internal static class RecordRestrictionStamper
                 {
                     RestrictableRecordTypes.Incident => await JuvenileIncidentsAsync(db, wanted, cancellationToken),
                     RestrictableRecordTypes.Arrest => await JuvenileArrestsAsync(db, wanted, cancellationToken),
-                    _ => await JuvenileCitationsAsync(db, wanted, cancellationToken),
+                    RestrictableRecordTypes.Citation => await JuvenileCitationsAsync(db, wanted, cancellationToken),
+                    RestrictableRecordTypes.FieldContact => await JuvenileFieldContactsAsync(db, wanted, cancellationToken),
+                    _ => throw new InvalidOperationException($"No juvenile rule for {recordType}."),
                 };
                 foreach (var id in wanted)
                 {
@@ -758,7 +829,7 @@ internal static class RecordRestrictionStamper
                 Source = AuditSources.System,
                 CorrelationId = AuditScope.Current?.CorrelationId,
                 Subjects = [new AuditSubject(first.RecordType, first.RecordId, null)],
-                Message = $"The {first.RecordType.ToLowerInvariant()}'s access list ended: no restriction a person applied is on it.",
+                Message = $"The {RestrictableRecordTypes.Noun(first.RecordType)}'s access list ended: no restriction a person applied is on it.",
                 Payload = System.Text.Json.JsonSerializer.Serialize(new
                 {
                     usersAdded = Array.Empty<Guid>(),
@@ -948,6 +1019,45 @@ internal static class RecordRestrictionStamper
         return result;
     }
 
+    /// <summary>
+    /// A field contact (roadmap 1.17, D15; Texas Family Code 58.008): juvenile when a person on it, in one of the agency's
+    /// restricting roles, was under the juvenile age on the contact's date, by the name record's date of birth, the copy's, or
+    /// the high end of the estimated age. Only those persons are its juvenile subjects; the adult driver beside them is not.
+    /// </summary>
+    private static async Task<Dictionary<Guid, RecordFacts>> JuvenileFieldContactsAsync(AppDbContext db, List<Guid> ids, CancellationToken cancellationToken)
+    {
+        var contacts = await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
+            .Where(c => ids.Contains(c.Id))
+            .Select(c => new { c.Id, c.JurisdictionId, c.AgencyId, c.RecordNumber, c.ContactedAtUtc, c.ContactedAtOffsetMinutes, c.IsDeleted })
+            .ToListAsync(cancellationToken);
+        if (contacts.Count == 0)
+            return [];
+
+        var rules = await RulesAsync(db, contacts.Select(c => (c.JurisdictionId, c.AgencyId)), cancellationToken);
+        var persons = await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
+            .Where(c => ids.Contains(c.Id))
+            .SelectMany(c => c.Persons)
+            .Select(p => new { p.FieldContactId, p.Role, p.NameId, Born = p.Snapshot != null ? p.Snapshot.DateOfBirth : null, p.EstimatedAgeHigh })
+            .ToListAsync(cancellationToken);
+        var births = await BirthsAsync(db, persons.Select(p => p.NameId), cancellationToken);
+        var personsOf = persons.ToLookup(p => p.FieldContactId);
+
+        var result = new Dictionary<Guid, RecordFacts>();
+        foreach (var contact in contacts)
+        {
+            var rule = rules[contact.AgencyId];
+            var conduct = OccurrenceDates(contact.ContactedAtUtc, contact.ContactedAtOffsetMinutes);
+            var juveniles = personsOf[contact.Id].Where(p => rule.ContactRoles.Contains(p.Role))
+                .Where(p => JuvenileRule.IsJuvenile(
+                    [p.Born, p.NameId is { } n ? births.GetValueOrDefault(n) : null], p.EstimatedAgeHigh, conduct, rule.JuvenileAge))
+                .ToList();
+            var subjects = juveniles.Select(p => p.NameId).OfType<Guid>().ToHashSet();
+            result[contact.Id] = new RecordFacts(contact.JurisdictionId, contact.AgencyId, contact.RecordNumber, juveniles.Count > 0,
+                contact.IsDeleted, subjects.Count == 0 ? NoSubjects : subjects);
+        }
+        return result;
+    }
+
     /// <summary>Each name's date of birth, deleted names included: a deleted name still holds a true date of birth.</summary>
     private static async Task<Dictionary<Guid, DateTime?>> BirthsAsync(DbContext db, IEnumerable<Guid?> nameIds, CancellationToken cancellationToken)
     {
@@ -979,7 +1089,7 @@ internal static class RecordRestrictionStamper
     private static AuditLogReadModel AuditRow(FlagChange change, Guid? userId, DateTime now)
     {
         var action = change.Applied ? "RecordRestrictionApplied" : "RecordRestrictionLifted";
-        var type = change.RecordType.ToLowerInvariant();
+        var type = RestrictableRecordTypes.Noun(change.RecordType);
         return AuditLogReadModel.CreateAccess(new AuditAccessEntry
         {
             Category = AuditCategories.Change,
@@ -996,7 +1106,9 @@ internal static class RecordRestrictionStamper
             CorrelationId = AuditScope.Current?.CorrelationId,
             Subjects = [new AuditSubject(change.RecordType, change.RecordId, change.RecordNumber)],
             Message = change.Applied
-                ? $"The {type} became a juvenile record: a subject was under the juvenile age at the conduct."
+                ? change.RecordType == RestrictableRecordTypes.FieldContact
+                    ? $"The {type} became a juvenile record: a person on it was under the juvenile age at the contact."
+                    : $"The {type} became a juvenile record: a subject was under the juvenile age at the conduct."
                 : $"The {type} is no longer a juvenile record.",
             Payload = System.Text.Json.JsonSerializer.Serialize(new { restriction = nameof(RecordRestrictions.Juvenile), computed = true }),
         }, userDisplayName: null);
@@ -1104,8 +1216,11 @@ internal static class RecordRestrictionStamper
                 .Where(x => x.Id == recordId).Select(x => x.OwningUnitId).FirstOrDefaultAsync(cancellationToken),
             RestrictableRecordTypes.Arrest => await db.Set<Arrest>().IgnoreQueryFilters().AsNoTracking()
                 .Where(x => x.Id == recordId).Select(x => x.OwningUnitId).FirstOrDefaultAsync(cancellationToken),
-            _ => await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
+            RestrictableRecordTypes.Citation => await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
                 .Where(x => x.Id == recordId).Select(x => x.OwningUnitId).FirstOrDefaultAsync(cancellationToken),
+            RestrictableRecordTypes.FieldContact => await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
+                .Where(x => x.Id == recordId).Select(x => x.OwningUnitId).FirstOrDefaultAsync(cancellationToken),
+            _ => throw new InvalidOperationException($"No owning unit for {recordType}."),
         };
 
         public async Task AddAuthorsAsync(Touched touched, CancellationToken cancellationToken)
@@ -1115,6 +1230,7 @@ internal static class RecordRestrictionStamper
                          (RestrictableRecordTypes.Incident, touched.Incidents),
                          (RestrictableRecordTypes.Arrest, touched.Arrests),
                          (RestrictableRecordTypes.Citation, touched.Citations),
+                         (RestrictableRecordTypes.FieldContact, touched.FieldContacts),
                      })
             {
                 if (ids.Count == 0)
@@ -1126,7 +1242,9 @@ internal static class RecordRestrictionStamper
                         .Where(x => idList.Contains(x.Id)).Select(x => new Author(x.Id, x.JurisdictionId, x.AgencyId, x.CreatedBy)).ToListAsync(cancellationToken),
                     RestrictableRecordTypes.Arrest => await db.Set<Arrest>().IgnoreQueryFilters().AsNoTracking()
                         .Where(x => idList.Contains(x.Id)).Select(x => new Author(x.Id, x.JurisdictionId, x.AgencyId, x.CreatedBy)).ToListAsync(cancellationToken),
-                    _ => await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
+                    RestrictableRecordTypes.Citation => await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
+                        .Where(x => idList.Contains(x.Id)).Select(x => new Author(x.Id, x.JurisdictionId, x.AgencyId, x.CreatedBy)).ToListAsync(cancellationToken),
+                    _ => await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
                         .Where(x => idList.Contains(x.Id)).Select(x => new Author(x.Id, x.JurisdictionId, x.AgencyId, x.CreatedBy)).ToListAsync(cancellationToken),
                 };
                 foreach (var author in authors)
@@ -1222,8 +1340,8 @@ internal static class RecordRestrictionStamper
         }
 
         /// <summary>
-        /// Sets the <see cref="RecordAccessReason.OfficerOfRecord"/> grant of each incident to its reporting officer, and of each
-        /// arrest to its arresting officer (PR 2), now (post-MVP item 1): one named gets it, one replaced loses it. Read as this
+        /// Sets the <see cref="RecordAccessReason.OfficerOfRecord"/> grant of each incident and field contact to its reporting
+        /// officer, and of each arrest to its arresting officer (PR 2), now (post-MVP item 1): one named gets it, one replaced loses it. Read as this
         /// save wrote the officers, past every filter: it decides, it never shows. Whoever names such an officer was refused if
         /// that officer could not see the record already (D21: a grant is never a way to come to see a record), so this only
         /// keeps the named officer's sight of it.
@@ -1275,8 +1393,11 @@ internal static class RecordRestrictionStamper
                     .Where(x => x.Id == recordId).Select(x => new { x.JurisdictionId, x.AgencyId }).FirstOrDefaultAsync(cancellationToken),
                 RestrictableRecordTypes.Arrest => await db.Set<Arrest>().IgnoreQueryFilters().AsNoTracking()
                     .Where(x => x.Id == recordId).Select(x => new { x.JurisdictionId, x.AgencyId }).FirstOrDefaultAsync(cancellationToken),
-                _ => await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
+                RestrictableRecordTypes.Citation => await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
                     .Where(x => x.Id == recordId).Select(x => new { x.JurisdictionId, x.AgencyId }).FirstOrDefaultAsync(cancellationToken),
+                RestrictableRecordTypes.FieldContact => await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
+                    .Where(x => x.Id == recordId).Select(x => new { x.JurisdictionId, x.AgencyId }).FirstOrDefaultAsync(cancellationToken),
+                _ => throw new InvalidOperationException($"No owner for {recordType}."),
             };
             return _owners[recordId] = owner is null ? null : (owner.JurisdictionId, owner.AgencyId);
         }

@@ -426,7 +426,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     /// </summary>
     public RecordAccess Access => (_recordAccess?.Current ?? RecordAccess.AllOf(SafeAgencyId()))
         .WithRestrictionSources(Set<RestrictedRecord>(), Set<RecordAccessGrant>(), Set<RecordAccessListEntry>(), Set<JuvenileOnlyNameRecord>(),
-            new RecordUnitSources(Set<IncidentReadModel>(), Set<ArrestReadModel>(), Set<CitationReadModel>()));
+            new RecordUnitSources(Set<IncidentReadModel>(), Set<ArrestReadModel>(), Set<CitationReadModel>(),
+                Set<FieldContactReadModel>()));
 
     // ---- The Visibility filter's inputs (roadmap 1.3, D18, D19), read by EF Core on each query ----
     //
@@ -457,6 +458,9 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     /// <summary>The scope at which the user reads citations.</summary>
     public int VisibilityCitationScope => ReadScope(RestrictableRecordTypes.Citation);
+
+    /// <summary>The scope at which the user reads field contacts (roadmap 1.17, D18).</summary>
+    public int VisibilityFieldContactScope => ReadScope(RestrictableRecordTypes.FieldContact);
 
     /// <summary>The scope at which the user reads cases.</summary>
     public int VisibilityCaseScope => ReadScope(RecordAccess.CaseRecordType);
@@ -515,10 +519,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public Guid NameVisibilityAgencyId => NameVisibilityOff ? Guid.Empty : VisibilityAccess().AgencyId;
 
     /// <summary>The record types the user can read, of which a juvenile-only name's record must be one.</summary>
-    public List<string> NameVisibilityTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().ReadableReportTypes];
+    public List<string> NameVisibilityTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().ReadableRestrictableTypes];
 
     /// <summary>The record types whose deleted records the user may see (D30).</summary>
-    public List<string> NameVisibilityDeletedTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().DeletedReportTypesSeen];
+    public List<string> NameVisibilityDeletedTypes => NameVisibilityOff ? NoTypes : [.. VisibilityAccess().DeletedRestrictableTypesSeen];
 
     /// <summary>The units whose place on a record's access list covers the user, read only when the name filter can use them.</summary>
     public List<Guid> NameVisibilityUnitIds => NameVisibilityOff ? NoUnits : [.. VisibilityAccess().CoveringUnitIds];

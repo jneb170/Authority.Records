@@ -66,7 +66,7 @@ public static class RestrictionApiEndpoints
             .WithTags("Restrictions")
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Set or clear the restriction a unit's records carry from their creation")
-            .WithDescription("category Sensitive or Internal restricts every incident, arrest and citation created afterwards with the "
+            .WithDescription("category Sensitive or Internal restricts every incident, arrest, citation and field contact created afterwards with the "
                 + "unit as its owning unit, with the unit on its access list for that category only; a null or empty category clears it. "
                 + "A reason is required either way. Records already created keep what they carry. Needs record.restrict and, by role, "
                 + "the permission of the category set and of the one it replaces or clears (403 otherwise).");
@@ -83,6 +83,7 @@ public static class RestrictionApiEndpoints
         "incidents" or "incident" => RestrictableRecordTypes.Incident,
         "arrests" or "arrest" => RestrictableRecordTypes.Arrest,
         "citations" or "citation" => RestrictableRecordTypes.Citation,
+        "field-contacts" or "field-contact" => RestrictableRecordTypes.FieldContact,
         _ => type,
     };
 }

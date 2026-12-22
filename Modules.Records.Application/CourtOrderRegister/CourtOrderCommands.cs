@@ -150,7 +150,7 @@ public sealed record ChangeCourtOrderScopeLineCommand(
 public sealed record RemoveCourtOrderScopeLineCommand(Guid Id, Guid? ExpectedVersion, Guid LineId) : IRequest;
 
 /// <summary>A candidate or one of the person's other records to set aside, named by its type and id.</summary>
-/// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant or ProtectionOrder.</param>
+/// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact.</param>
 public sealed record CourtOrderCandidateRef(
     [property: AuditRedact(AuditMask.Omit)] string RecordType,
     [property: AuditRedact(AuditMask.Omit)] Guid RecordId);
@@ -158,14 +158,14 @@ public sealed record CourtOrderCandidateRef(
 /// <summary>
 /// Records that the order does not cover these candidates, with one reason (D8): <c>DifferentPerson</c>,
 /// <c>NotCoveredByOrder</c> or <c>Other</c>, the last two with a note; or, for the person's other records (a warrant, a
-/// protection order), which no scope line can carry, <c>HandledByHand</c> with a note saying how and by whom (PR 3b). Each
+/// protection order, a field contact), which no scope line can carry, <c>HandledByHand</c> with a note saying how and by whom (PR 3b). Each
 /// record must be one the candidate search proposes for the order now and one the caller can open; any other is refused or
 /// not found, as for a scope line. A record set aside before takes the new reason; one in the scope is refused until it is
 /// taken out. Like a change to the scope, it opens a scope that was declared or confirmed.
 /// </summary>
 /// <remarks>
 /// The records, the reason and the note are left out of the audit trail, as a scope line's are (D21): <c>HandledByHand</c> is
-/// open only to a warrant or a protection order, so the reason would tell the trail what kind of record the order reaches.
+/// open only to a warrant, a protection order or a field contact, so the reason would tell the trail what kind of record the order reaches.
 /// </remarks>
 [RequiresPermission(Permissions.CourtOrderWrite)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.CourtOrder, SubjectKey = nameof(Id))]
@@ -312,7 +312,7 @@ internal static class CourtOrderRules
                     .Where(x => x.Id == recordId).Select(x => (long?)x.RecordNumber).ToListAsync(cancellationToken))
                 : (false, null),
             // The person's other records, set aside only: their module's read, deleted or not, as RecordNumbersAsync asks.
-            CourtOrders.WarrantRecord or CourtOrders.ProtectionOrderRecord =>
+            CourtOrders.WarrantRecord or CourtOrders.ProtectionOrderRecord or CourtOrders.FieldContactRecord =>
                 (await RecordNumbersAsync(db, access, recordType, [recordId], cancellationToken)).TryGetValue(recordId, out var number)
                     ? (true, number)
                     : (false, null),
@@ -350,7 +350,7 @@ internal static class CourtOrderRules
 
     /// <summary>
     /// The read permission of a scope line's or set-aside's record type, which every step on it needs, whatever became of
-    /// the record. A warrant or a protection order needs its own module's read (a sealed warrant its sealed read as well,
+    /// the record. A warrant, a protection order or a field contact needs its own module's read (a sealed warrant its sealed read as well,
     /// which the record's own query asks).
     /// </summary>
     private static bool CanReadType(RecordAccess access, string recordType) => recordType switch
@@ -362,6 +362,7 @@ internal static class CourtOrderRules
         CourtOrders.NameRecord => access.CanReadNames,
         CourtOrders.WarrantRecord => access.CanReadWarrants,
         CourtOrders.ProtectionOrderRecord => access.CanReadProtectionOrders,
+        CourtOrders.FieldContactRecord => access.CanReadFieldContacts,
         _ => false,
     };
 
@@ -386,6 +387,7 @@ internal static class CourtOrderRules
             // A sealed warrant exists whoever may read it (roadmap 1.16, D21), as a restricted record does.
             CourtOrders.WarrantRecord => db.Warrants.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
             CourtOrders.ProtectionOrderRecord => db.ProtectionOrders.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
+            CourtOrders.FieldContactRecord => db.FieldContacts.AsNoTracking().IgnoreQueryFilters(hidden).AnyAsync(x => x.Id == recordId, cancellationToken),
             _ => Task.FromResult(false),
         };
     }
@@ -462,13 +464,17 @@ internal static class CourtOrderRules
                 await db.Names.AsNoTracking().IgnoreQueryFilters(softDelete)
                     .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
             // The person's other records (PR 3b), each to the readers of its own module: the module on, its read held, the
-            // agency's, and a sealed warrant only with the sealed-warrant read (roadmap 1.16, D21). Deleted or not, as D8
+            // agency's, a sealed warrant only with the sealed-warrant read (roadmap 1.16, D21), and a field contact by its
+            // restrictions and read scope as well (roadmap 1.17). Deleted or not, as D8
             // has it for every record an order reaches.
             CourtOrders.WarrantRecord =>
                 await db.Warrants.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
                     .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
             CourtOrders.ProtectionOrderRecord =>
                 await db.ProtectionOrders.AsNoTracking().IgnoreQueryFilters(softDelete).WhereVisibleTo(access)
+                    .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
+            CourtOrders.FieldContactRecord =>
+                await db.FieldContacts.AsNoTracking().WhereReadableDeletedOrNot(access)
                     .Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Number = (long?)x.RecordNumber }).ToListAsync(cancellationToken),
             _ => [],
         };

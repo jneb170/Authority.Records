@@ -51071,7 +51071,7 @@
     },
     "/api/v1/court-orders/{id}/set-aside": {
       "post": {
-        "description": "Needs court-order.write. records are up to 500 candidates or other records (recordType Arrest, Citation, Incident, Case, Warrant or ProtectionOrder, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a warrant or a protection order only (otherwise a 422 court-order.set-aside), with a note saying how and by whom it is dealt with outside the register. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
+        "description": "Needs court-order.write. records are up to 500 candidates or other records (recordType Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact, and recordId), each one the search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a warrant, a protection order or a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by whom it is dealt with outside the register. A record in the scope is refused until it is taken out. It opens a declared or confirmed scope again, as a change to the scope does.",
         "parameters": [
           {
             "in": "path",
@@ -64964,7 +64964,7 @@
     },
     "/api/v1/records/{type}/{id}/owning-unit": {
       "put": {
-        "description": "type is incidents, arrests or citations. Needs records.route, at a scope that covers both the record and the new unit, and the record type's write permission; refused (409) while another user has the record open. Audited on the record.",
+        "description": "type is incidents, arrests, citations or field-contacts. Needs records.route, at a scope that covers both the record and the new unit, and the record type's write permission; refused (409) while another user has the record open. Audited on the record.",
         "parameters": [
           {
             "in": "path",
@@ -64999,7 +64999,7 @@
             "description": "No Content"
           }
         },
-        "summary": "Move an incident, arrest or citation to another of the agency's active units",
+        "summary": "Move an incident, arrest, citation or field contact to another of the agency's active units",
         "tags": [
           "Organization"
         ]
@@ -67562,7 +67562,7 @@
     },
     "/api/v1/units/{unitId}/default-restriction": {
       "put": {
-        "description": "category Sensitive or Internal restricts every incident, arrest and citation created afterwards with the unit as its owning unit, with the unit on its access list for that category only; a null or empty category clears it. A reason is required either way. Records already created keep what they carry. Needs record.restrict and, by role, the permission of the category set and of the one it replaces or clears (403 otherwise).",
+        "description": "category Sensitive or Internal restricts every incident, arrest, citation and field contact created afterwards with the unit as its owning unit, with the unit on its access list for that category only; a null or empty category clears it. A reason is required either way. Records already created keep what they carry. Needs record.restrict and, by role, the permission of the category set and of the one it replaces or clears (403 otherwise).",
         "parameters": [
           {
             "in": "path",
