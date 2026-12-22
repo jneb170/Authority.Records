@@ -196,6 +196,20 @@ public sealed class AuditBehaviorTests
     }
 
     [Fact]
+    public async Task A_reference_read_about_one_record_that_is_not_there_is_recorded_as_not_found()
+    {
+        var id = Guid.NewGuid();
+        await Run(new ReferenceOfRecord(id), "held");
+        Assert.Empty(_writer.Entries);
+
+        await Run(new ReferenceOfRecord(id), (string?)null);
+
+        var entry = Assert.Single(_writer.Entries);
+        Assert.Equal((AuditOutcomes.NotFound, nameof(AuditKind.Reference)), (entry.Outcome, entry.Category));
+        Assert.Equal([AuditSubject.ById(AuditSubjects.FieldContact, id)], entry.Subjects);
+    }
+
+    [Fact]
     public async Task A_successful_reference_lookup_writes_nothing()
     {
         await Run(new ReferenceThing(), 5);
@@ -1450,6 +1464,9 @@ public sealed record RenewThingCommand : IRequest<Unit>;
 
 [Audited(AuditKind.Reference)]
 public sealed record ReferenceLookup(string Type) : IRequest<int>;
+
+[Audited(AuditKind.Reference, Subject = AuditSubjects.FieldContact, SubjectKey = nameof(Id))]
+public sealed record ReferenceOfRecord(Guid Id) : IRequest<string?>;
 
 [Audited(AuditKind.Change, Subject = AuditSubjects.Incident, SubjectKey = nameof(Id))]
 public sealed record ChangeThing(Guid Id) : IRequest<Unit>;

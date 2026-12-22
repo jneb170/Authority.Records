@@ -17,6 +17,8 @@ using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Evidence.DigitalEvidence;
 using Modules.Records.Application.Evidence.Holds;
+using Modules.Records.Application.FieldContacts;
+using Modules.Records.Application.FieldContacts.Commands;
 using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Vehicles.Commands;
@@ -438,6 +440,54 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
             .ExecuteUpdateAsync(s => s.SetProperty(h => h.CreatedBy, userId).SetProperty(h => h.CreatedAt, now));
         await db.EvidenceHoldReleases.IgnoreQueryFilters().Where(r => r.Id == lift.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.CreatedBy, userId).SetProperty(r => r.CreatedAt, now));
+    }
+
+    [Fact]
+    public async Task A_field_contact_counts_against_both_create_caps_deleted_or_not()
+    {
+        // Roadmap 1.17, D25.
+        var create = new CreateFieldContactCommand(new FieldContactEntry());
+        async Task<bool> AllowedAsync(int mine, int shared)
+        {
+            var nextCalled = false;
+            try
+            {
+                await RunBehavior<CreateFieldContactCommand, FieldContactSavedDto>(create, new FieldContactSavedDto(Guid.NewGuid(), 1, default, false, false, Guid.NewGuid()),
+                    isDemo: true, new DemoRateLimitOptions { MaxCreatesPerWindow = mine, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = shared }, () => nextCalled = true);
+            }
+            catch (DemoLimitExceededException)
+            {
+                Assert.False(nextCalled);
+            }
+            return nextCalled;
+        }
+
+        await SeedFieldContactAsync(_demoUserId, deleted: false);
+        Assert.True(await AllowedAsync(mine: 2, shared: 0));
+        await SeedFieldContactAsync(_demoUserId, deleted: true);
+        Assert.False(await AllowedAsync(mine: 2, shared: 0));
+
+        await SeedFieldContactAsync(Guid.NewGuid(), deleted: false); // another visitor's
+        Assert.True(await AllowedAsync(mine: 3, shared: 4));
+        Assert.False(await AllowedAsync(mine: 3, shared: 3));
+    }
+
+    private async Task SeedFieldContactAsync(Guid userId, bool deleted)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        // At a place found in the index, entered before the window: only the contacts count.
+        var place = new Location(_jurisdictionId, "Main St", "Austin", streetNumber: "100");
+        db.Locations.Add(place);
+        var contact = TestFieldContacts.New(_jurisdictionId, _agencyId, place.Id, userId, TestFieldContacts.Unidentified(30, 40));
+        if (deleted)
+            contact.SoftDelete(userId, "Entered twice.");
+        db.FieldContacts.Add(contact);
+        await db.SaveChangesAsync();
+        await db.Locations.IgnoreQueryFilters().Where(l => l.Id == place.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.CreatedAt, DateTime.UtcNow.AddDays(-2)));
+        await db.FieldContacts.IgnoreQueryFilters().Where(c => c.Id == contact.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.CreatedBy, userId).SetProperty(c => c.CreatedAt, DateTime.UtcNow));
     }
 
     /// <summary>A reference on a report of its own, added by <paramref name="userId"/> now, its creator stamped afterwards.</summary>

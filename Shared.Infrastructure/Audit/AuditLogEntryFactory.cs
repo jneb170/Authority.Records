@@ -1334,6 +1334,33 @@ internal static partial class AuditLogEntryFactory
             case WarrantSubjectMovedDomainEvent:
                 return new AuditLogMetadata("Information", "Warrant", "SubjectMoved",
                     "Warrant subject moved to another name by a name merge or unmerge.");
+            // Field contacts (roadmap 1.17, D20a): what changed, never what it says and nobody it names.
+            case FieldContactChangedDomainEvent contactChanged:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "Updated",
+                    $"Field contact updated: {string.Join(", ", contactChanged.Changed.Select(FieldContactPart))}.");
+            case FieldContactOfficersChangedDomainEvent contactOfficers:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "OfficersChanged",
+                    contactOfficers.ReportingOfficerUserId == contactOfficers.PreviousReportingOfficerUserId
+                        ? "Field contact's officers present changed."
+                        : "Field contact's reporting officer changed.");
+            case FieldContactSubmittedDomainEvent:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "Submitted", "Field contact submitted.");
+            case FieldContactReviewedDomainEvent:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "Reviewed", "Field contact marked reviewed.");
+            case FieldContactReturnedDomainEvent:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "Returned", "Field contact returned to its officer.");
+            case FieldContactLinkedDomainEvent contactLinked:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "Linked",
+                    $"Field contact linked to {LinkedReport(contactLinked.LinkedRecordType)}.");
+            case FieldContactUnlinkedDomainEvent contactUnlinked:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "Unlinked",
+                    $"Field contact unlinked from {LinkedReport(contactUnlinked.LinkedRecordType)}.");
+            case FieldContactPersonMovedDomainEvent { MergeId: null }:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "PersonMoved",
+                    "A person on the field contact relinked to another name.");
+            case FieldContactPersonMovedDomainEvent:
+                return new AuditLogMetadata("Information", RestrictableRecordTypes.FieldContact, "PersonMoved",
+                    "A person on the field contact moved to another name by a name merge or unmerge.");
             case ProtectionOrderHistoryRecordedDomainEvent history:
                 var what = history.Kind switch
                 {
@@ -1434,6 +1461,16 @@ internal static partial class AuditLogEntryFactory
 
         return $"{text} {AgencyTimeZone.Abbreviation(zone.IsDaylightSavingTime(local), zone.GetUtcOffset(local), zone)}";
     }
+
+    /// <summary>A changed part of a field contact in words (<see cref="FieldContactChangedDomainEvent.Changed"/>).</summary>
+    private static string FieldContactPart(string part) => part == "LegalBasis" ? "legal basis" : part.ToLowerInvariant();
+
+    private static string LinkedReport(string recordType) => recordType switch
+    {
+        RestrictableRecordTypes.Citation => "a citation",
+        RestrictableRecordTypes.Arrest => "an arrest",
+        _ => "an incident",
+    };
 
     private static object? ReadProperty(object target, string propertyName) =>
         target.GetType().GetProperty(propertyName)?.GetValue(target);

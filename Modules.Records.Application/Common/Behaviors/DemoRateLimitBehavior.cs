@@ -115,6 +115,7 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
             + await CountSince(_db.Vehicles, userId, cutoff, cancellationToken)
             + await CountSince(_db.ProtectionOrders, userId, cutoff, cancellationToken)
             + await CountSince(_db.Warrants, userId, cutoff, cancellationToken)
+            + await CountSince(_db.FieldContacts, userId, cutoff, cancellationToken)
             + await CountSince(_db.ReleaseRequests, userId, cutoff, cancellationToken)
             + await CountSince(_db.ReleaseCopies, userId, cutoff, cancellationToken)
             + await CountSince(_db.VictimPseudonyms, userId, cutoff, cancellationToken)
@@ -152,6 +153,7 @@ public sealed class DemoRateLimitBehavior<TRequest, TResponse>
         await AddCountsByCreator(_db.Vehicles, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.ProtectionOrders, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.Warrants, jurisdictionId, cutoff, perCreator, cancellationToken);
+        await AddCountsByCreator(_db.FieldContacts, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.ReleaseRequests, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.ReleaseCopies, jurisdictionId, cutoff, perCreator, cancellationToken);
         await AddCountsByCreator(_db.VictimPseudonyms, jurisdictionId, cutoff, perCreator, cancellationToken);

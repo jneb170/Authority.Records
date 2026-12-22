@@ -1651,3 +1651,133 @@ public sealed record ClearProtectedNamesRequest(DateTimeOffset? PseudonymsRecord
     public Modules.Records.Application.Attachments.Commands.ClearAttachmentOfProtectedNames.ClearAttachmentOfProtectedNamesCommand
         ToCommand(Guid id) => new(id, PseudonymsRecordedUpToUtc?.UtcDateTime ?? default, ExpectedVersion ?? 0);
 }
+
+/// <summary>
+/// What a field contact says (roadmap 1.17), whole: a field left out is cleared. People and vehicles are records picked after a
+/// search for them, or descriptions; none is made here.
+/// </summary>
+/// <param name="Kind">Observation, Consensual, Detention or MotorVehicleStop.</param>
+/// <param name="ContactedAt">When it was made: an instant, sent with its offset or Z.</param>
+/// <param name="ReasonId">An item of the agency's FieldContactReason list. A stop may be saved without one, and is submitted with one.</param>
+/// <param name="LocationId">A record of the location index. Left out of a save, a place you may not see is kept; otherwise it is required.</param>
+/// <param name="Officers">Role Reporting (one, an agency user) or Assisting. Left out of a save, the officers stay as they are; left out of a new
+/// contact, its author is the reporting officer.</param>
+public sealed record FieldContactRequest(
+    Modules.Records.Domain.FieldContacts.FieldContactKind? Kind,
+    DateTimeOffset? ContactedAt,
+    Guid? ReasonId = null,
+    DateTimeOffset? EndedAt = null,
+    Guid? LocationId = null,
+    string? LocationDetail = null,
+    string? LegalBasis = null,
+    string? Narrative = null,
+    IReadOnlyList<FieldContactPersonRequest>? Persons = null,
+    IReadOnlyList<FieldContactVehicleRequest>? Vehicles = null,
+    IReadOnlyList<FieldContactActionRequest>? Actions = null,
+    IReadOnlyList<OfficerOfRecordRequest>? Officers = null)
+{
+    public override string ToString() => nameof(FieldContactRequest);
+
+    /// <summary>The details as the commands take them; a choice left out is refused by their validators, never defaulted.</summary>
+    public Modules.Records.Application.FieldContacts.FieldContactEntry ToEntry() => new()
+    {
+        Kind = Kind ?? default,
+        ContactedAt = ContactedAt ?? default,
+        ReasonId = ReasonId,
+        EndedAt = EndedAt,
+        LocationId = LocationId,
+        LocationDetail = LocationDetail,
+        LegalBasis = LegalBasis,
+        Narrative = Narrative,
+        // An element sent as null stays one, for the validator to refuse on its field.
+        Persons = Persons?.Select(p => p?.ToEntry()!).ToList() ?? [],
+        Vehicles = Vehicles?.Select(v => v?.ToEntry()!).ToList() ?? [],
+        Actions = Actions?.Select(a => a is null ? null! : new FieldContactActionInput(a.ActionId ?? Guid.Empty, a.Basis)).ToList() ?? [],
+        Officers = Officers?.Select(o => o is null ? null! : new OfficerChoice(o.Role ?? string.Empty, o.UserId, o.Name, o.OtherAgency, o.BadgeNumber)).ToList(),
+    };
+}
+
+/// <summary>A person on a field contact: a name record, or a description of someone not identified (descriptionAtTime is then required).</summary>
+/// <param name="Role">Contacted, Driver, Passenger or Companion.</param>
+/// <param name="LineId">In a save, the contact's line this person already has: it keeps the copy of the person taken when they were put on it.</param>
+/// <param name="VehicleNumber">The position, from 1, of the vehicle they were in among vehicles.</param>
+public sealed record FieldContactPersonRequest(
+    Modules.Records.Domain.FieldContacts.FieldContactPersonRole? Role,
+    Guid? NameId = null,
+    Guid? LineId = null,
+    int? EstimatedAgeLow = null,
+    int? EstimatedAgeHigh = null,
+    string? DescriptionAtTime = null,
+    int? VehicleNumber = null)
+{
+    public override string ToString() => nameof(FieldContactPersonRequest);
+
+    public Modules.Records.Application.FieldContacts.FieldContactPersonEntry ToEntry() => new()
+    {
+        LineId = LineId,
+        Role = Role ?? default,
+        NameId = NameId,
+        EstimatedAgeLow = EstimatedAgeLow,
+        EstimatedAgeHigh = EstimatedAgeHigh,
+        DescriptionAtTime = DescriptionAtTime,
+        VehicleNumber = VehicleNumber,
+    };
+}
+
+/// <summary>A vehicle on a field contact: a vehicle record, or the plate seen or a description.</summary>
+/// <param name="LineId">In a save, the contact's line this vehicle already has.</param>
+/// <param name="PlateStateCode">The plate's state, by its postal code.</param>
+public sealed record FieldContactVehicleRequest(
+    Guid? VehicleId = null, Guid? LineId = null, string? PlateNumber = null, string? PlateStateCode = null, string? Description = null)
+{
+    public override string ToString() => nameof(FieldContactVehicleRequest);
+
+    public Modules.Records.Application.FieldContacts.FieldContactVehicleEntry ToEntry() => new()
+    {
+        LineId = LineId,
+        VehicleId = VehicleId,
+        PlateNumber = PlateNumber,
+        PlateStateCode = PlateStateCode,
+        Description = Description,
+    };
+}
+
+/// <summary>An action taken: an item of the agency's FieldContactAction list, with its basis for a frisk or a search.</summary>
+public sealed record FieldContactActionRequest(Guid? ActionId, string? Basis = null)
+{
+    public override string ToString() => nameof(FieldContactActionRequest);
+}
+
+/// <summary>A new field contact, saved as a draft.</summary>
+public sealed record CreateFieldContactRequest(FieldContactRequest? Details)
+{
+    public Modules.Records.Application.FieldContacts.Commands.CreateFieldContactCommand ToCommand() => new(Details?.ToEntry()!);
+}
+
+/// <summary>A save of a field contact.</summary>
+/// <param name="Reason">Required once the contact is reviewed.</param>
+/// <param name="ExpectedVersion">The version the change began from; a save over a newer one is a 409 (concurrency).</param>
+public sealed record UpdateFieldContactRequest(FieldContactRequest? Details, string? Reason = null, Guid? ExpectedVersion = null)
+{
+    public override string ToString() => nameof(UpdateFieldContactRequest);
+
+    public Modules.Records.Application.FieldContacts.Commands.UpdateFieldContactCommand ToCommand(Guid id) =>
+        new(id, Details?.ToEntry()!, Reason, ExpectedVersion);
+}
+
+/// <summary>A step in a field contact's review (submit, review), with the version it was read at.</summary>
+public sealed record FieldContactStepRequest(Guid? ExpectedVersion = null);
+
+/// <summary>A submitted field contact returned to its officer, with why.</summary>
+public sealed record ReturnFieldContactRequest(string? Reason, Guid? ExpectedVersion = null)
+{
+    public override string ToString() => nameof(ReturnFieldContactRequest);
+}
+
+/// <summary>A record to tie a field contact to.</summary>
+/// <param name="RecordType">Incident, Arrest or Citation.</param>
+/// <param name="Reason">Required of a reviewer who links another officer's contact, or one already reviewed.</param>
+public sealed record LinkFieldContactRequest(string? RecordType, Guid? RecordId, string? Reason = null)
+{
+    public override string ToString() => nameof(LinkFieldContactRequest);
+}

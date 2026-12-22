@@ -304,6 +304,9 @@ public sealed class RecordVisibilityCoverageTests
         ["Names/Merging/NameMergeLinkView.cs"] = 1,
         // A court order's record is found to apply the order to it, whatever the clerk may see (roadmap 1.20).
         ["CourtOrderRegister/CourtOrderCommands.cs"] = 1,
+        // A vehicle on any agency's field contact is not deleted and keeps an identifier (roadmap 1.17 PR 4a); the refusal is
+        // the one a report gives, and only whether there is one is read.
+        ["Vehicles/VehicleRules.cs"] = 1,
         // The "reported stolen by" notice names only the reporting agency (D36).
         ["PropertyItems/PropertyStolenNotices.cs"] = 1,
         // A restriction's change releases the lock of a holder who may no longer see the record, even when the user making
