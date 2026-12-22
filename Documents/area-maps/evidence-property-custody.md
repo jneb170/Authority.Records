@@ -91,7 +91,7 @@ Under `Modules.Records.UI/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Api/EvidenceApiEndpoints.cs` | 1-343 | `MapEvidenceApi`, `AddJsonConverters`, `MapInventories`, `MapPrints`, `MapItems` | Every evidence route; the item's enumerations as strings. |
-| `Api/ApiContracts.cs` | 678-691 | `CreateEvidenceLocationRequest` (678), `UpdateEvidenceLocationRequest` (686), `MoveEvidenceLocationRequest` (691) | Bodies. |
+| `Api/ApiContracts.cs` | 694-707 | `CreateEvidenceLocationRequest` (694), `UpdateEvidenceLocationRequest` (702), `MoveEvidenceLocationRequest` (707) | Bodies. |
 | `Printing/EvidenceLabelPdfDocument.cs` | 19-223 | `Compose` (80) | PR 7a: a label per page of its stock, or a letter sheet of 30; the barcode in whole printer dots where it fits. The receipt is a `RecordReport`, drawn by `Printing/RecordReportPdfDocument.cs`. |
 | `Demo/DemoModules.cs` | 16-27 | `WithoutScreens` (24) | Modules the demo keeps off until they have screens; evidence left the list with its PR 9. |
 | `Demo/DemoEvidence.cs` | 18-394 | `Technician`, `Witness`, `SupervisorGains` (61), `EnsureStaffAsync` (71), `EnsureSafelyAsync` (117), `Chains` (254), `PlansAsync` (320) | PR 3c: the three seeded items' chains through the real commands, each act by its person, as honest late entries; the visitor's evidence grants. Called last in both seeding orders of `DemoDataset.SeedAsync`, before the modules are switched off. PR 6: then the technician's one completed count of the main room, with one discrepancy (`CountSafelyAsync`), only while the seeded items are all it holds. |

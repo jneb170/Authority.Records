@@ -396,6 +396,11 @@ await Shared.Infrastructure.Persistence.FieldContactPicklistSeed.RunAsync(
 await Shared.Infrastructure.Persistence.RegionSettingsCopy.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.RegionSettingsCopy)));
+// Once (roadmap 3.11 PR 5): the rows agencies hold under those settings from before they could, which nothing read, reset, so
+// that opening the settings to agencies brings none into use. A failure stops the start, for the same reason.
+await Shared.Infrastructure.Persistence.StrayRegionSettingRows.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.StrayRegionSettingRows)));
 
 {
     using var scope = app.Services.CreateScope();

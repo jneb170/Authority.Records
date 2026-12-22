@@ -4,8 +4,8 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Application.Tests.Configurations;
 
 /// <summary>
-/// The reader of experience settings (<see cref="MySettings"/>, roadmap 3.11, D3 and D20): it answers with the region's
-/// value or the product's for now, takes a stored shortcut as its region's officers have been using it, and refuses a rule.
+/// The reader of experience settings (<see cref="MySettings"/>, roadmap 3.11, D3 and D20): it answers with the agency's
+/// value, the region's or the product's, takes a stored shortcut as its region's officers have been using it, and refuses a rule.
 /// </summary>
 public sealed class MySettingsTests
 {
@@ -49,8 +49,12 @@ public sealed class MySettingsTests
 
     [Theory]
     [MemberData(nameof(Shortcuts))]
-    public void An_agencys_own_shortcut_is_not_read_until_agencies_may_hold_one(string key) =>
-        Assert.Equal(new SettingInUse("Alt+Q", SettingSource.Region), Read(key, "Alt+Q", agency: "Alt+Z").InUse(key));
+    public void An_agencys_own_shortcut_is_in_use_unless_the_region_locked_its_own(string key)
+    {
+        Assert.Equal(new SettingInUse("Alt+Z", SettingSource.Agency), Read(key, "Alt+Q", agency: "Alt+Z").InUse(key));
+        Assert.Equal(new SettingInUse("Alt+Q", SettingSource.Region), Read(key, "Alt+Q", locked: true, agency: "Alt+Z").InUse(key));
+        Assert.Equal(new SettingInUse("Alt+Z", SettingSource.Agency), Read(key, region: null, agency: "Alt+Z").InUse(key));
+    }
 
     [Fact]
     public void A_rule_setting_is_refused_so_no_rule_depends_on_who_asks()

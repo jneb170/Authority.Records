@@ -28,8 +28,8 @@ public sealed class SettingLayerRulesTests
     }
 
     /// <summary>
-    /// D12: the seven values the region has always held, and nothing else, take its layer; every other setting is the
-    /// agency's alone. A setting added to this list changes who may decide it, so it is added here on purpose.
+    /// D8 and D12: the seven values the region has always held and the two session limits, and nothing else, take its layer;
+    /// every other setting is the agency's alone. A setting added to this list changes who may decide it, so it is added here on purpose.
     /// </summary>
     [Fact]
     public void Only_the_listed_settings_may_be_held_above_or_below_the_agency()
@@ -45,6 +45,8 @@ public sealed class SettingLayerRulesTests
             [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier] = (SettingLayers.Region, SettingPurpose.Rule),
             [ConfigurationKeys.MustCloseAllArrests] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
             [ConfigurationKeys.MustCloseAllCitations] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
+            [ConfigurationKeys.SessionAbsoluteLimitHours] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
+            [ConfigurationKeys.SessionIdleLockMinutes] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
         };
 
         Assert.Equal(
@@ -52,11 +54,19 @@ public sealed class SettingLayerRulesTests
             SettingsCatalog.All.Where(d => d.Layers != SettingLayers.Agency || d.Purpose != SettingPurpose.Rule)
                 .ToDictionary(d => d.Key, d => (d.Layers, d.Purpose)).OrderBy(p => p.Key, StringComparer.Ordinal));
 
-        // D15: who may change a value is what it was until PR 5, so none of the seven is an agency's to set yet.
+        // What an agency may not hold: the shared index's rule, and the citation close rule, which nobody may set until what
+        // it asks for is settled.
+        Assert.Equal([ConfigurationKeys.MustCloseAllCitations], SettingLayerRules.NotOpenYet.Keys);
         Assert.Equal(
-            expected.Keys.Order(StringComparer.Ordinal),
+            [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, ConfigurationKeys.MustCloseAllCitations],
             SettingsCatalog.All.Where(d => !SettingLayerRules.HeldByAgency(d)).Select(d => d.Key).Order(StringComparer.Ordinal));
-        Assert.All(SettingLayerRules.AgencyLayerNotOpenYet, key => Assert.True(SettingsCatalog.Get(key).Layers.HasFlag(SettingLayers.Agency), key));
+        Assert.Equal(
+            expected.Keys.Where(k => k != ConfigurationKeys.MustCloseAllCitations).Order(StringComparer.Ordinal),
+            SettingsCatalog.All.Where(SettingLayerRules.HeldByRegion).Select(d => d.Key).Order(StringComparer.Ordinal));
+        // A lock means something only where a layer below could hold a value.
+        Assert.Equal(
+            [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier],
+            SettingsCatalog.All.Where(d => SettingLayerRules.HeldByRegion(d) && !SettingLayerRules.RegionMayLock(d)).Select(d => d.Key));
     }
 
     [Fact]
@@ -141,7 +151,7 @@ public sealed class SettingLayerRulesTests
                  {
                      ConfigurationKeys.AgencyState, ConfigurationKeys.AgencyOri, ConfigurationKeys.ReadModelRebuildSchedule,
                      ConfigurationKeys.AuditAccessRetentionDays, ConfigurationKeys.OrganizationScope, ConfigurationKeys.LockTakeoverRoles,
-                     ConfigurationKeys.NibrsReportsCargoTheft, ConfigurationKeys.SessionIdleLockMinutes, ConfigurationKeys.SealedWarrantNotice,
+                     ConfigurationKeys.NibrsReportsCargoTheft, ConfigurationKeys.PasswordMinimumLength, ConfigurationKeys.SealedWarrantNotice,
                      ConfigurationKeys.JuvenileRestrictionRoles,
                  })
         {
@@ -149,23 +159,99 @@ public sealed class SettingLayerRulesTests
             Assert.Contains(SettingLayerRules.Problems(regional), p => p.Contains("takes the region layer", StringComparison.Ordinal));
         }
 
-        // A plain rule an agency would share with its region, and one whose agency check reads only the state.
+        // A plain rule an agency would share with its region, and one whose agency check reads only the state (its default
+        // differs by state, which is the next test's).
         foreach (var key in new[] { ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.PseudonymOnScreens })
-            Assert.Empty(SettingLayerRules.Problems(SettingsCatalog.Get(key) with { Layers = SettingLayers.Region | SettingLayers.Agency }));
+            Assert.DoesNotContain(SettingLayerRules.Problems(Regional(key)), p => p.Contains("(D5)", StringComparison.Ordinal));
     }
 
     /// <summary>
-    /// D8: a region may only tighten a bounded setting. The reader does not compare the two values yet, so until PR 5 builds
-    /// that limit no bounded setting may take the region layer: a region's looser value would be the agency's.
+    /// D36: a region stores no value equal to the product's default, so where a state's default differs, that default would
+    /// come back in the state's agencies in place of the value the region chose.
     /// </summary>
     [Fact]
-    public void No_bounded_setting_takes_the_region_layer_before_its_limit_is_built()
+    public void A_setting_whose_default_differs_by_state_may_not_take_the_region_layer_yet()
     {
-        var bounded = SettingsCatalog.All.Where(d => d.StricterIs is not null).ToList();
-        Assert.Contains(bounded, d => d.Key == ConfigurationKeys.SessionIdleLockMinutes);
-        Assert.All(bounded, d => Assert.Contains(
-            SettingLayerRules.Problems(d with { Layers = SettingLayers.Region | SettingLayers.Agency }),
-            p => p.Contains("(D8)", StringComparison.Ordinal)));
+        var age = SettingsCatalog.Get(ConfigurationKeys.AdultCriminalAge) with { Layers = SettingLayers.Region | SettingLayers.Agency };
+        Assert.Contains(SettingLayerRules.Problems(age), p => p.Contains("(D36)", StringComparison.Ordinal));
+        Assert.DoesNotContain(SettingLayerRules.Problems(age with { DefaultFor = _ => "18" }), p => p.Contains("(D36)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_setting_named_to_take_the_region_layer_despite_a_mark_is_one_that_has_it_with_a_reason()
+    {
+        Assert.All(SettingLayerRules.RegionDespiteMarks, named =>
+        {
+            var d = SettingsCatalog.Get(named.Key);
+            Assert.False(string.IsNullOrWhiteSpace(named.Value), named.Key);
+            Assert.NotEmpty(SettingLayerRules.RegionMarks(d));
+            Assert.True(SettingLayerRules.HeldByRegion(d), named.Key);
+        });
+    }
+
+    // ---- The region's value and its lock (D7 to D9) -------------------------------------------------------------------
+
+    /// <summary>
+    /// "A rule setting, step by step": which value an agency uses, for a plain rule and for one with a stricter way. The
+    /// citation's days to appear are at least 10 in Texas by law (its floor) and 10 by the product's default elsewhere; more
+    /// is stricter.
+    /// </summary>
+    [Theory]
+    // A plain rule: the region's until the agency has its own, or always once locked, whichever way the agency differs.
+    [InlineData(ConfigurationKeys.CaseStalledAfterDays, "TX", null, "14", false, "14", SettingSource.Region)]
+    [InlineData(ConfigurationKeys.CaseStalledAfterDays, "TX", "7", "14", false, "7", SettingSource.Agency)]
+    [InlineData(ConfigurationKeys.CaseStalledAfterDays, "TX", "7", "14", true, "14", SettingSource.Region)]
+    [InlineData(ConfigurationKeys.CaseStalledAfterDays, "TX", "14", "14", true, "14", SettingSource.Region)]
+    // A region's value no reader takes is skipped, its lock with it; so is the agency's.
+    [InlineData(ConfigurationKeys.CaseStalledAfterDays, "TX", "7", "soon", true, "7", SettingSource.Agency)]
+    [InlineData(ConfigurationKeys.CaseStalledAfterDays, "TX", "soon", "14", false, "14", SettingSource.Region)]
+    [InlineData(ConfigurationKeys.CaseStalledAfterDays, "TX", null, "soon", true, "30", SettingSource.Default)]
+    // A limit: a stricter or equal agency keeps its own under the lock, a looser one does not.
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "OK", "20", "14", true, "20", SettingSource.Agency)]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "OK", "14", "14", true, "14", SettingSource.Agency)]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "OK", "12", "14", true, "14", SettingSource.Region)]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "OK", "12", "14", false, "12", SettingSource.Agency)]
+    // A region's value looser than the agency's default never counts, so its lock stops nobody.
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "OK", null, "5", true, "10", SettingSource.Default)]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "OK", "7", "5", true, "7", SettingSource.Agency)]
+    // Under one state's floor: skipped there, and the law's own minimum is what the agency has.
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "TX", null, "5", true, "10", SettingSource.State)]
+    [InlineData(ConfigurationKeys.CitationMinimumDaysToAppearance, "TX", "5", "14", false, "14", SettingSource.Region)]
+    // "No limit" is the loosest value there is, however small its number.
+    [InlineData(ConfigurationKeys.ReleaseResponseDays, "OK", "0", "5", true, "5", SettingSource.Region)]
+    [InlineData(ConfigurationKeys.ReleaseResponseDays, "OK", "3", "5", true, "3", SettingSource.Agency)]
+    public void The_value_in_use_follows_the_regions_value_and_its_lock(
+        string key, string state, string? agencys, string regions, bool locked, string inUse, SettingSource source)
+    {
+        var d = SettingsCatalog.Get(key) with { Layers = SettingLayers.Region | SettingLayers.Agency };
+        Assert.Equal(new SettingInUse(inUse, source), d.InUse(agencys, new RegionSetting(key, regions, locked), Context(new StateProfile(state))));
+    }
+
+    /// <summary>
+    /// D8, for every setting with a stricter way and every value it takes: with a region's value an agency is never held to
+    /// something looser than without one, unless it chose so itself where the region left it free to.
+    /// </summary>
+    [Fact]
+    public void A_regions_value_never_loosens_a_bounded_setting()
+    {
+        var compared = 0;
+        foreach (var d in SettingsCatalog.All.Where(d => d.StricterIs is not null && d.Scope == SettingScope.Agency))
+        foreach (var state in new[] { StateProfile.Texas, Oklahoma })
+        {
+            var context = Context(state);
+            var values = SampleValues(d, state).Where(v => int.TryParse(d.Resolve(v, state), out _)).Distinct().ToList();
+            foreach (var regions in values)
+            foreach (var own in values.Append(null))
+            {
+                var without = int.Parse(d.InUse(own, context).Value!);
+                var locked = int.Parse(d.InUse(own, new RegionSetting(d.Key, regions, true), context).Value!);
+                var free = int.Parse(d.InUse(own, new RegionSetting(d.Key, regions, false), context).Value!);
+                Assert.True(d.IsAtLeastAsStrict(locked, without), $"{d.Key} in {state.Code}: agency \"{own}\", region \"{regions}\" locked: {without} became {locked}");
+                Assert.True(d.IsAtLeastAsStrict(free, without), $"{d.Key} in {state.Code}: agency \"{own}\", region \"{regions}\": {without} became {free}");
+                compared++;
+            }
+        }
+        Assert.True(compared > 100, $"only {compared} combinations were compared");
     }
 
     [Fact]
@@ -415,14 +501,14 @@ public sealed class SettingLayerRulesTests
     }
 
     /// <summary>
-    /// D15: until PR 5 the close rules are the region's alone, as they have been. A row an agency holds under one all the
-    /// same (a hand edit of the table, or a file from a newer version) neither loosens nor tightens anything.
+    /// D15: name linking is the region's alone, and so is the citation close rule until what it asks for is settled. A row an
+    /// agency holds under one all the same (a hand edit of the table, or a file from a newer version) neither loosens nor
+    /// tightens anything.
     /// </summary>
     [Theory]
-    [InlineData(ConfigurationKeys.MustCloseAllArrests)]
     [InlineData(ConfigurationKeys.MustCloseAllCitations)]
     [InlineData(ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier)]
-    public void An_agencys_row_under_a_region_value_is_not_read(string key)
+    public void An_agencys_row_under_a_value_only_the_region_holds_is_not_read(string key)
     {
         Assert.Equal("On", AgencySettings.From([new StoredSetting(key, "Off", null)], [new RegionSetting(key, "On")]).Effective(key));
         var none = AgencySettings.From([new StoredSetting(key, "On", null)]);
@@ -437,7 +523,8 @@ public sealed class SettingLayerRulesTests
     private static SettingDefinition Regional(string key)
     {
         var d = SettingsCatalog.Get(key) with { Layers = SettingLayers.Region | SettingLayers.Agency };
-        Assert.Empty(SettingLayerRules.Problems(d));
+        // How a value is resolved does not wait for what D36 has to settle first about where one is kept.
+        Assert.DoesNotContain(SettingLayerRules.Problems(d), p => !p.Contains("(D36)", StringComparison.Ordinal));
         return d;
     }
 

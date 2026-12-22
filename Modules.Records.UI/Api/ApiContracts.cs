@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.Configurations.Region;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Common.Paging;
@@ -666,6 +667,21 @@ public sealed class CalendarDateJsonConverter : JsonConverter<DateTime?>
 public sealed record SetSettingRequest(string? Value)
 {
     public SetAgencyConfigurationCommand ToCommand(string key) => new(key, Value!);
+}
+
+/// <summary>
+/// Body of <c>PUT /api/v1/region/settings/{key}</c> (roadmap 3.11): the region's value and whether it is locked. Both are
+/// asked for: a missing <c>locked</c> is refused, never taken as unlocked.
+/// </summary>
+public sealed record SetRegionSettingRequest(string? Value, bool? Locked)
+{
+    public SetRegionSettingCommand ToCommand(string key) => new(key, Value!, Locked);
+}
+
+/// <summary>Body of <c>POST /api/v1/region/settings/{key}/preview</c>: the change to preview, or neither for a reset.</summary>
+public sealed record PreviewRegionSettingRequest(string? Value, bool? Locked)
+{
+    public PreviewRegionSettingQuery ToQuery(string key) => new(key, Value, Locked);
 }
 
 /// <summary>Body of <c>PUT /api/v1/modules/{key}</c>. <paramref name="ExpectedVersion"/> is the version the list returned.</summary>

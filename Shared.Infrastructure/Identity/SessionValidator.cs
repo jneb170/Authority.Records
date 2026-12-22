@@ -97,7 +97,7 @@ public sealed class SessionValidator(
         if (session.Ended)
             return SessionCheck.Refused;
 
-        var limit = await limits.AbsoluteLimitAsync(session.AgencyIds, cancellationToken);
+        var limit = await limits.AbsoluteLimitAsync(session.LimitedBy, cancellationToken);
         if (time.GetUtcNow().UtcDateTime >= session.SignedInUtc + limit)
         {
             // Not the request's token: a client that goes away does not leave the session ended without its row.
@@ -109,7 +109,7 @@ public sealed class SessionValidator(
             return SessionCheck.Refused;
         }
 
-        var idle = await limits.IdleLockAsync(session.AgencyIds, cancellationToken);
+        var idle = await limits.IdleLockAsync(session.LimitedBy, cancellationToken);
         return await DecideLockAsync(session, idle, step);
     }
 
