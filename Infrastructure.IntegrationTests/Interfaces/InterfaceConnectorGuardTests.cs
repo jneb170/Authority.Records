@@ -96,7 +96,9 @@ public sealed class InterfaceConnectorGuardTests
         services.AddInterfaceConnectors();
         using var host = services.BuildServiceProvider();
 
-        Assert.Single(host.GetRequiredService<IInterfaceConnectorRegistry>().All);
+        var keys = host.GetRequiredService<IInterfaceConnectorRegistry>().All.Select(c => c.Descriptor.Key).ToList();
+        Assert.Equal(ConnectorTypes.Length, keys.Count);
+        Assert.Equal(keys.Count, keys.Distinct(StringComparer.Ordinal).Count());
     }
 
     [Fact]
@@ -127,6 +129,19 @@ public sealed class InterfaceConnectorGuardTests
         Assert.Contains(turned.Problems(), p => p.Contains("differs from the catalog"));
         Assert.Contains((LoopbackConnector.Declared with { ReachesRealSystem = true, NeedsAgreement = true }).Problems(),
             p => p.Contains("runs inside this server"));
+    }
+
+    [Fact]
+    public void Every_message_types_fields_are_checked_as_its_connector_is_registered()
+    {
+        Assert.All(InterfaceMessageTypes.All, t => Assert.Empty(t.FieldProblems()));
+
+        // A code field with no list would reach a mapping's crosswalk with nothing to translate into: refused.
+        var noList = TestFileConnector.Declared with
+        {
+            MessageTypes = [InterfaceMessageTypes.TestItemIn with { Fields = [new("kind", "Kind", InterfaceFieldKind.Code, MaxLength: 40)] }],
+        };
+        Assert.Contains(noList.Problems(), p => p == "the code field kind of test-item needs its list of codes");
     }
 
     private sealed class Declared(InterfaceConnectorDescriptor descriptor) : IInterfaceConnector

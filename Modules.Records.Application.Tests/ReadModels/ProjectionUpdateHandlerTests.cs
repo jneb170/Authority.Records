@@ -527,6 +527,8 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceStorageLocation> EvidenceStorageLocations => throw new NotImplementedException();
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceItem> EvidenceItems => throw new NotImplementedException();
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> EvidenceCustodyEvents => throw new NotImplementedException();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventory> EvidenceInventories => throw new NotImplementedException();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine> EvidenceInventoryLines => throw new NotImplementedException();
     public DbSet<Modules.Records.Domain.Entities.Organization.Shift> Shifts => throw new NotImplementedException();
     public DbSet<Modules.Records.Domain.Entities.Organization.Personnel> Personnel => throw new NotImplementedException();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => throw new NotImplementedException();

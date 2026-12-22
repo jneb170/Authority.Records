@@ -21,7 +21,7 @@ namespace Infrastructure.IntegrationTests.Interfaces;
 public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
 {
     [Fact]
-    public async Task A_message_read_is_held_until_mapping_exists_with_a_summary_that_names_no_content()
+    public async Task A_message_no_mapping_applies_to_is_held_with_a_summary_that_names_no_content()
     {
         var connection = await ConnectionAsync();
         var id = (await ReceiveAsync(connection)).MessageId;
@@ -30,7 +30,8 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
 
         var message = await MessageAsync(id);
         Assert.Equal(InterfaceMessageOutcome.Held, message.Outcome);
-        Assert.Equal(InterfaceHeldCause.NoMapping, message.HeldCause);
+        // The loopback's message type is not mapped (PR 4): nothing in this release applies it, which is not a missing mapping.
+        Assert.Equal(InterfaceHeldCause.NotApplied, message.HeldCause);
         Assert.Equal("1 item, 1 field read.", message.Summary);
         Assert.Equal(Now, message.ProcessedUtc);
         Assert.Null(message.ProcessingStartedUtc);

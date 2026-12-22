@@ -44,6 +44,8 @@ public sealed partial class RequestAuditCoverageTests
             "the user's own keyboard shortcuts, not a record",
         [typeof(Modules.Records.Application.Nibrs.Reports.RecheckNibrsReportsCommand)] =
             "a re-check of the accepted NIBRS reports the caller's work queue reaches, about no one record; each status it changes is its report's own change row",
+        [typeof(Modules.Records.Application.Evidence.Inventories.OpenEvidenceInventoryCommand)] =
+            "a new count of a storage location, which is the agency's set-up and not a record; the count's own change row names the location",
     };
 
     [Theory]

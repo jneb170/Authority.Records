@@ -437,6 +437,10 @@ public static class ApiProblems
         DomainException { Code: Modules.Records.Application.Evidence.Locations.EvidenceDefaults.ChangedMeanwhileCode } seeded =>
             Problem(StatusCodes.Status409Conflict, seeded.Code, "Changed meanwhile", seeded.Message),
 
+        // A second count of a location one is already open of (roadmap 1.11, D19): open it when that one is completed or cancelled.
+        DomainException { Code: Modules.Records.Application.Evidence.Inventories.EvidenceInventoryCodes.AlreadyOpen } counted =>
+            Problem(StatusCodes.Status409Conflict, counted.Code, "Count already open", counted.Message),
+
         // A link refused because of the incident (1.25 PR 8): which one, so a screen puts the message on that link.
         IncidentLinkRefusedException link => Problem(StatusCodes.Status422UnprocessableEntity, link.Code, "Refused", link.Message,
             new Dictionary<string, object?> { ["incidentId"] = link.IncidentId, ["incidentRecordNumber"] = link.IncidentRecordNumber }),

@@ -187,3 +187,70 @@ internal sealed class EvidenceCustodyEventConfiguration : IEntityTypeConfigurati
         builder.HasIndex(x => x.RecordedByUserId);
     }
 }
+
+/// <summary>
+/// The agency's inventories and audits (roadmap 1.11, D19): enums by name, a record number, and the row version as concurrency
+/// token, which every scan, completion and cancellation moves. Never deleted (<c>EvidenceAppendOnlyGuard</c>).
+/// </summary>
+internal sealed class EvidenceInventoryConfiguration : IEntityTypeConfiguration<EvidenceInventory>
+{
+    public void Configure(EntityTypeBuilder<EvidenceInventory> builder)
+    {
+        builder.ToTable("EvidenceInventories");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.RowVersion).IsConcurrencyToken();
+        // 70000 is left for the disposition requests (1.11 PR 5a).
+        builder.Property(x => x.RecordNumber)
+               .ValueGeneratedOnAdd()
+               .UseIdentityByDefaultColumn()
+               .HasIdentityOptions(startValue: 80000);
+        builder.HasIndex(x => x.RecordNumber).IsUnique();
+
+        builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(x => x.LocationPath).HasMaxLength(EvidenceCustodyEvent.PathMaxLength).IsRequired();
+        builder.Property(x => x.SubtreePath).HasMaxLength(EvidenceStorageLocation.PathMaxLength).IsRequired();
+        builder.Property(x => x.OpenedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
+        builder.Property(x => x.ConductorName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
+        builder.Property(x => x.WitnessName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
+        builder.Property(x => x.ClosedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength);
+        builder.Property(x => x.CancelReason).HasMaxLength(EvidenceInventory.ReasonMaxLength);
+
+        builder.HasOne<EvidenceStorageLocation>().WithMany().HasForeignKey(x => x.LocationId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => new { x.AgencyId, x.Status });
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId, x.OpenedAtUtc });
+    }
+}
+
+/// <summary>
+/// The lines of a count (roadmap 1.11, D19): insert-only rows, one sequence per count, flat columns. Not an aggregate: the
+/// jurisdiction and agency filters are added by hand in the context.
+/// </summary>
+internal sealed class EvidenceInventoryLineConfiguration : IEntityTypeConfiguration<EvidenceInventoryLine>
+{
+    public void Configure(EntityTypeBuilder<EvidenceInventoryLine> builder)
+    {
+        builder.ToTable("EvidenceInventoryLines");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Result).HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(x => x.TagNumber).HasMaxLength(EvidenceTags.MaxLength).IsRequired();
+        builder.Property(x => x.ItemStatus).HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.ItemLocationPath).HasMaxLength(EvidenceCustodyEvent.PathMaxLength);
+        builder.Property(x => x.ScannedLocationPath).HasMaxLength(EvidenceCustodyEvent.PathMaxLength);
+        builder.Property(x => x.RecordedByName).HasMaxLength(EvidenceCustodyEvent.NameMaxLength).IsRequired();
+
+        builder.HasOne<EvidenceInventory>().WithMany().HasForeignKey(x => x.EvidenceInventoryId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<EvidenceItem>().WithMany().HasForeignKey(x => x.EvidenceItemId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<EvidenceStorageLocation>().WithMany().HasForeignKey(x => x.ItemLocationId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<EvidenceStorageLocation>().WithMany().HasForeignKey(x => x.ScannedLocationId).OnDelete(DeleteBehavior.Restrict);
+
+        // One line per sequence number of a count, so of two scans at once one fails.
+        builder.HasIndex(x => new { x.EvidenceInventoryId, x.Sequence }).IsUnique();
+        // A tag's outcome is its last line's.
+        builder.HasIndex(x => new { x.EvidenceInventoryId, x.TagNumber, x.Sequence });
+        builder.HasIndex(x => new { x.JurisdictionId, x.AgencyId });
+    }
+}

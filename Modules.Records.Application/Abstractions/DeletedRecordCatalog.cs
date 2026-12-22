@@ -124,6 +124,8 @@ public static class DeletedRecordCatalog
         new("EvidenceStorageLocation", Kind.NotARecord, null, null, null, "An evidence storage location: deactivated, never deleted (1.11, D10)."),
         new("EvidenceItem", Kind.NotARecord, null, null, null,
             "An evidence item (1.11, D6): never deleted or soft deleted, the save refuses it; its custody ends by a disposition, and its chain of custody is insert-only."),
+        new("EvidenceInventory", Kind.NotARecord, null, null, null,
+            "An inventory or audit of a storage location (1.11, D19): cancelled or completed, never deleted or soft deleted, the save refuses it; its lines are insert-only."),
         new("Personnel", Kind.NotARecord, null, null, null, "Dated assignments: ended or cancelled, never deleted (1.3)."),
         new("NameNickname", Kind.NotARecord, null, null, null, "The jurisdiction's nickname table (William and Bill), not a name's own: pairs are switched off, never deleted."),
         new("RecordOutput", Kind.NotARecord, null, null, null, "The print and export log (1.7): never deleted."),
@@ -137,6 +139,10 @@ public static class DeletedRecordCatalog
             "An agency's set-up of an outside system (1G.0, D2): retired, never deleted (its delete refuses), seen by its administrators with its history."),
         new("InterfaceMessage", Kind.NotARecord, null, null, null,
             "A message to or from an outside system (1G.0, D8, D9): a log, never soft deleted (its delete refuses); its content goes after the agency's period, a test message after 7 days."),
+        new("InterfaceMapping", Kind.NotARecord, null, null, null,
+            "A version of a connection's mapping (1G.0 PR 4): never deleted (its delete refuses); a draft is discarded, a live version gives way to a later one."),
+        new("InterfaceCrosswalkEntry", Kind.NotARecord, null, null, null,
+            "A value of theirs in a connection's crosswalk and its answer (1G.0 PR 4, D9): never deleted (its delete refuses), answered instead."),
     ];
 
     /// <summary>The entry for <paramref name="type"/> (a CLR type name), or null when the type is not listed.</summary>

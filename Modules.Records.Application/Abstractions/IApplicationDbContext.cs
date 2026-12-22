@@ -91,6 +91,12 @@ public interface IApplicationDbContext
     DbSet<Domain.Entities.Interfaces.InterfaceMessage> InterfaceMessages => throw new NotSupportedException("This context has no interface messages.");
     /// <summary>A received message's content (D32), encrypted by the field protector, deleted after the agency's content period.</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceMessageContent> InterfaceMessageContents => throw new NotSupportedException("This context has no interface message content.");
+
+    DbSet<Domain.Entities.Interfaces.InterfaceMapping> InterfaceMappings => throw new NotSupportedException("This context has no interface mappings.");
+
+    DbSet<Domain.Entities.Interfaces.InterfaceCrosswalkEntry> InterfaceCrosswalkEntries => throw new NotSupportedException("This context has no interface crosswalks.");
+
+    DbSet<Domain.Entities.Interfaces.InterfaceMappingSample> InterfaceMappingSamples => throw new NotSupportedException("This context has no interface mapping samples.");
     /// <summary>Agency code groups for the custom report builder (1.28, D26).</summary>
     DbSet<ReportCodeGroup> ReportCodeGroups => throw new NotSupportedException("This context has no report code groups.");
     /// <summary>Media blotters and public statistics prepared for issue (1.21, D40). The default is for the application tests' contexts.</summary>
@@ -156,6 +162,12 @@ public interface IApplicationDbContext
 
     /// <summary>Evidence items' chains of custody (roadmap 1.11, D6): insert-only; the save refuses a change or a delete.</summary>
     DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceCustodyEvent> EvidenceCustodyEvents { get; }
+
+    /// <summary>The agency's inventories and audits of its evidence (roadmap 1.11, D19): never deleted, and never changed once closed.</summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventory> EvidenceInventories { get; }
+
+    /// <summary>The lines of those counts (roadmap 1.11, D19): insert-only; the save refuses a change or a delete.</summary>
+    DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine> EvidenceInventoryLines { get; }
     DbSet<Shift> Shifts { get; }
     DbSet<Personnel> Personnel { get; }
     DbSet<AgencySequenceCounter> AgencySequenceCounters { get; }

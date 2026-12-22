@@ -6,10 +6,10 @@ name: Accessibility
 # docs/assistant-config-only PRs skip the crawl; marking a draft PR ready triggers it via `ready_for_review`.
 #
 # To keep wall-clock time low on 2-vCPU runners, `publish` builds web/ and publishes Modules.Records.UI once
-# as a short-lived workflow artifact, and four parallel runners each start one isolated production-equivalent
+# as a short-lived workflow artifact, and six parallel runners each start one isolated production-equivalent
 # instance (scripts/run-local-demo.sh --fresh --no-publish: Production environment, PostgreSQL, seeded demo data)
 # to run `Accessibility (desktop)`, `Accessibility (phone)`, `Layout` (the layout rules alone at the touch laptop
-# and tablet profiles, roadmap 1.23) and `Front-end end-to-end tests` (`web/e2e`).
+# and tablet profiles, roadmap 1.23; two runners) and `Front-end end-to-end tests` (`web/e2e`; two shards).
 # `Accessibility crawl` aggregates their outcomes as the single required status check.
 #
 # Each crawl job signs in as a demo visitor and as the local admin and checks the main pages, including the
@@ -398,12 +398,22 @@ jobs:
   # Roadmap 1.23 (D5): the layout rules (scripts/demo-browser/layout-checks.js, R1 to R5) alone, on the /app/ page
   # states, at the touch laptop and both tablet profiles, in one theme. The desktop and phone jobs above run them too,
   # after axe. A finding layout-baseline.json does not cover fails it, and so does an entry that covers nothing here.
+  # The profiles are divided between two runners: a debt-list entry is judged per profile, so none is judged twice or
+  # skipped. A new layout-only profile goes in one of the two lists.
   layout:
-    name: Layout
+    name: Layout (${{ matrix.shard }}/2)
     needs: [changes, publish]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            viewports: laptop,tablet-landscape
+          - shard: 2
+            viewports: tablet-portrait
     steps:
       - uses: actions/checkout@v7
 
@@ -443,6 +453,7 @@ jobs:
 
       # The layout rules and the debt list's refusals against small pages, before the app starts.
       - name: Test the layout checks
+        if: matrix.shard == 1
         run: node --test scripts/demo-browser/*.test.js
 
       # PostgreSQL since the 1.6D cutover, as the demo host: the one on the runner image, as in Build & Test.
@@ -457,7 +468,7 @@ jobs:
 
       - name: Crawl (laptop and tablets, layout only)
         env:
-          A11Y_VIEWPORTS: laptop,tablet-landscape,tablet-portrait
+          A11Y_VIEWPORTS: ${{ matrix.viewports }}
           A11Y_CHECKS: layout
         run: node scripts/demo-browser/a11y.js
 
@@ -465,7 +476,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: a11y-report-layout
+          name: a11y-report-layout-${{ matrix.shard }}
           path: |
             ${{ env.DEMO_WORK_DIR }}/a11y/report.json
             ${{ env.DEMO_WORK_DIR }}/a11y/report.txt
@@ -479,13 +490,18 @@ jobs:
         if: always()
         run: scripts/run-local-demo.sh --stop || true
 
-  # The React app's Playwright end-to-end suite runs in parallel with the axe crawls on its own runner.
+  # The React app's Playwright end-to-end suite runs in parallel with the axe crawls, in two shards on runners of their own.
   e2e:
-    name: Front-end end-to-end tests
+    name: Front-end end-to-end tests (${{ matrix.shard }}/2)
     needs: [changes, publish]
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Two shards, split by spec file (Playwright's --shard), each with its own app and databases.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
 
@@ -535,17 +551,20 @@ jobs:
 
       - name: Front-end end-to-end tests
         working-directory: web
-        run: npx playwright test
+        run: npx playwright test --shard=${{ matrix.shard }}/2
 
       # The idle lock's screen (roadmap 1.5 PR 3b) needs the test clock, which only a Development host has
-      # (scripts/run-local-demo.sh --test-clock, Modules.Records.UI/Endpoints/TestClockEndpoints.cs): the run above skipped
+      # (scripts/run-local-demo.sh --test-clock, Modules.Records.UI/Endpoints/TestClockEndpoints.cs): the runs above skipped
       # web/e2e/session-lock.spec.ts. The same published app and databases, restarted as Development, for that spec alone.
+      # One shard is enough for this step: it names its spec, whichever shard the plain run listed it in.
       - name: Restart the app with the test clock
+        if: matrix.shard == 2
         env:
           DEMO_POSTGRES: ${{ steps.postgres.outputs.connection-string }}
         run: scripts/run-local-demo.sh --no-publish --test-clock
 
       - name: Session lock end-to-end tests (test clock)
+        if: matrix.shard == 2
         working-directory: web
         env:
           # Fail rather than skip if the host has no test clock.
@@ -556,7 +575,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-report
+          name: e2e-report-${{ matrix.shard }}
           path: |
             web/playwright-report
             web/test-results

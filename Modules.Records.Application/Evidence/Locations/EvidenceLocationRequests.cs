@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities.Evidence;
@@ -62,7 +63,7 @@ public sealed record UpdateEvidenceLocationCommand(
 
 /// <summary>
 /// Moves a location, with everything beneath it, under <paramref name="ParentId"/> or to the top (roadmap 1.11, D10). Refused
-/// while it or a location beneath it holds items. Returns the new version.
+/// while it or a location beneath it holds items, and while a count of it is open (D19). Returns the new version.
 /// </summary>
 [RequiresPermission(Permissions.EvidenceManage)]
 [Audited(AuditKind.Admin)]
@@ -132,6 +133,7 @@ internal static class EvidenceLocationRules
 {
     internal const string ChangedMeanwhile = "Someone else changed this location at the same time. Reload the locations and try again.";
     internal const string CodeTakenCode = "evidence-location.code-taken";
+    internal const string BeingCountedCode = "evidence-location.being-counted";
 
     public static Guid RequireAgency(ITenantProvider tenant)
     {
@@ -319,6 +321,18 @@ public sealed class MoveEvidenceLocationHandler(IApplicationDbContext db, ITenan
         if (parent?.Id == location.ParentId)
             return location.Version;
 
+        // No location is moved out of, into or within the ones being counted while a count is open (D19); a new one can still be added
+        // beneath them, since it is empty and what is put there meanwhile is scanned there. A count writes the token of its location
+        // and of those above it as it opens, and this writes the tokens of those above the old place and the new one, read before
+        // the check, so the two at once conflict.
+        var aboveIds = location.AncestorsAndSelf().Concat(parent?.AncestorsAndSelf() ?? []).Where(id => id != location.Id && id != parent?.Id).ToList();
+        var above = await db.EvidenceStorageLocations.Where(l => l.AgencyId == agencyId && aboveIds.Contains(l.Id)).ToListAsync(cancellationToken);
+        var counted = await EvidenceInventoryRules.OpenSubtreesAsync(db, agencyId, cancellationToken);
+        if (counted.Any(root => EvidenceInventory.Overlap(root, location.Path)
+                || (parent is not null && parent.Path.StartsWith(root, StringComparison.Ordinal))))
+            throw new DomainException(EvidenceLocationRules.BeingCountedCode,
+                "This location, one above or beneath it, or the one it would go under, is being counted. Move it when the count is completed or cancelled.");
+
         var descendants = await EvidenceLocationRules.DescendantsAsync(db, agencyId, location, cancellationToken);
         location.MoveTo(parent, descendants, await EvidenceLocationRules.HoldsItemsAsync(db, agencyId, location, cancellationToken));
         // The new parent is written too, so two moves that cross (X under Y while Y goes under X), each checked against the
@@ -326,6 +340,8 @@ public sealed class MoveEvidenceLocationHandler(IApplicationDbContext db, ITenan
         // or move of the parent saved meanwhile conflicts instead of leaving a stale path.
         if (parent is not null)
             db.TouchConcurrencyToken(parent);
+        foreach (var one in above)
+            db.TouchConcurrencyToken(one);
         await EvidenceLocationRules.SaveAsync(db, cancellationToken);
         return location.Version;
     }

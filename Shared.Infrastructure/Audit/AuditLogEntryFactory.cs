@@ -749,6 +749,21 @@ internal static partial class AuditLogEntryFactory
                 Truncate($"Evidence {notes.TagNumber}: notes changed.", AuditMessageMaxLength));
         }
 
+        // An inventory or audit of a storage location (1.11, D19): its kind and, completed, how many items had each outcome. Never a
+        // tag, which would tell the state of an item the audit reader may not see (D24), nor why it was cancelled.
+        if (domainEvent is EvidenceInventoryChangedDomainEvent count)
+        {
+            var discrepancies = (count.FoundElsewhere ?? 0) + (count.Unexpected ?? 0) + (count.UnknownTag ?? 0) + (count.Missing ?? 0);
+            var outcome = count.Change == EvidenceInventoryChanges.Completed
+                ? $": {count.Found} found, {count.FoundElsewhere} found elsewhere, {count.Unexpected} unexpected, {count.UnknownTag} unknown, "
+                  + $"{count.MovedDuringCount} moved during the count, {count.Missing} missing"
+                : "";
+            return new AuditLogMetadata(
+                discrepancies > 0 || count.Change == EvidenceInventoryChanges.Cancelled ? "Warning" : "Information",
+                "EvidenceInventory", count.Change,
+                Truncate($"Evidence {count.Kind.ToLowerInvariant()} {count.Change.ToLowerInvariant()} ({count.Expected} items expected){outcome}.", AuditMessageMaxLength));
+        }
+
         if (domainEvent is ShiftChangedDomainEvent shift)
         {
             return new AuditLogMetadata("Information", "Shift", shift.Change,
