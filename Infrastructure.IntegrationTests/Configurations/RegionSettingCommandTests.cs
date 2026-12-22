@@ -491,6 +491,22 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         Assert.Equal(new AgencyHotkeyDto(HotkeyActions.Save, "Alt+S", "Alt+G", SettingSource.Agency, Locked: false), page);
     }
 
+    /// <summary>The region coming round to an agency's keys does not make them the region's: only the agency takes its own away.</summary>
+    [Fact]
+    public async Task An_agencys_own_keys_stay_its_own_when_its_region_gives_the_same()
+    {
+        await SendAsync(AgencyA, new UpdateAgencyHotkeysCommand(null, null, "Alt+G", null));
+        await SetAsync(Save, "Alt+G", locked: false);
+
+        await SendAsync(AgencyA, new UpdateAgencyHotkeysCommand("Alt+B", null, "Alt+G", null));
+        Assert.Equal([(ConfigurationKeys.HotkeyNew, "Alt+B"), (Save, "Alt+G")], await AgencyRowsAsync(AgencyA));
+        await SendAsync(AgencyA, new UpdateAgencyHotkeysCommand("Alt+B", null, null, null));
+        Assert.Equal([(ConfigurationKeys.HotkeyNew, "Alt+B")], await AgencyRowsAsync(AgencyA));
+        // One it does not have as its own is no choice of its own.
+        await SendAsync(AgencyB, new UpdateAgencyHotkeysCommand(null, null, "Alt+G", null));
+        Assert.Empty(await AgencyRowsAsync(AgencyB));
+    }
+
     [Fact]
     public async Task A_locked_shortcut_is_refused_and_the_agencys_own_is_kept_for_later()
     {
@@ -558,7 +574,9 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(Guid.Empty, new UpdateAgencyHotkeysCommand("Alt+B", null, null, null)));
         await Assert.ThrowsAsync<InvalidOperationException>(() => SendAsync(Guid.Empty, new SetAgencyConfigurationCommand(Closes, "On")));
         Assert.Empty(await AgencyRowsAsync(Guid.Empty));
-        Assert.Equal(ClientHotkeysDto.Default.Save, (await SendAsync(Guid.Empty, new GetAgencyHotkeysQuery())).Single(h => h.Action == HotkeyActions.Save).InUse);
+        // The shortcuts page has nothing to offer there; the person still has shortcuts to press.
+        Assert.Empty(await SendAsync(Guid.Empty, new GetAgencyHotkeysQuery()));
+        Assert.Equal(ClientHotkeysDto.Default, (await SendAsync(Guid.Empty, new GetMyHotkeysQuery())).Agency);
     }
 
     // ---- Support ----

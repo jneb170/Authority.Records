@@ -440,8 +440,8 @@ crawl per page.
 ## Keyboard shortcuts
 
 The four hotkeys (New `Alt+N`, Modify `F2`, Save `Alt+S`, Release `Escape` by default)
-work in the shell the same way, read from the jurisdiction's bindings in
-`/agency/settings` (they are per jurisdiction, `HotkeyConfigService`), and are listed in a
+work in the shell the same way, read from the bindings in `/agency/settings` (the person's own, else
+their agency's, its region's or the product's: roadmaps 5.3 and 3.11), and are listed in a
 shortcut panel.
 
 The command palette (roadmap 2.5) opens on `Ctrl+K`, or `Cmd+K` on a Mac, and is listed on the header's "Go to…" button. It
@@ -475,7 +475,7 @@ session:
 - **`GET /api/v1/agency/settings`**: the signed-in user's agency's name, IANA time zone,
   state, time display format, how ambiguous and non-existent local times are handled
   (`AmbiguousLocalTime`, `NonexistentLocalTime`), the record and narrative lock timeouts,
-  the incident required fields, and the jurisdiction's hotkey bindings, each with its code
+  the incident required fields, and the hotkey bindings, each with its code
   default when unset. One read the other tracks extend with their modules' settings,
   instead of growing `/auth/me`. Signed in, no permission beyond that (the pages read the
   same values for any signed-in user); tenant from the principal.

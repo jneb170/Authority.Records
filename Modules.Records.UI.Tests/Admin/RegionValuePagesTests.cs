@@ -90,6 +90,61 @@ public sealed class RegionValuePagesTests : IDisposable
         Assert.Equal(new UpdateAgencyHotkeysCommand(null, "Alt+M", null, null), Assert.Single(_sender.Sent));
     }
 
+    /// <summary>The agency's own keys are its own also where the region gives the same, and can be taken away so it follows the region.</summary>
+    [Fact]
+    public void An_agencys_own_keys_that_equal_the_regions_can_be_removed()
+    {
+        _sender.Hotkeys[0] = _sender.Hotkeys[0] with { Source = SettingSource.Agency };
+        var page = _context.Render<HotkeySettings>();
+
+        page.FindAll("button").Single(b => b.GetAttribute("aria-label")?.StartsWith("Go back to Alt+B", StringComparison.Ordinal) == true).Click();
+        Button(page, "Save Changes").Click();
+
+        Assert.Equal(new UpdateAgencyHotkeysCommand(null, "Alt+M", null, null), Assert.Single(_sender.Sent));
+    }
+
+    /// <summary>A colleague changed another action while the page was open: a save here leaves theirs as they made it.</summary>
+    [Fact]
+    public void Saving_leaves_a_shortcut_changed_elsewhere_meanwhile_as_it_is_now()
+    {
+        _sender.Hotkeys[3] = _sender.Hotkeys[3] with { InUse = "Alt+X", Source = SettingSource.Agency };
+        var page = _context.Render<HotkeySettings>();
+        _sender.Hotkeys[0] = _sender.Hotkeys[0] with { InUse = "Alt+T", Source = SettingSource.Agency };
+        _sender.Hotkeys[1] = _sender.Hotkeys[1] with { InUse = "Alt+E", Source = SettingSource.Region };
+
+        page.FindAll("button").Single(b => b.GetAttribute("aria-label")?.StartsWith("Go back to Escape", StringComparison.Ordinal) == true).Click();
+        Button(page, "Save Changes").Click();
+
+        Assert.Equal(new UpdateAgencyHotkeysCommand("Alt+T", null, null, null), Assert.Single(_sender.Sent));
+    }
+
+    /// <summary>Recording the keys an action would have anyway is no choice; recording others is.</summary>
+    [Theory]
+    [InlineData("Alt+K", "Alt+K")]
+    [InlineData("alt+b", null)]
+    public void A_recorded_shortcut_is_saved_as_the_agencys_own(string pressed, string? sent)
+    {
+        _sender.Hotkeys[0] = _sender.Hotkeys[0] with { InUse = "Alt+T", Source = SettingSource.Agency };
+        _context.JSInterop.SetupModule("/js/keyCapture.js").Setup<string>("captureNextKey").SetResult(pressed);
+        var page = _context.Render<HotkeySettings>();
+
+        page.FindAll("button").Single(b => b.TextContent.Contains("Record a shortcut for New Record", StringComparison.Ordinal)).Click();
+        Button(page, "Save Changes").Click();
+
+        Assert.Equal(new UpdateAgencyHotkeysCommand(sent, "Alt+M", null, null), Assert.Single(_sender.Sent));
+    }
+
+    [Fact]
+    public void Somebody_working_in_no_agency_is_offered_nothing_the_server_would_refuse()
+    {
+        _sender.Hotkeys.Clear();
+
+        var page = _context.Render<HotkeySettings>();
+
+        Assert.Contains("Choose an agency first.", page.Find("[role=status].alert-info").TextContent, StringComparison.Ordinal);
+        Assert.Empty(page.FindAll("table, button"));
+    }
+
     // ---- Name linking ----
 
     [Fact]

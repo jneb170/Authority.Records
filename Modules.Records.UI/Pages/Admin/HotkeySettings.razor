@@ -47,6 +47,10 @@
 {
     <LoadingSpinner />
 }
+else if (_noAgency)
+{
+    <div class="alert alert-info" role="status">You are working in no agency, so there are no shortcuts to change here. Choose an agency first.</div>
+}
 else
 {
     <div class="card mb-4">
@@ -107,9 +111,9 @@ else
                                     <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => StartCapture(row)" disabled="@(_editing is not null && _editing != row.Saved.Action)">
                                         <i class="bi bi-record-circle me-1" aria-hidden="true"></i>Record<span class="visually-hidden"> a shortcut for @row.Label</span>
                                     </button>
-                                    @if (!HotkeyRules.Same(row.Pending, row.Saved.Inherited))
+                                    @if (row.Own is not null)
                                     {
-                                        <button class="btn btn-sm btn-outline-warning" @onclick="() => row.Pending = row.Saved.Inherited"
+                                        <button class="btn btn-sm btn-outline-warning" @onclick="row.RemoveOwn"
                                                 title="@($"Go back to {row.Saved.Inherited}")" aria-label="@($"Go back to {row.Saved.Inherited} for {row.Label}")">
                                             <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
                                         </button>
@@ -166,6 +170,7 @@ else
 
 @code {
     private bool _loading = true;
+    private bool _noAgency;
     private bool _saving;
     private bool _success;
     private string? _error;
@@ -178,8 +183,19 @@ else
         public AgencyHotkeyDto Saved { get; } = saved;
         public string Label { get; } = label;
         public string Icon { get; } = icon;
-        public string Pending { get; set; } = saved.InUse;
-        public bool Changed => !HotkeyRules.Same(Pending, Saved.InUse);
+
+        /// <summary>The agency's own keys as the page would save them; null when it would have what it inherits.</summary>
+        public string? Own { get; private set; } = OwnOf(saved);
+        public string Pending => Own ?? Saved.Inherited;
+        public bool Changed => !HotkeyRules.Same(Pending, Saved.InUse) || Own is null != OwnOf(Saved) is null;
+
+        public void RemoveOwn() => Own = null;
+
+        /// <summary>Keys the agency would have anyway are no choice of its own, unless they are its own already.</summary>
+        public void Choose(string keys) =>
+            Own = HotkeyRules.Same(keys, Saved.InUse) ? OwnOf(Saved) : HotkeyRules.Same(keys, Saved.Inherited) ? null : keys;
+
+        public static string? OwnOf(AgencyHotkeyDto? shortcut) => shortcut is { Source: SettingSource.Agency } ? shortcut.InUse : null;
     }
 
     private bool HasChanges => _rows.Any(r => r.Changed);
@@ -209,6 +225,9 @@ else
         try
         {
             var saved = (await Mediator.Send(new GetAgencyHotkeysQuery())).ToDictionary(h => h.Action);
+            _noAgency = saved.Count == 0;
+            if (_noAgency)
+                return;
             _rows =
             [
                 new Row(saved[HotkeyActions.Modify], "Modify / Edit", "bi-pencil-fill text-primary"),
@@ -244,7 +263,7 @@ else
         {
             var captured = await _captureModule.InvokeAsync<string>("captureNextKey");
             if (!string.IsNullOrWhiteSpace(captured))
-                row.Pending = captured;
+                row.Choose(captured);
         }
         catch { /* cancelled or JS error */ }
         finally
@@ -258,17 +277,7 @@ else
     private void ResetAll()
     {
         foreach (var row in _rows)
-            row.Pending = row.Saved.Inherited;
-    }
-
-    /// <summary>
-    /// The agency's own choice for the action; null for one that has what it inherits. Sent as null and not as the keys on the
-    /// page, so that a region's change made while the page was open is followed, not overridden by keys nobody here chose.
-    /// </summary>
-    private string? OwnChoice(string action)
-    {
-        var row = _rows.Single(r => r.Saved.Action == action);
-        return HotkeyRules.Same(row.Pending, row.Saved.Inherited) ? null : row.Pending;
+            row.RemoveOwn();
     }
 
     private async Task SaveAsync()
@@ -278,6 +287,12 @@ else
         _success = false;
         try
         {
+            // Only what was changed here is this person's to decide. The region, or a colleague, may have changed another action
+            // while the page was open, so the rest is sent as it is now and not as the page still shows it.
+            var now = (await Mediator.Send(new GetAgencyHotkeysQuery())).ToDictionary(h => h.Action);
+            string? OwnChoice(string action) =>
+                _rows.Single(r => r.Saved.Action == action) is { Changed: true } row ? row.Own : Row.OwnOf(now.GetValueOrDefault(action));
+
             await Mediator.Send(new UpdateAgencyHotkeysCommand(
                 New: OwnChoice(HotkeyActions.New),
                 Modify: OwnChoice(HotkeyActions.Modify),

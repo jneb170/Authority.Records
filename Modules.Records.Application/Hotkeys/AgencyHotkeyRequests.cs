@@ -15,7 +15,7 @@ namespace Modules.Records.Application.Hotkeys;
 // The agency's own shortcuts (roadmap 3.11, D15): what its people use unless they choose their own (HotkeyRequests). An
 // action the agency chose nothing for has its region's keys, else the product's.
 
-/// <summary>The four shortcuts of the agency the user works in, as its Keyboard shortcuts page shows them.</summary>
+/// <summary>The four shortcuts of the agency the user works in, as its Keyboard shortcuts page shows them; none for a user who works in none.</summary>
 [RequiresPermission(Permissions.AdminConfig)]
 [Audited(AuditKind.Reference)]
 public sealed record GetAgencyHotkeysQuery : IRequest<IReadOnlyList<AgencyHotkeyDto>>;
@@ -33,7 +33,10 @@ public sealed class GetAgencyHotkeysHandler(IApplicationDbContext db, ITenantPro
 {
     public async Task<IReadOnlyList<AgencyHotkeyDto>> Handle(GetAgencyHotkeysQuery request, CancellationToken cancellationToken)
     {
-        var settings = await MySettings.ReadAsync(db, tenant.GetAgencyId(), cancellationToken);
+        if (tenant.GetAgencyId() is var agencyId && agencyId == Guid.Empty)
+            return [];
+
+        var settings = await MySettings.ReadAsync(db, agencyId, cancellationToken);
         return
         [
             .. AgencyShortcuts.All.Select(s =>
@@ -47,8 +50,8 @@ public sealed class GetAgencyHotkeysHandler(IApplicationDbContext db, ITenantPro
 }
 
 /// <summary>
-/// Sets all four of the agency's shortcuts at once: keys the region or the product already gives, or none, are no choice of
-/// the agency's, which then follows its region. Refused for a shortcut the region locked, for keys that are not a shortcut
+/// Sets all four of the agency's shortcuts at once: none, or keys the region or the product already gives, are no choice of
+/// the agency's, which then follows its region. Keys it already has as its own stay its own, also when its region gives the same. Refused for a shortcut the region locked, for keys that are not a shortcut
 /// or that the browser keeps, and for keys two of the four would share.
 /// </summary>
 [RequiresPermission(Permissions.AdminConfig)]
@@ -115,7 +118,10 @@ public sealed class UpdateAgencyHotkeysHandler(IApplicationDbContext db, ITenant
     {
         var stored = settings.Row(setting)?.Value;
         var inherited = mine.Inherited(setting).Value!;
-        var wanted = string.IsNullOrWhiteSpace(asked) || HotkeyRules.Same(asked, inherited) ? null : setting.Canonical(asked);
+        var wanted = string.IsNullOrWhiteSpace(asked) ? null
+            : stored is not null && HotkeyRules.Same(asked, stored) ? stored
+            : HotkeyRules.Same(asked, inherited) ? null
+            : setting.Canonical(asked);
         var kept = stored is null ? wanted is null : wanted is not null && HotkeyRules.Same(stored, wanted);
 
         // Under a lock the agency's own keys are kept, not in use, until the lock is lifted (D7): nothing here takes them away.
