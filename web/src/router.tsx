@@ -10,6 +10,7 @@ import { homeBeforeLoad } from './layout/areas';
 import { NoScreensScreen } from './layout/NoScreensScreen';
 import { adminRoutes } from './features/admin/routes';
 import { agencyRoutes } from './features/agencies/routes';
+import { regionRoutes } from './features/region/routes';
 import { hotkeyRoutes } from './features/hotkeys/routes';
 import { narrativeTemplateRoutes } from './features/narrative-templates/routes';
 import { picklistRoutes } from './features/picklists/routes';
@@ -62,6 +63,7 @@ const routeTree = rootRoute.addChildren([
     ...relationshipRoutes,
     ...vehicleRoutes,
     ...agencyRoutes,
+    ...regionRoutes,
     ...hotkeyRoutes,
     ...narrativeTemplateRoutes,
     ...picklistRoutes,

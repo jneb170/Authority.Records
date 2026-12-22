@@ -1,6 +1,7 @@
 using Bunit;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
@@ -18,6 +19,7 @@ public sealed class ConfigurationsSetByTests : IDisposable
 {
     private readonly BunitContext _context = new();
     private readonly Fakes.SettingsService _settings = new();
+    private readonly AuditUser _user = new();
 
     public ConfigurationsSetByTests()
     {
@@ -25,6 +27,7 @@ public sealed class ConfigurationsSetByTests : IDisposable
         _context.Services.AddSingleton<IAgencyClock>(new Fakes.FakeClock());
         _context.Services.AddSingleton<IAgencyStateService>(new Fakes.TexasAgency());
         _context.Services.AddSingleton<ISender>(new Fakes.NoLogoSender());
+        _context.Services.AddSingleton<ICurrentUserContext>(_user);
     }
 
     public void Dispose() => _context.Dispose();
@@ -58,6 +61,19 @@ public sealed class ConfigurationsSetByTests : IDisposable
         var page = _context.Render<Modules.Records.UI.Pages.Admin.Configurations>();
 
         Assert.Equal(["Setting", "Value", "Set by", "Actions"], page.FindAll("thead th").Select(th => th.TextContent.Trim()));
+    }
+
+    [Theory]
+    [InlineData(Permissions.JurisdictionSettings, 1)]
+    [InlineData(Permissions.AdminConfig, 0)]
+    public void Only_a_region_administrator_is_pointed_to_the_regions_page(string permission, int links)
+    {
+        _user.Permissions = [permission];
+        _settings.View = new AgencySettingsView("TX", [], []);
+
+        var page = _context.Render<Modules.Records.UI.Pages.Admin.Configurations>();
+
+        Assert.Equal(links, page.FindAll("a[href='/app/region/settings']").Count);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using Bunit;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Queries.GetAgencySettings;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Transfer;
@@ -26,6 +27,7 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         _context.Services.AddSingleton<IAgencyClock>(new FakeClock());
         _context.Services.AddSingleton<IAgencyStateService>(new TexasAgency());
         _context.Services.AddSingleton<ISender>(new NoLogoSender());
+        _context.Services.AddSingleton<ICurrentUserContext>(new AuditUser());
     }
 
     public void Dispose() => _context.Dispose();
