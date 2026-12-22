@@ -42,7 +42,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - the notice for every agency (1.6 PR 5: `/installation/maintenance-notice`, and Super's `/installation/maintenance-notice/setting`)
 - the region's settings (3.11 PR 5: `/region/settings`, `/region/settings/{key}` and its `/preview`; a jurisdiction admin only)
 - the agency's modules
-- the agency's roles with the scope of each grant (1.3 PR 5: `/roles`, `/roles/{role}/grants`, `/roles/{role}/reset`; 1.3R PR 3a: custom and retired roles, `?includeRetired=`, `POST /roles`, `PUT /roles/{role}`, `/roles/{role}/retire` and `/reinstate`, `confirmRestrictedAccess` and the `confirmation-required`, `role-retired` and `role-in-use` codes)
+- the agency's roles with the scope of each grant (1.3 PR 5: `/roles`, `/roles/{role}/grants`, `/roles/{role}/reset`; 1.3R PR 3a: custom and retired roles, `?includeRetired=`, `POST /roles`, `PUT /roles/{role}`, `/roles/{role}/retire` and `/reinstate`, `confirmRestrictedAccess` and the `confirmation-required`, `role-retired` and `role-in-use` codes; 3.11 PR 10: the order of the roles and the settings of a role, `/roles/settings`, `/roles/order`, `/roles/{role}/settings/{key}`)
 - the record prints and list exports
 - NIBRS
 - NIBRS submissions (1.15 PR 6a: `/nibrs/due`, `/nibrs/submissions` with a submission's `items`, `results`, `file`, `discard`, `sent`, `withdrawal`, `responses`, `acceptance`, and an item's `outcome` and `state-copy`; 6b: the work queue's submission kinds, `/nibrs/queue/submitted`, and the NIBRS views' `lastSubmission`)

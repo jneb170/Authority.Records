@@ -15,6 +15,8 @@ using Modules.Records.Application.Hotkeys;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Application.Roles;
 using Modules.Records.Application.Roles.Commands.CreateAgencyRole;
+using Modules.Records.Application.Roles.Commands.ReinstateAgencyRole;
+using Modules.Records.Application.Roles.Commands.RetireAgencyRole;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
@@ -119,8 +121,8 @@ public sealed class RoleSettingsTests : MasterIndexHarness
         await RetireAsync(Reserve, retired: true);
         Assert.Equal((FirstList, SettingSource.Role), await HasAsync(Reserve, RoleNames.Officer));
         Assert.Contains((Reserve, Search, true), await RowsAsync());
-        var retired = await Assert.ThrowsAnyAsync<Exception>(() => GiveAsync(Reserve, Home));
-        Assert.Contains("retired", string.Concat(retired is ValidationException v ? string.Concat(Messages(v)) : retired.Message), StringComparison.OrdinalIgnoreCase);
+        await Assert.ThrowsAsync<RoleRetiredException>(() => GiveAsync(Reserve, Home));
+        await Assert.ThrowsAsync<RoleRetiredException>(() => TakeAwayAsync(Reserve));
         var seen = await RoleSettingsAsync();
         Assert.Equal((Reserve, "Reserve officer", true), (seen.Order[0].Role, seen.Order[0].Name, seen.Order[0].IsRetired));
 
@@ -409,13 +411,9 @@ public sealed class RoleSettingsTests : MasterIndexHarness
     private async Task RetireAsync(string key, bool retired)
     {
         await using var db = CreateDb();
-        var role = await db.AgencyRoles.SingleAsync(r => r.RoleName == key);
-        if (retired)
-            role.Retire(DateTime.UtcNow);
-        else
-            role.Reinstate();
-        await db.SaveChangesAsync();
-        Provider.GetRequiredService<IAgencyRolePermissions>().Invalidate(AgencyA);
+        var version = (await db.AgencyRoles.AsNoTracking().SingleAsync(r => r.RoleName == key)).Version;
+        ActInRole(RoleNames.Admin);
+        await (retired ? Send(new RetireAgencyRoleCommand(key, version)) : Send(new ReinstateAgencyRoleCommand(key, version, ConfirmRestrictedAccess: true)));
     }
 
     /// <summary>The audit rows of the changes of one kind, oldest first.</summary>
