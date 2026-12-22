@@ -140,6 +140,10 @@ public static class DeletedRecordCatalog
             "An agency's set-up of an outside system (1G.0, D2): retired, never deleted (its delete refuses), seen by its administrators with its history."),
         new("InterfaceMessage", Kind.NotARecord, null, null, null,
             "A message to or from an outside system (1G.0, D8, D9): a log, never soft deleted (its delete refuses); its content goes after the agency's period, a test message after 7 days."),
+        new("InterfaceMapping", Kind.NotARecord, null, null, null,
+            "A version of a connection's mapping (1G.0 PR 4): never deleted (its delete refuses); a draft is discarded, a live version gives way to a later one."),
+        new("InterfaceCrosswalkEntry", Kind.NotARecord, null, null, null,
+            "A value of theirs in a connection's crosswalk and its answer (1G.0 PR 4, D9): never deleted (its delete refuses), answered instead."),
     ];
 
     /// <summary>The entry for <paramref name="type"/> (a CLR type name), or null when the type is not listed.</summary>

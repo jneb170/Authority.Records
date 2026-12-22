@@ -30,6 +30,12 @@ public enum InterfaceMessageOutcome
 
     /// <summary>Our own error, after the agency's tries setting (<c>InterfaceSettings.SendTries</c>).</summary>
     Failed,
+
+    /// <summary>
+    /// A crosswalk answer said to skip it (a test call, D9's "skip this message"; PR 4): acknowledged and not applied. Never
+    /// "other": only an answer a person chose skips a message.
+    /// </summary>
+    Skipped,
 }
 
 /// <summary>Why a message is held (D9), so the monitor can group held messages by cause (PR 9).</summary>
@@ -40,13 +46,13 @@ public enum InterfaceHeldCause
     /// <summary>The connector could not read it.</summary>
     Unreadable,
 
-    /// <summary>No live mapping turns it into the message type yet (mapping is PR 4's).</summary>
+    /// <summary>Its connector is mapped and no mapping of its message type is live on the connection (PR 4).</summary>
     NoMapping,
 
-    /// <summary>A code the crosswalk has no answer for (PR 4).</summary>
+    /// <summary>A code the crosswalk has no answer for yet: the value is on the connection's unmatched list (PR 4).</summary>
     UnmatchedCode,
 
-    /// <summary>A field the message type needs is missing (PR 4).</summary>
+    /// <summary>A field the message type needs came out empty (PR 4).</summary>
     RequiredFieldMissing,
 
     /// <summary>The connection's connector is not in this release, or does not read messages.</summary>
@@ -57,6 +63,18 @@ public enum InterfaceHeldCause
 
     /// <summary>Its content was no longer kept when it came to be processed.</summary>
     ContentGone,
+
+    /// <summary>
+    /// A change of the mapping could not read a value (a date not in its pattern, a number out of range, a code that is not
+    /// one of ours) (PR 4).
+    /// </summary>
+    ValueNotRead,
+
+    /// <summary>
+    /// It was read (and mapped, where its connector is mapped), and nothing applies its message type in this release: the
+    /// call-for-service message is applied from PR 5a, a suggestion made from PR 5b (PR 4).
+    /// </summary>
+    NotApplied,
 }
 
 /// <summary>How one try at a message ended (<see cref="InterfaceMessageAttempt.Result"/>).</summary>
@@ -73,6 +91,9 @@ public enum InterfaceAttemptResult
     Suggested,
     Superseded,
     Held,
+
+    /// <summary>A crosswalk answer said to skip the message (PR 4).</summary>
+    Skipped,
 }
 
 /// <summary>
@@ -318,6 +339,16 @@ public sealed class InterfaceMessage : AggregateRoot, IMultiTenant, IAgencyOwned
         if (cause == InterfaceHeldCause.None || !Enum.IsDefined(cause))
             throw new ArgumentException("A held message says why.", nameof(cause));
         End(InterfaceMessageOutcome.Held, InterfaceAttemptResult.Held, cause, reason, summary, mappingVersion, nowUtc);
+    }
+
+    /// <summary>
+    /// The try ends with the message skipped, because a crosswalk answer a person chose said so for one of its codes (D9's
+    /// "skip this message", PR 4), with <paramref name="reason"/> in plain words and the mapping version it used.
+    /// </summary>
+    public void Skip(string reason, string? summary, int? mappingVersion, DateTime nowUtc)
+    {
+        EnsureTrying();
+        End(InterfaceMessageOutcome.Skipped, InterfaceAttemptResult.Skipped, InterfaceHeldCause.None, reason, summary, mappingVersion, nowUtc);
     }
 
     /// <summary>
