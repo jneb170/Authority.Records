@@ -3,8 +3,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Calls;
+using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Release.Requests;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Interfaces;
 using Shared.Infrastructure.CourtOrderRegister;
 
@@ -131,6 +134,35 @@ public sealed class CourtOrderTextRestoreTests : CourtOrderRestoreHarness
 
         Assert.Equal("[redacted] is on the roof.", await RemarksAsync());
         Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+    }
+
+    /// <summary>A request the person made went whole with the records it was about, so it goes whole again, and leaves no decision about its text.</summary>
+    [Fact]
+    public async Task A_request_that_was_deleted_and_came_back_is_deleted_again()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var request = (await Send(new LogReleaseRequestCommand("Marlowe Quillfeather", null, null, ReleaseRequests.Media, ReleaseRequests.Email,
+            "My own report, please.", DateTime.UtcNow.AddMinutes(-5), IncidentIds: [r.IncidentId]))).Id;
+        await DeliverOutboxAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.IncidentRecord, r.IncidentId), (CourtOrders.ArrestRecord, r.ArrestId));
+        var review = await TextsAsync(orderId);
+        var text = Assert.Single(review.Texts);
+        await Send(new DeleteCourtOrderTextRequestCommand(orderId, review.ScopeVersion, text.ItemId, text.Digest, text.DecisionVersion));
+        BackUp();
+        await CarryOutAsync(orderId);
+        Assert.Empty(await TracesAsync([request], MayNameIt));
+        await RestoreAsync();
+        await using (var db = CreateDb())
+            Assert.Equal((1, 1), (await db.ReleaseRequests.CountAsync(), await db.CourtOrderTextReviews.CountAsync()));
+
+        Assert.Equal(new CourtOrderRestoreReport(Entries: 2, RemovedAgain: 2, Unresolved: 0, Held: 0, Damaged: 0), await CheckAsync());
+
+        Assert.Empty(await TracesAsync([request, r.IncidentId, r.ArrestId], MayNameIt));
+        await using (var db = CreateDb())
+            Assert.Equal((0, 0), (await db.ReleaseRequests.CountAsync(), await db.CourtOrderTextReviews.CountAsync()));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        Assert.Equal(new CourtOrderRestoreReport(2, 0, 0, 0, 0), await CheckAsync());
     }
 
     /// <summary>A report goes on being written after an order: that is no restored backup, and nobody is told of one.</summary>

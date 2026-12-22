@@ -3,9 +3,12 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.Cases.Commands.OpenCase;
+using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
@@ -28,11 +31,14 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
 {
     private readonly TestFieldKeys _keys = new();
+    private readonly AuditWriterSwitch _writer = new();
 
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);
         services.AddSingleton<IFieldProtector>(_ => _keys.Protector);
+        services.AddScoped<IAuditWriter>(sp => _writer.Around(
+            new ScopedAuditWriter(sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<AuditDisplayNameCache>())));
     }
 
     public override void Dispose()
@@ -182,19 +188,20 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
     {
         var r = await WithoutTextArrestAsync();
         await Send(new SaveNameAliasCommand(r.NameId, null, null, "Wexcombe", "Mo", null));
-        const string text = "Quillfeather, also Mo Wexcombe, born 04/12/1990, met Benedek Bystander at bystander@example.org. QUILLFEATHER left.";
+        const string text = "Quillfeather, also Mo Wexcombe, born 04/12/1990, met Benedek Bystander at bystander@example.org. QUILLFEATHER left "
+            + "and wrote from marlowe.quillfeather@example.org.";
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", text));
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
         var content = Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Content");
-        Assert.Equal(["Quillfeather", "Mo Wexcombe", "04/12/1990", "QUILLFEATHER"], Marked(content));
+        Assert.Equal(["Quillfeather", "Mo Wexcombe", "04/12/1990", "QUILLFEATHER", "marlowe.quillfeather@example.org"], Marked(content));
         Assert.Empty(Marked(Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Title")));
 
         // A mark on a number or another name says that it is this person's: a clerk who may not read name records is shown what the order itself
         // says of them, and no more.
         ActWith(Clerk.Where(p => p != Permissions.NameRead).ToHashSet());
         content = Assert.Single((await TextsAsync(orderId)).Texts, t => t.Field == "Content");
-        Assert.Equal(["Quillfeather", "QUILLFEATHER"], Marked(content).Except(["04/12/1990"]));
+        Assert.Equal(["Quillfeather", "QUILLFEATHER", "marlowe.quillfeather@example.org"], Marked(content).Except(["04/12/1990"]));
     }
 
     /// <summary>What only a record the clerk cannot open says of the person is not given away by a mark on a report they can.</summary>
@@ -422,6 +429,65 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         var said = JsonSerializer.Serialize(rows);
         Assert.All((string[])[r.IncidentId.ToString(), r.ArrestId.ToString(), text.ItemId.ToString(), text.Digest, decided.DecisionVersion.ToString()!, "Quillfeather"],
             s => Assert.DoesNotContain(s, said, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// 1.3 D22 and 1.27: that a restricted report was opened, and that a victim was seen by their true name, is always in the trail, on a row of
+    /// the report's own. D25: nothing there says that an order reached it.
+    /// </summary>
+    [Fact]
+    public async Task What_the_review_opens_of_a_restricted_or_protected_report_is_on_the_reports_own_trail()
+    {
+        var restricted = await WithoutTextArrestAsync();
+        await DescribeAsync(restricted.IncidentId, "Quillfeather ran.");
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, restricted.IncidentId, RestrictionCategories.Sensitive, "Officer involved."));
+        var protecting = await ArrestAsync("AR-26-CO2", "Fennimore", "Odo");
+        await WithoutTextAsync(protecting.IncidentId);
+        await DescribeAsync(protecting.IncidentId, "Alma Pseudovictim saw Fennimore.");
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1990, 4, 2));
+        var involvement = await Send(new LinkNameInvolvementCommand(
+            InvolvementOwnerTypes.Incident, protecting.IncidentId, victim, await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        var plain = await ArrestAsync("AR-26-CO3", "Larkspur", "Ida");
+        await WithoutTextAsync(plain.IncidentId);
+        await DescribeAsync(plain.IncidentId, "Larkspur ran.");
+        var orderId = await ConfirmedAsync(
+            (CourtOrders.ArrestRecord, restricted.ArrestId), (CourtOrders.ArrestRecord, protecting.ArrestId), (CourtOrders.ArrestRecord, plain.ArrestId));
+        await using (var db = CreateDb())
+            await db.AuditLogReadModels.ExecuteDeleteAsync();
+
+        // Only the reports' own rows fail: the order's would refuse the review by itself.
+        foreach (var name in new[] { IRestrictedRecordAccessLog.Opened, nameof(GetIncidentByIdQuery) })
+        {
+            _writer.Fails = e => e.EventType == name;
+            await Assert.ThrowsAsync<AuditUnavailableException>(() => TextsAsync(orderId));
+        }
+        _writer.Fails = _ => false;
+        await using (var db = CreateDb())
+            await db.AuditLogReadModels.ExecuteDeleteAsync();
+
+        // The three descriptions, and the reason for the restriction.
+        Assert.Equal(["Incidents", "Incidents", "Incidents", "RecordRestrictionLedger"],
+            (await TextsAsync(orderId)).Texts.Select(t => t.Store).Order(StringComparer.Ordinal));
+
+        await using var after = CreateDb();
+        var rows = await after.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).AsNoTracking().ToListAsync();
+        var opened = Assert.Single(rows, x => x.EventType == IRestrictedRecordAccessLog.Opened);
+        Assert.Equal((restricted.IncidentId, nameof(GetIncidentByIdQuery), (Guid?)UserA),
+            (Assert.Single(Named(opened))!.Value, opened.RequestName!, opened.UserId));
+        var seen = Assert.Single(rows, x => x.EventType == nameof(GetIncidentByIdQuery));
+        Assert.Equal(2, seen.Subjects.Count);
+        Assert.Contains((Guid?)protecting.IncidentId, Named(seen));
+        var order = Assert.Single(rows, x => x.RequestName == nameof(GetCourtOrderTextReviewQuery));
+        Assert.Equal([orderId], Named(order));
+        Assert.Equal(3, rows.Count);
+        Assert.All([opened, seen], x =>
+        {
+            Assert.NotEqual(order.CorrelationId, x.CorrelationId);
+            var said = JsonSerializer.Serialize(x);
+            Assert.DoesNotContain("ourt order", said, StringComparison.Ordinal);
+            Assert.DoesNotContain(orderId.ToString(), said, StringComparison.OrdinalIgnoreCase);
+        });
     }
 
     /// <summary>What a clerk could not open where it stands is not shown to them here: it waits for one who can, and is only counted.</summary>

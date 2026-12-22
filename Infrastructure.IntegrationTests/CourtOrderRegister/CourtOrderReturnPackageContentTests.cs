@@ -49,24 +49,13 @@ namespace Infrastructure.IntegrationTests.CourtOrderRegister;
 /// </summary>
 public sealed class CourtOrderReturnPackageContentTests : CourtOrderCarryOutHarness
 {
-    private readonly WriterSwitch _writer = new();
+    private readonly AuditWriterSwitch _writer = new();
 
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);
-        services.AddScoped<IAuditWriter>(sp => new SwitchedWriter(
-            new ScopedAuditWriter(sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<AuditDisplayNameCache>()), _writer));
-    }
-
-    private sealed class WriterSwitch
-    {
-        public Func<AuditAccessEntry, bool> Fails { get; set; } = _ => false;
-    }
-
-    private sealed class SwitchedWriter(IAuditWriter inner, WriterSwitch state) : IAuditWriter
-    {
-        public Task WriteAsync(AuditAccessEntry entry, CancellationToken cancellationToken) =>
-            state.Fails(entry) ? throw new InvalidOperationException("The audit store is unavailable.") : inner.WriteAsync(entry, cancellationToken);
+        services.AddScoped<IAuditWriter>(sp => _writer.Around(
+            new ScopedAuditWriter(sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<AuditDisplayNameCache>())));
     }
 
     private static string Text(IEnumerable<ReportSection> sections) =>

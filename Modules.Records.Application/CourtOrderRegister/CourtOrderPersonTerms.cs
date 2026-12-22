@@ -68,15 +68,23 @@ internal sealed partial class CourtOrderPersonTerms
 
     /// <summary>
     /// Where the text says one of them. The finder also marks what any release copy withholds of anybody, a victim's e-mail address
-    /// among it: that is not this person's, so it is left out.
+    /// among it: that is not this person's, so it is left out, unless their name is in it.
     /// </summary>
     public IReadOnlyList<CourtOrderTextSpan> In(string text)
     {
-        var anybodys = ReleaseSpanFinder.Find(text, _state, [], []).Select(s => (s.Start, s.Length)).ToHashSet();
+        // An address hides the name in it from the finder, which marks it whole: looked for without its sign, the name is found. A mark is only
+        // where to look first, so one text has no more of them than a decision can take.
+        var plain = text.Replace('@', ' ');
+        var anybodys = ReleaseSpanFinder.Find(plain, _state, [], []).Select(s => (s.Start, s.Length)).ToHashSet();
         var own = _identifiers.Select(i => Digits(i.Value)).Where(d => d.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return ReleaseSpanFinder.Find(text, _state, _terms, _identifiers)
+        var theirs = ReleaseSpanFinder.Find(plain, _state, _terms, _identifiers)
             .Where(s => !anybodys.Contains((s.Start, s.Length)) || own.Contains(Digits(text.Substring(s.Start, s.Length))))
-            .Select(s => new CourtOrderTextSpan(s.Start, s.Length)).ToList();
+            .Select(s => new CourtOrderTextSpan(s.Start, s.Length)).Take(CourtOrderTexts.MaxSpans / 2).ToList();
+        if (theirs.Count == 0)
+            return [];
+        var whole = ReleaseSpanFinder.Find(text, _state, [], []).Select(s => new CourtOrderTextSpan(s.Start, s.Length))
+            .Where(w => text.AsSpan(w.Start, w.Length).Contains('@') && theirs.Any(t => t.Start < w.End && w.Start < t.End));
+        return CourtOrderTexts.Normalize(text, [.. theirs, .. whole]);
     }
 
     /// <summary>

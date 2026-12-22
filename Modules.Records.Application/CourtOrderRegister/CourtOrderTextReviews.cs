@@ -3,7 +3,13 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Calls;
+using Modules.Records.Application.Cases.Queries.GetCaseById;
+using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.FieldContacts.Queries;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
@@ -110,18 +116,48 @@ public sealed class DeleteCourtOrderTextRequestValidator : AbstractValidator<Del
     public DeleteCourtOrderTextRequestValidator() => CourtOrderTextReading.Decision(this);
 }
 
-public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading)
+public sealed class GetCourtOrderTextReviewHandler(CourtOrderTextReading reading, CourtOrderRecordTrail trail)
     : IRequestHandler<GetCourtOrderTextReviewQuery, CourtOrderTextReviewDto>
 {
     public async Task<CourtOrderTextReviewDto> Handle(GetCourtOrderTextReviewQuery request, CancellationToken cancellationToken)
     {
         var read = await reading.ReadAsync(request.Id, scopeVersion: null, cancellationToken);
+        await RecordShownAsync(read, cancellationToken);
         return new CourtOrderTextReviewDto(
             read.Order.ScopeVersion,
             read.Texts.Count(t => !t.Text.Reviewed && !t.Readable),
             read.Texts.Where(t => t.Readable).Select(t => Dto(read, t)).OrderBy(t => t.Line).ThenBy(t => t.Store, StringComparer.Ordinal)
                 .ThenBy(t => t.Records.Select(r => r.Id).FirstOrDefault()).ThenBy(t => t.Field, StringComparer.Ordinal).ThenBy(t => t.ItemId).ToList());
     }
+
+    /// <summary>
+    /// A restricted report whose texts are shown here was opened, and a victim named in one was seen by their true name: both are always in the
+    /// trail, on rows of the report's own (<see cref="CourtOrderRecordTrail"/>), as when the return package shows them.
+    /// </summary>
+    private async Task RecordShownAsync(CourtOrderTextsRead read, CancellationToken cancellationToken)
+    {
+        foreach (var of in read.Texts.Where(t => t.Readable).SelectMany(t => t.Text.Records.Select(r => (Record: r, t.Text.Text))).GroupBy(x => x.Record, x => x.Text))
+        {
+            if (!OpenedAs.TryGetValue(of.Key.Table, out var opened))
+                continue; // no restriction and no victim's pseudonym is kept on one of these
+            var scope = trail.OpenScope();
+            using (AuditScope.Enter(scope))
+                foreach (var text in of)
+                    read.Screens.GetValueOrDefault(of.Key)?.TextWithCodes(text, []);
+            await trail.RecordOpenAsync(AuditSubject.ById(opened.Subject, of.Key.Id), (opened.Request, AuditKind.View), scope, cancellationToken);
+        }
+    }
+
+    /// <summary>The records that can be restricted, or have a victim with a pseudonym, and the read that opens each.</summary>
+    private static readonly IReadOnlyDictionary<string, (string Subject, string Request)> OpenedAs = new Dictionary<string, (string, string)>(StringComparer.Ordinal)
+    {
+        ["Incidents"] = (AuditSubjects.Incident, nameof(GetIncidentByIdQuery)),
+        ["Arrests"] = (AuditSubjects.Arrest, nameof(GetArrestByIdQuery)),
+        ["Citations"] = (AuditSubjects.Citation, nameof(GetCitationByIdQuery)),
+        ["Cases"] = (AuditSubjects.Case, nameof(GetCaseByIdQuery)),
+        ["FieldContacts"] = (AuditSubjects.FieldContact, nameof(GetFieldContactByIdQuery)),
+        ["CallsForService"] = (AuditSubjects.CallForService, nameof(GetCallQuery)),
+    };
 
     private static CourtOrderTextDto Dto(CourtOrderTextsRead read, CourtOrderReadText t)
     {
@@ -178,8 +214,10 @@ public sealed class DeleteCourtOrderTextRequestHandler(CourtOrderTextReading rea
 /// <summary>One text the review found, and whether the caller may read it.</summary>
 internal sealed record CourtOrderReadText(Guid ItemId, CourtOrderText Text, bool Readable);
 
+/// <param name="Screens">For each record a text belongs to, the victims with a pseudonym on its incidents.</param>
 internal sealed record CourtOrderTextsRead(
-    CourtOrder Order, IReadOnlyList<CourtOrderReadText> Texts, IReadOnlyDictionary<Guid, CourtOrderTextReview> Reviews, CourtOrderPersonTerms Terms)
+    CourtOrder Order, IReadOnlyList<CourtOrderReadText> Texts, IReadOnlyDictionary<Guid, CourtOrderTextReview> Reviews, CourtOrderPersonTerms Terms,
+    IReadOnlyDictionary<(string Table, Guid Id), ScreenSubstitution> Screens)
 {
     private readonly List<Guid> _lines = Order.ScopeLines.OrderBy(l => l.AddedAtUtc).ThenBy(l => l.Id).Select(l => l.Id).ToList();
 
@@ -233,10 +271,10 @@ public sealed class CourtOrderTextReading(
         var reviews = await db.CourtOrderTextReviews.AsNoTracking().Where(r => r.OrderId == order.Id).ToDictionaryAsync(r => r.Id, cancellationToken);
         // Outside system mode: what follows is what this caller may open. A text found through a line whose record they may not open is not
         // shown either: it would tell them which report that record is on (D25).
-        var readable = await ReadableAsync(access, texts, cancellationToken);
+        var (readable, screens) = await ReadableAsync(access, texts, cancellationToken);
         return new CourtOrderTextsRead(
             order, texts.Select((t, i) => new CourtOrderReadText(
-                CourtOrderTextReview.IdOf(order.Id, t.Store, t.RowId, t.Field), t, readable[i] && readableLines.Contains(t.LineId))).ToList(), reviews, terms);
+                CourtOrderTextReview.IdOf(order.Id, t.Store, t.RowId, t.Field), t, readable[i] && readableLines.Contains(t.LineId))).ToList(), reviews, terms, screens);
     }
 
     /// <param name="check">Refuses the decision, or gives the digest of what it is about and the spans it takes out.</param>
@@ -331,7 +369,8 @@ public sealed class CourtOrderTextReading(
     /// kind of text asks besides, and none is an incident with a victim whose name is kept from them (1.27): prose can say who they are
     /// without the name. One that belongs to no record with a rule of its own is only for somebody no restriction keeps from anything.
     /// </summary>
-    private async Task<IReadOnlyList<bool>> ReadableAsync(RecordAccess access, IReadOnlyList<CourtOrderText> texts, CancellationToken cancellationToken)
+    private async Task<(IReadOnlyList<bool> Readable, IReadOnlyDictionary<(string Table, Guid Id), ScreenSubstitution> Screens)> ReadableAsync(
+        RecordAccess access, IReadOnlyList<CourtOrderText> texts, CancellationToken cancellationToken)
     {
         var records = texts.SelectMany(t => t.Records).Distinct().ToList();
         var open = new HashSet<(string Table, Guid Id)>();
@@ -345,11 +384,12 @@ public sealed class CourtOrderTextReading(
         }
 
         var pseudonyms = await ScreenPseudonyms.LoadAsync(db, currentUser, incidents.Values.SelectMany(i => i), cancellationToken);
-        return texts.Select(t =>
+        var readable = texts.Select(t =>
             (t.Records.Count > 0 ? t.Records.All(open.Contains) : access.ReadsAgencyWide && access.QualifiesForEveryCategory)
             && Asks.TryGetValue(t.Store, out var asks) && asks.All(currentUser.HasPermission)
             && pseudonyms.For(t.Records.SelectMany(r => incidents.GetValueOrDefault(r, []))) is { } shown && (shown.SeesTrueName || shown.IsNothing))
             .ToList();
+        return (readable, incidents.ToDictionary(i => i.Key, i => pseudonyms.For(i.Value)));
     }
 
     /// <summary>The incidents whose victims a record's own screen protects, as that screen finds them.</summary>
