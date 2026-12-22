@@ -1,5 +1,6 @@
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Tests.Infrastructure;
 using Modules.Records.Domain.Common;
 
@@ -148,8 +149,22 @@ public sealed class SettingLayerRulesTests
         }
 
         // A plain rule an agency would share with its region, and one whose agency check reads only the state.
-        foreach (var key in new[] { ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.CitationMinimumDaysToAppearance })
+        foreach (var key in new[] { ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.PseudonymOnScreens })
             Assert.Empty(SettingLayerRules.Problems(SettingsCatalog.Get(key) with { Layers = SettingLayers.Region | SettingLayers.Agency }));
+    }
+
+    /// <summary>
+    /// D8: a region may only tighten a bounded setting. The reader does not compare the two values yet, so until PR 5 builds
+    /// that limit no bounded setting may take the region layer: a region's looser value would be the agency's.
+    /// </summary>
+    [Fact]
+    public void No_bounded_setting_takes_the_region_layer_before_its_limit_is_built()
+    {
+        var bounded = SettingsCatalog.All.Where(d => d.StricterIs is not null).ToList();
+        Assert.Contains(bounded, d => d.Key == ConfigurationKeys.SessionIdleLockMinutes);
+        Assert.All(bounded, d => Assert.Contains(
+            SettingLayerRules.Problems(d with { Layers = SettingLayers.Region | SettingLayers.Agency }),
+            p => p.Contains("(D8)", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -344,14 +359,15 @@ public sealed class SettingLayerRulesTests
     }
 
     /// <summary>
-    /// D9: a region that spans states sets one number, and each agency's own state judges it. Texas sets a floor of 10 days
-    /// to a citation's appearance, so a region's 5 is not a Texas agency's, and the region's lock on it does not take away
-    /// the stricter number that agency chose; an agency outside Texas has the region's 5.
+    /// D9: a region that spans states sets one value, and each agency's own state judges it. Texas has an agency show a
+    /// victim's pseudonym on all its own records, so a region's Off is not a Texas agency's, and neither is its lock; an
+    /// agency outside Texas has the region's Off.
     /// </summary>
     [Fact]
-    public void A_regions_value_under_an_agencys_state_floor_is_skipped_for_that_agency_with_its_lock()
+    public void A_regions_value_an_agencys_state_refuses_is_skipped_for_that_agency_with_its_lock()
     {
-        var d = Regional(ConfigurationKeys.CitationMinimumDaysToAppearance);
+        const string On = PseudonymScreens.On, Off = PseudonymScreens.Off;
+        var d = Regional(ConfigurationKeys.PseudonymOnScreens);
         SettingInUse InUse(string state, string? agency, string region, bool locked)
         {
             var settings = Settings(state, d, agency, region, locked);
@@ -359,20 +375,21 @@ public sealed class SettingLayerRulesTests
             return settings.InUse(d, Context(settings.State));
         }
 
-        Assert.Equal(new SettingInUse("10", SettingSource.State), InUse(UsStates.Texas, null, "5", locked: false));
-        Assert.Equal(new SettingInUse("10", SettingSource.State), InUse(UsStates.Texas, null, "5", locked: true));
-        Assert.Equal(new SettingInUse("21", SettingSource.Agency), InUse(UsStates.Texas, "21", "5", locked: true));
-        Assert.Equal(new SettingInUse("14", SettingSource.Region), InUse(UsStates.Texas, "21", "14", locked: true));
+        Assert.Equal(new SettingInUse(On, SettingSource.State), InUse(UsStates.Texas, null, Off, locked: false));
+        Assert.Equal(new SettingInUse(On, SettingSource.State), InUse(UsStates.Texas, null, Off, locked: true));
+        Assert.Equal(new SettingInUse(On, SettingSource.Agency), InUse(UsStates.Texas, On, Off, locked: true));
+        Assert.Equal(new SettingInUse(On, SettingSource.Region), InUse(UsStates.Texas, On, On, locked: true));
 
-        Assert.Equal(new SettingInUse("5", SettingSource.Region), InUse("NM", null, "5", locked: false));
-        Assert.Equal(new SettingInUse("5", SettingSource.Region), InUse("NM", "21", "5", locked: true));
+        Assert.Equal(new SettingInUse(Off, SettingSource.Region), InUse("NM", null, Off, locked: false));
+        Assert.Equal(new SettingInUse(Off, SettingSource.Region), InUse("NM", On, Off, locked: true));
+        Assert.Equal(new SettingInUse(On, SettingSource.Agency), InUse("NM", On, Off, locked: false));
     }
 
     /// <summary>With no region row the answer is today's, whatever the setting and the stored value (acceptance criterion 1).</summary>
     [Fact]
     public void A_region_with_no_value_of_a_setting_changes_nothing()
     {
-        foreach (var key in new[] { ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.CitationMinimumDaysToAppearance, ConfigurationKeys.CitationFineAlternativesNotice })
+        foreach (var key in new[] { ConfigurationKeys.CaseStalledAfterDays, ConfigurationKeys.PseudonymOnScreens, ConfigurationKeys.CitationFineAlternativesNotice })
         {
             var d = Regional(key);
             foreach (var state in new[] { UsStates.Texas, "OK" })

@@ -122,6 +122,10 @@ public static class SettingLayerRules
             {
                 problems.AddRange(RegionMarks(d).Select(m => $"{d.Key} takes the region layer, but {m} (D5)."));
             }
+            // The reader takes a region's value as it stands: nothing yet compares it, or an agency's value under its lock,
+            // with the stricter side. PR 5 builds that limit in SettingDefinition.InUse and takes this refusal out with it.
+            if (d.StricterIs is not null)
+                problems.Add($"{d.Key} takes the region layer, but it is bounded, and the limit that lets a region only tighten it is not built yet (D8).");
         }
 
         if (d.Purpose == SettingPurpose.Experience)

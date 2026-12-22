@@ -8,8 +8,9 @@ namespace Modules.Records.Domain.Entities;
 /// and the product's and under the agency's own row (<see cref="AgencyConfiguration"/>). One row a jurisdiction and key; a
 /// value taken away soft-deletes it, as a reset does an agency's.
 /// <para>
-/// It raises no event: a region's change is recorded by the command that makes it, in a change row with no agency, so every
-/// agency of the region sees it.
+/// It raises no event: a region's change is recorded by the command that makes it. The keyboard shortcuts' change row has no
+/// agency, so every agency of the region sees it (D16); name auto-linking's is filed under the agency of the person who
+/// made the change, as before, until PR 5.
 /// </para>
 /// </summary>
 public sealed class JurisdictionSetting : AggregateRoot, IMultiTenant
