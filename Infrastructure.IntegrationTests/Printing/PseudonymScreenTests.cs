@@ -19,6 +19,7 @@ using Modules.Records.Application.Citations.Queries.GetCitationsByIncident;
 using Modules.Records.Application.Common.Queries.GetMyLocks;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Incidents.Commands.AcquireIncidentLock;
 using Modules.Records.Application.Incidents.Nibrs.Commands;
 using Modules.Records.Application.Incidents.Nibrs.Queries;
@@ -212,6 +213,29 @@ public sealed class PseudonymScreenTests : MasterIndexHarness
         var linked = relationships!.Groups.Single(g => g.Title == "Linked Arrests").Items.Single();
         Assert.DoesNotContain("Pseudovictim", linked.Subtitle ?? "");
         Assert.Contains("A.B. (pseudonym)", linked.Subtitle ?? "");
+    }
+
+    /// <summary>Only a reader who can open an incident that gives a pseudonym is told it (D26), on a report's people as on a print.</summary>
+    [Fact]
+    public async Task A_reader_of_the_arrest_who_cannot_open_the_incident_is_told_that_a_name_is_withheld_and_not_the_pseudonym()
+    {
+        var report = await ReportAsync();
+        await Send(new CreateArrestCommand(report.VictimNameId, DateTime.UtcNow.Date.AddDays(-1).AddHours(9), [report.RecordNumber], "AR-26-PSS9"));
+        Guid arrestId;
+        await using (var db = CreateDb())
+            arrestId = await db.Arrests.Where(a => a.NameId == report.VictimNameId).Select(a => a.Id).SingleAsync();
+        await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Arrest, arrestId, report.VictimNameId,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        async Task<ReportPersonDto> PersonAsync() =>
+            Assert.Single((await Send(new GetReportPersonsQuery(InvolvementOwnerTypes.Arrest, arrestId))).People);
+
+        ActWith(NonHolder);
+        var person = await PersonAsync();
+        Assert.Equal((true, "A.B.", "A.B."), (person.NameWithheld, person.Pseudonym, person.Snapshot!.LastOrBusinessName));
+
+        ActWith(NonHolder.Where(p => p != Permissions.IncidentRead).ToHashSet());
+        person = await PersonAsync();
+        Assert.Equal((true, null, "Name withheld"), (person.NameWithheld, person.Pseudonym, person.Snapshot!.LastOrBusinessName));
     }
 
     [Fact]

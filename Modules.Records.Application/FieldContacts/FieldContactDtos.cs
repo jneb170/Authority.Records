@@ -1,3 +1,5 @@
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.FieldContacts;
 
@@ -111,3 +113,234 @@ public sealed record FieldContactRoleOptionDto(FieldContactPersonRole Value, str
 
 /// <param name="NeedsBasis">A frisk or a search: it needs its own basis before the contact is submitted (D7).</param>
 public sealed record FieldContactActionOptionDto(Guid Id, string Value, string Label, bool NeedsBasis);
+
+/// <summary>
+/// One contact as its reader sees it (roadmap 1.17, D17, D18): everyone and everything on it, and what a form sends back to
+/// change it (<see cref="FieldContactEntry"/>). A record of another index the reader is not shown is said to be there and
+/// hidden, with no id: sent back empty, it is kept.
+/// </summary>
+public sealed record FieldContactDto
+{
+    public required Guid Id { get; init; }
+    public required long RecordNumber { get; init; }
+    public required FieldContactKind Kind { get; init; }
+    public required FieldContactStatus Status { get; init; }
+    public required bool IsReviewed { get; init; }
+
+    /// <summary>As <see cref="FieldContactSavedDto.AwaitsReview"/>.</summary>
+    public required bool AwaitsReview { get; init; }
+
+    public Guid? ReasonId { get; init; }
+    public string? Reason { get; init; }
+
+    /// <summary>In the time zone the contact was entered in.</summary>
+    public required DateTimeOffset ContactedAt { get; init; }
+    public DateTimeOffset? EndedAt { get; init; }
+    public required string TimeZoneId { get; init; }
+
+    public Guid? LocationId { get; init; }
+
+    /// <summary>The place is on the contact, and the reader may not see its record.</summary>
+    public bool LocationHidden { get; init; }
+    public string? Place { get; init; }
+    public string? LocationDetail { get; init; }
+
+    public string? LegalBasis { get; init; }
+    public string? Narrative { get; init; }
+
+    /// <summary>
+    /// The place's detail, the legal basis or the narrative names a victim with a pseudonym on a linked incident and is shown with
+    /// their details replaced (roadmap 1.27). Sent back as shown it is kept as recorded; a change of it is refused.
+    /// </summary>
+    public bool TextWithheld { get; init; }
+
+    public required IReadOnlyList<FieldContactPersonDto> Persons { get; init; }
+    public required IReadOnlyList<FieldContactVehicleDto> Vehicles { get; init; }
+    public required IReadOnlyList<FieldContactActionDto> Actions { get; init; }
+
+    /// <summary>The reporting officer, then the others present (A6).</summary>
+    public required IReadOnlyList<OfficerOfRecordDto> Officers { get; init; }
+
+    /// <summary>The incidents, arrests and citations it is tied to that the reader can see (D8); a tie to any other is not mentioned.</summary>
+    public required IReadOnlyList<FieldContactLinkDto> Links { get; init; }
+
+    public DateTime? SubmittedAtUtc { get; init; }
+    public string? SubmittedBy { get; init; }
+    public DateTime? ReviewedAtUtc { get; init; }
+    public string? ReviewedBy { get; init; }
+
+    /// <summary>Why a reviewer returned it, while it is a draft again (D11).</summary>
+    public string? ReturnReason { get; init; }
+
+    public Guid? OwningUnitId { get; init; }
+    public required DateTime CreatedAtUtc { get; init; }
+    public string? CreatedBy { get; init; }
+
+    /// <summary>Deleted as entered in error (D10): only those who may see deleted contacts read one.</summary>
+    public bool IsDeleted { get; init; }
+    public DateTime? DeletedAtUtc { get; init; }
+    public string? DeletedBy { get; init; }
+    public string? DeleteReason { get; init; }
+
+    public bool IsLocked { get; init; }
+    public Guid? LockedByUserId { get; init; }
+
+    /// <summary>The contact's content version: a change sends it back (1.25 PR 5).</summary>
+    public required Guid Version { get; init; }
+
+    /// <summary>What the reader may do with the contact as it stands.</summary>
+    public required FieldContactStepsDto Steps { get; init; }
+
+    /// <summary>Without who or what is on it, as <see cref="FieldContactEntry.ToString"/>.</summary>
+    public override string ToString() => $"{nameof(FieldContactDto)} {{ RecordNumber = {RecordNumber} }}";
+}
+
+/// <summary>A person on a contact as its own view shows them; no other answer names more than one (D9).</summary>
+public sealed record FieldContactPersonDto
+{
+    /// <summary>The line, which a change sends back as <see cref="FieldContactPersonEntry.LineId"/>.</summary>
+    public required Guid LineId { get; init; }
+    public required FieldContactPersonRole Role { get; init; }
+
+    /// <summary>The name record, when the reader is shown it.</summary>
+    public Guid? NameId { get; init; }
+
+    /// <summary>The person is linked to a name record the reader may not see.</summary>
+    public bool NameHidden { get; init; }
+
+    /// <summary>The copy of the person taken when they were put on the contact; null for someone not identified.</summary>
+    public ReportPersonSnapshotDto? Snapshot { get; init; }
+
+    /// <summary>Their age on the day of the contact, by the copy's date of birth.</summary>
+    public int? Age { get; init; }
+    public int? EstimatedAgeLow { get; init; }
+    public int? EstimatedAgeHigh { get; init; }
+    public string? DescriptionAtTime { get; init; }
+
+    /// <summary>As <see cref="FieldContactDto.TextWithheld"/>, for the description.</summary>
+    public bool DescriptionWithheld { get; init; }
+
+    /// <summary>The position, from 1, of the vehicle they were in among <see cref="FieldContactDto.Vehicles"/>.</summary>
+    public int? VehicleNumber { get; init; }
+
+    /// <summary>
+    /// The person is a victim with a pseudonym in force on an incident the contact is linked to (roadmap 1.27): the pseudonym,
+    /// beside the true name for a reader who may see it, or in its place (<see cref="NameWithheld"/>).
+    /// </summary>
+    public string? Pseudonym { get; init; }
+
+    /// <summary>The person is shown only by <see cref="Pseudonym"/>. While anyone is, a change links nobody to another name record.</summary>
+    public bool NameWithheld { get; init; }
+
+    public override string ToString() => $"{nameof(FieldContactPersonDto)} {{ Role = {Role} }}";
+}
+
+/// <summary>A vehicle on a contact as its own view shows it.</summary>
+public sealed record FieldContactVehicleDto
+{
+    /// <summary>The line, which a change sends back as <see cref="FieldContactVehicleEntry.LineId"/>.</summary>
+    public required Guid LineId { get; init; }
+
+    /// <summary>The vehicle record, when the reader is shown it.</summary>
+    public Guid? VehicleId { get; init; }
+
+    /// <summary>The vehicle is linked to a vehicle record the reader may not see.</summary>
+    public bool VehicleHidden { get; init; }
+
+    /// <summary>The plate seen, and its state (postal code).</summary>
+    public string? PlateNumber { get; init; }
+    public string? PlateStateCode { get; init; }
+    public string? Description { get; init; }
+
+    /// <summary>As <see cref="FieldContactDto.TextWithheld"/>, for the description.</summary>
+    public bool DescriptionWithheld { get; init; }
+
+    /// <summary>The copy of the vehicle's record taken then; null for one with no record, and for a reader without the vehicle index.</summary>
+    public FieldContactVehicleCopyDto? Snapshot { get; init; }
+
+    public override string ToString() => nameof(FieldContactVehicleDto);
+}
+
+/// <summary>What the contact keeps of a vehicle's record, with the agency's labels.</summary>
+public sealed record FieldContactVehicleCopyDto(
+    string? Vin, int? ModelYear, string? Make, string? Model, string? Style, string? PrimaryColor, string? SecondaryColor, string? VehicleType,
+    string? OwnerAppliedNumber, string? Features, long? SourceRecordNumber, DateTime CopiedAtUtc);
+
+/// <summary>An action taken (D7), with its own basis.</summary>
+/// <param name="BasisWithheld">As <see cref="FieldContactDto.TextWithheld"/>, for the basis.</param>
+public sealed record FieldContactActionDto(Guid ActionId, string Value, string Label, string? Basis, bool BasisWithheld);
+
+/// <summary>A tie to a record the reader can see (D8).</summary>
+/// <param name="RecordType"><c>Incident</c>, <c>Arrest</c> or <c>Citation</c>.</param>
+/// <param name="RecordNumber">Null for a deleted record the reader may not see, whose tie is there only to be taken away.</param>
+/// <param name="Number">The record's own number, as printed on it.</param>
+/// <param name="HeldByPseudonym">A victim on the incident has a pseudonym and the reader may not see the true name, so the link is not theirs to take away.</param>
+public sealed record FieldContactLinkDto(
+    string RecordType, Guid RecordId, long? RecordNumber, string? Number, bool IsDeleted, DateTime LinkedAtUtc, bool HeldByPseudonym);
+
+/// <summary>
+/// What the caller may do with a contact as it stands (<c>FieldContactAuthority</c>). A step can still be refused for what it
+/// sends, for a part missing, or while someone else has the contact open.
+/// </summary>
+public sealed record FieldContactStepsDto
+{
+    public FieldContactStepDto Change { get; init; } = FieldContactStepDto.No;
+    public bool NameReportingOfficer { get; init; }
+    public bool Submit { get; init; }
+    public bool Review { get; init; }
+    public bool Return { get; init; }
+
+    /// <summary>To tie the contact to an incident, or take that tie away.</summary>
+    public FieldContactStepDto LinkIncident { get; init; } = FieldContactStepDto.No;
+    public FieldContactStepDto LinkCitationOrArrest { get; init; } = FieldContactStepDto.No;
+    public bool Delete { get; init; }
+    public bool Restore { get; init; }
+}
+
+/// <param name="NeedsReason">The request has to say why.</param>
+public sealed record FieldContactStepDto(bool Allowed, bool NeedsReason)
+{
+    public static readonly FieldContactStepDto No = new(false, false);
+}
+
+/// <summary>
+/// A contact in a list, in the review queue or on a report it is linked to: what it was, and one person, the first on it (D9). It
+/// never says that there are others.
+/// </summary>
+public sealed record FieldContactListItemDto : IAuditSubject
+{
+    public required Guid Id { get; init; }
+    public required long RecordNumber { get; init; }
+    public required FieldContactKind Kind { get; init; }
+    public Guid? ReasonId { get; init; }
+    public string? Reason { get; init; }
+    public required FieldContactStatus Status { get; init; }
+    public required bool IsReviewed { get; init; }
+    public required bool AwaitsReview { get; init; }
+    public required DateTimeOffset ContactedAt { get; init; }
+
+    /// <summary>The place, for a reader of the location index.</summary>
+    public string? Place { get; init; }
+
+    /// <summary>The first person on it; null when only a vehicle is.</summary>
+    public FieldContactRowPersonDto? Person { get; init; }
+
+    /// <summary>The reporting officer.</summary>
+    public string? Officer { get; init; }
+    public DateTime? SubmittedAtUtc { get; init; }
+    public bool IsDeleted { get; init; }
+    public bool IsLocked { get; init; }
+    public Guid? LockedByUserId { get; init; }
+
+    public AuditSubject GetAuditSubject() => AuditSubject.ById(AuditSubjects.FieldContact, Id);
+
+    public override string ToString() => $"{nameof(FieldContactListItemDto)} {{ RecordNumber = {RecordNumber} }}";
+}
+
+/// <param name="Name">"LAST, First Middle" as the contact keeps it, or the pseudonym in its place; null for someone not identified.</param>
+/// <param name="Pseudonym">As <see cref="FieldContactPersonDto.Pseudonym"/>.</param>
+/// <param name="NameWithheld">As <see cref="FieldContactPersonDto.NameWithheld"/>.</param>
+public sealed record FieldContactRowPersonDto(FieldContactPersonRole Role, string? Name, string? Pseudonym, bool NameWithheld)
+{
+    public override string ToString() => $"{nameof(FieldContactRowPersonDto)} {{ Role = {Role} }}";
+}

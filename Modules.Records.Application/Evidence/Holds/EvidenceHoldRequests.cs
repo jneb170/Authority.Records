@@ -5,7 +5,6 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Evidence.Items;
-using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -424,7 +423,7 @@ public sealed class ReleaseDerivedHoldHandler(
                 throw new DomainException("evidence.hold.concluded-on", problem);
             release = EvidenceHoldRelease.OfProsecution(tenant.GetJurisdictionId(), agencyId, request.OwnerType, request.OwnerId, request.Court,
                 request.Reference, concludedOn, request.Reason, actor, now, today,
-                NibrsDueReports.DayStartUtc(concludedOn.AddDays(1), timeZones.GetTimeZone(agencyId)));
+                AgencyTimeZone.DayStartUtc(concludedOn.AddDays(1), timeZones.GetTimeZone(agencyId)));
             // An arrest or a citation leads to a prosecution by itself, an incident only through its case.
             if (request.OwnerType == InvolvementOwnerTypes.Incident)
             {

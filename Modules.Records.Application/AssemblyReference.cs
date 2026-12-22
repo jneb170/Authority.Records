@@ -40,6 +40,7 @@ namespace Modules.Records.Application
             services.AddTransient<Officers.OfficersOfRecordWriter>();
             services.AddTransient<Evidence.Holds.EvidenceLinkHolds>();
             services.AddTransient<FieldContacts.Commands.FieldContactServices>();
+            services.AddTransient<FieldContacts.FieldContactPresenter>();
             // The role writes of user administration (roadmap 1.3 PR 7b): the one copy of D27 and D37 for agency administrators.
             services.AddTransient<Roles.UserRoleAssignment>();
             // The separation rules that keep permissions apart (roadmap 1.3 PR 7c, D27).
