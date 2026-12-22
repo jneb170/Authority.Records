@@ -302,6 +302,7 @@ public sealed class DigitalEvidenceReferenceTests : MasterIndexHarness
     [Theory]
     [InlineData("JDoe", "Wrong incident number typed.")] // the id alone
     [InlineData("AX-1", "It shows janedoe7 instead.")] // the reason alone
+    [InlineData("AX-1", "It shows janedoe7 \uFFFE instead.")] // with what Unicode calls no character, which the read must not trip on
     public async Task A_holder_who_is_shown_a_name_in_an_id_or_in_a_reason_is_recorded_as_having_seen_it(string id, string reason)
     {
         ActWith(Holder);

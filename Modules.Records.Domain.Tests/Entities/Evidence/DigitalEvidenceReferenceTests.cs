@@ -76,6 +76,8 @@ public sealed class DigitalEvidenceReferenceTests
     [InlineData("-/.")]
     [InlineData("a\nb")]
     [InlineData("a\tb")]
+    [InlineData("AX\uFFFE1")]
+    [InlineData("AX\uFDD01")]
     [InlineData("a\0b")]
     [InlineData("clip\u202Egpj")]
     public void An_id_that_is_empty_holds_a_control_character_or_no_letter_or_digit_is_refused(string id) =>

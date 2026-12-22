@@ -775,7 +775,8 @@ public static class SettingsCatalog
             Area = SettingAreas.Evidence,
             Title = "Links to digital evidence",
             Description = "Where each system of the DigitalEvidenceSystem picklist shows a recording, as System=Address pairs separated by " +
-                          $"|, for example BodyWornCamera=https://video.example.gov/evidence/{DigitalEvidenceLinks.Placeholder}. The address starts with " +
+                          "|. The system is the picklist value's code (InCarVideo), not its label; one no value has links nothing. " +
+                          $"For example BodyWornCamera=https://video.example.gov/evidence/{DigitalEvidenceLinks.Placeholder}. The address starts with " +
                           $"https:// and holds {DigitalEvidenceLinks.Placeholder} once, after the host, where the recording's id goes. A system not listed " +
                           "shows its ids without a link. A change moves every link at once, those of earlier reports included. The other " +
                           "system still asks for its own sign-in.",
@@ -784,6 +785,7 @@ public static class SettingsCatalog
             ToCanonical = v => DigitalEvidenceLinks.TryParse(v, out var templates, out _) ? DigitalEvidenceLinks.Write(templates) : v,
             Check = v => DigitalEvidenceLinks.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.DigitalEvidenceLinkTemplates}: {error}",
             ResolveWith = (stored, _state) => DigitalEvidenceLinks.Write(DigitalEvidenceLinks.FromSetting(stored)),
+            IdentifiesAgency = true, // its own evidence systems: another agency's file never points its officers at someone else's
         },
 
         // ---- Field contacts (1.17, Settings) ----

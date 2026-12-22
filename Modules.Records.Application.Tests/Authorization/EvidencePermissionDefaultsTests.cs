@@ -134,6 +134,7 @@ public sealed class EvidencePermissionDefaultsTests
         Assert.Equal((Permissions.AdminConfig, Permissions.AdminConfig, Permissions.EvidenceManage, Permissions.EvidenceManage),
             (tagSource.Permission, tagFormat.Permission, witness.Permission, classes.Permission));
         Assert.Equal(Permissions.AdminConfig, links.Permission);
+        Assert.True(links.IdentifiesAgency); // never in a file one agency gives another
 
         foreach (var state in new[] { StateProfile.Texas, StateProfile.FromConfigValue("CO") })
         {

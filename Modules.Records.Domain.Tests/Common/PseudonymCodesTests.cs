@@ -88,6 +88,27 @@ public sealed class PseudonymCodesTests
     public void A_file_name_without_a_digit_is_withheld_in_a_text(string code)
         => Assert.Equal("Not [Withheld] here", PseudonymCodes.Substitute($"Not {code} here", Named("Alma", "Pseudovictim")));
 
+    [Theory]
+    [InlineData("JDoe's")]
+    [InlineData("janedoe\u2019s")]
+    public void A_run_together_name_is_found_in_the_possessive(string word)
+        => Assert.Equal("Not [Withheld] clip", PseudonymCodes.Substitute($"Not {word} clip", Named("Jane", "Doe")));
+
+    [Theory]
+    [InlineData(0xFFFE)]
+    [InlineData(0xFFFF)]
+    [InlineData(0xFDD0)]
+    [InlineData(0xD83D)] // half of a pair
+    [InlineData(0x1FFFE)]
+    public void What_is_no_character_does_not_stop_the_comparison(int code)
+    {
+        var odd = code > 0xFFFF ? char.ConvertFromUtf32(code) : ((char)code).ToString();
+        Assert.False(PseudonymCodes.Holds($"AX{odd}1", Named("Jane", "Doe")));
+        Assert.True(PseudonymCodes.Holds($"JDo{odd}e1", Named("Jane", "Doe")));
+        Assert.Equal($"See {odd} and [Withheld]", PseudonymCodes.Substitute($"See {odd} and JDoe_{odd}1", Named("Jane", "Doe")));
+        Assert.True(PseudonymCodes.Holds("DOE1", Named($"Ja{odd}ne", "Doe")));
+    }
+
     [Fact]
     public void In_a_text_only_the_codes_that_hold_a_name_are_withheld()
     {

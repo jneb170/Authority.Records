@@ -83,8 +83,12 @@ public static class PseudonymCodes
 
     private static bool IsNameRunTogether(string word, IReadOnlyCollection<ProtectedTerm> terms)
     {
-        var letters = Letters(Fold(word));
-        return terms.Any(t => t.IsExact && NameForms(t.Text) is { Count: > 1 } forms && forms.Contains(letters, StringComparer.Ordinal));
+        var folded = Fold(word);
+        var letters = Letters(folded);
+        // "janedoe's" is Jane Doe's.
+        var owner = folded.LastIndexOfAny(['\'', '\u2019']) is > 0 and var at && Letters(folded[at..]) == "S" ? Letters(folded[..at]) : letters;
+        return terms.Any(t => t.IsExact && NameForms(t.Text) is { Count: > 1 } forms
+                              && (forms.Contains(letters, StringComparer.Ordinal) || forms.Contains(owner, StringComparer.Ordinal)));
     }
 
     private static bool HoldsName(string letters, IReadOnlyList<string> words, string name) =>
@@ -112,7 +116,7 @@ public static class PseudonymCodes
     }
 
     private static string SpellUmlauts(string name) =>
-        string.Concat(name.Normalize(NormalizationForm.FormC).Select(c => char.ToLowerInvariant(c) switch { 'ä' => "ae", 'ö' => "oe", 'ü' => "ue", _ => c.ToString() }));
+        string.Concat(Readable(name).Normalize(NormalizationForm.FormC).Select(c => char.ToLowerInvariant(c) switch { 'ä' => "ae", 'ö' => "oe", 'ü' => "ue", _ => c.ToString() }));
 
     /// <summary>A street line's number and name run together (4418LARKSPURLN), not after another digit; without a number it is no address.</summary>
     private static bool HoldsStreet(string folded, string street)
@@ -168,11 +172,15 @@ public static class PseudonymCodes
 
     private static string Letters(string folded) => new string(folded.Where(char.IsLetter).ToArray()).ToUpperInvariant();
 
+    /// <summary>The text with what Unicode calls no character (half of a pair, U+FFFE) replaced: normalizing refuses those.</summary>
+    private static string Readable(string value) =>
+        string.Concat(value.EnumerateRunes().Select(r => (r.Value & 0xFFFE) == 0xFFFE || r.Value is >= 0xFDD0 and <= 0xFDEF ? "\uFFFD" : r.ToString()));
+
     /// <summary>The text without accents, in plain forms of its letters: Muñoz is Munoz, Đinh is Dinh, Weiß is Weiss.</summary>
     private static string Fold(string value)
     {
         var builder = new StringBuilder(value.Length);
-        foreach (var c in value.Normalize(NormalizationForm.FormKD))
+        foreach (var c in Readable(value).Normalize(NormalizationForm.FormKD))
         {
             if (CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.Format)
                 continue;

@@ -127,7 +127,7 @@ public sealed class DigitalEvidenceReference : AggregateRoot, IMultiTenant, IAge
     {
         "" => "Give the id the system shows for it.",
         { Length: > ExternalIdMaxLength } => $"The id cannot be longer than {ExternalIdMaxLength} characters.",
-        _ when Attachment.HasControlCharacter(trimmed, multiLine: false) || trimmed.EnumerateRunes().Any(r => Rune.GetUnicodeCategory(r) == UnicodeCategory.Format) =>
+        _ when Attachment.HasControlCharacter(trimmed, multiLine: false) || trimmed.EnumerateRunes().Any(r => Rune.GetUnicodeCategory(r) is UnicodeCategory.Format or UnicodeCategory.OtherNotAssigned) =>
             "The id cannot hold tabs, line breaks, control characters, text-direction marks or invisible characters.",
         _ when !trimmed.Any(char.IsLetterOrDigit) => "Give the id the system shows for it: it has a letter or a digit.",
         _ => null,
