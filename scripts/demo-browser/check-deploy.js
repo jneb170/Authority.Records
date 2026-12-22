@@ -8,7 +8,7 @@
 // Steps: GET /health reports Healthy (and the expected revision, when given), "Explore the
 // live demo" signs a visitor in and its landing page, the React home, renders, the React incident
 // list (/app/incidents) shows seeded records, the first of them opens in the React app with its
-// number as the heading, a Blazor page renders on the server with Blazor's script, and the hub the
+// number as the heading, the simulated dispatch system's calls have arrived and the review queue opens, a Blazor page renders on the server with Blazor's script, and the hub the
 // classic pages' circuits use answers a connection and a WebSocket handshake. Any
 // page error or HTTP 5xx along the way fails it, and so does a React page that shows its error
 // screen ("Page not found", "... is switched off", "Something went wrong!") or the Blazor error
@@ -136,6 +136,41 @@ async function checkVisitorFlow() {
         .catch(async () => {
           throw new Error(`the incident did not open${await reactProblem(t.page)}`);
         });
+      await settleReact(t.page);
+    });
+
+    // The dispatch interface (roadmap 1G.0 PR 10): on a fresh database a call in the list means the seeded connection, the
+    // simulator and the inbound worker all work; they start with the host, so its first calls come some seconds later. On one
+    // kept over a deploy the calls may be from before it, so there the step proves the data and the two screens only. The
+    // calls are checked and not the queue's suggestions, which visitors answer and an administrator may pause: neither is
+    // a reason to roll a deploy back. Nor is the module switched off (Demo__DisabledModules, or the modules screen).
+    await step('dispatch calls and review queue', async () => {
+      const res = await t.page.request.get(`${BASE}/api/v1/auth/me`);
+      if (!res.ok()) throw new Error(`the visitor's session answered HTTP ${res.status()}`);
+      const me = await res.json();
+      if ((me.switchedOffModules || []).some((m) => m.key === 'interfaces')) {
+        console.log('note: the interfaces module is switched off, so dispatch is not checked');
+        return;
+      }
+      // A reset or a check on demand runs from master against the version deployed, which may be older than the simulator,
+      // with or without the calls screen: a visitor has interface.read only since the seed that came with the simulator.
+      // A deploy names the revision it checks, and that one has both.
+      if (!expectedRevision && !(me.permissions || []).includes('interface.read')) {
+        console.log('note: the version running has no simulated dispatch system, so dispatch is not checked');
+        return;
+      }
+      const first = t.page.locator('[role="row"][data-href^="/app/calls/"]').first();
+      let shown = false;
+      for (let i = 0; i < 12 && !shown; i++) {
+        await t.page.goto(`${BASE}/app/calls`, { waitUntil: 'load' });
+        await settleReact(t.page);
+        shown = await first.waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+      }
+      if (!shown) throw new Error(`no call from the simulated dispatch system showed${await reactProblem(t.page)}`);
+      await t.page.goto(`${BASE}/app/incoming`, { waitUntil: 'load' });
+      await t.page.getByRole('heading', { level: 1, name: 'Incoming review' }).waitFor({ timeout: 20000 }).catch(async () => {
+        throw new Error(`the review queue did not open${await reactProblem(t.page)}`);
+      });
       await settleReact(t.page);
     });
 
