@@ -65,7 +65,7 @@ public sealed class AddAttachmentHandler(
         // A user without records.pseudonym may add a file to a report with a pseudonym in force, but it is withheld from them
         // at once (A1): the answer shows it as the list will.
         var withholding = await AttachmentWithholding.ForOwnersAsync(db, currentUser, [(attachment.OwnerType, attachment.OwnerId)], cancellationToken);
-        return (await AttachmentReads.ToDtosAsync([attachment], withholding, users, cancellationToken))[0];
+        return (await AttachmentReads.ToDtosAsync(db, currentUser, [attachment], withholding, users, cancellationToken))[0];
     }
 
     /// <summary>The agency's own files on the record (D11), removed ones left out, under <c>AttachmentMaxPerRecord</c>.</summary>
