@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Domain.Common.Primitives;
 using Shared.Infrastructure.Persistence;
 
 namespace Shared.Infrastructure.CourtOrderRegister;
@@ -27,6 +28,15 @@ internal sealed class CourtOrderTable
 
     /// <summary>The tables its foreign keys point at: this one's rows are deleted before theirs.</summary>
     public HashSet<string> PointsAt { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>How long a text column can be, for those with a limit.</summary>
+    public Dictionary<string, int> MaxLengths { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The columns nothing may write over: those of a chain of custody, what was recorded of the item at intake, and its state.</summary>
+    public HashSet<string> Fixed { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The column that counts a record's changes, by which a form tells that its record changed under it.</summary>
+    public string? VersionColumn { get; set; }
 
     public void AddColumn(string property, string column)
     {
@@ -62,6 +72,9 @@ internal sealed class CourtOrderTable
 /// <summary>Every table of the model by name, and the SQL the walk runs on them, on the context's own connection and transaction.</summary>
 internal sealed class CourtOrderTables
 {
+    /// <summary>In an update: the number the column has, and one more.</summary>
+    public static readonly object OneMore = new();
+
     /// <summary>How many ids one statement names.</summary>
     private const int ChunkSize = 500;
 
@@ -92,7 +105,15 @@ internal sealed class CourtOrderTables
             {
                 foreach (var property in type.GetProperties())
                     if (property.GetColumnName(here) is { } column)
+                    {
                         table.AddColumn(property.Name, column);
+                        if (EvidenceAppendOnlyGuard.IsFixed(type, property.Name))
+                            table.Fixed.Add(column);
+                        if (property.Name == nameof(AggregateRoot.Version) && typeof(AggregateRoot).IsAssignableFrom(type.ClrType))
+                            table.VersionColumn = column;
+                        if (property.ClrType == typeof(string) && property.GetMaxLength() is { } length)
+                            table.MaxLengths[column] = length;
+                    }
                 foreach (var json in type.GetNavigations().Select(n => n.TargetEntityType).Where(t => t.IsMappedToJson() && t.IsOwned()))
                     if (json.GetContainerColumnName() is { } container)
                         table.AddColumn(container, container);
@@ -212,6 +233,7 @@ internal sealed class CourtOrderTables
     }
 
     /// <summary>Writes the columns of one row, directly: no event, no audit row, no review freeze (D31).</summary>
+    /// <param name="set">What each column becomes: a value, nothing, or <see cref="OneMore"/>.</param>
     public async Task<int> UpdateAsync(
         CourtOrderTable table, Guid id, IReadOnlyDictionary<string, object?> set, CancellationToken cancellationToken)
     {
@@ -219,8 +241,8 @@ internal sealed class CourtOrderTables
         var columns = new List<string>();
         foreach (var (column, value) in set)
         {
-            columns.Add($"{Quote(column)} = {(value is null ? "NULL" : $"@p{values.Count}")}");
-            if (value is not null)
+            columns.Add($"{Quote(column)} = {(value is null ? "NULL" : value == OneMore ? $"{Quote(column)} + 1" : $"@p{values.Count}")}");
+            if (value is not null && value != OneMore)
                 values.Add(value);
         }
         await using var command = Command(

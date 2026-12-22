@@ -14,14 +14,27 @@ internal static class CourtOrderJournalForm
 {
     /// <summary>The tables with a rule of their own (A1, A2) of which a removal deletes whole rows; in the others of those rules it edits.</summary>
     private static readonly HashSet<string> OfOwnRules =
-        ["PreparedPublicOutputs", "PreparedPublicOutputDecisions", "IssuedPublicOutputFiles", "NibrsSubmissionResults"];
+        ["PreparedPublicOutputs", "PreparedPublicOutputDecisions", "IssuedPublicOutputFiles", "NibrsSubmissionResults",
+            "ReleaseRequests", "ReleaseRequestEntries"]; // a request the person made themselves (D23)
 
     /// <summary>Whether this version writes such content and can do again what it says.</summary>
     public static bool IsKnown(CourtOrderJournalContent content, CourtOrderTables tables) =>
         CourtOrderRemoval.FindTableOf(content.RecordType) is { } subject
         && content.Rows.TryGetValue(subject, out var own) && own?.Contains(content.RecordId.ToString("D")) == true
         && content.Rows.All(t => t.Value is not null && t.Value.All(row => IsRowOf(tables, t.Key, row)))
-        && content.Files.All(IsFile);
+        && content.Files.All(IsFile)
+        && (content.Texts is null || content.Texts.All(text => IsText(tables, text))
+            && content.Texts.DistinctBy(text => (text.Table, text.Column, Guid.Parse(text.Id))).Count() == content.Texts.Count);
+
+    /// <summary>A free text of the catalog, in a row with an id, with spans and a digest that can be read.</summary>
+    private static bool IsText(CourtOrderTables tables, CourtOrderJournalText? text) =>
+        text is { Table: not null, Column: not null, Spans: not null, Digest.Length: 64 }
+        && Guid.TryParse(text.Id, out _)
+        && tables.Find(text.Table) is { HasOwnId: true } table
+        && (!table.Fixed.Contains(text.Column) || text.Spans.Length == 0)
+        && CourtOrderStoreCatalog.Find(text.Table) is { } store
+        && store.FreeText.SelectMany(table.Columns).Contains(text.Column)
+        && CourtOrderTexts.Read(text.Spans) is not null;
 
     /// <summary>
     /// A row of a table that a removal deletes from: its id, or where the table's rows have none, the id in a column by which they

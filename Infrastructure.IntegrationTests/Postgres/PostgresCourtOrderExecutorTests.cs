@@ -1,9 +1,12 @@
 using System.Diagnostics;
 using Infrastructure.IntegrationTests.CourtOrderRegister;
+using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Calls;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
@@ -12,6 +15,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Entities.Interfaces;
 using Modules.Records.Domain.Evidence;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.CourtOrderRegister;
@@ -30,11 +34,14 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
     private readonly PostgresTestDatabase? _database = PostgresTestServer.IsConfigured ? new PostgresTestDatabase() : null;
     private readonly PostgresTestDatabase? _accountsDatabase = PostgresTestServer.IsConfigured ? new PostgresTestDatabase() : null;
 
+    private readonly TestFieldKeys _keys = new();
+
     protected override Action<DbContextOptionsBuilder>? Accounts => _accountsDatabase is null ? null : o => o.UseNpgsql(_accountsDatabase.ConnectionString);
 
     protected override void ConfigureServices(IServiceCollection services)
     {
         base.ConfigureServices(services);
+        services.AddSingleton<IFieldProtector>(_ => _keys.Protector);
         if (_database is null || _accountsDatabase is null)
             return;
         using (var accounts = _accountsDatabase.CreateAuthContext())
@@ -54,6 +61,7 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
         base.Dispose();
         _database?.Dispose();
         _accountsDatabase?.Dispose();
+        _keys.Dispose();
     }
 
     [PostgresFact]
@@ -78,12 +86,33 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
         Assert.Contains(Executor.Said.Lines, l => l.Message.StartsWith("Cleared 1 rows written about a removed record", StringComparison.Ordinal));
     }
 
-    private string OutputOf(Guid arrestId)
+    private string OutputOf(Guid arrestId) => RowOf<RecordOutput>((nameof(RecordOutput.SubjectId), arrestId));
+
+    /// <summary>A row with these values and the least its other columns allow, as JSON the server makes a row of.</summary>
+    private string RowOf<T>(params (string Property, object Value)[] set)
     {
         using var db = CreateDb();
-        var values = db.Model.FindEntityType(typeof(RecordOutput))!.GetProperties().Where(p => !p.IsNullable || p.Name == nameof(RecordOutput.SubjectId)).ToDictionary(
-            p => p.GetColumnName(), p => p.Name == nameof(RecordOutput.SubjectId) ? arrestId : Least(p.ClrType));
+        var values = db.Model.FindEntityType(typeof(T))!.GetProperties().Where(p => !p.IsNullable || set.Any(s => s.Property == p.Name))
+            .ToDictionary(p => p.GetColumnName(), p => set.FirstOrDefault(s => s.Property == p.Name).Value ?? p.Name switch
+            {
+                "JurisdictionId" => JurisdictionId,
+                "AgencyId" => AgencyA,
+                _ => p.ClrType == typeof(byte[]) ? "" : p.ClrType.IsEnum ? 0 : Least(p.ClrType),
+            });
         return System.Text.Json.JsonSerializer.Serialize(values);
+    }
+
+    /// <summary>Writes such a row past the foreign keys to what it would need and this test does not.</summary>
+    private void Plant<T>(params (string Property, object Value)[] set)
+    {
+        string table;
+        using (var db = CreateDb())
+            table = db.Model.FindEntityType(typeof(T))!.GetTableName()!;
+        _database!.Query(
+            $"""
+             SET session_replication_role = replica;
+             INSERT INTO "{table}" SELECT * FROM jsonb_populate_record(NULL::"{table}", '{RowOf<T>(set)}'::jsonb) RETURNING 'done'
+             """);
     }
 
     [PostgresFact]
@@ -132,6 +161,62 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
 
         Assert.Equal(0, await other!.WaitAsync(TimeSpan.FromMinutes(1)));
         Assert.Null(await Send(new GetArrestByIdQuery(r.ArrestId)));
+    }
+
+    /// <summary>
+    /// The texts that stay (PR 5a, D23), in the types the server keeps them in: read, redacted, and redacted again after a restore. Whoever
+    /// had the narrative open meanwhile waits for the order and then cannot save it back as it was.
+    /// </summary>
+    [PostgresFact]
+    public async Task What_was_marked_is_taken_out_on_postgres_and_nobody_saves_it_back()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", "The heron man ran."));
+        // A second report of the same matter, with the call it was made from, goes with the arrest; the call stays.
+        var second = await CreateIncidentAsync();
+        var call = Guid.NewGuid();
+        var context = CallRemarks.ProtectionContext(call);
+        var remarks = new CallRemarksContent(null, null, null, "The heron man is on the roof.");
+        Plant<CallForService>(("Id", call), ("CallNumber", "K-1"));
+        Plant<CallIncidentLink>(("CallId", call), ("IncidentId", second));
+        Plant<CallRemarks>(("CallId", call),
+            ("Protected", @"\x" + Convert.ToHexString(await _keys.Protector.ProtectAsync(remarks.ToJson(), context, CancellationToken.None))));
+        await DeliverOutboxAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.IncidentRecord, second));
+        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId)).Code);
+        await ReadTextsAsync(orderId, "The heron man");
+        BackUp();
+
+        await using var editor = CreateDb();
+        var open = await editor.Narratives.SingleAsync();
+        editor.Entry(open).Property(n => n.Content).CurrentValue = "The heron man ran away.";
+        Task? saved = null;
+        Executor.AfterIntent = _ =>
+        {
+            saved ??= Task.Run(() => editor.SaveChangesAsync()); // once: there is an entry for each line
+            WaitUntilSomebodyWaits();
+        };
+        await CarryOutAsync(orderId);
+        Executor.AfterIntent = null;
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => saved!.WaitAsync(TimeSpan.FromMinutes(1)));
+
+        async Task IsRedactedAsync()
+        {
+            Assert.Empty(await TracesAsync(["heron man", r.ArrestId, second], [.. MayNameIt, "CourtOrderSetAsides"]));
+            await using var db = CreateDb();
+            Assert.Equal("[redacted] ran.", await db.Narratives.Select(n => n.Content).SingleAsync());
+            Assert.Equal(remarks with { Remarks = "[redacted] is on the roof." }, CallRemarksContent.FromJson(await _keys.Protector.RevealAsync(
+                await db.CallRemarks.Select(c => c.Protected).SingleAsync(), context, CancellationToken.None)));
+            Assert.Equal(0, await db.CourtOrderTextReviews.CountAsync());
+        }
+
+        await IsRedactedAsync();
+
+        await RestoreAsync();
+        Assert.Equal(new CourtOrderRestoreReport(Entries: 2, RemovedAgain: 2, Unresolved: 0, Held: 0, Damaged: 0), await CheckAsync());
+        await IsRedactedAsync();
+        Assert.Equal(0, (await CheckAsync()).RemovedAgain);
     }
 
     private void WaitUntilSomebodyWaits()
@@ -283,7 +368,7 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
         var r = await ArrestAsync(); // the incident's own description waits for a review
         var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
-        Assert.Equal(CarryOutCourtOrderHandler.CannotFinishCode, (await RefusedAsync(orderId)).Code);
+        Assert.Equal(CourtOrderTexts.UnreviewedCode, (await RefusedAsync(orderId)).Code);
 
         await WithoutTextAsync(r.IncidentId);
         Executor.JournalFails = new IOException("No space left on device");
