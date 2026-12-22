@@ -816,9 +816,12 @@ public sealed class ArrestApiTests(ApiTestHost host) : IClassFixture<ApiTestHost
         Assert.Equal(HttpStatusCode.NotFound, (await supervisor.GetAsync($"/api/v1/arrests/{Guid.NewGuid()}/tracking")).StatusCode);
 
         var rows = await host.AuditRowsForAsync(account.UserId);
-        Assert.Contains(rows, r => r.AggregateId == id && r.Category == AuditCategories.Change && JsonSerializer.Serialize(r).Contains("State ID number", StringComparison.Ordinal));
-        foreach (var row in rows.Where(r => r.AggregateId == id))
-            IdentifierLeakAssert.DoesNotContain("5123456", JsonSerializer.Serialize(row));
+        var change = Assert.Single(rows, r => r.ActionType == "TrackingUpdated");
+        Assert.Equal(("Arrest", "Arrest numbers changed: Booking number, State tracking number, State ID number, Charge tracking numbers.", (Guid?)id),
+            (change.RecordType, change.Message, change.RestrictedRecordId));
+        Assert.Contains(rows, r => r.RequestName == "SaveArrestTrackingCommand" && r.AggregateId == id);
+        foreach (var row in rows)
+            IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(row), "5123456");
     }
 
     /// <summary>

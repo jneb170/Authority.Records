@@ -96,11 +96,11 @@ null keeps the suffixes as they are and is the only thing a user without `charge
   suffixes. The next save of the numbers refuses the extra one. PR 2's screen warns first.
 - **Read with `arrest.read`,** as the rest of the arrest. In the audit log the SID is a token; the booking number and
   the TRN stay readable, because they name an event, not a person, and an auditor looks an arrest up by them. The
-  event names the fields that changed, not their values.
+  event names the fields that changed, not their values ("Arrest numbers changed: State ID number.").
 
-**Prints.** The arrest report shows the numbers under the arrest, and its charge table gets counts, offense date and
-TRS columns only when a line has something to say in them. Under a pseudonym the three numbers are withheld. The return
-package for a court order prints them all, and each family violence answer.
+**Prints.** The arrest report shows the numbers under the arrest. Its charge table has a counts column, and an offense
+date and a TRS column where a charge has one; "(family violence)" follows a charge answered yes. Under a pseudonym the
+three numbers are withheld. The return package for a court order prints them all, and each family violence answer.
 
 **Filing packet (D10).** The numbers are on the cover and the TRS with each charge. **One fix beside it:** the packet
 named the user who entered the incident and the arrest as the reporting and arresting officer. It now names the
