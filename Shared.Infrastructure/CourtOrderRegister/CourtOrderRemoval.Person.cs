@@ -134,7 +134,7 @@ internal sealed partial class CourtOrderRemoval
         if (unnamed > 0 && order.Again)
             TextsToRead += unnamed;
         else if (named.Count == 0 && on.Count > 0 && !order.Again)
-            Refuse(line.Id, "The person was put on the report since this line was decided, when no entry of theirs was on it. Say again on the line which of their entries go.");
+            Refuse(line.Id, "The line names none of the person's entries on the report, and they have some. Say on the line which of them go.");
         else if (unnamed > 0)
             Refuse(line.Id, "The person was put on the report in an offender's role since this line was decided. Say again on the line which of their entries go.");
 

@@ -163,7 +163,7 @@ public sealed class CourtOrderObliterateTests : CourtOrderSharedReportHarness
         var orderId = await OrderedAsync(r);
         Assert.Empty((await GetAsync(orderId)).ScopeLines.Single(l => l.RecordType == CourtOrders.IncidentRecord).InvolvementIds!);
         await PutOnReportAsync(r.IncidentId, r.PersonId, "Witness");
-        Assert.Contains("when no entry of theirs was on it", await RefusedForAsync(orderId), StringComparison.Ordinal);
+        Assert.Contains("names none of the person's entries", await RefusedForAsync(orderId), StringComparison.Ordinal);
         await WithoutEntriesAsync(r);
 
         await CarryOutAsync(orderId);
