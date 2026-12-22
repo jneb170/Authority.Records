@@ -15,6 +15,7 @@ import { ErrorSummary, Form, fieldId } from '../../components/form';
 import { TextField } from '../../components/fields';
 import { ProblemMessage } from '../../components/ProblemMessage';
 import { StatusMessage } from '../../components/StatusMessage';
+import { focusAfterDialog } from '../../components/focusAfterDialog';
 import { useUnsavedGuard } from '../../components/useUnsavedGuard';
 import { useContainHotkeys } from '../../layout/containHotkeys';
 import { arrestKeys, arrestTrackingQuery, saveArrestTracking, unlessDeleted, type ArrestTrackingNumbers } from './api';
@@ -46,7 +47,7 @@ export function ArrestTracking({ arrestId, lines, mayChange, settings }: ArrestT
   // What had the keyboard focus goes with the form: the focus stays in the section, not on the page.
   const close = () => {
     setOpen(false);
-    heading.current?.focus();
+    focusAfterDialog(() => heading.current);
   };
   const numbered = (lines ?? []).flatMap((line, i) => {
     const own = data?.chargeNumbers?.find((n) => n.lineId === line.lineId)?.numbers ?? [];
@@ -163,7 +164,12 @@ const typedFrom = (n: ArrestTrackingNumbers): Typed => ({
   charges: Object.fromEntries((n.chargeNumbers ?? []).map((c) => [c.lineId, c.numbers.join(', ')])),
 });
 
-const split = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
+/** The numbers typed in one field, apart by commas or spaces; "A 001" is one number, as the server reads it. */
+const split = (text: string) =>
+  text
+    .replace(/(^|[\s,;])([a-z])\s+(?=\d)/gi, '$1$2')
+    .split(/[\s,;]+/)
+    .filter(Boolean);
 
 /** The field each refusal is about; one about the charges' numbers says which number itself. */
 const refusedField: Record<string, string> = {

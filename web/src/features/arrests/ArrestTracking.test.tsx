@@ -121,7 +121,7 @@ describe('the booking and tracking numbers', () => {
         ],
       },
     ]);
-    expect(screen.getByRole('heading', { name: 'Booking and tracking numbers' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Booking and tracking numbers' })).toHaveFocus());
   });
 
   it('keeps what was typed when someone else saved first, and starts again from the newest', async () => {
@@ -177,6 +177,52 @@ describe('the booking and tracking numbers', () => {
     expect(box(/^TRS, charge 1/)).toHaveFocus();
     await userEvent.keyboard('A001');
     expect(box(/^TRS, charge 1/)).toHaveValue('A001');
+  });
+
+  it('leaves the focus on the section after typed numbers are discarded', async () => {
+    mount();
+    await edit();
+    await userEvent.type(box('Booking number'), '7');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Booking and tracking numbers' })).toHaveFocus());
+    expect(sent).toEqual([]);
+  });
+
+  it('reads a number typed with a space as one number', async () => {
+    mount();
+    await edit();
+    await userEvent.type(box(/^TRS, charge 1/), 'a 001');
+    await userEvent.type(box(/^TRS, charge 2/), 'A 002 A003');
+    await save();
+    await screen.findByText('The numbers are saved.');
+    expect(sent).toEqual([
+      expect.objectContaining({
+        chargeNumbers: [
+          { lineId: 'l1', numbers: ['a001'] },
+          { lineId: 'l2', numbers: ['A002', 'A003'] },
+        ],
+      }),
+    ]);
+  });
+
+  it('keeps the Save hotkey to itself: the arrest behind it is not saved', async () => {
+    const page = vi.fn();
+    document.addEventListener('keydown', page);
+    try {
+      mount({
+        settings: { hotkeys: { new: 'Alt+N', modify: 'F2', save: 'Alt+S', release: 'Escape' } } as AgencySettings,
+      });
+      await edit();
+      await userEvent.type(box('Booking number'), '7');
+      page.mockClear();
+      await userEvent.keyboard('{Alt>}s{/Alt}');
+      await screen.findByText('The numbers are saved.');
+      expect(sent).toHaveLength(1);
+      expect(page.mock.calls.filter(([e]) => (e as KeyboardEvent).key === 's')).toEqual([]);
+    } finally {
+      document.removeEventListener('keydown', page);
+    }
   });
 
   it('uses the state’s own words: no TRN, TRS or hint of Texas in another state', async () => {
