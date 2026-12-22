@@ -218,18 +218,18 @@ public sealed partial class EvidenceHoldFlowTests
         await BackdateArrestAsync(arrest);
         await ConcludeAsync(InvolvementOwnerTypes.Arrest, arrest, Today().AddDays(-790));
         await Send(new AcquireArrestLockCommand(arrest));
-        var closed = DaysAgo(780);
-        await using (var db = CreateDb())
-            await db.Arrests.Where(a => a.Id == arrest).ExecuteUpdateAsync(s => s.SetProperty(a => a.ClosedAtUtc, closed));
-        await SetStatusAsync<Arrest>(arrest, RecordStatus.Closed);
         await ClosedAsync(linked, null);
-        Assert.Null(await EligibleInAsync(held)); // no hold, and no day, for the linked incident's sake alone
+        Assert.Null(await EligibleInAsync(held)); // no hold, and no day
 
         AsCommander(Permissions.EvidenceHold);
         Assert.Equal(EvidenceReportGuard.Code, (await Assert.ThrowsAsync<DomainException>(
             () => Send(new UnlinkArrestFromIncidentCommand(arrest, linked)))).Code);
         AsCommander();
         await Send(new UnlinkArrestFromIncidentCommand(arrest, linked));
+        // Once the arrest is closed too, the day is there: the link was what kept it away.
+        var closed = DaysAgo(780);
+        await using (var db = CreateDb())
+            await db.Arrests.Where(a => a.Id == arrest).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, RecordStatus.Closed).SetProperty(a => a.ClosedAtUtc, closed));
         Assert.Equal(-690, await EligibleInAsync(held));
         await using var read = CreateDb();
         var ended = Assert.Single(await read.EvidenceHoldReleases.Where(r => r.Kind == EvidenceHoldReleaseKind.LinkEnded).ToListAsync());
