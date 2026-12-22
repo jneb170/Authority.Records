@@ -29,10 +29,14 @@ public sealed record EligibleEvidenceDto(EvidenceItemListItemDto Item, EvidenceR
 /// <param name="Rules">
 /// The agency's rules it is kept by, each <c>Intake:n</c>, <c>ReportClosed:n</c> or <c>OnSignOff</c>: every one must have run.
 /// </param>
-/// <param name="Law">What the state's law asks for its class besides, with the citation; empty where none does.</param>
+/// <param name="Law">
+/// What the state's law asks for its class besides, with the citation, and what the law of a state the agency left still does; empty
+/// where none does.
+/// </param>
 /// <param name="EligibleOn">
 /// The first day it may be looked at, on the agency's calendar; null while something that keeps it has not ended, when a report was closed
-/// before its close was dated, or when no passing of time is enough. A hold keeps it whatever this says.
+/// before its close was dated, when no passing of time is enough, or when a report the reader may not see decides it (D24): the queue can
+/// so list an item without its day. A hold keeps it whatever this says.
 /// </param>
 public sealed record EvidenceRetentionDto(IReadOnlyList<string> Rules, IReadOnlyList<string> Law, DateOnly? EligibleOn);
 

@@ -362,20 +362,22 @@ public static class EvidenceCategoryClasses
     /// <summary>
     /// The mapping in use while a change <paramref name="from"/> one <paramref name="to"/> another waits (D27). A category leaves a class
     /// only when the change takes effect, whichever class it goes to, because each class carries rules of its own (a kit's 40 years, a
-    /// firearm's checks). One that was General, which carries none, takes its class at once, unless that class is kept for fewer days
-    /// (<paramref name="rules"/>) or loses the second person at intake (<paramref name="witnessed"/>). <paramref name="to"/> itself where
-    /// nothing waits, and <paramref name="from"/> where everything does.
+    /// firearm's checks). One that was General, which carries none, takes its class at once, unless the rule of that class may not take
+    /// General's new items (<see cref="EvidenceRetentionRule.MayTakeTheNewItemsOf"/>) or it loses the second person at intake.
+    /// <paramref name="to"/> itself where nothing waits, and <paramref name="from"/> where everything does.
     /// </summary>
+    /// <param name="rules">The agency's rules: those in use, and those that wait to be, so that neither change shortens the other's wait.</param>
+    /// <param name="witnessed">The classes witnessed at intake, likewise.</param>
     public static IReadOnlyList<(string Category, string Class)> WhileLooseningWaits(
         IReadOnlyList<(string Category, string Class)> from, IReadOnlyList<(string Category, string Class)> to,
-        IReadOnlyDictionary<string, EvidenceRetentionRule> rules, IReadOnlyList<string> witnessed)
+        IReadOnlyList<IReadOnlyDictionary<string, EvidenceRetentionRule>> rules, IReadOnlyList<IReadOnlyList<string>> witnessed)
     {
         const string general = EvidenceRetentionClasses.General;
         bool Waits(string was, string becomes) =>
             was != becomes
             && (was != general
-                || rules[becomes].CountsFewerDaysThan(rules[general])
-                || (witnessed.Contains(general) && !witnessed.Contains(becomes)));
+                || rules.Any(r => !r[becomes].MayTakeTheNewItemsOf(r[general]))
+                || witnessed.Any(w => w.Contains(general) && !w.Contains(becomes)));
 
         var kept = new List<(string Category, string Class)>();
         foreach (var category in to.Concat(from).Select(p => p.Category).Distinct(StringComparer.OrdinalIgnoreCase))

@@ -848,8 +848,8 @@ public static class SettingsCatalog
             Description = "The retention class of each value of the EvidenceCategory picklist, as Category=Class pairs separated by " +
                           "commas; a category not listed is General. The class decides an item's intake witness, retention and legal " +
                           "floors; an item's own facts (a firearm, drugs) can raise it whatever its category says. A category that " +
-                          "leaves a class, or joins one kept for fewer days, does so 30 days after the change; any other change applies at " +
-                          "once. Needs evidence.manage as well.",
+                          "leaves a class, or joins one that could free its items sooner, does so 30 days after the change; any other " +
+                          "change applies at once. Needs evidence.manage as well.",
             Kind = SettingKind.Structured,
             AllowedValues = EvidenceRetentionClasses.All.Select(c => new SettingChoice(c, EvidenceRetentionClasses.Label(c))).ToList(),
             DefaultFor = _ => EvidenceCategoryClasses.DefaultValue,
@@ -859,8 +859,8 @@ public static class SettingsCatalog
             Loosening = new(ConfigurationKeys.EvidenceCategoryClassesPending, (from, to, settings) => EvidenceCategoryClasses.Write(
                 EvidenceCategoryClasses.WhileLooseningWaits(
                     EvidenceCategoryClasses.FromSetting(from), EvidenceCategoryClasses.FromSetting(to),
-                    EvidenceRetentionRules.FromSetting(settings.Effective(ConfigurationKeys.EvidenceRetentionRules)),
-                    EvidenceIntakeWitness.FromSetting(settings.Effective(ConfigurationKeys.EvidenceIntakeWitness))))),
+                    SettingWaits.NowAndLater(settings, ConfigurationKeys.EvidenceRetentionRules).Select(EvidenceRetentionRules.FromSetting).ToList(),
+                    SettingWaits.NowAndLater(settings, ConfigurationKeys.EvidenceIntakeWitness).Select(EvidenceIntakeWitness.FromSetting).ToList()))),
             Permission = Abstractions.Permissions.EvidenceManage,
         },
         new()
@@ -885,7 +885,6 @@ public static class SettingsCatalog
                 && context.State.EvidenceRetentionFloors.Where(f => !f.Allows(rules[f.RetentionClass])).Select(f => f.Text).ToList() is { Count: > 0 } under
                     ? $"{ConfigurationKeys.EvidenceRetentionRules}: in {context.State.Name}, {string.Join("; ", under)}."
                     : null,
-            ChecksStateFloor = true,
             LegalBasisFor = state => state.EvidenceRetentionFloors.Count == 0
                 ? null
                 : $"In {state.Name}, {string.Join("; ", state.EvidenceRetentionFloors.Select(f => f.Text))}.",

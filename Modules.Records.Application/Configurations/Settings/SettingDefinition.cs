@@ -136,15 +136,6 @@ public sealed record SettingDefinition
     public bool Required { get; init; }
 
     /// <summary>
-    /// Whether <see cref="CheckForAgency"/> holds a floor of the state's that <see cref="StateMinimum"/>, a single number, cannot say:
-    /// the evidence retention rules' (roadmap 1.11, D18).
-    /// </summary>
-    public bool ChecksStateFloor { get; init; }
-
-    /// <summary>Whether the state's law sets a floor under the setting, which a stored value must meet before the agency's state changes.</summary>
-    public bool HasStateFloor => StateMinimum is not null || ChecksStateFloor;
-
-    /// <summary>
     /// For a setting whose loosening waits before it takes effect (roadmap 1.11, D27): what stays in use meanwhile. Null for every other
     /// setting, whose changes take effect at once. Every path that writes one goes through <see cref="SettingWaits"/>.
     /// </summary>

@@ -879,7 +879,10 @@ internal static partial class AuditLogEntryFactory
         {
             if (SettingWaits.WaitsFor(deleted.Key) is { } settled)
                 return new AuditLogMetadata("Warning", "Configuration", "Updated",
-                    $"Configuration {settled.Key}: no change waits any longer (was \"{deleted.PreviousValue}\").{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
+                    (WaitingChange.Find(deleted.PreviousValue) is { } due && due.TakesEffectAtUtc <= deleted.OccurredOnUtc
+                        ? $"Configuration {settled.Key}: the change that waited took effect on {due.TakesEffectAtUtc:yyyy-MM-dd HH:mm} UTC"
+                        : $"Configuration {settled.Key}: the waiting change was withdrawn before it took effect")
+                    + $" (was \"{deleted.PreviousValue}\").{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
             // A key the settings catalog does not declare has no default to go back to (roadmap 1.26).
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",
                 SettingsCatalog.Find(deleted.Key) is null

@@ -76,11 +76,11 @@ public static class SettingWaits
     /// <summary>How long a loosening waits, and how long a state's evidence rules outlast the agency's leaving it (D27).</summary>
     public static readonly TimeSpan Wait = TimeSpan.FromDays(30);
 
-    /// <summary>The settings whose loosening waits.</summary>
+    /// <summary>The settings whose loosening waits, the categories' classes last: what loosens them is judged by the others.</summary>
     internal static IReadOnlyList<SettingDefinition> Delayed => DelayedSettings.Value;
 
     private static readonly Lazy<IReadOnlyList<SettingDefinition>> DelayedSettings =
-        new(() => SettingsCatalog.All.Where(d => d.Loosening is not null).ToList());
+        new(() => SettingsCatalog.All.Where(d => d.Loosening is not null).OrderBy(d => d.Key == ConfigurationKeys.EvidenceCategoryClasses).ToList());
 
     /// <summary>The setting whose waiting change <paramref name="key"/> holds, or null when it holds none.</summary>
     public static SettingDefinition? WaitsFor(string key) => Delayed.FirstOrDefault(d => d.Loosening!.WaitingKey == key);
@@ -136,6 +136,15 @@ public static class SettingWaits
         return (now ?? stored, waiting);
     }
 
+    /// <summary>
+    /// The value of a setting whose loosening waits as it is used now, and as it will be once a change that waits takes effect: another
+    /// setting judged by it is judged by both, or a change saved late in the wait would have next to none of its own.
+    /// </summary>
+    internal static IReadOnlyList<string?> NowAndLater(AgencySettings settings, string key) =>
+        settings.Waiting(key) is { } waiting
+            ? [settings.Effective(key), SettingsCatalog.Get(key).Resolve(waiting.Value, settings.State)]
+            : [settings.Effective(key)];
+
     /// <summary>What a save leaves stored: the setting's own value (null for none) and the change that waits (null for none).</summary>
     internal sealed record Move(string? Own, WaitingChange? Waiting, bool ChangesAnything, bool StartsAWait, bool WithdrawsAWait);
 
@@ -160,6 +169,24 @@ public static class SettingWaits
         return new Move(
             keptOwn, same ? waiting : new WaitingChange(value, settings.ReadAtUtc + Wait),
             !same || !string.Equals(own, keptOwn, StringComparison.Ordinal), StartsAWait: !same, WithdrawsAWait: false);
+    }
+
+    /// <summary>
+    /// <see cref="Plan"/> for the values one import brings, by setting, canonical and checked (null: a reset): each judged by the others as
+    /// the import leaves them.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, Move> PlanTogether(
+        AgencySettings settings, IReadOnlyDictionary<string, string?> values, StateProfile state)
+    {
+        var moves = new Dictionary<string, Move>(StringComparer.Ordinal);
+        foreach (var definition in Delayed)
+        {
+            if (!values.TryGetValue(definition.Key, out var value))
+                continue;
+            moves[definition.Key] = Plan(definition, settings, value, state);
+            settings = settings.With(definition, moves[definition.Key]);
+        }
+        return moves;
     }
 
     /// <summary>Why a loosening of the setting to <paramref name="value"/> cannot be stored, or null: the time it waits for takes room too.</summary>

@@ -125,8 +125,11 @@ internal static partial class ConfigurationImportPlan
 
         if (fileSettings is not null && chosen.Contains(ConfigurationSections.Settings))
         {
+            // The settings whose loosening waits (roadmap 1.11, D27), one the file leaves out going back to its default.
+            var delayed = SettingWaits.PlanTogether(
+                target, SettingWaits.Delayed.ToDictionary(d => d.Key, d => Incoming(d.Key) is { } v ? d.Canonical(v) : null, StringComparer.Ordinal), state);
             foreach (var setting in fileSettings)
-                rows.Add(PlanIncoming(setting, target, context, changeStateAndTimeZone, currentUser, convertedFrom.GetValueOrDefault(setting.Key),
+                rows.Add(PlanIncoming(setting, target, context, changeStateAndTimeZone, currentUser, delayed, convertedFrom.GetValueOrDefault(setting.Key),
                     configuration.HoldsEvidence));
 
             // Stored but absent from the file: the file means the default.
@@ -134,13 +137,13 @@ internal static partial class ConfigurationImportPlan
             {
                 if (incoming.ContainsKey(stored.Key))
                     continue;
-                if (PlanAbsent(stored, target, context, currentUser) is { } row)
+                if (PlanAbsent(stored, target, context, currentUser, delayed) is { } row)
                     rows.Add(row);
             }
             // At its default with a change waiting (roadmap 1.11, D27): the file means the default, so the change is withdrawn.
             foreach (var definition in SettingWaits.Delayed.Where(d =>
                          !incoming.ContainsKey(d.Key) && target.StoredValue(d.Key) is null && target.Waiting(d.Key) is not null))
-                rows.Add(PlanAbsent(definition, null, target, context, currentUser)!);
+                rows.Add(PlanAbsent(definition, null, target, context, currentUser, delayed)!);
             LeaveOutSharedShortcuts(rows, target);
         }
 
@@ -262,7 +265,7 @@ internal static partial class ConfigurationImportPlan
     /// <param name="convertedFrom">The file's own setting this one was converted from (<see cref="Upgraded"/>), or null.</param>
     private static ImportRow PlanIncoming(
         ExportedSetting setting, AgencySettings target, SettingContext context, bool changeStateAndTimeZone, ICurrentUserContext? currentUser,
-        ExportedSetting? convertedFrom = null, bool holdsEvidence = false)
+        IReadOnlyDictionary<string, SettingWaits.Move> delayed, ExportedSetting? convertedFrom = null, bool holdsEvidence = false)
     {
         var definition = SettingsCatalog.Find(setting.Key);
         var current = target.StoredRows.FirstOrDefault(s => s.Key == setting.Key)?.Value;
@@ -323,13 +326,10 @@ internal static partial class ConfigurationImportPlan
             return Row(ImportRowKind.Skipped, value, $"Changing it to this value needs the {needed} permission as well.");
 
         // What the import loosens of these waits, as it does when it is saved by hand (roadmap 1.11, D27).
-        if (definition.Loosening is not null)
-        {
-            var move = SettingWaits.Plan(definition, target, value, context.State);
+        if (delayed.TryGetValue(definition.Key, out var move))
             return SettingWaits.Refusal(definition, move) is { } tooLong
                 ? Row(ImportRowKind.Refused, value, tooLong)
                 : Row(!move.ChangesAnything ? ImportRowKind.Unchanged : current is null ? ImportRowKind.Add : ImportRowKind.Change, value, WaitReason(move));
-        }
 
         if (current is null)
             return Row(ImportRowKind.Add, value);
@@ -346,15 +346,18 @@ internal static partial class ConfigurationImportPlan
                 : $"A change to this value waits already and takes effect on {waiting.TakesEffectAtUtc:yyyy-MM-dd} (UTC)."
             : move.WithdrawsAWait ? "It also withdraws the change that waits." : null;
 
-    private static ImportRow? PlanAbsent(StoredSetting stored, AgencySettings target, SettingContext context, ICurrentUserContext? currentUser) =>
+    private static ImportRow? PlanAbsent(
+        StoredSetting stored, AgencySettings target, SettingContext context, ICurrentUserContext? currentUser,
+        IReadOnlyDictionary<string, SettingWaits.Move> delayed) =>
         SettingsCatalog.Find(stored.Key) is { } definition
-            ? PlanAbsent(definition, stored.Value, target, context, currentUser)
+            ? PlanAbsent(definition, stored.Value, target, context, currentUser, delayed)
             : new ImportRow(ConfigurationSections.Settings, stored.Key, null, ImportRowKind.Skipped, stored.Value, null,
                 "Not a setting; left as it is. Delete it on the settings page.");
 
     /// <param name="stored">The agency's own value; null for one at its default whose change waits.</param>
     private static ImportRow? PlanAbsent(
-        SettingDefinition definition, string? stored, AgencySettings target, SettingContext context, ICurrentUserContext? currentUser)
+        SettingDefinition definition, string? stored, AgencySettings target, SettingContext context, ICurrentUserContext? currentUser,
+        IReadOnlyDictionary<string, SettingWaits.Move> delayed)
     {
         ImportRow Row(ImportRowKind kind, string? reason = null) =>
             new(ConfigurationSections.Settings, definition.Key, definition.Title, kind, stored, null, reason);
@@ -382,12 +385,9 @@ internal static partial class ConfigurationImportPlan
         if (MissingToMove(definition, target, null, currentUser) is { } needed)
             return Row(ImportRowKind.Skipped, $"Resetting it to its default needs the {needed} permission as well.");
 
-        if (definition.Loosening is not null)
-        {
-            var move = SettingWaits.Plan(definition, target, null, context.State);
-            return Row(move.ChangesAnything ? ImportRowKind.ResetToDefault : ImportRowKind.Unchanged, WaitReason(move));
-        }
-        return Row(ImportRowKind.ResetToDefault);
+        return delayed.TryGetValue(definition.Key, out var move)
+            ? Row(move.ChangesAnything ? ImportRowKind.ResetToDefault : ImportRowKind.Unchanged, WaitReason(move))
+            : Row(ImportRowKind.ResetToDefault);
     }
 
     /// <summary>
@@ -404,7 +404,7 @@ internal static partial class ConfigurationImportPlan
     /// state's floor: the same check the set command makes before a change of state.
     /// </summary>
     private static string? KeptWithoutPermission(SettingDefinition definition, string? current, AgencySettings target, SettingContext context) =>
-        current is not null && context.State.Code != target.State.Code && definition.HasStateFloor
+        current is not null && context.State.Code != target.State.Code && definition.StateMinimum is not null
         && definition.CheckForAgency?.Invoke(definition.Canonical(current), context) is { } error
             ? $"{error} It is kept, because changing it needs the {definition.Permission} permission; change or reset it first."
             : null;

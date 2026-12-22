@@ -123,20 +123,19 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
     /// <summary>
     /// The legal floors follow the agency's state, so a change of state must not leave a stored value under the
     /// new state's floor (an adult age of 16 set in another state, then a move to Texas). Refused until that
-    /// setting is changed or reset first.
+    /// setting is changed or reset first. The evidence retention rules are not asked: a rule under a floor is read as the floor's,
+    /// and putting it right could take the 30 days a change of it waits (roadmap 1.11, D18 and D27).
     /// </summary>
     private async Task EnsureStoredValuesAllowedInAsync(StateProfile newState, Guid agencyId, CancellationToken cancellationToken)
     {
         var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
         var context = new SettingContext(newState, agencyId, _agencyRoles);
         var failures = SettingsCatalog.All
-            .Where(d => d.HasStateFloor && d.CheckForAgency is not null)
-            // With the change that waits (roadmap 1.11, D27): it is to be the stored value.
-            .SelectMany(d => new[] { settings.StoredValue(d.Key), settings.Waiting(d.Key)?.Value }.Distinct().Select(stored => (Definition: d, Stored: stored)))
+            .Where(d => d.StateMinimum is not null && d.CheckForAgency is not null)
+            .Select(d => (Definition: d, Stored: settings.StoredValue(d.Key)))
             .Where(x => x.Stored is not null)
             .Select(x => x.Definition.CheckForAgency!(x.Definition.Canonical(x.Stored!), context))
             .OfType<string>()
-            .Distinct()
             .Select(error => new ValidationFailure(nameof(SetAgencyConfigurationCommand.Value),
                 $"{error} Change or reset that setting before changing the state."))
             .ToList();

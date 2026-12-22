@@ -26,6 +26,9 @@ public sealed record EvidenceRetentionRule
     /// <summary>The most days a rule may name: about a hundred years.</summary>
     public const int MaxDays = 36_500;
 
+    /// <summary>Forty years, the longest any class is kept by the count of days: a sexual assault kit's.</summary>
+    public const int FortyYears = 14_610;
+
     private EvidenceRetentionRule(EvidenceRetentionTrigger trigger, int days)
     {
         Trigger = trigger;
@@ -55,14 +58,15 @@ public sealed record EvidenceRetentionRule
         than is { Trigger: EvidenceRetentionTrigger.Intake, Days: 0 } || (Trigger == than.Trigger && Days >= than.Days);
 
     /// <summary>
-    /// Whether this rule names fewer days than <paramref name="than"/>, whatever each counts from; as many from the intake, which comes
-    /// first, are fewer. A sign-off names no days, so any count is fewer than it.
+    /// Whether new items may come under this rule instead of <paramref name="than"/> at once (<see cref="EvidenceCategoryClasses"/>): it
+    /// frees none sooner; or it asks for a sign-off, as the class of biological evidence does; or it counts the 40 years of a kit, which
+    /// outlast any report. A shorter count from the intake is not one, however many days it names: it can run out while a report is
+    /// still open. The last two are let through because the wait would leave the items meanwhile in a class kept less.
     /// </summary>
-    public bool CountsFewerDaysThan(EvidenceRetentionRule than) =>
-        Trigger != EvidenceRetentionTrigger.OnSignOff
-        && (than.Trigger == EvidenceRetentionTrigger.OnSignOff
-            || Days < than.Days
-            || (Days == than.Days && Trigger == EvidenceRetentionTrigger.Intake && than.Trigger == EvidenceRetentionTrigger.ReportClosed));
+    public bool MayTakeTheNewItemsOf(EvidenceRetentionRule than) =>
+        IsAtLeastAsStrictAs(than)
+        || Trigger == EvidenceRetentionTrigger.OnSignOff
+        || (Trigger == EvidenceRetentionTrigger.Intake && Days >= FortyYears);
 
     /// <summary>The rule <paramref name="value"/> writes, in any letter case, or null.</summary>
     public static EvidenceRetentionRule? Find(string? value)
@@ -124,10 +128,13 @@ public sealed record EvidenceRetentionFloor(string RetentionClass, int? YearsFro
         return HasRunOn(day.AddDays(1)) <= today ? day.AddDays(1) : day;
     }
 
-    /// <summary>What the floor asks, for a refusal and for the setting's legal basis.</summary>
-    public string Text => YearsFromIntake is { } years
-        ? $"{EvidenceRetentionClasses.Label(RetentionClass)} are kept at least {years} years ({LeastRule}; {Authority})"
-        : $"{EvidenceRetentionClasses.Label(RetentionClass)} is never released by the passing of time alone ({LeastRule}; {Authority})";
+    /// <summary>What the floor asks, with the law that does: for a refusal, the setting's legal basis and an item the law keeps.</summary>
+    public string Text => $"{Asks} ({LeastRule}; {Authority})";
+
+    /// <summary>What the floor asks, without the law: all an agency that has left the state is told, as another state's law is never cited to it.</summary>
+    public string Asks => YearsFromIntake is { } years
+        ? $"{EvidenceRetentionClasses.Label(RetentionClass)} are kept at least {years} years"
+        : $"{EvidenceRetentionClasses.Label(RetentionClass)} is never released by the passing of time alone";
 }
 
 /// <summary>
@@ -147,8 +154,7 @@ public static class EvidenceRetentionRules
         [EvidenceRetentionClasses.Drugs] = EvidenceRetentionRule.AfterReportClosed(90),
         [EvidenceRetentionClasses.Currency] = EvidenceRetentionRule.AfterReportClosed(90),
         [EvidenceRetentionClasses.Biological] = EvidenceRetentionRule.OnSignOff,
-        // 40 years, whatever the state: the longest any class is kept by the count of days.
-        [EvidenceRetentionClasses.SexualAssaultKit] = EvidenceRetentionRule.AfterIntake(14_610),
+        [EvidenceRetentionClasses.SexualAssaultKit] = EvidenceRetentionRule.AfterIntake(EvidenceRetentionRule.FortyYears), // whatever the state
         [EvidenceRetentionClasses.DigitalMedia] = EvidenceRetentionRule.AfterReportClosed(90),
         [nameof(EvidenceCustodyReason.FoundProperty)] = EvidenceRetentionRule.AfterIntake(30),
         [nameof(EvidenceCustodyReason.Safekeeping)] = EvidenceRetentionRule.AfterIntake(30),

@@ -172,7 +172,7 @@ public static class EvidenceApiEndpoints
             .WithDescription("Needs evidence.read; it lists what GET /evidence lists you, the oldest intake first. retention says why: rules are the agency's "
                 + "(EvidenceRetentionRules: Intake:n counts from the intake, ReportClosed:n from the day the last of the item's reports, their cases and their "
                 + "prosecutions ended, OnSignOff never comes by time), law what the state asks for the item's class besides, and eligibleOn the first day, on the "
-                + "agency's calendar. Worked out on each read, so a report reopened or a hold placed takes an item off. Nothing is disposed of by being listed.");
+                + "agency's calendar, null where a report you may not see decides it. Worked out on each read, so a report reopened or a hold placed takes an item off. Nothing is disposed of by being listed.");
 
         items.MapGet("/{id:guid}/holds", async (Guid id, bool? includeLifted, ISender sender, CancellationToken ct) =>
                 await sender.Send(new GetEvidenceHoldsQuery(id, includeLifted ?? false), ct) is { } holds ? Results.Ok(holds) : ApiProblems.NotFound("evidence item"))
@@ -182,7 +182,7 @@ public static class EvidenceApiEndpoints
                 + "on was voided and not released (ReportVoided), a case on it is not closed (CaseOpen), or a prosecution it leads to is not recorded as concluded "
                 + "(ProsecutionPending). " + whatIsShown + " includeLifted=true adds the holds since lifted, with lift, for a holder of evidence.hold. retention "
                 + "is as GET /evidence/eligible gives it, null once the item's custody has ended: its eligibleOn is null while something that keeps the item has not "
-                + "ended or when time alone never ends it, and a hold keeps the item whatever it says.");
+                + "ended, when time alone never ends it or when a report you may not see decides it, and a hold keeps the item whatever it says.");
         items.MapPost("/{id:guid}/holds", async (Guid id, PlaceEvidenceHoldRequest body, ISender sender, CancellationToken ct) =>
             {
                 var holdId = await sender.Send(new PlaceEvidenceHoldCommand(

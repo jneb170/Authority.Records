@@ -99,7 +99,8 @@ public sealed class SettingWaitsTests
     [Fact]
     public void Each_setting_that_waits_has_a_companion_of_its_own_that_only_the_application_writes()
     {
-        Assert.Equal([Witness, Classes, Rules], SettingWaits.Delayed.Select(d => d.Key));
+        // The categories' classes last: they are judged by the other two (PlanTogether).
+        Assert.Equal([Witness, Rules, Classes], SettingWaits.Delayed.Select(d => d.Key));
         foreach (var definition in SettingWaits.Delayed)
         {
             var companion = SettingsCatalog.Get(definition.Loosening!.WaitingKey);

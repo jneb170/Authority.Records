@@ -329,11 +329,8 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             return;
         var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
         var rows = await SettingWaits.RowsAsync(_dbContext, agencyId, delayed.Select(r => SettingsCatalog.Get(r.Key)).ToList(), cancellationToken);
-        foreach (var row in delayed)
-        {
-            var definition = SettingsCatalog.Get(row.Key);
-            var move = SettingWaits.Plan(definition, settings, row.Kind == ImportRowKind.ResetToDefault ? null : row.IncomingValue, state);
-            SettingWaits.Apply(_dbContext, jurisdictionId, agencyId, userId, definition, move, rows, imported: true);
-        }
+        var values = delayed.ToDictionary(r => r.Key, r => r.Kind == ImportRowKind.ResetToDefault ? null : r.IncomingValue, StringComparer.Ordinal);
+        foreach (var (key, move) in SettingWaits.PlanTogether(settings, values, state))
+            SettingWaits.Apply(_dbContext, jurisdictionId, agencyId, userId, SettingsCatalog.Get(key), move, rows, imported: true);
     }
 }

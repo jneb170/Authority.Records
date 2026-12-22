@@ -223,11 +223,15 @@ public sealed partial class EvidenceHoldFlowTests
         await ConcludeAsync(InvolvementOwnerTypes.Incident, held.Incident);
         Assert.NotNull(await EligibleInAsync(held));
 
-        foreach (var status in new[] { EvidenceStatus.CheckedOut, EvidenceStatus.Missing, EvidenceStatus.Disposed })
+        foreach (var status in new[] { EvidenceStatus.CheckedOut, EvidenceStatus.Missing })
         {
             await AlterItemAsync(held.Item, s => s.SetProperty(i => i.Status, status));
-            await EligibleInAsync(held, free: false);
+            Assert.NotNull(await EligibleInAsync(held, free: false));
         }
+        // Once it is gone there is no day to tell.
+        await AlterItemAsync(held.Item, s => s.SetProperty(i => i.Status, EvidenceStatus.Disposed));
+        Assert.Null((await Send(new GetEvidenceHoldsQuery(held.Item)))!.Retention);
+        Assert.Empty((await Send(new GetEligibleEvidenceQuery())).Items);
     }
 
     [Fact]
@@ -246,6 +250,40 @@ public sealed partial class EvidenceHoldFlowTests
     }
 
     [Fact]
+    public async Task The_day_is_told_only_to_who_sees_every_report_that_decides_it()
+    {
+        var held = await StoredItemAsync(await DropLockerAsync(), takenInDaysAgo: 900, closedDaysAgo: 400);
+        ActAs(UserA, AgencyA); // someone else's: its author sees a restricted report
+        var secret = await SecondReportAsync(held);
+        AsCommander();
+        await RestrictAsync(secret);
+        async Task<(int? Commander, int? Reader, bool Listed)> DaysAsync()
+        {
+            AsCommander();
+            var all = await EligibleInAsync(held);
+            AsCommander(Permissions.RestrictedInternal);
+            var retention = (await Send(new GetEvidenceHoldsQuery(held.Item)))!.Retention!;
+            Assert.Equal(["ReportClosed:90"], retention.Rules);
+            var queued = (await Send(new GetEligibleEvidenceQuery())).Items.SingleOrDefault(i => i.Item.Id == held.Item);
+            if (queued is not null)
+                Assert.Equal(retention.EligibleOn, queued.Retention.EligibleOn);
+            return (all, retention.EligibleOn is { } on ? on.DayNumber - Today().DayNumber : null, queued is not null);
+        }
+
+        // The report out of sight closed last: the day would tell when.
+        await ClosedAsync(secret, 95); // as the commander, who sees it
+        Assert.Equal((-5, null, true), await DaysAsync());
+        // It closed before the one in sight, which alone decides.
+        AsCommander();
+        await ClosedAsync(secret, 500);
+        Assert.Equal((-310, -310, true), await DaysAsync());
+        // Still open, it gives no day to anyone, so nothing is told by there being none.
+        AsCommander();
+        await SetStatusAsync<Incident>(secret, RecordStatus.Open);
+        Assert.Equal((null, null, false), await DaysAsync());
+    }
+
+    [Fact]
     public async Task An_agency_that_left_Texas_keeps_its_floors_for_thirty_days_and_another_state_has_none()
     {
         var kit = await StoredItemAsync(await DropLockerAsync(), 1000, 900, EvidenceRetentionClasses.SexualAssaultKit);
@@ -254,7 +292,10 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.True(await EligibleInAsync(kit) > 13_000); // the looser rule waits as well
         await DueAsync(ConfigurationKeys.EvidenceRetentionRulesPending);
         Assert.True(await EligibleInAsync(kit) > 13_000);
-        Assert.Contains("art. 38.43(c-1)", Assert.Single((await Send(new GetEvidenceHoldsQuery(kit.Item)))!.Retention!.Law));
+        // The rule still counts, named as the state's that the agency left; its statute is no longer cited to it.
+        var law = Assert.Single((await Send(new GetEvidenceHoldsQuery(kit.Item)))!.Retention!.Law);
+        Assert.Contains("at least 40 years: the rule of Texas, which the agency left, until ", law);
+        Assert.DoesNotContain("art.", law);
 
         await DueAsync(ConfigurationKeys.EvidenceFormerStates);
         Assert.Equal(-635, await EligibleInAsync(kit));

@@ -229,17 +229,33 @@ public sealed class EvidenceRetentionTests
         => Assert.Equal(EvidenceCategoryClasses.FromSetting(kept), Mapping(from, to, EvidenceRetentionRules.Default, []));
 
     [Fact]
-    public void A_category_joins_a_class_kept_for_fewer_days_or_without_a_witness_later()
+    public void A_category_joins_a_class_that_could_free_its_items_sooner_or_without_a_witness_later()
     {
         var shorter = Rules("DigitalMedia=ReportClosed:30");
         Assert.Equal(EvidenceCategoryClasses.FromSetting("None"), Mapping("None", "Photo=DigitalMedia", shorter, []));
         Assert.Equal(EvidenceCategoryClasses.FromSetting("Photo=DigitalMedia"), Mapping("None", "Photo=DigitalMedia", EvidenceRetentionRules.Default, []));
-        // As many days, but from the intake, which comes first.
-        Assert.Equal(EvidenceCategoryClasses.FromSetting("None"), Mapping("None", "Photo=DigitalMedia", Rules("DigitalMedia=Intake:90"), []));
+        // From the intake, however many days: they can run out while the report is still open. Forty years cannot.
+        foreach (var days in new[] { 90, 91, 3_650, EvidenceRetentionRule.FortyYears - 1 })
+            Assert.Equal(EvidenceCategoryClasses.FromSetting("None"), Mapping("None", "Photo=DigitalMedia", Rules($"DigitalMedia=Intake:{days}"), []));
+        Assert.Equal(EvidenceCategoryClasses.FromSetting("Photo=DigitalMedia"),
+            Mapping("None", "Photo=DigitalMedia", Rules($"DigitalMedia=Intake:{EvidenceRetentionRule.FortyYears}"), []));
+        Assert.Equal(EvidenceCategoryClasses.FromSetting("Photo=DigitalMedia"), Mapping("None", "Photo=DigitalMedia", Rules("DigitalMedia=OnSignOff"), []));
         string[] witnessed = [EvidenceRetentionClasses.General];
         Assert.Equal(EvidenceCategoryClasses.FromSetting("None"), Mapping("None", "Bike=Weapon", EvidenceRetentionRules.Default, witnessed));
         Assert.Equal(EvidenceCategoryClasses.FromSetting("Bike=Weapon"),
             Mapping("None", "Bike=Weapon", EvidenceRetentionRules.Default, [.. witnessed, EvidenceRetentionClasses.Weapon]));
+    }
+
+    [Fact]
+    public void A_category_waits_for_a_class_that_a_waiting_change_is_to_loosen()
+    {
+        var to = EvidenceCategoryClasses.FromSetting("Photo=DigitalMedia");
+        IReadOnlyList<(string Category, string Class)> Kept(string rulesLater, params string[] witnessedLater) => EvidenceCategoryClasses.WhileLooseningWaits(
+            [], to, [EvidenceRetentionRules.Default, Rules(rulesLater)], [[], witnessedLater]);
+
+        Assert.Equal(to, Kept("DigitalMedia=ReportClosed:120"));
+        Assert.Empty(Kept("DigitalMedia=ReportClosed:30"));
+        Assert.Empty(Kept("DigitalMedia=ReportClosed:120", EvidenceRetentionClasses.General));
     }
 
     [Fact]
@@ -251,10 +267,10 @@ public sealed class EvidenceRetentionTests
             return mapping;
         }
         var (from, to) = (Long('a'), Long('b'));
-        Assert.Same(from, EvidenceCategoryClasses.WhileLooseningWaits(from, to, EvidenceRetentionRules.Default, []));
+        Assert.Same(from, EvidenceCategoryClasses.WhileLooseningWaits(from, to, [EvidenceRetentionRules.Default], [[]]));
     }
 
     private static IReadOnlyList<(string Category, string Class)> Mapping(
         string from, string to, IReadOnlyDictionary<string, EvidenceRetentionRule> rules, IReadOnlyList<string> witnessed) =>
-        EvidenceCategoryClasses.WhileLooseningWaits(EvidenceCategoryClasses.FromSetting(from), EvidenceCategoryClasses.FromSetting(to), rules, witnessed);
+        EvidenceCategoryClasses.WhileLooseningWaits(EvidenceCategoryClasses.FromSetting(from), EvidenceCategoryClasses.FromSetting(to), [rules], [witnessed]);
 }

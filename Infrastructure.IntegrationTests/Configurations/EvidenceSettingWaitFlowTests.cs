@@ -135,11 +135,27 @@ public sealed class EvidenceSettingWaitFlowTests : MasterIndexHarness, IDisposab
         await SetAsync(Witness, "Firearm,Drugs,Currency");
         Assert.Null(await StoredAsync(WitnessPending));
         Assert.Null((await ShownAsync(Witness)).Waiting);
-        Assert.Contains(await AuditAsync(), m => m.StartsWith($"Configuration {Witness}: no change waits any longer", StringComparison.Ordinal));
+        Assert.Contains(await AuditAsync(), m => m.StartsWith($"Configuration {Witness}: the waiting change was withdrawn before it took effect (was ", StringComparison.Ordinal));
 
         // And it can wait again: the withdrawn row is taken up.
         await SetAsync(Witness, "None");
         AssertWaitsThirtyDays(await StoredAsync(WitnessPending), "None");
+    }
+
+    [Fact]
+    public async Task A_change_whose_time_has_come_is_in_use_and_the_next_save_stores_it_and_says_when_it_took_effect()
+    {
+        await SetAsync(Witness, "Firearm,Drugs,Currency");
+        await SetAsync(Witness, "Drugs");
+        await using (var db = CreateDb())
+            await db.AgencyConfigurations.Where(c => c.AgencyId == AgencyA && c.Key == WitnessPending)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Value, "2026-01-01T00:00:00Z Drugs"));
+        Assert.Equal("Drugs", (await SettingsAsync()).Effective(Witness));
+
+        await SetAsync(Witness, "Firearm,Drugs");
+        Assert.Equal("Firearm,Drugs", await StoredAsync(Witness));
+        Assert.Null(await StoredAsync(WitnessPending));
+        Assert.Contains($"Configuration {Witness}: the change that waited took effect on 2026-01-01 00:00 UTC (was \"2026-01-01T00:00:00Z Drugs\").", await AuditAsync());
     }
 
     [Theory]
@@ -188,7 +204,7 @@ public sealed class EvidenceSettingWaitFlowTests : MasterIndexHarness, IDisposab
     }
 
     [Fact]
-    public async Task A_rule_under_the_states_law_is_refused_and_so_is_a_move_to_the_state_while_one_waits()
+    public async Task A_rule_under_the_states_law_is_refused_but_one_already_stored_is_no_bar_to_a_move_to_the_state()
     {
         var refused = await Assert.ThrowsAsync<ValidationException>(() => SetAsync(Rules, "SexualAssaultKit=Intake:365"));
         Assert.Contains("art. 38.43(c-1)", refused.Message);
@@ -196,10 +212,10 @@ public sealed class EvidenceSettingWaitFlowTests : MasterIndexHarness, IDisposab
         await SetAsync(ConfigurationKeys.AgencyState, "OK");
         await SetAsync(Rules, "SexualAssaultKit=Intake:365"); // looser than the default, so it waits
         Assert.Null(await StoredAsync(Rules));
-        var move = await Assert.ThrowsAsync<ValidationException>(() => SetAsync(ConfigurationKeys.AgencyState, "TX"));
-        Assert.Contains("art. 38.43(c-1)", move.Message);
-        await Send(new ResetAgencySettingCommand(Rules)); // the default is in use: the change is withdrawn
+        // The floor counts whatever is stored (EvidenceRetentionTests), so the move need not wait out a change that would put the rule right.
         await SetAsync(ConfigurationKeys.AgencyState, "TX");
+        Assert.Contains((await SettingsAsync()).EvidenceFloors, f => f.YearsFromIntake == 40);
+        await Assert.ThrowsAsync<ValidationException>(() => SetAsync(Rules, "SexualAssaultKit=Intake:365"));
     }
 
     // ---- Leaving the state ----

@@ -3,6 +3,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Evidence;
 
 namespace Modules.Records.Application.Tests.Configurations;
 
@@ -661,10 +662,24 @@ public sealed class ConfigurationImportPlanTests
         var stays = Plan(Document((ConfigurationKeys.EvidenceRetentionRules, rules)), Stored((ConfigurationKeys.AgencyState, "OK")), user: evidence);
         Assert.Equal(ImportRowKind.Add, Row(stays, ConfigurationKeys.EvidenceRetentionRules).Kind);
 
-        // Kept because the importer may not change it, and under the new state's floor: the move is refused.
+        // Kept because the importer may not change it, and under the new state's floor: no bar to the move, as the floor counts in its place.
         var kept = ConfigurationImportPlan.Build(Document((ConfigurationKeys.AgencyState, "TX")), null, true,
             Target(Stored((ConfigurationKeys.AgencyState, "OK"), (ConfigurationKeys.EvidenceRetentionRules, rules))), AgencyId, new DefaultRoles(), new Holding(Permissions.AdminConfig));
-        Assert.Equal(ImportRowKind.Refused, Row(kept, ConfigurationKeys.EvidenceRetentionRules).Kind);
+        Assert.Equal(ImportRowKind.Skipped, Row(kept, ConfigurationKeys.EvidenceRetentionRules).Kind);
+    }
+
+    [Fact]
+    public void A_category_is_judged_by_the_rules_and_the_witness_that_the_same_file_brings()
+    {
+        var evidence = new Holding(Permissions.AdminConfig, Permissions.EvidenceManage);
+        ImportRow Category(params (string Key, string Value)[] beside) =>
+            Row(Plan(Document([(ConfigurationKeys.EvidenceCategoryClasses, $"{EvidenceCategoryClasses.DefaultValue},Photo=DigitalMedia"), .. beside]), Stored(), user: evidence),
+                ConfigurationKeys.EvidenceCategoryClasses);
+
+        Assert.Equal((ImportRowKind.Add, null), (Category().Kind, Category().Reason));
+        Assert.Contains("takes effect 30 days after the import", Category((ConfigurationKeys.EvidenceRetentionRules, "DigitalMedia=ReportClosed:30")).Reason);
+        Assert.Contains("takes effect 30 days after the import", Category((ConfigurationKeys.EvidenceIntakeWitness, "General")).Reason);
+        Assert.Null(Category((ConfigurationKeys.EvidenceRetentionRules, "DigitalMedia=ReportClosed:120")).Reason);
     }
 
     [Fact]

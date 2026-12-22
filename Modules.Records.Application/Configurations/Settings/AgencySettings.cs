@@ -196,6 +196,23 @@ public sealed class AgencySettings
         return new AgencySettings(_stored, values, _read, ReadAtUtc);
     }
 
+    /// <summary>The same agency once <paramref name="move"/> is saved: what a setting judged beside it in one import is judged by.</summary>
+    internal AgencySettings With(SettingDefinition definition, SettingWaits.Move move)
+    {
+        var rows = new Dictionary<string, StoredSetting>(_stored, StringComparer.Ordinal);
+        Put(definition.Key, move.Own);
+        Put(definition.Loosening!.WaitingKey, move.Waiting?.ToString());
+        return new AgencySettings(rows, _region, _read, ReadAtUtc);
+
+        void Put(string key, string? value)
+        {
+            if (value is null)
+                rows.Remove(key);
+            else
+                rows[key] = new StoredSetting(key, value, ReadAtUtc);
+        }
+    }
+
     private static readonly Dictionary<string, StoredSetting> NothingStored = [];
 
     private static IQueryable<StoredSetting> Rows(IApplicationDbContext db, Guid agencyId, bool anyJurisdiction) =>
