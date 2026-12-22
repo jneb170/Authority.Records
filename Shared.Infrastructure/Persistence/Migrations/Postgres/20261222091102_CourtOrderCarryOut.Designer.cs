@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222072215_CourtOrderCarryOut")]
+    [Migration("20261222091102_CourtOrderCarryOut")]
     partial class CourtOrderCarryOut
     {
         /// <inheritdoc />
@@ -5978,6 +5978,192 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("JurisdictionId", "AgencyId");
 
                     b.ToTable("EvidenceCustodyEvents", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceHold", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Court")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("EvidenceItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("OrderNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("PlacedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PlacedByName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<Guid>("PlacedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EvidenceItemId");
+
+                    b.HasIndex("AgencyId", "OwnerId");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.ToTable("EvidenceHolds", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_EvidenceHolds_ItemOrReport", "(\"EvidenceItemId\" IS NOT NULL AND \"OwnerType\" IS NULL AND \"OwnerId\" IS NULL) OR (\"EvidenceItemId\" IS NULL AND \"OwnerType\" IS NOT NULL AND \"OwnerId\" IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Court")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("CoversFilingsUntilUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("EvidenceHoldId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("EvidenceItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OwnerType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateOnly?>("ProsecutionConcludedOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RecordedByName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EvidenceHoldId")
+                        .IsUnique();
+
+                    b.HasIndex("EvidenceItemId");
+
+                    b.HasIndex("AgencyId", "OwnerId");
+
+                    b.HasIndex("JurisdictionId", "AgencyId");
+
+                    b.ToTable("EvidenceHoldReleases", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_EvidenceHoldReleases_HoldOrReport", "(\"EvidenceHoldId\" IS NOT NULL AND \"OwnerType\" IS NULL AND \"OwnerId\" IS NULL) OR (\"EvidenceHoldId\" IS NULL AND \"OwnerType\" IS NOT NULL AND \"OwnerId\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_EvidenceHoldReleases_ItemOfALink", "(\"EvidenceItemId\" IS NOT NULL) = (\"Kind\" = 'LinkEnded')");
+                        });
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceInventory", b =>
@@ -14163,6 +14349,27 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                         .HasForeignKey("EvidenceItemId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceHold", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceItem", null)
+                        .WithMany()
+                        .HasForeignKey("EvidenceItemId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceHoldRelease", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceHold", null)
+                        .WithMany()
+                        .HasForeignKey("EvidenceHoldId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Modules.Records.Domain.Entities.Evidence.EvidenceItem", null)
+                        .WithMany()
+                        .HasForeignKey("EvidenceItemId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Evidence.EvidenceInventory", b =>
