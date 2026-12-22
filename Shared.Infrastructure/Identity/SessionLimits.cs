@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
@@ -46,49 +45,38 @@ public sealed class AgencySessionLimits(IServiceScopeFactory scopes, TimeProvide
 
     public async Task<TimeSpan> AbsoluteLimitAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default)
     {
-        var snapshot = await CurrentAsync(cancellationToken);
-        return TimeSpan.FromHours(Strictest(snapshot.AbsoluteLimitHours, agencyIds, ConfigurationKeys.DefaultSessionAbsoluteLimitHours));
+        var settings = await CurrentAsync(cancellationToken);
+        return TimeSpan.FromHours(Strictest(settings, ConfigurationKeys.SessionAbsoluteLimitHours, agencyIds, ConfigurationKeys.DefaultSessionAbsoluteLimitHours));
     }
 
     public async Task<TimeSpan> IdleLockAsync(IReadOnlyCollection<Guid> agencyIds, CancellationToken cancellationToken = default)
     {
-        var snapshot = await CurrentAsync(cancellationToken);
-        return TimeSpan.FromMinutes(Strictest(snapshot.IdleLockMinutes, agencyIds, ConfigurationKeys.DefaultSessionIdleLockMinutes));
+        var settings = await CurrentAsync(cancellationToken);
+        return TimeSpan.FromMinutes(Strictest(settings, ConfigurationKeys.SessionIdleLockMinutes, agencyIds, ConfigurationKeys.DefaultSessionIdleLockMinutes));
     }
 
-    /// <summary>The smallest value among <paramref name="agencyIds"/>, each agency without one taking the default (D8).</summary>
-    private static int Strictest(IReadOnlyDictionary<Guid, int> values, IReadOnlyCollection<Guid> agencyIds, int fallback) =>
-        agencyIds.Count == 0 ? fallback : agencyIds.Min(a => values.GetValueOrDefault(a, fallback));
+    /// <summary>
+    /// The smallest value among <paramref name="agencyIds"/> (D8): each agency's as the catalog resolves it, so an agency that
+    /// stores none, or one outside the setting's bounds, counts with the default. An account in no agency gets
+    /// <paramref name="fallback"/>.
+    /// </summary>
+    private static int Strictest(AgencySettingsByAgency settings, string key, IReadOnlyCollection<Guid> agencyIds, int fallback) =>
+        agencyIds.Count == 0 ? fallback : agencyIds.Min(a => settings.For(a).EffectiveInt(key));
 
-    private async Task<Snapshot> CurrentAsync(CancellationToken cancellationToken)
+    private async Task<AgencySettingsByAgency> CurrentAsync(CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         if (_snapshot is { } current && current.Until > now)
-            return current;
+            return current.Settings;
 
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        // Every agency's row (no request's tenant applies), the deleted ones left out so a reset falls back to the default.
-        var rows = await db.AgencyConfigurations.IgnoreQueryFilters().AsNoTracking()
-            .Where(c => (c.Key == ConfigurationKeys.SessionAbsoluteLimitHours || c.Key == ConfigurationKeys.SessionIdleLockMinutes)
-                && !c.IsDeleted)
-            .Select(c => new { c.AgencyId, c.Key, c.Value })
-            .ToListAsync(cancellationToken);
-
-        var absolute = new Dictionary<Guid, int>();
-        var idle = new Dictionary<Guid, int>();
-        foreach (var row in rows)
-        {
-            // Resolved as the catalog resolves it: a value outside the setting's bounds is not used, the default is.
-            var settings = AgencySettings.From([new StoredSetting(row.Key, row.Value, null)]);
-            (row.Key == ConfigurationKeys.SessionAbsoluteLimitHours ? absolute : idle)[row.AgencyId] = settings.EffectiveInt(row.Key);
-        }
-
-        var snapshot = new Snapshot(absolute, idle, now + CacheLifetime);
-        _snapshot = snapshot;
-        return snapshot;
+        // Every jurisdiction's agencies: the sign-in and the session check run before any request's tenant applies.
+        var settings = await AgencySettings.ReadEveryAgencyAsync(
+            db, [ConfigurationKeys.SessionAbsoluteLimitHours, ConfigurationKeys.SessionIdleLockMinutes], anyJurisdiction: true, cancellationToken);
+        _snapshot = new Snapshot(settings, now + CacheLifetime);
+        return settings;
     }
 
-    private sealed record Snapshot(
-        IReadOnlyDictionary<Guid, int> AbsoluteLimitHours, IReadOnlyDictionary<Guid, int> IdleLockMinutes, DateTimeOffset Until);
+    private sealed record Snapshot(AgencySettingsByAgency Settings, DateTimeOffset Until);
 }

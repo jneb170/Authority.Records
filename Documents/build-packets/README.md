@@ -476,11 +476,10 @@ Progress line.
 
 Spec `Documents/specs/3.11-customization-layers.md`; attack notes [3.11-attack-notes](3.11-attack-notes.md). PR 1 (layers in the catalog and the
 rule reader) wrote the packets for PRs 2, 3 and 4a at its base commit, because the specification's Progress section asks PR 1's builder for them;
-PR 2 is built.
+PRs 2 and 3 are built.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [3.11-pr3](3.11-pr3.md) | the sign-in and background readers, the bulk form, the closed list | M | Opus `xhigh` |  | 3.11 PR 2; not beside 1.5, 1G.0 PR 3 or 1.3R PR 5a |
 | [3.11-pr4a](3.11-pr4a.md) | the region's table and the seven values moved (records migration) | M | Opus `xhigh` |  | 3.11 PR 2 and 3 |
 
 ### 1.12 Location index upgrade

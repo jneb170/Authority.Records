@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
@@ -40,33 +39,25 @@ public sealed class AgencyAccountRules(IServiceScopeFactory scopes, TimeProvider
     {
         if (agencyId == Guid.Empty)
             return ConfigurationKeys.DefaultPasswordMinimumLength;
-        var snapshot = await CurrentAsync(cancellationToken);
-        return snapshot.PasswordMinimumLength.GetValueOrDefault(agencyId, ConfigurationKeys.DefaultPasswordMinimumLength);
+        var settings = await CurrentAsync(cancellationToken);
+        // As the catalog resolves it: an agency that stores none, or one outside the setting's bounds, has the default.
+        return settings.For(agencyId).EffectiveInt(ConfigurationKeys.PasswordMinimumLength);
     }
 
-    private async Task<Snapshot> CurrentAsync(CancellationToken cancellationToken)
+    private async Task<AgencySettingsByAgency> CurrentAsync(CancellationToken cancellationToken)
     {
         var now = time.GetUtcNow();
         if (_snapshot is { } current && current.Until > now)
-            return current;
+            return current.Settings;
 
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        // Every agency's row (no request's tenant applies), the deleted ones left out so a reset falls back to the default.
-        var rows = await db.AgencyConfigurations.IgnoreQueryFilters().AsNoTracking()
-            .Where(c => c.Key == ConfigurationKeys.PasswordMinimumLength && !c.IsDeleted)
-            .Select(c => new { c.AgencyId, c.Key, c.Value })
-            .ToListAsync(cancellationToken);
-
-        var minimum = new Dictionary<Guid, int>();
-        foreach (var row in rows)
-            // Resolved as the catalog resolves it: a value outside the setting's bounds is not used, the default is.
-            minimum[row.AgencyId] = AgencySettings.From([new StoredSetting(row.Key, row.Value, null)]).EffectiveInt(row.Key);
-
-        var snapshot = new Snapshot(minimum, now + CacheLifetime);
-        _snapshot = snapshot;
-        return snapshot;
+        // Every jurisdiction's agencies: an account's password can be set before any request's tenant applies.
+        var settings = await AgencySettings.ReadEveryAgencyAsync(
+            db, [ConfigurationKeys.PasswordMinimumLength], anyJurisdiction: true, cancellationToken);
+        _snapshot = new Snapshot(settings, now + CacheLifetime);
+        return settings;
     }
 
-    private sealed record Snapshot(IReadOnlyDictionary<Guid, int> PasswordMinimumLength, DateTimeOffset Until);
+    private sealed record Snapshot(AgencySettingsByAgency Settings, DateTimeOffset Until);
 }

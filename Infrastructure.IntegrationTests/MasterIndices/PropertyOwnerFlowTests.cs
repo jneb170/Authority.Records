@@ -42,10 +42,10 @@ public sealed class PropertyOwnerFlowTests : MasterIndexHarness
         await Send(new LinkPropertyInvolvementCommand(InvolvementOwnerTypes.Incident, incident, item, await Role("7"), null,
             new ReportPropertyFactsInput { OwnerNameId = owner }));
 
-    private async Task SetNoticeAsync(Guid agencyId, string value)
+    private async Task SetNoticeAsync(Guid agencyId, string value, Guid? jurisdictionId = null)
     {
         await using var db = CreateDb();
-        db.AgencyConfigurations.Add(new AgencyConfiguration(JurisdictionId, agencyId, ConfigurationKeys.PropertyStolenNotice, value));
+        db.AgencyConfigurations.Add(new AgencyConfiguration(jurisdictionId ?? JurisdictionId, agencyId, ConfigurationKeys.PropertyStolenNotice, value));
         await db.SaveChangesAsync();
     }
 
@@ -142,7 +142,8 @@ public sealed class PropertyOwnerFlowTests : MasterIndexHarness
         var incident = await CreateIncidentAsync();
         await StolenAsync(incident, laptop);
 
-        // Off by default: agency B learns nothing.
+        // Off by default: agency B learns nothing. A choice stored in another jurisdiction does not switch it on here.
+        await SetNoticeAsync(AgencyA, PropertyStolenNoticeModes.AgencyName, jurisdictionId: Guid.NewGuid());
         ActAs(UserB, AgencyB);
         Assert.Empty((await Send(new GetPropertyItemByIdQuery(laptop)))!.ReportedStolenBy!);
 

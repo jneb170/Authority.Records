@@ -247,7 +247,7 @@ public sealed record CourtOrderSettings(StateProfile State, string Confirmation,
             settings.State,
             settings.Effective(ConfigurationKeys.CourtOrderConfirmation) ?? CourtOrders.AnotherUser,
             settings.EffectiveInt(ConfigurationKeys.CourtOrderTargetDays),
-            settings.State.AdultCriminalAge(settings.StoredValue(ConfigurationKeys.AdultCriminalAge)));
+            settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge));
     }
 }
 
