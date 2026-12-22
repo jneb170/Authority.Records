@@ -32,7 +32,7 @@ Under `Modules.Records.Application/`:
 | `Locations/LocationAddressFormatter.cs` | 14-89 | `StreetLine` (17), `ShortAddress` (40), `FullAddress` (43), `ToDtosAsync` (55) | The one way an address is written. |
 | `Locations/DomainEventHandlers/LocationReadModelSync.cs` | 14-55 | `SyncAsync` (16) | The row copied from the record as it stands; none for a deleted one. |
 | `ReadModels/LocationReadModel.cs` | 6-89 | `ContentVersion` (39), `From` (47), `Refresh` (58), `ToDto` (85) | The one mapping, to `LocationDto.cs`. The read-model rebuild skips locations. |
-| `Names/DriversLicenseScan/AddLicenseAddressToNameHandler.cs` | 32-121 | `Handle` (32), `FindExistingAsync` (98) | **The only server-side match** (number, street, directions, type, unit, city, 5-digit ZIP; case ignored); else constructs a `Location` (65). |
+| `Names/DriversLicenseScan/AddLicenseAddressToNameHandler.cs` | 33-122 | `Handle` (33), `FindExistingAsync` (99) | **The only server-side match** (number, street, directions, type, unit, city, 5-digit ZIP; case ignored); else creates a `Location` through `LocationFactory` (66). |
 | `Common/Queries/GetMapMarkers/MarkerCoordinates.cs` | 9-25 | `TryParse` (11) | Splits the text on its first comma, **no range check**. |
 | `Reports/Facts/ReportFactBuilder.cs` | 783-816 | `FactPlace` (783), `ReadAsync` (787) | A report's ZIP, city, hundred block; `Version` (48) is 4. |
 | `Reports/Public/MediaBlotter.cs` | 735-740 | `Area` (735), `Masked` (738) | Public place: hundred block or ZIP, by `PublicLocationPrecision`. |

@@ -11,6 +11,7 @@ using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Shared.Infrastructure.Locks;
 using Shared.Infrastructure.Persistence;
 
@@ -216,8 +217,8 @@ public sealed class LockCleanupTests : IDisposable
             db.AgencyConfigurations.Add(new AgencyConfiguration(
                 _jurisdictionId, agencyConfigured, ConfigurationKeys.LockTimeoutSeconds, "20"));
 
-            var configured = new Location(_jurisdictionId, "100 Main", "Plano");
-            var @default = new Location(_jurisdictionId, "200 Elm", "Plano");
+            var configured = new LocationFactory().Create(_jurisdictionId, "100 Main", "Plano");
+            var @default = new LocationFactory().Create(_jurisdictionId, "200 Elm", "Plano");
             db.Locations.Add(configured);
             db.Locations.Add(@default);
 
@@ -504,7 +505,7 @@ public sealed class LockCleanupTests : IDisposable
         using (var scope = _provider.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var place = new Location(_jurisdictionId, "Main St", "Austin", streetNumber: "100");
+            var place = new LocationFactory().Create(_jurisdictionId, "Main St", "Austin", streetNumber: "100");
             db.Locations.Add(place);
             var expired = TestFieldContacts.New(_jurisdictionId, agency, place.Id, userId, TestFieldContacts.Unidentified(30, 40));
             var live = TestFieldContacts.New(_jurisdictionId, agency, place.Id, userId, TestFieldContacts.Unidentified(30, 40));

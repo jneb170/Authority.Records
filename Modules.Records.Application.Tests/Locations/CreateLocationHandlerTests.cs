@@ -7,6 +7,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.DomainEvents;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 
 namespace Modules.Records.Application.Tests.Locations;
 
@@ -135,7 +136,7 @@ public sealed class CreateLocationHandlerTests
     {
         // Arrange
         await using var db     = TestDbContextFactory.Create();
-        var location           = new Location(TestJurisdictionId, "Oak St", "Springfield");
+        var location           = new LocationFactory().Create(TestJurisdictionId, "Oak St", "Springfield");
         db.Locations.Add(location);
         await db.SaveChangesAsync(CancellationToken.None);
 
@@ -160,7 +161,7 @@ public sealed class CreateLocationHandlerTests
     {
         // Arrange
         await using var db = TestDbContextFactory.Create();
-        var location       = new Location(TestJurisdictionId, "Oak St", "Springfield");
+        var location       = new LocationFactory().Create(TestJurisdictionId, "Oak St", "Springfield");
         db.Locations.Add(location);
         await db.SaveChangesAsync(CancellationToken.None);
 
@@ -183,7 +184,7 @@ public sealed class CreateLocationHandlerTests
     {
         // Arrange
         await using var db     = TestDbContextFactory.Create();
-        var location           = new Location(TestJurisdictionId, "Old St", "Old City");
+        var location           = new LocationFactory().Create(TestJurisdictionId, "Old St", "Old City");
         db.Locations.Add(location);
         await db.SaveChangesAsync(CancellationToken.None);
 
@@ -228,7 +229,7 @@ public sealed class CreateLocationHandlerTests
     {
         // Arrange
         await using var db = TestDbContextFactory.Create();
-        var location       = new Location(TestJurisdictionId, "Elm St", "Capital");
+        var location       = new LocationFactory().Create(TestJurisdictionId, "Elm St", "Capital");
         db.Locations.Add(location);
         await db.SaveChangesAsync(CancellationToken.None);
         var locationId     = location.Id;

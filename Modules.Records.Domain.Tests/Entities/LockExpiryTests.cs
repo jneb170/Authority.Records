@@ -58,7 +58,7 @@ public sealed class LockExpiryTests
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, false, null),
             (r, c, t) => ((Name)r).AcquireLock(c, t)),
         new LockCase("Location",
-            () => new Location(JurisdictionId, "Main St", "Springfield"),
+            () => new LocationFactory().Create(JurisdictionId, "Main St", "Springfield"),
             (r, c, t) => ((Location)r).AcquireLock(c, t, AgencyId)),
         new LockCase("Narrative",
             () => new Narrative(JurisdictionId, "Initial Report", "On arrival..."),

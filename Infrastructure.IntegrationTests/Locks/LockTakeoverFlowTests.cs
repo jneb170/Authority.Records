@@ -537,7 +537,7 @@ public sealed class LockTakeoverFlowTests : IDisposable
                 id = name.Id;
                 break;
             case "location":
-                var location = new Location(_jurisdictionId, "Main St", "Austin", streetNumber: "100");
+                var location = new LocationFactory().Create(_jurisdictionId, "Main St", "Austin", streetNumber: "100");
                 db.Locations.Add(location);
                 id = location.Id;
                 break;
