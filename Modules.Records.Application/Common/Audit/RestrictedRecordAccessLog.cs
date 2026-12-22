@@ -103,7 +103,7 @@ public sealed class RestrictedRecordAccessLog(
     /// </summary>
     internal static readonly IReadOnlySet<string> Candidates = new HashSet<string>(StringComparer.Ordinal)
     {
-        AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation, AuditSubjects.Case, AuditSubjects.CaseFiling,
+        AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation, AuditSubjects.FieldContact, AuditSubjects.Case, AuditSubjects.CaseFiling,
         AuditSubjects.ReleaseCopy, AuditSubjects.Attachment,
     };
 
@@ -274,7 +274,7 @@ public sealed class RestrictedRecordAccessLog(
         // December 2026, 15:41 UTC).
         var resolved = new List<(AuditSubject Subject, Guid RecordId, string RecordType, long? RecordNumber, Guid? CaseUnit)>();
 
-        foreach (var type in new[] { AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation })
+        foreach (var type in new[] { AuditSubjects.Incident, AuditSubjects.Arrest, AuditSubjects.Citation, AuditSubjects.FieldContact })
         {
             var ids = subjects.Where(s => s.RecordType == type && s.RecordId is not null).Select(s => s.RecordId!.Value).Distinct().ToList();
             var numbers = subjects.Where(s => s.RecordType == type && s.RecordId is null && s.RecordNumber is not null)
@@ -288,6 +288,9 @@ public sealed class RestrictedRecordAccessLog(
                     .Where(x => ids.Contains(x.Id) || numbers.Contains(x.RecordNumber))
                     .Select(x => new { x.Id, x.RecordNumber }).ToListAsync(cancellationToken),
                 AuditSubjects.Arrest => await db.Arrests.ReadToDecide(access)
+                    .Where(x => ids.Contains(x.Id) || numbers.Contains(x.RecordNumber))
+                    .Select(x => new { x.Id, x.RecordNumber }).ToListAsync(cancellationToken),
+                AuditSubjects.FieldContact => await db.FieldContacts.ReadToDecide(access)
                     .Where(x => ids.Contains(x.Id) || numbers.Contains(x.RecordNumber))
                     .Select(x => new { x.Id, x.RecordNumber }).ToListAsync(cancellationToken),
                 _ => await db.Citations.ReadToDecide(access)
@@ -479,7 +482,7 @@ public sealed class RestrictedRecordAccessLog(
     };
 
     private static string Name(AuditSubject subject) =>
-        subject.RecordNumber is { } number ? $"{subject.RecordType.ToLowerInvariant()} {number}" : subject.RecordType.ToLowerInvariant();
+        subject.RecordNumber is { } number ? $"{RestrictableRecordTypes.Noun(subject.RecordType)} {number}" : RestrictableRecordTypes.Noun(subject.RecordType);
 
     /// <summary>
     /// What two rows of one look share (D28): the event, who asked from where, the request, the agency and the records. A

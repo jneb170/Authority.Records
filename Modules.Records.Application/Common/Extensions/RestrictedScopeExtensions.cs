@@ -72,6 +72,8 @@ internal static class RestrictedScopeExtensions
                     .Select(a => new { a.Id, a.OwningUnitId }).ToListAsync(cancellationToken),
                 RestrictableRecordTypes.Citation => await db.Citations.ReadToDecide(access).Where(c => ids.Contains(c.Id))
                     .Select(c => new { c.Id, c.OwningUnitId }).ToListAsync(cancellationToken),
+                RestrictableRecordTypes.FieldContact => await db.FieldContacts.ReadToDecide(access).Where(c => ids.Contains(c.Id))
+                    .Select(c => new { c.Id, c.OwningUnitId }).ToListAsync(cancellationToken),
                 _ => [],
             };
             foreach (var f in found)

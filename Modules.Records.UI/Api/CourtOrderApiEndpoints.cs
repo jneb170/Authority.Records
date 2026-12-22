@@ -115,9 +115,11 @@ public static class CourtOrderApiEndpoints
                 + "matters' dates: arrests and citations of the person (the name index's matches, merged names included, and the "
                 + "name recorded at the time), of anyone born that day and of the matters' days; the incidents and cases linked to "
                 + "them; and the reports the person is on in any role. Deleted records are proposed too. Beside them, otherRecords "
-                + "lists the person's warrants and the protection orders naming them, which no scope line can carry: each is shown "
-                + "to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless deleted, with "
-                + "its roles (Subject, Restrained, Protected), and decided by a set-aside alone (HandledByHand where the order "
+                + "lists the person's warrants, the protection orders naming them and the field contacts they are on (by name record, "
+                + "or by the name recorded on the contact), which no scope line can carry: each is shown "
+                + "to the readers of its own module (a sealed warrant only with warrant.confidential), dated unless it is deleted "
+                + "and you may not see deleted ones, with its roles (Subject; Restrained, Protected; Contacted, Driver, "
+                + "Passenger, Companion), and decided by a set-aside alone (HandledByHand where the order "
                 + "reaches it and the agency deals with it outside the register). Each candidate has its reasons "
                 + "(Name, RecordedName, DateOfBirth, MatterDate, Linked, PersonInvolved), where the order's effect would start it "
                 + "(suggestedDisposition: nothing is in the scope until you add it), and its decision (InScope, SetAside, "
@@ -156,10 +158,10 @@ public static class CourtOrderApiEndpoints
         orders.MapPost("/{id:guid}/set-aside", SetAsideAsync).Produces<CourtOrderDto>().Produces(StatusCodes.Status204NoContent)
             .WithSummary("Record that the order does not cover these candidates, or that they are handled by hand, with one reason; 200 with the order")
             .WithDescription($"Needs court-order.write. records are up to {CourtOrders.MaxSetAsidesPerRequest} candidates or other "
-                + "records (recordType Arrest, Citation, Incident, Case, Warrant or ProtectionOrder, and recordId), each one the "
+                + "records (recordType Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact, and recordId), each one the "
                 + "search proposes for the order now (otherwise a 422 court-order.record) and one you can open (otherwise a 422). "
                 + "reason is DifferentPerson, NotCoveredByOrder or Other, the last two with a note; or HandledByHand, for a "
-                + "warrant or a protection order only (otherwise a 422 court-order.set-aside), with a note saying how and by "
+                + "warrant, a protection order or a field contact only (otherwise a 422 court-order.set-aside), with a note saying how and by "
                 + "whom it is dealt with outside the register. A record in the scope is refused until it is taken out. It opens "
                 + "a declared or confirmed scope again, as a change to the scope does.");
 
@@ -461,11 +463,11 @@ public sealed record ChangeCourtOrderScopeLineBody(
     string? Instruction = null);
 
 /// <summary>A candidate or one of the person's other records, named in a body.</summary>
-/// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant or ProtectionOrder.</param>
+/// <param name="RecordType">Arrest, Citation, Incident, Case, Warrant, ProtectionOrder or FieldContact.</param>
 public sealed record CourtOrderCandidateBody(string? RecordType, Guid? RecordId);
 
 /// <summary>The body of <c>POST /court-orders/{id}/set-aside</c>.</summary>
-/// <param name="Reason">DifferentPerson, NotCoveredByOrder, Other, or HandledByHand (a warrant or a protection order only).</param>
+/// <param name="Reason">DifferentPerson, NotCoveredByOrder, Other, or HandledByHand (a warrant, a protection order or a field contact only).</param>
 public sealed record SetAsideCourtOrderCandidatesBody(
     IReadOnlyList<CourtOrderCandidateBody?>? Records, string? Reason, string? Note = null, Guid? ExpectedVersion = null);
 

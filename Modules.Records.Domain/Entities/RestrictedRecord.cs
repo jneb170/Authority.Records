@@ -4,14 +4,14 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Domain.Entities;
 
 /// <summary>
-/// The restrictions an incident, arrest or citation carries now (roadmap 1.3, D11): one row per restricted record, none
+/// The restrictions an incident, arrest, citation or field contact carries now (roadmap 1.3, D11): one row per restricted record, none
 /// for a record without restrictions. Written by the persistence layer in the transaction of the save that changed
 /// them (D14), and read by the visibility rule with a correlated <c>EXISTS</c>, so the aggregates, their read models and
 /// every child reached through them are hidden alike without each copy carrying the flags.
 /// </summary>
 public sealed class RestrictedRecord : IMultiTenant, IAgencyOwned
 {
-    /// <summary>The record's id: an incident, arrest or citation id (ids are unique across types).</summary>
+    /// <summary>The record's id: an incident, arrest, citation or field contact id (ids are unique across types).</summary>
     public Guid RecordId { get; private set; }
 
     public Guid JurisdictionId { get; private set; }

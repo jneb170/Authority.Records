@@ -693,6 +693,7 @@ public sealed class CourtOrderTests
         var order = Log();
         var warrant = Ref(CourtOrders.WarrantRecord, number: 7);
         var protectionOrder = Ref(CourtOrders.ProtectionOrderRecord, number: 8);
+        var contact = Ref(CourtOrders.FieldContactRecord, number: 70000);
 
         // Handled by hand is for a record no scope line can carry, and it says how and by whom.
         Assert.Equal("court-order.set-aside", Code(() => order.SetAside([Ref()], CourtOrders.HandledByHand, "Recalled by the court.", Clerk, Now)));
@@ -705,11 +706,17 @@ public sealed class CourtOrderTests
 
         order.SetAside([warrant], CourtOrders.HandledByHand, "The records supervisor asks the court to recall it.", Clerk, Now);
         order.SetAside([protectionOrder], CourtOrders.DifferentPerson, null, Clerk, Now);
+        order.SetAside([contact], CourtOrders.NotCoveredByOrder, "The order lists the theft arrest only.", Clerk, Now);
         Assert.Equal(
-            [(CourtOrders.WarrantRecord, CourtOrders.HandledByHand), (CourtOrders.ProtectionOrderRecord, CourtOrders.DifferentPerson)],
+            [
+                (CourtOrders.WarrantRecord, CourtOrders.HandledByHand), (CourtOrders.ProtectionOrderRecord, CourtOrders.DifferentPerson),
+                (CourtOrders.FieldContactRecord, CourtOrders.NotCoveredByOrder),
+            ],
             order.SetAsides.Select(a => (a.RecordType, a.Reason)));
 
-        // Neither is ever a scope line.
+        // None is ever a scope line.
+        Assert.Equal("court-order.record", Code(() =>
+            order.AddScopeLine(CourtOrders.FieldContactRecord, contact.RecordId, 70000, CourtOrders.Remove, null, null, null, Clerk, Now)));
         Assert.Equal("court-order.record", Code(() =>
             order.AddScopeLine(CourtOrders.WarrantRecord, warrant.RecordId, 7, CourtOrders.Remove, null, null, null, Clerk, Now)));
         Assert.Equal("court-order.record", Code(() =>

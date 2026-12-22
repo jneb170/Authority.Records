@@ -9,6 +9,7 @@ using Modules.Records.Application.Release.Copies;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Matching;
 
 namespace Modules.Records.Application.CourtOrderRegister;
@@ -37,14 +38,14 @@ internal sealed class CourtOrderCandidate(string recordType, Guid recordId)
     /// </summary>
     public SortedSet<string> Roles { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>True for a warrant or a protection order, which is listed beside the candidates and never a scope line.</summary>
+    /// <summary>True for a warrant, a protection order or a field contact, which is listed beside the candidates and never a scope line.</summary>
     public bool IsOtherRecord => CourtOrders.IsOtherRecord(RecordType);
 }
 
 /// <summary>What the search found, read to decide: nothing here has been checked against what the caller may open.</summary>
 /// <param name="Candidates">
-/// Every record the search proposes, sealed records left out (D25), the person's other records (warrants and protection
-/// orders, <see cref="CourtOrderCandidate.IsOtherRecord"/>) among them: each is decided before the scope is declared, the
+/// Every record the search proposes, sealed records left out (D25), the person's other records (warrants, protection
+/// orders and field contacts, <see cref="CourtOrderCandidate.IsOtherRecord"/>) among them: each is decided before the scope is declared, the
 /// other records by a set-aside alone.
 /// </param>
 /// <param name="PersonNameIds">The name records the name index matches to the order's subject, survivors only.</param>
@@ -70,8 +71,9 @@ internal sealed record CourtOrderCandidateSet(
 /// <item>arrests and citations dated on a day a matter lists;</item>
 /// <item>the incidents linked to any of those, and the cases on every incident proposed;</item>
 /// <item>as the person's other records, every incident, arrest and citation a matched name record is on in any role;</item>
-/// <item>and, as other records no scope line can carry (PR 3b), every warrant whose subject is a matched name record and every
-/// protection order that names one as a party.</item>
+/// <item>and, as other records no scope line can carry (PR 3b), every warrant whose subject is a matched name record, every
+/// protection order that names one as a party, and every field contact (roadmap 1.17, D27) with a matched name record on it,
+/// or a person whose name as recorded at the time matches the subject's.</item>
 /// </list>
 /// Deleted records are proposed too: an order reaches them (D8). Every read here is a read to decide (<c>ReadToDecide</c>),
 /// past the caller's permissions and record restrictions, because a record the clerk cannot open is the likeliest to be
@@ -162,6 +164,17 @@ internal static class CourtOrderCandidateSearch
         foreach (var s in await SnapshotsAsync(db, access, words, dob, cancellationToken))
             AddRecorded(At, s, probes, dob, nicknames);
 
+        // ---- Field contacts by a person as recorded at the time: a stop recorded from a citation keeps the driver's copy with
+        // no name record (roadmap 1.17). By the name only: a contact has many people, and another person's birthday is not a
+        // reason to list it. ----
+        foreach (var (s, role) in await ContactSnapshotsAsync(db, access, words, cancellationToken))
+            if (probes.Any(p => NameMatcher.Compare(p, Profile(s), nicknames).IsCandidate))
+            {
+                var c = At(CourtOrders.FieldContactRecord, s.RecordId);
+                c.Reasons.Add(CourtOrders.MatchedRecordedName);
+                c.Roles.Add(role.ToString());
+            }
+
         // ---- Arrests and citations dated on a matter's day ----
         foreach (var day in order.Matters.Select(m => m.ArrestOrConductOn).OfType<DateOnly>().Distinct())
         {
@@ -191,7 +204,7 @@ internal static class CourtOrderCandidateSearch
             }
 
             // ---- Records that name the person but no scope line can carry (Out of Scope; PR 3b): a warrant on them, a
-            // protection order naming them as either party. Listed beside the candidates, each to the readers of its own
+            // protection order naming them as either party, a field contact with them on it. Listed beside the candidates, each to the readers of its own
             // module, and decided by a set-aside. ----
             foreach (var w in await db.Warrants.AsNoTracking().ReadToDecide(access)
                          .Where(w => personIds.Contains(w.SubjectNameId))
@@ -213,6 +226,16 @@ internal static class CourtOrderCandidateSearch
                     c.Roles.Add(p.Role.ToString());
                     Person(c, p.NameId);
                 }
+            foreach (var p in await db.FieldContacts.AsNoTracking().ReadToDecide(access)
+                         .SelectMany(x => x.Persons)
+                         .Where(p => p.NameId != null && personIds.Contains(p.NameId.Value))
+                         .Select(p => new { p.FieldContactId, p.NameId, p.Role }).ToListAsync(cancellationToken))
+            {
+                var c = At(CourtOrders.FieldContactRecord, p.FieldContactId);
+                c.Reasons.Add(CourtOrders.MatchedPersonInvolved);
+                c.Roles.Add(p.Role.ToString());
+                Person(c, p.NameId);
+            }
         }
 
         // ---- A sealed record is dropped before its links are followed, or a report found only through it would tell the
@@ -324,7 +347,7 @@ internal static class CourtOrderCandidateSearch
     private static readonly string[] TypeOrder =
     [
         CourtOrders.ArrestRecord, CourtOrders.CitationRecord, CourtOrders.IncidentRecord, CourtOrders.CaseRecord,
-        CourtOrders.WarrantRecord, CourtOrders.ProtectionOrderRecord,
+        CourtOrders.WarrantRecord, CourtOrders.ProtectionOrderRecord, CourtOrders.FieldContactRecord,
     ];
 
     /// <summary>
@@ -432,6 +455,40 @@ internal static class CourtOrderCandidateSearch
         return found.DistinctBy(s => (s.RecordType, s.RecordId)).ToList();
     }
 
+    /// <summary>
+    /// The people of field contacts whose surname as recorded contains a word of the subject's, narrowed as
+    /// <see cref="SnapshotsAsync"/> narrows an arrest's or a citation's, each with what they were to the contact.
+    /// </summary>
+    private static async Task<List<(Snapshot Recorded, FieldContactPersonRole Role)>> ContactSnapshotsAsync(
+        IApplicationDbContext db, RecordAccess access, IReadOnlyList<string> words, CancellationToken cancellationToken)
+    {
+        var people = db.FieldContacts.AsNoTracking().ReadToDecide(access)
+            .SelectMany(x => x.Persons)
+            .Where(p => p.Snapshot != null)
+            .Select(p => new
+            {
+                p.Id, p.FieldContactId, p.Role, p.Snapshot!.NameType, p.Snapshot.LastOrBusinessName, p.Snapshot.FirstName, p.Snapshot.DateOfBirth,
+                Plain = p.Snapshot.LastOrBusinessName.ToLower().Replace("'", "").Replace("’", "").Replace(".", ""),
+            });
+        var found = new Dictionary<Guid, (Snapshot, FieldContactPersonRole)>();
+        foreach (var word in words)
+        {
+            string first = word + " ", firstHyphen = word + "-", last = " " + word, lastHyphen = "-" + word;
+            var matching = word.Length >= LongWord
+                ? people.Where(p => p.Plain.Contains(word))
+                : people.Where(p => p.Plain == word || p.Plain.StartsWith(first) || p.Plain.StartsWith(firstHyphen)
+                                    || p.Plain.EndsWith(last) || p.Plain.EndsWith(lastHyphen));
+            foreach (var p in await matching.ToListAsync(cancellationToken))
+                found[p.Id] = (new Snapshot(CourtOrders.FieldContactRecord, p.FieldContactId, p.NameType, p.LastOrBusinessName, p.FirstName, p.DateOfBirth), p.Role);
+        }
+        return found.Values.ToList();
+    }
+
+    private static NameMatchProfile Profile(Snapshot s) => new()
+    {
+        NameType = s.NameType, LastOrBusinessName = s.LastOrBusinessName, FirstName = s.FirstName, DateOfBirth = s.DateOfBirth,
+    };
+
     private static void AddRecorded(
         Func<string, Guid, CourtOrderCandidate> at, Snapshot s, IReadOnlyList<NameMatchProfile> probes, DateTime? dob,
         NicknameTable nicknames)
@@ -439,10 +496,7 @@ internal static class CourtOrderCandidateSearch
         var type = s.RecordType;
         if (s.NameType != NameTypes.Person)
             return;
-        var recorded = new NameMatchProfile
-        {
-            NameType = s.NameType, LastOrBusinessName = s.LastOrBusinessName, FirstName = s.FirstName, DateOfBirth = s.DateOfBirth,
-        };
+        var recorded = Profile(s);
         if (probes.Any(p => NameMatcher.Compare(p, recorded, nicknames).IsCandidate))
             at(type, s.RecordId).Reasons.Add(CourtOrders.MatchedRecordedName);
         if (dob is { } birth && s.DateOfBirth?.Date == birth)
@@ -483,6 +537,11 @@ internal static class CourtOrderCandidateSearch
         foreach (var o in await db.ProtectionOrders.AsNoTracking().ReadToDecide(access).Where(o => protectionOrders.Contains(o.Id))
                      .Select(o => new { o.Id, o.RecordNumber, o.IssuedOn }).ToListAsync(cancellationToken))
             kept.Add(Describe(candidates[(CourtOrders.ProtectionOrderRecord, o.Id)], o.RecordNumber, o.IssuedOn));
+        var contacts = Ids(candidates, CourtOrders.FieldContactRecord);
+        foreach (var c in await db.FieldContacts.AsNoTracking().ReadToDecide(access).Where(c => contacts.Contains(c.Id))
+                     .Select(c => new { c.Id, c.RecordNumber, c.ContactedAtUtc, c.ContactedAtOffsetMinutes, c.TimeZoneId }).ToListAsync(cancellationToken))
+            kept.Add(Describe(candidates[(CourtOrders.FieldContactRecord, c.Id)], c.RecordNumber,
+                DateOnly.FromDateTime(OccurredLocal(c.ContactedAtUtc, c.ContactedAtOffsetMinutes, c.TimeZoneId, zone))));
         return kept;
 
         static CourtOrderCandidate Describe(CourtOrderCandidate c, long number, DateOnly? on)
@@ -493,7 +552,7 @@ internal static class CourtOrderCandidateSearch
         }
     }
 
-    /// <summary>The incident's occurred time on the clock where it happened, or the agency's when it was not recorded.</summary>
+    /// <summary>The incident's (or field contact's) time on the clock where it happened, or the agency's when it was not recorded.</summary>
     internal static DateTime OccurredLocal(DateTime occurredOnUtc, short? offsetMinutes, string? timeZoneId, TimeZoneInfo zone) =>
         RecordTimes.Incident(DateTime.SpecifyKind(occurredOnUtc, DateTimeKind.Utc), offsetMinutes, timeZoneId, zone).Local;
 
@@ -508,15 +567,16 @@ internal static class CourtOrderCandidateSearch
     }
 
     /// <summary>
-    /// The candidates under a seal: an arrest, citation or incident carrying the flag, and a case whose incident does. A
-    /// warrant or a protection order never carries it (1.3 restricts reports, arrests and citations); a sealed warrant
+    /// The candidates under a seal: an arrest, citation, incident or field contact carrying the flag, and a case whose incident
+    /// does. A warrant or a protection order never carries it (1.3 restricts reports, arrests, citations and contacts); a sealed warrant
     /// (roadmap 1.16, D21) is the warrant module's, shown to its readers who may read sealed warrants and counted for others.
     /// </summary>
     private static async Task<HashSet<Guid>> SealedAsync(
         IApplicationDbContext db, RecordAccess access, IReadOnlyList<CourtOrderCandidate> candidates, CancellationToken cancellationToken)
     {
         var sealedFlag = (int)RecordRestrictions.Sealed;
-        var recordIds = candidates.Where(c => c.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord or CourtOrders.IncidentRecord)
+        var recordIds = candidates.Where(c => c.RecordType is CourtOrders.ArrestRecord or CourtOrders.CitationRecord or CourtOrders.IncidentRecord
+                or CourtOrders.FieldContactRecord)
             .Select(c => c.RecordId).ToList();
         var caseIds = candidates.Where(c => c.RecordType == CourtOrders.CaseRecord).Select(c => c.RecordId).ToList();
         var caseIncidents = caseIds.Count == 0
@@ -579,7 +639,8 @@ internal static class CourtOrderCandidateSearch
     /// <summary>
     /// The candidates the caller may open: the record type's read permission, the agency and the record's restrictions
     /// (1.3), whether or not the record is deleted (D8), as a scope line asks (<see cref="CourtOrderRules.ReadableIdsAsync"/>);
-    /// for a warrant or a protection order, its module's read (a sealed warrant: the sealed-warrant read as well).
+    /// for a warrant, a protection order or a field contact, its module's read (a sealed warrant: the sealed-warrant read as
+    /// well; a contact: its restrictions too).
     /// </summary>
     public static async Task<IReadOnlySet<(string Type, Guid Id)>> ReadableAsync(
         IApplicationDbContext db, RecordAccess access, IEnumerable<CourtOrderCandidate> candidates, CancellationToken cancellationToken)

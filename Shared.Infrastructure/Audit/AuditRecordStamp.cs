@@ -11,9 +11,9 @@ namespace Shared.Infrastructure.Audit;
 /// <summary>
 /// Stamps each audit row a save adds with the restrictable record it is about (roadmap 1.3, PR 4c,
 /// <see cref="AuditLogReadModel.RestrictedRecordId"/>), while what the row is about can still be read as it was: an
-/// incident, arrest or citation named by id is stamped when the row is built; this finds the rest. A row naming its
-/// record by number only is resolved in the row's agency; a row whose payload names an owner or an incident, arrest or
-/// citation takes that; a row about a part of a record (a case, its task, activity entry or filing, a narrative, a person
+/// incident, arrest, citation or field contact named by id is stamped when the row is built; this finds the rest. A row naming its
+/// record by number only is resolved in the row's agency; a row whose payload names an owner or an incident, arrest,
+/// citation or field contact takes that; a row about a part of a record (a case, its task, activity entry or filing, a narrative, a person
 /// or item on a report, a photo, an attachment, a victim's pseudonym, a release copy) takes the part's record as it is now, so a refused
 /// command naming only the part is withheld as a refused view of the record is (roadmap 1.4, #500). A row about no
 /// record (a setting, a unit, a name in the index) stays unstamped.
@@ -102,7 +102,7 @@ internal static class AuditRecordStamp
 
     /// <summary>
     /// The restrictable record a row's payload names at its top level: an owner of a restrictable type (a person, narrative
-    /// or photo on a report), else an incident, arrest or citation id (a case's task, a release copy, a link).
+    /// or photo on a report), else an incident, arrest, citation or field contact id (a case's task, a release copy, a link).
     /// </summary>
     private static Guid? Owner(Dictionary<string, JsonElement> properties)
     {
@@ -110,7 +110,7 @@ internal static class AuditRecordStamp
             && RestrictableRecordTypes.All.Contains(ownerType.GetString()!)
             && Id(properties, "OwnerId") is { } owner)
             return owner;
-        return Id(properties, "IncidentId") ?? Id(properties, "ArrestId") ?? Id(properties, "CitationId");
+        return Id(properties, "IncidentId") ?? Id(properties, "ArrestId") ?? Id(properties, "CitationId") ?? Id(properties, "FieldContactId");
     }
 
     private static Guid? Id(Dictionary<string, JsonElement> properties, string name) =>
@@ -119,7 +119,7 @@ internal static class AuditRecordStamp
             ? id
             : null;
 
-    /// <summary>A row naming an incident, arrest or citation by number only, resolved in the row's own agency.</summary>
+    /// <summary>A row naming an incident, arrest, citation or field contact by number only, resolved in the row's own agency.</summary>
     private static async Task StampByNumberAsync(DbContext db, List<AuditLogReadModel> rows, CancellationToken cancellationToken)
     {
         foreach (var group in rows.GroupBy(r => (r.RecordType, AgencyId: r.AgencyId!.Value)))
@@ -132,6 +132,9 @@ internal static class AuditRecordStamp
                     .Where(x => x.AgencyId == agencyId && numbers.Contains(x.RecordNumber))
                     .Select(x => new { Number = (long)x.RecordNumber, x.Id }).ToListAsync(cancellationToken),
                 RestrictableRecordTypes.Arrest => await db.Set<Arrest>().IgnoreQueryFilters().AsNoTracking()
+                    .Where(x => x.AgencyId == agencyId && numbers.Contains(x.RecordNumber))
+                    .Select(x => new { Number = (long)x.RecordNumber, x.Id }).ToListAsync(cancellationToken),
+                RestrictableRecordTypes.FieldContact => await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
                     .Where(x => x.AgencyId == agencyId && numbers.Contains(x.RecordNumber))
                     .Select(x => new { Number = (long)x.RecordNumber, x.Id }).ToListAsync(cancellationToken),
                 _ => await db.Set<Citation>().IgnoreQueryFilters().AsNoTracking()
