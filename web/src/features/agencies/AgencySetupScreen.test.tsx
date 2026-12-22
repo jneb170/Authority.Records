@@ -7,10 +7,12 @@ import { vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { axe } from 'vitest-axe';
 import { ApiProblem } from '../../api/problems';
-import type { SetupDefaults } from './api';
+import type { SetupDefaults, SetupRegionValue } from './api';
 
 const blocker: { shouldBlock: () => boolean } = { shouldBlock: () => false };
 const setUpAgency = vi.fn();
+/** What the region gives the agency being set up; none unless a test sets it. */
+let regionValues: SetupRegionValue[] = [];
 
 const defaults: SetupDefaults = {
   fields: [
@@ -65,6 +67,7 @@ const defaults: SetupDefaults = {
       suggestions: [],
     })),
   ],
+  fromRegion: [],
   applies: ['The state and time zone, and any clock or number format you chose that is not the default.'],
   stillToAdd: ["The agency's first administrator: add them on the Users page."],
 };
@@ -83,7 +86,10 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 vi.mock('./api', async (original) => ({
   ...(await original<typeof import('./api')>()),
-  setupDefaultsQuery: { queryKey: ['agencies', 'setup-defaults'], queryFn: () => Promise.resolve(defaults) },
+  setupDefaultsQuery: {
+    queryKey: ['agencies', 'setup-defaults'],
+    queryFn: () => Promise.resolve({ ...defaults, fromRegion: regionValues }),
+  },
   setUpAgency: (...args: unknown[]) => setUpAgency(...args) as unknown,
 }));
 
@@ -170,6 +176,48 @@ describe('the agency setup wizard', () => {
     await u.clear(zone);
     await u.type(zone, 'Mars/Olympus');
     expect(screen.getByText(/Not a zone this browser knows/)).toBeInTheDocument();
+  });
+
+  it('lists what the agency has from its region before and after set-up', async () => {
+    setUpAgency.mockResolvedValue({
+      agencyId: '11111111-1111-4111-8111-111111111111',
+      name: 'North Plano PD',
+      code: 'NPD',
+      defaults: {
+        agencyId: '11111111-1111-4111-8111-111111111111',
+        settingsWritten: ['AgencyState'],
+        picklistsSeeded: [],
+      },
+    });
+    regionValues = [
+      { key: 'Limit', title: 'Session limit', value: '10 hours', lock: 'Limit', regionOnly: false },
+      { key: 'Fixed', title: 'Close rule', value: 'No', lock: 'Fixed', regionOnly: false },
+      { key: 'Open', title: 'Idle lock', value: '20 minutes', lock: 'None', regionOnly: false },
+      { key: 'Only', title: 'Name linking', value: 'Yes', lock: 'None', regionOnly: true },
+    ];
+    const expected = [
+      'Session limit: 10 hours (a limit: the agency may be stricter, never looser)',
+      'Close rule: No (locked: the agency can’t choose its own)',
+      'Idle lock: 20 minutes (the agency may choose its own)',
+      'Name linking: Yes (one value for the whole region)',
+    ];
+    const listed = () =>
+      within(screen.getByRole('region', { name: 'What it has from the region' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
+    const u = userEvent.setup();
+    show();
+    await fillAgency(u);
+    await u.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByRole('heading', { name: 'Step 3 of 3: Review and set up' });
+    expect(listed()).toEqual(expected);
+
+    await u.click(screen.getByRole('button', { name: 'Set up the agency' }));
+    await screen.findByRole('heading', { name: 'North Plano PD (NPD) is set up', level: 1 });
+    expect(listed()).toEqual(expected);
+    expect(
+      screen.getByText('Settings: State. Every other setting follows the region’s value or its recommended default.'),
+    ).toBeInTheDocument();
   });
 
   it('reviews the choices, sets the agency up, and names what was stored and what to add next', async () => {

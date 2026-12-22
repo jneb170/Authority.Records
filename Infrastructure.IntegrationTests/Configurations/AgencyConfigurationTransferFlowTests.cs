@@ -92,6 +92,109 @@ public sealed class AgencyConfigurationTransferFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task An_export_lists_what_the_agency_has_from_its_region_and_an_import_never_writes_it_nor_past_a_lock()
+    {
+        // Roadmap 3.11 PR 7 (D17). The test system's region: a limit, a locked shortcut, a default the agency changed, and the
+        // region's own setting.
+        await RegionAsync(
+            (ConfigurationKeys.SessionIdleLockMinutes, "20", true), (ConfigurationKeys.HotkeyNew, "Alt+K", true),
+            (ConfigurationKeys.MustCloseAllArrests, "On", false), (ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On", false));
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(ConfigurationKeys.MustCloseAllArrests, "Off");
+        await StoreAsync(AgencyA, ConfigurationKeys.SessionIdleLockMinutes, "25"); // from before the region's limit: put aside
+
+        // Through the file, as it is read back.
+        var json = System.Text.Json.JsonSerializer.Serialize(await ExportAsync(), Web);
+        var document = System.Text.Json.JsonSerializer.Deserialize<AgencyConfigurationDocument>(json, Web)!;
+        Assert.Equal([ConfigurationSections.Settings], document.Sections);
+        Assert.Contains(new ExportedSetting(ConfigurationKeys.MustCloseAllArrests, "Off"), document.Settings!);
+        Assert.Contains(new ExportedSetting(ConfigurationKeys.SessionIdleLockMinutes, "25"), document.Settings!);
+        Assert.Equal(
+            [
+                new(ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On", false),
+                new(ConfigurationKeys.HotkeyNew, "Alt+K", true),
+                new(ConfigurationKeys.SessionIdleLockMinutes, "20", true),
+            ],
+            document.Inherited!.OrderBy(i => i.Key, StringComparer.Ordinal));
+
+        // Into an agency of the same region: its lock keeps the looser value out, and everything inherited is the same there.
+        _tenant.AgencyId = AgencyB;
+        var regions = await RegionRowsAsync();
+        var preview = await PreviewAsync(document, changeStateAndTimeZone: false);
+        Assert.Equal(ImportRowKind.Skipped, preview.Rows.Single(r => r.Key == ConfigurationKeys.SessionIdleLockMinutes).Kind);
+        Assert.Equal(ImportRowKind.Unchanged, preview.Rows.Single(r => r.Key == ConfigurationKeys.HotkeyNew).Kind);
+        var result = await ImportAsync(document, preview.BaseFingerprint, changeStateAndTimeZone: false);
+        Assert.Equal((1, 0, 0), (result.Added, result.Changed, result.Reset));
+
+        var b = await ReadAsync(AgencyB);
+        Assert.Equal("Off", b.Effective(ConfigurationKeys.MustCloseAllArrests));
+        Assert.Null(b.StoredValue(ConfigurationKeys.SessionIdleLockMinutes));
+        Assert.Equal("20", b.Effective(ConfigurationKeys.SessionIdleLockMinutes));
+        Assert.Equal(regions, await RegionRowsAsync());
+    }
+
+    [Fact]
+    public async Task A_file_from_before_the_regions_values_were_listed_imports_as_it_did_and_an_earlier_version_reads_a_new_one()
+    {
+        var old = System.Text.Json.JsonSerializer.Deserialize<AgencyConfigurationDocument>(
+            """
+            { "format": "authority-records.agency-configuration", "version": 1, "exportedAtUtc": "2026-11-27T14:00:00Z",
+              "source": { "agencyName": "Old PD", "state": "TX" }, "sections": ["settings"],
+              "settings": [ { "key": "AgencyState", "value": "TX" }, { "key": "TimeZoneId", "value": "America/Chicago" }, { "key": "CaseStalledAfterDays", "value": "21" } ] }
+            """, Web)!;
+        Assert.Null(old.Inherited);
+        Assert.True(new AgencyConfigurationDocumentValidator().Validate(old).IsValid);
+
+        await RegionAsync((ConfigurationKeys.SessionIdleLockMinutes, "20", true));
+        _tenant.AgencyId = AgencyB;
+        var preview = await PreviewAsync(old, changeStateAndTimeZone: false);
+        Assert.DoesNotContain(preview.Rows, r => r.Key == ConfigurationKeys.SessionIdleLockMinutes);
+        Assert.Equal(1, (await ImportAsync(old, preview.BaseFingerprint, changeStateAndTimeZone: false)).Added);
+
+        // What an earlier version checks: the same version, and no section it does not know.
+        var now = await ExportAsync();
+        Assert.Equal(1, now.Version);
+        Assert.All(now.Sections, s => Assert.Contains(s, new[] { "settings", "picklists", "roles" }));
+        Assert.NotEmpty(now.Inherited!);
+    }
+
+    [Fact]
+    public async Task A_lock_the_region_places_after_the_preview_refuses_the_import_until_it_is_previewed_again()
+    {
+        _tenant.AgencyId = AgencyA;
+        await SetAsync(ConfigurationKeys.SessionIdleLockMinutes, "25", new AdminUser());
+        var document = await ExportAsync();
+        _tenant.AgencyId = AgencyB;
+        var preview = await PreviewAsync(document, changeStateAndTimeZone: false);
+        Assert.Equal(ImportRowKind.Add, preview.Rows.Single(r => r.Key == ConfigurationKeys.SessionIdleLockMinutes).Kind);
+
+        await RegionAsync((ConfigurationKeys.SessionIdleLockMinutes, "20", true));
+        var refused = await Assert.ThrowsAsync<DomainException>(() => ImportAsync(document, preview.BaseFingerprint, changeStateAndTimeZone: false));
+        Assert.Equal(ImportAgencyConfigurationCommand.ConfigurationChangedCode, refused.Code);
+        Assert.Null((await ReadAsync(AgencyB)).StoredValue(ConfigurationKeys.SessionIdleLockMinutes));
+
+        var again = await PreviewAsync(document, changeStateAndTimeZone: false);
+        Assert.Equal(ImportRowKind.Skipped, again.Rows.Single(r => r.Key == ConfigurationKeys.SessionIdleLockMinutes).Kind);
+        await ImportAsync(document, again.BaseFingerprint, changeStateAndTimeZone: false);
+        Assert.Null((await ReadAsync(AgencyB)).StoredValue(ConfigurationKeys.SessionIdleLockMinutes));
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions Web = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    private async Task RegionAsync(params (string Key, string Value, bool Locked)[] values)
+    {
+        await using var db = CreateContext();
+        db.JurisdictionSettings.AddRange(values.Select(v => new JurisdictionSetting(JurisdictionId, v.Key, v.Value, v.Locked)));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<List<(string, string, bool)>> RegionRowsAsync()
+    {
+        await using var db = CreateContext();
+        return (await db.JurisdictionSettings.AsNoTracking().OrderBy(s => s.Key).ToListAsync()).Select(s => (s.Key, s.Value, s.Locked)).ToList();
+    }
+
+    [Fact]
     public async Task Without_the_flag_the_agency_keeps_its_state_and_time_zone_and_values_meet_its_floors()
     {
         _tenant.AgencyId = AgencyA;

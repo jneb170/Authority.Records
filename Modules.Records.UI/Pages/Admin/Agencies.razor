@@ -7,6 +7,7 @@
 @inject IAgencySetupService SetupService
 @inject ICurrentUserContext CurrentUser
 @inject AuthenticationStateProvider AuthStateProvider
+@using Modules.Records.Application.Configurations.Settings
 @using Modules.Records.Application.Configurations.Setup
 
 <AppPageTitle Title="Agencies" />
@@ -26,7 +27,7 @@
     <div class="alert alert-success" role="status">
         <p class="mb-1"><strong>@_setUp.Name (@_setUp.Code) is set up.</strong>
             Stored: @(_setUp.Defaults.SettingsWritten.Count == 0 ? "nothing" : string.Join(", ", _setUp.Defaults.SettingsWritten));
-            @_setUp.Defaults.PicklistsSeeded.Count picklists given their default items. Every other setting follows its default.</p>
+            @_setUp.Defaults.PicklistsSeeded.Count picklists given their default items. Every other setting follows @(_defaults?.FromRegion.Count > 0 ? "the region's value or its default" : "its default").</p>
         @if (_defaults is not null)
         {
             <p class="mb-1">Still to add:</p>
@@ -76,6 +77,16 @@
         <div class="card-body">
             <p class="text-muted small mb-2">The new agency starts on the recommended defaults. Change any of them later on its settings page.
                 For a step-by-step setup with previews of the time and numbers, use the <a href="/app/agencies/setup">guided setup</a>.</p>
+            @if (_defaults.FromRegion.Count > 0)
+            {
+                <p class="small mb-1">It has these from the region from its first day:</p>
+                <ul class="small mb-2">
+                    @foreach (var r in _defaults.FromRegion)
+                    {
+                        <li>@r.Title: @r.Value (@FromRegionText(r))</li>
+                    }
+                </ul>
+            }
             @if (_setupErrors.Count > 0)
             {
                 <div class="alert alert-danger" role="alert">
@@ -236,6 +247,15 @@ else
     }
 
     private void CancelSetup() => _showSetup = false;
+
+    /// <summary>What the region leaves the agency to choose, as the guided setup says it (web/src/features/agencies/setupForm.ts).</summary>
+    private static string FromRegionText(AgencySetupRegionValue value) => value switch
+    {
+        { RegionOnly: true } => "one value for the whole region",
+        { Lock: RegionLock.Fixed } => "locked: the agency can't choose its own",
+        { Lock: RegionLock.Limit } => "a limit: the agency may be stricter, never looser",
+        _ => "the agency may choose its own",
+    };
 
     private string? Value(string field) => _values.TryGetValue(field, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : null;
 

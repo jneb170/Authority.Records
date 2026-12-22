@@ -160,6 +160,51 @@ public sealed class ConfigurationsPrintSectionsTests : IDisposable
         Assert.Equal(["Left out: photo", "weather"], Cells(ConfigurationKeys.ArrestPrintSectionsOff)[3..5]);
     }
 
+    /// <summary>
+    /// The region's layer in the preview (roadmap 3.11, D17): a reset goes back to the region's value and says so, a value
+    /// the region's lock keeps out of use is shown with the reason although nothing changes, and a file that changes
+    /// nothing can't be imported.
+    /// </summary>
+    [Fact]
+    public void The_import_preview_shows_what_the_region_gives_and_locks()
+    {
+        _context.JSInterop.Mode = JSRuntimeMode.Loose;
+        ImportRow lockedOut = new(ConfigurationSections.Settings, ConfigurationKeys.SessionAbsoluteLimitHours, "Session limit",
+            ImportRowKind.Skipped, null, "12", "Your region's limit is 10.", RegionValue: "10");
+        ImportRow same = new(ConfigurationSections.Settings, ConfigurationKeys.CaseStalledAfterDays, "Stalled", ImportRowKind.Unchanged, "21", "21", null);
+        ImportRow noted = new(ConfigurationSections.Settings, ConfigurationKeys.MustCloseAllArrests, "Close rule",
+            ImportRowKind.Unchanged, "true", "true", "Kept out of use by the region's lock.", RegionValue: "false");
+        ImportRow reset = new(ConfigurationSections.Settings, ConfigurationKeys.SessionIdleLockMinutes, "Idle lock",
+            ImportRowKind.ResetToDefault, "15", null, null, RegionValue: "20");
+
+        var panel = Preview(lockedOut, same, noted, reset);
+        Assert.Equal(3, panel.FindAll("tbody tr").Count);
+        string[] Cells(string key) => panel.FindAll("tbody tr").Single(r => r.TextContent.Contains(key, StringComparison.Ordinal))
+            .QuerySelectorAll("td").Select(c => c.TextContent.Trim()).ToArray();
+        Assert.Equal(["Skipped", "The region's: 10", "12", "Your region's limit is 10."], Cells(ConfigurationKeys.SessionAbsoluteLimitHours)[2..6]);
+        Assert.Equal(["Unchanged", "true", "true", "Kept out of use by the region's lock."], Cells(ConfigurationKeys.MustCloseAllArrests)[2..6]);
+        Assert.Equal(["Reset to the region's", "15", "The region's: 20", ""], Cells(ConfigurationKeys.SessionIdleLockMinutes)[2..6]);
+        Assert.False(panel.Find("button:contains('Import these changes')").HasAttribute("disabled"));
+
+        panel = Preview(lockedOut, same);
+        Assert.Single(panel.FindAll("tbody tr"));
+        Assert.Contains("Importing this file would change nothing in your agency.", panel.Markup);
+        Assert.True(panel.Find("button:contains('Import these changes')").HasAttribute("disabled"));
+    }
+
+    private IRenderedComponent<Modules.Records.UI.Components.ConfigurationTransferPanel> Preview(params ImportRow[] rows)
+    {
+        _settings.Preview = new ConfigurationImportPreview("fingerprint", new ConfigurationSource("Source PD", "TX"), [ConfigurationSections.Settings],
+            "TX", "TX", "America/Chicago", "America/Chicago", false, false, rows, CanImport: true);
+        var panel = _context.Render<Modules.Records.UI.Components.ConfigurationTransferPanel>();
+        panel.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(
+            InputFileContent.CreateFromText(
+                """{"format":"authority-records.agency-configuration","version":1,"exportedAtUtc":"2026-11-01T00:00:00Z","source":{"agencyName":"Source PD","state":"TX"},"sections":["settings"],"settings":[]}""",
+                "configuration.json"));
+        panel.WaitForAssertion(() => Assert.NotEmpty(panel.FindAll("tbody tr")));
+        return panel;
+    }
+
     internal sealed class SettingsService : IAgencyConfigurationService
     {
         public AgencySettingsView View { get; set; } = new("TX", [], []);

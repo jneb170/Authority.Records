@@ -94,6 +94,8 @@ public sealed partial class SettingsTableAccessTests
     private static readonly Dictionary<string, string> ExperienceReaders = new(StringComparer.Ordinal)
     {
         ["Modules.Records.Application/Configurations/Settings/MySettings.cs"] = "The reader.",
+        ["Modules.Records.Application/Configurations/Settings/AgencyLayers.cs"] =
+            "An agency's whole configuration, both kinds with no user (D3): its export, an import and a new agency's setup.",
         ["Modules.Records.Application/Hotkeys/HotkeyRequests.cs"] = "A person's keyboard shortcuts.",
         ["Modules.Records.Application/Hotkeys/AgencyHotkeyRequests.cs"] = "The agency's keyboard shortcuts, on the page that sets them.",
         ["Modules.Records.Application/Hotkeys/AgencyShortcuts.cs"] = "Whether two of an agency's shortcuts would be the same keys.",

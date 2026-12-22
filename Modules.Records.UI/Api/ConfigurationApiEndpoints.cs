@@ -55,8 +55,9 @@ public static class ConfigurationApiEndpoints
             .WithDescription("Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective "
                 + "value; a setting left at its default is absent, which an import takes as the default. A stored value the rules now refuse "
                 + "is left out. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, "
-                + "the roles the agency changed from their defaults. sections lists what the file holds. Holds no ids, users, records, System "
-                + "or jurisdiction settings, the settings that identify the agency, or secrets. Sent as an attachment.");
+                + "the roles the agency changed from their defaults. sections lists what the file holds. inherited lists the values the agency "
+                + "has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System "
+                + "settings, the settings that identify the agency, or secrets. Sent as an attachment.");
 
         configuration.MapPost("/import/preview", PreviewAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxDocumentBytes))
@@ -65,14 +66,16 @@ public static class ConfigurationApiEndpoints
                 + "defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or "
                 + "Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with "
                 + "changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code "
-                + "tables are never imported. A role is refused if it would gain a permission the caller does not hold. Picklists need "
+                + "tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; "
+                + "regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this "
+                + "agency will have another. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need "
                 + "admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). "
                 + "Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.");
 
         configuration.MapPost("/import", ImportAsync)
             .WithMetadata(new RequestSizeLimitAttribute(MaxDocumentBytes))
             .WithSummary("Apply a configuration file to the agency, as its preview showed")
-            .WithDescription("All or nothing. A 409 configuration-changed when the agency's configuration changed since the preview "
+            .WithDescription("All or nothing. A 409 configuration-changed when the agency's configuration, or its region's values, changed since the preview "
                 + "(preview again); a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then "
                 + "picklists, in one save. Every change is audited.");
 

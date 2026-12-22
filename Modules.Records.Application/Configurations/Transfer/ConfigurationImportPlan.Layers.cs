@@ -1,0 +1,116 @@
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Domain.Common;
+
+namespace Modules.Records.Application.Configurations.Transfer;
+
+/// <summary>What the layers above an agency say about an import (roadmap 3.11, D17): its region's values and the states' defaults.</summary>
+internal static partial class ConfigurationImportPlan
+{
+    /// <summary>
+    /// Adds to the settings' rows what the agency has from its region, where a value removed goes back to, which value is another
+    /// state's default, and what the file's agency had from its own region. It changes what is said, never what an import writes.
+    /// </summary>
+    /// <param name="inFile">The settings the file holds as its agency's own.</param>
+    /// <param name="state">The state the agency will be in.</param>
+    private static void CompareLayers(
+        List<ImportRow> rows, AgencyConfigurationDocument document, IReadOnlySet<string> inFile, AgencyLayers layers, StateProfile state)
+    {
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (rows[i] is not { Section: ConfigurationSections.Settings } row || SettingsCatalog.Find(row.Key) is not { } definition)
+                continue;
+            if (SettingLayerRules.HeldByRegion(definition) && layers.Inherited(definition) is { Source: SettingSource.Region } regions)
+                row = row with { RegionValue = regions.Value };
+            if (row.Kind == ImportRowKind.ResetToDefault && row.RegionValue is { } back)
+                row = Noting(row, layers.OwnIsLockedOut(definition)
+                    ? $"Your region's value, {back}, is in use now, because the region locked it. The value your agency has is removed, so it does not come back if the lock is lifted."
+                    : $"Your agency goes back to its region's value, {back}.");
+            if (row.Kind is ImportRowKind.Add or ImportRowKind.Change or ImportRowKind.Unchanged && row.IncomingValue is { } value
+                && AnotherStatesDefault(definition, value, state, document.Source?.State) is { } note)
+                row = Noting(row, note);
+            rows[i] = row;
+        }
+
+        foreach (var item in document.Inherited ?? [])
+            CompareInherited(rows, item, inFile.Contains(item.Key), layers);
+    }
+
+    /// <summary>
+    /// One value the file's agency had from its region, beside what this agency will have. An import never writes it: the
+    /// region's administrator sets a region's value, and an agency's own is this agency's to choose.
+    /// </summary>
+    private static void CompareInherited(List<ImportRow> rows, InheritedSetting item, bool ownInFile, AgencyLayers layers)
+    {
+        if (SettingsCatalog.Find(item.Key) is not { } definition || !SettingLayerRules.HeldByRegion(definition))
+        {
+            // From another version, or edited by hand. What the agency has is not shown: the key may be one the preview may not read.
+            rows.Add(new ImportRow(ConfigurationSections.Settings, item.Key, null, ImportRowKind.Skipped, null, item.Value,
+                "The file's agency had it from its region, but a region can't set it here. Nothing is imported."));
+            return;
+        }
+
+        var value = definition.Canonical(item.Value);
+        var at = rows.FindIndex(r => r.Section == ConfigurationSections.Settings && r.Key == item.Key);
+        if (ownInFile)
+        {
+            // The file's own value was put aside there, and would come into use here.
+            if (item.Locked && at >= 0 && rows[at].Kind is ImportRowKind.Add or ImportRowKind.Change)
+                rows[at] = Noting(rows[at], $"In the file's agency this value was not in use: its region had locked {value}.");
+            return;
+        }
+
+        var after = at >= 0 && rows[at].Kind == ImportRowKind.ResetToDefault ? layers.Inherited(definition) : layers.InUse(definition);
+        var same = definition.SameValue(value, after.Value);
+        if (at >= 0)
+        {
+            if (!same)
+                rows[at] = Noting(rows[at], Difference());
+            return;
+        }
+        rows.Add(new ImportRow(ConfigurationSections.Settings, item.Key, definition.Title,
+            same ? ImportRowKind.Unchanged : ImportRowKind.Skipped, CurrentValue: null, value, same ? null : Difference(),
+            after.Source == SettingSource.Region ? after.Value : null));
+
+        string Difference()
+        {
+            var whose = after.Source switch
+            {
+                SettingSource.Region => "from its region",
+                SettingSource.Agency => "of its own",
+                _ => "as the default",
+            };
+            var mayChoose = SettingLayerRules.HeldByAgency(definition)
+                && definition.Validate(value) is null && layers.LockRefusal(definition, value) is null;
+            return $"The file's agency had {value} from its region{(item.Locked ? ", which had locked it" : "")}; yours will have {after.Value ?? "none"} {whose}. "
+                + "An import never sets a region's value. "
+                + (mayChoose ? "Set it for your agency if it should have it too." : "Only a region administrator can change this one.");
+        }
+    }
+
+    /// <summary>
+    /// What to say of a value that is another state's default and not this agency's (roadmap 3.11 PR 3): stored in a Texas
+    /// agency, an adult age of 17 stays 17 in a state whose adults are 18 until somebody changes it. The file's own state is
+    /// named where it is one of them; otherwise only a default that a state has of its own, never the product's, which most
+    /// states share. Null when there is nothing to point out.
+    /// </summary>
+    private static string? AnotherStatesDefault(SettingDefinition definition, string value, StateProfile state, string? fileState)
+    {
+        var mine = definition.Default(state);
+        if (definition.Required || definition.SameValue(value, mine))
+            return null;
+        var elsewhere = UsStates.All.Select(s => new StateProfile(s.Code))
+            .Where(s => definition.SameValue(value, definition.Default(s))).ToList();
+        var from = UsStates.Normalize(fileState);
+        var named = elsewhere.Where(s => s.Code == from).ToList();
+        if (named.Count == 0 && !definition.SameValue(value, definition.Default(StateProfile.Unknown)))
+            named = elsewhere;
+        if (named.Count == 0)
+            return null;
+        // A notice's text is a paragraph; the row shows it already.
+        var instead = mine is { Length: > 0 and <= 40 } ? $", where it is {mine}" : string.Empty;
+        return $"This is the default in {string.Join(", ", named.Select(s => s.Name))}, not in {state.Name}{instead}. Check that your agency means it: once stored, it stays until someone changes it.";
+    }
+
+    private static ImportRow Noting(ImportRow row, string note) =>
+        row with { Reason = row.Reason is null ? note : $"{row.Reason} {note}" };
+}

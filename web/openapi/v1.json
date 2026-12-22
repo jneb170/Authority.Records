@@ -404,6 +404,15 @@
           "format": {
             "type": "string"
           },
+          "inherited": {
+            "items": {
+              "$ref": "#/components/schemas/InheritedSetting"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "picklists": {
             "items": {
               "$ref": "#/components/schemas/ExportedPicklist"
@@ -945,6 +954,12 @@
             },
             "type": "array"
           },
+          "fromRegion": {
+            "items": {
+              "$ref": "#/components/schemas/AgencySetupRegionValue"
+            },
+            "type": "array"
+          },
           "stillToAdd": {
             "items": {
               "type": "string"
@@ -954,6 +969,7 @@
         },
         "required": [
           "fields",
+          "fromRegion",
           "applies",
           "stillToAdd"
         ],
@@ -1008,6 +1024,33 @@
           "defaultValue",
           "allowedValues",
           "suggestions"
+        ],
+        "type": "object"
+      },
+      "AgencySetupRegionValue": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "lock": {
+            "$ref": "#/components/schemas/RegionLock"
+          },
+          "regionOnly": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "value",
+          "lock",
+          "regionOnly"
         ],
         "type": "object"
       },
@@ -14205,6 +14248,12 @@
               "string"
             ]
           },
+          "regionValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "section": {
             "type": "string"
           },
@@ -16191,6 +16240,25 @@
         "required": [
           "page",
           "hiddenArchivedCount"
+        ],
+        "type": "object"
+      },
+      "InheritedSetting": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "locked"
         ],
         "type": "object"
       },
@@ -46038,7 +46106,7 @@
     },
     "/api/v1/agencies": {
       "post": {
-        "description": "Checks every value against the settings catalog's rules for the chosen state (a refusal is a 400 under the setting's key, or state; a code another agency of the jurisdiction uses is a 400 under code), stores the state, the time zone and any chosen value that is not the default, gives every picklist that is not an official code table its default items, and creates the agency, active, with the caller as a member. Roles keep their defaults and no charges are loaded. Audited, under the new agency.",
+        "description": "Checks every value against the settings catalog's rules for the chosen state (a refusal is a 400 under the setting's key, or state; a code another agency of the jurisdiction uses is a 400 under code), stores the state, the time zone and any chosen value the agency would not have from its region or by default, gives every picklist that is not an official code table its default items, and creates the agency, active, with the caller as a member. Roles keep their defaults and no charges are loaded. Audited, under the new agency.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -46069,7 +46137,7 @@
     },
     "/api/v1/agencies/setup-defaults": {
       "get": {
-        "description": "fields lists the values POST /agencies takes besides name and code: the state (the jurisdiction's by default), the time zone, the clock and the three number formats, each with its default and allowed values from the settings catalog. applies says what setup writes; stillToAdd what has no sensible default (the first administrator, courts, official code tables, Texas DPS charges).",
+        "description": "fields lists the values POST /agencies takes besides name and code: the state (the jurisdiction's by default), the time zone, the clock and the three number formats, each with its default and allowed values from the settings catalog. fromRegion lists what the new agency has from its region without storing anything, and what the region locked. applies says what setup writes; stillToAdd what has no sensible default (the first administrator, courts, official code tables, Texas DPS charges).",
         "responses": {
           "200": {
             "content": {
@@ -52542,7 +52610,7 @@
     },
     "/api/v1/configuration/export": {
       "get": {
-        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting left at its default is absent, which an import takes as the default. A stored value the rules now refuse is left out. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the roles the agency changed from their defaults. sections lists what the file holds. Holds no ids, users, records, System or jurisdiction settings, the settings that identify the agency, or secrets. Sent as an attachment.",
+        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting left at its default is absent, which an import takes as the default. A stored value the rules now refuse is left out. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the roles the agency changed from their defaults. sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
         "responses": {
           "200": {
             "content": {
@@ -52563,7 +52631,7 @@
     },
     "/api/v1/configuration/import": {
       "post": {
-        "description": "All or nothing. A 409 configuration-changed when the agency's configuration changed since the preview (preview again); a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then picklists, in one save. Every change is audited.",
+        "description": "All or nothing. A 409 configuration-changed when the agency's configuration, or its region's values, changed since the preview (preview again); a 400 with the refused rows under errors, keyed by row. Roles are applied first, then settings, then picklists, in one save. Every change is audited.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -52594,7 +52662,7 @@
     },
     "/api/v1/configuration/import/preview": {
       "post": {
-        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file; for a role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
+        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file; for a role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
         "requestBody": {
           "content": {
             "application/json": {

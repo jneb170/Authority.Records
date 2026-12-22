@@ -16,6 +16,11 @@ namespace Modules.Records.Application.Configurations.Transfer;
 /// <param name="Settings">The agency's stored settings, the required ones always at their effective value. An optional setting that is absent means its default.</param>
 /// <param name="Picklists">The agency's picklists, each with all its items, active or not. A picklist the file leaves out is left as it is.</param>
 /// <param name="Roles">The roles the agency changed from their default permissions. A role the file leaves out means its default.</param>
+/// <param name="Inherited">
+/// The values the agency had in use from its region (roadmap 3.11, D17). For the preview to compare, never imported, so it is
+/// no section of <paramref name="Sections"/>: an earlier version, which knows nothing of it, still reads the file. Null in a
+/// file from before it was written.
+/// </param>
 public sealed record AgencyConfigurationDocument(
     string Format,
     int Version,
@@ -24,7 +29,8 @@ public sealed record AgencyConfigurationDocument(
     IReadOnlyList<string> Sections,
     IReadOnlyList<ExportedSetting>? Settings,
     IReadOnlyList<ExportedPicklist>? Picklists = null,
-    IReadOnlyList<ExportedRole>? Roles = null) : IAuditSubjects
+    IReadOnlyList<ExportedRole>? Roles = null,
+    IReadOnlyList<InheritedSetting>? Inherited = null) : IAuditSubjects
 {
     public const string FormatName = "authority-records.agency-configuration";
 
@@ -56,6 +62,10 @@ public sealed record AgencyConfigurationDocument(
 public sealed record ConfigurationSource(string? AgencyName, string State);
 
 public sealed record ExportedSetting(string Key, string Value);
+
+/// <summary>A value an agency had in use from its region when its configuration was exported.</summary>
+/// <param name="Locked">The region had locked it, so a value of the agency's own (or, for a limit, a looser one) was not used.</param>
+public sealed record InheritedSetting(string Key, string Value, bool Locked);
 
 /// <param name="Required">Whether a value must be chosen from the picklist where it is used; null leaves the agency's choice.</param>
 /// <param name="Official">An official code table (NCIC, NIBRS): exported for reference, never imported.</param>
@@ -126,6 +136,16 @@ public sealed class AgencyConfigurationDocumentValidator : AbstractValidator<Age
             .Must(s => s!.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count() == s!.Count)
             .When(d => d.Settings is not null && d.Settings.All(s => s is not null))
             .WithMessage("A setting appears more than once in the file.");
+
+        // Never imported, but shown beside the agency's own: held to the bounds the settings are.
+        RuleFor(d => d.Inherited)
+            .Must(i => i!.Count <= AgencyConfigurationDocument.MaxSettings
+                && i.All(s => s is not null && !string.IsNullOrWhiteSpace(s.Key) && s.Key.Length <= 100
+                    && s.Value is not null && s.Value.Length <= AgencyConfigurationDocument.MaxRawValueLength)
+                && i.Select(s => s.Key).Distinct(StringComparer.Ordinal).Count() == i.Count)
+            .When(d => d.Inherited is not null)
+            .WithMessage($"The region's values in the file need, for each of at most {AgencyConfigurationDocument.MaxSettings}, a key of at most 100 characters named once "
+                + $"and a value of at most {AgencyConfigurationDocument.MaxRawValueLength}.");
 
         RuleFor(d => d.Picklists)
             .NotNull()

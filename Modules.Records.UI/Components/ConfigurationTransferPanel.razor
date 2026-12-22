@@ -17,7 +17,9 @@
         <p class="small text-muted mb-2">
             Export saves your agency's settings to a file. Import compares a file, from a test agency or a starter
             configuration, with your settings, shows what would change, and applies it only when you confirm.
-            A setting or role the file leaves out goes back to its default, and a picklist item it leaves out is switched off.
+            A setting the file leaves out goes back to your region's value or the default, a role to its default, and a picklist
+            item it leaves out is switched off. The file also lists what your agency has from its region, to compare: an import
+            never changes a region's value, and leaves out a value your region's lock would keep out of use.
             Official code tables are never imported, and no role gains a permission you do not hold. The file holds no records,
             users or secrets.
         </p>
@@ -44,7 +46,7 @@
                 <p class="small mb-2">
                     From <strong>@(_preview.Source?.AgencyName ?? "an unnamed agency")</strong> (@_preview.Source?.State):
                     @Count(ImportRowKind.Add) to add, @Count(ImportRowKind.Change) to change,
-                    @Count(ImportRowKind.ResetToDefault) to reset to the default, @Count(ImportRowKind.Deactivate) to switch off,
+                    @Count(ImportRowKind.ResetToDefault) to reset, @Count(ImportRowKind.Deactivate) to switch off,
                     @Count(ImportRowKind.Unchanged) unchanged,
                     @Count(ImportRowKind.Skipped) skipped, @Count(ImportRowKind.Refused) refused.
                 </p>
@@ -66,12 +68,16 @@
                     </div>
                 }
 
-                @{ var shown = _preview.Rows.Where(r => r.Kind != ImportRowKind.Unchanged).ToList(); }
-                @if (shown.Count == 0)
-                {
-                    <p class="small">Your agency already has every setting in the file.</p>
+                @{
+                    // An unchanged row is shown only for what it has to say, such as a value the region's lock keeps out of use.
+                    var shown = _preview.Rows.Where(r => r.Kind != ImportRowKind.Unchanged || r.Reason is not null).ToList();
+                    var changes = _preview.Rows.Any(r => r.Kind is not (ImportRowKind.Unchanged or ImportRowKind.Skipped));
                 }
-                else
+                @if (!changes)
+                {
+                    <p class="small">@(shown.Count == 0 ? "Your agency already has every setting in the file." : "Importing this file would change nothing in your agency.")</p>
+                }
+                @if (shown.Count > 0)
                 {
                     <table class="table table-sm small align-middle" style="table-layout: fixed">
                         <caption class="visually-hidden">What the import would change</caption>
@@ -86,9 +92,9 @@
                                     <td>@SectionText(r.Section)</td>
                                     <td class="text-break">@(r.Title ?? r.Key)<br /><small class="text-muted"><code>@r.Key</code></small></td>
                                     @* The result in words, and for a refusal in bold red as well (not colour alone, nor a row colour that dims the key). *@
-                                    <td class="@(r.Kind == ImportRowKind.Refused ? "text-danger fw-semibold" : null)">@KindText(r.Kind)</td>
-                                    <td class="text-break">@ShownFor(r, r.CurrentValue, "Default", fromFile: false)</td>
-                                    <td class="text-break">@ShownFor(r, r.IncomingValue, r.Kind == ImportRowKind.ResetToDefault ? "Default" : "", fromFile: true)</td>
+                                    <td class="@(r.Kind == ImportRowKind.Refused ? "text-danger fw-semibold" : null)">@KindText(r)</td>
+                                    <td class="text-break">@ShownFor(r, r.CurrentValue, Without(r), fromFile: false)</td>
+                                    <td class="text-break">@ShownFor(r, r.IncomingValue, r.Kind == ImportRowKind.ResetToDefault ? Without(r) : "", fromFile: true)</td>
                                     <td class="text-break">@r.Reason</td>
                                 </tr>
                             }
@@ -107,7 +113,7 @@
                 {
                     <p class="text-danger small">The file can't be imported until the refused settings are corrected in it: nothing is imported while any is refused.</p>
                 }
-                <BusyButton Class="btn btn-sm btn-primary" BusyText="Importing…" Disabled="@(!_preview.CanImport || shown.Count == 0)" OnClick="ImportAsync">Import these changes</BusyButton>
+                <BusyButton Class="btn btn-sm btn-primary" BusyText="Importing…" Disabled="@(!_preview.CanImport || !changes)" OnClick="ImportAsync">Import these changes</BusyButton>
                 <button class="btn btn-sm btn-outline-secondary ms-2" @onclick="Clear">Cancel</button>
             </div>
         }
@@ -165,16 +171,19 @@
 
     private int Count(ImportRowKind kind) => _preview?.Rows.Count(r => r.Kind == kind) ?? 0;
 
-    private static string KindText(ImportRowKind kind) => kind switch
+    private static string KindText(ImportRow row) => row.Kind switch
     {
         ImportRowKind.Add => "Added",
         ImportRowKind.Change => "Changed",
-        ImportRowKind.ResetToDefault => "Reset to default",
+        ImportRowKind.ResetToDefault => row.RegionValue is null ? "Reset to default" : "Reset to the region's",
         ImportRowKind.Unchanged => "Unchanged",
         ImportRowKind.Deactivate => "Switched off",
         ImportRowKind.Skipped => "Skipped",
         _ => "Refused",
     };
+
+    /// <summary>What the agency has where it stores nothing of its own (roadmap 3.11).</summary>
+    private static string Without(ImportRow row) => row.RegionValue is { } region ? $"The region's: {region}" : "Default";
 
     private static string Shown(string? value, string unset) => value is null ? unset : value.Length == 0 ? "(blank)" : value;
 
@@ -259,7 +268,7 @@
             var result = await ConfigService.ImportAsync(_document!, _preview!.BaseFingerprint, _changeStateAndTimeZone);
             Clear();
             await OnImported.InvokeAsync(
-                $"Imported: {result.Added} added, {result.Changed} changed, {result.Reset} reset to the default, {result.Deactivated} switched off, {result.Unchanged} unchanged, {result.Skipped} skipped.");
+                $"Imported: {result.Added} added, {result.Changed} changed, {result.Reset} reset, {result.Deactivated} switched off, {result.Unchanged} unchanged, {result.Skipped} skipped.");
         }
         catch (ValidationException ex)
         {
