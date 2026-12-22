@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -9,6 +10,7 @@ using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
@@ -599,33 +601,119 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
 
         // The citation is gone and the arrest is not: both lines are there, and each copy once.
         Assert.Equal(CourtOrders.Confirmed, (await GetAsync(orderId)).Status);
-        await AssertCopiesAsync("Harris County DA", "Pasadena PD");
+        await AssertCopiesAsync(orderId, "Harris County DA", "Pasadena PD");
         await PrintedAsync(RecordOutputs.ArrestReport, AuditSubjects.Arrest, r.ArrestId, "Meanwhile", 9003);
         await using (var db = CreateDb())
             await db.EvidenceItems.IgnoreQueryFilters().ExecuteDeleteAsync();
-        await AssertCopiesAsync("Harris County DA", "Meanwhile", "Pasadena PD");
+        await AssertCopiesAsync(orderId, "Harris County DA", "Meanwhile", "Pasadena PD");
 
         Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 2, 0, 0, 0), await CheckAsync());
 
         Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
-        await AssertCopiesAsync("Harris County DA", "Meanwhile", "Pasadena PD");
+        await AssertCopiesAsync(orderId, "Harris County DA", "Meanwhile", "Pasadena PD");
         // Counted with the part it went in, as when the order was carried out.
         Assert.Equal(counts.Where(c => c.Line == citation), (await CountsAsync(orderId)).Where(c => c.Line == citation));
         Assert.Contains(await CountsAsync(orderId), c => c is { Table: "Arrests", Cleared: 1 });
         ActWith(Clerk.Where(p => p != Permissions.RestrictedSensitive).ToHashSet());
         Assert.Equal(r.ArrestId, Assert.Single((await GetAsync(orderId)).ScopeLines, l => l.Readable).RecordId);
-        await AssertCopiesAsync("Meanwhile", "Pasadena PD");
+        await AssertCopiesAsync(orderId, "Meanwhile", "Pasadena PD");
+    }
 
-        async Task PrintedAsync(string output, string type, Guid id, string recipient, long number)
+    /// <summary>
+    /// An order of an arrest and a citation, each printed for somebody outside, of which the check removed the citation again: evidence
+    /// that the journal knows nothing of stands in the way of the arrest.
+    /// </summary>
+    /// <param name="beforeTheBackup">What else the backup is to hold.</param>
+    private async Task<(Record Record, Guid Citation, Guid OrderId)> PartlyRemovedAgainAsync(Func<Record, Task>? beforeTheBackup = null)
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var citation = await CitationAsync(r.NameId, "CT-26-PART");
+        await PrintedAsync(RecordOutputs.CitationForm, AuditSubjects.Citation, citation, "Harris County DA", 9001);
+        await PrintedAsync(RecordOutputs.ArrestReport, AuditSubjects.Arrest, r.ArrestId, "Pasadena PD", 9002);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.CitationRecord, citation));
+        if (beforeTheBackup is not null)
+            await beforeTheBackup(r);
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Arrest), ("OwnerId", r.ArrestId),
+            ("PropertyItemId", await PlantAsync("PropertyItems", ("RecordNumber", 7004L), ("Status", RecordStatus.Open))),
+            ("Status", EvidenceStatus.InStorage), ("TagNumber", "E-7004"));
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 1, Unresolved: 1, Held: 1, 0), await CheckAsync());
+        Assert.Equal(CourtOrders.Confirmed, (await GetAsync(orderId)).Status);
+        return (r, citation, orderId);
+    }
+
+    private async Task PrintedAsync(string output, string type, Guid id, string recipient, long number)
+    {
+        await using var db = CreateDb();
+        db.RecordOutputs.Add(RecordOutput.Print(
+            JurisdictionId, AgencyA, 2026, number, output, RecordOutputs.Pdf, type, id, null, [], recipient, UserA, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task AssertCopiesAsync(Guid orderId, params string[] recipients) =>
+        Assert.Equal(recipients, (await CopiesAsync(orderId)).Copies.Select(c => c.Recipient).Order());
+
+    /// <summary>
+    /// Each of these was accepted, and each ended the order wrongly: without the copies that left, as withdrawn with its records
+    /// destroyed, or on hold for good once the check had removed the rest without it.
+    /// </summary>
+    [Fact]
+    public async Task While_a_part_is_blocked_the_order_is_left_to_the_system_which_finishes_it_with_every_copy_that_left()
+    {
+        var (r, _, orderId) = await PartlyRemovedAgainAsync();
+        var order = await GetAsync(orderId);
+
+        IBaseRequest[] steps =
+        [
+            new CarryOutCourtOrderCommand(orderId, Guid.Parse(order.ScopeVersion)),
+            .. order.ScopeLines.Select(l => new RemoveCourtOrderScopeLineCommand(orderId, null, l.Id)),
+            new ReopenCourtOrderScopeCommand(orderId, null),
+            new HoldCourtOrderCommand(orderId, null, CourtOrders.AppealPending),
+            new ProposeCourtOrderCloseCommand(orderId, null, CourtOrders.Withdrawn, "Reversed on appeal."),
+            new PrintCourtOrderReturnPackageCommand(orderId),
+        ];
+        foreach (var step in steps)
         {
-            await using var db = CreateDb();
-            db.RecordOutputs.Add(RecordOutput.Print(
-                JurisdictionId, AgencyA, 2026, number, output, RecordOutputs.Pdf, type, id, null, [], recipient, UserA, DateTime.UtcNow));
-            await db.SaveChangesAsync();
+            var refused = await Assert.ThrowsAsync<DomainException>(() => SendAny(step));
+            Assert.Equal("court-order.status", refused.Code);
+            Assert.Contains("finishes the order by itself", refused.Message, StringComparison.Ordinal);
         }
 
-        async Task AssertCopiesAsync(params string[] recipients) =>
-            Assert.Equal(recipients, (await CopiesAsync(orderId)).Copies.Select(c => c.Recipient).Order());
+        Assert.Equal((order.Version, CourtOrders.Confirmed), ((await GetAsync(orderId)).Version, (await GetAsync(orderId)).Status));
+        await AssertCopiesAsync(orderId, "Harris County DA", "Pasadena PD");
+
+        await using (var db = CreateDb())
+            await db.EvidenceItems.IgnoreQueryFilters().ExecuteDeleteAsync();
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 2, 0, 0, 0), await CheckAsync());
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.ArrestId));
+        await AssertCopiesAsync(orderId, "Harris County DA", "Pasadena PD");
+    }
+
+    /// <summary>Two orders can name one record. When the other one takes what was in the way of this one, nothing is back any more, and this one is done.</summary>
+    [Fact]
+    public async Task An_order_whose_last_record_went_with_another_order_is_finished_too()
+    {
+        var other = Guid.Empty;
+        var (r, _, orderId) = await PartlyRemovedAgainAsync(async r => other = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+        await using (var db = CreateDb())
+            await db.EvidenceItems.IgnoreQueryFilters().ExecuteDeleteAsync();
+        await CarryOutAsync(other);
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(other)).Status);
+        Assert.Equal(CourtOrders.Confirmed, (await GetAsync(orderId)).Status);
+        var said = (await RowsOfTheCheckAsync()).Count;
+
+        var report = await CheckAsync();
+
+        Assert.Equal((0, 0), (report.Unresolved, report.Held));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        await AssertCopiesAsync(orderId, "Harris County DA", "Pasadena PD");
+        // Once: after that nothing is left to do for either order.
+        await CheckAsync();
+        Assert.Equal(said + 1, (await RowsOfTheCheckAsync()).Count);
     }
 
     /// <summary>What the order says each of its lines cleared, by the record of the line.</summary>
