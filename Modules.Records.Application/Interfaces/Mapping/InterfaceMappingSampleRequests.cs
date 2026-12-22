@@ -51,12 +51,20 @@ public sealed record InterfacePreviewItemDto(
 
 /// <summary>
 /// A mapping version run on the sample (PR 4's sample preview; the rules' dry run is PR 12a's): what the inbound worker would
-/// do with a message holding these items, and the first <see cref="InterfaceMappingSampleRules.PreviewItems"/> items.
-/// <paramref name="Outcome"/> is <c>Held</c>, <c>Skipped</c> or <c>Mapped</c>.
+/// do with a message holding these items, and up to <see cref="InterfaceMappingSampleRules.PreviewItems"/> items, those with a
+/// problem taken first, in the sample's order.
+/// <paramref name="Outcome"/> is <c>Held</c>, <c>Skipped</c> or <c>Mapped</c>. <paramref name="ItemsWithProblems"/> and
+/// <paramref name="ItemsSkipped"/> count over the whole sample, and so does <paramref name="UnmatchedCodes"/> (PR 7): the different
+/// values no crosswalk answers, the most met first, at most <see cref="InterfaceMappingSampleRules.PreviewUnmatched"/> of the
+/// <paramref name="UnmatchedCodeCount"/> found.
 /// </summary>
 public sealed record InterfaceMappingPreviewDto(
     Guid MappingId, int Number, string Outcome, InterfaceHeldCause? HeldCause, string Reason, string Summary, int ItemCount,
+    int ItemsWithProblems, int ItemsSkipped, int UnmatchedCodeCount, IReadOnlyList<InterfacePreviewUnmatchedDto> UnmatchedCodes,
     IReadOnlyList<InterfacePreviewItemDto> Items);
+
+/// <summary>A value of theirs in the sample that a crosswalk has no answer for, and how many of the sample's items carry it.</summary>
+public sealed record InterfacePreviewUnmatchedDto(string ListKey, string TheirValue, int Items);
 
 /// <summary>
 /// Stores a sample file for one message type the connection's mapped connector receives, replacing the one before. It must
@@ -117,6 +125,9 @@ internal static class InterfaceMappingSampleRules
 {
     /// <summary>How many items a preview shows.</summary>
     public const int PreviewItems = 25;
+
+    /// <summary>How many different values with no answer a preview lists: a sample can hold a thousand items.</summary>
+    public const int PreviewUnmatched = 500;
 
     /// <summary>How many different values of one field a sample shows, and how long each may be.</summary>
     public const int Examples = 3, ExampleLength = 100;
@@ -297,16 +308,28 @@ public sealed class PreviewInterfaceMappingHandler(
         type = await InterfaceAgencyCodes.FillAsync(type, lines.Select(l => l.To), db, directory, agencyId, cancellationToken);
         var items = reading.Items.Select(i => InterfaceMappingRunner.Run(type, lines, i, book, zone)).ToList();
         var verdict = InterfaceMappingRunner.Decide(type, items);
+        // One row a value as the crosswalk matches it, whichever fields carry it: answered once, it is answered for them all.
+        var unmatched = items.SelectMany((item, index) => item.Unmatched.Select(u => (Item: index, u.ListKey, u.TheirValue)))
+            .GroupBy(u => (u.ListKey, Match: InterfaceCrosswalkEntry.MatchKeyOf(u.TheirValue)))
+            .Select(g => new InterfacePreviewUnmatchedDto(g.Key.ListKey, g.First().TheirValue, g.Select(u => u.Item).Distinct().Count()))
+            .OrderByDescending(u => u.Items).ThenBy(u => u.ListKey, StringComparer.Ordinal).ThenBy(u => u.TheirValue, StringComparer.Ordinal)
+            .ToList();
         return new InterfaceMappingPreviewDto(
             mapping.Id, mapping.Number,
             verdict.HeldCause is not null ? "Held" : verdict.Skipped ? "Skipped" : "Mapped",
             verdict.HeldCause, verdict.Reason, verdict.Summary, items.Count,
-            items.Take(InterfaceMappingSampleRules.PreviewItems).Select((item, index) => new InterfacePreviewItemDto(
-                index + 1,
-                type.Fields.Select(f => PreviewOf(f, item.Values[f.Key])).ToList(),
-                item.Problems,
-                item.Unmatched,
-                item.Skipped)).ToList());
+            items.Count(i => i.Problems.Count > 0), items.Count(i => i.Skipped),
+            unmatched.Count, unmatched.Take(InterfaceMappingSampleRules.PreviewUnmatched).ToList(),
+            // Those with a problem are shown before the others are, wherever in the sample they stand; the list keeps its order.
+            items.Select((item, index) => (Item: item, Number: index + 1))
+                .OrderBy(i => i.Item.Problems.Count == 0).ThenBy(i => i.Number)
+                .Take(InterfaceMappingSampleRules.PreviewItems).OrderBy(i => i.Number)
+                .Select(i => new InterfacePreviewItemDto(
+                    i.Number,
+                    type.Fields.Select(f => PreviewOf(f, i.Item.Values[f.Key])).ToList(),
+                    i.Item.Problems,
+                    i.Item.Unmatched,
+                    i.Item.Skipped)).ToList());
     }
 
     private static InterfacePreviewValueDto PreviewOf(InterfaceMessageField field, InterfaceMappedValue made) => new(
