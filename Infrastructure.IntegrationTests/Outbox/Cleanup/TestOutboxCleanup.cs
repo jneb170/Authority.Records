@@ -1,9 +1,9 @@
-﻿using Infrastructure.IntegrationTests.Common;
+﻿using System.Collections.Concurrent;
+using Infrastructure.IntegrationTests.Common;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shared.Infrastructure.Outbox;
 using Shared.Infrastructure.Persistence;
@@ -18,6 +18,8 @@ public sealed class TestOutboxCleanupTest : IntegrationTestBase
     /// <summary>A guard against a test that hangs, not a time anything is expected to take.</summary>
     private static readonly TimeSpan Guard = TimeSpan.FromMinutes(1);
 
+    private readonly Log<OutboxCleanupProcessor> _log = new();
+
     [Fact]
     public async Task Cleanup_Should_Delete_Only_Old_Processed_Messages()
     {
@@ -28,6 +30,7 @@ public sealed class TestOutboxCleanupTest : IntegrationTestBase
         Assert.Equal(1, await CleanupAsync());
 
         Assert.Equal(Ids(recent, waiting), await MessageIdsAsync());
+        Assert.StartsWith("Outbox cleanup removed 1 delivered messages older than ", Assert.Single(_log.Messages));
     }
 
     /// <summary>
@@ -67,6 +70,7 @@ public sealed class TestOutboxCleanupTest : IntegrationTestBase
         Assert.Equal(1, await CleanupAsync());
 
         Assert.Equal(new[] { recent, never }.Order(), await DeadLetterIdsAsync());
+        Assert.StartsWith("Outbox cleanup removed 1 requeued dead letters older than ", Assert.Single(_log.Messages));
     }
 
     [Fact]
@@ -82,7 +86,7 @@ public sealed class TestOutboxCleanupTest : IntegrationTestBase
 
     /// <summary>
     /// Each batch commits by itself: a first pass over a long backlog that is stopped partway keeps what it deleted, where
-    /// one statement would be undone and fail again at every pass.
+    /// one statement would be undone and fail again at every pass. The log, all that is left of those rows, counts them.
     /// </summary>
     [Fact]
     public async Task Cleanup_StoppedPartway_KeepsTheBatchesBeforeIt_AndTheNextPassTakesUpTheRest()
@@ -94,6 +98,7 @@ public sealed class TestOutboxCleanupTest : IntegrationTestBase
 
         await Assert.ThrowsAsync<SqliteException>(() => CleanupAsync(batchSize: 3));
         Assert.Equal(4, (await MessageIdsAsync()).Count);
+        Assert.StartsWith("Outbox cleanup removed 3 delivered messages older than ", Assert.Single(_log.Messages));
 
         await ExecuteSqlAsync("DROP TRIGGER refuse_the_second_batch;");
         Assert.Equal(4, await CleanupAsync(batchSize: 3));
@@ -108,7 +113,7 @@ public sealed class TestOutboxCleanupTest : IntegrationTestBase
         var waiting = Waiting();
         await SaveAsync(Delivered(daysAgo: 8), recent, waiting);
         var passes = new Passes(ServiceProvider.GetRequiredService<IServiceScopeFactory>());
-        var log = new ErrorLog();
+        var log = new Log<OutboxCleanupService>();
         using var service = new OutboxCleanupService(passes, Options.Create(new OutboxCleanupOptions()), log);
 
         await service.StartAsync(CancellationToken.None);
@@ -117,7 +122,7 @@ public sealed class TestOutboxCleanupTest : IntegrationTestBase
 
         Assert.Equal(Ids(recent, waiting), await MessageIdsAsync());
         Assert.True(service.ExecuteTask!.IsCompletedSuccessfully);
-        Assert.False(log.First.IsCompleted);
+        Assert.False(log.FirstError.IsCompleted);
     }
 
     [Fact]
@@ -126,14 +131,14 @@ public sealed class TestOutboxCleanupTest : IntegrationTestBase
         await SaveAsync(Delivered(daysAgo: 8));
         await ExecuteSqlAsync("CREATE TRIGGER refuse_deletes BEFORE DELETE ON OutboxMessages BEGIN SELECT RAISE(ABORT, 'refused'); END;");
         var passes = new Passes(ServiceProvider.GetRequiredService<IServiceScopeFactory>());
-        var log = new ErrorLog();
+        var log = new Log<OutboxCleanupService>();
         using var service = new OutboxCleanupService(
             passes,
             Options.Create(new OutboxCleanupOptions { ExecutionInterval = TimeSpan.FromMilliseconds(20) }),
             log);
 
         await service.StartAsync(CancellationToken.None);
-        await log.First.WaitAsync(Guard);
+        await log.FirstError.WaitAsync(Guard);
         await ExecuteSqlAsync("DROP TRIGGER refuse_deletes;");
         while ((await MessageIdsAsync()).Count > 0)
             await passes.NextEndAsync();
@@ -145,16 +150,17 @@ public sealed class TestOutboxCleanupTest : IntegrationTestBase
     [Fact]
     public async Task Service_StoppedInTheMiddleOfAPass_EndsWithoutAnError()
     {
-        var log = new ErrorLog();
+        var log = new Log<OutboxCleanupService>();
         var scopes = new StoppingScopes();
         using var service = new OutboxCleanupService(scopes, Options.Create(new OutboxCleanupOptions()), log);
         scopes.Stop = () => service.StopAsync(CancellationToken.None);
 
         await service.StartAsync(CancellationToken.None);
+        scopes.Started.Set();
         await service.ExecuteTask!.WaitAsync(Guard);
 
         Assert.True(service.ExecuteTask!.IsCompletedSuccessfully);
-        Assert.False(log.First.IsCompleted);
+        Assert.False(log.FirstError.IsCompleted);
     }
 
     private static OutboxMessage Waiting() => new(new StubDomainEvent(), Guid.NewGuid());
@@ -197,10 +203,9 @@ public sealed class TestOutboxCleanupTest : IntegrationTestBase
 
     private Task<int> CleanupAsync(int? batchSize = null) => InDatabaseAsync(db =>
     {
-        var log = NullLogger<OutboxCleanupProcessor>.Instance;
         var processor = batchSize is { } size
-            ? new OutboxCleanupProcessor(db, log) { BatchSize = size }
-            : new OutboxCleanupProcessor(db, log);
+            ? new OutboxCleanupProcessor(db, _log) { BatchSize = size }
+            : new OutboxCleanupProcessor(db, _log);
         return processor.CleanupAsync(Week);
     });
 
@@ -244,28 +249,34 @@ public sealed class TestOutboxCleanupTest : IntegrationTestBase
     {
         public Func<Task>? Stop { get; set; }
 
+        /// <summary>Set once the service has started: a stop before that would find nothing to stop.</summary>
+        public ManualResetEventSlim Started { get; } = new();
+
         public IServiceScope CreateScope()
         {
+            Started.Wait(Guard);
             _ = Stop!();
             throw new OperationCanceledException();
         }
     }
 
-    /// <summary>Tells when the service first logs an error.</summary>
-    private sealed class ErrorLog : ILogger<OutboxCleanupService>
+    private sealed class Log<T> : ILogger<T>
     {
-        private readonly TaskCompletionSource _first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _firstError = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task First => _first.Task;
+        public ConcurrentQueue<string> Messages { get; } = [];
+
+        public Task FirstError => _firstError.Task;
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        void ILogger.Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
+            Messages.Enqueue(formatter(state, exception));
             if (logLevel >= LogLevel.Error)
-                _first.TrySetResult();
+                _firstError.TrySetResult();
         }
     }
 }

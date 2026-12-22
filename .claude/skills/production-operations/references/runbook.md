@@ -554,8 +554,8 @@ Data Protection keys are lost, the alerts acknowledged in the last 30 days read 
 Inside the UI host: the outbox processor (domain events to projections; they are also
 dispatched in-process on save), the outbox cleanup (`OutboxCleanupService`: at the start and every six hours it
 deletes messages delivered, and dead letters queued again, more than 7 days ago, and logs "Outbox cleanup removed" with
-the count when it deleted any; `OutboxCleanup__RetentionPeriod` (`7.00:00:00`) and `OutboxCleanup__ExecutionInterval`
-(`06:00:00`, from a minute to a day) change the two times, and a message that was not delivered is never deleted), lock
+the count when it deleted any; `OutboxCleanup__RetentionPeriod` (`7.00:00:00`, from a day to 365) and
+`OutboxCleanup__ExecutionInterval` (`06:00:00`, from a minute to a day) change the two times, and a message that was not delivered is never deleted), lock
 cleanup (expired record locks), scheduled read-model rebuilds, and the maintenance coordinator that defers heavy work
 until the app has been idle. The audit sealer chains audit rows, and the refusal drain
 (`RestrictedRefusalService`, roadmap 1.3 D22, #505) writes the `RestrictedRecordRefused` rows

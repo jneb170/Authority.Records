@@ -75,8 +75,9 @@ public sealed class InfrastructureOnlyRegistrationTests
 
     /// <summary>The outbox cleanup deletes, and repeats: a period or an interval that would run it wrong stops the start.</summary>
     [Theory]
-    [InlineData("RetentionPeriod", "00:00:00")]
+    [InlineData("RetentionPeriod", "7:00:00")] // seven hours, not days
     [InlineData("RetentionPeriod", "-7.00:00:00")]
+    [InlineData("RetentionPeriod", "3650000.00:00:00")]
     [InlineData("ExecutionInterval", "00:00:00")]
     [InlineData("ExecutionInterval", "-00:00:00.001")]
     [InlineData("ExecutionInterval", "60.00:00:00")]

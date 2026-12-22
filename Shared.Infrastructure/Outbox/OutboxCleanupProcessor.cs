@@ -7,8 +7,8 @@ namespace Shared.Infrastructure.Outbox;
 /// <summary>
 /// Deletes the outbox messages delivered longer ago than the retention period, and the dead letters queued again longer
 /// ago than it (their content went back to the outbox as a message of its own). Never a message still to be delivered, one
-/// waiting for a retry, one that failed, or a dead letter nobody has queued again, however old. Nothing reads a delivered
-/// message: the records and the audit trail hold their own data.
+/// waiting for a retry, one that failed, or a dead letter nobody has queued again, however old. Nothing needs a delivered
+/// message again: the records and the audit trail hold their own data.
 /// </summary>
 public sealed class OutboxCleanupProcessor
 {

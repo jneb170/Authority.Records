@@ -2995,8 +2995,9 @@ controls:
     hands: [application, hosting]
     status: not-met
     stops_at: >-
-      Only calls for service are destroyed after a period, once the agency sets one, and no hold stops it. No other
-      record is destroyed on a schedule, and backups are not part of any.
+      Of the records, only calls for service are destroyed after a period, once the agency sets one, and no hold stops
+      it. What the application keeps of its own goes by age too: audit access entries, interface message content and
+      delivered outbox messages. Backups are not part of any schedule.
     closed_by: [1.20R PR 5, 1.20R PR 6, 1.6 PR 8b]
 
   - id: "SI-16"
