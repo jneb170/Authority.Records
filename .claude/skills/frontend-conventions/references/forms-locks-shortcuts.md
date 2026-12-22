@@ -176,7 +176,7 @@ cannot be saved (the lock lapsed) passes `letModifyThrough`, so Modify, which it
 
 **A user's own shortcuts** (roadmap 5.3, 3.11): `hotkeys` in `/agency/settings` is what applies to the signed-in user, the agency's shortcut
 unless they set their own on My settings (`GET`/`PUT /api/v1/me/settings`, `features/mySettings/`; the demo account visitors share may not,
-`canSave`), the region has locked it, or another action has its keys in this agency. So `useShortcuts` needs no
+`canSave`), the region or the agency has locked it, or another action has its keys in this agency. So `useShortcuts` needs no
 change and a screen never reads the agency's keys apart. A save goes through `useSaveMySettings`, which reads `/agency/settings` again. The server refuses a conflict, a key the browser keeps and the command palette's
 Ctrl+K (`Modules.Records.Application/Hotkeys/HotkeyRules.cs`); a new shortcut that must not be rebound goes in its list.
 

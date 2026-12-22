@@ -61,7 +61,13 @@ public sealed record AgencyConfigurationDocument(
 /// <summary>Where a document came from, for the preview; never used to choose the target agency.</summary>
 public sealed record ConfigurationSource(string? AgencyName, string State);
 
-public sealed record ExportedSetting(string Key, string Value);
+/// <summary>One of the agency's own settings in the file.</summary>
+/// <param name="Locked">
+/// Whether the agency locked it against its roles and people (roadmap 3.11, D20). Written only for a setting that can be locked; one
+/// that does not say, as in a file from before locks, leaves the lock of the agency it is imported into as it is.
+/// </param>
+public sealed record ExportedSetting(
+    string Key, string Value, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Locked = null);
 
 /// <summary>A value an agency had in use from its region when its configuration was exported.</summary>
 /// <param name="Locked">The region had locked it, so a value of the agency's own (or, for a limit, a looser one) was not used.</param>

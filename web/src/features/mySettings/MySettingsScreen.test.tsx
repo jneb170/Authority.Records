@@ -190,6 +190,15 @@ describe('the keyboard shortcuts', () => {
     expect(await field('Save')).toHaveValue('Alt+P');
   });
 
+  // D20: a role's value is the agency's to lock, and the person asks the same people about it.
+  it.each([['Agency'], ['Role']] as const)('says a lock of the %s layer is the agency’s', async (layer) => {
+    mock.read.mockResolvedValue(
+      mySettingsOf({ HotkeySave: { value: 'Alt+G', source: layer, lockedBy: layer, inheritedValue: 'Alt+G', inheritedSource: layer } }),
+    );
+    show();
+    expect(await field('Save')).toHaveAccessibleDescription(/^Locked by your agency/);
+  });
+
   // D7 and D20: what PR 9a makes a region's lock do.
   it('shows a locked shortcut as the region has it, with the user’s own kept, and sends nothing for it', async () => {
     const locked = mySettingsOf({

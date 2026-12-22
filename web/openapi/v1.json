@@ -14259,6 +14259,12 @@
           "key": {
             "type": "string"
           },
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "value": {
             "type": "string"
           }
@@ -16717,6 +16723,12 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ImportRowKind"
+          },
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           },
           "reason": {
             "type": [
@@ -40450,6 +40462,98 @@
         ],
         "type": "object"
       },
+      "RoleRankDto": {
+        "properties": {
+          "isRetired": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "name",
+          "isRetired"
+        ],
+        "type": "object"
+      },
+      "RoleSettingDto": {
+        "properties": {
+          "canOpen": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "lockedAbove": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SettingSource"
+              }
+            ]
+          },
+          "ownValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SettingSource"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "role",
+          "ownValue",
+          "locked",
+          "value",
+          "source",
+          "lockedAbove",
+          "canOpen"
+        ],
+        "type": "object"
+      },
+      "RoleSettingsDto": {
+        "properties": {
+          "order": {
+            "items": {
+              "$ref": "#/components/schemas/RoleRankDto"
+            },
+            "type": "array"
+          },
+          "orderIsOwn": {
+            "type": "boolean"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingByRoleDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "order",
+          "orderIsOwn",
+          "settings"
+        ],
+        "type": "object"
+      },
       "RoleSourceDto": {
         "properties": {
           "displayName": {
@@ -42004,6 +42108,44 @@
         ],
         "type": "object"
       },
+      "SetRoleOrderRequest": {
+        "properties": {
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "roles"
+        ],
+        "type": "object"
+      },
+      "SetRoleSettingRequest": {
+        "properties": {
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "locked"
+        ],
+        "type": "object"
+      },
       "SetSeparationRuleRequest": {
         "properties": {
           "mode": {
@@ -42020,6 +42162,12 @@
       },
       "SetSettingRequest": {
         "properties": {
+          "locked": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "value": {
             "type": [
               "null",
@@ -42131,6 +42279,54 @@
         ],
         "type": "object"
       },
+      "SettingByRoleDto": {
+        "properties": {
+          "agencySource": {
+            "$ref": "#/components/schemas/SettingSource"
+          },
+          "agencyValue": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/SettingChoice"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "mayLock": {
+            "type": "boolean"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleSettingDto"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "description",
+          "choices",
+          "agencyValue",
+          "agencySource",
+          "mayLock",
+          "roles"
+        ],
+        "type": "object"
+      },
       "SettingChoice": {
         "properties": {
           "code": {
@@ -42166,6 +42362,7 @@
           "State",
           "Region",
           "Agency",
+          "Role",
           "User"
         ]
       },
@@ -57073,7 +57270,7 @@
     },
     "/api/v1/configuration/export": {
       "get": {
-        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse is left out. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the roles the agency changed from their defaults. sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
+        "description": "Every setting the agency stored, and the required ones (AgencyState, TimeZoneId) always, at their effective value; a setting it set nothing of its own for is absent, which an import takes as none of its own. A stored value the rules now refuse is left out. locked, on a setting that can have one, says whether the agency locked it against its roles' and people's own. With admin.picklists, every picklist with its items (official code tables marked official); with admin.roles, the roles the agency changed from their defaults. sections lists what the file holds. inherited lists the values the agency has in use from its region and whether the region locked them, for a preview to compare; it is never imported. Holds no ids, users, records, System settings, the settings that identify the agency, or secrets. Sent as an attachment.",
         "responses": {
           "200": {
             "content": {
@@ -57125,7 +57322,7 @@
     },
     "/api/v1/configuration/import/preview": {
       "post": {
-        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, and this agency would otherwise have another; for a role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
+        "description": "Each row is Add, Change, Unchanged, ResetToDefault (stored but absent from the file, unless it is a setting a region may hold, the value is in use and is what the file's agency had from its region or by default, and this agency would otherwise have another; for a role, back to its defaults), Deactivate (a picklist item absent from the file: switched off, never deleted), Skipped (with the reason) or Refused (with the reason; any refused row stops the import). The file's state and time zone are taken only with changeStateAndTimeZone; otherwise the agency keeps its own and the values are checked against its state. Official code tables are never imported. A value the region's lock would keep out of use is Skipped, one stricter than its limit is not; regionValue is what the agency's region gives it. A value the file's agency had from its own region is Skipped where this agency will have another. A setting's locked is taken too, and one that does not say leaves the lock as it is; a reason says when a lock is placed, lifted or removed, and when the role order loses roles the file's agency made for itself. A reason also points out a value that is another state's default. A role is refused if it would gain a permission the caller does not hold. Picklists need admin.picklists and roles admin.roles, or they are skipped. sections narrows the comparison (default: all the file lists). Pass baseFingerprint, and the same sections, to the import. A file over 1 MB is refused.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -57264,7 +57461,7 @@
         ]
       },
       "put": {
-        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused the same way. The change is audited with the old and new value.",
+        "description": "The value is checked against the setting's kind, range and legal floor for the agency's state; a refusal is a 400 with the reason under errors.Value, and an unknown key is a 400 under errors.Key. A value the region's lock does not allow is refused the same way. locked says whether the agency's roles and people are kept from choosing their own; left out, the lock stays as it is; for any setting but the shortcuts and the starting screen, which are the ones a role or a person may hold, locked: true is a 400. The change is audited with the old and new value.",
         "parameters": [
           {
             "in": "path",
@@ -68040,7 +68237,7 @@
     },
     "/api/v1/me/hotkeys": {
       "get": {
-        "description": "Kept for one more release; /me/settings lists the same shortcuts with who set and who locked each. Needs config.read. agency: the shortcuts you have without your own, which a reset goes back to. overrides: the ones you set for yourself, null for an action you have not changed; one your region has locked, or whose keys another action has in this agency, is listed though it is not in use. effective: what applies to you, and what /agency/settings reports as hotkeys. canSave is false for the shared demo account, which keeps none of its own.",
+        "description": "Kept for one more release; /me/settings lists the same shortcuts with who set and who locked each. Needs config.read. agency: the shortcuts you have without your own, which a reset goes back to. overrides: the ones you set for yourself, null for an action you have not changed; one your region or agency has locked, or whose keys another action has in this agency, is listed though it is not in use. effective: what applies to you, and what /agency/settings reports as hotkeys. canSave is false for the shared demo account, which keeps none of its own.",
         "responses": {
           "200": {
             "content": {
@@ -68059,7 +68256,7 @@
         ]
       },
       "put": {
-        "description": "Kept for one more release. Needs config.read. Sets all four at once, in every agency you work in: a value is your own shortcut for that action, null or empty goes back to the agency's. Shortcuts are keys like Alt+N, Ctrl+Shift+S, F2 or Escape; a letter or digit needs Alt or Ctrl. 400 (validation, on the field) for something that is not a shortcut, one the browser keeps for itself, one two of your shortcuts would share, or a new one for an action your region has locked. 422 own-settings.shared-demo-account for the shared demo account, which keeps none. Returns what GET returns.",
+        "description": "Kept for one more release. Needs config.read. Sets all four at once, in every agency you work in: a value is your own shortcut for that action, null or empty goes back to the agency's. Shortcuts are keys like Alt+N, Ctrl+Shift+S, F2 or Escape; a letter or digit needs Alt or Ctrl. 400 (validation, on the field) for something that is not a shortcut, one the browser keeps for itself, one two of your shortcuts would share, or a new one for an action your region or agency has locked. 422 own-settings.shared-demo-account for the shared demo account, which keeps none. Returns what GET returns.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -68255,7 +68452,7 @@
     },
     "/api/v1/me/settings": {
       "get": {
-        "description": "Any signed-in user. settings lists each setting a person may hold, with value, the one in use, and source, the layer it came from: User when it is yours, else Agency, Region, State or Default. lockedBy names the layer whose lock keeps you from choosing, null when none does. ownValue is what you chose, in use or not, null when you chose nothing; inheritedValue and inheritedSource are what you have without it. HotkeyNew, HotkeyModify, HotkeySave and HotkeyRelease are your keyboard shortcuts, the same in every agency you work in: where yours has the keys of another action in the agency you are in, it is not used there and keysTakenBy names that action's setting. Theme (system, light or dark) and Density (auto, standard, comfortable or compact) are your defaults for a device where nothing was chosen: a choice kept on the device comes first there, and the server does not know it. canSave is false for the shared demo account, which keeps none.",
+        "description": "Any signed-in user. settings lists each setting a person may hold, with value, the one in use, and source, the layer it came from: User when it is yours, else Role (the highest-ranked role you hold in the agency you are in), Agency, Region, State or Default. lockedBy names the layer whose lock keeps you from choosing, null when none does. ownValue is what you chose, in use or not, null when you chose nothing; inheritedValue and inheritedSource are what you have without it. HotkeyNew, HotkeyModify, HotkeySave and HotkeyRelease are your keyboard shortcuts, the same in every agency you work in: where yours has the keys of another action in the agency you are in, it is not used there and keysTakenBy names that action's setting. Theme (system, light or dark) and Density (auto, standard, comfortable or compact) are your defaults for a device where nothing was chosen: a choice kept on the device comes first there, and the server does not know it. StartingScreen (Home, FirstList or Search) is where you start after signing in; one you can't open is passed over, whoever chose it, and no page reads it yet. canSave is false for the shared demo account, which keeps none.",
         "responses": {
           "200": {
             "content": {
@@ -68274,7 +68471,7 @@
         ]
       },
       "put": {
-        "description": "Any signed-in user. Changes the settings it names and leaves your others as they are. A null or empty value takes yours away, and so does the theme or density you would have without one; a shortcut you name is kept as yours in every agency, whatever this one gives. 400 (validation) for a key that is not a setting of a person's own, on settings[n].key, or, on settings[n].value, a value the setting does not have, one your region has locked, or a shortcut whose keys another of your actions has. 422 own-settings.shared-demo-account for the shared demo account. 409 concurrency when another device of yours changed the same setting at that moment. Audited with the old and new value. Returns what GET returns.",
+        "description": "Any signed-in user. Changes the settings it names and leaves your others as they are. A null or empty value takes yours away, and so does the theme or density you would have without one; a shortcut you name is kept as yours in every agency, whatever this one gives. 400 (validation) for a key that is not a setting of a person's own, on settings[n].key, or, on settings[n].value, a value the setting does not have, one your region, your agency or your role has locked, a starting screen you can't open, or a shortcut whose keys another of your actions has. 422 own-settings.shared-demo-account for the shared demo account. 409 concurrency when another device of yours changed the same setting at that moment. Audited with the old and new value. Returns what GET returns.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -76725,6 +76922,63 @@
         ]
       }
     },
+    "/api/v1/roles/order": {
+      "delete": {
+        "description": "The default roles in the order the list gives them, then the agency's own as they were made.",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Go back to the standard order of the roles",
+        "tags": [
+          "Roles"
+        ]
+      },
+      "put": {
+        "description": "roles lists role keys from the highest-ranked down; roles left out rank after them. It decides whose settings somebody with several roles gets and changes nobody's access. A key that is not a role of the agency's, or one named twice, is a 400 under errors.Roles. Audited in the agency's trail.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRoleOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Rank the agency's roles",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
+    "/api/v1/roles/settings": {
+      "get": {
+        "description": "Settings that say how the product starts for the people of a role (the starting screen), never what they may do. order is every role from the highest-ranked down, a retired one marked and keeping its place: somebody who holds several active roles gets the settings of the first alone, and where it has none the agency's. For each role, ownValue is what the agency gave it, locked says people can't choose their own over it, and value with source is what somebody has who holds this role and no other, with nothing of their own. canOpen is false where ownValue names a screen the role alone does not open: it is passed over for anyone whose other roles do not open it. lockedAbove (Agency or Region) stops a value of the role's own.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleSettingsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The role order, and the settings the agency gave each role",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
     "/api/v1/roles/{role}": {
       "put": {
         "description": "The key and the grants never change, and a retired role may be renamed. On a default role a null or empty name or description puts back the code's; a role of the agency's own always has a name. The name follows the create's rules (another role's name: 422). Answers the role's new version; a change based on an old version is refused (422, refused). 404 for a key the agency does not have.",
@@ -76925,6 +77179,78 @@
           }
         },
         "summary": "Retire a role",
+        "tags": [
+          "Roles"
+        ]
+      }
+    },
+    "/api/v1/roles/{role}/settings/{key}": {
+      "delete": {
+        "description": "Its people have the agency's again, and the lock goes with the value. 404 for a key the agency does not have; 422, role-retired, for a retired role.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Take a role's value of a setting away",
+        "tags": [
+          "Roles"
+        ]
+      },
+      "put": {
+        "description": "Only a setting GET /roles/settings lists. locked is asked for each time: true stops the own value of a person whose highest-ranked role this is. A value the agency's or the region's lock would keep out of use is a 400 under errors.Value. 404 for a key the agency does not have; 422, role-retired, for a retired role. Audited in the agency's trail.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRoleSettingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "summary": "Give the people of a role a value of a setting",
         "tags": [
           "Roles"
         ]

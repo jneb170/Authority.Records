@@ -23,12 +23,13 @@ public static class SettingLayerRules
         "an agency changes it with admin.users, and a region can only tighten it (D8), so the region's permission is enough for the region's value";
 
     /// <summary>
-    /// The experience settings allowed a permission other than <c>admin.config</c> and an agency check, each with why. Empty
-    /// until the role order (D21, PR 10): changed with <c>admin.roles</c>, and checked against the agency's own roles (a
-    /// custom role included, a retired one skipped), as the lock takeover roles are today.
+    /// The experience settings allowed a permission other than <c>admin.config</c> and an agency check, each with why.
     /// </summary>
-    public static IReadOnlyDictionary<string, string> ExperienceExceptions { get; } =
-        new Dictionary<string, string>(StringComparer.Ordinal);
+    public static IReadOnlyDictionary<string, string> ExperienceExceptions { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [ConfigurationKeys.RoleOrder] =
+            "it ranks the agency's own roles, custom ones included, so it is changed where they are, with admin.roles, and checked against them (D21)",
+    };
 
     /// <summary>
     /// The settings whose <see cref="SettingDefinition.CheckForAgency"/> reads the agency's state and nothing else of it, so
@@ -84,6 +85,12 @@ public static class SettingLayerRules
     public static bool HeldByRegion(SettingDefinition d) => d.Layers.HasFlag(SettingLayers.Region) && !NotOpenYet.ContainsKey(d.Key);
 
     /// <summary>
+    /// Whether an agency may give one of its roles a value (D20, D22): a row of <c>AgencyRoleSettings</c>, which
+    /// <c>SetRoleSettingCommand</c> writes.
+    /// </summary>
+    public static bool HeldByRole(SettingDefinition d) => d.Layers.HasFlag(SettingLayers.Role) && !NotOpenYet.ContainsKey(d.Key);
+
+    /// <summary>
     /// Whether a person's own value is a row of <c>UserSettings</c> (D25): what <c>/me/settings</c> lists and
     /// <c>SetMySettingsCommand</c> accepts.
     /// </summary>
@@ -94,6 +101,15 @@ public static class SettingLayerRules
     /// to lock.
     /// </summary>
     public static bool RegionMayLock(SettingDefinition d) => HeldByRegion(d) && HeldByAgency(d);
+
+    /// <summary>
+    /// Whether an agency may lock its value against its roles and its people (D20): only an experience setting that one of them
+    /// may hold. A rule setting has nobody below the agency.
+    /// </summary>
+    public static bool AgencyMayLock(SettingDefinition d) => HeldByAgency(d) && (HeldByRole(d) || HeldByUser(d));
+
+    /// <summary>Whether an agency may lock a role's value against the people who hold the role (D20, D22).</summary>
+    public static bool RoleMayLock(SettingDefinition d) => HeldByRole(d) && HeldByUser(d);
 
     /// <summary>Why the setting may not take the region layer (D5), or nothing when it may.</summary>
     public static IReadOnlyList<string> RegionMarks(SettingDefinition d)
@@ -159,10 +175,16 @@ public static class SettingLayerRules
             // agency, is never the application's or the audit log's, and never needs a second permission to change.
             if (d.Required || d.IdentifiesAgency || d.Scope != SettingScope.Agency || d.AlsoNeedsToChange is not null)
                 problems.Add($"{d.Key} is an experience setting that is required, identifies the agency, is not the agency's own, or needs a second permission to change.");
+            if (d.OpenedBy.Keys.Any(v => d.AllowedValues.All(a => a.Code != v)))
+                problems.Add($"{d.Key} says who can open a screen that is none of its values (D20).");
             if (!ExperienceKinds.Contains(d.Kind))
                 problems.Add($"{d.Key} is an experience setting of kind {d.Kind}: its values must come from a closed set (D18).");
         }
 
+        if (d.Purpose == SettingPurpose.Rule && d.OpenedBy.Count > 0)
+            problems.Add($"{d.Key} is a rule setting whose value depends on what a person may open (D3, D20).");
+        if (d.Ordered && d.Kind != SettingKind.ChoiceList)
+            problems.Add($"{d.Key} declares an order but is not a list.");
         if (d.StricterIs is not null && d.Kind != SettingKind.WholeNumber)
             problems.Add($"{d.Key} declares a stricter direction but is not a whole number (D8).");
         if (d.NoLimit is not null && d.StricterIs is null)
