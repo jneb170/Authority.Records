@@ -1,3 +1,4 @@
+using System.Globalization;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Configurations.Settings;
@@ -11,8 +12,10 @@ namespace Modules.Records.Application.Interfaces;
 /// rule now; the others are read by the parts of the engine that use them (keys, the sender, the content cleaner,
 /// the alerts and the review queue), all through here.
 /// </summary>
+/// <param name="CallDays">Null until the agency sets it: no call is deleted.</param>
 public sealed record InterfaceSettings(
     int ContentDays,
+    int? CallDays,
     int KeyGraceHours,
     int KeyLifetimeDays,
     int SendTries,
@@ -25,6 +28,7 @@ public sealed record InterfaceSettings(
 
     public static InterfaceSettings From(AgencySettings settings) => new(
         settings.EffectiveInt(ConfigurationKeys.InterfaceContentDays),
+        settings.Effective(ConfigurationKeys.InterfaceCallDays) is { } days ? int.Parse(days, CultureInfo.InvariantCulture) : null,
         settings.EffectiveInt(ConfigurationKeys.InterfaceKeyGraceHours),
         settings.EffectiveInt(ConfigurationKeys.InterfaceKeyLifetimeDays),
         settings.EffectiveInt(ConfigurationKeys.InterfaceSendTries),

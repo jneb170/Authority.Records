@@ -41,6 +41,7 @@ public abstract class InterfaceMessageHarness : MasterIndexHarness
         services.AddSingleton<IInterfaceConnector>(Stalling);
         // Through the test's key ring as it is now, so a test can restart it or lose its Data Protection keys mid-test.
         services.AddSingleton<IFieldProtector>(new CurrentFieldProtector(FieldKeys));
+        services.AddSingleton<IUserDirectory>(new EmptyUserDirectory());
     }
 
     protected LoopbackConnector Loopback => Provider.GetRequiredService<LoopbackConnector>();

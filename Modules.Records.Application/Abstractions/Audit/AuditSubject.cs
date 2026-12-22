@@ -118,6 +118,9 @@ public static class AuditSubjects
     /// </summary>
     public const string Attachment = "Attachment";
 
+    /// <summary>A call for service from dispatch (roadmap 1G.0, D11), by its id.</summary>
+    public const string CallForService = "CallForService";
+
     /// <summary>An item of an agency's picklist, by its id: the record type its change rows carry, "Picklist" (1.25 PR 14).</summary>
     public const string PicklistItem = "Picklist";
 
@@ -130,6 +133,7 @@ public static class AuditSubjects
         CaseFiling, CaseTask, CaseActivity, NameMerge, NameDuplicate, NameProposedUpdate, PropertyItem, Vehicle, ProtectionOrder, Warrant,
         Agency, Jurisdiction, ReleaseRequest, ReleaseCopy, VictimPseudonym, CourtOrder, PublicOutput, SavedReport, ReportCodeGroup,
         NibrsSubmission, EvidenceItem, EvidenceLocation, EvidenceInventory, DigitalEvidenceReference, PicklistItem, NameNickname, Attachment,
+        CallForService,
     };
 
     /// <summary>

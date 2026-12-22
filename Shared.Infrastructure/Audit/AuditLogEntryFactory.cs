@@ -1079,6 +1079,9 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Citation", "NibrsLinkReportingChanged", citationLink.ReportAsArrestee
                     ? "Citation now reported as the linked incident's arrestee (NIBRS), which clears the incident."
                     : "Citation no longer reported as the linked incident's arrestee (NIBRS).");
+            // A report started from a call for service (roadmap 1G.0, D12). The payload names the report and the call, by id.
+            case CallLinkedToIncidentDomainEvent:
+                return new AuditLogMetadata("Information", "Incident", "CallLinked", "Report started from a call for service.");
         }
 
         // Name detail rows: the event carries the kind and ids only, so the message names the kind (LEITSC section 2).
@@ -1540,6 +1543,28 @@ internal static partial class AuditLogEntryFactory
         NibrsReportStatus.Deleted => "deleted at the state",
         _ => status.ToString(),
     };
+
+    /// <summary>
+    /// The calls for service the agency's own period deleted in one pass (roadmap 1G.0, D34): how many and by what period, never
+    /// which. Nobody did this but the setting, whose change is a row of its own.
+    /// </summary>
+    public static AuditLogReadModel CreateSystemCallsDeleted(
+        Guid jurisdictionId, Guid agencyId, int calls, int keptDays, DateTime heldBeforeUtc, DateTime occurredOnUtc) =>
+        AuditLogReadModel.Create(
+            id: Guid.NewGuid(),
+            eventId: Guid.NewGuid(),
+            eventType: "SystemCallsDeleted",
+            severity: "Warning",
+            occurredOnUtc: occurredOnUtc,
+            jurisdictionId: jurisdictionId,
+            aggregateId: agencyId,
+            aggregateVersion: 0,
+            recordType: "CallForService",
+            actionType: "Deleted",
+            userId: null,
+            message: $"System deleted {calls} {(calls == 1 ? "call" : "calls")} for service kept for the agency's {keptDays} days.",
+            payload: JsonSerializer.Serialize(new { Calls = calls, KeptDays = keptDays, HeldBeforeUtc = heldBeforeUtc }),
+            agencyId: agencyId);
 
     private sealed record AuditLogMetadata(
         string Severity,

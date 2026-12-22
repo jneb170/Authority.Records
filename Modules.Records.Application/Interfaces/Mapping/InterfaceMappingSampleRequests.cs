@@ -34,8 +34,12 @@ public sealed record InterfaceMappingSuggestionDto(InterfaceMappingLineDto Line,
 public sealed record InterfaceMappingSampleDto(
     InterfaceMappingSampleSummaryDto Sample, IReadOnlyList<InterfaceSampleFieldDto> Fields, IReadOnlyList<InterfaceMappingSuggestionDto> Suggestions);
 
-/// <summary>One of our fields in a previewed item.</summary>
-public sealed record InterfacePreviewValueDto(string Field, string Name, string? Value, InterfaceValueState State);
+/// <summary>
+/// One of our fields in a previewed item, cut to <see cref="InterfaceMappingSampleRules.PreviewValueLength"/> characters.
+/// <paramref name="Label"/> is our code's label for a code (an officer's name, not the id a crosswalk keeps); null for another
+/// kind of field.
+/// </summary>
+public sealed record InterfacePreviewValueDto(string Field, string Name, string? Value, InterfaceValueState State, string? Label = null);
 
 /// <summary>One previewed item: our fields as the mapping made them, what holds it, and whether a crosswalk answer skips it.</summary>
 public sealed record InterfacePreviewItemDto(
@@ -70,12 +74,16 @@ public sealed record UploadInterfaceMappingSampleCommand(
     public override string ToString() => $"Sample for {MessageTypeKey} v{MessageTypeVersion} ({Content?.Length ?? 0} bytes)";
 }
 
-/// <summary>Opens the sample of one message type: its fields with examples, and "suggest matches". Null when none is stored. Needs interface.content too.</summary>
+/// <summary>
+/// Opens the sample of one message type: its fields with examples, and "suggest matches". Null when none is stored. Needs
+/// interface.content too, and unless the reader uploaded the sample, the message type's own permission for its content
+/// (<see cref="InterfaceMessageType.ContentPermission"/>) and seeing juvenile records where it can tell of a child.
+/// </summary>
 [RequiresPermission(Permissions.InterfaceConfigure)]
 [Audited(AuditKind.Admin)]
 public sealed record GetInterfaceMappingSampleQuery(Guid ConnectionId, string MessageTypeKey, int MessageTypeVersion) : IRequest<InterfaceMappingSampleDto?>;
 
-/// <summary>Runs one version of the connection's mapping on the sample of its message type. Needs interface.content too.</summary>
+/// <summary>Runs one version of the connection's mapping on the sample of its message type. Needs what opening the sample needs.</summary>
 [RequiresPermission(Permissions.InterfaceConfigure)]
 [Audited(AuditKind.Admin)]
 public sealed record PreviewInterfaceMappingQuery(Guid ConnectionId, Guid MappingId) : IRequest<InterfaceMappingPreviewDto>;
@@ -113,6 +121,9 @@ internal static class InterfaceMappingSampleRules
     /// <summary>How many different values of one field a sample shows, and how long each may be.</summary>
     public const int Examples = 3, ExampleLength = 100;
 
+    /// <summary>How much of one value a preview shows: a call's remarks can run to thousands of characters.</summary>
+    public const int PreviewValueLength = 500;
+
     /// <summary>
     /// Opening a sample is opening content (D32): interface.content as well as interface.configure. <paramref name="doing"/>
     /// names the act in the refusal ("Opening a sample", "Answering a crosswalk").
@@ -124,21 +135,45 @@ internal static class InterfaceMappingSampleRules
                 $"{doing} shows what another system sent, so it takes the permission to open what a message carries (interface.content).");
     }
 
+    /// <summary>
+    /// A sample holds what its message type's messages hold, so a type whose content takes a permission of its own (a call's
+    /// caller and remarks, D11, D32) takes it here too, and one that can tell of a child takes seeing juvenile records: no
+    /// crosswalk has been asked about a sample's calls. interface.content adds to a reader's own access and never replaces it.
+    /// The person who uploaded the sample had the file, and may open what they uploaded.
+    /// </summary>
+    private static void RequireTypeContent(
+        ICurrentUserContext currentUser, RecordAccess access, InterfaceMessageType type, InterfaceMappingSample sample, Guid userId)
+    {
+        if (userId != Guid.Empty && sample.UploadedByUserId == userId)
+            return;
+        var lacking = type.ContentPermission is { } permission && !currentUser.HasPermission(permission) ? permission
+            : type.ContentMayTellOfAChild && !access.QualifiesForUnownedJuvenile ? Permissions.RestrictedJuvenile
+            : null;
+        if (lacking is not null)
+            throw new UnauthorizedAccessException(
+                $"This sample holds {type.Name} messages, which take the permission {lacking} to open unless you uploaded the sample yourself. "
+                + "Upload a sample of your own, or ask someone who holds it.");
+    }
+
     /// <summary>The connection's mapped receiver; a connector that is mapped and does not receive is refused.</summary>
     public static IInterfaceReceiver Receiver(IInterfaceConnector connector) =>
         connector as IInterfaceReceiver
         ?? throw new DomainException("interface.mapping.not-mapped", "This connection's connector does not read messages.");
 
-    /// <summary>The sample, opened and read by its connector, or null when none is stored. The opened bytes are cleared after.</summary>
+    /// <summary>
+    /// The sample, opened and read by its connector for <paramref name="currentUser"/>, or null when none is stored. The opened
+    /// bytes are cleared after.
+    /// </summary>
     public static async Task<(InterfaceMappingSample Sample, InterfaceReading Reading)?> ReadAsync(
-        IApplicationDbContext db, IFieldProtector protector, IInterfaceReceiver receiver, InterfaceConnection connection,
-        InterfaceMessageType type, CancellationToken cancellationToken)
+        IApplicationDbContext db, IFieldProtector protector, ICurrentUserContext currentUser, Guid userId, IInterfaceReceiver receiver,
+        InterfaceConnection connection, InterfaceMessageType type, CancellationToken cancellationToken)
     {
         var sample = await db.InterfaceMappingSamples.AsNoTracking()
             .FirstOrDefaultAsync(s => s.ConnectionId == connection.Id && s.AgencyId == connection.AgencyId
                                       && s.MessageTypeKey == type.Key && s.MessageTypeVersion == type.Version, cancellationToken);
         if (sample is null)
             return null;
+        RequireTypeContent(currentUser, db.Access, type, sample, userId);
         var content = await protector.RevealAsync(sample.Protected, InterfaceMappingSample.ProtectionContext(sample.Id), cancellationToken);
         try
         {
@@ -206,7 +241,7 @@ public sealed class GetInterfaceMappingSampleHandler(
         var (connector, type) = InterfaceMappingRules.RequireMappedType(
             registry, connection, settings.State, request.MessageTypeKey.Trim(), request.MessageTypeVersion);
         var read = await InterfaceMappingSampleRules.ReadAsync(
-            db, protector, InterfaceMappingSampleRules.Receiver(connector), connection, type, cancellationToken);
+            db, protector, currentUser, tenant.GetUserId(), InterfaceMappingSampleRules.Receiver(connector), connection, type, cancellationToken);
         if (read is null)
             return null;
         var (sample, reading) = read.Value;
@@ -236,7 +271,7 @@ public sealed class GetInterfaceMappingSampleHandler(
 
 public sealed class PreviewInterfaceMappingHandler(
     IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IInterfaceConnectorRegistry registry,
-    IFieldProtector protector)
+    IFieldProtector protector, IUserDirectory directory)
     : IRequestHandler<PreviewInterfaceMappingQuery, InterfaceMappingPreviewDto>
 {
     public async Task<InterfaceMappingPreviewDto> Handle(PreviewInterfaceMappingQuery request, CancellationToken cancellationToken)
@@ -249,7 +284,8 @@ public sealed class PreviewInterfaceMappingHandler(
         var (connector, type) = InterfaceMappingRules.RequireMappedType(
             registry, connection, settings.State, mapping.MessageTypeKey, mapping.MessageTypeVersion);
         var read = await InterfaceMappingSampleRules.ReadAsync(
-                       db, protector, InterfaceMappingSampleRules.Receiver(connector), connection, type, cancellationToken)
+                       db, protector, currentUser, tenant.GetUserId(), InterfaceMappingSampleRules.Receiver(connector), connection, type,
+                       cancellationToken)
                    ?? throw new DomainException("interface.sample.none", "Upload a sample of this message type first.");
         var reading = read.Reading;
         if (!reading.Readable)
@@ -258,6 +294,7 @@ public sealed class PreviewInterfaceMappingHandler(
         var book = await InterfaceCrosswalkLoader.LoadAsync(db, connection, type, cancellationToken);
         var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
         var lines = mapping.Lines;
+        type = await InterfaceAgencyCodes.FillAsync(type, lines.Select(l => l.To), db, directory, agencyId, cancellationToken);
         var items = reading.Items.Select(i => InterfaceMappingRunner.Run(type, lines, i, book, zone)).ToList();
         var verdict = InterfaceMappingRunner.Decide(type, items);
         return new InterfaceMappingPreviewDto(
@@ -266,11 +303,17 @@ public sealed class PreviewInterfaceMappingHandler(
             verdict.HeldCause, verdict.Reason, verdict.Summary, items.Count,
             items.Take(InterfaceMappingSampleRules.PreviewItems).Select((item, index) => new InterfacePreviewItemDto(
                 index + 1,
-                type.Fields.Select(f => new InterfacePreviewValueDto(f.Key, f.Name, item.Values[f.Key].Value, item.Values[f.Key].State)).ToList(),
+                type.Fields.Select(f => PreviewOf(f, item.Values[f.Key])).ToList(),
                 item.Problems,
                 item.Unmatched,
                 item.Skipped)).ToList());
     }
+
+    private static InterfacePreviewValueDto PreviewOf(InterfaceMessageField field, InterfaceMappedValue made) => new(
+        field.Key, field.Name,
+        made.Value is { } value ? InterfaceMappingRunner.Shortened(value, InterfaceMappingSampleRules.PreviewValueLength) : null,
+        made.State,
+        field.CodeList?.Codes.FirstOrDefault(c => c.Value == made.Value)?.Label);
 }
 
 /// <summary>Loads a connection's crosswalk answers for the code lists a message type uses.</summary>

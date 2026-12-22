@@ -18,7 +18,7 @@ Under `Modules.Records.Application/Abstractions/Audit/`:
 |---|---|---|---|
 | `AuditedAttribute.cs` | 16-31 | `Subject`, `SubjectKey`, `OpensRecord` | On every request, with its `AuditKind` (`AuditKind.cs`). |
 | `AuditRedactAttribute.cs` | 4-100 | `AuditMask` (4), `AuditIdentifier` (27), `AuditRedactAttribute` (85) | `Omit`, `Token` or `FreeText`; `AuditKeepAttribute` keeps a code readable. |
-| `AuditSubject.cs` | 7-205 | `AuditSubjects` (15), `IAuditSubjectSource` (190), `IAuditSubjects` (196), `IAuditSubject` (202) | Record types; the request, response and item interfaces. |
+| `AuditSubject.cs` | 7-209 | `AuditSubjects` (15), `IAuditSubjectSource` (194), `IAuditSubjects` (200), `IAuditSubject` (206) | Record types; the request, response and item interfaces. |
 | `AuditAccessEntry.cs` | 7-132 | `IAuditWriter` (80), `AuditUnavailableException` (117) | The access row and its writer; `AuditScope.cs` is the request's ambient scope (`RecordProtectedShown`; `WithholdTypedCriteria`, which writes the row's typed text as `SearchTerm` tokens, 1.14 D16). |
 | `AuditIdentifierTokens.cs` | 25-187 | `Normalize` (78), `Format` (102) | Token shape; a token holds no digit. |
 
@@ -71,8 +71,9 @@ Under `Modules.Records.Application/`:
 | `Roles/UserRoleAssignmentRule.cs` | 34-211 | `Refusal` (112), `RefusesAccountTakeover` (155) | Who may give a role, and take one away (Q2's comparison). |
 | `Roles/SeparationRules.cs`, `Roles/SeparationOfDuties.cs`, `Roles/RestrictedAccessGivenAudit.cs` | The separation-of-duties catalogue and its checks (1.3 PR 7c, D27): no role or user save adds to a conflict an agency enforces; a grant of restricted access the caller lacks is recorded first (the access row `RestrictedAccessGiven`, a warning) under Warn and refused under Enforce. Detail: `roles-assignments.md`. |
 | `Roles/AgencyRolePermissions.cs`, `Roles/RoleGrants.cs`, `Roles/Commands/AgencyRoleWriter.cs` | An agency's stored roles, cached; the one writer. |
-| `Abstractions/RecordAccess.cs` | 404-514 | `For` (404) | The only map from permissions to flags. Digest. |
+| `Abstractions/RecordAccess.cs` | 416-526 | `For` (416) | The only map from permissions to flags. Digest. |
 | `Common/Extensions/AgencyScopeExtensions.cs` | 713-752 | `ReadToDecide` (713) | And `WhereVisibleTo`. Digest. |
+| `Common/Extensions/CallScopeExtensions.cs` | 17-75 | `WhereVisibleTo` for `CallForService` (1G.0, D11): `call.read`, not a child's call unless juvenile records are seen, and never past a linked report the reader may not see. Detail: `interfaces.md`. |
 
 Under `Shared.Infrastructure/`:
 

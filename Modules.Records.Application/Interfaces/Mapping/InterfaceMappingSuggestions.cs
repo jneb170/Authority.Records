@@ -10,7 +10,8 @@ public sealed record InterfaceMappingSuggestion(string To, string From, Interfac
 /// "Suggest matches" (roadmap 1G.0 PR 4, D37): pairs our fields with the source's by their names and the shape of the
 /// sample's values, and nothing else: no model, no learning, nothing sent anywhere. A name is compared with its letters and
 /// digits only, in lower case, against our field's key, name and other names; a date and time field takes the first named
-/// pattern that reads every sampled value. Each of their fields is offered once, to the field it fits best.
+/// pattern that reads every sampled value. Each of their fields is offered once, to the field it fits best, except that a code
+/// only a crosswalk makes stands beside the text of the same field (a call's type and who sees it, PR 5a).
 /// </summary>
 public static class InterfaceMappingSuggestions
 {
@@ -62,9 +63,10 @@ public static class InterfaceMappingSuggestions
         var suggestions = new List<InterfaceMappingSuggestion>();
         foreach (var c in candidates.OrderByDescending(c => c.Score).ThenBy(c => type.Fields.ToList().IndexOf(c.Field)))
         {
-            if (used.Contains(c.Theirs) || made.Contains(c.Field.Key))
+            if ((used.Contains(c.Theirs) && !c.Field.CrosswalkOnly) || made.Contains(c.Field.Key))
                 continue;
-            used.Add(c.Theirs);
+            if (!c.Field.CrosswalkOnly)
+                used.Add(c.Theirs);
             made.Add(c.Field.Key);
             suggestions.Add(new(c.Field.Key, c.Theirs, c.Change, c.Why));
         }

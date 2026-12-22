@@ -53,6 +53,8 @@ public static class InterfaceConnectorRegistration
         services.TryAddSingleton<Modules.Records.Application.Interfaces.Mapping.IInterfaceFileReader, Mapping.InterfaceFileReader>();
         services.TryAddSingleton<TestFileConnector>();
         services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<TestFileConnector>());
+        services.TryAddSingleton<CadFileImportConnector>();
+        services.AddSingleton<IInterfaceConnector>(sp => sp.GetRequiredService<CadFileImportConnector>());
         services.TryAddSingleton<IInterfaceConnectorRegistry, InterfaceConnectorRegistry>();
         return services;
     }

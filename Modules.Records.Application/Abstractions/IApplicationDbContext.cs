@@ -99,6 +99,14 @@ public interface IApplicationDbContext
     DbSet<Domain.Entities.Interfaces.InterfaceCrosswalkEntry> InterfaceCrosswalkEntries => throw new NotSupportedException("This context has no interface crosswalks.");
 
     DbSet<Domain.Entities.Interfaces.InterfaceMappingSample> InterfaceMappingSamples => throw new NotSupportedException("This context has no interface mapping samples.");
+    /// <summary>Dispatch's calls for service (1G.0, D10): read through <c>WhereVisibleTo</c> (D11). The default is for the application tests' contexts.</summary>
+    DbSet<Domain.Entities.Interfaces.CallForService> CallsForService => throw new NotSupportedException("This context has no calls for service.");
+    /// <summary>The calls' callers and remarks (D11), encrypted: opened one call at a time, with <c>call.remarks</c>.</summary>
+    DbSet<Domain.Entities.Interfaces.CallRemarks> CallRemarks => throw new NotSupportedException("This context has no calls for service.");
+    /// <summary>The reports started from calls (D12).</summary>
+    DbSet<Domain.Entities.Interfaces.CallIncidentLink> CallIncidentLinks => throw new NotSupportedException("This context has no calls for service.");
+    /// <summary>The records the engine's messages name (D36).</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceMessageRecord> InterfaceMessageRecords => throw new NotSupportedException("This context has no interface messages.");
     /// <summary>Field contacts (roadmap 1.17). The default is for the application tests' contexts.</summary>
     DbSet<FieldContact> FieldContacts => throw new NotSupportedException("This context has no field contacts.");
     DbSet<FieldContactReadModel> FieldContactReadModels => throw new NotSupportedException("This context has no field contacts.");

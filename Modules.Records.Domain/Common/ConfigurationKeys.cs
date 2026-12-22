@@ -1191,6 +1191,15 @@ public static class ConfigurationKeys
     public const int MinInterfaceContentDays = 30;
     public const int MaxInterfaceContentDays = 365;
 
+    /// <summary>
+    /// Days a call for service is kept here before it is deleted (D11, D34): 365 to 3,650, never under the period on file for the
+    /// agency's state (<see cref="StateProfile.MinimumCallRetentionDays"/>). Not set by default, and then no call is deleted: a
+    /// state's schedule can ask for a person's decision first (Texas: an appraisal for historical value).
+    /// </summary>
+    public const string InterfaceCallDays = "InterfaceCallDays";
+    public const int MinInterfaceCallDays = 365;
+    public const int MaxInterfaceCallDays = 3650;
+
     /// <summary>Hours an old key still works after a rotation (D28): 0 to 72, default 24.</summary>
     public const string InterfaceKeyGraceHours = "InterfaceKeyGraceHours";
     public const int DefaultInterfaceKeyGraceHours = 24;
