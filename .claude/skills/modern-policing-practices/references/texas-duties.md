@@ -132,8 +132,9 @@ citation, a written warning, an arrest or nothing. In this codebase the natural 
 a stop-data component shared by `Citation` and a future stand-alone stop or warning
 record, with the annual tabulation as a query over both. Roadmap 1.17 decided otherwise
 (its D14, ruled 7 December 2026): the stop is a field contact of its own that the
-citation or arrest links to, so a stop is counted once whatever it ended in. See
-`Documents/specs/1.17-field-interviews.md`, "Amendments of 20 December 2026".
+citation or arrest links to, so a stop is counted once whatever it ended in. Built in
+1.17 PR 5 (`StopDataCodes`, `FieldContactStopData`); the tabulation is roadmap 3.7's. See
+`Documents/specs/1.17-field-interviews.md`, "PR 5: stop data".
 
 ## Confidentiality and release
 

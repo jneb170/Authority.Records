@@ -374,6 +374,9 @@ public sealed class DemoDatasetSeedTests : IClassFixture<DemoDatasetSeedTests.Se
         Assert.Equal((InvolvementOwnerTypes.Citation, citation.DefendantNameId, citation.LocationId),
             (link.RecordType, Assert.Single(stop.Persons).NameId, stop.LocationId));
         Assert.True(stop.ContactedAtUtc < citation.IssuedAtUtc);
+        // Its stop data is complete, and it is the only seeded citation that says it came from a stop, so none is shown as missing its data.
+        Assert.Equal(("Citation", true), (stop.StopData!.Result, citation.FromMotorVehicleStop));
+        Assert.Equal(citation.Id, Assert.Single(await db.Citations.IgnoreQueryFilters().AsNoTracking().Where(c => c.FromMotorVehicleStop == true).ToListAsync()).Id);
 
         // Each was submitted by its reporting officer (whose it is, with whoever seeded it), and its row is there to be listed.
         var officers = await db.OfficersOfRecord.IgnoreQueryFilters().AsNoTracking().Where(o => o.OwnerType == RestrictableRecordTypes.FieldContact).ToListAsync();

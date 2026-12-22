@@ -6,6 +6,7 @@ using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Cases.Queries.GetCaseById;
 using Modules.Records.Application.Cases.Queries.GetCaseFilings;
+using Modules.Records.Application.Citations.Queries.GetCitationById;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Involvements.Queries.GetReportPersons;
 using Modules.Records.Application.Involvements.Queries.GetReportProperty;
@@ -57,6 +58,7 @@ internal sealed class RecordRemainderBuilder(
             case AuditSubjects.Citation:
                 var onCitation = await p.PseudonymsAsync(
                     (await PrintPseudonyms.IncidentsOfCitationsAsync(db, [body.RecordId], cancellationToken))[body.RecordId].Select(i => (Guid?)i), cancellationToken);
+                await CitationAsync(body.RecordId, cancellationToken);
                 await InvolvedAsync(InvolvementOwnerTypes.Citation, body.RecordId, onCitation, cancellationToken);
                 break;
             case AuditSubjects.Incident:
@@ -94,8 +96,20 @@ internal sealed class RecordRemainderBuilder(
             new("Arrest type", label(arrest.ArrestTypeId)),
             new("Marked final", arrest.IsFinalized ? "Yes" : "No"),
             new("Entered", p.Time(arrest.CreatedAtUtc)),
+            new("From a motor vehicle stop", YesNo(arrest.FromMotorVehicleStop)),
         ]);
         Add([new("Person arrested", pseudonym ?? name), .. ReportParts.PersonCopy(person, label, pseudonyms, withheld: pseudonym is not null)]);
+    }
+
+    /// <summary>What a citation says beside its printed form: whether it came from a motor vehicle stop.</summary>
+    private async Task CitationAsync(Guid citationId, CancellationToken cancellationToken)
+    {
+        if (await sender.Send(new GetCitationByIdQuery(citationId), cancellationToken) is not { } citation)
+        {
+            _notIncluded.Add("The citation's details" + NotAvailable);
+            return;
+        }
+        Add([new("From a motor vehicle stop", YesNo(citation.FromMotorVehicleStop))]);
     }
 
     /// <summary>The people, vehicles, property and places on a report, each with everything the report says of it.</summary>
