@@ -51,7 +51,7 @@ Specs, packets and recorded rulings stay exactly as they are; these items simply
 | 1.3R role editor (after 3a-2) | 11 | the default roles, the Users screen and 1.3's separation of duties cover a demo; agencies tailoring roles is a go-live need |
 | 1.5 sessions and passwords (remainder) | 7 | CJIS hardening (re-authentication, lockout policy, session limits) |
 | 1.6 production readiness | 12 | backups, encryption, monitoring for live data |
-| 1.6I AWS platform | 7 | only when a pilot agency signs (owner steps first) |
+| 1.6I AWS platform | 7 | built last of all core items, whether or not a pilot agency has signed (owner, 22 December 2026, `Documents/rulings/1.6I.md`; it said "only when a pilot agency signs"); in tier 1G since then; the owner steps come first |
 | 1.11 evidence custody (remainder) | 9 | intake and the basics built so far stay; PRs 4 and 5a, dispositions, audits and transfers wait (owner, 14 December) |
 | 1.20 sealing and expunction (remainder) | 9 | a legal duty for live records |
 | 1.20R retention | 8 | a legal duty for live records |
