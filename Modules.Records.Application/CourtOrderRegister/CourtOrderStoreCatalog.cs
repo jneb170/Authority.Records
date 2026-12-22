@@ -207,8 +207,6 @@ public static class CourtOrderStoreCatalog
         // The records each user pinned (roadmap 5.5): a type, an id and a time, no text. A pin is a bookmark of one record
         // and goes with it; the pinned list never shows a record its reader may not see, so a sealed one is already absent.
         Row("PinnedRecords", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Subjects),
-        // The shortcuts each user set for themselves (roadmap 5.3): an action name and a key combination, no record data.
-        new("UserHotkeyOverrides", CourtOrderStoreClass.NoPersonData),
         // What each person chose for themselves (roadmap 3.11, D25): a setting's key and a value from a closed set, no record data.
         new("UserSettings", CourtOrderStoreClass.NoPersonData),
         Row("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments").GoesWith("IncidentId"),

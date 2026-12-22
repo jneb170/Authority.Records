@@ -43,7 +43,7 @@ public sealed partial class RequestAuditCoverageTests
         [typeof(Modules.Records.Application.Hotkeys.SetMyHotkeysCommand)] =
             "the user's own keyboard shortcuts, not a record",
         [typeof(Modules.Records.Application.Configurations.Mine.SetMySettingsCommand)] =
-            "the user's own theme and density, not a record",
+            "the user's own theme, density and keyboard shortcuts, not a record",
         [typeof(Modules.Records.Application.Nibrs.Reports.RecheckNibrsReportsCommand)] =
             "a re-check of the accepted NIBRS reports the caller's work queue reaches, about no one record; each status it changes is its report's own change row",
         [typeof(Modules.Records.Application.Evidence.Inventories.OpenEvidenceInventoryCommand)] =

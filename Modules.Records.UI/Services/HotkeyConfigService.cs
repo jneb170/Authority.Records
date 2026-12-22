@@ -1,6 +1,6 @@
 using MediatR;
-using Modules.Records.Application.Configurations.Queries.GetClientSettings;
-using Modules.Records.Application.Hotkeys;
+using Modules.Records.Application.Configurations.Mine;
+using Modules.Records.Domain.Common;
 
 namespace Modules.Records.UI.Services;
 
@@ -10,32 +10,30 @@ public sealed class HotkeyConfigService : IHotkeyConfigService
 
     // Lazy<Task<T>> ensures only ONE DB call is ever made, even if multiple
     // components call GetBindingsAsync() concurrently before the first completes.
-    private Lazy<Task<MyHotkeysDto?>>? _lazy;
+    private Lazy<Task<HotkeyBindings>>? _lazy;
 
     public HotkeyConfigService(ISender sender) => _sender = sender;
 
-    public async Task<HotkeyBindings> GetBindingsAsync() => ToBindings((await LoadedAsync())?.Effective);
-
-    private Task<MyHotkeysDto?> LoadedAsync()
+    public Task<HotkeyBindings> GetBindingsAsync()
     {
-        _lazy ??= new Lazy<Task<MyHotkeysDto?>>(LoadAsync);
+        _lazy ??= new Lazy<Task<HotkeyBindings>>(LoadAsync);
         return _lazy.Value;
     }
 
-    private static HotkeyBindings ToBindings(ClientHotkeysDto? keys) =>
-        keys is null ? HotkeyBindings.Default : new HotkeyBindings(keys.New, keys.Modify, keys.Save, keys.Release);
-
-    // The agency's shortcuts, and the signed-in user's own in place of any they set (roadmap 5.3): the same answer the
-    // React app reads. Null when it cannot be read: the defaults apply.
-    private async Task<MyHotkeysDto?> LoadAsync()
+    // What applies to the signed-in person: the agency's shortcuts, with their own in place of any they set (roadmap 5.3 and
+    // 3.11), the same answer the React app has. The defaults when it cannot be read.
+    private async Task<HotkeyBindings> LoadAsync()
     {
         try
         {
-            return await _sender.Send(new GetMyHotkeysQuery());
+            var mine = (await _sender.Send(new GetMySettingsQuery())).Settings.ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal);
+            return new HotkeyBindings(
+                mine[ConfigurationKeys.HotkeyNew]!, mine[ConfigurationKeys.HotkeyModify]!,
+                mine[ConfigurationKeys.HotkeySave]!, mine[ConfigurationKeys.HotkeyRelease]!);
         }
         catch
         {
-            return null;
+            return HotkeyBindings.Default;
         }
     }
 

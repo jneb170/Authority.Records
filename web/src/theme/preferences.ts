@@ -84,6 +84,20 @@ export function setDensity(value: DensityChoice) {
   applyPreferences();
 }
 
+/** Takes this device's own theme back: the user's default is in use here again. */
+export function clearTheme() {
+  deviceTheme = null;
+  write(themeKey, null);
+  applyPreferences();
+}
+
+/** Takes this device's own density back: the user's default is in use here again. */
+export function clearDensity() {
+  deviceDensity = null;
+  write(densityKey, null);
+  applyPreferences();
+}
+
 /**
  * The signed-in user's defaults, as the server answered: in use where this device has no choice of its own. Always both, so
  * nothing stays of the last user's; a value this version does not know is none.
@@ -101,8 +115,16 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+/** What is in use here, whoever chose it. */
 export function usePreferences() {
   const snapshot = useSyncExternalStore(subscribe, () => `${themeInUse()}|${densityInUse()}`);
   const [t, d] = snapshot.split('|') as [ThemeChoice, DensityChoice];
   return { theme: t, density: d };
+}
+
+/** What was chosen on this device alone, null where nothing was and the user's default is in use. */
+export function useDeviceChoices(): { theme: ThemeChoice | null; density: DensityChoice | null } {
+  const snapshot = useSyncExternalStore(subscribe, () => `${deviceTheme ?? ''}|${deviceDensity ?? ''}`);
+  const [t, d] = snapshot.split('|');
+  return { theme: known(t, themes), density: known(d, densities) };
 }

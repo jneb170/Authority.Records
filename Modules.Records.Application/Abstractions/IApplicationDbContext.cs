@@ -244,9 +244,6 @@ public interface IApplicationDbContext
     /// <summary>The records each user pinned (roadmap 5.5), one row per user, agency and record. The records themselves are read only through <c>PinnableRecords</c>.</summary>
     DbSet<PinnedRecord> PinnedRecords { get; }
 
-    /// <summary>The keyboard shortcuts each user set for themselves (roadmap 5.3), one row per user, agency and action.</summary>
-    DbSet<UserHotkeyOverride> UserHotkeyOverrides { get; }
-
     /// <summary>
     /// What each person chose for themselves (roadmap 3.11, D25), one row a person and setting. Read the value in use through
     /// <c>MySettings</c>, never the row.

@@ -1,5 +1,6 @@
-// The user's own theme and density (roadmap 3.11 PR 8, D26 and D27): a choice is kept as the user's default for a device
-// where they chose nothing, a choice made on a device comes first there, and "Only on this device" keeps it there.
+// The user's own settings (roadmap 3.11, D25 to D30). In the menu (PR 8): a theme or density is kept as the user's default for
+// a device where they chose nothing, a choice made on a device comes first there, and "Only on this device" keeps it there.
+// On My settings (PR 9a): the default itself, the way back to it on this device, and the user's keyboard shortcuts.
 import type { Page } from '@playwright/test';
 import { expect, test } from './test';
 import { signInAsVisitor, watchForErrors } from './helpers';
@@ -70,5 +71,70 @@ test('a theme and density follow the user to a new device, where a choice comes 
 
   await asANewDevice(page);
   await expect(root(page)).toHaveAttribute('data-theme', 'dark');
+  noErrors();
+});
+
+/** Whether this visitor has an account of their own: past the demo's hourly cap, sign-ins share one, which keeps nothing. */
+const keepsSettings = async (page: Page) =>
+  ((await (await page.request.get('/api/v1/me/settings')).json()) as { canSave: boolean }).canSave;
+
+test('My settings sets the default without touching this device, and brings the device back to it', async ({
+  page,
+}) => {
+  const noErrors = watchForErrors(page);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await signInAsVisitor(page);
+  test.skip(!(await keepsSettings(page)), 'The shared demo account keeps no settings.');
+  await choose(page, 'Theme', 'Light');
+
+  await page.getByRole('link', { name: 'My settings' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'My settings' })).toBeVisible();
+  await expect(page).toHaveTitle('My settings — Authority Records');
+  const theme = page.getByRole('main').getByRole('group', { name: 'Theme' });
+  await theme.getByRole('button', { name: /Default theme/ }).click();
+  await page.getByRole('option', { name: 'Dark', exact: true }).click();
+  await expect(theme).toContainText('Your default theme is saved.');
+  await expect(theme).toContainText('You chose Light on this device, so it is used here and not your default, Dark.');
+  await expect(root(page)).toHaveAttribute('data-theme', 'light');
+
+  await theme.getByRole('button', { name: 'Use my default on this device' }).click();
+  await expect(root(page)).toHaveAttribute('data-theme', 'dark');
+  await expect(theme).toBeFocused();
+  await page.reload();
+  await expect(root(page)).toHaveAttribute('data-theme', 'dark');
+  await expect(theme).toContainText('This device uses your default.');
+  noErrors();
+});
+
+test('a shortcut of the user’s own is refused where it cannot work, and pressed where it can', async ({ page }) => {
+  const noErrors = watchForErrors(page, [400]);
+  await signInAsVisitor(page);
+  test.skip(!(await keepsSettings(page)), 'The shared demo account keeps no settings.');
+  // The address the shortcuts had when they were a page of their own.
+  await page.goto('/app/settings/shortcuts');
+  await expect(page).toHaveURL(/\/app\/settings$/);
+
+  const create = page.getByRole('textbox', { name: 'New', exact: true });
+  await expect(page.getByText('Standard shortcut: Alt N')).toBeVisible();
+  await create.fill('alt+s');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Alt+S is already used for Save. Choose another shortcut.')).toBeVisible();
+  await expect(create).toBeFocused();
+  await create.fill('alt+m');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Your shortcuts are saved.')).toBeVisible();
+  await expect(create).toHaveValue('Alt+M');
+
+  await page.getByRole('link', { name: 'Incidents', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
+  await page.keyboard.press('Alt+n');
+  await expect(page.getByRole('heading', { level: 1, name: 'Incidents' })).toBeVisible();
+  await page.keyboard.press('Alt+m');
+  await expect(page).toHaveURL(/\/app\/incidents\/new/);
+
+  await page.goto('/app/settings');
+  await page.getByRole('button', { name: 'Reset all shortcuts' }).click();
+  await expect(page.getByText('Your shortcuts are reset.')).toBeVisible();
+  await expect(create).toHaveValue('');
   noErrors();
 });

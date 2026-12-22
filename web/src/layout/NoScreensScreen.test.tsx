@@ -31,7 +31,7 @@ describe('NoScreensScreen', () => {
   // The home route sends a holder of super.jurisdictions to the Super pages first (homeBeforeLoad); were this page shown
   // to a Super user, it would point at the menu, as for any role in no agency's screens.
   it('points a Super user at the menu, with no link to the site root', () => {
-    show({ roles: ['Super'] });
+    show({ roles: ['Super'], permissions: ['super.jurisdictions'] });
     expect(screen.getByRole('heading', { level: 1, name: 'Nothing here for your role yet' })).toBeInTheDocument();
     expect(screen.getByText('Open them from the menu.')).toBeInTheDocument();
     expect(screen.queryAllByRole('link')).toEqual([]);
@@ -53,7 +53,16 @@ describe('NoScreensScreen', () => {
   });
 
   it('keeps the menu pointer for a user in an agency who reads no screen here', () => {
-    show({ roles: ['Clerk'], agencyId: 'a1' });
+    show({ roles: ['Clerk'], agencyId: 'a1', permissions: ['config.read', 'audit.read'] });
     expect(screen.getByRole('heading', { level: 1, name: 'Nothing here for your role yet' })).toBeInTheDocument();
+    expect(screen.getByText('Open them from the menu.')).toBeInTheDocument();
+  });
+
+  // Their menu holds My settings alone, which is no area of work (roadmap 3.11 PR 9a).
+  it('says whom to ask where the role opens nothing', () => {
+    show({ roles: ['Clerk'], agencyId: 'a1', permissions: ['config.read'] });
+    expect(screen.getByRole('heading', { level: 1, name: 'Nothing here for your role yet' })).toBeInTheDocument();
+    expect(screen.getByText('Ask your agency’s administrator if you expected some.')).toBeInTheDocument();
+    expect(screen.queryByText('Open them from the menu.')).toBeNull();
   });
 });

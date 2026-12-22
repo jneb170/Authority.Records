@@ -13,7 +13,7 @@ using Shared.Infrastructure.Persistence;
 namespace Infrastructure.IntegrationTests.Postgres;
 
 /// <summary>
-/// A person's own settings (roadmap 3.11 PR 8) saved from two of their devices at the same moment, on a real PostgreSQL built by
+/// A person's own settings (roadmap 3.11 PRs 8 and 9a) saved from two of their devices at the same moment, on a real PostgreSQL built by
 /// the migrations: the second save lands between the first one's read and its write. The unique key keeps one row; the same choice twice is no
 /// failure, and a different one is refused as a conflict, not a database error, so the person makes it again.
 /// </summary>
@@ -50,7 +50,7 @@ public sealed class PostgresUserSettingTests : IDisposable
     {
         var mine = await RaceAsync(first: "dark", rival: "dark");
 
-        Assert.Equal(new MySettingDto(ConfigurationKeys.Theme, "dark", SettingSource.User, null), mine.Settings.Single(s => s.Key == ConfigurationKeys.Theme));
+        Assert.Equal(new MySettingDto(ConfigurationKeys.Theme, "dark", SettingSource.User, null, "dark", "system", SettingSource.Default, null), mine.Settings.Single(s => s.Key == ConfigurationKeys.Theme));
         Assert.Equal(["dark"], await StoredAsync());
     }
 

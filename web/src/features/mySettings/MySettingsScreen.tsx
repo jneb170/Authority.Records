@@ -1,0 +1,41 @@
+// My settings (roadmap 3.11 PR 9a, D25 to D30): what the signed-in user chose for themselves, the same in every agency they
+// work in: the theme and density a device starts with, and their keyboard shortcuts. The server is the authority on each.
+import { useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { mySettingsQuery } from '../../api/mySettings';
+import { PageHeader } from '../../components/PageHeader';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
+import { DisplaySection } from './DisplaySection';
+import { ShortcutsSection } from './ShortcutsSection';
+import styles from './mySettings.module.css';
+
+export function MySettingsScreen() {
+  const { data, error } = useQuery(mySettingsQuery);
+
+  useEffect(() => {
+    document.title = 'My settings — Authority Records';
+  }, []);
+
+  return (
+    <>
+      <PageHeader title="My settings" meta="Yours alone, and the same in every agency you work in" />
+      {data ? (
+        <div className={styles.sections}>
+          {!data.canSave && (
+            <StatusMessage kind="info" title="Settings can&rsquo;t be saved here">
+              This demo account is shared by several visitors, so it keeps no settings of its own. A theme or density
+              you choose in the menu stays on this device.
+            </StatusMessage>
+          )}
+          <DisplaySection mine={data} />
+          <ShortcutsSection mine={data} />
+        </div>
+      ) : error ? (
+        <ProblemMessage error={error} action="Could not load your settings" />
+      ) : (
+        <p role="status">Loading your settings…</p>
+      )}
+    </>
+  );
+}
