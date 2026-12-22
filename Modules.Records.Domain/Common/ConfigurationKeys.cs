@@ -411,6 +411,33 @@ public static class ConfigurationKeys
     public const string EvidenceCategoryClasses = "EvidenceCategoryClasses";
 
     /// <summary>
+    /// How long evidence is kept (roadmap 1.11, D12): a rule for each retention class and for each other reason an item is held, as
+    /// <c>Name=Rule</c> pairs separated by commas, where a rule is <c>Intake:n</c>, <c>ReportClosed:n</c> or <c>OnSignOff</c>
+    /// (<c>EvidenceRetentionRules</c>). Never under the state's floors (<c>StateProfile.EvidenceRetentionFloors</c>). Changed with
+    /// <c>evidence.manage</c> as well.
+    /// </summary>
+    public const string EvidenceRetentionRules = "EvidenceRetentionRules";
+
+    /// <summary>
+    /// A looser <see cref="EvidenceIntakeWitness"/> that waits its 30 days (roadmap 1.11, D27): when it takes effect, then the value
+    /// (<c>WaitingValue</c>). The setting's own row keeps the value in force until then. Written by the settings commands alone.
+    /// </summary>
+    public const string EvidenceIntakeWitnessPending = "EvidenceIntakeWitnessPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="EvidenceCategoryClasses"/>.</summary>
+    public const string EvidenceCategoryClassesPending = "EvidenceCategoryClassesPending";
+
+    /// <summary>As <see cref="EvidenceIntakeWitnessPending"/>, for <see cref="EvidenceRetentionRules"/>.</summary>
+    public const string EvidenceRetentionRulesPending = "EvidenceRetentionRulesPending";
+
+    /// <summary>
+    /// The states the agency left while it held evidence, each with the time its evidence rules stop applying, 30 days after the change
+    /// (roadmap 1.11, D27; owner, 9 December 2026): <c>TX 2027-01-21T15:04:05Z</c>, comma-separated (<c>FormerState</c>). Written by the
+    /// settings commands alone.
+    /// </summary>
+    public const string EvidenceFormerStates = "EvidenceFormerStates";
+
+    /// <summary>
     /// Where the systems of digital evidence show a recording (roadmap 1.11, D22): an https address with <c>{id}</c> for the
     /// recording's id, for each value of the agency's <c>DigitalEvidenceSystem</c> picklist, as <c>System=Address</c> pairs
     /// separated by <c>|</c>, or <c>None</c> (<c>DigitalEvidenceLinks</c>). Default <c>None</c>: ids are shown without a link.

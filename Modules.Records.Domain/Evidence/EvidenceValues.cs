@@ -124,6 +124,13 @@ public static class EvidenceIntakeWitness
     /// <summary>The agency's classes, or <see cref="Default"/> when the value is unset or cannot be read.</summary>
     public static IReadOnlyList<string> FromSetting(string? value) =>
         value is not null && EvidenceRetentionClasses.TryParseList(value, out var codes, out _) ? codes : Default;
+
+    /// <summary>
+    /// The classes witnessed while a change <paramref name="from"/> one list <paramref name="to"/> another waits (D27): a class added is
+    /// witnessed at once, and one taken out until the change takes effect. <paramref name="to"/> itself where nothing is taken out.
+    /// </summary>
+    public static IReadOnlyList<string> WhileLooseningWaits(IReadOnlyList<string> from, IReadOnlyList<string> to) =>
+        from.All(to.Contains) ? to : EvidenceRetentionClasses.All.Where(c => from.Contains(c) || to.Contains(c)).ToList();
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.EvidenceTagSource"/> (roadmap 1.11, D3).</summary>
@@ -351,6 +358,38 @@ public static class EvidenceCategoryClasses
     public static string ClassOf(IReadOnlyList<(string Category, string Class)> mapping, string? category)
         => mapping.FirstOrDefault(p => string.Equals(p.Category, category?.Trim(), StringComparison.OrdinalIgnoreCase)).Class
            ?? EvidenceRetentionClasses.General;
+
+    /// <summary>
+    /// The mapping in use while a change <paramref name="from"/> one <paramref name="to"/> another waits (D27). A category leaves a class
+    /// only when the change takes effect, whichever class it goes to, because each class carries rules of its own (a kit's 40 years, a
+    /// firearm's checks). One that was General, which carries none, takes its class at once, unless that class is kept for fewer days
+    /// (<paramref name="rules"/>) or loses the second person at intake (<paramref name="witnessed"/>). <paramref name="to"/> itself where
+    /// nothing waits, and <paramref name="from"/> where everything does.
+    /// </summary>
+    public static IReadOnlyList<(string Category, string Class)> WhileLooseningWaits(
+        IReadOnlyList<(string Category, string Class)> from, IReadOnlyList<(string Category, string Class)> to,
+        IReadOnlyDictionary<string, EvidenceRetentionRule> rules, IReadOnlyList<string> witnessed)
+    {
+        const string general = EvidenceRetentionClasses.General;
+        bool Waits(string was, string becomes) =>
+            was != becomes
+            && (was != general
+                || rules[becomes].CountsFewerDaysThan(rules[general])
+                || (witnessed.Contains(general) && !witnessed.Contains(becomes)));
+
+        var kept = new List<(string Category, string Class)>();
+        foreach (var category in to.Concat(from).Select(p => p.Category).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var (was, becomes) = (ClassOf(from, category), ClassOf(to, category));
+            kept.Add((category, Waits(was, becomes) ? was : becomes));
+        }
+        // The merged mapping can outgrow the column; the whole change waits then.
+        return Same(kept, to) ? to : Same(kept, from) || Write(kept).Length > MaxValueLength ? from : kept;
+    }
+
+    /// <summary>Whether two mappings give every category the same class: order, and a category written as General, change nothing.</summary>
+    private static bool Same(IReadOnlyList<(string Category, string Class)> a, IReadOnlyList<(string Category, string Class)> b) =>
+        a.Concat(b).All(p => ClassOf(a, p.Category) == ClassOf(b, p.Category));
 }
 
 /// <summary>

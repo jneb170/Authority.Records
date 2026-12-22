@@ -5,7 +5,9 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Evidence;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 
@@ -103,7 +105,8 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
         // give someone the other side of a conflict the import's roles were checked against.
         using var serialized = await Roles.LastAdministratorRule.SerializeAsync(cancellationToken);
         await ApplyRolesAsync(plan.Roles, target, jurisdictionId, agencyId, cancellationToken);
-        await ApplySettingsAsync(rows, jurisdictionId, agencyId, userId, cancellationToken);
+        using var waits = await SettingWaits.SerializeAsync(cancellationToken);
+        await ApplySettingsAsync(rows, target, jurisdictionId, agencyId, userId, cancellationToken);
         await ApplyPicklistsAsync(plan, target, jurisdictionId, agencyId, cancellationToken);
         try
         {
@@ -271,7 +274,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             "The agency's configuration, the file or the choice of state and time zone changed after the preview. Preview the file again before importing it.");
 
     private async Task ApplySettingsAsync(
-        IReadOnlyList<ImportRow> rows, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
+        IReadOnlyList<ImportRow> rows, ConfigurationTarget target, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
     {
         var changes = rows
             .Where(r => r.Section == ConfigurationSections.Settings
@@ -279,6 +282,17 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             .ToList();
         if (changes.Count == 0)
             return;
+
+        // Roadmap 1.11, D27: the state the agency leaves keeps its evidence rules for a while, and what the file loosens of how
+        // evidence is kept waits, judged under the state the agency will be in, as the plan judged it.
+        var state = changes.Find(r => r.Key == ConfigurationKeys.AgencyState)?.IncomingValue is { } incoming
+            ? StateProfile.FromConfigValue(incoming)
+            : target.Settings.State;
+        if (target.HoldsEvidence && state.Code != target.Settings.State.Code)
+            await EvidenceStateChange.KeepAsync(
+                _dbContext, jurisdictionId, agencyId, userId, target.Settings, state, imported: true, cancellationToken);
+        await ApplyDelayedAsync(changes, state, jurisdictionId, agencyId, userId, cancellationToken);
+        changes.RemoveAll(r => SettingsCatalog.Get(r.Key).Loosening is not null);
 
         // Deleted rows too: the unique index on (JurisdictionId, AgencyId, Key) still holds a reset setting's row,
         // so it is restored rather than a second one added.
@@ -301,6 +315,25 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
             else if (value is not null)
                 _dbContext.AgencyConfigurations.Add(AgencyConfiguration.Imported(jurisdictionId, agencyId, row.Key, value));
         }
+    }
 
+    /// <summary>
+    /// The settings whose loosening waits (roadmap 1.11, D27), planned again on what is stored now: a value made stricter since the plan
+    /// was read is never loosened at once by it.
+    /// </summary>
+    private async Task ApplyDelayedAsync(
+        IReadOnlyList<ImportRow> changes, StateProfile state, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)
+    {
+        var delayed = changes.Where(r => SettingsCatalog.Get(r.Key).Loosening is not null).ToList();
+        if (delayed.Count == 0)
+            return;
+        var settings = await AgencySettings.ReadAsync(_dbContext, agencyId, cancellationToken);
+        var rows = await SettingWaits.RowsAsync(_dbContext, agencyId, delayed.Select(r => SettingsCatalog.Get(r.Key)).ToList(), cancellationToken);
+        foreach (var row in delayed)
+        {
+            var definition = SettingsCatalog.Get(row.Key);
+            var move = SettingWaits.Plan(definition, settings, row.Kind == ImportRowKind.ResetToDefault ? null : row.IncomingValue, state);
+            SettingWaits.Apply(_dbContext, jurisdictionId, agencyId, userId, definition, move, rows, imported: true);
+        }
     }
 }

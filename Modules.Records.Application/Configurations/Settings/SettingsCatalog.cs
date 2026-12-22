@@ -827,13 +827,17 @@ public static class SettingsCatalog
             Title = "Witnessed intake",
             Description = "The retention classes whose submission into evidence names a second person present, who confirms it in " +
                           "their own session before a custodian accepts the item. Two-person counts of currency and drugs are common " +
-                          "policy. Needs evidence.manage as well.",
+                          "policy. A class added is witnessed at once; one taken out is witnessed for 30 more days. Needs " +
+                          "evidence.manage as well.",
             Kind = SettingKind.ChoiceList,
             AllowedValues = EvidenceRetentionClasses.All.Select(c => new SettingChoice(c, EvidenceRetentionClasses.Label(c))).ToList(),
             DefaultFor = _ => EvidenceIntakeWitness.DefaultValue,
             ToCanonical = v => EvidenceRetentionClasses.TryParseList(v, out var codes, out _) ? JoinOrNone(codes, EvidenceRetentionClasses.None) : v,
             Check = v => EvidenceRetentionClasses.TryParseList(v, out _, out var error) ? null : $"{ConfigurationKeys.EvidenceIntakeWitness}: {error}",
             ResolveWith = (stored, _state) => JoinOrNone(EvidenceIntakeWitness.FromSetting(stored), EvidenceRetentionClasses.None),
+            Loosening = new(ConfigurationKeys.EvidenceIntakeWitnessPending, (from, to, _settings) => JoinOrNone(
+                EvidenceIntakeWitness.WhileLooseningWaits(EvidenceIntakeWitness.FromSetting(from), EvidenceIntakeWitness.FromSetting(to)),
+                EvidenceRetentionClasses.None)),
             Permission = Abstractions.Permissions.EvidenceManage,
         },
         new()
@@ -843,14 +847,53 @@ public static class SettingsCatalog
             Title = "Retention class of each evidence category",
             Description = "The retention class of each value of the EvidenceCategory picklist, as Category=Class pairs separated by " +
                           "commas; a category not listed is General. The class decides an item's intake witness, retention and legal " +
-                          "floors; an item's own facts (a firearm, drugs) can raise it whatever its category says. Needs evidence.manage " +
-                          "as well.",
+                          "floors; an item's own facts (a firearm, drugs) can raise it whatever its category says. A category that " +
+                          "leaves a class, or joins one kept for fewer days, does so 30 days after the change; any other change applies at " +
+                          "once. Needs evidence.manage as well.",
             Kind = SettingKind.Structured,
             AllowedValues = EvidenceRetentionClasses.All.Select(c => new SettingChoice(c, EvidenceRetentionClasses.Label(c))).ToList(),
             DefaultFor = _ => EvidenceCategoryClasses.DefaultValue,
             ToCanonical = v => EvidenceCategoryClasses.TryParse(v, out var mapping, out _) ? EvidenceCategoryClasses.Write(mapping) : v,
             Check = v => EvidenceCategoryClasses.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.EvidenceCategoryClasses}: {error}",
             ResolveWith = (stored, _state) => EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)),
+            Loosening = new(ConfigurationKeys.EvidenceCategoryClassesPending, (from, to, settings) => EvidenceCategoryClasses.Write(
+                EvidenceCategoryClasses.WhileLooseningWaits(
+                    EvidenceCategoryClasses.FromSetting(from), EvidenceCategoryClasses.FromSetting(to),
+                    EvidenceRetentionRules.FromSetting(settings.Effective(ConfigurationKeys.EvidenceRetentionRules)),
+                    EvidenceIntakeWitness.FromSetting(settings.Effective(ConfigurationKeys.EvidenceIntakeWitness))))),
+            Permission = Abstractions.Permissions.EvidenceManage,
+        },
+        new()
+        {
+            Key = ConfigurationKeys.EvidenceRetentionRules,
+            Area = SettingAreas.Evidence,
+            Title = "How long evidence is kept",
+            Description = "When an item may be looked at for disposal, as Name=Rule pairs separated by commas: one for each retention class, " +
+                          "for items held as evidence, and one each for FoundProperty, Safekeeping and ForDestruction, for items held for " +
+                          "those reasons. Intake:n counts n days from the day the item was taken in; ReportClosed:n from the day the last of " +
+                          "its reports, their cases and their prosecutions ended; OnSignOff waits for the prosecutor. A name left out has its " +
+                          "default. An item on hold is never eligible, and nothing is disposed of by the passing of time alone. A stricter " +
+                          "rule applies at once; a looser one, or one that counts from something else, 30 days after the change. Needs " +
+                          "evidence.manage as well.",
+            Kind = SettingKind.Structured,
+            AllowedValues = EvidenceRetentionRules.Names.Select(n => new SettingChoice(n, EvidenceRetentionRules.Label(n))).ToList(),
+            DefaultFor = _ => EvidenceRetentionRules.DefaultValue,
+            ToCanonical = v => EvidenceRetentionRules.TryParse(v, out var rules, out _) ? EvidenceRetentionRules.Write(rules) : v,
+            Check = v => EvidenceRetentionRules.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.EvidenceRetentionRules}: {error}",
+            CheckForAgency = (v, context) =>
+                EvidenceRetentionRules.FromSetting(v) is var rules
+                && context.State.EvidenceRetentionFloors.Where(f => !f.Allows(rules[f.RetentionClass])).Select(f => f.Text).ToList() is { Count: > 0 } under
+                    ? $"{ConfigurationKeys.EvidenceRetentionRules}: in {context.State.Name}, {string.Join("; ", under)}."
+                    : null,
+            ChecksStateFloor = true,
+            LegalBasisFor = state => state.EvidenceRetentionFloors.Count == 0
+                ? null
+                : $"In {state.Name}, {string.Join("; ", state.EvidenceRetentionFloors.Select(f => f.Text))}.",
+            // A value stored in another state never goes under this one's floors.
+            ResolveWith = (stored, state) => EvidenceRetentionRules.Write(
+                EvidenceRetentionRules.AtLeast(EvidenceRetentionRules.FromSetting(stored), state.EvidenceRetentionFloors)),
+            Loosening = new(ConfigurationKeys.EvidenceRetentionRulesPending, (from, to, _settings) => EvidenceRetentionRules.Write(
+                EvidenceRetentionRules.WhileLooseningWaits(EvidenceRetentionRules.FromSetting(from), EvidenceRetentionRules.FromSetting(to)))),
             Permission = Abstractions.Permissions.EvidenceManage,
         },
         new()
@@ -2455,7 +2498,33 @@ public static class SettingsCatalog
             Scope = SettingScope.System,
             DefaultFor = _ => null,
         },
+        WaitingSetting(ConfigurationKeys.EvidenceIntakeWitnessPending, "Witnessed intake, the change that waits"),
+        WaitingSetting(ConfigurationKeys.EvidenceCategoryClassesPending, "Retention class of each evidence category, the change that waits"),
+        WaitingSetting(ConfigurationKeys.EvidenceRetentionRulesPending, "How long evidence is kept, the change that waits"),
+        new()
+        {
+            Key = ConfigurationKeys.EvidenceFormerStates,
+            Area = SettingAreas.System,
+            Title = "Former states whose evidence rules still apply",
+            Description = "Each state the agency left while it held evidence, with the time its evidence rules stop applying, 30 days after " +
+                          "the change. Written when the agency's state changes.",
+            Kind = SettingKind.Text,
+            Scope = SettingScope.System,
+            DefaultFor = _ => null,
+        },
     ];
+
+    /// <summary>Holds a loosening until it takes effect (<see cref="SettingWaits"/>): when, then the value.</summary>
+    private static SettingDefinition WaitingSetting(string key, string title) => new()
+    {
+        Key = key,
+        Area = SettingAreas.System,
+        Title = title,
+        Description = "A change that makes the setting looser, with the time it takes effect. Written when the setting is changed.",
+        Kind = SettingKind.Text,
+        Scope = SettingScope.System,
+        DefaultFor = _ => null,
+    };
 
     /// <summary>
     /// A report's default sections, stored as the sections left out (<see cref="SettingDefinition.ListsLeftOut"/>), so a

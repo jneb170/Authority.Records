@@ -39,6 +39,7 @@ public abstract class StatefulAggregateRoot<TAggregate>
 
         var previous = Status;
         Status = newStatus;
+        OnStatusChanged(newStatus);
 
         AddDomainEvent(new LifecycleStatusChangedDomainEvent<TAggregate>(
             aggregateId: Id,
@@ -47,6 +48,12 @@ public abstract class StatefulAggregateRoot<TAggregate>
             changedByUserId: context.UserId,
             isForced: isForced));
     }
+
+    /// <summary>
+    /// For a record that keeps something about its own status: called on each change, before its event is raised. A change made without
+    /// <see cref="ChangeStatus"/> calls it itself.
+    /// </summary>
+    protected virtual void OnStatusChanged(RecordStatus newStatus) { }
 
     protected void EnsureNotArchived()
     {

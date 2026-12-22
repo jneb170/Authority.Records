@@ -1,5 +1,6 @@
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 using Modules.Records.Domain.ProtectionOrders;
 
 namespace Modules.Records.Domain.Common;
@@ -152,6 +153,28 @@ public sealed record StateProfile(string Code)
     /// such an item needs a court order (CCP art. 47.01(a), Finance Code ch. 371). False where no such rule is on file.
     /// </summary>
     public bool RecordsEvidencePawnshopFlag => IsTexas;
+
+    /// <summary>
+    /// The least the state's law has a class of evidence kept, each with its citation (roadmap 1.11, D18): no setting goes under one, and
+    /// each is applied whatever is stored and whatever the item is held for. Texas, Code of Criminal Procedure art. 38.43, read on the
+    /// statute text on 2026-12-06 and checked again on 2026-12-22: a sexual assault examination kit's contents not less than 40 years or
+    /// until the limitation period has run, whichever is longer ((c-1)), the second half being the prosecutor's to attest (PR 5b); other
+    /// biological evidence until the limitation period or the sentence has run ((c)), which no count of days says. None where no such law
+    /// is on file.
+    /// </summary>
+    public IReadOnlyList<EvidenceRetentionFloor> EvidenceRetentionFloors => IsTexas ? TexasEvidenceRetentionFloors : [];
+
+    private static readonly IReadOnlyList<EvidenceRetentionFloor> TexasEvidenceRetentionFloors =
+    [
+        new(EvidenceRetentionClasses.Biological, YearsFromIntake: null, "Code of Criminal Procedure art. 38.43(c)"),
+        new(EvidenceRetentionClasses.SexualAssaultKit, YearsFromIntake: 40, "Code of Criminal Procedure art. 38.43(c-1)"),
+    ];
+
+    /// <summary>
+    /// Whether any rule of the state's own keeps evidence (its floors, and the rules on its disposal PR 5b adds for these seizure bases
+    /// and the pawnshop flag): what an agency that leaves the state goes on keeping for 30 days (owner, 9 December 2026).
+    /// </summary>
+    public bool HasEvidenceRules => EvidenceRetentionFloors.Count > 0 || EvidenceSeizureBases.Count > 0 || RecordsEvidencePawnshopFlag;
 
     /// <summary>The law that sets <see cref="MinimumCitationDaysToAppearance"/>, as cited on screen; null where none is on file.</summary>
     public string? MinimumCitationDaysToAppearanceAuthority => IsTexas ? "Transportation Code sec. 543.006(a)" : null;

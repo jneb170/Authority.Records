@@ -135,8 +135,11 @@ public sealed record EvidenceHoldReleaseDto(
         release.RecordedByUserId, release.RecordedByName);
 }
 
-/// <summary>The holds over one item; none when it may leave.</summary>
-public sealed record EvidenceItemHoldsDto(Guid ItemId, string TagNumber, IReadOnlyList<EvidenceHoldDto> Holds) : IAuditSubjects
+/// <summary>
+/// What keeps one item: the holds over it, none when nothing holds it, and how long it is kept (PR 4b), null once its custody has ended.
+/// </summary>
+public sealed record EvidenceItemHoldsDto(
+    Guid ItemId, string TagNumber, IReadOnlyList<EvidenceHoldDto> Holds, EvidenceRetentionDto? Retention = null) : IAuditSubjects
 {
     public IEnumerable<AuditSubject> GetAuditSubjects() => Holds
         .Where(h => h.OwnerId is not null)
@@ -445,7 +448,8 @@ public sealed class ReleaseDerivedHoldHandler(
     }
 }
 
-public sealed class GetEvidenceHoldsHandler(IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser)
+public sealed class GetEvidenceHoldsHandler(
+    IApplicationDbContext db, ITenantProvider tenant, ICurrentUserContext currentUser, IAgencyTimeZoneProvider timeZones)
     : IRequestHandler<GetEvidenceHoldsQuery, EvidenceItemHoldsDto?>
 {
     public async Task<EvidenceItemHoldsDto?> Handle(GetEvidenceHoldsQuery request, CancellationToken cancellationToken)
@@ -465,7 +469,10 @@ public sealed class GetEvidenceHoldsHandler(IApplicationDbContext db, ITenantPro
             facts = [.. facts, .. await LiftedAsync(db, h => h.EvidenceItemId == item.Id || (h.OwnerId != null && reports.Contains(h.OwnerId.Value)), lifts, cancellationToken)];
         }
         var views = await EvidenceHoldViews.ForAsync(db, currentUser, facts, cancellationToken);
-        return new EvidenceItemHoldsDto(item.Id, item.TagNumber, views.Show(facts, lifts));
+        var kept = item.Status == EvidenceStatus.Disposed
+            ? null
+            : (await (await EvidenceEligibility.ReadAsync(db, timeZones, item.AgencyId, cancellationToken)).ForItemsAsync([item], cancellationToken))[item.Id];
+        return new EvidenceItemHoldsDto(item.Id, item.TagNumber, views.Show(facts, lifts), kept);
     }
 
     /// <summary>The placed holds since lifted, with their lifts put in <paramref name="lifts"/>.</summary>
