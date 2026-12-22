@@ -4,14 +4,17 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Attachments.Commands.UpdateAttachmentDetails;
 using Modules.Records.Application.Calls;
 using Modules.Records.Application.Cases.Commands.OpenCase;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
+using Modules.Records.Application.Narratives.Commands.UpdateNarrativeContent;
 using Modules.Records.Application.Release.Pseudonyms;
 using Modules.Records.Application.Release.Requests;
 using Modules.Records.Application.Restrictions;
@@ -797,5 +800,57 @@ public sealed class CourtOrderTextReviewTests : CourtOrderExecutorHarness
         var seen = Assert.Single(await after.AuditLogReadModels.IgnoreQueryFilters().Include(a => a.Subjects).AsNoTracking()
             .Where(a => a.EventType == nameof(GetIncidentByIdQuery)).ToListAsync());
         Assert.Contains((Guid?)r.IncidentId, Named(seen));
+    }
+
+    /// <summary>Each kind of form says in its own way which version it read: none can put back what was taken out while it was open.</summary>
+    [Fact]
+    public async Task A_form_that_was_open_cannot_save_the_text_back()
+    {
+        var r = await WithoutTextArrestAsync();
+        var file = await AddFileAsync(AttachmentOwnerTypes.Incident, r.IncidentId);
+        var property = await PlantAsync("PropertyItems", ("RecordNumber", 9001L), ("Status", RecordStatus.Open));
+        var item = await PlantAsync("EvidenceItems", ("PropertyItemId", property), ("OwnerType", InvolvementOwnerTypes.Incident), ("OwnerId", r.IncidentId),
+            ("Status", EvidenceStatus.InStorage), ("TagNumber", "E-26-1"), ("Notes", Coat));
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, r.IncidentId, "Report", Coat));
+        await using (var db = CreateDb())
+            await db.Attachments.ExecuteUpdateAsync(s => s.SetProperty(a => a.Title, Coat));
+        await using var before = CreateDb();
+        var open = await before.Attachments.AsNoTracking().SingleAsync();
+        var notes = await before.EvidenceItems.AsNoTracking().SingleAsync();
+        var narrative = await before.Narratives.AsNoTracking().SingleAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "Quillfeather");
+        await CarryOutAsync(orderId);
+
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
+            Send(new UpdateAttachmentDetailsCommand(file, open.TypeCode, open.Title, open.Description, null, open.Version)));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() => Send(new UpdateEvidenceNotesCommand(item, notes.Notes, notes.Version)));
+        await Assert.ThrowsAsync<RecordVersionConflictException>(() =>
+            Send(new UpdateNarrativeContentCommand(narrative.Id, narrative.Title, narrative.Content, narrative.ContentVersion)));
+
+        const string left = "In the lining of [redacted]'s coat.";
+        await using var after = CreateDb();
+        Assert.Equal((left, left, left), (await after.Attachments.Select(a => a.Title).SingleAsync(), await after.EvidenceItems.Select(i => i.Notes).SingleAsync(),
+            await after.Narratives.Select(n => n.Content).SingleAsync()));
+    }
+
+    /// <summary>The ids of a report's digital evidence differ, and two that name the person and nothing else would no longer.</summary>
+    [Fact]
+    public async Task Two_texts_that_have_to_differ_are_not_made_the_same()
+    {
+        var r = await WithoutTextArrestAsync();
+        foreach (var id in new[] { "Quillfeather", "QUILLFEATHER" })
+            await PlantAsync("DigitalEvidenceReferences", ("IncidentId", r.IncidentId), ("SystemCode", "Camera"), ("ExternalId", id));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await ReadTextsAsync(orderId, "Quillfeather", "QUILLFEATHER");
+
+        var refused = await RefusedAsync(orderId);
+
+        Assert.Equal(CourtOrderTexts.InvalidCode, refused.Code);
+        Assert.DoesNotContain("Quillfeather", refused.Message, StringComparison.OrdinalIgnoreCase);
+        await using (var db = CreateDb())
+            Assert.Equal(["QUILLFEATHER", "Quillfeather"], (await db.DigitalEvidenceReferences.Select(d => d.ExternalId).ToListAsync()).Order(StringComparer.Ordinal));
+        await ConfirmTextAsync(orderId, (await TextsAsync(orderId)).Texts[0]);
+        await CarryOutAsync(orderId);
     }
 }

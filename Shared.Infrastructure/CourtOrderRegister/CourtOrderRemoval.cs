@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -454,8 +455,17 @@ internal sealed partial class CourtOrderRemoval(
 
         // The pointers first: some are foreign keys, which would hold the row they name.
         foreach (var edit in _edits)
-            if (await _tables.UpdateAsync(_tables[edit.Table], edit.Id, edit.Set, cancellationToken) != 1)
-                throw Moved();
+            try
+            {
+                if (await _tables.UpdateAsync(_tables[edit.Table], edit.Id, edit.Set, cancellationToken) != 1)
+                    throw Moved();
+            }
+            catch (DbException ex) when (edit.IsRedaction && AppDbContext.IsUniqueViolation(ex))
+            {
+                throw new DomainException(CourtOrderTexts.InvalidCode,
+                    "The order was not carried out, and nothing was deleted. What was marked leaves two texts the same that have to differ, such as the ids "
+                    + "of two pieces of digital evidence on one report. Read them again, and leave something of each.");
+            }
         foreach (var table in _tables.InDeleteOrder(_taken.Tables))
         {
             var rows = _taken.In(table.Name).Values;

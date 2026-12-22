@@ -469,7 +469,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         _ => true,
     };
 
-    private static bool IsUniqueViolation(Exception? inner) => inner switch
+    internal static bool IsUniqueViolation(Exception? inner) => inner switch
     {
         Npgsql.PostgresException pg => pg.SqlState == Npgsql.PostgresErrorCodes.UniqueViolation,
         // SQLITE_CONSTRAINT_UNIQUE and SQLITE_CONSTRAINT_PRIMARYKEY.
