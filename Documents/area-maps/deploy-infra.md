@@ -16,10 +16,10 @@ The pipeline and the Lightsail stack:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `.github/workflows/deploy.yml` | 42-236 | `skip_all` (116), `run_all` (131), `DOCS_RE` (179), `OTHER_WORKFLOWS_RE` (180) | The `Changes` job: which jobs a change runs. A path it does not know (a new top-level folder) counts as .NET code and runs everything. |
-| `.github/workflows/deploy.yml` | 545-561 | `SOURCE_REVISION` (560) | `Image build (no push)`: a PR that changes the image's inputs (the Dockerfile, `deploy/`, a project file) builds it. |
-| `.github/workflows/deploy.yml` | 563-640 | `SOURCE_REVISION` (608) | `Publish Image`: to GHCR, tagged with the commit, from a manual or nightly run only. |
-| `.github/workflows/deploy.yml` | 641-762 | `DEPLOY_DIR`, `SSH_TARGET`, `DEMO_BASE_URL` (743), `EXPECTED_REVISION` (744) | `Deploy to Lightsail`: environment `production`, one at a time; copies the stack, runs `deploy.sh deploy` detached, then the visitor check, and `deploy.sh rollback` if that fails. |
+| `.github/workflows/deploy.yml` | 42-230 | `skip_all` (116), `run_all` (131), `DOCS_RE` (178), `OTHER_WORKFLOWS_RE` (179) | The `Changes` job: which jobs a change runs. A path it does not know (a new top-level folder) counts as .NET code and runs everything. |
+| `.github/workflows/deploy.yml` | 550-566 | `SOURCE_REVISION` (565) | `Image build (no push)`: a PR that changes the image's inputs (the Dockerfile, `deploy/`, a project file) builds it. |
+| `.github/workflows/deploy.yml` | 568-645 | `SOURCE_REVISION` (613) | `Publish Image`: to GHCR, tagged with the commit, from a manual or nightly run only. |
+| `.github/workflows/deploy.yml` | 646-767 | `DEPLOY_DIR`, `SSH_TARGET`, `DEMO_BASE_URL` (748), `EXPECTED_REVISION` (749) | `Deploy to Lightsail`: environment `production`, one at a time; copies the stack, runs `deploy.sh deploy` detached, then the visitor check, and `deploy.sh rollback` if that fails. |
 | `.github/workflows/nightly.yml` | 39-99 | `decide` (39), `check` (70), `reset` (94) | Did `master` move; the crawl; test and deploy; reset the demo. Off at present (the wrap-up's "Deploys"). |
 | `.github/workflows/deploy-script.yml` | 15-46 | | Runs `deploy/aws/test-deploy.sh` on any change under `deploy/aws/`, drafts included. |
 | `deploy/aws/deploy.sh` | 176-202 | `start_app` (176), `probe` (182), `wait_until_up` (188) | Start and wait: `/health` must report the expected commit. |
@@ -104,7 +104,7 @@ State that assumes one process (1.6I PR 8):
 See "Shared files" and "Order between items" in `Documents/build-packets/README.md`.
 
 - **`deploy/aws/`** is in five other packets (1.5 PR 3a, 4, 6a, 7a; 1.20 PR 4). **No 1.6I PR edits it.**
-- **`.github/workflows/deploy.yml`**: 1.6I PR 5 changes the classifier only (lines 107 to 236); 1.23 PR 2 and classic A0 touch other workflows.
+- **`.github/workflows/deploy.yml`**: 1.6I PR 5 changes the classifier only (lines 107 to 230); 1.23 PR 2 and classic A0 touch other workflows.
 - **`Modules.Records.UI/Program.cs`**: 1.6I PR 2 (the start-up block) and PR 4 (the Data Protection block, which 1.5 PR 5 also reads), against every PR that adds a data step there (1.12 PR 5, 1.13 PR 2 and 3a, 1.17 PR 2, 1.5 PR 5, 1.3R PR 8b, 1.20 PR 4's restore check) or registers a hosted service there (1.12 PR 3, 1.13 PR 3b, 1.15 PR 5, 1.9 PR 7). A data step added after PR 2 goes into the prepare list, not beside `app.Run()`.
 - **`Shared.Infrastructure/DependencyInjection.cs`**: 1.6I PR 3, 4 and 8a, against any PR that registers a service (1.8 PR 2 among them).
 - **`Dockerfile`**: 1.6I PR 4 (the new project, the RDS certificate bundle) against 1.8 PR 2 (the attachments path).
