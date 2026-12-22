@@ -17,7 +17,8 @@ public static class AgencySetupApiEndpoints
         agencies.MapGet("/setup-defaults", (ISender sender, CancellationToken ct) => sender.Send(new GetAgencySetupDefaultsQuery(), ct))
             .WithSummary("What setting up an agency asks for, with each value's default, and what setup applies and leaves to the agency")
             .WithDescription("fields lists the values POST /agencies takes besides name and code: the state (the jurisdiction's by default), the time "
-                + "zone, the clock and the three number formats, each with its default and allowed values from the settings catalog. applies says "
+                + "zone, the clock and the three number formats, each with its default and allowed values from the settings catalog. fromRegion lists "
+                + "what the new agency has from its region without storing anything, and what the region locked. applies says "
                 + "what setup writes; stillToAdd what has no sensible default (the first administrator, courts, official code tables, Texas DPS charges).");
 
         agencies.MapPost("/", SetUpAsync)
@@ -25,7 +26,7 @@ public static class AgencySetupApiEndpoints
             .WithSummary("Set up a new agency in the caller's jurisdiction from the defaults")
             .WithDescription("Checks every value against the settings catalog's rules for the chosen state (a refusal is a 400 under the setting's "
                 + "key, or state; a code another agency of the jurisdiction uses is a 400 under code), stores the state, the time zone and any "
-                + "chosen value that is not the default, gives every picklist that is not an official code table its default items, and creates "
+                + "chosen value the agency would not have from its region or by default, gives every picklist that is not an official code table its default items, and creates "
                 + "the agency, active, with the caller as a member. Roles keep their defaults and no charges are loaded. Audited, under the new agency.");
 
         agencies.MapPost("/{id:guid}/apply-defaults", ApplyDefaultsAsync)

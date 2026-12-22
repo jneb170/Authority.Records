@@ -2,10 +2,12 @@ using FluentValidation;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Configurations.Setup;
 using Modules.Records.Application.Configurations.Transfer;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities;
 using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 
@@ -70,6 +72,43 @@ public sealed class AgencySetupFlowTests : IDisposable
             locations.Select(l => l.Code).Order());
         Assert.Equal(locations.Count, result.Defaults.EvidenceLocationsSeeded);
         Assert.All(locations, l => Assert.Equal(JurisdictionId, l.JurisdictionId));
+    }
+
+    [Fact]
+    public async Task Setup_says_what_the_new_agency_has_from_its_region_and_stores_none_of_it()
+    {
+        // Roadmap 3.11 PR 7 (D17). Another region's value is not among them.
+        await using (var db = CreateContext())
+        {
+            db.JurisdictionSettings.AddRange(
+                new JurisdictionSetting(JurisdictionId, ConfigurationKeys.SessionAbsoluteLimitHours, "10"),
+                new JurisdictionSetting(JurisdictionId, ConfigurationKeys.SessionIdleLockMinutes, "20", locked: true),
+                new JurisdictionSetting(JurisdictionId, ConfigurationKeys.MustCloseAllArrests, "Off", locked: true),
+                new JurisdictionSetting(JurisdictionId, ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, "On"),
+                new JurisdictionSetting(Guid.NewGuid(), ConfigurationKeys.HotkeyNew, "Alt+J"));
+            await db.SaveChangesAsync();
+        }
+
+        AgencySetupDefaults defaults;
+        await using (var db = CreateContext())
+            defaults = await new GetAgencySetupDefaultsHandler(db, _tenant, _directory).Handle(new GetAgencySetupDefaultsQuery(), CancellationToken.None);
+        Assert.Equal(
+            [
+                (ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, RegionLock.None, true),
+                (ConfigurationKeys.MustCloseAllArrests, RegionLock.Fixed, false),
+                (ConfigurationKeys.SessionAbsoluteLimitHours, RegionLock.None, false),
+                (ConfigurationKeys.SessionIdleLockMinutes, RegionLock.Limit, false),
+            ],
+            defaults.FromRegion.OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => (r.Key, r.Lock, r.RegionOnly)));
+        // A choice is named by its label.
+        var off = SettingsCatalog.Get(ConfigurationKeys.MustCloseAllArrests).AllowedValues.Single(c => c.Code == "Off").Label;
+        Assert.Equal(off, defaults.FromRegion.Single(r => r.Key == ConfigurationKeys.MustCloseAllArrests).Value);
+
+        var result = await SetUpAsync(new SetUpAgencyCommand("Lake Police", "LPD", "TX", "America/Chicago"));
+        await using var read = CreateContext();
+        var settings = await AgencySettings.ReadAsync(read, result.AgencyId, CancellationToken.None);
+        Assert.Equal([ConfigurationKeys.AgencyState, ConfigurationKeys.TimeZoneId], settings.StoredRows.Select(r => r.Key).Order());
+        Assert.Equal(["10", "20"], [settings.Effective(ConfigurationKeys.SessionAbsoluteLimitHours)!, settings.Effective(ConfigurationKeys.SessionIdleLockMinutes)!]);
     }
 
     [Fact]
