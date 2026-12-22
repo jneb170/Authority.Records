@@ -62,7 +62,7 @@ public static class InterfaceMessageApiEndpoints
                 + "Nothing it carried. processAgainRefusal and contentRefusal say why the caller cannot do either, and are null when they can.");
 
         messages.MapGet("/{id:guid}/content", async (Guid id, ISender sender, CancellationToken ct) =>
-                await sender.Send(new GetInterfaceMessageContentQuery(id), ct) is { } content ? TypedResults.Ok(content) : ApiProblems.NotFound("message"))
+                TypedResults.Ok(await sender.Send(new GetInterfaceMessageContentQuery(id), ct)))
             .Produces<InterfaceMessageContentDto>()
             .WithSummary("What a message carried")
             .WithDescription("Needs interface.content and the caller's own access to what it is about: for a call for service call.remarks and "
