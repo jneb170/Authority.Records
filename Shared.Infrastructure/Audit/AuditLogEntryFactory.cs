@@ -136,12 +136,13 @@ internal static partial class AuditLogEntryFactory
     /// exceptional clearance, a name merge or unmerge, or a protection order's change, or a location's comments. It is
     /// record content: the record keeps it as typed, and the audit row keeps it readable for the auditor, but every
     /// SSN- or phone-shaped run is replaced as in search text (<see cref="AuditCriteria.ScrubFreeText"/>). A property
-    /// of an event is typed text when it holds text and its name ends in one of these; a custom report's or a code group's
-    /// name (1.28, D25) is <c>ReportName</c> or <c>GroupName</c>, a narrative template's (2.4) <c>TemplateName</c>, and the name
-    /// and description an agency gives a role (1.3R, R4) <c>RoleDisplayName</c> and <c>RoleDescription</c>, and the name it
-    /// gives an interface connection (1G.0, D2) <c>ConnectionName</c>.
+    /// of an event is typed text when it holds text and its name ends in one of these: a description or a title too (an
+    /// incident's or a citation's description, a narrative's title, a role's, an attachment's), and the name of a file a user
+    /// chose (a mugshot's), a location's place name and apartment. A custom report's or a code group's name (1.28, D25) is <c>ReportName</c> or <c>GroupName</c>, a
+    /// narrative template's (2.4) <c>TemplateName</c>, the name an agency gives a role (1.3R, R4) <c>RoleDisplayName</c>, and
+    /// the name it gives an interface connection (1G.0, D2) <c>ConnectionName</c>.
     /// </summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|FilterDescription|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|RoleDescription|ConnectionName|AttachmentTitle|AttachmentDescription)$",
+    [System.Text.RegularExpressions.GeneratedRegex(@"(Reason|Comments?|Notes?|Remarks|Explanation|Justification|Recipient|Description|Title|FileName|Reference|ReportName|GroupName|TemplateName|RoleDisplayName|ConnectionName|PlaceName|AptSuite)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex TypedTextName();
 
@@ -222,24 +223,20 @@ internal static partial class AuditLogEntryFactory
     private static string WordsOf(string name) =>
         string.Concat(name.Select((c, i) => i > 0 && char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : char.ToLowerInvariant(c).ToString()));
 
-    /// <summary>The event as its row's payload, every typed-text property scrubbed as the message's is.</summary>
+    /// <summary>
+    /// The event as its row's payload: each identifier in it as its token, or as "provided", and every typed-text property
+    /// scrubbed as the message's is. The outbox keeps the event as it was raised, for the handlers that build the read
+    /// models from it.
+    /// </summary>
     public static string Payload(IDomainEvent domainEvent, IAuditIdentifierTokenizer? tokenizer = null)
     {
-        tokenizer ??= NoKey;
         var type = domainEvent.GetType();
-        var typed = TypedTextProperties(type);
-        if (typed.Count == 0)
+        if (MasksOf(type).Length == 0)
             return JsonSerializer.Serialize(domainEvent, type);
 
         var node = JsonSerializer.SerializeToNode(domainEvent, type);
         if (node is System.Text.Json.Nodes.JsonObject properties)
-        {
-            foreach (var name in typed)
-            {
-                if (properties[name] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<string>(out var text))
-                    properties[name] = Scrubbed(text, tokenizer);
-            }
-        }
+            MaskProperties(properties, domainEvent, tokenizer ?? NoKey);
         return node?.ToJsonString() ?? "null";
     }
 
@@ -710,10 +707,10 @@ internal static partial class AuditLogEntryFactory
             // A default restriction decides who sees the unit's records from their creation (1.3, PR 4c).
             if (unit.Change == OrgUnitChanges.DefaultRestriction)
                 return new AuditLogMetadata("Warning", "Unit", unit.Change,
-                    Truncate($"Unit default restriction changed: {unit.Description}.", AuditMessageMaxLength));
+                    Truncate($"Unit default restriction changed: {Scrubbed(unit.Description, tokenizer)}.", AuditMessageMaxLength));
             var severity = unit.Change is OrgUnitChanges.Deactivated or OrgUnitChanges.Moved ? "Warning" : "Information";
             return new AuditLogMetadata(severity, "Unit", unit.Change,
-                Truncate($"Unit {unit.Change.ToLowerInvariant()}: {unit.Description}.", AuditMessageMaxLength));
+                Truncate($"Unit {unit.Change.ToLowerInvariant()}: {Scrubbed(unit.Description, tokenizer)}.", AuditMessageMaxLength));
         }
 
         // Evidence storage locations (1.11, D10): the code and kind, and an update's changed fields; never a name or address
@@ -780,13 +777,13 @@ internal static partial class AuditLogEntryFactory
         if (domainEvent is ShiftChangedDomainEvent shift)
         {
             return new AuditLogMetadata("Information", "Shift", shift.Change,
-                Truncate($"Shift {shift.Change.ToLowerInvariant()}: {shift.Description}.", AuditMessageMaxLength));
+                Truncate($"Shift {shift.Change.ToLowerInvariant()}: {Scrubbed(shift.Description, tokenizer)}.", AuditMessageMaxLength));
         }
 
         if (domainEvent is PersonnelAssignmentChangedDomainEvent assignment)
         {
             return new AuditLogMetadata("Warning", "Assignment", assignment.Change,
-                Truncate($"{assignment.Description}.", AuditMessageMaxLength));
+                Truncate($"{Scrubbed(assignment.Description, tokenizer)}.", AuditMessageMaxLength));
         }
 
         // A badge number is printed on every report the person is named on from now (officers of record), so its change is
@@ -794,7 +791,7 @@ internal static partial class AuditLogEntryFactory
         if (domainEvent is PersonnelBadgeChangedDomainEvent badge)
         {
             return new AuditLogMetadata("Warning", "Personnel", "BadgeChanged",
-                Truncate($"{badge.Description}.", AuditMessageMaxLength));
+                Truncate($"{Scrubbed(badge.Description, tokenizer)}.", AuditMessageMaxLength));
         }
 
         // The officers of record of an incident or arrest (post-MVP item 1): who was named or taken off, by name and part. An

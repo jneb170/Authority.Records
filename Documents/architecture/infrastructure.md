@@ -75,7 +75,7 @@ Permanently failed outbox messages are moved to `DeadLetterMessages` for inspect
 
 #### `OutboxCleanupProcessor` / `OutboxCleanupService`
 
-Background service that periodically deletes processed outbox messages older than a configurable retention period (`OutboxCleanupOptions`).
+Background service that periodically deletes processed outbox messages older than a configurable retention period (`OutboxCleanupOptions`). `AddInfrastructure` registers the processor and the options only: nothing starts the service, so no host deletes them yet (1.6 specification, "Gaps that no item plans").
 
 ### Domain Event Dispatching (`DomainEvents/`)
 
