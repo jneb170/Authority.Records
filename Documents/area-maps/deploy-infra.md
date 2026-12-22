@@ -49,6 +49,7 @@ Start-up, health and settings:
 | `Modules.Records.UI/Setup/SuperUserBootstrapper.cs` | 26-33 | `EmailConfigKey` (26), `PasswordConfigKey` (27), `RunAsync` (33) | The first Super user from two settings, one a secret: its password is temporary (roadmap 1.5, D14), renewed at a start while unchanged and expired. |
 | `Shared.Infrastructure/DependencyInjection.cs` | 49-87 | `AddDataProtection` (57), `AuditChainSealerService` (67), `AuditVerificationService` (68), `AuditRetentionService` (71), `AuditAlertService` (78), `RestrictedRefusalService` (87) | Data Protection for the audit key ring; five more hosted services. |
 | `Shared.Infrastructure/DependencyInjection.cs` | 167-172 | `OutboxProcessor` (169), `RecordTimeZoneLogging` (172) | The outbox processor as a hosted service. |
+| `Shared.Infrastructure/DependencyInjection.cs` | 184-188 | `OutboxCleanupProcessor` (187), `OutboxCleanupService` (188) | Deletes delivered outbox messages after 7 days, at the start and every six hours. `HostedServiceRegistrationTests` fails for a hosted service that is written and not registered. |
 | `Shared.Infrastructure/Audit/Integrity/AuditKeyRing.cs` | 74-104 | `AuditKeyRingBase` (74), `ProtectorPurpose` (82), `ConfiguredSetting` (89), `Protector` (98) | Audit keys live in the accounts database, wrapped by Data Protection, unless the host configures one. |
 | `Shared.Infrastructure/Audit/Integrity/AuditKeyRing.cs` | 398-431 | `AuditKeyRing` (398), `IntegrityKeySetting` (406) | `Audit:IntegrityKey`; `Audit:IdentifierKey` is in `AuditIdentifierTokenizer.cs`. |
 
