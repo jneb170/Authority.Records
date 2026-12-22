@@ -1,0 +1,525 @@
+// One connection's page (roadmap 1G.0 PR 6; GET /api/v1/interfaces/connections/{id}), the home of everything about it: its
+// status and which way data goes, the on and off switch (here and nowhere else), its traffic in counts, its set-up as
+// steps with the state of each, its agreement, and its history. While it is in set-up or test the page says so above its
+// heading. Each change sends the version on screen; a refusal is shown in the server's words and the page is read again.
+// The field mapper and the crosswalks (PR 7), the queue (PR 8) and the monitor (PR 9) hang from here when they are built.
+import { useEffect, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { CheckCircle2, CircleArrowRight, CircleDashed, Pause, Power } from 'lucide-react';
+import { useAgencySettings } from '../../api/agency';
+import { isProblem, ProblemCodes } from '../../api/problems';
+import { Permissions } from '../../auth/permissions';
+import { hasPermission, useCurrentUser } from '../../auth/session';
+import { Button } from '../../components/Button';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { DataTable, type DataColumn } from '../../components/DataTable';
+import { PageHeader } from '../../components/PageHeader';
+import { ProblemMessage } from '../../components/ProblemMessage';
+import { StatusMessage } from '../../components/StatusMessage';
+import { OtherAgencyHint } from '../../layout/NotFoundScreen';
+import { formatInstant, toLocalInput, utcInstant } from '../../time/zonedTime';
+import { formatDate, todayIn } from '../admin/dates';
+import { AgreementDialog } from './AgreementDialog';
+import { agreementLabels, hasAgreement } from './agreementForm';
+import {
+  activityQuery,
+  changeStatus,
+  connectionChanged,
+  connectionQuery,
+  historyQuery,
+  interfaceKeys,
+  mappingsQuery,
+  renameConnection,
+  type Connection,
+  type ConnectionActivity,
+  type ConnectionChange,
+  type StatusChange,
+} from './api';
+import { ConnectionNameDialog } from './ConnectionNameDialog';
+import { ConnectionStatusMark, DirectionLine, TestModeBanner } from './InterfaceParts';
+import { destinationLabels, inTestMode, otherSystem, reviewIsComing } from './labels';
+import { setUpSteps, type StepKey } from './steps';
+import styles from './interfaces.module.css';
+
+type AgencyTimes = { timeZoneId: string; timeDisplayFormat: string };
+
+export function ConnectionScreen({ connectionId }: { connectionId: string }) {
+  const connection = useQuery(connectionQuery(connectionId));
+  const { data: settings, error: settingsError } = useAgencySettings();
+
+  if (connection.data && settings) return <Overview connection={connection.data} settings={settings} />;
+  if (isProblem(connection.error, ProblemCodes.notFound)) return <ConnectionNotFound />;
+  if (connection.error) return <ProblemMessage error={connection.error} action="Could not load the connection" />;
+  if (settingsError) return <ProblemMessage error={settingsError} action="Could not load your agency's settings" />;
+  return <p role="status">Loading the connection…</p>;
+}
+
+export function ConnectionNotFound() {
+  useEffect(() => {
+    document.title = 'Connection not found — Authority Records';
+  }, []);
+  return (
+    <>
+      <PageHeader
+        eyebrow="Interfaces"
+        title="Connection not found"
+        meta="Your agency has no connection at this address"
+      />
+      <OtherAgencyHint />
+      <Link className="standaloneLink" to="/admin/interfaces" search={{}}>
+        Back to Interfaces
+      </Link>
+    </>
+  );
+}
+
+const doneNotices: Record<StatusChange, (name: string) => string> = {
+  'start-testing': (name) => `${name} is in test. Its messages add nothing to your records.`,
+  activate: (name) => `${name} is on.`,
+  pause: (name) => `${name} is paused.`,
+  retire: (name) => `${name} is retired.`,
+};
+
+const refusals: Record<StatusChange, string> = {
+  'start-testing': 'Could not start testing',
+  activate: 'Could not turn it on',
+  pause: 'Could not pause it',
+  retire: 'Could not retire it',
+};
+
+function Overview({ connection, settings }: { connection: Connection; settings: AgencyTimes }) {
+  const user = useCurrentUser();
+  const canConfigure = hasPermission(user, Permissions.interfaceConfigure);
+  const canActivate = hasPermission(user, Permissions.interfaceActivate);
+  const queryClient = useQueryClient();
+  const activity = useQuery(activityQuery);
+  const mapped = connection.connector?.mapped === true;
+  const mappings = useQuery({ ...mappingsQuery(connection.id), enabled: mapped });
+  const [asking, setAsking] = useState<Exclude<StatusChange, 'start-testing'>>();
+  const [editing, setEditing] = useState<'name' | 'agreement'>();
+  const [busy, setBusy] = useState<StatusChange>();
+  const [notice, setNotice] = useState<string>();
+  const [problem, setProblem] = useState<{ error: unknown; action: string }>();
+
+  useEffect(() => {
+    document.title = `${connection.name} — Authority Records`;
+  }, [connection.name]);
+
+  const { status } = connection;
+  const retired = status === 'Retired';
+  const other = otherSystem(connection);
+  const traffic = activity.data?.find((a) => a.connectionId === connection.id);
+  const dateOf = (utc: string) => toLocalInput(utcInstant(utc), settings.timeZoneId).slice(0, 10);
+  const readAgain = () => void queryClient.invalidateQueries({ queryKey: interfaceKeys.detail(connection.id) });
+
+  const start = (what: () => void) => {
+    setNotice(undefined);
+    setProblem(undefined);
+    what();
+  };
+
+  const change = async (to: StatusChange) => {
+    setAsking(undefined);
+    if (busy) return;
+    setBusy(to);
+    setNotice(undefined);
+    setProblem(undefined);
+    try {
+      await connectionChanged(queryClient, await changeStatus(connection.id, to, connection.version));
+      setNotice(doneNotices[to](connection.name));
+    } catch (error) {
+      setProblem({ error, action: refusals[to] });
+      readAgain();
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const saved = async (next: Connection, message: string) => {
+    await connectionChanged(queryClient, next);
+    setEditing(undefined);
+    setNotice(message);
+  };
+
+  const canTurnOn = canActivate && (status === 'Test' || status === 'Paused') && connection.beforeLive.length === 0;
+  const coming =
+    !retired && !connection.agreementReviewIsDue && reviewIsComing(connection.agreement, todayIn(settings.timeZoneId));
+
+  return (
+    <>
+      {inTestMode(status) && <TestModeBanner />}
+      <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
+        <Link to="/admin/interfaces" search={{}}>
+          Interfaces
+        </Link>
+      </nav>
+      <PageHeader
+        eyebrow="Interface connection"
+        title={connection.name}
+        meta={
+          <div className={styles.strip}>
+            <ConnectionStatusMark status={status} />
+            <DirectionLine direction={connection.connector?.direction ?? 'Unspecified'} otherSystem={other} />
+          </div>
+        }
+        actions={
+          <>
+            {canConfigure && !retired && <Button onPress={() => start(() => setEditing('name'))}>Rename</Button>}
+            {canActivate && !retired && (
+              <Button isDisabled={busy !== undefined} onPress={() => start(() => setAsking('retire'))}>
+                Retire
+              </Button>
+            )}
+            {canActivate && status === 'Live' && (
+              <Button isPending={busy === 'pause'} onPress={() => start(() => setAsking('pause'))}>
+                <Pause aria-hidden="true" />
+                Pause
+              </Button>
+            )}
+            {canTurnOn && (
+              <Button
+                variant="primary"
+                isPending={busy === 'activate'}
+                onPress={() => start(() => setAsking('activate'))}
+              >
+                <Power aria-hidden="true" />
+                Turn on
+              </Button>
+            )}
+          </>
+        }
+      />
+      {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
+      {problem && (
+        <ProblemMessage error={problem.error} action={problem.action} onDismiss={() => setProblem(undefined)} />
+      )}
+      {!connection.connectorAvailable && !retired && (
+        <StatusMessage kind="warning" title="Its connector is not available to your agency">
+          <p>
+            It is not in this release, or it belongs to another state. The connection cannot be tested or turned on.
+          </p>
+        </StatusMessage>
+      )}
+      {connection.agreementReviewIsDue && (
+        <StatusMessage
+          kind="warning"
+          title={`The agreement was due for review on ${formatDate(connection.agreement.reviewDue)}`}
+        >
+          <p>Review it with the other party, then record the new review date. A connection that is on keeps running.</p>
+        </StatusMessage>
+      )}
+      {coming && (
+        <StatusMessage
+          kind="info"
+          title={`The agreement is due for review by ${formatDate(connection.agreement.reviewDue)}`}
+        />
+      )}
+      {status === 'Paused' && connection.beforeLive.length > 0 && (
+        <StatusMessage kind="info" title={`Before it can be turned on again: ${connection.beforeLive.join('; ')}`} />
+      )}
+      {connection.secondPersonRequired && (inTestMode(status) || status === 'Paused') && (
+        <p className={styles.note}>
+          Your agency requires a second person to turn a connection on: not the one who last changed it.
+        </p>
+      )}
+
+      {activity.error ? (
+        <ProblemMessage error={activity.error} action="Could not count its messages" />
+      ) : (
+        <Traffic traffic={traffic} settings={settings} />
+      )}
+
+      {!retired && (
+        <SetUp
+          connection={connection}
+          steps={setUpSteps(connection, mappings.data, traffic, dateOf)}
+          problem={mappings.error}
+          testAction={
+            canConfigure &&
+            status === 'Setup' &&
+            connection.connectorAvailable &&
+            connection.outstandingSteps.length === 0 ? (
+              <Button isPending={busy === 'start-testing'} onPress={() => void change('start-testing')}>
+                Start testing
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
+
+      <AgreementSection
+        connection={connection}
+        onEdit={canConfigure && !retired ? () => start(() => setEditing('agreement')) : undefined}
+      />
+      <History connectionId={connection.id} settings={settings} />
+
+      <StatusQuestion
+        asking={asking}
+        connection={connection}
+        other={other}
+        onCancel={() => setAsking(undefined)}
+        onConfirm={(to) => void change(to)}
+      />
+      {editing === 'name' && (
+        <ConnectionNameDialog
+          title="Rename the connection"
+          initialName={connection.name}
+          submitLabel="Rename"
+          action="Could not rename the connection"
+          onCancel={() => setEditing(undefined)}
+          onSubmit={async (name) => {
+            try {
+              const next = await renameConnection(connection.id, name, connection.version);
+              await saved(next, `The connection is now called ${next.name}.`);
+            } catch (e) {
+              readAgain();
+              throw e;
+            }
+          }}
+        />
+      )}
+      {editing === 'agreement' && (
+        <AgreementDialog
+          connection={connection}
+          onCancel={() => setEditing(undefined)}
+          onRefused={readAgain}
+          onSaved={(next) => saved(next, 'The agreement is recorded.')}
+        />
+      )}
+    </>
+  );
+}
+
+/** The question before each change of the switch: what will happen, to what, and how to undo it. */
+function StatusQuestion({
+  asking,
+  connection,
+  other,
+  onCancel,
+  onConfirm,
+}: {
+  asking: Exclude<StatusChange, 'start-testing'> | undefined;
+  connection: Connection;
+  other: string;
+  onCancel: () => void;
+  onConfirm: (to: StatusChange) => void;
+}) {
+  const direction = connection.connector?.direction;
+  const practice = connection.connector?.systemKind === 'TestBench';
+  const questions: Record<
+    NonNullable<typeof asking>,
+    { title: string; confirm: string; cancel: string; body: ReactNode }
+  > = {
+    activate: {
+      title: `Turn on ${connection.name}?`,
+      confirm: 'Turn on',
+      cancel: 'Leave it off',
+      body: (
+        <>
+          {practice && <p>It reaches no other system: its messages stay inside this server and change no record.</p>}
+          {!practice && direction !== 'Outbound' && (
+            <p>
+              What arrives from {other} is then real, not a test. Nothing it brings changes a report until a person
+              accepts it.
+            </p>
+          )}
+          {!practice && direction !== 'Inbound' && <p>What is sent to {other} is then real, not a test.</p>}
+          <p>You can pause it at any time.</p>
+        </>
+      ),
+    },
+    pause: {
+      title: `Pause ${connection.name}?`,
+      confirm: 'Pause',
+      cancel: 'Keep it on',
+      body: (
+        <p>
+          Nothing new is taken in or sent while it is paused. Messages already received wait, and go on when you turn it
+          on again.
+        </p>
+      ),
+    },
+    retire: {
+      title: `Retire ${connection.name} for good?`,
+      confirm: 'Retire',
+      cancel: 'Keep it',
+      body: (
+        <p>
+          It cannot be turned on, changed or used again; to connect to {other} later, set up a new connection. Messages
+          still waiting are not applied. What it already brought in stays, and so does its history.
+        </p>
+      ),
+    },
+  };
+  const q = asking && questions[asking];
+  return (
+    <ConfirmDialog
+      isOpen={q !== undefined}
+      title={q?.title ?? ''}
+      confirmLabel={q?.confirm ?? ''}
+      cancelLabel={q?.cancel ?? 'Cancel'}
+      confirmVariant={asking === 'retire' ? 'danger' : 'primary'}
+      onCancel={onCancel}
+      onConfirm={() => asking && onConfirm(asking)}
+    >
+      {q?.body}
+    </ConfirmDialog>
+  );
+}
+
+function Traffic({ traffic, settings }: { traffic: ConnectionActivity | undefined; settings: AgencyTimes }) {
+  if (!traffic) return <p role="status">Counting its messages…</p>;
+  const last = traffic.lastMessageUtc
+    ? formatInstant(utcInstant(traffic.lastMessageUtc), settings.timeZoneId, settings.timeDisplayFormat)
+    : 'None';
+  const tiles: [label: string, value: string, note: string][] = [
+    ['Last message', last, `in the last ${traffic.days} days`],
+    ['Today', traffic.today.toLocaleString('en-US'), 'since midnight'],
+    ['Waiting', traffic.waiting.toLocaleString('en-US'), 'go on by themselves'],
+    ['Held', traffic.held.toLocaleString('en-US'), 'need a person'],
+    ['Failed', traffic.failed.toLocaleString('en-US'), 'need a person'],
+  ];
+  return (
+    <section aria-labelledby="traffic-title" className={styles.section}>
+      <h2 id="traffic-title">{traffic.testMode ? 'Test messages' : 'Messages'}</h2>
+      <dl className={styles.tiles}>
+        {tiles.map(([label, value, note]) => (
+          <div key={label} className={styles.tile}>
+            <dt>{label}</dt>
+            <dd>
+              <span className={label === 'Last message' ? styles.when : styles.figure}>{value}</span>
+              <span className={styles.tileNote}>{note}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function SetUp({
+  connection,
+  steps,
+  problem,
+  testAction,
+}: {
+  connection: Connection;
+  steps: ReturnType<typeof setUpSteps>;
+  problem: unknown;
+  testAction: ReactNode;
+}) {
+  const next = steps.find((s) => !s.isDone)?.key;
+  // PR 7 gives these two steps their own screens and takes this note away.
+  const noScreen = (key: StepKey) => (key === 'fields' || key === 'codes') && inTestMode(connection.status);
+  return (
+    <section aria-labelledby="setup-title" className={styles.section}>
+      <h2 id="setup-title">Set-up</h2>
+      <p className={styles.note}>
+        {steps.filter((s) => s.isDone).length} of {steps.length} steps done
+      </p>
+      {problem !== undefined && problem !== null && (
+        <ProblemMessage error={problem} action="Could not load the field matching" />
+      )}
+      <ol className={styles.steps}>
+        {steps.map((s, i) => {
+          const Icon = s.isDone ? CheckCircle2 : s.key === next ? CircleArrowRight : CircleDashed;
+          return (
+            <li key={s.key} className={`${styles.step} ${s.key === next ? styles.nextStep : ''}`}>
+              <Icon aria-hidden="true" className={s.isDone ? styles.stepDone : undefined} />
+              <div className={styles.stepBody}>
+                <h3>
+                  {i + 1}. {s.title}
+                </h3>
+                {s.details.map((d) => (
+                  <p key={d}>{d}</p>
+                ))}
+                {noScreen(s.key) && !s.isDone && <p>The screen for this step is not in this release yet.</p>}
+                {s.key === 'test' && testAction}
+              </div>
+              <span className={styles.stepState}>{s.isDone ? 'Done' : s.key === next ? 'Next' : 'To do'}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+function AgreementSection({ connection, onEdit }: { connection: Connection; onEdit: (() => void) | undefined }) {
+  const { agreement: a, connector, agreementMissing } = connection;
+  const recorded = hasAgreement(a);
+  return (
+    <section aria-labelledby="agreement-title" className={styles.section}>
+      <h2 id="agreement-title">Agreement</h2>
+      {connector && !connector.needsAgreement && !recorded && (
+        <p className={styles.note}>
+          This connector can be turned on without an agreement. If your agency signed one, you can record it here.
+        </p>
+      )}
+      {agreementMissing.length > 0 && (
+        <p className={styles.note}>Needed before it can be turned on: {agreementMissing.join(', ')}.</p>
+      )}
+      {recorded && (
+        <dl className={styles.facts}>
+          <dt>{agreementLabels.otherParty}</dt>
+          <dd>{[a.otherParty ?? 'Not recorded', a.otherPartyOri].filter(Boolean).join(', ORI ')}</dd>
+          <dt>{agreementLabels.destinationKind}</dt>
+          <dd>
+            {destinationLabels[a.destinationKind]}
+            {a.kindConfirmedBy && `, confirmed by ${a.kindConfirmedBy}`}
+          </dd>
+          <dt>{agreementLabels.signedOn}</dt>
+          <dd>{formatDate(a.signedOn) || 'Not recorded'}</dd>
+          <dt>{agreementLabels.reviewDue}</dt>
+          <dd>{formatDate(a.reviewDue) || 'Not recorded'}</dd>
+          {a.vendorCloud && (
+            <>
+              <dt>Vendor’s hosted service</dt>
+              <dd>
+                Security Addendum {a.securityAddendumSigned ? 'signed' : 'not signed'};{' '}
+                {a.noOtherUseOfData ? 'no other use of the data' : 'other use of the data not ruled out'}
+              </dd>
+            </>
+          )}
+        </dl>
+      )}
+      {onEdit && (
+        <div className={styles.actions}>
+          <Button onPress={onEdit}>{recorded ? 'Change the agreement' : 'Record an agreement'}</Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function History({ connectionId, settings }: { connectionId: string; settings: AgencyTimes }) {
+  const history = useQuery(historyQuery(connectionId));
+  const columns: DataColumn<ConnectionChange>[] = [
+    { id: 'what', header: 'Change', cell: (h) => h.summary, isRowHeader: true, phone: 'title', wraps: true, width: 16 },
+    { id: 'who', header: 'By', cell: (h) => h.changedBy, width: 10 },
+    {
+      id: 'when',
+      header: 'When',
+      cell: (h) => formatInstant(utcInstant(h.changedAtUtc), settings.timeZoneId, settings.timeDisplayFormat),
+      width: 11.5,
+    },
+  ];
+  return (
+    <section aria-labelledby="history-title" className={styles.section}>
+      <h2 id="history-title">History</h2>
+      {history.error ? (
+        <ProblemMessage error={history.error} action="Could not load its history" />
+      ) : (
+        <DataTable
+          label="Changes to this connection, newest first"
+          columns={columns}
+          rows={history.data ?? []}
+          rowKey={(h) => `${h.changedAtUtc} ${h.kind} ${h.summary}`}
+          isLoading={!history.data}
+          empty="No change yet."
+        />
+      )}
+    </section>
+  );
+}

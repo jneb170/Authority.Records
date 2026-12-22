@@ -1,0 +1,138 @@
+// The interface screens' rules without a screen: the words, the set-up steps, the agreement's form and the URL.
+import { agreementRequest, agreementSchema, agreementValues, hasAgreement } from './agreementForm';
+import { cameras, directionText, kindOrder, needsAPerson, otherSystem, reviewIsComing, systemKinds } from './labels';
+import { interfacesSearch } from './listSearch';
+import { mappingLine, setUpSteps } from './steps';
+import { aCadConnection, aConnection, mapping, noAgreement, signed, traffic } from './testConnection';
+
+const dateOf = (utc: string) => utc.slice(0, 10);
+
+describe('the words', () => {
+  it('names both ends of every direction', () => {
+    expect(directionText('Inbound', 'County CAD')).toBe('from County CAD into Authority Records');
+    expect(directionText('Outbound', 'County CAD')).toBe('from Authority Records to County CAD');
+    expect(directionText('Both', 'County CAD')).toBe('between County CAD and Authority Records');
+  });
+
+  it('calls the other system by its agreement’s party, else by the connection’s name', () => {
+    expect(otherSystem(aCadConnection({ agreement: signed }))).toBe('Collin County dispatch');
+    expect(otherSystem(aCadConnection())).toBe('County dispatch');
+  });
+
+  it('puts practice last in the catalog, and body cameras are not a kind the engine has', () => {
+    expect(kindOrder[0]).toBe('Dispatch');
+    expect(kindOrder.at(-1)).toBe('TestBench');
+    expect(Object.values(systemKinds).map((k) => k.title)).not.toContain(cameras.title);
+  });
+
+  it('says what needs a person, in counts, and nothing when nothing does', () => {
+    expect(needsAPerson(undefined, false)).toEqual([]);
+    expect(needsAPerson(traffic({ waiting: 4 }), false)).toEqual([]);
+    expect(needsAPerson(traffic({ failed: 1, held: 2, codesToAnswer: 1200 }), true)).toEqual([
+      'Agreement review overdue',
+      '1 message failed',
+      '2 messages held',
+      '1,200 codes to answer',
+    ]);
+  });
+
+  it('says a review is coming from 60 days before it to the day itself', () => {
+    const due = (reviewDue: string | null) => reviewIsComing({ ...signed, reviewDue }, '2026-11-01');
+    expect(due('2026-12-31')).toBe(true);
+    expect(due('2027-01-01')).toBe(false);
+    expect(due('2026-11-01')).toBe(true);
+    expect(due('2026-10-31')).toBe(false);
+    expect(due(null)).toBe(false);
+  });
+});
+
+describe('the set-up steps', () => {
+  const keys = (...args: Parameters<typeof setUpSteps>) => setUpSteps(...args).map((s) => [s.key, s.isDone]);
+
+  it('leaves out what a connector has no use for', () => {
+    expect(keys(aConnection(), undefined, traffic(), dateOf)).toEqual([
+      ['name', true],
+      ['test', false],
+      ['live', false],
+    ]);
+  });
+
+  it('says what each step still needs, and never calls a step done before it is known', () => {
+    const steps = setUpSteps(aCadConnection(), undefined, undefined, dateOf);
+    expect(steps.map((s) => [s.key, s.isDone])).toEqual([
+      ['name', true],
+      ['agreement', false],
+      ['fields', false],
+      ['codes', false],
+      ['test', false],
+      ['live', false],
+    ]);
+    expect(steps[1]?.details).toEqual(['Still needed: the other party, the date signed']);
+    expect(steps[4]?.details).toEqual(['First: match the fields of Call for service']);
+  });
+
+  it('is done with the agreement, the fields and the codes once each is, and undone by an overdue review', () => {
+    const ready = aCadConnection({
+      agreement: signed,
+      agreementMissing: [],
+      outstandingSteps: [],
+      beforeLive: [],
+      status: 'Test',
+    });
+    const all = keys(ready, [mapping()], traffic(), dateOf);
+    expect(all.filter(([, done]) => !done)).toEqual([['live', false]]);
+    const overdue = keys({ ...ready, agreementReviewIsDue: true }, [mapping()], traffic(), dateOf);
+    expect(overdue).toContainEqual(['agreement', false]);
+    expect(keys(ready, [mapping()], traffic({ codesToAnswer: 1 }), dateOf)).toContainEqual(['codes', false]);
+    expect(keys(ready, [mapping({ status: 'Draft' })], traffic(), dateOf)).toContainEqual(['fields', false]);
+    // A version of the message type that is not this release's does not count.
+    expect(keys(ready, [mapping({ messageTypeVersion: 2 })], traffic(), dateOf)).toContainEqual(['fields', false]);
+  });
+
+  it('says a mapping’s live version, since when, and an open draft', () => {
+    expect(mappingLine('Call', [], dateOf)).toBe('Call: not matched yet');
+    expect(mappingLine('Call', [mapping(), mapping({ number: 2, status: 'Draft' })], dateOf)).toBe(
+      'Call: version 1, live since Dec 2, 2026; version 2 is a draft',
+    );
+  });
+});
+
+describe('the agreement form', () => {
+  const values = agreementValues(signed);
+
+  it('checks the ORI and the order of the dates', () => {
+    expect(agreementSchema.safeParse(values).success).toBe(true);
+    expect(agreementSchema.safeParse({ ...values, otherPartyOri: 'TX04' }).success).toBe(false);
+    const backwards = agreementSchema.safeParse({ ...values, reviewDue: values.signedOn });
+    expect(backwards.error?.issues[0]?.path).toEqual(['reviewDue']);
+    // Every part may be left for later: the server lists what is missing.
+    expect(agreementSchema.safeParse(agreementValues(noAgreement)).success).toBe(true);
+  });
+
+  it('sends blanks as nothing, and a vendor’s two promises only for a vendor’s service', () => {
+    expect(agreementRequest(agreementValues(noAgreement), 3)).toMatchObject({
+      otherParty: null,
+      signedOn: null,
+      expectedVersion: 3,
+    });
+    const ticked = { ...values, securityAddendumSigned: true, noOtherUseOfData: true };
+    expect(agreementRequest({ ...ticked, vendorCloud: false }, 1)).toMatchObject({
+      securityAddendumSigned: false,
+      noOtherUseOfData: false,
+    });
+    expect(agreementRequest({ ...ticked, vendorCloud: true }, 1).securityAddendumSigned).toBe(true);
+  });
+
+  it('knows an agreement nobody has started', () => {
+    expect(hasAgreement(noAgreement)).toBe(false);
+    expect(hasAgreement(signed)).toBe(true);
+  });
+});
+
+describe('the list’s URL', () => {
+  it('shows retired connections only when asked', () => {
+    expect(interfacesSearch.parse({})).toEqual({});
+    expect(interfacesSearch.parse({ retired: true })).toEqual({ retired: true });
+    expect(interfacesSearch.parse({ retired: 'yes' }).retired).toBeUndefined();
+  });
+});

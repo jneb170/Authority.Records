@@ -1,0 +1,105 @@
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Interfaces;
+
+namespace Modules.Records.Application.Interfaces.Connections;
+
+/// <summary>
+/// One connection's traffic in counts, for the Interfaces page and a connection's overview (roadmap 1G.0 PR 6): how many
+/// messages, never which or what they hold. In set-up or test the counts are of test messages, otherwise of live ones, so a
+/// test never reads as traffic.
+/// </summary>
+/// <param name="TestMode">The counts are of test messages: the connection is in set-up or test.</param>
+/// <param name="Days">How far back the counts and the last message look: the days the agency keeps a message's content.</param>
+/// <param name="LastMessageUtc">When the newest message in those days came; null when none did.</param>
+/// <param name="Today">Messages since midnight on the agency's clock.</param>
+/// <param name="Waiting">Stored and not yet processed, or waiting for the next try. They go on by themselves.</param>
+/// <param name="Held">Held for a person (D9).</param>
+/// <param name="Failed">Failed after every try, or failed for good.</param>
+/// <param name="CodesToAnswer">Values of theirs that no one has answered in the connection's crosswalks: a count, whoever reads it.</param>
+public sealed record InterfaceConnectionActivityDto(
+    Guid ConnectionId,
+    bool TestMode,
+    int Days,
+    DateTime? LastMessageUtc,
+    int Today,
+    int Waiting,
+    int Held,
+    int Failed,
+    int CodesToAnswer);
+
+/// <summary>
+/// The traffic of each of the agency's connections, retired ones included, in counts. Counts only, so <c>interface.read</c>
+/// is enough, as for the monitor.
+/// </summary>
+/// <remarks>
+/// It looks back as far as the agency keeps content (<see cref="InterfaceSettings.ContentDays"/>): a message whose content is
+/// gone cannot be processed again, so it no longer waits for anyone, and the read stays bounded by the agency's index on the
+/// time received however long the store is kept.
+/// </remarks>
+[RequiresPermission(Permissions.InterfaceRead)]
+[Audited(AuditKind.Reference)]
+public sealed record GetInterfaceActivityQuery : IRequest<IReadOnlyList<InterfaceConnectionActivityDto>>;
+
+public sealed class GetInterfaceActivityHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
+    : IRequestHandler<GetInterfaceActivityQuery, IReadOnlyList<InterfaceConnectionActivityDto>>
+{
+    public async Task<IReadOnlyList<InterfaceConnectionActivityDto>> Handle(GetInterfaceActivityQuery request, CancellationToken cancellationToken)
+    {
+        var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var days = InterfaceSettings.From(settings).ContentDays;
+        var from = clock.GetUtcNow().UtcDateTime.AddDays(-days);
+        var midnight = StartOf(InterfaceConnectionRules.AgencyToday(settings, clock), AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId)));
+
+        var connections = await db.InterfaceConnections.AsNoTracking()
+            .Where(c => c.AgencyId == agencyId)
+            .Select(c => new { c.Id, c.Status })
+            .ToListAsync(cancellationToken);
+        var traffic = await db.InterfaceMessages.AsNoTracking()
+            .Where(m => m.AgencyId == agencyId && m.ReceivedUtc >= from)
+            .GroupBy(m => new { m.ConnectionId, m.TestMode })
+            .Select(g => new
+            {
+                g.Key.ConnectionId,
+                g.Key.TestMode,
+                Last = g.Max(m => m.ReceivedUtc),
+                Today = g.Count(m => m.ReceivedUtc >= midnight),
+                Waiting = g.Count(m => m.Outcome == InterfaceMessageOutcome.Waiting),
+                Held = g.Count(m => m.Outcome == InterfaceMessageOutcome.Held),
+                Failed = g.Count(m => m.Outcome == InterfaceMessageOutcome.Failed),
+            })
+            .ToListAsync(cancellationToken);
+        var codes = await db.InterfaceCrosswalkEntries.AsNoTracking()
+            .Where(e => e.AgencyId == agencyId && e.OwnerKind == InterfaceCrosswalkOwnerKind.Connection
+                && e.Disposition == InterfaceCrosswalkDisposition.NoneYet)
+            .GroupBy(e => e.ConnectionOrProjectId)
+            .Select(g => new { ConnectionId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.ConnectionId, g => g.Count, cancellationToken);
+
+        return connections
+            .OrderBy(c => c.Id)
+            .Select(c =>
+            {
+                var test = c.Status is InterfaceConnectionStatus.Setup or InterfaceConnectionStatus.Test;
+                var t = traffic.FirstOrDefault(m => m.ConnectionId == c.Id && m.TestMode == test);
+                return new InterfaceConnectionActivityDto(c.Id, test, days, t?.Last, t?.Today ?? 0, t?.Waiting ?? 0, t?.Held ?? 0,
+                    t?.Failed ?? 0, codes.GetValueOrDefault(c.Id));
+            })
+            .ToList();
+    }
+
+    /// <summary>The day's first instant in the zone; where the clocks skip midnight, the first one they show.</summary>
+    private static DateTime StartOf(DateOnly day, TimeZoneInfo zone)
+    {
+        var local = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+        while (zone.IsInvalidTime(local))
+            local = local.AddMinutes(30);
+        return TimeZoneInfo.ConvertTimeToUtc(local, zone);
+    }
+}

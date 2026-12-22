@@ -1,0 +1,107 @@
+// A connection's set-up as steps (the owner's Flow A: "six steps, always visible"), worked out from what the server says
+// of it. The steps a connector has no use for are left out: an agreement where it needs none, and the fields and codes
+// where its messages are not mapped. The first step not done is the one to do next.
+import { formatDate } from '../admin/dates';
+import type { Connection, ConnectionActivity, MappingVersion } from './api';
+import { inTestMode } from './labels';
+
+export type StepKey = 'name' | 'agreement' | 'fields' | 'codes' | 'test' | 'live';
+
+export interface SetUpStep {
+  key: StepKey;
+  title: string;
+  isDone: boolean;
+  /** Where it stands, one line each. */
+  details: string[];
+}
+
+/** One message type's mapping in words: the version live and since when, and a draft still open. */
+export function mappingLine(typeName: string, versions: readonly MappingVersion[], dateOf: (utc: string) => string) {
+  const live = versions.find((v) => v.status === 'Live');
+  const draft = versions.find((v) => v.status === 'Draft');
+  const parts = [
+    live &&
+      `version ${live.number}${live.wentLiveUtc ? `, live since ${formatDate(dateOf(live.wentLiveUtc))}` : ', live'}`,
+    draft && `version ${draft.number} is a draft`,
+  ].filter(Boolean);
+  return `${typeName}: ${parts.join('; ') || 'not matched yet'}`;
+}
+
+export function setUpSteps(
+  connection: Connection,
+  /** Undefined while they load, or where they could not be read. */
+  mappings: readonly MappingVersion[] | undefined,
+  activity: ConnectionActivity | undefined,
+  /** The agency's calendar date (`yyyy-MM-dd`) of an instant the API gave. */
+  dateOf: (utc: string) => string,
+): SetUpStep[] {
+  const { connector, agreement, status } = connection;
+  const steps: SetUpStep[] = [{ key: 'name', title: 'Name it', isDone: true, details: [connection.name] }];
+
+  if (connector?.needsAgreement) {
+    const missing = connection.agreementMissing;
+    steps.push({
+      key: 'agreement',
+      title: 'Record the agreement',
+      isDone: missing.length === 0 && !connection.agreementReviewIsDue,
+      details: missing.length
+        ? [`Still needed: ${missing.join(', ')}`]
+        : [`With ${agreement.otherParty}, next review ${formatDate(agreement.reviewDue)}`],
+    });
+  }
+
+  if (connector?.mapped) {
+    const types = connector.messageTypes.filter((t) => t.direction !== 'Outbound');
+    // A step is done by the server's word, not the versions': outstandingSteps lists what a mapping still lacks.
+    const isMapped =
+      mappings !== undefined && types.every((t) => versionsOf(mappings, t).some((v) => v.status === 'Live'));
+    steps.push({
+      key: 'fields',
+      title: 'Match their fields to ours',
+      isDone: isMapped,
+      details: mappings ? types.map((t) => mappingLine(t.name, versionsOf(mappings, t), dateOf)) : [],
+    });
+    const waiting = activity?.codesToAnswer ?? 0;
+    steps.push({
+      key: 'codes',
+      title: 'Match their codes to ours',
+      isDone: isMapped && activity !== undefined && waiting === 0,
+      details: !activity
+        ? []
+        : waiting
+          ? [
+              `${waiting} ${waiting === 1 ? 'code has' : 'codes have'} no answer: a message that carries one is held for a person`,
+            ]
+          : [isMapped ? 'No code is waiting for an answer' : 'After the fields'],
+    });
+  }
+
+  steps.push({
+    key: 'test',
+    title: 'Test it',
+    isDone: status !== 'Setup',
+    details: [
+      status === 'Setup'
+        ? connection.outstandingSteps.length
+          ? `First: ${connection.outstandingSteps.join('; ')}`
+          : 'Ready to test. Test messages add nothing to your records.'
+        : status === 'Test'
+          ? 'Test messages add nothing to your records, and are deleted after 7 days.'
+          : 'Tested before it went live',
+    ],
+  });
+
+  const blocked = inTestMode(status) ? connection.beforeLive : [];
+  steps.push({
+    key: 'live',
+    title: 'Turn it on',
+    isDone: !inTestMode(status),
+    details: blocked.length
+      ? [`First: ${blocked.join('; ')}`]
+      : [status === 'Live' ? 'It is on' : status === 'Paused' ? 'It went live, and is paused now' : 'Ready to turn on'],
+  });
+  return steps;
+}
+
+const versionsOf = (mappings: readonly MappingVersion[], type: { key: string; version: number }) =>
+  mappings.filter((m) => m.messageTypeKey === type.key && m.messageTypeVersion === type.version);
