@@ -268,7 +268,8 @@ public sealed class GetFieldContactOptionsHandler(IApplicationDbContext db, ITen
         return new FieldContactOptionsDto(
             Enum.GetValues<FieldContactKind>().Select(k => new FieldContactKindOptionDto(
                 k, rules.BasisRequiredKinds.Contains(k), FieldContactReviewModes.GoesToReview(review, k, notableStop: false),
-                k == FieldContactKind.MotorVehicleStop && FieldContactReviewModes.GoesToReview(review, k, notableStop: true))).ToList(),
+                k == FieldContactKind.MotorVehicleStop && settings.State.StopDataCodes is not null
+                    && FieldContactReviewModes.GoesToReview(review, k, notableStop: true))).ToList(),
             items.Where(i => i.PicklistType == PicklistTypes.FieldContactReason)
                 .Select(i => new FieldContactOptionDto(i.Id, i.Value, i.Label)).ToList(),
             Enum.GetValues<FieldContactPersonRole>().Select(r => new FieldContactRoleOptionDto(

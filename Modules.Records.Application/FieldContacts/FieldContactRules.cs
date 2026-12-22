@@ -64,6 +64,25 @@ internal static class FieldContactRules
         };
     }
 
+    /// <summary>
+    /// What <paramref name="contact"/> still needs before it is submitted, as far as the reader sees its ties: one hidden from them
+    /// answers nothing here, or what is not asked for would say that it is there (D18). Its submission counts every tie.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> MissingAsync(
+        IApplicationDbContext db, FieldContact contact, AgencySettings settings, CancellationToken cancellationToken)
+    {
+        var rules = await SubmitRulesAsync(db, contact.AgencyId, settings, cancellationToken, contact);
+        var (citations, arrests) = (Linked(contact, InvolvementOwnerTypes.Citation), Linked(contact, InvolvementOwnerTypes.Arrest));
+        var unanswering = new HashSet<Guid>(rules.DeletedLinks ?? new HashSet<Guid>());
+        if (citations.Count > 0)
+            unanswering.UnionWith(citations.Except(
+                await db.Citations.AsNoTracking().WhereVisibleTo(db.Access).Where(c => citations.Contains(c.Id)).Select(c => c.Id).ToListAsync(cancellationToken)));
+        if (arrests.Count > 0)
+            unanswering.UnionWith(arrests.Except(
+                await db.Arrests.AsNoTracking().WhereVisibleTo(db.Access).Where(a => arrests.Contains(a.Id)).Select(a => a.Id).ToListAsync(cancellationToken)));
+        return contact.MissingForSubmit(rules with { DeletedLinks = unanswering });
+    }
+
     private static List<Guid> Linked(FieldContact contact, string recordType) =>
         contact.Links.Where(l => l.RecordType == recordType).Select(l => l.RecordId).ToList();
 

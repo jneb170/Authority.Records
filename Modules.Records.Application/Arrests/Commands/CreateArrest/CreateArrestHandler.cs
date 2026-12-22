@@ -139,6 +139,10 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
         // Not to a voided or archived incident (1.25 PR 8), checked before the number is taken.
         await IncidentLinkRules.EnsureLinksMayChangeAsync(_dbContext, linkedIncidentIds, cancellationToken);
 
+        // Refused before a number is taken.
+        await StopRecords.EnsureMayAnswerAsync(_dbContext, agencyId, request.FromMotorVehicleStop, stored: null,
+            InvolvementOwnerTypes.Arrest, recordId: null, cancellationToken);
+
         var arrestNum = string.IsNullOrWhiteSpace(request.ArrestNum)
             ? await TryGenerateArrestNumAsync(cancellationToken)
             : request.ArrestNum;
@@ -149,8 +153,6 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
 
         arrest.SetLocation(request.LocationId, _modificationContext);
 
-        await StopRecords.EnsureMayAnswerAsync(_dbContext, agencyId, request.FromMotorVehicleStop, stored: null,
-            InvolvementOwnerTypes.Arrest, recordId: null, cancellationToken);
         if (request.FromMotorVehicleStop is { } fromStop)
             arrest.AnswerFromMotorVehicleStop(fromStop, _modificationContext);
 

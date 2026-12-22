@@ -115,6 +115,10 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
         if (chargeIds.Count > 0 && await _dbContext.Charges.AsNoTracking().AnyAsync(c => chargeIds.Contains(c.Id) && !c.IsCitationEligible, cancellationToken))
             throw new InvalidOperationException("This charge is not eligible for citation use.");
 
+        // Refused before a number is taken.
+        await StopRecords.EnsureMayAnswerAsync(_dbContext, agencyId, request.FromMotorVehicleStop, stored: null,
+            InvolvementOwnerTypes.Citation, recordId: null, cancellationToken);
+
         var citationNum = string.IsNullOrWhiteSpace(request.CitationNum)
             ? await TryGenerateCitationNumAsync(cancellationToken)
             : request.CitationNum;
@@ -123,8 +127,6 @@ public sealed class CreateCitationHandler : IRequestHandler<CreateCitationComman
             ? new Citation(jurisdictionId, agencyId, request.Description, issuedAt, request.IssueTimeUnknown, citationNum)
             : new Citation(jurisdictionId, agencyId, request.Description, issuedAtLocal, citationNum);
 
-        await StopRecords.EnsureMayAnswerAsync(_dbContext, agencyId, request.FromMotorVehicleStop, stored: null,
-            InvolvementOwnerTypes.Citation, recordId: null, cancellationToken);
         if (request.FromMotorVehicleStop is { } fromStop)
             citation.AnswerFromMotorVehicleStop(fromStop, _modificationContext ?? new UserModificationContext(userId));
 

@@ -198,7 +198,7 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
     /// </summary>
     public FieldContactStopData? StopData { get; private set; }
 
-    /// <summary>A stop with a search, force or an arrest (A7 c).</summary>
+    /// <summary>A stop whose stop data has a search, force or an arrest (A7 c); none is where the state asks for no stop data.</summary>
     public bool IsNotableStop => Kind == FieldContactKind.MotorVehicleStop && StopData?.IsNotable() == true;
 
     private readonly List<FieldContactPerson> _persons = [];

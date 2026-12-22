@@ -87,7 +87,7 @@ Under `Shared.Infrastructure/`:
 | `Persistence/AppDbContext.cs` | 681-827 | `SaveChangesAsync` (681), `Collect` (807), `ApplyAsync` (820) | The save stamps restrictions in its transaction. Digest. |
 | `Persistence/AppDbContext.cs` | 1469-1513 | `ApplyGlobalFilters` (1469) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-63 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
-| `Persistence/RecordRestrictionStamper.cs` | 141-300 | `Collect` (141), `ApplyAsync` (300) | Digest. |
+| `Persistence/RecordRestrictionStamper.cs` | 151-312 | `Collect` (151), `ApplyAsync` (312) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |
 | `Identity/HttpTenantProvider.cs`, `Identity/HttpCurrentUserContext.cs` | Tenant and user for `/api`: the jurisdiction claim and the session's agency (`ActiveAgencyFeature`); the home agency (the `agency` claim) only for a jurisdiction-level permission. |
 | `Identity/ActiveAgency.cs`, `Identity/ActiveAgencySwitcher.cs` | Classic B0: `ActiveAgency.Resolve` (D4), `AccountAgencies`, the feature; `ResolveAsync` (D5's reset), `CurrentAsync` (a circuit's agency, from the session, D19) and `SwitchAsync` (D6 to D8, rows in both agencies first; the API's `PUT` and the classic header both call it). |

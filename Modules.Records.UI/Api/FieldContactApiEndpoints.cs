@@ -63,8 +63,8 @@ public static class FieldContactApiEndpoints
             .Produces<FieldContactOptionsDto>()
             .WithSummary("What a field contact form offers the agency: the kinds, its reasons and actions, and its labels for the roles")
             .WithDescription("needsLegalBasis and goesToReview say what the agency's settings ask of each kind; needsBasis marks a frisk or a "
-                + "search, which needs its own basis before the contact is submitted. goesToReviewWhenNotable says the same of the stops with a "
-                + "search, force or an arrest. stopData holds the questions the agency's state asks about a motor vehicle stop, each with its "
+                + "search, which needs its own basis before the contact is submitted. goesToReviewWhenNotable says the same of the stops whose "
+                + "stop data has a search, force or an arrest. stopData holds the questions the agency's state asks about a motor vehicle stop, each with its "
                 + "fixed codes; null where it asks none, and a form then shows no stop data. Needs fieldcontact.read.");
         contacts.MapGet("/officer-choices", (ISender sender, CancellationToken ct) => sender.Send(new GetFieldContactOfficerChoicesQuery(), ct))
             .Produces<IReadOnlyList<OfficerChoiceDto>>()
@@ -181,9 +181,10 @@ public static class FieldContactApiEndpoints
                 .WithDescription($"Needs fieldcontact.write and {read}. Makes the stop with the record's person as its driver, its place and time, "
                     + (recordType == InvolvementOwnerTypes.Citation ? "and the citation's vehicle, " : "the arresting officer as its reporting officer, ")
                     + "links it, records the stop data and submits it when nothing is missing; otherwise it stays a draft and missing says why. "
-                    + "The driver's race or ethnicity is never taken from the record: ask for it. The stop takes the record's restrictions. With "
-                    + "stopNumber it links that stop instead, by whoever may link it (POST /field-contacts/{id}/links). Refused when a stop is "
-                    + "already recorded for the record (stop-contact-exists), and in an agency whose state has no stop data recorded.");
+                    + "The driver's race or ethnicity is never taken from the record: ask for it. The stop takes the record's restrictions. "
+                    + "Refused in an agency whose state has no stop data recorded. With stopNumber it links that stop instead, by whoever may "
+                    + "link it (POST /field-contacts/{id}/links). Either is refused when a stop is already recorded for the record "
+                    + "(stop-contact-exists).");
 
         return contacts;
     }

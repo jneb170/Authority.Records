@@ -1470,8 +1470,10 @@ internal static partial class AuditLogEntryFactory
         return $"{text} {AgencyTimeZone.Abbreviation(zone.IsDaylightSavingTime(local), zone.GetUtcOffset(local), zone)}";
     }
 
-    /// <summary>A changed part of a field contact in words (<see cref="FieldContactChangedDomainEvent.Changed"/>).</summary>
-    /// <summary>A changed part in words: "legal basis", "people", or, of the stop data, "race or ethnicity source (stop data)".</summary>
+    /// <summary>
+    /// A changed part of a field contact (<see cref="FieldContactChangedDomainEvent.Changed"/>) in words: "legal basis", "people", or,
+    /// of the stop data, "race or ethnicity source (stop data)".
+    /// </summary>
     private static string FieldContactPart(string part)
     {
         var words = part.StartsWith($"{FieldContactStopData.Part}.", StringComparison.Ordinal) ? $"{part[(FieldContactStopData.Part.Length + 1)..]} (StopData)" : part;

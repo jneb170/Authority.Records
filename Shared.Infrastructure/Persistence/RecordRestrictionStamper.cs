@@ -137,6 +137,16 @@ internal static class RecordRestrictionStamper
         entry.State == EntityState.Modified
         && AuditInterceptor.IsLockOnlyChange(db.Entry(record), AuditInterceptor.IsAmendmentStart);
 
+    /// <summary>
+    /// A save that only holds a citation or an arrest as it was read, for a stop tied to it (<c>TouchConcurrencyToken</c>, roadmap 1.17
+    /// PR 5), is no part in it either: a stop tied and untied again would leave whoever did it past the record's later restrictions.
+    /// A change beside the record's row (its charges, its vehicle) moves the content version too, and is.
+    /// </summary>
+    private static bool OnlyHoldsTheRecord(DbContext db, EntityEntry entry, AggregateRoot record) =>
+        entry.State == EntityState.Modified
+        && !entry.Property(nameof(IContentVersioned.ContentVersion)).IsModified
+        && AuditInterceptor.IsConcurrencyOnlyChange(db.Entry(record));
+
     /// <summary>Notes what the pending save touches. Call before the save, while the entries still have their states.</summary>
     public static Touched Collect(DbContext db, bool hasUser)
     {
@@ -153,13 +163,15 @@ internal static class RecordRestrictionStamper
                     touched.NoteUnitBefore(entry, incident.Id);
                     break;
                 case Arrest arrest:
-                    touched.Add(RestrictableRecordTypes.Arrest, arrest.Id, hasUser && !OnlyTakesTheLock(db, entry, arrest));
+                    touched.Add(RestrictableRecordTypes.Arrest, arrest.Id,
+                        hasUser && !OnlyTakesTheLock(db, entry, arrest) && !OnlyHoldsTheRecord(db, entry, arrest));
                     if (entry.State == EntityState.Added) touched.Created.Add(arrest.Id);
                     touched.NoteUnitBefore(entry, arrest.Id);
                     touched.AddNameIds(entry, nameof(Arrest.NameId));
                     break;
                 case Citation citation:
-                    touched.Add(RestrictableRecordTypes.Citation, citation.Id, hasUser && !OnlyTakesTheLock(db, entry, citation));
+                    touched.Add(RestrictableRecordTypes.Citation, citation.Id,
+                        hasUser && !OnlyTakesTheLock(db, entry, citation) && !OnlyHoldsTheRecord(db, entry, citation));
                     if (entry.State == EntityState.Added) touched.Created.Add(citation.Id);
                     touched.NoteUnitBefore(entry, citation.Id);
                     touched.AddNameIds(entry, nameof(Citation.DefendantNameId));

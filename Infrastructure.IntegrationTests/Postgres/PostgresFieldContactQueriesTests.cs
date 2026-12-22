@@ -1,6 +1,8 @@
+using System.Data.Common;
 using Infrastructure.IntegrationTests.Common;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.FieldContacts;
 using Modules.Records.Application.FieldContacts.Queries;
@@ -201,12 +203,19 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         await ChangeAsync(c => c.RecordStopData(replaced, rules, null, user));
         Assert.Equal(replaced, await StoredAsync());
 
-        await using (var first = Database.CreateAppContext())
-        await using (var second = Database.CreateAppContext())
+        // The rival ties its stop just after the second user was told that the citation has none.
+        var rival = new AfterTheStopsAreAsked(async () =>
         {
-            await StopRecords.TouchAsync(first, InvolvementOwnerTypes.Citation, citation, CancellationToken.None);
-            await StopRecords.TouchAsync(second, InvolvementOwnerTypes.Citation, citation, CancellationToken.None);
+            await using var first = Database.CreateAppContext();
+            await StopRecords.HoldForStopAsync(first, InvolvementOwnerTypes.Citation, citation, stopId: null, CancellationToken.None);
             await first.SaveChangesAsync();
+        });
+        await using (var second = new AppDbContext(
+            new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(Database.ConnectionString).AddInterceptors(rival).Options,
+            new TestTenantProvider(Database.TenantId, Database.AgencyId), new TestDomainEventDispatcher()))
+        {
+            await StopRecords.HoldForStopAsync(second, InvolvementOwnerTypes.Citation, citation, stopId: null, CancellationToken.None);
+            Assert.True(rival.Ran);
             await Assert.ThrowsAnyAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
         }
 
@@ -219,6 +228,24 @@ public sealed class PostgresFieldContactQueriesTests : IDisposable
         Assert.Null(await StoredAsync());
         await using var after = Database.CreateAppContext();
         Assert.Equal(0, await after.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM \"FieldContactStopData\"").SingleAsync());
+    }
+
+    /// <summary>Runs <c>rival</c> once, when the question whether a record has a stop has been answered.</summary>
+    private sealed class AfterTheStopsAreAsked(Func<Task> rival) : DbCommandInterceptor
+    {
+        public bool Ran { get; private set; }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (!Ran && command.CommandText.Contains("EXISTS", StringComparison.Ordinal)
+                && command.CommandText.Contains("\"FieldContactLinks\"", StringComparison.Ordinal))
+            {
+                Ran = true;
+                await rival();
+            }
+            return result;
+        }
     }
 
     private sealed class ReviewersTenant(Guid jurisdictionId, Guid agencyId) : ITenantProvider

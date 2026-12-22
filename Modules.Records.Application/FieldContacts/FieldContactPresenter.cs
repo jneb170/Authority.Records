@@ -74,7 +74,7 @@ public sealed class FieldContactPresenter(
             TextWithheld = detail != contact.LocationDetail || basis != contact.LegalBasis || narrative != contact.Narrative,
             StopData = settings.State.StopDataCodes is null ? null : await StopDataOfAsync(contact, screen, cancellationToken),
             Missing = contact is { IsDeleted: false, ContactStatus: FieldContactStatus.Draft }
-                ? contact.MissingForSubmit(await FieldContactRules.SubmitRulesAsync(db, contact.AgencyId, settings, cancellationToken, contact))
+                ? await FieldContactRules.MissingAsync(db, contact, settings, cancellationToken)
                 : [],
             Persons = contact.Persons.OrderBy(p => p.Sequence)
                 .Select(p => PersonOf(p, contact, names, labels, screen, DateOnly.FromDateTime(contactedAt.DateTime))).ToList(),

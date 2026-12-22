@@ -123,8 +123,8 @@ internal static class CitationIssueReadiness
         // Beside the projection: a stop counts whatever the reader may see of it, and that read switches a query's filters off.
         return row.ToFacts() with
         {
-            HasStopData = citation.FromMotorVehicleStop == false
-                || await StopRecords.IsRecordedAsync(db, InvolvementOwnerTypes.Citation, citation.Id, cancellationToken),
+            HasStopData = citation.FromMotorVehicleStop is { } fromStop
+                && (!fromStop || await StopRecords.IsRecordedAsync(db, InvolvementOwnerTypes.Citation, citation.Id, cancellationToken)),
         };
     }
 

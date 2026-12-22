@@ -100,64 +100,54 @@ internal static class StopRecords
         return answers.ToDictionary(a => a.Key, a => new Answer(a.Value, missing.Contains(a.Key)));
     }
 
-    /// <summary>Refuses to tie a second stop to a citation or an arrest. An incident may have several.</summary>
+    /// <summary>
+    /// Makes sure that a stop may be tied to a citation or an arrest, for a save that ties it: the record has no other stop (D14) and
+    /// does not say that it came from none. An incident may have several stops. The record is read into the save and its version moved
+    /// before anything is asked, so another user's save that ties a stop to it, or answers the question, after this one asked makes
+    /// this one a conflict.
+    /// </summary>
     /// <param name="stopId">The stop being tied, which may be tied to it already; null for one being recorded.</param>
-    public static async Task EnsureNoOtherAsync(
+    public static async Task HoldForStopAsync(
         IApplicationDbContext db, string recordType, Guid recordId, Guid? stopId, CancellationToken cancellationToken)
     {
-        if (!MayComeFromStop(recordType))
+        bool saysNo;
+        if (recordType == InvolvementOwnerTypes.Citation)
+        {
+            if (await db.Citations.ReadToDecide(db.Access).FirstOrDefaultAsync(c => c.Id == recordId, cancellationToken) is not { } citation)
+                return;
+            db.TouchConcurrencyToken(citation);
+            saysNo = citation is { IsDeleted: false, FromMotorVehicleStop: false };
+        }
+        else if (recordType == InvolvementOwnerTypes.Arrest)
+        {
+            if (await db.Arrests.ReadToDecide(db.Access).FirstOrDefaultAsync(a => a.Id == recordId, cancellationToken) is not { } arrest)
+                return;
+            db.TouchConcurrencyToken(arrest);
+            saysNo = arrest is { IsDeleted: false, FromMotorVehicleStop: false };
+        }
+        else
+        {
             return;
+        }
+
         if (await Stops(db).AnyAsync(c => c.Id != stopId && c.Links.Any(l => l.RecordType == recordType && l.RecordId == recordId), cancellationToken))
             throw new DomainException(ExistsCode,
                 $"A motor vehicle stop is already recorded for this {recordType.ToLowerInvariant()}. A stop is recorded once, whatever it led to.");
-    }
-
-    /// <summary><see cref="EnsureNoOtherAsync(IApplicationDbContext, string, Guid, Guid?, CancellationToken)"/> for every record <paramref name="contact"/> is tied to, when it is a stop.</summary>
-    public static async Task EnsureNoOtherAsync(IApplicationDbContext db, FieldContact contact, CancellationToken cancellationToken)
-    {
-        if (contact.Kind != FieldContactKind.MotorVehicleStop)
-            return;
-        foreach (var link in contact.Links)
-        {
-            await EnsureNoOtherAsync(db, link.RecordType, link.RecordId, contact.Id, cancellationToken);
-            await TouchAsync(db, link.RecordType, link.RecordId, cancellationToken);
-        }
-    }
-
-    /// <summary>
-    /// Whether a stop may be tied to a citation or an arrest the caller sees: it has no other
-    /// (<see cref="EnsureNoOtherAsync(IApplicationDbContext, string, Guid, Guid?, CancellationToken)"/>), and does not say that it
-    /// came from none.
-    /// </summary>
-    public static async Task EnsureMayTieAsync(
-        IApplicationDbContext db, string recordType, Guid recordId, Guid? stopId, CancellationToken cancellationToken)
-    {
-        await EnsureNoOtherAsync(db, recordType, recordId, stopId, cancellationToken);
-        var answer = recordType switch
-        {
-            InvolvementOwnerTypes.Citation => await db.Citations.AsNoTracking().Where(c => c.Id == recordId)
-                .Select(c => c.FromMotorVehicleStop).FirstOrDefaultAsync(cancellationToken),
-            InvolvementOwnerTypes.Arrest => await db.Arrests.AsNoTracking().Where(a => a.Id == recordId)
-                .Select(a => a.FromMotorVehicleStop).FirstOrDefaultAsync(cancellationToken),
-            _ => null,
-        };
-        if (answer == false)
+        if (saysNo)
             throw new DomainException(AnswerCode,
                 $"This {recordType.ToLowerInvariant()} says it did not come from a motor vehicle stop. Change that answer first.");
     }
 
     /// <summary>
-    /// Makes the save that ties a stop to a citation or an arrest a conflict with another that does the same meanwhile, so that two
-    /// users at once cannot record two stops for it.
+    /// <see cref="HoldForStopAsync(IApplicationDbContext, string, Guid, Guid?, CancellationToken)"/> for every record
+    /// <paramref name="contact"/> is tied to, when a save makes it a stop or brings a deleted one back.
     /// </summary>
-    public static async Task TouchAsync(IApplicationDbContext db, string recordType, Guid recordId, CancellationToken cancellationToken)
+    public static async Task HoldForStopAsync(IApplicationDbContext db, FieldContact contact, CancellationToken cancellationToken)
     {
-        if (recordType == InvolvementOwnerTypes.Citation
-            && await db.Citations.ReadToDecide(db.Access).FirstOrDefaultAsync(c => c.Id == recordId, cancellationToken) is { } citation)
-            db.TouchConcurrencyToken(citation);
-        else if (recordType == InvolvementOwnerTypes.Arrest
-                 && await db.Arrests.ReadToDecide(db.Access).FirstOrDefaultAsync(a => a.Id == recordId, cancellationToken) is { } arrest)
-            db.TouchConcurrencyToken(arrest);
+        if (contact.Kind != FieldContactKind.MotorVehicleStop)
+            return;
+        foreach (var link in contact.Links)
+            await HoldForStopAsync(db, link.RecordType, link.RecordId, contact.Id, cancellationToken);
     }
 
     /// <summary>

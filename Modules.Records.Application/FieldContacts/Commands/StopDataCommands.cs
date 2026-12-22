@@ -178,14 +178,13 @@ public sealed class StopContactHandlers(FieldContactServices services, OfficersO
         var settings = await AgencySettings.ReadAsync(db, source.AgencyId, cancellationToken);
         if (settings.State.StopDataCodes is null)
             throw FieldContact.Invalid(StopRecords.NotAskedMessage);
-        await StopRecords.EnsureMayTieAsync(db, source.RecordType, source.Id, stopId: null, cancellationToken);
+        await StopRecords.HoldForStopAsync(db, source.RecordType, source.Id, stopId: null, cancellationToken);
         await StopRecords.EnsureChargeAsync(db, source.AgencyId, request.Details.StopData, stored: null, cancellationToken);
 
         var contact = new FieldContactFactory().Create(
             services.Tenant.GetJurisdictionId(), source.AgencyId, await DetailsAsync(source, request.Details, settings, cancellationToken), me);
         contact.AcquireLock(services.Modification, await LockTimeoutResolver.ResolveAsync(db, source.AgencyId, cancellationToken));
         contact.AddLink(source.RecordType, source.Id, reason: null, services.Modification);
-        await StopRecords.TouchAsync(db, source.RecordType, source.Id, cancellationToken);
         var rules = await services.RulesAsync(contact, settings, cancellationToken);
         contact.RecordStopData(request.Details.StopData, rules, reason: null, services.Modification);
         var missing = contact.MissingForSubmit(rules);
@@ -196,8 +195,10 @@ public sealed class StopContactHandlers(FieldContactServices services, OfficersO
         if (source.OfficerUserId is { } officer && officer != me)
         {
             // Another officer is named in a save of its own, once the stop's restrictions are stored and it can be told whether
-            // they may see it; and before it is submitted, after which its reporting officer stays (D11).
+            // they may see it; and before it is submitted, after which its reporting officer stays (D11). From the first save on,
+            // a caller who goes away does not leave the stop half done.
             await db.SaveChangesAsync(cancellationToken);
+            cancellationToken = CancellationToken.None;
             await NameReportingOfficerAsync(contact, officer, me, cancellationToken);
         }
         if (missing.Count == 0)
@@ -251,20 +252,29 @@ public sealed class StopContactHandlers(FieldContactServices services, OfficersO
     }
 
     /// <summary>
-    /// The defendant or arrestee as the driver: their name record, copied as it is now, or, where there is none the user can see,
-    /// the record's own copy of the person. The driver's race or ethnicity for the stop data never comes from either.
+    /// The defendant or arrestee as the driver: the record's name record and the record's own copy of the person, taken for the
+    /// same event. Both, so that what makes the record a juvenile one by the person's age makes the stop one (D15), also when the
+    /// user may not read the name index: the stop then names someone they are not shown, as the record does. The driver's race or
+    /// ethnicity for the stop data never comes from either.
     /// </summary>
     private async Task<FieldContactPersonInput> DriverAsync(StopSource source, int? vehicleNumber, CancellationToken cancellationToken)
     {
         var (db, me) = (services.Db, services.Tenant.GetUserId());
-        var name = source.NameId is { } id && db.Access.CanReadNames
-            ? await ActiveNames.FindAsync(db, id, services.Tenant.GetJurisdictionId(), cancellationToken)
-            : null;
-        var copy = name is not null
-            ? await ReportPersonRules.CaptureAsync(db, name, me, cancellationToken)
-            : await source.PersonAsync(db, me, cancellationToken)
-              ?? throw FieldContact.Invalid($"The {source.Noun} names nobody yet. Add the person to it first.");
-        if (copy.IsBusiness)
+        if (source.NameId is not { } held)
+            throw FieldContact.Invalid($"The {source.Noun} names nobody yet. Add the person to it first.");
+        var name = await ActiveNames.FindAsync(db, held, services.Tenant.GetJurisdictionId(), cancellationToken, keptOnRecord: true);
+        var copy = await source.PersonAsync(db, me, cancellationToken);
+        if (copy is null)
+        {
+            // A record with no copy of its own, whose name record the user reads.
+            var read = db.Access.CanReadNames
+                ? await ActiveNames.FindAsync(db, held, services.Tenant.GetJurisdictionId(), cancellationToken)
+                : null;
+            copy = read is null
+                ? throw FieldContact.Invalid($"The person on the {source.Noun} is not shown to you, so you cannot record its stop.")
+                : await ReportPersonRules.CaptureAsync(db, read, me, cancellationToken);
+        }
+        if (copy.IsBusiness || name?.NameType == NameTypes.Business)
             throw FieldContact.Invalid($"The {source.Noun} names a business, which cannot be the driver of a stop.");
         return new FieldContactPersonInput { Role = FieldContactPersonRole.Driver, NameId = name?.Id, Snapshot = copy, VehicleNumber = vehicleNumber };
     }
@@ -284,8 +294,7 @@ public sealed class StopContactHandlers(FieldContactServices services, OfficersO
         var settings = await services.SettingsAsync(contact, cancellationToken);
         if (!contact.Links.Any(l => l.RecordType == source.RecordType && l.RecordId == source.Id))
         {
-            await StopRecords.EnsureMayTieAsync(db, source.RecordType, source.Id, contact.Id, cancellationToken);
-            await StopRecords.TouchAsync(db, source.RecordType, source.Id, cancellationToken);
+            await StopRecords.HoldForStopAsync(db, source.RecordType, source.Id, contact.Id, cancellationToken);
             var held = contact.IsLocked && contact.LockedByUserId == services.Tenant.GetUserId();
             if (!held)
                 contact.AcquireLock(services.Modification, await LockTimeoutResolver.ResolveAsync(db, contact.AgencyId, cancellationToken));
@@ -295,7 +304,7 @@ public sealed class StopContactHandlers(FieldContactServices services, OfficersO
             await db.SaveChangesAsync(cancellationToken);
         }
         return new StopContactSavedDto(FieldContactRules.Saved(contact, settings), contact.ContactStatus == FieldContactStatus.Draft
-            ? contact.MissingForSubmit(await services.RulesAsync(contact, settings, cancellationToken))
+            ? await FieldContactRules.MissingAsync(db, contact, settings, cancellationToken)
             : []);
     }
 }

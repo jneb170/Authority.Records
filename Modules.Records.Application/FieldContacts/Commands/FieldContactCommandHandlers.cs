@@ -78,7 +78,7 @@ public sealed class UpdateFieldContactHandler(FieldContactServices services, Off
         var wasStop = contact.Kind == FieldContactKind.MotorVehicleStop;
         var changed = contact.Update(details, await services.RulesAsync(contact, settings, cancellationToken), request.Reason, services.Modification);
         if (!wasStop)
-            await StopRecords.EnsureNoOtherAsync(services.Db, contact, cancellationToken);
+            await StopRecords.HoldForStopAsync(services.Db, contact, cancellationToken);
         if (request.Details.Officers is { } desired)
             await SetOfficersAsync(contact, authority, desired, request.Reason,
                 changed.Contains(FieldContact.TimePart) || changed.Contains(FieldContact.PeoplePart), cancellationToken);
@@ -172,10 +172,7 @@ public sealed class FieldContactLinkHandlers(FieldContactServices services) :
         if (contact.AddLink(request.RecordType, request.RecordId, request.Reason, services.Modification))
         {
             if (contact.Kind == FieldContactKind.MotorVehicleStop)
-            {
-                await StopRecords.EnsureMayTieAsync(services.Db, request.RecordType, request.RecordId, contact.Id, cancellationToken);
-                await StopRecords.TouchAsync(services.Db, request.RecordType, request.RecordId, cancellationToken);
-            }
+                await StopRecords.HoldForStopAsync(services.Db, request.RecordType, request.RecordId, contact.Id, cancellationToken);
             await services.Db.SaveChangesAsync(cancellationToken);
         }
         return FieldContactRules.Saved(contact, await services.SettingsAsync(contact, cancellationToken));
@@ -235,8 +232,8 @@ public sealed class FieldContactDeletionHandlers(FieldContactServices services) 
     {
         var contact = await FieldContactRules.FindAsync(services.Db, request.FieldContactId, cancellationToken, includeDeleted: true);
         contact.Restore(services.Tenant.GetUserId());
-        // Another stop may have been recorded since for the citation or arrest it is tied to.
-        await StopRecords.EnsureNoOtherAsync(services.Db, contact, cancellationToken);
+        // Another stop may have been recorded since for the citation or arrest it is tied to, or that record may say there was none.
+        await StopRecords.HoldForStopAsync(services.Db, contact, cancellationToken);
         await services.Db.SaveChangesAsync(cancellationToken);
         return FieldContactRules.Saved(contact, await services.SettingsAsync(contact, cancellationToken));
     }

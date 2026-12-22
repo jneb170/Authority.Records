@@ -69,7 +69,7 @@ query from the user's permissions and scopes. Read the class comment (7-48) firs
 | 518-594 | `AllOf` (523), `CanReadOwner` (535), `CanSeeDeletedOwner` (554), owner-type lists, `DeletedRecordTypes` (595) | System-mode snapshot (everything allowed); owner-type checks for notes, narratives and the like. |
 | 610-659 | `ReadScopes`, `RestrictedQualification`, `ScopeUnits`, `RecordUnitSources` | Records the snapshot holds. |
 
-## `Shared.Infrastructure/Persistence/RecordRestrictionStamper.cs` (1,432 lines)
+## `Shared.Infrastructure/Persistence/RecordRestrictionStamper.cs` (1,444 lines)
 
 `internal static class`. Keeps record restrictions (Juvenile flag and the rest) and access grants current inside the
 save that changes them, in that save's transaction: if it fails the save fails, so no record is committed visible
@@ -79,14 +79,14 @@ it). It reads past every query filter (it decides, it never shows).
 | Lines | Member | What it is |
 |---|---|---|
 | 30-125 | class comment, `Touched` (33) | What a save touched: incidents, arrests, citations, field contacts, names, narratives, and which parts a user took. |
-| **141-279** | **`Collect`** | **Before the save:** walks the change tracker and notes every record touched directly or through a subject (person on the report or the contact, arrestee, offender, link, a name's birth date, merge or relink). |
-| **300-348** | **`ApplyAsync`** | **After the save:** expand to linked records (`ExpandAsync` 590, `AddLinkedAsync` 635), recompute the flags (`StampAsync` 721), audit each flag change (`AuditRow` 1116; a court order's are counted, `AuditCounts` 1105), write grants (`GrantWriter` 1145). |
-| 357-461 | `AuditGrants`, `GrantRow`, `GrantPart`, `WithOrigin` | Audit rows for grants. |
-| 464-583 | `EverythingAsync` (464), `SyncAccessListGrantsAsync` (503), `BackfillContributorsAsync` (538) | Recompute for every record (a juvenile-age or role change); access-list sync; backfill. |
-| 666-765 | `RulesAsync` (666), `AroundUtc`, `OccurrenceDates`, `StampAsync` (721) | The agency's juvenile age and restricting roles; flag recompute. |
-| 772-885 | `RecordFacts`, `FactsCache` (778), `EndOrphanedListsAsync` (815), `LockRecordsAsync` (871) | Per-record facts the rules read; ending access lists a record no longer needs. |
-| 890-1098 | `JuvenileIncidentsAsync` (890), `JuvenileArrestsAsync` (964), `JuvenileCitationsAsync` (1003), `JuvenileFieldContactsAsync` (1038), `BirthsAsync` (1073), `NibrsAgeHigh` (1084), `NarrativeOwnersAsync` (1087) | The Juvenile rule per record type. |
-| 1145-1431 | `GrantWriter` (1145): `EnsureAsync` 1163, `SeenBeforeAsync` 1181, `AddAuthorsAsync` 1253, `SyncCaseGrantsAsync` 1294, `SyncOfficerGrantsAsync` 1376 | Author, contributor, case investigator or task-assignee, and reporting- or arresting-officer (post-MVP item 1) grants. |
+| **151-291** | **`Collect`** | **Before the save:** walks the change tracker and notes every record touched directly or through a subject (person on the report or the contact, arrestee, offender, link, a name's birth date, merge or relink). |
+| **312-360** | **`ApplyAsync`** | **After the save:** expand to linked records (`ExpandAsync` 602, `AddLinkedAsync` 647), recompute the flags (`StampAsync` 733), audit each flag change (`AuditRow` 1128; a court order's are counted, `AuditCounts` 1117), write grants (`GrantWriter` 1157). |
+| 369-473 | `AuditGrants`, `GrantRow`, `GrantPart`, `WithOrigin` | Audit rows for grants. |
+| 476-595 | `EverythingAsync` (476), `SyncAccessListGrantsAsync` (515), `BackfillContributorsAsync` (550) | Recompute for every record (a juvenile-age or role change); access-list sync; backfill. |
+| 678-777 | `RulesAsync` (678), `AroundUtc`, `OccurrenceDates`, `StampAsync` (733) | The agency's juvenile age and restricting roles; flag recompute. |
+| 784-897 | `RecordFacts`, `FactsCache` (790), `EndOrphanedListsAsync` (827), `LockRecordsAsync` (883) | Per-record facts the rules read; ending access lists a record no longer needs. |
+| 902-1110 | `JuvenileIncidentsAsync` (902), `JuvenileArrestsAsync` (976), `JuvenileCitationsAsync` (1015), `JuvenileFieldContactsAsync` (1050), `BirthsAsync` (1085), `NibrsAgeHigh` (1096), `NarrativeOwnersAsync` (1099) | The Juvenile rule per record type. |
+| 1157-1443 | `GrantWriter` (1157): `EnsureAsync` 1175, `SeenBeforeAsync` 1193, `AddAuthorsAsync` 1265, `SyncCaseGrantsAsync` 1306, `SyncOfficerGrantsAsync` 1388 | Author, contributor, case investigator or task-assignee, and reporting- or arresting-officer (post-MVP item 1) grants. |
 
 ## Also read before changing one of these
 

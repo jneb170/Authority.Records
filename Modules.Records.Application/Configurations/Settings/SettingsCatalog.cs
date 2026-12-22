@@ -915,8 +915,8 @@ public static class SettingsCatalog
             Area = SettingAreas.FieldContacts,
             Title = "Field contacts a supervisor reviews",
             Description = "Which submitted field contacts go to the review queue. A contact waiting for review is complete and can be " +
-                          "seen and counted like any other: a review is a check, not an approval. A notable stop is one with a search, " +
-                          "force or an arrest.",
+                          "seen and counted like any other: a review is a check, not an approval. A stop's search, force or arrest is " +
+                          "read from its stop data, so where the state has none recorded, choose every motor vehicle stop to have stops reviewed.",
             Kind = SettingKind.Choice,
             AllowedValues = Choices((FieldContactReviewModes.None, "None"),
                                     (FieldContactReviewModes.DetentionsAndNotableStops, "Detentions, and stops with a search, force or an arrest"),

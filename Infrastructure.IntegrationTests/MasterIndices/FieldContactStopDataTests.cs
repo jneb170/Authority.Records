@@ -106,13 +106,27 @@ public sealed class FieldContactStopDataTests : FieldContactHarness
         Assert.NotNull((await Send(new GetFieldContactOptionsQuery())).StopData);
         Assert.Contains(await Send(new GetCitationIssueProblemsQuery(citation)) ?? [], p => p.Code == CitationIssueRequirements.StopData);
 
+        bool SendsNotableStops(FieldContactOptionsDto options) => options.Kinds.Single(k => k.Value == FieldContactKind.MotorVehicleStop).GoesToReviewWhenNotable;
+        Assert.True(SendsNotableStops(await Send(new GetFieldContactOptionsQuery())));
+
         await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        // With no stop data nothing says that a stop is a notable one.
+        Assert.False(SendsNotableStops(await Send(new GetFieldContactOptionsQuery())));
         Assert.Null((await Send(new GetFieldContactOptionsQuery())).StopData);
         Assert.Null((await Send(new GetFieldContactByIdQuery(recorded)))!.StopData);
         Assert.Equal("Your agency's state does not ask for stop data.",
             (await RefusedAsync("field-contact.invalid", () => RecordAsync(recorded, StopAnswers()))).Message);
         await RefusedAsync("field-contact.invalid", () => FromAsync(Citation, citation, Details()));
+        async Task<long> NumbersTakenAsync()
+        {
+            await using var db = CreateDb();
+            return await db.AgencySequenceCounters.IgnoreQueryFilters().SumAsync(c => c.NextValue);
+        }
+        var numbers = await NumbersTakenAsync();
         await RefusedAsync(StopRecords.AnswerCode, () => CitationAsync(fromStop: true));
+        var suspect = await CreateNameAsync("Sample", "Jordan");
+        await RefusedAsync(StopRecords.AnswerCode, () => ArrestAsync(suspect, fromStop: true));
+        Assert.Equal(numbers, await NumbersTakenAsync());
         await RefusedAsync(StopRecords.AnswerCode, () => AnswerAsync(citation, false));
 
         // Nothing is missing there, and nothing Texan is said.
@@ -357,6 +371,30 @@ public sealed class FieldContactStopDataTests : FieldContactHarness
     }
 
     [Fact]
+    public async Task A_contact_does_not_become_a_stop_nor_a_deleted_one_come_back_on_a_citation_that_says_it_came_from_none()
+    {
+        var no = await CitationAsync(fromStop: false);
+        var detention = await CreateAsync(await EntryAsync(FieldContactKind.Detention, Basis));
+        await LinkAsync(detention.Id, Citation, no);
+        await RefusedAsync(StopRecords.AnswerCode, async () => await SaveAsync(detention.Id, await StopEntryAsync()));
+
+        // Answered "no" while its stop is deleted, which it may be.
+        var (citation, _, _) = await CitedAsync();
+        var stop = (await FromAsync(Citation, citation, Details())).Contact.Id;
+        As(Supervisor);
+        await Send(new SoftDeleteFieldContactCommand(stop, "Another car"));
+        As(Officer);
+        await AnswerAsync(citation, false);
+        As(Supervisor);
+        await RefusedAsync(StopRecords.AnswerCode, () => Send(new RestoreFieldContactCommand(stop)));
+        As(Officer);
+        await AnswerAsync(citation, true);
+        As(Supervisor);
+        await Send(new RestoreFieldContactCommand(stop));
+        Assert.False((await StoredAsync(stop)).IsDeleted);
+    }
+
+    [Fact]
     public async Task One_stop_is_tied_by_its_number_to_the_arrest_too_when_its_result_includes_one()
     {
         var (citation, defendant, _) = await CitedAsync();
@@ -451,7 +489,10 @@ public sealed class FieldContactStopDataTests : FieldContactHarness
         Assert.Equal((null, false), (before.FromMotorVehicleStop, before.StopDataMissing));
         async Task<bool> AsksAsync() => (await Send(new GetCitationIssueProblemsQuery(citation)))!.Any(p => p.Code == CitationIssueRequirements.StopData);
         Assert.True(await AsksAsync());
+        // Recording the stop does not answer for the officer, and the requirement is the answer and the stop's data (A4).
         await FromAsync(Citation, citation, Details());
+        Assert.True(await AsksAsync());
+        await AnswerAsync(citation, true);
         Assert.False(await AsksAsync());
 
         // "No" answers the requirement as well.
@@ -516,6 +557,77 @@ public sealed class FieldContactStopDataTests : FieldContactHarness
         var arrest = await ArrestAsync(child, fromStop: true);
         var juvenile = await FromAsync(Arrest, arrest, Details("Arrest") with { Vehicle = Typed, LocationId = await CreateLocationAsync() });
         Assert.True((await FlagsAsync(juvenile.Contact.Id)).HasFlag(RecordRestrictions.Juvenile));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_stop_is_a_juveniles_when_only_the_records_copy_or_only_the_name_record_says_the_driver_is_a_child(bool ageOnTheCopy)
+    {
+        var child = await CreateNameAsync("Young", "Sam", dob: new DateTime(2012, 1, 1));
+        var arrest = await ArrestAsync(child, fromStop: true);
+        await using (var db = CreateDb())
+        {
+            if (ageOnTheCopy)
+                await db.Names.Where(n => n.Id == child).ExecuteUpdateAsync(s => s.SetProperty(n => n.DateOfBirth, (DateTime?)null));
+            else
+                await db.ArrestNameSnapshots.Where(n => n.ArrestId == arrest).ExecuteUpdateAsync(s => s.SetProperty(n => n.DateOfBirth, (DateTime?)null));
+        }
+        var place = await CreateLocationAsync();
+        // Also when the user does not read the name index: the stop then names someone who is not shown to them.
+        if (!ageOnTheCopy)
+            ActWith(new HashSet<string>(RolePermissions.For(RoleNames.Officer).Except([Permissions.NameRead])));
+        var stop = (await FromAsync(Arrest, arrest, Details("Arrest") with { Vehicle = Typed, LocationId = place })).Contact.Id;
+
+        Assert.True((await FlagsAsync(stop)).HasFlag(RecordRestrictions.Juvenile));
+        var driver = Assert.Single((await StoredAsync(stop)).Persons);
+        Assert.Equal((child, "Young"), (driver.NameId!.Value, driver.Snapshot!.LastOrBusinessName));
+        var shown = Assert.Single((await Send(new GetFieldContactByIdQuery(stop)))!.Persons);
+        Assert.Equal(ageOnTheCopy ? (child, false) : ((Guid?)null, true), (shown.NameId, shown.NameHidden));
+    }
+
+    [Fact]
+    public async Task Tying_a_stop_to_a_citation_is_no_part_in_the_citation_that_outlives_its_later_restriction()
+    {
+        var (citation, _, _) = await CitedAsync(fromStop: null);
+        As(Colleague);
+        var stop = await DraftStopAsync();
+        await RecordAsync(stop, StopAnswers("Citation"));
+        await LinkAsync(stop, Citation, citation);
+        await UnlinkAsync(stop, Citation, citation);
+        Assert.NotNull(await Send(new GetCitationByIdQuery(citation)));
+
+        As(Supervisor);
+        await RestrictAsync(RestrictableRecordTypes.Citation, citation);
+        As(Colleague);
+        Assert.Null(await Send(new GetCitationByIdQuery(citation)));
+        // The officer who wrote it still sees it.
+        As(Officer);
+        Assert.NotNull(await Send(new GetCitationByIdQuery(citation)));
+    }
+
+    [Fact]
+    public async Task What_a_draft_is_missing_does_not_say_that_a_hidden_citation_is_linked()
+    {
+        const string Asked = "Give the legal basis for the stop, or link the citation it led to.";
+        var (citation, _, _) = await CitedAsync();
+        As(Colleague);
+        var stop = await DraftStopAsync(StopAnswers("Citation"), basis: null);
+        async Task<(int Links, bool Asks)> ShownAsync()
+        {
+            var shown = (await Send(new GetFieldContactByIdQuery(stop)))!;
+            return (shown.Links.Count, shown.Missing.Contains(Asked));
+        }
+        Assert.Equal((0, true), await ShownAsync());
+        await LinkAsync(stop, Citation, citation);
+        Assert.Equal((1, false), await ShownAsync());
+
+        As(Supervisor);
+        await RestrictAsync(RestrictableRecordTypes.Citation, citation);
+        As(Colleague);
+        Assert.Equal((0, true), await ShownAsync());
+        // It counts all the same.
+        Assert.Equal(FieldContactStatus.Submitted, (await SubmitAsync(stop)).Status);
     }
 
     [Fact]

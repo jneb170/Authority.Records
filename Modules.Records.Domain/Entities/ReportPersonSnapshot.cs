@@ -44,8 +44,7 @@ public sealed class ReportPersonSnapshot
     }
 
     /// <summary>
-    /// The person as a citation's own copy of its defendant has them, for a stop recorded from it with no name record to copy
-    /// (roadmap 1.17, A5).
+    /// The person as a citation's own copy of its defendant has them, for a stop recorded from it (roadmap 1.17, A5).
     /// </summary>
     public static ReportPersonSnapshot Of(CitationNameSnapshot s, Guid capturedByUserId)
     {

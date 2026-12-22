@@ -111,7 +111,7 @@ public sealed record FieldContactOptionsDto(
     StopDataOptionsDto? StopData);
 
 /// <param name="GoesToReview">Every submitted contact of the kind waits for a reviewer.</param>
-/// <param name="GoesToReviewWhenNotable">Of the motor vehicle stops, those with a search, force or an arrest do (A7 c).</param>
+/// <param name="GoesToReviewWhenNotable">Of the motor vehicle stops, those whose stop data has a search, force or an arrest do (A7 c).</param>
 public sealed record FieldContactKindOptionDto(FieldContactKind Value, bool NeedsLegalBasis, bool GoesToReview, bool GoesToReviewWhenNotable);
 
 /// <summary>
@@ -228,7 +228,7 @@ public sealed record FieldContactDto
     /// <summary>The stop data of a motor vehicle stop; null where none is recorded, and where the agency's state asks for none.</summary>
     public FieldContactStopDataDto? StopData { get; init; }
 
-    /// <summary>What a draft still needs before it is submitted, a sentence each.</summary>
+    /// <summary>What a draft still needs before it is submitted, a sentence each, as far as the reader is shown its links.</summary>
     public required IReadOnlyList<string> Missing { get; init; }
 
     public required IReadOnlyList<FieldContactPersonDto> Persons { get; init; }
