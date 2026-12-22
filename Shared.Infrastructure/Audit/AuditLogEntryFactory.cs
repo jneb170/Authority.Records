@@ -248,6 +248,19 @@ internal static partial class AuditLogEntryFactory
     /// The settings the application writes beside a change of another (roadmap 1.11, D27), said as what they mean: a change that waits, and
     /// the states whose evidence rules still apply. Null for any other key.
     /// </summary>
+    /// <summary>
+    /// The evidence retention rules a save changed, each from what it was; null for any other setting, or where none changed. The stored
+    /// value names all twelve, and two of them side by side are longer than a message (the payload holds both).
+    /// </summary>
+    private static string? RetentionRulesChanged(AgencyConfigurationSetDomainEvent set)
+    {
+        if (set.Key != ConfigurationKeys.EvidenceRetentionRules)
+            return null;
+        var (was, now) = (EvidenceRetentionRules.FromSetting(set.PreviousValue), EvidenceRetentionRules.FromSetting(set.Value));
+        var changed = EvidenceRetentionRules.Names.Where(n => was[n] != now[n]).Select(n => $"{n} from {was[n]} to {now[n]}").ToList();
+        return changed.Count == 0 ? null : string.Join(", ", changed);
+    }
+
     private static string? DescribeKeptByTheApplication(string key, string value, string by)
     {
         if (SettingWaits.WaitsFor(key) is { } setting && WaitingChange.Find(value) is { } waiting)
@@ -478,6 +491,9 @@ internal static partial class AuditLogEntryFactory
             var by = set.Imported ? " By import of a configuration file." : string.Empty;
             if (DescribeKeptByTheApplication(set.Key, set.Value, by) is { } kept)
                 return new AuditLogMetadata("Warning", "Configuration", "Updated", kept);
+            if (RetentionRulesChanged(set) is { } rules)
+                return new AuditLogMetadata(set.PreviousValue is null && !set.Restored ? "Information" : "Warning", "Configuration",
+                    set.PreviousValue is null && !set.Restored ? "Created" : "Updated", Truncate($"Configuration {set.Key} changed: {rules}.{by}", AuditMessageMaxLength));
             if (set.Restored)
                 return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} set to \"{set.Value}\" (was the default).{by}");
             return set.PreviousValue is null

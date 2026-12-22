@@ -164,7 +164,9 @@ public sealed class EvidenceSettingWaitFlowTests : MasterIndexHarness, IDisposab
     public async Task Going_back_to_a_looser_default_waits_whether_reset_or_deleted(bool reset)
     {
         Task Remove(string key) => reset ? Send(new ResetAgencySettingCommand(key)) : Send(new DeleteAgencyConfigurationCommand(key));
-        await SetAsync(Rules, "General=ReportClosed:400");
+        await SetAsync(Rules, "General=ReportClosed:400,ForDestruction=Intake:5");
+        // The rules that changed and no other: a stored value names all twelve.
+        Assert.Contains($"Configuration {Rules} changed: General from ReportClosed:90 to ReportClosed:400, ForDestruction from Intake:0 to Intake:5.", await AuditAsync());
         await Remove(Rules);
         Assert.Contains("General=ReportClosed:400", await StoredAsync(Rules));
         AssertWaitsThirtyDays(await StoredAsync(ConfigurationKeys.EvidenceRetentionRulesPending), null);

@@ -166,8 +166,7 @@ public sealed class TakeEvidenceInHandler(
         var copy = entry.Snapshot?.Copy() ?? await CurrentCopyAsync(entry.PropertyItemId, actor.UserId, cancellationToken);
         var category = await EvidenceItemRules.PicklistCodeAsync(db, agencyId, PicklistTypes.EvidenceCategory, request.CategoryCode,
             "evidence.category", "Choose the item's category from the agency's evidence categories.", cancellationToken);
-        var mapping = EvidenceCategoryClasses.FromSetting(settings.Effective(ConfigurationKeys.EvidenceCategoryClasses));
-        var retentionClass = EvidenceRetentionClasses.AtIntake(EvidenceCategoryClasses.ClassOf(mapping, category), copy.PropertyDescriptionCode,
+        var retentionClass = EvidenceRetentionClasses.AtIntake(EvidenceCategoryClasses.ClassOf(settings.EvidenceCategoryMapping, category), copy.PropertyDescriptionCode,
             hasFirearmFields: copy.GunTypeCode is not null || copy.GunMakeCode is not null || copy.Caliber is not null || copy.BarrelLength is not null,
             hasDrugLines: entry.DrugLines.Count > 0);
         var stateRules = EvidenceStateRules.For(settings.State, await RecordedStolenAsync(agencyId, entry.PropertyItemId, cancellationToken));

@@ -913,18 +913,19 @@ public sealed partial class EvidenceHoldFlowTests : MasterIndexHarness, IDisposa
             Assert.Equal(EvidenceReportGuard.Code, (await Assert.ThrowsAsync<DomainException>(end)).Code);
         Assert.Equal(before, await HoldsAsync(held));
 
-        // Off an incident with nothing in evidence, and off this one once its prosecution is recorded as concluded.
+        // Off an incident with nothing in evidence. Off this one not even once its prosecution is recorded as concluded: the days the
+        // evidence is still kept count from that (PR 4b).
         await SaveArrestAsync(arrest, elsewhere);
         AsCommander();
         await ConcludeAsync(InvolvementOwnerTypes.Arrest, arrest);
         AsCommander(Permissions.EvidenceHold);
-        await SaveArrestAsync(arrest, held.Incident);
+        Assert.Equal(EvidenceReportGuard.Code, (await Assert.ThrowsAsync<DomainException>(() => SaveArrestAsync(arrest, held.Incident))).Code);
 
         // Someone who may release a hold takes a citation off the wrong incident.
         AsCommander();
         await SaveCitationAsync(citation, held.Incident);
         Assert.Empty(await HoldsAsync(held));
-        // And is on record for it, which the approver of a disposition may not be (D15); the arrest's was concluded before.
+        // And is on record for it, which the approver of a disposition may not be (D15).
         await using var db = CreateDb();
         var ended = Assert.Single(await db.EvidenceHoldReleases.Where(r => r.Kind == EvidenceHoldReleaseKind.LinkEnded).ToListAsync());
         Assert.Equal((held.Item, InvolvementOwnerTypes.Citation, citation, Commander, "Commander Osei"),

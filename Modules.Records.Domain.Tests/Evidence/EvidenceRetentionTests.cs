@@ -72,7 +72,8 @@ public sealed class EvidenceRetentionTests
     {
         Assert.Equal(
             [
-                new EvidenceRetentionFloor(EvidenceRetentionClasses.Biological, null, "Code of Criminal Procedure art. 38.43(c)"),
+                new EvidenceRetentionFloor(EvidenceRetentionClasses.Biological, null,
+                    "Code of Criminal Procedure art. 38.43(c), and art. 38.50(c) for the blood or urine of an intoxication case"),
                 new EvidenceRetentionFloor(EvidenceRetentionClasses.SexualAssaultKit, 40, "Code of Criminal Procedure art. 38.43(c-1)"),
             ],
             Texas);
@@ -95,6 +96,24 @@ public sealed class EvidenceRetentionTests
     [InlineData("SexualAssaultKit", "ReportClosed:90", true)]
     public void A_floor_refuses_a_rule_that_is_looser_on_its_own_count(string retentionClass, string rule, bool allowed)
         => Assert.Equal(allowed, Texas.Single(f => f.RetentionClass == retentionClass).Allows(Rule(rule)));
+
+    [Theory]
+    [InlineData("SexualAssaultKit=SexualAssaultKit,BiologicalSample=Biological,BloodOrUrineKit=Biological,Firearm=General", null)]
+    // A kit may be kept as what time never frees; the other way round, forty years are less.
+    [InlineData("sexualassaultkit=Biological,BiologicalSample=Biological,BloodOrUrineKit=Biological", null)]
+    [InlineData("SexualAssaultKit=SexualAssaultKit,BiologicalSample=SexualAssaultKit,BloodOrUrineKit=Drugs", "BiologicalSample,BloodOrUrineKit")]
+    [InlineData("None", "BiologicalSample,BloodOrUrineKit,SexualAssaultKit")]
+    public void A_mapping_leaves_the_starter_categories_the_law_keeps_in_a_class_it_keeps(string value, string? under)
+    {
+        var mapping = EvidenceCategoryClasses.FromSetting(value);
+        Assert.Equal(under?.Split(',') ?? [], EvidenceCategoryClasses.UnderAFloor(mapping, Texas).Select(u => u.Category));
+        Assert.Same(mapping, EvidenceCategoryClasses.AtLeast(mapping, NoFloors));
+        var raised = EvidenceCategoryClasses.AtLeast(mapping, Texas);
+        Assert.Empty(EvidenceCategoryClasses.UnderAFloor(raised, Texas));
+        // Only those categories move.
+        foreach (var (category, _) in EvidenceCategoryClasses.Default.Where(d => under is null || !under.Split(',').Contains(d.Category)))
+            Assert.Equal(EvidenceCategoryClasses.ClassOf(mapping, category), EvidenceCategoryClasses.ClassOf(raised, category));
+    }
 
     [Fact]
     public void A_stored_rule_under_a_floor_is_raised_to_it_and_the_rest_is_left()

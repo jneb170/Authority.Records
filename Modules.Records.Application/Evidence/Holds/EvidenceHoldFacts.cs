@@ -416,8 +416,10 @@ internal static class EvidenceHoldFacts
     /// its case or its filings. Each item with each report that holds it so. A report's own items it holds without a link. An item held
     /// through another link as well still counts.
     /// </summary>
+    /// <param name="orCounted">With the items no longer held through the link whose days count from what ended there (PR 4b, D12): without
+    /// the link the day would come sooner, as it would have before the end was recorded.</param>
     internal static async Task<IReadOnlyList<(Guid ItemId, string SourceType, Guid SourceId)>> ThroughLinksAsync(IApplicationDbContext db,
-        IReadOnlyCollection<Guid> reportIds, IReadOnlyCollection<Guid> incidentIds, CancellationToken cancellationToken)
+        IReadOnlyCollection<Guid> reportIds, IReadOnlyCollection<Guid> incidentIds, bool orCounted, CancellationToken cancellationToken)
     {
         var ends = reportIds.Concat(incidentIds).ToList();
         var agencyId = db.Access.AgencyId;
@@ -431,10 +433,13 @@ internal static class EvidenceHoldFacts
         var property = items.Keys.ToList();
         listed = listed.Where(p => property.Contains(p.PropertyItemId));
         var entries = (await listed.Select(p => new { p.PropertyItemId, p.OwnerId }).ToListAsync(cancellationToken)).ToHashSet();
-        var holds = await Derived(db, listed).Where(h => ends.Contains(h.SourceId))
-            .Select(h => new { h.PropertyItemId, h.SourceType, h.SourceId }).Distinct().ToListAsync(cancellationToken);
+        var holds = (await Derived(db, listed).Where(h => ends.Contains(h.SourceId))
+                .Select(h => new { h.PropertyItemId, h.SourceType, h.SourceId }).Distinct().ToListAsync(cancellationToken))
+            .Select(h => (h.PropertyItemId, SourceType: h.SourceType.ToString(), h.SourceId));
+        if (orCounted)
+            holds = holds.Concat(await EvidenceEligibility.CountedAsync(db, listed, ends, cancellationToken)).Distinct();
         return holds.Where(h => !entries.Contains(new { h.PropertyItemId, OwnerId = h.SourceId }))
-            .Select(h => (items[h.PropertyItemId], h.SourceType.ToString(), h.SourceId)).ToList();
+            .Select(h => (items[h.PropertyItemId], h.SourceType, h.SourceId)).ToList();
     }
 
     /// <summary>When an incident's case first went to the prosecutor, or null: until then it has no prosecution to conclude.</summary>

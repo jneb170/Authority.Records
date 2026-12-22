@@ -354,6 +354,30 @@ public static class EvidenceCategoryClasses
     public static IReadOnlyList<(string Category, string Class)> FromSetting(string? value) =>
         value is not null && TryParse(value, out var mapping, out _) ? mapping : Default;
 
+    /// <summary>
+    /// The starter categories <paramref name="mapping"/> takes out from under the law (D18), each with the floor of the class it starts in:
+    /// a kit called general evidence would be free 90 days after its report closed. One may still go to a class that time never frees.
+    /// A category of the agency's own says nothing of what it holds, so the law is the agency's to follow there.
+    /// </summary>
+    public static IReadOnlyList<(string Category, EvidenceRetentionFloor Floor)> UnderAFloor(
+        IReadOnlyList<(string Category, string Class)> mapping, IReadOnlyList<EvidenceRetentionFloor> floors) =>
+        Default.SelectMany(start => floors.Where(f => f.RetentionClass == start.Class), (start, floor) => (start.Category, Floor: floor))
+            .Where(s => ClassOf(mapping, s.Category) is var given && given != s.Floor.RetentionClass
+                        && !floors.Any(f => f.RetentionClass == given && f.YearsFromIntake is null))
+            .DistinctBy(s => s.Category)
+            .ToList();
+
+    /// <summary><paramref name="mapping"/> with each category of <see cref="UnderAFloor"/> back in the class it starts in.</summary>
+    public static IReadOnlyList<(string Category, string Class)> AtLeast(
+        IReadOnlyList<(string Category, string Class)> mapping, IReadOnlyList<EvidenceRetentionFloor> floors)
+    {
+        var under = UnderAFloor(mapping, floors);
+        return under.Count == 0
+            ? mapping
+            : [.. mapping.Where(p => !under.Any(u => string.Equals(u.Category, p.Category, StringComparison.OrdinalIgnoreCase))),
+                .. under.Select(u => (u.Category, u.Floor.RetentionClass))];
+    }
+
     /// <summary>The class <paramref name="mapping"/> gives <paramref name="category"/>; <see cref="EvidenceRetentionClasses.General"/> when unmapped.</summary>
     public static string ClassOf(IReadOnlyList<(string Category, string Class)> mapping, string? category)
         => mapping.FirstOrDefault(p => string.Equals(p.Category, category?.Trim(), StringComparison.OrdinalIgnoreCase)).Class

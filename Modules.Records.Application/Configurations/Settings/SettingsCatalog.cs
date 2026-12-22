@@ -849,12 +849,22 @@ public static class SettingsCatalog
                           "commas; a category not listed is General. The class decides an item's intake witness, retention and legal " +
                           "floors; an item's own facts (a firearm, drugs) can raise it whatever its category says. A category that " +
                           "leaves a class, or joins one that could free its items sooner, does so 30 days after the change; any other " +
-                          "change applies at once. Needs evidence.manage as well.",
+                          "change applies at once. Where the state's law keeps a class, the starter categories in it stay there. " +
+                          "Needs evidence.manage as well.",
             Kind = SettingKind.Structured,
             AllowedValues = EvidenceRetentionClasses.All.Select(c => new SettingChoice(c, EvidenceRetentionClasses.Label(c))).ToList(),
             DefaultFor = _ => EvidenceCategoryClasses.DefaultValue,
             ToCanonical = v => EvidenceCategoryClasses.TryParse(v, out var mapping, out _) ? EvidenceCategoryClasses.Write(mapping) : v,
             Check = v => EvidenceCategoryClasses.TryParse(v, out _, out var error) ? null : $"{ConfigurationKeys.EvidenceCategoryClasses}: {error}",
+            CheckForAgency = (v, context) =>
+                EvidenceCategoryClasses.UnderAFloor(EvidenceCategoryClasses.FromSetting(v), context.State.EvidenceRetentionFloors) is { Count: > 0 } under
+                    ? $"{ConfigurationKeys.EvidenceCategoryClasses}: in {context.State.Name}, "
+                      + string.Join("; ", under.GroupBy(u => u.Floor).Select(g => $"{string.Join(" and ", g.Select(u => u.Category))} stay{(g.Count() == 1 ? "s" : "")} in the class {g.Key.RetentionClass}: {g.Key.Text}"))
+                      + "."
+                    : null,
+            LegalBasisFor = state => state.EvidenceRetentionFloors.Count == 0
+                ? null
+                : $"In {state.Name}, {string.Join("; ", state.EvidenceRetentionFloors.Select(f => f.Text))}.",
             ResolveWith = (stored, _state) => EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)),
             Loosening = new(ConfigurationKeys.EvidenceCategoryClassesPending, (from, to, settings) => EvidenceCategoryClasses.Write(
                 EvidenceCategoryClasses.WhileLooseningWaits(

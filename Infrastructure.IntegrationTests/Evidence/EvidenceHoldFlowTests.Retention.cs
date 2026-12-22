@@ -1,12 +1,19 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Records.Application.Arrests.Commands.AcquireArrestLock;
+using Modules.Records.Application.Arrests.Commands.SoftDeleteArrest;
+using Modules.Records.Application.Arrests.Commands.UnlinkArrestFromIncident;
+using Modules.Records.Application.Citations.Commands.AcquireCitationLock;
+using Modules.Records.Application.Citations.Commands.SoftDeleteCitation;
+using Modules.Records.Application.Citations.Commands.UnlinkCitationFromIncident;
 using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
@@ -160,6 +167,63 @@ public sealed partial class EvidenceHoldFlowTests
         Assert.Equal(-690, await EligibleInAsync(held));
     }
 
+    [Theory]
+    [InlineData("an arrest unlinked")]
+    [InlineData("an arrest deleted")]
+    [InlineData("a citation unlinked")]
+    [InlineData("a citation deleted")]
+    public async Task A_link_the_days_count_from_is_ended_only_by_who_may_release_a_hold_and_is_recorded(string how)
+    {
+        var held = await StoredItemAsync(await DropLockerAsync(), takenInDaysAgo: 900, closedDaysAgo: 800);
+        var isArrest = how.Contains("arrest", StringComparison.Ordinal);
+        var report = isArrest ? await ArrestAsync(held.Incident) : await CitationAsync(held.Incident);
+        if (isArrest)
+            await BackdateArrestAsync(report);
+        else
+            await using (var db = CreateDb())
+            {
+                var issued = DaysAgo(850);
+                await db.Citations.Where(c => c.Id == report).ExecuteUpdateAsync(s => s.SetProperty(c => c.IssueDate, issued));
+            }
+        await ConcludeAsync(isArrest ? InvolvementOwnerTypes.Arrest : InvolvementOwnerTypes.Citation, report, Today().AddDays(-1));
+        Assert.Equal(89, await EligibleInAsync(held)); // nothing holds it any more, and its days run from yesterday
+        await (isArrest ? Send(new AcquireArrestLockCommand(report)) : (Task)Send(new AcquireCitationLockCommand(report)));
+        Func<Task> end = how switch
+        {
+            "an arrest unlinked" => () => Send(new UnlinkArrestFromIncidentCommand(report, held.Incident)),
+            "an arrest deleted" => () => Send(new SoftDeleteArrestCommand(report)),
+            "a citation unlinked" => () => Send(new UnlinkCitationFromIncidentCommand(report, held.Incident)),
+            _ => () => Send(new SoftDeleteCitationCommand(report)),
+        };
+
+        AsCommander(Permissions.EvidenceHold);
+        Assert.Equal(EvidenceReportGuard.Code, (await Assert.ThrowsAsync<DomainException>(end)).Code);
+        AsCommander();
+        Assert.Equal(89, await EligibleInAsync(held));
+
+        await end();
+        Assert.Equal(-710, await EligibleInAsync(held));
+        await using var read = CreateDb();
+        var ended = Assert.Single(await read.EvidenceHoldReleases.Where(r => r.Kind == EvidenceHoldReleaseKind.LinkEnded).ToListAsync());
+        Assert.Equal((held.Item, report, Commander), (ended.EvidenceItemId!.Value, ended.OwnerId!.Value, ended.RecordedByUserId));
+    }
+
+    [Fact]
+    public async Task The_day_a_report_closed_on_is_the_agencys_not_the_servers()
+    {
+        var held = await StoredItemAsync(await DropLockerAsync(), takenInDaysAgo: 400, closedDaysAgo: 90);
+        using var scope = Provider.CreateScope();
+        var zone = scope.ServiceProvider.GetRequiredService<IAgencyTimeZoneProvider>().GetTimeZone(AgencyA);
+        Assert.NotEqual(TimeSpan.Zero, zone.BaseUtcOffset);
+        foreach (var (daysAgo, hour, minute, left) in new[] { (90, 0, 0, 0), (90, 23, 59, 0), (89, 0, 0, 1), (89, 23, 59, 1) })
+        {
+            var at = TimeZoneInfo.ConvertTimeToUtc(Today().AddDays(-daysAgo).ToDateTime(new TimeOnly(hour, minute)), zone);
+            await using (var db = CreateDb())
+                await db.Incidents.Where(i => i.Id == held.Incident).ExecuteUpdateAsync(s => s.SetProperty(i => i.ClosedAtUtc, at));
+            Assert.Equal(left, await EligibleInAsync(held)); // the queue and the date agree on it (EligibleInAsync)
+        }
+    }
+
     [Fact]
     public async Task A_voided_reports_evidence_counts_from_its_release()
     {
@@ -228,6 +292,9 @@ public sealed partial class EvidenceHoldFlowTests
             await AlterItemAsync(held.Item, s => s.SetProperty(i => i.Status, status));
             Assert.NotNull(await EligibleInAsync(held, free: false));
         }
+        // One custodian has reported it missing, and nobody has confirmed it yet.
+        await AlterItemAsync(held.Item, s => s.SetProperty(i => i.Status, EvidenceStatus.InStorage).SetProperty(i => i.PendingMissingEventId, Guid.NewGuid()));
+        Assert.NotNull(await EligibleInAsync(held, free: false));
         // Once it is gone there is no day to tell.
         await AlterItemAsync(held.Item, s => s.SetProperty(i => i.Status, EvidenceStatus.Disposed));
         Assert.Null((await Send(new GetEvidenceHoldsQuery(held.Item)))!.Retention);
@@ -281,6 +348,34 @@ public sealed partial class EvidenceHoldFlowTests
         AsCommander();
         await SetStatusAsync<Incident>(secret, RecordStatus.Open);
         Assert.Equal((null, null, false), await DaysAsync());
+    }
+
+    [Fact]
+    public async Task A_kit_taken_in_after_a_move_to_Texas_is_kept_as_one_whatever_an_older_mapping_calls_it()
+    {
+        var drop = await DropLockerAsync();
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Firearm"));
+        await DueAsync(ConfigurationKeys.EvidenceCategoryClassesPending);
+        async Task<string> ClassAsync(string category)
+        {
+            var incident = await CreateIncidentAsync();
+            var entry = await EntryAsync(InvolvementOwnerTypes.Incident, incident, await PropertyAsync());
+            var taken = await Send(new TakeEvidenceInCommand(InvolvementOwnerTypes.Incident, incident, entry, EvidenceCustodyReason.Evidence,
+                category, new EvidenceValuesInput(1, "PaperBag", "S-1"), DropOffLocationId: drop));
+            await using var db = CreateDb();
+            return await db.EvidenceItems.Where(i => i.Id == taken.Id).Select(i => i.RetentionClass).SingleAsync();
+        }
+        Assert.Equal(EvidenceRetentionClasses.General, await ClassAsync(EvidenceCategories.SexualAssaultKit));
+
+        await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "TX"));
+        Assert.Equal(EvidenceRetentionClasses.SexualAssaultKit, await ClassAsync(EvidenceCategories.SexualAssaultKit));
+        Assert.Equal(EvidenceRetentionClasses.Biological, await ClassAsync(EvidenceCategories.BloodOrUrineKit));
+        Assert.Equal(EvidenceRetentionClasses.General, await ClassAsync(EvidenceCategories.Currency)); // the agency's own choice
+        var refused = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            Send(new SetAgencyConfigurationCommand(ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Firearm,SexualAssaultKit=General")));
+        Assert.Contains("SexualAssaultKit stays in the class SexualAssaultKit", refused.Message);
+        Assert.Contains("BiologicalSample and BloodOrUrineKit stay in the class Biological", refused.Message);
     }
 
     [Fact]

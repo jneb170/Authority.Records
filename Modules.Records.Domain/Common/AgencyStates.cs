@@ -159,14 +159,16 @@ public sealed record StateProfile(string Code)
     /// each is applied whatever is stored and whatever the item is held for. Texas, Code of Criminal Procedure art. 38.43, read on the
     /// statute text on 2026-12-06 and checked again on 2026-12-22: a sexual assault examination kit's contents not less than 40 years or
     /// until the limitation period has run, whichever is longer ((c-1)), the second half being the prosecutor's to attest (PR 5b); other
-    /// biological evidence until the limitation period or the sentence has run ((c)), which no count of days says. None where no such law
-    /// is on file.
+    /// biological evidence until the limitation period or the sentence has run ((c)), which no count of days says. Art. 38.50, read on
+    /// 2026-12-22, has the blood or urine of an intoxication case (Penal Code ch. 49) kept by how the case ends: two years or the
+    /// limitation period, whichever is longer, with no charge, the sentence after a conviction, and until an acquittal or a dismissal with
+    /// prejudice otherwise ((c)); it controls over art. 38.43 ((f)). None where no such law is on file.
     /// </summary>
     public IReadOnlyList<EvidenceRetentionFloor> EvidenceRetentionFloors => IsTexas ? TexasEvidenceRetentionFloors : [];
 
     private static readonly IReadOnlyList<EvidenceRetentionFloor> TexasEvidenceRetentionFloors =
     [
-        new(EvidenceRetentionClasses.Biological, YearsFromIntake: null, "Code of Criminal Procedure art. 38.43(c)"),
+        new(EvidenceRetentionClasses.Biological, YearsFromIntake: null, "Code of Criminal Procedure art. 38.43(c), and art. 38.50(c) for the blood or urine of an intoxication case"),
         new(EvidenceRetentionClasses.SexualAssaultKit, YearsFromIntake: 40, "Code of Criminal Procedure art. 38.43(c-1)"),
     ];
 

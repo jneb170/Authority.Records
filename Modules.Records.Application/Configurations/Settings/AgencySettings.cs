@@ -64,6 +64,13 @@ public sealed class AgencySettings
     public IReadOnlyList<EvidenceRetentionFloor> EvidenceFloors =>
         EvidenceStates.SelectMany(s => s.EvidenceRetentionFloors).Distinct().ToList();
 
+    /// <summary>
+    /// The class each evidence category gives an item, with none taken out from under the law (<see cref="EvidenceCategoryClasses.AtLeast"/>):
+    /// a mapping stored before the agency came to the state is no way round it.
+    /// </summary>
+    internal IReadOnlyList<(string Category, string Class)> EvidenceCategoryMapping => EvidenceCategoryClasses.AtLeast(
+        EvidenceCategoryClasses.FromSetting(Effective(ConfigurationKeys.EvidenceCategoryClasses)), EvidenceFloors);
+
     /// <summary>The states the agency left whose evidence rules still apply.</summary>
     internal IReadOnlyList<FormerState> FormerStates =>
         FormerState.Read(StoredValue(ConfigurationKeys.EvidenceFormerStates)).Where(s => s.UntilUtc > ReadAtUtc).ToList();

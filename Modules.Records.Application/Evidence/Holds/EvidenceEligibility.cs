@@ -55,7 +55,7 @@ internal sealed class EvidenceEligibility
         EvidenceItemRules.AgencyDate(timeZones, agencyId, DateTime.UtcNow));
 
     /// <summary>
-    /// Of <paramref name="items"/>, those in storage, under no hold, whose day has come (D13). The whole query loses the soft-delete and
+    /// Of <paramref name="items"/>, those in storage, not reported missing, under no hold, whose day has come (D13). The whole query loses the soft-delete and
     /// visibility filters, as with <see cref="EvidenceHoldFacts.WhereOnHold"/>.
     /// </summary>
     public IQueryable<EvidenceItem> WhereEligible(IQueryable<EvidenceItem> items)
@@ -92,7 +92,8 @@ internal sealed class EvidenceEligibility
                 && !ended.Any(e => e.PropertyItemId == i.PropertyItemId && (e.AtUtc == null || e.AtUtc >= endedBefore))
                 && !concluded.Any(c => c.PropertyItemId == i.PropertyItemId && c.On > endedBy)));
         }
-        return EvidenceHoldFacts.WhereNotOnHold(_db, items.Where(i => i.Status == EvidenceStatus.InStorage)).Where(SearchPredicates.Any(branches));
+        return EvidenceHoldFacts.WhereNotOnHold(_db, items.Where(i => i.Status == EvidenceStatus.InStorage && i.PendingMissingEventId == null))
+            .Where(SearchPredicates.Any(branches));
     }
 
     /// <summary>
@@ -159,6 +160,24 @@ internal sealed class EvidenceEligibility
     }
 
     /// <summary>
+    /// The property items of <paramref name="listed"/> whose days count from an end of a report of <paramref name="reportIds"/>, with that
+    /// report: what a link that ends would leave out of the count (<see cref="EvidenceHoldFacts.ThroughLinksAsync"/>).
+    /// </summary>
+    internal static async Task<IEnumerable<(Guid PropertyItemId, string ReportType, Guid ReportId)>> CountedAsync(IApplicationDbContext db,
+        IQueryable<PropertyInvolvement> listed, IReadOnlyCollection<Guid> reportIds, CancellationToken cancellationToken)
+    {
+        var ended = await Ended(db, listed).Where(e => reportIds.Contains(e.ReportId) && e.AtUtc != null).ToListAsync(cancellationToken);
+        var concluded = await Concluded(db, listed).Where(c => reportIds.Contains(c.ReportId)).ToListAsync(cancellationToken);
+        return ended.Concat<OfReport>(concluded).Select(r => (r.PropertyItemId, r.ReportType, r.ReportId));
+    }
+
+    /// <summary>The agency's reports that are not deleted, whoever may see them.</summary>
+    private static (IQueryable<Incident> Incidents, IQueryable<Arrest> Arrests, IQueryable<Citation> Citations) Reports(IApplicationDbContext db) => (
+        db.Incidents.ReadToDecide(db.Access).Where(r => !r.IsDeleted),
+        db.Arrests.ReadToDecide(db.Access).Where(r => !r.IsDeleted),
+        db.Citations.ReadToDecide(db.Access).Where(r => !r.IsDeleted));
+
+    /// <summary>
     /// The end of each report on the items of <paramref name="listed"/> and of each case on their incidents. <c>ClosedAtUtc</c> counts
     /// only on a report that is Closed or Archived: an image from before the column can reopen a report and leave the time behind. One
     /// it then closed again keeps that older time, which nothing here can tell (the specification's rollback note).
@@ -168,9 +187,7 @@ internal sealed class EvidenceEligibility
         var access = db.Access;
         var released = EvidenceHoldFacts.Releases(db, EvidenceHoldReleaseKind.VoidedReport);
         var (incidentsOf, _, _) = EvidenceHoldFacts.On(db, listed);
-        var incidents = db.Incidents.ReadToDecide(access).Where(r => !r.IsDeleted);
-        var arrests = db.Arrests.ReadToDecide(access).Where(r => !r.IsDeleted);
-        var citations = db.Citations.ReadToDecide(access).Where(r => !r.IsDeleted);
+        var (incidents, arrests, citations) = Reports(db);
         var cases = db.Cases.ReadToDecide(access).Where(c => !c.IsDeleted);
 
         var ofIncidents = incidentsOf.Join(incidents, p => p.ReportId, r => r.Id, (p, r) => new { p, r })
@@ -208,14 +225,20 @@ internal sealed class EvidenceEligibility
     /// <summary>
     /// The day each prosecution the items lead to was recorded as concluded, the last record on each report counting: on an arrest or
     /// citation on the item, on an incident for its case's filings, and on an arrest one of those filings names. One nobody recorded is
-    /// pending, and holds the item.
+    /// pending, and holds the item. A deleted report's no longer counts, as it no longer holds (who deleted it could release a hold:
+    /// <see cref="EvidenceReportGuard.EndLinksAsync"/>), but for an arrest a filing still names.
     /// </summary>
     private static IQueryable<ConclusionOf> Concluded(IApplicationDbContext db, IQueryable<PropertyInvolvement> listed)
     {
         var (incidentsOf, arrestsOf, citationsOf) = EvidenceHoldFacts.On(db, listed);
+        var (incidents, arrests, citations) = Reports(db);
         var filed = incidentsOf.Join(EvidenceHoldFacts.SentFilings(db).Where(f => f.ArrestId != null), p => p.ReportId, f => f.IncidentId,
             (p, f) => new { p.PropertyItemId, ReportId = f.ArrestId!.Value, p.OwnerType, p.OwnerId });
-        return incidentsOf.Concat(arrestsOf).Concat(citationsOf).Select(p => new { p.PropertyItemId, p.ReportId, p.OwnerType, p.OwnerId }).Concat(filed)
+        return incidentsOf.Where(p => incidents.Any(r => r.Id == p.ReportId))
+            .Concat(arrestsOf.Where(p => arrests.Any(r => r.Id == p.ReportId)))
+            .Concat(citationsOf.Where(p => citations.Any(r => r.Id == p.ReportId)))
+            .Select(p => new { p.PropertyItemId, p.ReportId, p.OwnerType, p.OwnerId })
+            .Concat(filed)
             .Join(EvidenceHoldFacts.Conclusions(db), p => p.ReportId, r => r.OwnerId!.Value, (p, r) => new ConclusionOf
             {
                 PropertyItemId = p.PropertyItemId, ReportType = r.OwnerType!, ReportId = p.ReportId, ListedOnType = p.OwnerType, ListedOnId = p.OwnerId,
