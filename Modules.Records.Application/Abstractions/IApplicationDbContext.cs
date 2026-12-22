@@ -107,6 +107,10 @@ public interface IApplicationDbContext
     DbSet<Domain.Entities.Interfaces.CallIncidentLink> CallIncidentLinks => throw new NotSupportedException("This context has no calls for service.");
     /// <summary>The records the engine's messages name (D36).</summary>
     DbSet<Domain.Entities.Interfaces.InterfaceMessageRecord> InterfaceMessageRecords => throw new NotSupportedException("This context has no interface messages.");
+    /// <summary>What the engine's messages propose for our records (1G.0, D14): read through <c>WhereVisibleTo</c>.</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceSuggestion> InterfaceSuggestions => throw new NotSupportedException("This context has no interface suggestions.");
+    /// <summary>Which message a report, or a change to one, came from (1G.0, D15).</summary>
+    DbSet<Domain.Entities.Interfaces.InterfaceRecordSource> InterfaceRecordSources => throw new NotSupportedException("This context has no interface suggestions.");
     /// <summary>Field contacts (roadmap 1.17). The default is for the application tests' contexts.</summary>
     DbSet<FieldContact> FieldContacts => throw new NotSupportedException("This context has no field contacts.");
     DbSet<FieldContactReadModel> FieldContactReadModels => throw new NotSupportedException("This context has no field contacts.");

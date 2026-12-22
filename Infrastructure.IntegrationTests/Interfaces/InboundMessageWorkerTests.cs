@@ -486,8 +486,10 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
         }
         while (grew);
 
-        // Said not to be record content, each with its reason on the list: which record a message was about (D36, PR 5a).
-        Assert.Equal([typeof(InterfaceMessageRecord)], InterfaceEngineSaveGuard.NotRecordContent);
+        // Said not to be record content, each with its reason on the list: which record a message was about (D36, PR 5a), and what a
+        // message proposes for one (D14, PR 5b).
+        Assert.Equal(
+            new HashSet<Type> { typeof(InterfaceMessageRecord), typeof(InterfaceSuggestion) }, InterfaceEngineSaveGuard.NotRecordContent);
         covered.RemoveWhere(t => InterfaceEngineSaveGuard.NotRecordContent.Contains(t.ClrType));
         Assert.All(covered, t => Assert.True(InterfaceEngineSaveGuard.IsRecordContent(t), $"{t.ClrType.Name} is part of a record and not refused."));
         // The ones an earlier version of the guard let through, by name.
@@ -495,17 +497,20 @@ public sealed class InboundMessageWorkerTests : InterfaceMessageHarness
                  {
                      typeof(CitationChargeLink), typeof(CaseFilingPacket), typeof(CaseFilingExport), typeof(RecordRestriction),
                      typeof(RestrictedRecord), typeof(RecordAccessGrant), typeof(VictimPseudonym), typeof(IncidentArrestLink),
-                     typeof(IncidentCitationLink), typeof(CallIncidentLink),
+                     typeof(IncidentCitationLink), typeof(CallIncidentLink), typeof(InterfaceRecordSource),
                  })
             Assert.True(InterfaceEngineSaveGuard.IsRecordContent(db.Model.FindEntityType(type)!), type.Name);
         foreach (var record in InterfaceEngineSaveGuard.Records)
             Assert.True(InterfaceEngineSaveGuard.IsRecordContent(db.Model.FindEntityType(record)!), record.Name);
 
-        // The engine's own rows are not, every one of them but the link a person makes by starting a report from a call (D12, D17).
-        var engineRows = types.Where(t => t.ClrType.Namespace == typeof(InterfaceMessage).Namespace && t.ClrType != typeof(CallIncidentLink)).ToList();
+        // The engine's own rows are not, every one of them but what a person's save writes: the link from a report to its call (D12,
+        // D17) and where the report came from (D15).
+        var engineRows = types.Where(t => t.ClrType.Namespace == typeof(InterfaceMessage).Namespace
+                                          && t.ClrType != typeof(CallIncidentLink) && t.ClrType != typeof(InterfaceRecordSource)).ToList();
         Assert.Contains(engineRows, t => t.ClrType == typeof(CallForService));
         Assert.Contains(engineRows, t => t.ClrType == typeof(InterfaceMessageContent));
         Assert.Contains(engineRows, t => t.ClrType == typeof(InterfaceConnection));
+        Assert.Contains(engineRows, t => t.ClrType == typeof(InterfaceSuggestion));
         Assert.All(engineRows, t => Assert.False(InterfaceEngineSaveGuard.IsRecordContent(t), t.ClrType.Name));
     }
 

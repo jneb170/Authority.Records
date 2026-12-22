@@ -1107,9 +1107,20 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Information", "Citation", "NibrsLinkReportingChanged", citationLink.ReportAsArrestee
                     ? "Citation now reported as the linked incident's arrestee (NIBRS), which clears the incident."
                     : "Citation no longer reported as the linked incident's arrestee (NIBRS).");
-            // A report started from a call for service (roadmap 1G.0, D12). The payload names the report and the call, by id.
-            case CallLinkedToIncidentDomainEvent:
-                return new AuditLogMetadata("Information", "Incident", "CallLinked", "Report started from a call for service.");
+            // A report started from a call for service, or linked to one (roadmap 1G.0, D12). The payload names the report and the call, by id.
+            case CallLinkedToIncidentDomainEvent linked:
+                return new AuditLogMetadata("Information", "Incident", "CallLinked",
+                    linked.ToExistingReport ? "Report linked to a call for service." : "Report started from a call for service.");
+            // A suggestion accepted or undone (roadmap 1G.0, D15, D16): the report's own row, beside those of the save that did it.
+            // The payload names the connection and the message, by id, and the fields; never a value.
+            case InterfaceSuggestionAppliedDomainEvent applied:
+                return new AuditLogMetadata("Information", "Incident", "SuggestionAccepted", applied.MadeReport
+                    ? "Report made by accepting a suggestion from an interface connection."
+                    : $"Suggestion from an interface connection accepted: {SuggestedFields(applied.Fields)}.");
+            case InterfaceSuggestionUndoneDomainEvent undone:
+                return new AuditLogMetadata("Information", "Incident", "SuggestionUndone", undone.MadeReport
+                    ? "Accepting a suggestion from an interface connection undone: the draft it made was deleted."
+                    : $"Accepting a suggestion from an interface connection undone: {SuggestedFields(undone.Fields)}.");
         }
 
         // Name detail rows: the event carries the kind and ids only, so the message names the kind (LEITSC section 2).
@@ -1539,6 +1550,18 @@ internal static partial class AuditLogEntryFactory
     private const string SavedReportRecordType = "SavedReport";
     private const string InterfaceConnectionRecordType = "InterfaceConnection";
     private const string ReportCodeGroupRecordType = "ReportCodeGroup";
+
+    /// <summary>The report's fields a suggestion wrote, in words.</summary>
+    private static string SuggestedFields(IReadOnlyList<string> fields) =>
+        string.Join(", ", fields.Select(f => Enum.TryParse<InterfaceReportField>(f, out var field)
+            ? field switch
+            {
+                InterfaceReportField.CallNumber => "call number",
+                InterfaceReportField.ReportedOn => "reported on",
+                InterfaceReportField.Location => "location",
+                _ => "a field",
+            }
+            : "a field"));
 
     private static string DescribeSharing(string sharing, int units) => sharing switch
     {

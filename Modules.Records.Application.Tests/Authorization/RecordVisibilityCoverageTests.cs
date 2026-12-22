@@ -213,6 +213,8 @@ public sealed class RecordVisibilityCoverageTests
         // another user's restriction test looks the report's unit up in; it decides whether naming them is refused, and nothing
         // of those rows is shown.
         ["Officers/OfficersOfRecordWriter.cs"] = 4,
+        // Whether evidence was taken in on a draft an accepted suggestion made (roadmap 1G.0 PR 5b, D16): the undo is refused, without saying why.
+        ["Interfaces/Suggestions/RejectOrUndoSuggestion.cs"] = 1,
         // The demo quota counts the user's own creates of evidence items; nothing is shown.
         ["Common/Behaviors/DemoRateLimitBehavior.cs"] = 2,
         // The copies that left the agency (1.20 PR 4, D30): the filings of an arrest's report, for the clerk who can open the

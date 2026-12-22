@@ -1,0 +1,76 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Domain.Entities.Interfaces;
+
+namespace Shared.Infrastructure.Persistence.Configurations;
+
+/// <summary>
+/// The suggestions (roadmap 1G.0 PR 5b, D14). One goes with its call: a call the agency's own period deletes takes its suggestion
+/// with it, and a suggestion keeps no call. A call with a report is never deleted, so an accepted one stays. The row's version
+/// (<c>RowVersion</c>) is what lets one of two accepts, or an accept and a newer message, win.
+/// </summary>
+public sealed class InterfaceSuggestionConfiguration : IEntityTypeConfiguration<InterfaceSuggestion>
+{
+    public void Configure(EntityTypeBuilder<InterfaceSuggestion> builder)
+    {
+        builder.ToTable("InterfaceSuggestions");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(InterfaceSuggestion.KindMaxLength).IsRequired();
+        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(InterfaceSuggestion.StatusMaxLength).IsRequired();
+        builder.Property(x => x.Rejection).HasConversion<string>().HasMaxLength(InterfaceSuggestion.RejectionMaxLength);
+        builder.Property(x => x.LastRefusal).HasConversion<string>().HasMaxLength(InterfaceSuggestion.RefusalMaxLength);
+        builder.Property(x => x.RecordType).HasMaxLength(InterfaceSuggestion.RecordTypeMaxLength);
+        builder.Property(x => x.ProposedJson).IsRequired();
+        builder.Ignore(x => x.Proposed);
+        builder.Ignore(x => x.IsOpen);
+
+        builder.HasOne<CallForService>()
+               .WithMany()
+               .HasForeignKey(x => x.CallId)
+               .OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<InterfaceConnection>()
+               .WithMany()
+               .HasForeignKey(x => x.ConnectionId)
+               .OnDelete(DeleteBehavior.Restrict);
+
+        // The queue, oldest first; and the suggestions of a call.
+        builder.HasIndex(x => new { x.AgencyId, x.Status, x.MadeUtc });
+        builder.HasIndex(x => x.CallId);
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+    }
+}
+
+/// <summary>Which message a report or a change to one came from (D15): one row an accepted suggestion, found by the record.</summary>
+public sealed class InterfaceRecordSourceConfiguration : IEntityTypeConfiguration<InterfaceRecordSource>
+{
+    public void Configure(EntityTypeBuilder<InterfaceRecordSource> builder)
+    {
+        builder.ToTable("InterfaceRecordSources");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.RecordType).HasMaxLength(InterfaceRecordSource.RecordTypeMaxLength).IsRequired();
+        builder.Property(x => x.ChangesJson).IsRequired();
+        builder.Ignore(x => x.Changes);
+
+        builder.HasOne<InterfaceSuggestion>()
+               .WithMany()
+               .HasForeignKey(x => x.SuggestionId)
+               .OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<InterfaceConnection>()
+               .WithMany()
+               .HasForeignKey(x => x.ConnectionId)
+               .OnDelete(DeleteBehavior.Restrict);
+
+        // "Accepting twice makes one record" (D15), whatever the code above it does.
+        builder.HasIndex(x => x.SuggestionId).IsUnique();
+        builder.HasIndex(x => new { x.RecordType, x.RecordId });
+
+        builder.Property(x => x.RowVersion)
+               .IsConcurrencyToken()
+               .ValueGeneratedNever();
+    }
+}
