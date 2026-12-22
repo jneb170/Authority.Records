@@ -408,6 +408,10 @@ else if (_result is not null)
                                 <span>@request</span>
                                 <button type="button" class="btn btn-link btn-sm p-0 ms-2 align-baseline" @onclick="() => FilterOnAsync(correlationId: request)">Entries of this request</button>
                             }
+                            else if (entry.NameDetailsWithheld)
+                            {
+                                <span class="text-muted">withheld</span>
+                            }
                             else
                             {
                                 <span class="text-muted">none recorded</span>
@@ -450,7 +454,7 @@ else if (_result is not null)
                     </dl>
 
                     @* The query empties these already; the page does not rely on it. *@
-                    @if (!string.IsNullOrEmpty(entry.Payload) && !entry.RecordRestricted && !entry.VictimPseudonymWithheld)
+                    @if (!string.IsNullOrEmpty(entry.Payload) && !entry.RecordRestricted && !entry.VictimPseudonymWithheld && !entry.NameDetailsWithheld)
                     {
                         <h4 class="h6">@PayloadLabel(entry.Category)</h4>
                         <pre class="small mb-0 audit-log-modal-payload" tabindex="0">@Indented(entry.Payload)</pre>

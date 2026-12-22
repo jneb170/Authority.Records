@@ -9,6 +9,10 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// PR 4c): its time, user, record type, action and number are shown; its message, payload and link are withheld.</param>
 /// <param name="VictimPseudonymWithheld">True when the row is tied to an incident with a victim pseudonym in force whose
 /// victim's name the reader may not see (roadmap 1.27 PR 3): its message and payload are withheld; its number and link stay.</param>
+/// <param name="NameDetailsWithheld">True when the row is about a name record, or a file, photo, merge, possible duplicate or
+/// proposed update of one, and the reader may not see every protected victim's true name (the owner's ruling of 22 December
+/// 2026): its message, payload and <paramref name="CorrelationId"/> are withheld; its number and link stay. The same for every
+/// name, so it does not say that this one is protected.</param>
 /// <param name="Category">What kind of row it is: <c>Change</c> for a change to a record, an access kind (<c>View</c>,
 /// <c>Search</c>, <c>Print</c>, ...), <c>Command</c> for a refused or failed change, or <c>Authentication</c>, <c>Account</c>,
 /// <c>AuditRead</c> or <c>Integrity</c> (roadmap 1.4).</param>
@@ -18,7 +22,8 @@ namespace Modules.Records.Application.Admin.Queries.GetAuditLogs;
 /// <param name="ClientAddress">The client's address (CJIS AU-3(1)); null for system work and rows written before 1.4.</param>
 /// <param name="SessionId">The session's id (its sign-in's <c>sid</c>), so a reviewer can follow a session from its sign-in
 /// row (roadmap 1.4 PR 6b, from PR 4a's review); null for system work.</param>
-/// <param name="CorrelationId">The request the row was written in: its access row and the change rows its save wrote share it.</param>
+/// <param name="CorrelationId">The request the row was written in: its access row and the change rows its save wrote share it.
+/// Null when <paramref name="NameDetailsWithheld"/>: it would lead to the report the person was entered on.</param>
 /// <param name="AccessOutcome">For a change row, the outcome of the access row its request wrote, when the reader may see one:
 /// a print's or export's "prepared" row says through it whether the copy was handed over (<c>Succeeded</c>) or not (PR 4b
 /// part 1's access review). Null for an access row, and for a change whose request wrote no access row (a change that
@@ -48,4 +53,5 @@ public sealed record AuditLogEntryDto(
     string? ClientAddress = null,
     string? SessionId = null,
     Guid? CorrelationId = null,
-    string? AccessOutcome = null);
+    string? AccessOutcome = null,
+    bool NameDetailsWithheld = false);

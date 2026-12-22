@@ -64,6 +64,7 @@ using Modules.Records.Application.PropertyItems.Queries.SearchPropertyBySerial;
 using Modules.Records.Application.Relationships.Queries.GetRecordRelationships;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Application.Names.Merging.Queries.GetNameMergePreview;
+using Modules.Records.Application.Names.Queries.GetNameByRecordNumber;
 using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Warrants;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
@@ -620,6 +621,30 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
         Assert.DoesNotContain(forCommand.Items, i => i.ActionType == nameof(AuditKind.AuditRead));
         Assert.Equal(4, (await SendAsync(AdminEmail, new GetAuditSettingsQuery())).Settings.Count);
         runs += 2;
+
+        // Command does not hold records.pseudonym, and the seeded data has one in force: every row about a name is marked by one
+        // condition over its type, files, photos, payload and listed records, and left out of the request and text filters
+        // (roadmap 1.27, the owner's ruling of 22 December 2026).
+        var number = await ReadAsync(async db => await (from p in db.VictimPseudonyms.IgnoreQueryFilters()
+                                                        join n in db.Names.IgnoreQueryFilters() on p.NameId equals n.Id
+                                                        where p.WithdrawnAtUtc == null
+                                                        select n.RecordNumber).FirstAsync());
+        await SendAsync(AdminEmail, new GetNameByRecordNumberQuery(number));
+        var byNumber = new GetJurisdictionAuditLogsQuery(new AuditLogSearchRequest(RecordNumber: number, SubjectRecordType: "Name"));
+        var view = (await SendAsync(AdminEmail, byNumber)).Items.First(i => i.EventType == nameof(GetNameByRecordNumberQuery));
+        var withheld = (await SendAsync(CommandEmail, byNumber)).Items.Single(i => i.Id == view.Id);
+        Assert.Equal((AuditLogNameRows.WithheldMessage, string.Empty, null, number, true),
+            (withheld.Message, withheld.Payload, withheld.CorrelationId, withheld.RecordNumber, withheld.NameDetailsWithheld));
+        foreach (var request in new[]
+                 {
+                     new AuditLogSearchRequest(CorrelationId: view.CorrelationId),
+                     new AuditLogSearchRequest(SearchText: view.Message, FromUtc: view.OccurredOnUtc.AddDays(-1), ToUtc: view.OccurredOnUtc.AddDays(1)),
+                 })
+        {
+            Assert.DoesNotContain((await SendAsync(CommandEmail, new GetJurisdictionAuditLogsQuery(request))).Items, i => i.Id == view.Id);
+            runs++;
+        }
+        runs += 3;
 
         // The Super log runs the same filters and sorts over every jurisdiction, in three scopes.
         await EnsureAccountAsync(SuperEmail, RoleNames.Super, enrolMfa: false);

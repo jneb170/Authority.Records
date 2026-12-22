@@ -1,0 +1,91 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Domain.Common.Primitives;
+using Modules.Records.Domain.DomainEvents;
+using Shared.Infrastructure.Audit;
+
+namespace Infrastructure.IntegrationTests.Audit;
+
+/// <summary>
+/// Which change rows are a name record's, whose text the audit log withholds from a reader who may not see every protected
+/// victim's name (<see cref="AuditLogNameRows"/>; roadmap 1.27, the owner's ruling of 22 December 2026): every one that names a
+/// name, but for a row of another record, whose own screens show the person by their true name. A new event that carries a
+/// name's id fails here until the rule covers it, or it is listed below with why.
+/// </summary>
+public sealed class NameRowTests
+{
+    /// <summary>The events that carry a name's id and stay readable, by the property that holds it.</summary>
+    private static readonly string[] ReadableOnPurpose =
+    [
+        // The arrested person and the cited one: the arrest and the citation keep the true name (the owner, 7 December 2026).
+        "ArrestCreatedDomainEvent.NameId", "ArrestDetailsUpdatedDomainEvent.NameId", "CitationDetailsUpdatedDomainEvent.DefendantNameId",
+        // A person on a report: withheld with the report where it is the protected one (AuditLogPseudonyms), and named by it elsewhere.
+        "InvolvementLinkedDomainEvent.IndexEntryId", "InvolvementUnlinkedDomainEvent.IndexEntryId",
+        "ReportPersonDetailsUpdatedDomainEvent.NameId", "ReportPersonSnapshotRefreshedDomainEvent.NameId",
+        // The parties of an order, the subject of a warrant and the people of a vehicle, each shown by its own page.
+        "ProtectionOrderPartyNameMovedDomainEvent.FromNameId", "ProtectionOrderPartyNameMovedDomainEvent.ToNameId",
+        "WarrantSubjectMovedDomainEvent.FromNameId", "WarrantSubjectMovedDomainEvent.ToNameId",
+        "VehiclePersonLinkedDomainEvent.NameId", "VehiclePersonLinkMovedDomainEvent.FromNameId", "VehiclePersonLinkMovedDomainEvent.ToNameId",
+    ];
+
+    /// <summary>The properties of an event that may hold a name's id: a name's own, and the owner, subject or index entry of a typed link.</summary>
+    private static IEnumerable<PropertyInfo> NameIds(Type eventType) => eventType.GetProperties()
+        .Where(p => (Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType) == typeof(Guid)
+            && (p.Name.EndsWith("NameId", StringComparison.Ordinal)
+                || (p.Name is "OwnerId" or "PreviousOwnerId" && MayOwnAName(eventType)) || p.Name is "SubjectId" or "IndexEntryId"));
+
+    /// <summary>Files and photos are on a name; a narrative, an involvement, a hold and a pseudonym are never on one.</summary>
+    private static bool MayOwnAName(Type eventType) =>
+        eventType.Name.StartsWith("Attachment", StringComparison.Ordinal) || eventType.Name.StartsWith("Mugshot", StringComparison.Ordinal);
+
+    [Fact]
+    public void A_row_that_names_a_name_is_the_names_unless_it_is_another_records()
+    {
+        // No file or photo is known to be on a name: the row itself says so.
+        var none = Array.Empty<Guid>().AsQueryable();
+        var isAbout = AuditLogNameRows.AboutAName(none, none, none).Compile();
+        var carrying = new List<string>();
+        var readable = new List<string>();
+        foreach (var eventType in typeof(DomainEvent).Assembly.GetTypes()
+            .Where(t => typeof(IDomainEvent).IsAssignableFrom(t) && t is { IsAbstract: false, IsInterface: false, IsGenericTypeDefinition: false }))
+        {
+            foreach (var property in NameIds(eventType))
+            {
+                var row = AuditLogEntryFactory.CreateFromDomainEvent(With(eventType, property), Guid.NewGuid(), Guid.NewGuid());
+                carrying.Add($"{eventType.Name}.{property.Name}");
+                if (!isAbout(row))
+                    readable.Add(carrying[^1]);
+            }
+        }
+
+        Assert.Equal(ReadableOnPurpose.Order(), readable.Order());
+        // The kinds this change was made for are among those looked at.
+        Assert.Superset(new HashSet<string>
+        {
+            "AttachmentMovedDomainEvent.PreviousOwnerId", "NameMergedDomainEvent.RetiredNameId", "MugshotUnlinkedFromOwnerDomainEvent.OwnerId",
+            "RecordOutputRecordedDomainEvent.SubjectId", "NameLinkMovedDomainEvent.FromNameId", "NameDuplicateDismissedDomainEvent.SecondNameId",
+        }, carrying.ToHashSet());
+    }
+
+    /// <summary>
+    /// An event whose <paramref name="property"/> holds a name's id, its other ids of their own, its texts and lists not null, and
+    /// the record it is on, or is an output of, a name when that is what the property is.
+    /// </summary>
+    private static IDomainEvent With(Type eventType, PropertyInfo property)
+    {
+        var instance = RuntimeHelpers.GetUninitializedObject(eventType);
+        foreach (var p in eventType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            var field = p.DeclaringType!.GetField($"<{p.Name}>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic);
+            object? value = p.Name == property.Name || p.PropertyType == typeof(Guid) ? Guid.NewGuid()
+                : (p.Name, property.Name) is ("OwnerType", "OwnerId" or "PreviousOwnerId") or ("SubjectRecordType", "SubjectId") ? "Name"
+                : p.PropertyType == typeof(string) ? "Text"
+                : p.PropertyType.IsAssignableFrom(typeof(string[])) && p.PropertyType != typeof(object) ? Array.Empty<string>()
+                : null;
+            if (value is not null)
+                field?.SetValue(instance, value);
+        }
+        return (IDomainEvent)instance;
+    }
+}

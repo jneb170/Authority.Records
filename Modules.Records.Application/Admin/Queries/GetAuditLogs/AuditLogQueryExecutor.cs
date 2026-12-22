@@ -53,10 +53,12 @@ internal static class AuditLogQueryExecutor
             .ToListAsync(cancellationToken);
 
         // Victim pseudonyms (roadmap 1.27 PR 3): rows tied to an incident with one in force, for a reader who may not see the
-        // victim's name there, are withheld from the page and the text search.
+        // victim's name there, are withheld from the page and the text search, and so are the rows about name records, every
+        // name's alike, from a reader who may not see every protected victim's name.
         var reader = linkAccess ?? db.Access;
         var pseudonyms = await AuditLogPseudonyms.ForAsync(
-            db, reader, currentUser, request.Scope == AuditLogScopes.Jurisdiction ? request.JurisdictionId : null, cancellationToken);
+            db, reader, currentUser, request.Scope == AuditLogScopes.Jurisdiction ? request.JurisdictionId : null,
+            ownAgency: linkAccess is not null, cancellationToken);
 
         query = await ApplyFiltersAsync(db, query, request, linkAccess, reader, pseudonyms, identifierTokens, cancellationToken);
         // A page past the last reads the last (ListPaging), in an order that ends with the row's id, so paging neither
@@ -73,7 +75,7 @@ internal static class AuditLogQueryExecutor
         var items = rows
             .Select(x =>
             {
-                var (linked, link, withheld, restricted, pseudonym) = shownAs[x.Id];
+                var (linked, link, withheld, restricted, pseudonym, aboutName) = shownAs[x.Id];
                 return new AuditLogEntryDto(
                     x.Id,
                     x.OccurredOnUtc,
@@ -88,8 +90,9 @@ internal static class AuditLogQueryExecutor
                     x.AggregateVersion,
                     x.UserId,
                     ResolveActorDisplayName(x.UserId, x.UserDisplayName, actorNames),
-                    withheld ? WithheldMessage : restricted ? RestrictedMessage : pseudonym ? AuditLogPseudonyms.WithheldMessage : x.Message,
-                    withheld || restricted || pseudonym ? string.Empty : x.Payload,
+                    withheld ? WithheldMessage : aboutName ? AuditLogNameRows.WithheldMessage : restricted ? RestrictedMessage
+                        : pseudonym ? AuditLogPseudonyms.WithheldMessage : x.Message,
+                    shownAs[x.Id].TextWithheld ? string.Empty : x.Payload,
                     withheld || (linked && link!.Deleted),
                     restricted,
                     pseudonym,
@@ -98,10 +101,11 @@ internal static class AuditLogQueryExecutor
                     x.Source,
                     x.ClientAddress,
                     x.SessionId,
-                    x.CorrelationId,
+                    aboutName ? null : x.CorrelationId,
                     x.Category == AuditCategories.Change && x.CorrelationId is { } correlation
                         ? accessOutcomes.GetValueOrDefault(correlation)
-                        : null);
+                        : null,
+                    aboutName);
             })
             .ToList();
 
@@ -124,9 +128,12 @@ internal static class AuditLogQueryExecutor
     /// <param name="Deleted">Its record was deleted and the reader may not see deleted records (D30).</param>
     /// <param name="Restricted">Its record is restricted and the reader does not qualify (PR 4c).</param>
     /// <param name="Pseudonym">It is tied to an incident whose victim's pseudonym the reader may not see past (1.27 PR 3).</param>
-    private sealed record RowShown(bool Linked, RecordLink? Link, bool Deleted, bool Restricted, bool Pseudonym)
+    /// <param name="AboutName">It is about a name record, and the reader may not see every protected victim's true name
+    /// (<see cref="AuditLogNameRows"/>).</param>
+    private sealed record RowShown(
+        bool Linked, RecordLink? Link, bool Deleted, bool Restricted, bool Pseudonym, bool AboutName)
     {
-        public bool TextWithheld => Deleted || Restricted || Pseudonym;
+        public bool TextWithheld => Deleted || Restricted || Pseudonym || AboutName;
     }
 
     /// <summary>A record is linked only from a change row or an access row that succeeded: a refused or "not found" read may
@@ -156,6 +163,7 @@ internal static class AuditLogQueryExecutor
         var named = await NamedRecordsAsync(db, rows, reader, pseudonyms, cancellationToken);
         var restrictedRows = await RestrictedRowsAsync(db, named, reader, cancellationToken);
         var pseudonymRows = await pseudonyms.WithheldRowsAsync(db, rows, named, cancellationToken);
+        var nameRows = pseudonyms.WithholdsNameRows ? await AuditLogNameRows.AmongAsync(db, rows, cancellationToken) : [];
 
         var shown = new Dictionary<Guid, RowShown>(rows.Count);
         foreach (var x in rows)
@@ -169,12 +177,15 @@ internal static class AuditLogQueryExecutor
             var withheld = linked
                 ? link!.Deleted && link.RecordNumber is null
                 : x.RecordNumber is { } number && deletedNumbers.Contains((x.RecordType, x.AgencyId ?? Guid.Empty, number));
+            // A row about a name is shown as every name's is, before the two rules below, which would say of this one that it
+            // names a restricted report, or one whose victim has a pseudonym (a detail taken from it, a photo).
+            var aboutName = nameRows.Contains(x.Id);
             // A restricted record the reader may not see (PR 4c): its number stays, its text, payload and link do not.
-            var restricted = !withheld && restrictedRows.Contains(x.Id);
+            var restricted = !withheld && !aboutName && restrictedRows.Contains(x.Id);
             // Tied to an incident with a victim pseudonym in force whose victim's name the reader may not see (roadmap
             // 1.27 PR 3): its number and link stay (the incident screens itself), its text and payload do not.
-            var pseudonym = !withheld && !restricted && pseudonymRows.Contains(x.Id);
-            shown[x.Id] = new RowShown(linked, link, withheld, restricted, pseudonym);
+            var pseudonym = !withheld && !aboutName && !restricted && pseudonymRows.Contains(x.Id);
+            shown[x.Id] = new RowShown(linked, link, withheld, restricted, pseudonym, aboutName);
         }
         return shown;
     }
@@ -284,7 +295,13 @@ internal static class AuditLogQueryExecutor
             // sealed warrant, another agency's record) and the page's (a restriction, a juvenile-only name, a victim's
             // pseudonym) decide it, so no row is ever found because it listed a record withheld from the reader.
             var seen = await SeenInFullAsync(db, records, reader, pseudonyms, cancellationToken);
-            var listingRows = db.AuditLogReadModels.SelectMany(r => r.Subjects).Where(Listing(recordNumber, seen)).Select(s => s.AuditEntryId);
+            var listingRows = Listing(db.AuditLogReadModels, recordNumber, seen);
+            // A report's own row that lists a name (its people) would tie the number to the report, which its victim's pseudonym
+            // hides: to a reader who may not see past one, a name is found only among the records of rows about names.
+            if (pseudonyms.WithholdsNameRows && seen.Any(r => r.Type == AuditSubjects.Name))
+                listingRows = Listing(db.AuditLogReadModels, recordNumber, seen.Where(r => r.Type != AuditSubjects.Name).ToList())
+                    .Concat(Listing(db.AuditLogReadModels.Where(AuditLogNameRows.AboutAName(db)), recordNumber,
+                        seen.Where(r => r.Type == AuditSubjects.Name).ToList()));
             var listed = seen.Count > 0;
             query = subjectType is null
                 ? query.Where(x => aggregateIds.Contains(x.AggregateId)
@@ -308,7 +325,12 @@ internal static class AuditLogQueryExecutor
             query = query.Where(x => x.SessionId == request.SessionId);
 
         if (request.CorrelationId.HasValue)
+        {
             query = query.Where(x => x.CorrelationId == request.CorrelationId);
+            // A name's row does not say which request it was written in: that would lead to the report the person was entered on.
+            if (pseudonyms.WithholdsNameRows)
+                query = AuditLogNameRows.LeftOutOf(db, query);
+        }
 
         if (!string.IsNullOrWhiteSpace(request.ClientAddress))
             query = query.Where(x => x.ClientAddress == request.ClientAddress);
@@ -353,7 +375,7 @@ internal static class AuditLogQueryExecutor
     /// <summary>
     /// The rows of <paramref name="query"/> whose text <paramref name="matches"/>, among those whose text the page shows the
     /// reader (<see cref="ShownAsync"/>): a row whose message and payload are withheld from them (its record deleted,
-    /// restricted, or tied to a victim's pseudonym they may not see past) is never found by its text, so a match never tells
+    /// restricted, tied to a victim's pseudonym they may not see past, or about a name) is never found by its text, so a match never tells
     /// them what a withheld row says (roadmap 1.3 PR 4c, D39; roadmap 1.27 PR 3; D30). For a reader from whom nothing can be
     /// withheld, the match is the query's own. Otherwise the newest <see cref="SearchCheckLimit"/> matching rows are put to
     /// the page's rules; older ones are not found, and the reader narrows the dates to reach them.
@@ -375,6 +397,9 @@ internal static class AuditLogQueryExecutor
                 .AnyAsync(c => c.IsDeleted && (agencyId == Guid.Empty || c.AgencyId == agencyId), cancellationToken)))
             return query.Where(matches);
 
+        // Rows about names are left out before the newest are taken, so that they do not use up the places of rows it may find.
+        if (pseudonyms.WithholdsNameRows)
+            query = AuditLogNameRows.LeftOutOf(db, query);
         var candidates = await query
             .Where(matches)
             .OrderByDescending(x => x.OccurredOnUtc)
@@ -403,6 +428,11 @@ internal static class AuditLogQueryExecutor
     {
         protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : base.VisitParameter(node);
     }
+
+    /// <summary>The ids of the rows of <paramref name="rows"/> that list one of <paramref name="seen"/>.</summary>
+    private static IQueryable<Guid> Listing(
+        IQueryable<AuditLogReadModel> rows, long recordNumber, IReadOnlyCollection<(string Type, Guid Id)> seen) =>
+        rows.SelectMany(r => r.Subjects).Where(Listing(recordNumber, seen)).Select(s => s.AuditEntryId);
 
     /// <summary>
     /// A listed record (<see cref="AuditEntrySubjectReadModel"/>) that is one of <paramref name="seen"/> (roadmap 1.4 PR 6b):
