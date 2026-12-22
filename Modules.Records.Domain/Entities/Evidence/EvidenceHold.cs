@@ -133,8 +133,9 @@ public enum EvidenceHoldReleaseKind
     ProsecutionConcluded = 2,
 
     /// <summary>
-    /// The holds a link between an arrest or a citation and an incident gave one item, ended with the link by someone who may release a
-    /// hold (D26). Written by the save that ends the link; a link made again holds again.
+    /// The holds a link between an arrest or a citation and an incident gave one item, or what its days counted from there once those were
+    /// over (D12), ended with the link by someone who may release a hold (D26). Written by the save that ends the link; a link made again
+    /// holds, and counts, again.
     /// </summary>
     LinkEnded = 3,
 }

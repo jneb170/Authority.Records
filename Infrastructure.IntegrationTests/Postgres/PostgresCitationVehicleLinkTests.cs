@@ -26,6 +26,8 @@ public sealed class PostgresCitationVehicleLinkTests
             await db.GetInfrastructure().GetRequiredService<IMigrator>().MigrateAsync(Before);
         Assert.Empty(database.Query("SELECT to_regclass('\"CitationVehicleLinks\"')::text WHERE to_regclass('\"CitationVehicleLinks\"') IS NOT NULL"));
 
+        // The model is today's: the columns later migrations add to the citations are there for these inserts alone.
+        database.Query("ALTER TABLE \"Citations\" ADD COLUMN \"ClosedAtUtc\" timestamp with time zone, ADD COLUMN \"FromMotorVehicleStop\" boolean");
         Guid withMake, withoutMake, noPlate, draft;
         await using (var app = database.CreateAppContext())
         // The rows alone, through a context with the same model and none of AppDbContext's own steps: those read every
@@ -40,6 +42,7 @@ public sealed class PostgresCitationVehicleLinkTests
             draft = Add(db, database, "LMN5521", texas.Id, "Ford", 2011, issued: false);
             await db.SaveChangesAsync();
         }
+        database.Query("ALTER TABLE \"Citations\" DROP COLUMN \"ClosedAtUtc\", DROP COLUMN \"FromMotorVehicleStop\"");
         var citations = Rows(database, "Citations");
         var vehicles = Rows(database, "CitationVehicles");
 
@@ -83,6 +86,7 @@ public sealed class PostgresCitationVehicleLinkTests
         return citation.Id;
     }
 
+    /// <summary>A table's rows, but for the columns later migrations add to the citations.</summary>
     private static List<string?> Rows(PostgresTestDatabase database, string table) =>
-        database.Query($"SELECT row_to_json(t)::text FROM \"{table}\" t ORDER BY \"Id\"");
+        database.Query($"SELECT (to_jsonb(t) - 'ClosedAtUtc' - 'FromMotorVehicleStop')::text FROM \"{table}\" t ORDER BY \"Id\"");
 }

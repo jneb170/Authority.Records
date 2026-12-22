@@ -12,7 +12,7 @@ using Shared.Infrastructure.Persistence;
 namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261222120735_MotorVehicleStopData")]
+    [Migration("20261222132240_MotorVehicleStopData")]
     partial class MotorVehicleStopData
     {
         /// <inheritdoc />
@@ -3440,6 +3440,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<DateTime?>("ArrestedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("ContentVersion")
                         .HasColumnType("uuid");
 
@@ -4651,6 +4654,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.Property<string>("CitationNum")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("ContentVersion")
                         .HasColumnType("uuid");
@@ -6862,6 +6868,9 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<bool?>("CargoTheft")
                         .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("ContentVersion")
                         .HasColumnType("uuid");

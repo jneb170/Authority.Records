@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Evidence.Holds;
 
 /// <summary>
 /// Releases the holds a link between two reports gives, when someone who may release a hold ends the link (roadmap 1.11, D11 and D26):
-/// a release for each item and each report that held it so, naming who ended it, which the separation check of a disposition reads
+/// a release for each item and each report that held it so, or whose end its days count from (D12), naming who ended it, which the separation check of a disposition reads
 /// (D15, PR 5a). <c>EvidenceReportGuard.EndLinksAsync</c> asks it.
 /// </summary>
 public sealed class EvidenceLinkHolds(ICurrentUserContext currentUser, ITenantProvider tenant, IUserLookupService users)

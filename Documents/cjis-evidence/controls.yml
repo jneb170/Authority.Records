@@ -2955,11 +2955,14 @@ controls:
     status: partly
     stops_at: >-
       Audit records have a retention floor, and calls for service a period the agency may set (with a floor in Texas).
-      There is no retention schedule for the other records, and its periods are the agency's and the state's. Nothing
-      starts the cleanup of delivered outbox messages, which hold a person's identifiers as they were typed.
-    closed_by: [1.20R PR 2, 1.20R PR 5, unplanned, O15]
+      Delivered outbox messages, which hold a person's identifiers as they were typed, are deleted after 7 days; one
+      that could not be delivered is kept. There is no retention schedule for the other records, and its periods are the
+      agency's and the state's.
+    closed_by: [1.20R PR 2, 1.20R PR 5, O15]
     evidence:
       - test: AuditSettingsTests.A_stored_retention_under_the_floor_reads_as_the_default
+      - test: TestOutboxCleanupTest.Service_CleansUpWhenTheHostStarts
+      - test: HostedServiceRegistrationTests.The_host_starts_every_hosted_service_once
 
   - id: "SI-12(1)"
     title: Personal information is limited to what is needed
@@ -2992,8 +2995,9 @@ controls:
     hands: [application, hosting]
     status: not-met
     stops_at: >-
-      Only calls for service are destroyed after a period, once the agency sets one, and no hold stops it. No other
-      record is destroyed on a schedule, and backups are not part of any.
+      Of the records, only calls for service are destroyed after a period, once the agency sets one, and no hold stops
+      it. What the application keeps of its own goes by age too, such as audit access entries, interface message
+      content and delivered outbox messages. Backups are not part of any schedule.
     closed_by: [1.20R PR 5, 1.20R PR 6, 1.6 PR 8b]
 
   - id: "SI-16"

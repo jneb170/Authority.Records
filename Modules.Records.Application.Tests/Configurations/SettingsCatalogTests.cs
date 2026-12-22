@@ -809,6 +809,8 @@ public sealed class SettingsCatalogTests
         { ConfigurationKeys.EvidenceCategoryClasses, null }, { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=firearm, Bike parts=General" },
         { ConfigurationKeys.EvidenceCategoryClasses, "None" }, { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Gun" },
         { ConfigurationKeys.EvidenceCategoryClasses, "Firearm=Firearm,firearm=General" },
+        { ConfigurationKeys.EvidenceRetentionRules, null }, { ConfigurationKeys.EvidenceRetentionRules, " general=reportclosed:120 " },
+        { ConfigurationKeys.EvidenceRetentionRules, "Biological=Intake:1,SexualAssaultKit=Intake:365" }, { ConfigurationKeys.EvidenceRetentionRules, "Guns=Intake:1" },
         { ConfigurationKeys.DigitalEvidenceLinkTemplates, null }, { ConfigurationKeys.DigitalEvidenceLinkTemplates, "none" },
         { ConfigurationKeys.DigitalEvidenceLinkTemplates, " BodyWornCamera = HTTPS://video.example.gov/v/{id} | InCarVideo=https://car.example.gov/?clip={id} " },
         { ConfigurationKeys.DigitalEvidenceLinkTemplates, "BodyWornCamera=http://video.example.gov/v/{id}" },
@@ -894,7 +896,15 @@ public sealed class SettingsCatalogTests
                 break;
             }
             case ConfigurationKeys.EvidenceCategoryClasses:
-                Assert.Equal(EvidenceCategoryClasses.Write(EvidenceCategoryClasses.FromSetting(stored)), resolved); break;
+                // As its reader does (AgencySettings.EvidenceCategoryMapping).
+                Assert.Equal(EvidenceCategoryClasses.Write(EvidenceCategoryClasses.AtLeast(
+                    EvidenceCategoryClasses.FromSetting(stored), StateProfile.Texas.EvidenceRetentionFloors)), resolved);
+                break;
+            case ConfigurationKeys.EvidenceRetentionRules:
+                // Its reader (EvidenceRetention.RulesFor) raises it to the floors of every state that binds the agency.
+                Assert.Equal(EvidenceRetentionRules.Write(EvidenceRetentionRules.AtLeast(
+                    EvidenceRetentionRules.FromSetting(stored), StateProfile.Texas.EvidenceRetentionFloors)), resolved);
+                break;
             case ConfigurationKeys.DigitalEvidenceLinkTemplates:
                 Assert.Equal(DigitalEvidenceLinks.Write(DigitalEvidenceLinks.FromSetting(stored)), resolved); break;
             case ConfigurationKeys.FieldContactBasisRequiredKinds:

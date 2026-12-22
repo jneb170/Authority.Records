@@ -849,7 +849,7 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
             foreach (var (filter, listed) in new[]
                      {
                          ("status=CheckedOut", true), ("status=InStorage", false), ($"locationId={locations["MAIN"]}", false),
-                         ("custodyReason=Evidence", true), ("retentionClass=General", true), ("heldByMe=true", false), ("overdue=true", false), ("onHold=true", true),
+                         ("custodyReason=Evidence", true), ("retentionClass=General", true), ("heldByMe=true", false), ("overdue=true", false), ("onHold=true", true), ("eligible=true", false),
                          ($"ownerType=Incident&ownerId={incident}", true),
                      })
             {
@@ -857,6 +857,9 @@ public sealed class PostgresQuerySweepTests(PostgresHost host, ITestOutputHelper
                 Assert.Equal(listed, items.Any(i => i.GetProperty("id").GetGuid() == id));
                 runs++;
             }
+            // What may be looked at for release or disposal (PR 4b): not this one, checked out and on hold.
+            Assert.DoesNotContain(PageItems(await GetOkAsync(tech, $"/api/v1/evidence/eligible?pageSize={ListPaging.MaxPageSize}")),
+                i => i.GetProperty("item").GetProperty("id").GetGuid() == id);
             Assert.Equal(id, (await GetOkAsync(tech, $"/api/v1/evidence/by-tag/{tag.ToLowerInvariant()}")).GetProperty("id").GetGuid());
             await GetOkAsync(tech, "/api/v1/evidence/mine");
             await GetOkAsync(writer, "/api/v1/evidence/mine");

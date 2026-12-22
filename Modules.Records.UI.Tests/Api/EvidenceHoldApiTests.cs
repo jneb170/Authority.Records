@@ -1,10 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Entities.Evidence;
+using Shared.Infrastructure.Persistence;
 using static Modules.Records.UI.Tests.Api.ApiRecords;
 
 namespace Modules.Records.UI.Tests.Api;
@@ -13,7 +17,8 @@ namespace Modules.Records.UI.Tests.Api;
 /// Holds on evidence through the HTTP API (roadmap 1.11 PR 4a, D11) over the real host: one placed on an item and one on its report,
 /// read, lifted and refused, with their enumerations as strings; the list's <c>onHold</c>; a concluded prosecution released; who may
 /// place and read, by role, and what each is told (D24); every route's 401, 403 and 400 without the antiforgery token; a field missing
-/// or wrong as a 400 on it; another agency's item, report and hold not found; and every route refused with the module switched off.
+/// or wrong as a 400 on it; another agency's item, report and hold not found; and every route refused with the module switched off. And
+/// how long an item is kept, with the queue of those kept long enough (PR 4b).
 /// Which records hold an item is <c>EvidenceHoldFlowTests</c>' in the integration tests. Each test uses an agency of its own.
 /// </summary>
 public sealed class EvidenceHoldApiTests(ApiTestHost host) : IClassFixture<ApiTestHost>
@@ -191,6 +196,47 @@ public sealed class EvidenceHoldApiTests(ApiTestHost host) : IClassFixture<ApiTe
     }
 
     [Fact]
+    public async Task Evidence_kept_long_enough_is_listed_with_why_to_whoever_reads_evidence()
+    {
+        const string queue = "/api/v1/evidence/eligible";
+        using var agency = await NewAgencyAsync();
+        var kept = (await JsonAsync(await agency.Investigator.GetAsync(agency.ItemHolds))).GetProperty("retention");
+        Assert.Equal(["ReportClosed:90"], kept.GetProperty("rules").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal((0, JsonValueKind.Null), (kept.GetProperty("law").GetArrayLength(), kept.GetProperty("eligibleOn").ValueKind));
+        Assert.Equal(0, (await JsonAsync(await agency.Investigator.GetAsync(queue))).GetProperty("totalCount").GetInt32());
+
+        // Found property, taken in long ago, from a report since closed.
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var longAgo = new DateTime(2026, 5, 4, 17, 0, 0, DateTimeKind.Utc);
+            await db.EvidenceItems.IgnoreQueryFilters().Where(i => i.Id == agency.Item).ExecuteUpdateAsync(s => s
+                .SetProperty(i => i.CustodyReason, EvidenceCustodyReason.FoundProperty).SetProperty(i => i.Status, EvidenceStatus.InStorage).SetProperty(i => i.SubmittedAtUtc, longAgo));
+        }
+        await host.SetIncidentStatusAsync(agency.Incident, RecordStatus.Closed);
+        var listed = Assert.Single((await JsonAsync(await agency.Investigator.GetAsync(queue + "?page=1&pageSize=10"))).GetProperty("items").EnumerateArray());
+        Assert.Equal((agency.Item, agency.Tag, "FoundProperty"),
+            (listed.GetProperty("item").GetProperty("id").GetGuid(), listed.GetProperty("item").GetProperty("tagNumber").GetString(), listed.GetProperty("item").GetProperty("custodyReason").GetString()));
+        Assert.Equal(("Intake:30", "2026-06-03"),
+            (listed.GetProperty("retention").GetProperty("rules")[0].GetString(), listed.GetProperty("retention").GetProperty("eligibleOn").GetString()));
+        Assert.Equal(agency.Item, Assert.Single((await JsonAsync(await agency.Investigator.GetAsync("/api/v1/evidence?eligible=true"))).GetProperty("items").EnumerateArray())
+            .GetProperty("id").GetGuid());
+
+        // A hold keeps it, whatever its day.
+        await PlacedAsync(await agency.Commander.PostAsync(agency.ItemHolds, new { reason = "LegalHold" }));
+        Assert.Equal(0, (await JsonAsync(await agency.Investigator.GetAsync(queue))).GetProperty("totalCount").GetInt32());
+        Assert.Equal("2026-06-03", (await JsonAsync(await agency.Investigator.GetAsync(agency.ItemHolds))).GetProperty("retention").GetProperty("eligibleOn").GetString());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await agency.Investigator.GetAsync(queue + "?page=0")).StatusCode);
+        using var dispatcher = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Dispatcher, agency.Id));
+        Assert.Equal("forbidden", await CodeAsync(await dispatcher.GetAsync(queue), HttpStatusCode.Forbidden));
+        using var other = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Command, Guid.NewGuid()));
+        Assert.Equal(0, (await JsonAsync(await other.GetAsync(queue))).GetProperty("totalCount").GetInt32());
+        using var nobody = host.NewClient();
+        Assert.Equal("unauthenticated", await CodeAsync(await nobody.GetAsync(queue), HttpStatusCode.Unauthorized));
+    }
+
+    [Fact]
     public async Task Unauthenticated_gets_401_on_every_route()
     {
         using var client = host.NewClient();
@@ -259,6 +305,7 @@ public sealed class EvidenceHoldApiTests(ApiTestHost host) : IClassFixture<ApiTe
         var version = (await off.Content.ReadFromJsonAsync<JsonElement>(ApiClient.Json)).GetProperty("version").GetInt64();
         foreach (var response in await EveryRouteAsync(agency.Commander, agency.Item, agency.Incident, hold))
             Assert.Equal("module-switched-off", await CodeAsync(response, HttpStatusCode.Forbidden));
+        Assert.Equal("module-switched-off", await CodeAsync(await agency.Commander.GetAsync("/api/v1/evidence/eligible"), HttpStatusCode.Forbidden));
         Assert.Equal(HttpStatusCode.OK, (await admin.PutAsync($"/api/v1/modules/{ModuleCatalog.Evidence}", new { enabled = true, expectedVersion = version })).StatusCode);
         Assert.Contains("LegalHold", Reasons(await HoldsAsync(agency.Commander, agency.ItemHolds)));
     }

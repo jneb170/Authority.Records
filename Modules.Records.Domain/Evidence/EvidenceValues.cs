@@ -64,16 +64,16 @@ public static class EvidenceRetentionClasses
     /// </summary>
     public static string AtIntake(string? mappedClass, string? propertyDescriptionCode, bool hasFirearmFields, bool hasDrugLines)
     {
-        var mapped = Find(mappedClass) ?? General;
-        if (!RaisedByFacts.Contains(mapped))
-            return mapped;
         var code = propertyDescriptionCode?.Trim();
-        if (code == FirearmDescriptionCode || hasFirearmFields)
-            return Firearm;
-        if (code == DrugDescriptionCode || hasDrugLines)
-            return Drugs;
-        return mapped;
+        return Raised(Find(mappedClass) ?? General,
+            code == FirearmDescriptionCode || hasFirearmFields ? Firearm : code == DrugDescriptionCode || hasDrugLines ? Drugs : null);
     }
+
+    /// <summary>What an item's own facts can raise a class to (<see cref="AtIntake"/>): nothing (null) where it has none.</summary>
+    internal static readonly IReadOnlyList<string?> ByFacts = [null, Firearm, Drugs];
+
+    /// <summary><paramref name="mapped"/>, or for a class in <see cref="RaisedByFacts"/> the class of <see cref="ByFacts"/> the item's facts ask for.</summary>
+    internal static string Raised(string mapped, string? byFacts) => byFacts is not null && RaisedByFacts.Contains(mapped) ? byFacts : mapped;
 
     /// <summary>
     /// Parses a comma-separated list of classes, or <see cref="None"/>, matched without regard to case; the classes come back in
@@ -124,6 +124,13 @@ public static class EvidenceIntakeWitness
     /// <summary>The agency's classes, or <see cref="Default"/> when the value is unset or cannot be read.</summary>
     public static IReadOnlyList<string> FromSetting(string? value) =>
         value is not null && EvidenceRetentionClasses.TryParseList(value, out var codes, out _) ? codes : Default;
+
+    /// <summary>
+    /// The classes witnessed while a change <paramref name="from"/> one list <paramref name="to"/> another waits (D27): a class added is
+    /// witnessed at once, and one taken out until the change takes effect. <paramref name="to"/> itself where nothing is taken out.
+    /// </summary>
+    public static IReadOnlyList<string> WhileLooseningWaits(IReadOnlyList<string> from, IReadOnlyList<string> to) =>
+        from.All(to.Contains) ? to : EvidenceRetentionClasses.All.Where(c => from.Contains(c) || to.Contains(c)).ToList();
 }
 
 /// <summary>Values for <see cref="ConfigurationKeys.EvidenceTagSource"/> (roadmap 1.11, D3).</summary>
@@ -347,10 +354,74 @@ public static class EvidenceCategoryClasses
     public static IReadOnlyList<(string Category, string Class)> FromSetting(string? value) =>
         value is not null && TryParse(value, out var mapping, out _) ? mapping : Default;
 
+    /// <summary>
+    /// The starter categories <paramref name="mapping"/> takes out from under the law (D18), each with the floor of the class it starts in:
+    /// a kit called general evidence would be free 90 days after its report closed. One may still go to a class that time never frees.
+    /// A category of the agency's own says nothing of what it holds, so the law is the agency's to follow there.
+    /// </summary>
+    public static IReadOnlyList<(string Category, EvidenceRetentionFloor Floor)> UnderAFloor(
+        IReadOnlyList<(string Category, string Class)> mapping, IReadOnlyList<EvidenceRetentionFloor> floors) =>
+        Default.SelectMany(start => floors.Where(f => f.RetentionClass == start.Class), (start, floor) => (start.Category, Floor: floor))
+            .Where(s => ClassOf(mapping, s.Category) is var given && given != s.Floor.RetentionClass
+                        && !floors.Any(f => f.RetentionClass == given && f.YearsFromIntake is null))
+            .DistinctBy(s => s.Category)
+            .ToList();
+
+    /// <summary><paramref name="mapping"/> with each category of <see cref="UnderAFloor"/> back in the class it starts in.</summary>
+    public static IReadOnlyList<(string Category, string Class)> AtLeast(
+        IReadOnlyList<(string Category, string Class)> mapping, IReadOnlyList<EvidenceRetentionFloor> floors)
+    {
+        var under = UnderAFloor(mapping, floors);
+        return under.Count == 0
+            ? mapping
+            : [.. mapping.Where(p => !under.Any(u => string.Equals(u.Category, p.Category, StringComparison.OrdinalIgnoreCase))),
+                .. under.Select(u => (u.Category, u.Floor.RetentionClass))];
+    }
+
     /// <summary>The class <paramref name="mapping"/> gives <paramref name="category"/>; <see cref="EvidenceRetentionClasses.General"/> when unmapped.</summary>
     public static string ClassOf(IReadOnlyList<(string Category, string Class)> mapping, string? category)
         => mapping.FirstOrDefault(p => string.Equals(p.Category, category?.Trim(), StringComparison.OrdinalIgnoreCase)).Class
            ?? EvidenceRetentionClasses.General;
+
+    /// <summary>
+    /// The mapping in use while a change <paramref name="from"/> one <paramref name="to"/> another waits (D27). A category leaves a class
+    /// only when the change takes effect, whichever class it goes to, because each class carries rules of its own (a kit's 40 years, a
+    /// firearm's checks). One that was General, which carries none, takes its class at once, unless the rule of that class may not take
+    /// General's new items (<see cref="EvidenceRetentionRule.MayTakeTheNewItemsOf"/>) or it loses the second person at intake. The same is
+    /// asked for the items whose own facts made them a firearm or drugs while the category was General, where they do not in the new class
+    /// (<see cref="EvidenceRetentionClasses.AtIntake"/>). <paramref name="to"/> itself where nothing waits, and <paramref name="from"/>
+    /// where everything does.
+    /// </summary>
+    /// <param name="rules">The agency's rules: those in use, and those that wait to be, so that neither change shortens the other's wait.</param>
+    /// <param name="witnessed">The classes witnessed at intake, likewise.</param>
+    public static IReadOnlyList<(string Category, string Class)> WhileLooseningWaits(
+        IReadOnlyList<(string Category, string Class)> from, IReadOnlyList<(string Category, string Class)> to,
+        IReadOnlyList<IReadOnlyDictionary<string, EvidenceRetentionRule>> rules, IReadOnlyList<IReadOnlyList<string>> witnessed)
+    {
+        const string general = EvidenceRetentionClasses.General;
+        bool Waits(string was, string becomes) =>
+            was != becomes && (was != general || EvidenceRetentionClasses.ByFacts.Any(fact =>
+                Loses(EvidenceRetentionClasses.Raised(general, fact), EvidenceRetentionClasses.Raised(becomes, fact), fact is not null)));
+        // An item with such facts may lose the second person for a class that outlasts every report: the wait would leave the category's
+        // other items, a swab of a new one, meanwhile in a class kept less.
+        bool Loses(string was, string becomes, bool byFacts) =>
+            was != becomes
+            && (rules.Any(r => !r[becomes].MayTakeTheNewItemsOf(r[was]))
+                || (witnessed.Any(w => w.Contains(was) && !w.Contains(becomes)) && !(byFacts && rules.All(r => r[becomes].OutlastsEveryReport))));
+
+        var kept = new List<(string Category, string Class)>();
+        foreach (var category in to.Concat(from).Select(p => p.Category).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var (was, becomes) = (ClassOf(from, category), ClassOf(to, category));
+            kept.Add((category, Waits(was, becomes) ? was : becomes));
+        }
+        // The merged mapping can outgrow the column; the whole change waits then.
+        return Same(kept, to) ? to : Same(kept, from) || Write(kept).Length > MaxValueLength ? from : kept;
+    }
+
+    /// <summary>Whether two mappings give every category the same class: order, and a category written as General, change nothing.</summary>
+    private static bool Same(IReadOnlyList<(string Category, string Class)> a, IReadOnlyList<(string Category, string Class)> b) =>
+        a.Concat(b).All(p => ClassOf(a, p.Category) == ClassOf(b, p.Category));
 }
 
 /// <summary>

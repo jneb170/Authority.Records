@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Common.Audit;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Admin.Queries.GetAuditLogs;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Entities.Interfaces;
@@ -11,6 +12,7 @@ using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Primitives;
 using Modules.Records.Domain.DomainEvents;
+using Modules.Records.Domain.Evidence;
 using Modules.Records.Domain.ProtectionOrders;
 using Modules.Records.Domain.Entities;
 
@@ -244,6 +246,34 @@ internal static partial class AuditLogEntryFactory
     /// <summary>Matches the audit row's Message column length.</summary>
     private const int AuditMessageMaxLength = 512;
 
+    /// <summary>
+    /// The settings the application writes beside a change of another (roadmap 1.11, D27), said as what they mean: a change that waits, and
+    /// the states whose evidence rules still apply. Null for any other key.
+    /// </summary>
+    /// <summary>
+    /// The evidence retention rules a save changed, each from what it was; null for any other setting, or where none changed. The stored
+    /// value names all twelve, and two of them side by side are longer than a message (the payload holds both).
+    /// </summary>
+    private static string? RetentionRulesChanged(AgencyConfigurationSetDomainEvent set)
+    {
+        if (set.Key != ConfigurationKeys.EvidenceRetentionRules)
+            return null;
+        var (was, now) = (EvidenceRetentionRules.FromSetting(set.PreviousValue), EvidenceRetentionRules.FromSetting(set.Value));
+        var changed = EvidenceRetentionRules.Names.Where(n => was[n] != now[n]).Select(n => $"{n} from {was[n]} to {now[n]}").ToList();
+        return changed.Count == 0 ? null : string.Join(", ", changed);
+    }
+
+    private static string? DescribeKeptByTheApplication(string key, string value, string by)
+    {
+        if (SettingWaits.WaitsFor(key) is { } setting && WaitingChange.Find(value) is { } waiting)
+            return $"Configuration {setting.Key} changes on {waiting.TakesEffectAtUtc:yyyy-MM-dd HH:mm} UTC to " +
+                   $"{(waiting.Value is null ? "its default" : $"\"{waiting.Value}\"")}: what a change loosens of how evidence is kept waits.{by}";
+        return key == ConfigurationKeys.EvidenceFormerStates
+            ? "The agency left a state while it held evidence. Evidence rules still applied, until (UTC): " +
+              $"{string.Join(", ", FormerState.Read(value).Select(s => $"{UsStates.NameOf(s.Code)} {s.UntilUtc:yyyy-MM-dd HH:mm}"))}.{by}"
+            : null;
+    }
+
     private static bool IsLockOverridden(Type type) =>
         type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LockOverriddenDomainEvent<>);
 
@@ -461,6 +491,11 @@ internal static partial class AuditLogEntryFactory
         {
             // Roadmap 1.26: a change made by importing a configuration file says so.
             var by = set.Imported ? " By import of a configuration file." : string.Empty;
+            if (DescribeKeptByTheApplication(set.Key, set.Value, by) is { } kept)
+                return new AuditLogMetadata("Warning", "Configuration", "Updated", kept);
+            if (RetentionRulesChanged(set) is { } rules)
+                return new AuditLogMetadata(set.PreviousValue is null && !set.Restored ? "Information" : "Warning", "Configuration",
+                    set.PreviousValue is null && !set.Restored ? "Created" : "Updated", Truncate($"Configuration {set.Key} changed: {rules}.{by}", AuditMessageMaxLength));
             if (set.Restored)
                 return new AuditLogMetadata("Warning", "Configuration", "Updated", $"Configuration {set.Key} set to \"{set.Value}\" (was the default).{by}");
             return set.PreviousValue is null
@@ -863,9 +898,15 @@ internal static partial class AuditLogEntryFactory
 
         if (domainEvent is AgencyConfigurationDeletedDomainEvent deleted)
         {
+            if (SettingWaits.WaitsFor(deleted.Key) is { } settled)
+                return new AuditLogMetadata("Warning", "Configuration", "Updated",
+                    (WaitingChange.Find(deleted.PreviousValue) is { } due && due.TakesEffectAtUtc <= deleted.OccurredOnUtc
+                        ? $"Configuration {settled.Key}: the change that waited took effect on {due.TakesEffectAtUtc:yyyy-MM-dd HH:mm} UTC"
+                        : $"Configuration {settled.Key}: the waiting change was withdrawn before it took effect")
+                    + $" (was \"{deleted.PreviousValue}\").{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
             // A key the settings catalog does not declare has no default to go back to (roadmap 1.26).
             return new AuditLogMetadata("Warning", "Configuration", "Deleted",
-                Modules.Records.Application.Configurations.Settings.SettingsCatalog.Find(deleted.Key) is null
+                SettingsCatalog.Find(deleted.Key) is null
                     ? $"Configuration {deleted.Key} deleted (was \"{deleted.PreviousValue}\"); it is not a setting."
                     : $"Configuration {deleted.Key} reset to the default (was \"{deleted.PreviousValue}\").{(deleted.Imported ? " By import of a configuration file." : string.Empty)}");
         }

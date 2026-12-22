@@ -63,6 +63,14 @@ namespace Modules.Records.Domain.Entities
 
         public bool IsFinalized { get; private set; }
 
+        /// <summary>
+        /// When the arrest was last closed (roadmap 1.11, PR 4b): what its evidence's retention counts from
+        /// (<see cref="ReportClosing.TimeAfter"/>). Null while it is neither closed nor archived.
+        /// </summary>
+        public DateTime? ClosedAtUtc { get; private set; }
+
+        protected override void OnStatusChanged(RecordStatus newStatus) => ClosedAtUtc = ReportClosing.TimeAfter(ClosedAtUtc, newStatus, Clock);
+
         /// <summary>DB-generated auto-increment number. Use this in URLs and display; the GUID is for internal identity.</summary>
         public long RecordNumber { get; private set; }
 
