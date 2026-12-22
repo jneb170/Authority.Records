@@ -125,6 +125,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
     public DbSet<IncidentArrestLink> IncidentArrestLinks => Set<IncidentArrestLink>();
     public DbSet<IncidentCitationLink> IncidentCitationLinks => Set<IncidentCitationLink>();
     public DbSet<ArrestChargeLink> ArrestChargeLinks => Set<ArrestChargeLink>();
+    public DbSet<ArrestTracking> ArrestTrackings => Set<ArrestTracking>();
     public DbSet<CitationChargeLink> CitationChargeLinks => Set<CitationChargeLink>();
     public DbSet<IncidentChargeLink> IncidentChargeLinks => Set<IncidentChargeLink>();
     public DbSet<Case> Cases => Set<Case>();

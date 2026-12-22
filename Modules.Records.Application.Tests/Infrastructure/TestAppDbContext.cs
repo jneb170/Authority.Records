@@ -59,6 +59,7 @@ internal sealed class TestAppDbContext : DbContext, IApplicationDbContext
     public DbSet<IncidentArrestLink>            IncidentArrestLinks            => throw new NotImplementedException();
     public DbSet<IncidentCitationLink>          IncidentCitationLinks          => throw new NotImplementedException();
     public DbSet<ArrestChargeLink>              ArrestChargeLinks              => throw new NotImplementedException();
+    public DbSet<ArrestTracking>                ArrestTrackings                => throw new NotImplementedException();
     public DbSet<CitationChargeLink>            CitationChargeLinks            => throw new NotImplementedException();
     public DbSet<IncidentChargeLink>            IncidentChargeLinks            => throw new NotImplementedException();
     public DbSet<Case> Cases => throw new NotImplementedException();

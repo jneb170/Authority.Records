@@ -72,7 +72,8 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 from link in db.ArrestChargeLinks.AsNoTracking()
                 where arrestIds.Contains(link.ArrestId)
                 join c in db.Charges.AsNoTracking() on link.ChargeId equals c.Id
-                select new { link.ArrestId, c.Id, c.OffenseName, c.StatuteCode, c.StatuteCitation, c.OffenseLevel, c.ChargeLevel, c.StateClass, c.DpsOffenseCode })
+                orderby link.Sequence == null, link.Sequence
+                select new { link.ArrestId, link.Counts, c.Id, c.OffenseName, c.StatuteCode, c.StatuteCitation, c.OffenseLevel, c.ChargeLevel, c.StateClass, c.DpsOffenseCode })
             .ToListAsync(cancellationToken);
 
         var nameIds = involvements.Select(i => i.NameId)
@@ -125,12 +126,14 @@ public sealed class GetCaseFilingsHandler(IApplicationDbContext db, IUserLookupS
                 a.Id, a.RecordNumber, a.ArrestNum, RecordTimes.Instant(a.ArrestedAtUtc, a.ArrestedAt, clock.TimeZone), a.NameId,
                 // The arrestee's name is the name index's, so it is withheld without name.read, as the defendant's is.
                 a.NameId is { } id && access.CanReadNames ? NameOf(id) : null,
-                arrestCharges.Where(c => c.ArrestId == a.Id)
+                // A filing lists each charge once, with its counts, whatever lines the arrest has it on (post-MVP item 5).
+                arrestCharges.Where(c => c.ArrestId == a.Id).GroupBy(c => c.Id)
+                    .Select(lines => (Charge: lines.First(), Counts: Math.Min(lines.Sum(l => l.Counts), CaseFiling.MaxCounts)))
                     .Select(c => new FilingChargeOptionDto(
-                        c.Id, c.OffenseName,
-                        ChargeLabels.Statute(c.StatuteCode, c.StatuteCitation),
-                        ChargeLabels.Level(c.OffenseLevel, c.ChargeLevel, c.StateClass),
-                        c.DpsOffenseCode))
+                        c.Charge.Id, c.Charge.OffenseName,
+                        ChargeLabels.Statute(c.Charge.StatuteCode, c.Charge.StatuteCitation),
+                        ChargeLabels.Level(c.Charge.OffenseLevel, c.Charge.ChargeLevel, c.Charge.StateClass),
+                        c.Charge.DpsOffenseCode, c.Counts))
                     .ToList()))
             .ToList();
 

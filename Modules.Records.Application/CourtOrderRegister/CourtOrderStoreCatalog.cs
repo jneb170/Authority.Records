@@ -156,6 +156,9 @@ public static class CourtOrderStoreCatalog
         // ---- Part of an arrest ----
         Row("ArrestNameSnapshots", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId").RefersTo("SourceNameId"),
         Row("ArrestChargeLinks", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
+        // The booking number, the state tracking number and the SID, and each charge's number within it (post-MVP item 5).
+        Row("ArrestTrackings", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),
+        Row("ArrestChargeSuffixes", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestTrackingId", "ArrestTrackings").GoesWith("ArrestChargeLinkId", "ArrestChargeLinks"),
         // The arrest report's review (roadmap 1.1 PR 7): its submissions with their return comments, and who changed it.
         Row("ArrestReviews", CourtOrderStoreClass.PartOf, Arrests, "Comments").GoesWith("ArrestId"),
         Row("ArrestContributors", CourtOrderStoreClass.PartOf, Arrests).GoesWith("ArrestId"),

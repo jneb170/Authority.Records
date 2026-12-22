@@ -22,6 +22,7 @@ using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Arrests.Queries.GetDeletedArrestsPage;
 using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
 using Modules.Records.Application.Arrests.Review;
+using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 using Modules.Records.Application.Common.Paging;
 using Modules.Records.Application.DTOs;
@@ -168,7 +169,19 @@ public static class ArrestApiEndpoints
                 + "The former holder's next save is refused and told who took the lock and why.");
 
         arrests.MapGet("/{id:guid}/charges", ListChargesAsync).Produces<IReadOnlyList<RecordChargeDto>>()
-            .WithSummary("The charges on the arrest");
+            .WithSummary("The charges on the arrest, in its own order")
+            .WithDescription("arrestLine is what the arrest says of the charge: its line (lineId names it in a save), place, counts, offense date and "
+                + "family violence answer. The same charge may stand on more than one line.");
+        arrests.MapGet("/{id:guid}/tracking", GetTrackingAsync).Produces<ArrestTrackingDto>()
+            .WithSummary("The arrest's booking number, state tracking number (TRN), state ID number (SID) and each charge's number (TRS)")
+            .WithDescription("labels holds the agency's state's names for them. chargeNumbers is null without charge.read. sameNumber lists other "
+                + "arrests you may see with the same state tracking number: one arrest has one, so it is worth a look.");
+        arrests.MapPut("/{id:guid}/tracking", SaveTrackingAsync).Produces<ArrestTrackingDto>().Produces(StatusCodes.Status204NoContent)
+            .WithSummary("Record the arrest's booking and state numbers (needs no lock, and changes no approval)")
+            .WithDescription("The numbers come from the jail or the Livescan station, often after the report is approved or closed, so they are not "
+                + "part of the report: any arrest but an archived one takes them. Needs arrest.write. Refusals are 422s: arrest.tracking.number, "
+                + "arrest.tracking.state-id, arrest.tracking.booking-number, arrest.tracking.suffix, arrest.tracking.suffix-count, "
+                + "arrest.tracking.suffix-twice and arrest.tracking.archived.");
         arrests.MapGet("/{id:guid}/incidents", ListIncidentsAsync).Produces<IReadOnlyList<IncidentArrestLinkDto>>()
             .WithSummary("The incidents the arrest is linked to")
             .WithDescription("Refused (403) when your roles cannot read incidents, or the agency switched incidents off: "
@@ -375,6 +388,12 @@ public static class ArrestApiEndpoints
         await sender.Send(new GetArrestByIdQuery(id), ct) is null
             ? ApiProblems.NotFound("arrest")
             : TypedResults.Ok(await sender.Send(new GetChargesByArrestQuery(id), ct));
+
+    private static async Task<IResult> GetTrackingAsync(Guid id, ISender sender, CancellationToken ct) =>
+        await sender.Send(new GetArrestTrackingQuery(id), ct) is { } numbers ? TypedResults.Ok(numbers) : ApiProblems.NotFound("arrest");
+
+    private static Task<IResult> SaveTrackingAsync(Guid id, ArrestTrackingRequest request, ISender sender, IUserLookupService users, ClaimsPrincipal user, CancellationToken ct) =>
+        ApiRecordWrites.ChangeAsync(request.ToCommand(id), Locked(id, sender), c => sender.Send(new GetArrestTrackingQuery(id), c), sender, users, user, ct);
 
     private static async Task<IResult> ListIncidentsAsync(Guid id, ISender sender, CancellationToken ct) =>
         await sender.Send(new GetArrestByIdQuery(id), ct) is null

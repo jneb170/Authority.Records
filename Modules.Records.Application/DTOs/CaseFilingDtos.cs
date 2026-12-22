@@ -42,7 +42,8 @@ public sealed record FilingArrestOptionDto(
     IReadOnlyList<FilingChargeOptionDto> Charges);
 
 /// <summary>A catalog charge, as a filing form shows it.</summary>
-public sealed record FilingChargeOptionDto(Guid ChargeId, string OffenseName, string? Statute, string? Level, string? DpsOffenseCode);
+/// <param name="Counts">How many counts the arrest has of it, over every line it stands on: what the filing starts from.</param>
+public sealed record FilingChargeOptionDto(Guid ChargeId, string OffenseName, string? Statute, string? Level, string? DpsOffenseCode, int Counts = 1);
 
 /// <summary>One filing on a case.</summary>
 /// <param name="DaysInCustody">For a draft with the defendant in custody and an arrest: whole days since the arrest.</param>

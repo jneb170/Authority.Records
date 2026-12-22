@@ -7,8 +7,10 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.Arrests.Queries.GetArrestByRecordNumber;
 using Modules.Records.Application.Arrests.Queries.GetIncidentsByArrest;
+using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Attachments;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Locations;
 using Modules.Records.Application.Locations.Queries.GetLocationById;
 using Modules.Records.Application.Mugshots.Queries.GetMugshotContent;
@@ -134,6 +136,12 @@ internal sealed class ArrestReportBuilder(
         var transporting = Officers(OfficerOfRecordRoles.Transporting);
         var assisting = Officers(OfficerOfRecordRoles.Assisting);
 
+        // Post-MVP item 5: the booking and state numbers, by the state's names; one that is not recorded has no line. They name
+        // the person, so a pseudonym in force withholds them.
+        var tracking = await sender.Send(new GetArrestTrackingQuery(arrest.Id), cancellationToken);
+        ReportField[] Number(string label, string? value) =>
+            value is null ? [] : [new ReportField(label, personPseudonym is null ? value : PseudonymSubstitution.WithheldCell)];
+
         var built = new List<ReportSection>
         {
             new(PrintSections.Front, "Arrest", [
@@ -149,6 +157,9 @@ internal sealed class ArrestReportBuilder(
                     .. assisting is not null ? [new ReportField("Assisting officers", assisting)] : Array.Empty<ReportField>(),
                     new("Entered by", names.GetValueOrDefault(arrest.CreatedBy, "Unknown")),
                     new("Primary incident", arrest.PrimaryIncidentNum),
+                    .. Number("Booking number", tracking?.BookingNumber),
+                    .. Number(tracking?.Labels.StateTrackingNumber ?? "", tracking?.StateTrackingNumber),
+                    .. Number(tracking?.Labels.StateIdNumber ?? "", tracking?.StateIdNumber),
                 ]),
                 new ReportFields([
                     new("Person", personName + (juvenile ? " (JUVENILE)" : "")),
@@ -190,11 +201,26 @@ internal sealed class ArrestReportBuilder(
         {
             var charges = await sender.Send(new GetChargesByArrestQuery(arrest.Id), cancellationToken);
             var dps = p.State.HasDpsOffenseCodeList;
-            IReadOnlyList<string> headers = dps ? ["Charge", "Statute", "Level", "DPS code"] : ["Charge", "Statute", "Level"];
+            var numbers = (tracking?.ChargeNumbers ?? []).ToDictionary(n => n.LineId, n => n.Numbers);
+            string? Tracked(RecordChargeDto c) => c.ArrestLine is { } line && numbers.TryGetValue(line.LineId, out var suffixes) ? string.Join(", ", suffixes) : null;
+            // The offense date and tracking columns only where a charge has one, so a print without them reads as it did.
+            var dated = charges.Any(c => c.ArrestLine?.OffenseDate is not null);
+            var tracked = charges.Any(c => Tracked(c) is not null);
+            IReadOnlyList<string> headers =
+            [
+                "Charge", "Statute", "Level", .. dps ? ["DPS code"] : Array.Empty<string>(), "Counts",
+                .. dated ? ["Offense date"] : Array.Empty<string>(),
+                .. tracked ? [tracking!.Labels.ShortChargeNumber] : Array.Empty<string>(),
+            ];
             built.Add(new ReportSection(PrintSections.Charges, "Charges", [
-                new ReportTable(headers, charges.Select(c => (IReadOnlyList<string?>)(dps
-                    ? [c.OffenseName, c.StatuteLabel, c.LevelLabel, string.IsNullOrWhiteSpace(c.DpsOffenseCode) ? ReportPrinter.NoCode : c.DpsOffenseCode]
-                    : [c.OffenseName, c.StatuteLabel, c.LevelLabel])).ToList(), "No charges linked."),
+                new ReportTable(headers, charges.Select(c => (IReadOnlyList<string?>)
+                [
+                    c.ArrestLine?.FamilyViolence is true ? $"{c.OffenseName} (family violence)" : c.OffenseName, c.StatuteLabel, c.LevelLabel,
+                    .. dps ? [string.IsNullOrWhiteSpace(c.DpsOffenseCode) ? ReportPrinter.NoCode : c.DpsOffenseCode] : Array.Empty<string?>(),
+                    (c.ArrestLine?.Counts ?? 1).ToString(CultureInfo.InvariantCulture),
+                    .. dated ? [c.ArrestLine?.OffenseDate is { } on ? on.ToString("MM/dd/yyyy", CultureInfo.InvariantCulture) : ""] : Array.Empty<string?>(),
+                    .. tracked ? [Tracked(c) ?? ""] : Array.Empty<string?>(),
+                ]).ToList(), "No charges linked."),
             ]));
         }
 

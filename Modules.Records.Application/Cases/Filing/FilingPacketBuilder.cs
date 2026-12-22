@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Configurations;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.DTOs;
 using Modules.Records.Application.Locations;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -38,6 +39,9 @@ public static class FilingPacketBuilder
         : $"{time.Local.ToString(dateTimePattern, CultureInfo.InvariantCulture)} {time.ZoneLabel}";
 
     private const string DateFormat = "MM/dd/yyyy";
+
+    /// <summary>An officer the report does not name, as the prints say it.</summary>
+    private const string NotNamed = "Not named";
 
     /// <param name="disclosure">The disclosure being sent; null for a draft's preview.</param>
     /// <param name="items">What this disclosure carries: everything at filing, the new and changed items later.</param>
@@ -104,6 +108,17 @@ public static class FilingPacketBuilder
             || !currentUser.HasPermission(Permissions.RecordsRead))
             throw new InvalidOperationException(CaseFilingSupport.HiddenRecords);
 
+        // Post-MVP item 5: what ties the filing to the arrest's report to the state, and the officers of record (item 1).
+        var arrestNumbers = arrest is null ? null : await db.ArrestTrackings.AsNoTracking().FirstOrDefaultAsync(t => t.ArrestId == arrest.Id, cancellationToken);
+        var arrestLines = arrest is null ? []
+            : await db.ArrestChargeLinks.AsNoTracking().Where(l => l.ArrestId == arrest.Id)
+                .OrderBy(l => l.Sequence == null).ThenBy(l => l.Sequence).ToListAsync(cancellationToken);
+        var arrestingOfficer = arrest is null ? null
+            : Named(await OfficersOfRecordReader.ForArrestAsync(db, arrest.Id, cancellationToken), OfficerOfRecordRoles.Arresting);
+        var reportingOfficer = Named(await OfficersOfRecordReader.ForIncidentAsync(db, incident.Id, cancellationToken), OfficerOfRecordRoles.Reporting);
+        static string? Named(IReadOnlyList<OfficerOfRecordDto> officers, string role) =>
+            officers.FirstOrDefault(o => o.Role == role) is { } named ? OfficerOfRecord.Describe(named.Name, named.BadgeNumber, named.OtherAgency) : null;
+
         var nameIds = involvements.Select(i => i.NameId).Append(filing.DefendantNameId).Distinct().ToList();
         var names = await db.Names.AsNoTracking()
             .IgnoreQueryFilters([QueryFilterNames.SoftDelete])
@@ -141,7 +156,7 @@ public static class FilingPacketBuilder
             .ToListAsync(cancellationToken);
         string TypeLabel(string code) => activityTypes.FirstOrDefault(t => t.Value == code)?.Label ?? code;
 
-        var userIds = new[] { incident.CreatedBy, actingUserId, arrest?.CreatedBy ?? Guid.Empty }
+        var userIds = new[] { actingUserId }
             .Concat(caseRecord.PrimaryInvestigatorUserId is { } pi ? [pi] : [])
             .Concat(filing.FiledByUserId is { } fb ? [fb] : [])
             .Concat(items.Narratives.Select(n => n.AuthorUserId))
@@ -212,15 +227,16 @@ public static class FilingPacketBuilder
             notices.Add($"Checklist items not answered: {string.Join("; ", unanswered.Select(p => p.Label))}.");
 
         var charges = filing.FiledCharges
-            .Select(c => new FilingPacketCharge(c.Sequence, "As filed", c.OffenseName, c.StatuteCitation, c.OffenseLevel, c.DpsOffenseCode, c.Counts))
+            .Select(c => new FilingPacketCharge(c.Sequence, "As filed", c.OffenseName, c.StatuteCitation, c.OffenseLevel, c.DpsOffenseCode, c.Counts,
+                FilingArrestLines.Describe(arrestLines.Where(l => l.ChargeId == c.ChargeId), arrestNumbers, state.State.ArrestTracking)))
             .Concat(filing.AcceptedCharges.Select(c => new FilingPacketCharge(c.Sequence, "As accepted", c.OffenseName, c.StatuteCitation, c.OffenseLevel, c.DpsOffenseCode, c.Counts)))
             .ToList();
 
-        var officers = new List<FilingPacketOfficer> { new("Reporting officer", UserName(incident.CreatedBy)) };
+        var officers = new List<FilingPacketOfficer> { new("Reporting officer", reportingOfficer ?? NotNamed) };
         if (caseRecord.PrimaryInvestigatorUserId is { } investigator)
             officers.Add(new FilingPacketOfficer("Investigator", UserName(investigator)));
-        if (arrest is not null && arrest.CreatedBy != Guid.Empty)
-            officers.Add(new FilingPacketOfficer("Arresting officer", UserName(arrest.CreatedBy)));
+        if (arrest is not null)
+            officers.Add(new FilingPacketOfficer("Arresting officer", arrestingOfficer ?? NotNamed));
         var filingOfficer = disclosure?.CertifiedByUserId ?? actingUserId;
         officers.Add(new FilingPacketOfficer(disclosure?.IsSupplemental == true ? "Disclosing officer" : "Filing officer", UserName(filingOfficer)));
 
@@ -307,7 +323,8 @@ public static class FilingPacketBuilder
                     // from the packet's zone after a change to the agency's setting.
                     RecordTimeText(RecordTimes.Read(arrest.ArrestedAtUtc, arrest.ArrestedAtOffsetMinutes, arrest.TimeZoneId, arrest.ArrestedAt, zone), arrest.ArrestedAtTimeUnknown, dateTimePattern),
                     arrest.LocationId is { } al && locations.TryGetValue(al, out var arrestLocation) ? Address(arrestLocation) : null,
-                    arrest.CreatedBy == Guid.Empty ? null : UserName(arrest.CreatedBy)),
+                    arrestingOfficer,
+                    FilingArrestLines.Numbers(arrestNumbers, state.State.ArrestTracking)),
             charges,
             new FilingPacketOffense(
                 offenseTime is { } offense ? RecordTimeText(offense, timeUnknown: false, dateTimePattern) : null,

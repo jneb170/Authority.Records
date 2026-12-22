@@ -18,7 +18,6 @@ public sealed class ArrestTracking : AggregateRoot, IMultiTenant, IAgencyOwned
 {
     public const string SuffixTwiceCode = "arrest.tracking.suffix-twice";
     public const string TooManySuffixesCode = "arrest.tracking.suffix-count";
-    public const string StaleCode = "arrest.tracking.stale";
 
     public const string BookingNumberField = "Booking number";
     public const string NumberField = "State tracking number";
@@ -56,11 +55,11 @@ public sealed class ArrestTracking : AggregateRoot, IMultiTenant, IAgencyOwned
         ArrestId = arrestId;
     }
 
-    /// <summary>Refuses a save made from other numbers than these.</summary>
+    /// <summary>Refuses a save made from other numbers than these; null is the version of an arrest that has none.</summary>
     public static void EnsureVersion(ArrestTracking? stored, Guid? expected)
     {
         if (stored?.NumbersVersion != expected)
-            throw new DomainException(StaleCode, "Someone else changed this arrest's numbers since you opened them. Read them again, then make your change.");
+            throw new RecordVersionConflictException("arrest's set of numbers");
     }
 
     /// <summary>Sets every number, as the state's <paramref name="rules"/> read what was typed.</summary>

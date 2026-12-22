@@ -111,9 +111,9 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
             await NameProfileRules.EnsurePicklistItemAsync(
                 _dbContext, _tenantProvider, PicklistTypes.ArrestType, arrestTypeId, null, "arrest type", cancellationToken);
 
-        var chargeIds = request.ChargeIds?.Distinct().ToList() ?? [];
-        await ChargeAvailability.EnsureLinkableToNewRecordAsync(
-            _dbContext, jurisdictionId, agencyId, chargeIds, DateOnly.FromDateTime(arrestedAtLocal), "arrest", cancellationToken);
+        var chargeLines = request.Charges ?? request.ChargeIds?.Distinct().Select(id => new ArrestChargeInput(id)).ToList() ?? [];
+        await ArrestChargeLines.EnsureLinkableToNewArrestAsync(
+            _dbContext, jurisdictionId, agencyId, chargeLines, DateOnly.FromDateTime(arrestedAtLocal), cancellationToken);
 
         var incidentRecordNumbers = request.IncidentRecordNumbers
             .Distinct()
@@ -172,8 +172,7 @@ public sealed class CreateArrestHandler : IRequestHandler<CreateArrestCommand, l
             _dbContext.IncidentArrestLinks.Add(new IncidentArrestLink(jurisdictionId, incidentId, arrest.Id, userId));
         }
 
-        foreach (var chargeId in chargeIds)
-            _dbContext.ArrestChargeLinks.Add(new ArrestChargeLink(jurisdictionId, arrest.Id, chargeId, userId));
+        ArrestChargeLines.AddToNew(_dbContext, arrest, chargeLines, userId);
 
         if (_officers is not null)
             await _officers.NameCreatorAsync(_dbContext, arrest, cancellationToken);

@@ -147,6 +147,8 @@ public sealed class FilingPacketPdfDocument : IDocument
             ("Arrest", _p.Arrest is null ? "No arrest on this filing" : $"{_p.Arrest.ArrestNumber}, {_p.Arrest.ArrestedAt}"),
             ("Arrest location", _p.Arrest?.Location ?? "—"),
             ("Arresting officer", _p.Arrest?.ArrestingOfficer ?? "—"),
+            // Post-MVP item 5: a packet stored before the numbers existed has none, and its PDF reads as it did.
+            .. (_p.Arrest?.Numbers ?? []).Select(n => (n.Label, n.Value)),
         ]));
 
         col.Item().Element(x => Section(x, "Charges"));
@@ -171,6 +173,8 @@ public sealed class FilingPacketPdfDocument : IDocument
             foreach (var charge in _p.Charges)
             {
                 var label = charge.Stage == "As accepted" ? $"{charge.Offense} (as accepted)" : charge.Offense;
+                if (charge.ArrestLines is { } lines)
+                    label += "\n" + string.Join("\n", lines);
                 if (showDpsCode)
                     Cells(t, charge.Sequence.ToString(), label, charge.Statute ?? "—", charge.Level ?? "—", charge.DpsOffenseCode ?? "—", charge.Counts.ToString());
                 else
