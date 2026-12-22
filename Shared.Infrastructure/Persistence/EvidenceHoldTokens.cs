@@ -18,8 +18,8 @@ namespace Shared.Infrastructure.Persistence;
 /// Here and not in each handler, so that no way of reopening a report can be forgotten. What starts a hold: a hold placed; an incident
 /// made a draft or opened again, an incident, arrest or citation voided or restored; an item listed on a report; an arrest or citation
 /// linked to an incident; a case opened or reopened; a filing sent to the prosecutor; a court order's line that removes or
-/// obliterates a record, or its order opened again. What ends one (a lift, a release, a report closed) writes nothing: a disposition
-/// that saw the hold was refused.
+/// obliterates a record, or its order opened again; a prosecution's conclusion, which may be one recorded again with an earlier day.
+/// What only ends one (a lift, another release, a report closed) writes nothing: a disposition that saw the hold was refused.
 /// </para>
 /// <para>
 /// It may reach items the change does not hold, never fewer: the holds themselves are read by <c>EvidenceHoldFacts</c>. Read past
@@ -51,6 +51,14 @@ internal static class EvidenceHoldTokens
             var cases = starts.Cases;
             starts.Incidents.UnionWith(await db.Set<Case>().IgnoreQueryFilters().AsNoTracking()
                 .Where(c => cases.Contains(c.Id)).Select(c => c.IncidentId).ToListAsync(cancellationToken));
+        }
+
+        // A filing holds what is on its incident, and an arrest it names need no longer be linked to that one.
+        if (starts.Prosecutions.Count > 0)
+        {
+            var arrests = starts.Prosecutions;
+            starts.Incidents.UnionWith(await db.Set<CaseFiling>().IgnoreQueryFilters().AsNoTracking()
+                .Where(f => f.ArrestId != null && arrests.Contains(f.ArrestId.Value)).Select(f => f.IncidentId).ToListAsync(cancellationToken));
         }
 
         // A prosecution reaches the items on the incidents its arrest or citation is linked to, and what an incident gives those on
@@ -181,7 +189,7 @@ internal static class EvidenceHoldTokens
         /// <summary>Incidents whose items are reached, and those of the arrests and citations linked to them.</summary>
         public HashSet<Guid> Incidents { get; } = [];
 
-        /// <summary>Arrests and citations whose items are reached, and those of the incidents they are linked to.</summary>
+        /// <summary>Arrests and citations whose items are reached, and those of the incidents they are linked to or filed for.</summary>
         public HashSet<Guid> Prosecutions { get; } = [];
 
         public HashSet<Guid> Cases { get; } = [];

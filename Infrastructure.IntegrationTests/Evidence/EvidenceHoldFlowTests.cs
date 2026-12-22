@@ -464,7 +464,8 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         "a filing sent after the conclusion", "an order removes the report", "an order's line changed to remove", "an order removes the case", "an order opened again",
         "a deleted report restored", "a citation that lists the item voided", "a deleted arrest restored", "a deleted citation restored",
         "a deleted case restored", "an entry of the item put back", "an arrest's link put back", "a citation's link put back",
-        "a conclusion recorded again with an earlier day", "a filing sent that names the arrest that lists the item",
+        "a conclusion recorded again with an earlier day", "the conclusion of an arrest off the filed case's incident recorded again with an earlier day",
+        "a filing sent that names the arrest that lists the item",
     ];
 
     [Theory]
@@ -584,6 +585,12 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
                 await FilingAsync(refiled, sentAt: new DateTime(2026, 12, 11, 18, 0, 0, DateTimeKind.Utc));
                 await ConcludeAsync(InvolvementOwnerTypes.Incident, held.Incident, new DateOnly(2026, 12, 12));
                 return () => ConcludeAsync(InvolvementOwnerTypes.Incident, held.Incident, new DateOnly(2026, 12, 10));
+            case "the conclusion of an arrest off the filed case's incident recorded again with an earlier day":
+                var unlinked = await ArrestAsync(held.Incident);
+                await FilingAsync(await CaseAsync(held.Incident, CaseStatus.Closed), arrestId: unlinked);
+                await ConcludeAsync(InvolvementOwnerTypes.Arrest, unlinked, new DateOnly(2026, 12, 12));
+                await SaveAsync(db => db.IncidentArrestLinks.Remove(db.IncidentArrestLinks.Single(l => l.ArrestId == unlinked)));
+                return () => ConcludeAsync(InvolvementOwnerTypes.Arrest, unlinked, new DateOnly(2026, 12, 9));
             case "a filing sent that names the arrest that lists the item":
                 var listing = await ArrestAsync();
                 await EntryAsync(InvolvementOwnerTypes.Arrest, listing, held.Property);
@@ -971,6 +978,47 @@ public sealed class EvidenceHoldFlowTests : MasterIndexHarness, IDisposable
         await using var db = CreateDb();
         var ended = Assert.Single(await db.EvidenceHoldReleases.Where(r => r.Kind == EvidenceHoldReleaseKind.LinkEnded).ToListAsync());
         Assert.Equal((held.Item, incident, Commander), (ended.EvidenceItemId!.Value, ended.OwnerId!.Value, ended.RecordedByUserId));
+    }
+
+    [Theory]
+    [InlineData("an arrest unlinked")]
+    [InlineData("a citation unlinked")]
+    [InlineData("an arrest deleted")]
+    [InlineData("a citation deleted")]
+    [InlineData("the incident deleted")]
+    public async Task Someone_who_may_release_a_hold_ends_a_link_that_holds_evidence_and_is_recorded(string how)
+    {
+        var held = await FreeItemAsync(await DropLockerAsync());
+        var (source, sourceType) = (Guid.Empty, InvolvementOwnerTypes.Arrest);
+        Func<Task> end;
+        switch (how)
+        {
+            case "an arrest unlinked" or "an arrest deleted":
+                source = await ArrestAsync(held.Incident);
+                await Send(new AcquireArrestLockCommand(source));
+                end = how == "an arrest deleted" ? () => Send(new SoftDeleteArrestCommand(source)) : () => Send(new UnlinkArrestFromIncidentCommand(source, held.Incident));
+                break;
+            case "a citation unlinked" or "a citation deleted":
+                (source, sourceType) = (await CitationAsync(held.Incident), InvolvementOwnerTypes.Citation);
+                await Send(new AcquireCitationLockCommand(source));
+                end = how == "a citation deleted" ? () => Send(new SoftDeleteCitationCommand(source)) : () => Send(new UnlinkCitationFromIncidentCommand(source, held.Incident));
+                break;
+            default:
+                (source, sourceType) = (await CreateIncidentAsync(open: false), InvolvementOwnerTypes.Incident);
+                var arrest = await ArrestAsync(source);
+                await EntryAsync(InvolvementOwnerTypes.Arrest, arrest, held.Property);
+                await ConcludeAsync(InvolvementOwnerTypes.Arrest, arrest);
+                end = () => Send(new SoftDeleteIncidentCommand(source));
+                break;
+        }
+        Assert.Single(await HoldsAsync(held));
+
+        AsCommander();
+        await end();
+        Assert.Empty(await HoldsAsync(held));
+        await using var db = CreateDb();
+        var ended = Assert.Single(await db.EvidenceHoldReleases.Where(r => r.Kind == EvidenceHoldReleaseKind.LinkEnded).ToListAsync());
+        Assert.Equal((held.Item, sourceType, source, Commander), (ended.EvidenceItemId!.Value, ended.OwnerType, ended.OwnerId!.Value, ended.RecordedByUserId));
     }
 
     [Fact]
