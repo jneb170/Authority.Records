@@ -9,6 +9,7 @@ import { interfaceAlertQuery, type InterfaceProblem } from '../api/interfaceAler
 import { Permissions } from '../auth/permissions';
 import { hasPermission, type CurrentUser } from '../auth/session';
 import { Button } from '../components/Button';
+import { focusIfLost } from '../components/focusAfterDialog';
 import { useReadOnPage } from './useReadOnPage';
 import countStyles from './IncomingCount.module.css';
 import styles from './InterfaceAlert.module.css';
@@ -74,6 +75,8 @@ function Banner() {
         onPress={() => {
           for (const [id, latest] of newsOf(problems)) dismissed.set(id, latest);
           shownAgain((n) => n + 1);
+          // The button goes with the banner.
+          focusIfLost(() => document.getElementById('main-content'));
         }}
       >
         <X aria-hidden="true" />

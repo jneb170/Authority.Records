@@ -2,7 +2,7 @@
 // to do about it, how it came, its tries, and behind a button what it carried. Opening that is recorded, and takes the
 // reader's own access to everything in it, which the server decides and says beforehand.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Eye, EyeOff, RotateCcw, X } from 'lucide-react';
 import { Dialog, Heading, Modal } from 'react-aria-components';
@@ -16,6 +16,7 @@ import { FixLink, OutcomeMark } from './MessageParts';
 import {
   messageContentQuery,
   messageQuery,
+  messagesChanged,
   nextStep,
   tryLabels,
   whatHappened,
@@ -98,13 +99,14 @@ function Body({
   onProcessAgain: (message: Message) => Promise<void>;
 }) {
   const user = useCurrentUser();
+  const queryClient = useQueryClient();
   const { message: item } = m;
   const happened = useRef<HTMLElement>(null);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<unknown>();
   const needsPerson = item.outcome === 'Held' || item.outcome === 'Failed';
   const mayReplay = hasPermission(user, Permissions.interfaceReplay);
-  const step = nextStep(item.outcome, item.heldCause)?.replaceAll(/\b(process|send) them\b/g, '$1 it');
+  const step = nextStep(item.outcome, item.heldCause, true);
 
   const again = async () => {
     setSending(true);
@@ -115,6 +117,8 @@ function Body({
       happened.current?.focus();
     } catch (error) {
       setProblem(error);
+      // Someone else may have sent it back, or its connection may have changed: what may be done now is read again.
+      void messagesChanged(queryClient);
     } finally {
       setSending(false);
     }

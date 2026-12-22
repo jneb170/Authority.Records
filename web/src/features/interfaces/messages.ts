@@ -177,10 +177,10 @@ export function groupTitle(g: MessageGroup): string {
 
 const causeText = (cause: AnyCause | null) => (cause && cause !== 'None' ? heldBecause[cause] : 'a person must look');
 
-/** What a person does about a cause, before the messages are processed again. */
+/** What a person does about a cause, before the messages are processed again: "them" is the messages, everywhere. */
 const nextSteps: Record<HeldCause, string> = {
   UnmatchedCode: 'Match the codes, then process them again.',
-  NoMapping: 'Match the fields and put them live, then process them again.',
+  NoMapping: 'Match the fields and put the matching live, then process them again.',
   RequiredFieldMissing:
     'If another field holds the value, match that one, then process them again. If not, it has to be corrected and sent again by the other system.',
   ValueNotRead:
@@ -192,11 +192,13 @@ const nextSteps: Record<HeldCause, string> = {
   NotApplied: 'This release does nothing with this kind of message, so there is nothing to put right.',
 };
 
-export function nextStep(outcome: Outcome, cause: AnyCause | null): string | undefined {
+export function nextStep(outcome: Outcome, cause: AnyCause | null, isOne = false): string | undefined {
   if (outcome === 'Failed')
-    return 'Process them again. If they fail again, tell your administrator: each message’s tries say why.';
+    return isOne
+      ? 'Process it again. If it fails again, tell your administrator: its tries say why.'
+      : 'Process them again. If they fail again, tell your administrator: each message’s tries say why.';
   if (outcome !== 'Held' || !cause || cause === 'None') return undefined;
-  return nextSteps[cause];
+  return isOne ? nextSteps[cause].replaceAll(/\bthem\b/g, 'it') : nextSteps[cause];
 }
 
 /** The page where the cause is put right, when there is one. */

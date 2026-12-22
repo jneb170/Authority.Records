@@ -20,7 +20,8 @@ export const matchSearch = z.object({
 const day = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine(isCalendarDate)
+  // A year being typed (0002, 0020) is no day to ask for.
+  .refine((d) => isCalendarDate(d) && d >= '1900-01-01')
   .optional()
   .catch(undefined);
 

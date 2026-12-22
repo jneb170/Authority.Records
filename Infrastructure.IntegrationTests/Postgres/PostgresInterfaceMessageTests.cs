@@ -246,7 +246,7 @@ public sealed class PostgresInterfaceMessageTests : IDisposable
 
         // Noon on the 21st in Chicago, and 7 PM: 01:00 UTC on the 22nd.
         var day = new DateOnly(2026, 12, 21);
-        var traffic = await new GetInterfaceTrafficHandler(db, tenant).Handle(new GetInterfaceTrafficQuery(connection.Id, day, day, ByHour: true), CancellationToken.None);
+        var traffic = await new GetInterfaceTrafficHandler(db, tenant, _time).Handle(new GetInterfaceTrafficQuery(connection.Id, day, day, ByHour: true), CancellationToken.None);
         Assert.Equal([(18, 3, 3, 0), (1, 1, 0, 1)], traffic.Rows.Select(r => (r.HourStartUtc!.Value.Hour, r.Received, r.Held, r.Waiting)));
 
         var page = await new GetInterfaceMessagesPageHandler(db, tenant, _time)

@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { interfaceAlertQuery, type InterfaceProblem } from '../api/interfaceAlert';
@@ -44,6 +44,7 @@ async function mount(user = replayer) {
         <InterfaceAlertCount />
       </a>
       <InterfaceAlertBanner user={user} />
+      <main id="main-content" tabIndex={-1} />
     </QueryClientProvider>
   );
   const view = render(ui());
@@ -82,6 +83,7 @@ it('stays dismissed until there is a newer problem', async () => {
   const { client } = await mount();
   await userEvent.click(await screen.findByRole('button', { name: 'Dismiss the interface alert' }));
   expect(screen.queryByTestId('interface-alert')).toBeNull();
+  await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
   // The count stays: the problem does.
   expect(screen.getByRole('link', { name: '1 connection needs attention' })).toBeInTheDocument();
   // The same problem with more of its messages through is no news; another message is.

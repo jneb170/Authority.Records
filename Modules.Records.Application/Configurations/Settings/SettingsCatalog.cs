@@ -1950,6 +1950,10 @@ public static class SettingsCatalog
             "How many minutes a connection goes without an answer, or a problem with its messages lasts, before the banner and the count " +
             "in the menu show it. The alert is in the application only: it wakes nobody.",
             ConfigurationKeys.MinInterfaceNoAnswerAlertMinutes, ConfigurationKeys.MaxInterfaceNoAnswerAlertMinutes, ConfigurationKeys.DefaultInterfaceNoAnswerAlertMinutes),
+        InterfaceWholeNumber(ConfigurationKeys.InterfaceAlertDays, "Days a held or failed message stays in the alert",
+            "How many days a message that is held or failed counts in the banner and in the menu. After that it still shows among the " +
+            "connection's messages, for as long as what it carried is kept.",
+            ConfigurationKeys.MinInterfaceAlertDays, ConfigurationKeys.MaxInterfaceAlertDays, ConfigurationKeys.DefaultInterfaceAlertDays),
         InterfaceWholeNumber(ConfigurationKeys.InterfaceQueueFlagMinutes, "Minutes before the review queue's oldest item is flagged",
             "How many minutes an item may wait in the inbound review queue before the queue flags it.",
             ConfigurationKeys.MinInterfaceQueueFlagMinutes, ConfigurationKeys.MaxInterfaceQueueFlagMinutes, ConfigurationKeys.DefaultInterfaceQueueFlagMinutes),

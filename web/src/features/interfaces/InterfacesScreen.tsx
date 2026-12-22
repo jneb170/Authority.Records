@@ -136,8 +136,8 @@ export function InterfacesScreen({ includeRetired }: { includeRetired: boolean }
         />
       )}
       <p className={`${styles.note} ${styles.below}`}>
-        The counts are read when the page opens. A problem on a connection that is on also shows in the menu and, to who can
-        process messages again, above every page. Nobody is paged: someone has to be signed in to see it.
+        The counts are read when the page opens. A problem on a connection that is on also shows in the menu and, to who
+        can process messages again, above every page. Nobody is paged: someone has to be signed in to see it.
       </p>
       <Link className="standaloneLink" to="/admin/interfaces" search={includeRetired ? {} : { retired: true }}>
         {includeRetired ? 'Hide retired connections' : 'Show retired connections'}

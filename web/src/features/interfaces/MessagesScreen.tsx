@@ -35,11 +35,13 @@ import {
   messageCount,
   messageGroupsQuery,
   messageListQuery,
+  messageQuery,
   messagesChanged,
   nextStep,
   processGroupAgain,
   processMessageAgain,
   viewLabels,
+  whatHappened,
   type Message,
   type MessageGroup,
   type MessageItem,
@@ -118,42 +120,56 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
   const everything = { outcome: undefined, cause: undefined, reason: undefined, page: undefined, item: undefined };
 
   /**
-   * The messages have gone back: the page looks every two seconds, as for an upload, until none of the connection's waits
-   * for its turn, a read fails or it has looked long enough. `key`: the cause they had, to say how many ended the same way.
+   * The messages have gone back: the page looks every two seconds, as for an upload, until `look` says how it ended, a read
+   * fails or it has looked long enough.
    */
-  const follow = async (connectionId: string, text: string, key?: string) => {
+  const follow = async (connectionId: string, text: string, look: () => Promise<Notice | undefined>) => {
     const mine = ++followed.current;
     const isOver = () => followed.current !== mine;
     setNotice(undefined);
     setFollowing({ connectionId, text });
     void messagesChanged(queryClient);
-    const query = { ...messageGroupsQuery(search.connection), staleTime: 0 };
     let ended: Notice | undefined;
     for (let looks = 0; looks < batchPolls && !ended; looks++) {
       await new Promise((r) => setTimeout(r, batchPollMs));
       if (isOver()) return;
-      const read = await queryClient.fetchQuery(query).catch(() => undefined);
+      ended = await look().catch(() => ({
+        title: 'They may still be going through.',
+        text: 'The page could not look again.',
+      }));
       if (isOver()) return;
-      if (!read) ended = { title: 'They may still be going through.', text: 'The page could not look again.' };
-      // One that met a problem on our side waits up to an hour for its next try: nothing to stay for.
-      else if (
-        !read.some((g) => g.connectionId === connectionId && g.messages > g.retrying && g.outcome === 'Waiting')
-      ) {
-        const left = key ? (read.find((g) => groupKey(g) === key)?.messages ?? 0) : undefined;
-        ended = {
-          title: key ? 'They have been worked through.' : 'The message has been worked through.',
-          text:
-            left === undefined
-              ? undefined
-              : left > 0
-                ? `${messageCount(left)} with this cause ${left === 1 ? 'is' : 'are'} left.`
-                : 'None is left with this cause.',
-        };
-      }
     }
     setFollowing(undefined);
     setNotice(ended ?? { title: 'They are still going through.', text: 'Look again in a while.' });
     void messagesChanged(queryClient);
+  };
+
+  /** A cause: done when none of the connection's that a person sent back is left to go through, whatever else arrives. */
+  const lookAtCause = (connectionId: string, key: string) => async (): Promise<Notice | undefined> => {
+    const read = await queryClient.fetchQuery({ ...messageGroupsQuery(search.connection), staleTime: 0 });
+    const waiting = read.find((g) => g.connectionId === connectionId && g.outcome === 'Waiting');
+    if (waiting && waiting.sentBack > 0) return undefined;
+    const left = read.find((g) => groupKey(g) === key)?.messages ?? 0;
+    const same =
+      left > 0
+        ? `${messageCount(left)} with this cause ${left === 1 ? 'is' : 'are'} left.`
+        : 'None is left with this cause.';
+    return waiting && waiting.retrying > 0
+      ? {
+          title: 'They have been tried.',
+          text: `${messageCount(waiting.retrying)} met a problem on our side and ${waiting.retrying === 1 ? 'is' : 'are'} tried again later. ${same}`,
+        }
+      : { title: 'They have been worked through.', text: same };
+  };
+
+  /** One message: its own page follows with this one, since both show the same read. */
+  const lookAtMessage = (id: string) => async (): Promise<Notice | undefined> => {
+    const { message } = await queryClient.fetchQuery({ ...messageQuery(id), staleTime: 0 });
+    if (message.outcome === 'Waiting' && !message.nextAttemptUtc) return undefined;
+    return {
+      title: message.outcome === 'Waiting' ? 'The message has been tried.' : 'The message has been worked through.',
+      text: whatHappened(message),
+    };
   };
 
   const processAll = async (group: MessageGroup) => {
@@ -171,7 +187,7 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
           group.connectionId,
           `${messageCount(messages)} ${messages === 1 ? 'is' : 'are'} being processed again.` +
             (left > 0 ? ` ${count(left)} more are left: process them once these are through.` : ''),
-          groupKey(group),
+          lookAtCause(group.connectionId, groupKey(group)),
         );
       }
       focusAfterDialog(() => outcome.current);
@@ -185,7 +201,7 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
 
   const processOne = async ({ message }: Message) => {
     await processMessageAgain(message.id);
-    void follow(message.connectionId, 'The message is being processed again.');
+    void follow(message.connectionId, 'The message is being processed again.', lookAtMessage(message.id));
   };
 
   const chosen = connections.data?.find((c) => c.id === search.connection);
@@ -375,12 +391,7 @@ export function MessagesScreen({ search }: { search: MessagesSearch }) {
           tabs={views.map((v) => ({ key: v, label: viewLabels[v] }))}
         >
           <div className={styles.filters}>
-            <TextField
-              label="Received on"
-              type="date"
-              value={search.day ?? ''}
-              onChange={(day) => go({ day: day || undefined, page: undefined })}
-            />
+            <DayField day={search.day} onDay={(day) => go({ day, page: undefined })} />
           </div>
           {narrowed.length > 0 && (
             <div className={styles.narrowed}>
@@ -554,5 +565,30 @@ function GroupCard({
         </div>
       </div>
     </li>
+  );
+}
+
+/**
+ * The day in the address, typed or picked. What is typed stays the field's own until it is a day: a year half typed is one too
+ * (0002), and written into the address and back it would empty the field under the typist.
+ */
+function DayField({ day, onDay }: { day: string | undefined; onDay: (day: string | undefined) => void }) {
+  const [shown, setShown] = useState(day);
+  const [typed, setTyped] = useState(day ?? '');
+  // Changed from elsewhere: a link, Back, "Show them all".
+  if (shown !== day) {
+    setShown(day);
+    setTyped(day ?? '');
+  }
+  return (
+    <TextField
+      label="Received on"
+      type="date"
+      value={typed}
+      onChange={(value) => {
+        setTyped(value);
+        if (value === '' || value >= '1900-01-01') onDay(value || undefined);
+      }}
+    />
   );
 }

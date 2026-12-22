@@ -293,6 +293,17 @@ public sealed class InterfaceConnection : AggregateRoot, IMultiTenant, IAgencyOw
         ChangeStatus(InterfaceConnectionStatus.Retired, byUserId, atUtc);
     }
 
+    /// <summary>
+    /// Says that a person had <paramref name="messages"/> of its held or failed messages processed again together (PR 9): one audit
+    /// row with the cause and how many. It changes nothing of the connection: the caller marks its row changed, so that the row is
+    /// saved, and a pause at the same moment is a conflict.
+    /// </summary>
+    public void MessagesSentBack(bool testMode, InterfaceMessageOutcome outcome, InterfaceHeldCause cause, int messages)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(messages, 1);
+        AddDomainEvent(new InterfaceMessagesSentBackDomainEvent(Id, AgencyId, Name, testMode, outcome, cause, messages));
+    }
+
     /// <summary>A connection is never deleted (D2): retire it instead.</summary>
     public override void SoftDelete(Guid userId) =>
         throw new DomainException("interface.connection.never-deleted", "A connection is never deleted. Retire it instead.");

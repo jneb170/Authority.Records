@@ -90,10 +90,23 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         // Not mended: each goes round once and is held for the same cause, with its history kept.
         Assert.Equal(new InterfaceProcessAgainDto(2, 0), await Send(Again(codes)));
         var waiting = Assert.Single(await GroupsAsync(), g => g.Outcome == InterfaceMessageOutcome.Waiting);
-        Assert.Equal((2, 0, 0, (string?)null), (waiting.Messages, waiting.Retrying, waiting.Late, waiting.ReasonKey));
+        Assert.Equal((2, 0, 0, 2, (string?)null), (waiting.Messages, waiting.Retrying, waiting.Late, waiting.SentBack, waiting.ReasonKey));
+        await using (var db = CreateDb())
+        {
+            var row = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().SingleAsync(a => a.ActionType == "MessagesProcessedAgain");
+            Assert.Equal((connection.Id, "InterfaceConnection"), (row.AggregateId, row.RecordType));
+            Assert.Contains("2 messages sent back to be processed again (Held, UnmatchedCode)", row.Message);
+        }
+        Time.Advance(TimeSpan.FromMinutes(1));
         await WorkAsync();
         AsAdmin();
         Assert.Equal(2, (await GroupsAsync())[0].Messages);
+        // The value they are held for is still held by two messages, since they first came: neither is counted a second time.
+        await using (var db = CreateDb())
+        {
+            var entry = await db.InterfaceCrosswalkEntries.IgnoreQueryFilters().AsNoTracking().SingleAsync(e => e.TheirValue == "777");
+            Assert.Equal((2, Now.AddMinutes(-1)), (entry.TimesHeld, entry.LastHeldUtc!.Value));
+        }
         var tried = await Send(new GetInterfaceMessageQuery(listed.Items[0].Id));
         Assert.Equal([1, 2], tried!.Tries.Select(t => t.Number));
         Assert.Equal(("Avery Admin", (string?)null), (tried.ProcessAgainBy, tried.ProcessAgainRefusal));
@@ -160,6 +173,9 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         await ChangeAsync(connection, c => c.Retire(UserA, Now));
         Assert.Empty(await GroupsAsync());
         Assert.Contains("retired", Assert.Single(await GroupsAsync(connection.Id)).WhyNot);
+        // The list too: only when the connection is asked for.
+        Assert.Empty((await PageAsync()).Items);
+        Assert.NotEmpty((await Send(new GetInterfaceMessagesPageQuery(connection.Id, InterfaceMessageView.All))).Items);
     }
 
     [Fact]
@@ -249,6 +265,9 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         page = await PageAsync();
         Assert.Equal(["D-1", "D-2"], page.Items.Select(i => i.CallNumber).Order());
         Assert.Equal(2, page.GetAuditSubjects().Count(s => s.RecordType == AuditSubjects.CallForService));
+        opened = (await Send(new GetInterfaceMessageQuery(await MessageOfAsync("D-1"))))!;
+        Assert.Equal([(AuditSubjects.InterfaceMessage, opened.Message.Id), (AuditSubjects.CallForService, opened.Message.CallId!.Value)],
+            opened.GetAuditSubjects().Select(s => (s.RecordType, s.RecordId!.Value)));
 
         // Without call.read no call is named, whatever the reader may read of the engine.
         ActWith(new HashSet<string> { Permissions.InterfaceRead });
@@ -328,7 +347,63 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetInterfaceMessageContentQuery(held[0].Id)));
         Assert.NotNull(await Send(new GetInterfaceMessageContentQuery(held[1].Id)));
         ActWith(may.Append(Permissions.RestrictedSensitive).ToHashSet());
-        Assert.NotNull(await Send(new GetInterfaceMessageContentQuery(held[0].Id)));
+        // Who may see it is shown it, and the audit row names the call though the message's row does not.
+        var content = (await Send(new GetInterfaceMessageContentQuery(held[0].Id)))!;
+        Assert.Contains(AuditSubject.ById(AuditSubjects.CallForService, (await StoredCallAsync("f-1")).Id), content.GetAuditSubjects());
+    }
+
+    /// <summary>
+    /// The ways a message can be about a call that neither its row nor the matching live today says: its number was made by an
+    /// earlier version, it repeats a message that names the call, or another connection brought the call.
+    /// </summary>
+    [Fact]
+    public async Task A_hidden_call_is_found_through_an_earlier_mapping_a_repeat_and_another_connection()
+    {
+        var may = new HashSet<string>
+        {
+            Permissions.InterfaceRead, Permissions.InterfaceContent, Permissions.CallRemarks, Permissions.RestrictedJuvenile, Permissions.CallRead, Permissions.IncidentRead,
+        };
+        async Task HiddenAsync(Guid messageId, bool hidden = true)
+        {
+            ActAs(UserB, AgencyA);
+            ActWith(may);
+            if (hidden)
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Send(new GetInterfaceMessageContentQuery(messageId)));
+            else
+                Assert.NotNull(await Send(new GetInterfaceMessageContentQuery(messageId)));
+            AsAdmin();
+        }
+
+        var connection = await DispatchAsync();
+        var number = Lines.Single(l => l.To == CallForServiceMessage.CallNumber);
+        await PutLiveAsync(connection.Id, [.. Lines.Except([number]), new(number.To, InterfaceMappingChangeKind.CaseAndSpacing, number.From, RemovePunctuation: true)]);
+        await ImportAsync(connection, new Row("H-9"));
+        await ImportAsync(connection, new Row("H-9"));
+        await ImportAsync(connection, new Row("H-9") { Badge = "777" }, new Row("H-8") { Badge = "777" });
+        await PutLiveAsync(connection.Id, Lines);
+        await RestrictAsync(await StartReportAsync("H9"));
+        AsAdmin();
+        var held = (await PageAsync(InterfaceMessageView.NeedsPerson)).Items.OrderBy(i => i.BatchPosition).ToList();
+        var repeat = Assert.Single((await PageAsync()).Items, i => i.Outcome == InterfaceMessageOutcome.Duplicate);
+        Assert.False(repeat.RecordWithheld);
+        await HiddenAsync(held[0].Id);
+        await HiddenAsync(held[1].Id, hidden: false);
+        await HiddenAsync(repeat.Id);
+
+        // The repeat still, once the call goes by a number no version makes of what it carries; the held one no more.
+        await using (var db = CreateDb())
+            await db.CallsForService.IgnoreQueryFilters().ExecuteUpdateAsync(s => s.SetProperty(c => c.CallNumber, "Z-1").SetProperty(c => c.SourceKey, "Z-1"));
+        await HiddenAsync(repeat.Id);
+        await HiddenAsync(held[0].Id, hidden: false);
+
+        // A test message of another connection to the same dispatch system.
+        var second = await DispatchAsync(InterfaceConnectionStatus.Test);
+        await Send(new Modules.Records.Application.Interfaces.Files.TestInterfaceFileCommand(second.Id, File(new Row("z-1"), new Row("Z-2"))));
+        await WorkAsync();
+        AsAdmin();
+        var tests = (await Send(new GetInterfaceMessagesPageQuery(second.Id, InterfaceMessageView.All))).Items.OrderBy(i => i.BatchPosition).ToList();
+        await HiddenAsync(tests[0].Id);
+        await HiddenAsync(tests[1].Id, hidden: false);
     }
 
     [Fact]
@@ -400,7 +475,7 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
     }
 
     [Fact]
-    public async Task The_alert_waits_the_agencys_minutes_names_a_connection_once_and_stops_after_a_week()
+    public async Task The_alert_waits_the_agencys_minutes_names_a_connection_once_and_stops_after_the_agencys_days()
     {
         AsAdmin();
         await SetAsync(ConfigurationKeys.InterfaceNoAnswerAlertMinutes, "30");
@@ -428,6 +503,9 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
         // A message nobody can mend stays in the monitor, and stops calling for attention.
         Time.Advance(TimeSpan.FromDays(8));
         Assert.Empty((await Send(new GetInterfaceAlertQuery())).Problems);
+        await SetAsync(ConfigurationKeys.InterfaceAlertDays, "9");
+        Assert.Equal(2, Assert.Single((await Send(new GetInterfaceAlertQuery())).Problems).Held);
+        await SetAsync(ConfigurationKeys.InterfaceAlertDays, "7");
         Assert.Contains(await GroupsAsync(), g => g.ConnectionId == connection.Id && g.Messages == 2);
     }
 
@@ -466,6 +544,8 @@ public sealed class InterfaceMessageMonitorTests : CallHarness
 
         var days = await Send(new GetInterfaceTrafficQuery(connection.Id, sunday, monday));
         Assert.False(days.TestMode);
+        // The list goes back 90 days from now: the day it starts in is listed in part, so the next is the first whole one.
+        Assert.Equal(DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(Now, TimeZoneInfo.FindSystemTimeZoneById("America/Chicago")).AddDays(-90)).AddDays(1), days.ListedFrom);
         Assert.Equal([(sunday, 1, 1, 0), (monday, 2, 1, 1)], days.Rows.Select(r => (r.Day, r.Received, r.Used, r.Held)));
         Assert.All(days.Rows, r => Assert.Null(r.HourStartUtc));
 

@@ -18754,12 +18754,12 @@
       },
       "InterfaceMessageContentDto": {
         "properties": {
-          "callId": {
-            "format": "uuid",
-            "type": [
-              "null",
-              "string"
-            ]
+          "callIds": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
           },
           "itemCount": {
             "format": "int32",
@@ -18783,7 +18783,7 @@
           "messageId",
           "itemCount",
           "items",
-          "callId"
+          "callIds"
         ],
         "type": "object"
       },
@@ -18927,6 +18927,10 @@
             "format": "int32",
             "type": "integer"
           },
+          "sentBack": {
+            "format": "int32",
+            "type": "integer"
+          },
           "testMode": {
             "type": "boolean"
           },
@@ -18951,7 +18955,8 @@
           "canProcessAgain",
           "whyNot",
           "retrying",
-          "late"
+          "late",
+          "sentBack"
         ],
         "type": "object"
       },
@@ -19411,6 +19416,10 @@
             "format": "date",
             "type": "string"
           },
+          "listedFrom": {
+            "format": "date",
+            "type": "string"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/InterfaceTrafficRowDto"
@@ -19429,6 +19438,7 @@
           "testMode",
           "from",
           "to",
+          "listedFrom",
           "rows"
         ],
         "type": "object"

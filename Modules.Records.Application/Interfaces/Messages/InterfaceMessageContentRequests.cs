@@ -19,15 +19,15 @@ public sealed record InterfaceContentFieldDto(string Name, string? Value, bool S
 
 /// <summary>What a message carried: the fields of each item it held, as the other system named them.</summary>
 /// <param name="ItemCount">How many items it held; at most <see cref="InterfaceMessageContents.MostItems"/> are shown.</param>
-/// <param name="CallId">The call the message names, for the audit row: the reader may see it.</param>
+/// <param name="CallIds">The calls it is about, for the audit row: the reader may see each.</param>
 public sealed record InterfaceMessageContentDto(
-    Guid MessageId, int ItemCount, IReadOnlyList<IReadOnlyList<InterfaceContentFieldDto>> Items, Guid? CallId) : IAuditSubjects
+    Guid MessageId, int ItemCount, IReadOnlyList<IReadOnlyList<InterfaceContentFieldDto>> Items, IReadOnlyList<Guid> CallIds) : IAuditSubjects
 {
-    /// <summary>Opening it is a reading of the message and of the call it names (D32).</summary>
+    /// <summary>Opening it is a reading of the message and of each call it is about (D32).</summary>
     public IEnumerable<AuditSubject> GetAuditSubjects()
     {
         yield return AuditSubject.ById(AuditSubjects.InterfaceMessage, MessageId);
-        if (CallId is { } callId)
+        foreach (var callId in CallIds)
             yield return AuditSubject.ById(AuditSubjects.CallForService, callId);
     }
 }
@@ -46,7 +46,7 @@ public sealed record GetInterfaceMessageContentQuery(Guid MessageId) : IRequest<
 internal static class InterfaceMessageContents
 {
     /// <summary>How many items, and how much of one value, are shown.</summary>
-    public const int MostItems = 25, MostOfAValue = 4_000;
+    public const int MostItems = 25, MostOfAValue = 4_000, MostCallsNamed = 100;
 
     private const string RecordWithheld = "This message is about a record you may not see, so you cannot open what it carried.";
 
@@ -72,19 +72,21 @@ internal static class InterfaceMessageContents
 
     /// <summary>
     /// Refuses content that is about a call its reader may not see, though the message's row names none (it was held, or repeats
-    /// another): any value it carries, or that the live mapping makes a call's number or identifier of, that is the number or
-    /// identifier of such a call of the connection. It errs toward refusing.
+    /// another), and answers the calls it is about, for the audit row. A call is one it is about when the message it repeats names
+    /// it, or when any value it carries, or that a mapping live now or earlier makes a call's number or identifier of, is that
+    /// call's, whichever connection of the agency brought the call. It errs toward refusing.
     /// </summary>
-    public static async Task RequireCallsSeenAsync(
+    public static async Task<IReadOnlyList<Guid>> CallsSeenAsync(
         IApplicationDbContext db, InterfaceMessage message, InterfaceMessageType type, IReadOnlyList<InterfaceReadItem> items, CancellationToken cancellationToken)
     {
         if (type.Key != CallForServiceMessage.Key)
-            return;
+            return [];
         var values = items.SelectMany(i => i.Fields).Select(f => f.Value).ToList();
-        var mapping = await db.InterfaceMappings.AsNoTracking().FirstOrDefaultAsync(m =>
-            m.ConnectionId == message.ConnectionId && m.AgencyId == message.AgencyId && m.MessageTypeKey == type.Key
-            && m.MessageTypeVersion == type.Version && m.Status == InterfaceMappingStatus.Live, cancellationToken);
-        if (mapping is not null)
+        var mappings = await db.InterfaceMappings.AsNoTracking().Where(m =>
+                m.ConnectionId == message.ConnectionId && m.AgencyId == message.AgencyId && m.MessageTypeKey == type.Key
+                && m.MessageTypeVersion == type.Version && (m.Status == InterfaceMappingStatus.Live || m.Status == InterfaceMappingStatus.Earlier))
+            .ToListAsync(cancellationToken);
+        foreach (var mapping in mappings)
         {
             // Only the two that name the call; neither is a time or a code, so no zone and no crosswalk is asked.
             var lines = mapping.Lines.Where(l => l.To is CallForServiceMessage.CallNumber or CallForServiceMessage.CallId).ToList();
@@ -93,15 +95,17 @@ internal static class InterfaceMessageContents
         }
         var known = values.Where(v => !string.IsNullOrWhiteSpace(v) && v.Trim().Length <= InterfaceMessage.SourceMessageIdMaxLength)
             .Select(v => v!.Trim().ToUpperInvariant()).Distinct(StringComparer.Ordinal).ToList();
-        if (known.Count == 0)
-            return;
         var keys = known.SelectMany(v => new[] { CallForService.KeyOf(v, v), CallForService.KeyOf(null, v) }).ToList();
         // Read to decide, whoever may see each call: only that there is one leaves this method, as a refusal.
         var about = db.CallsForService.AsNoTracking().Where(c =>
-            c.AgencyId == message.AgencyId && c.ConnectionId == message.ConnectionId && (keys.Contains(c.SourceKey) || known.Contains(c.CallNumber.ToUpper())));
+            c.AgencyId == message.AgencyId
+            && (keys.Contains(c.SourceKey) || known.Contains(c.CallNumber.ToUpper())
+                || (message.DuplicateOfMessageId != null && db.InterfaceMessageRecords.Any(r =>
+                    r.MessageId == message.DuplicateOfMessageId && r.RecordType == InterfaceMessageRecord.CallForServiceType && r.RecordId == c.Id))));
         var seen = db.CallsForService.WhereVisibleTo(db.Access, db);
         if (await about.AnyAsync(c => !seen.Any(s => s.Id == c.Id), cancellationToken))
             throw new UnauthorizedAccessException(RecordWithheld);
+        return await about.OrderBy(c => c.Id).Select(c => c.Id).Take(MostCallsNamed).ToListAsync(cancellationToken);
     }
 }
 
@@ -137,14 +141,14 @@ public sealed class GetInterfaceMessageContentHandler(
             // Not shown as it came: with no fields, nobody can tell whom it is about.
             throw new DomainException("interface.message.unreadable",
                 "It cannot be read, so there are no fields to show: " + reading.UnreadableReason);
-        await InterfaceMessageContents.RequireCallsSeenAsync(db, message, type, reading.Items, cancellationToken);
+        var calls = await InterfaceMessageContents.CallsSeenAsync(db, message, type, reading.Items, cancellationToken);
         return new InterfaceMessageContentDto(
             message.Id, reading.Items.Count,
             reading.Items.Take(InterfaceMessageContents.MostItems).Select(i => (IReadOnlyList<InterfaceContentFieldDto>)i.Fields.Select(f =>
                 new InterfaceContentFieldDto(f.Key,
                     f.Value is null ? null : InterfaceMappingRunner.Shortened(f.Value, InterfaceMessageContents.MostOfAValue),
                     f.Value?.Length > InterfaceMessageContents.MostOfAValue)).ToList()).ToList(),
-            item.CallId);
+            calls.Append(item.CallId ?? Guid.Empty).Where(id => id != Guid.Empty).Distinct().ToList());
     }
 
     private async Task<InterfaceReading> ReadAsync(

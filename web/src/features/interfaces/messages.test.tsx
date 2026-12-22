@@ -3,7 +3,7 @@
 // permission shows, the days without a message, and the gaps in the call numbers.
 import { useEffect, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -79,6 +79,7 @@ const group = (change: Partial<MessageGroup> = {}): MessageGroup => ({
   whyNot: null,
   retrying: 0,
   late: 0,
+  sentBack: 0,
   ...change,
 });
 const item = (change: Partial<MessageItem> = {}): MessageItem => ({
@@ -218,8 +219,17 @@ it('says one cause once, with how many it holds up and where to put it right', a
 });
 
 it('processes a cause again once it is confirmed, and says how many ended the same way', async () => {
-  const waiting = group({ outcome: 'Waiting', heldCause: null, reasonKey: null, reason: null, messages: 23 });
-  groups = [[group()], [waiting], [waiting], [group({ messages: 2, canProcessAgain: 2 })]];
+  const waiting = group({
+    outcome: 'Waiting',
+    heldCause: null,
+    reasonKey: null,
+    reason: null,
+    messages: 23,
+    sentBack: 23,
+  });
+  // Others came in meanwhile and still wait: what was sent back is through all the same.
+  const others = { ...waiting, messages: 9, sentBack: 0 };
+  groups = [[group()], [waiting], [waiting], [others, group({ messages: 2, canProcessAgain: 2 })]];
   post.mockResolvedValue({ messages: 23, left: 4 });
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const press = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -238,14 +248,32 @@ it('processes a cause again once it is confirmed, and says how many ended the sa
   await act(() => vi.advanceTimersByTimeAsync(4_500));
   expect(await screen.findByText('They have been worked through.')).toBeInTheDocument();
   expect(screen.getByText('2 messages with this cause are left.')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: '9 messages waiting' })).toBeInTheDocument();
   // Nothing is asked again after that.
   const before = reads('/groups');
   await act(() => vi.advanceTimersByTimeAsync(20_000));
   expect(reads('/groups')).toBe(before);
 });
 
+it('says so when a problem on our side met what was sent back', async () => {
+  const retrying = { outcome: 'Waiting', heldCause: null, reasonKey: null, reason: null, retrying: 1 } as const;
+  groups = [[group()], [group({ ...retrying, messages: 1 })]];
+  post.mockResolvedValue({ messages: 1, left: 0 });
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const press = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  monitor();
+  await press.click(await screen.findByRole('button', { name: 'Process 23 again' }));
+  await press.click(await screen.findByRole('button', { name: 'Process again' }));
+  await screen.findByText('1 message is being processed again.');
+  await act(() => vi.advanceTimersByTimeAsync(2_500));
+  expect(await screen.findByText('They have been tried.')).toBeInTheDocument();
+  expect(
+    screen.getByText('1 message met a problem on our side and is tried again later. None is left with this cause.'),
+  ).toBeInTheDocument();
+});
+
 it('stops looking after a while, and when the page is left', async () => {
-  const waiting = group({ outcome: 'Waiting', heldCause: null, reasonKey: null, reason: null });
+  const waiting = group({ outcome: 'Waiting', heldCause: null, reasonKey: null, reason: null, sentBack: 1 });
   groups = [[group()], [waiting]];
   post.mockResolvedValue({ messages: 1, left: 0 });
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -297,6 +325,26 @@ it('offers no change to a reader', async () => {
   expect(screen.queryByRole('button', { name: /^Process/ })).toBeNull();
 });
 
+it('takes a day typed digit by digit, and asks for none before it is whole', async () => {
+  monitor();
+  const day = await screen.findByLabelText('Received on');
+  // The box gives a whole date from the year's first digit on.
+  for (const value of ['0002-12-05', '0020-12-05', '0202-12-05']) fireEvent.change(day, { target: { value } });
+  expect(day).toHaveValue('0202-12-05');
+  expect(navigate).not.toHaveBeenCalled();
+  fireEvent.change(day, { target: { value: '2026-12-05' } });
+  await waitFor(() =>
+    expect(get).toHaveBeenCalledWith(
+      '/api/v1/interfaces/messages',
+      expect.objectContaining({ query: expect.objectContaining({ day: '2026-12-05' }) as unknown }),
+    ),
+  );
+  expect(navigate).toHaveBeenCalledTimes(1);
+  await userEvent.clear(day);
+  expect(day).toHaveValue('');
+  expect(navigate).toHaveBeenCalledTimes(2);
+});
+
 it('narrows the list to a cause, and lets it go', async () => {
   monitor();
   await userEvent.click(await screen.findByRole('button', { name: /^See the messages:/ }));
@@ -337,6 +385,7 @@ it('processes one message again from its own page', async () => {
   post.mockResolvedValue(undefined);
   monitor({ item: item().id });
   const drawer = await screen.findByRole('dialog');
+  expect(await within(drawer).findByText('Match the codes, then process it again.')).toBeInTheDocument();
   opened = message(
     { processAgainRefusal: 'Only a message that is held or failed can be processed again.' },
     { outcome: 'Waiting', heldCause: null, reason: null },
@@ -347,6 +396,36 @@ it('processes one message again from its own page', async () => {
   await waitFor(() =>
     expect(document.activeElement).toBe(within(drawer).getByRole('region', { name: 'What happened' })),
   );
+});
+
+it('follows one message to its own end, whatever else waits', async () => {
+  groups = [[group({ outcome: 'Waiting', heldCause: null, reasonKey: null, reason: null, sentBack: 5 })]];
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const press = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  post.mockResolvedValue(undefined);
+  monitor({ item: item().id });
+  const drawer = await screen.findByRole('dialog');
+  await within(drawer).findByRole('button', { name: 'Process again' });
+  opened = message({}, { outcome: 'Waiting', heldCause: null, reason: null });
+  await press.click(within(drawer).getByRole('button', { name: 'Process again' }));
+  await act(() => vi.advanceTimersByTimeAsync(2_500));
+  await press.click(within(drawer).getByRole('button', { name: 'Close the message' }));
+  expect(await screen.findByText('The message is being processed again.')).toBeInTheDocument();
+  opened = message({}, { outcome: 'Stored', heldCause: null, reason: null });
+  await act(() => vi.advanceTimersByTimeAsync(2_500));
+  expect(await screen.findByText('The message has been worked through.')).toBeInTheDocument();
+  expect(screen.getByText('It added a call, or brought one up to date.')).toBeInTheDocument();
+});
+
+it('reads a message again when processing it was refused, so the button does not stay', async () => {
+  monitor({ item: item().id });
+  const drawer = await screen.findByRole('dialog');
+  const button = await within(drawer).findByRole('button', { name: 'Process again' });
+  opened = message({ processAgainRefusal: 'x' }, { outcome: 'Stored', heldCause: null, reason: null });
+  post.mockRejectedValue(new ApiProblem(422, { code: 'x', detail: 'Someone else has processed it already.' }));
+  await userEvent.click(button);
+  expect(await within(drawer).findByText('Someone else has processed it already.')).toBeInTheDocument();
+  await waitFor(() => expect(within(drawer).queryByRole('button', { name: 'Process again' })).toBeNull());
 });
 
 it('reads what it carried only when asked, once, and again only after it was hidden', async () => {
@@ -393,7 +472,13 @@ describe('messages by day', () => {
   });
 
   it('counts the days asked for, and links a day to its messages', async () => {
-    traffic.mockReturnValue({ testMode: false, from: '', to: '', rows: [{ ...row, day: '2026-01-05' }] });
+    traffic.mockReturnValue({
+      testMode: false,
+      from: '',
+      to: '',
+      listedFrom: '2025-10-01',
+      rows: [{ ...row, day: '2026-01-05' }],
+    });
     const { container } = days({ from: '2026-01-04', to: '2026-01-05' });
     expect(await screen.findByText('3 messages received')).toBeInTheDocument();
     expect(screen.getByText('None received')).toBeInTheDocument();
@@ -405,11 +490,29 @@ describe('messages by day', () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it('links no day the list of messages does not reach, and says what a test does', async () => {
+    traffic.mockReturnValue({
+      testMode: true,
+      from: '',
+      to: '',
+      listedFrom: '2026-01-05',
+      rows: [
+        { ...row, day: '2026-01-04' },
+        { ...row, day: '2026-01-05' },
+      ],
+    });
+    days({ from: '2026-01-04', to: '2026-01-05' });
+    expect(await screen.findByText('6 test messages received')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'See the messages of Jan 5, 2026' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'See the messages of Jan 4, 2026' })).toBeNull();
+  });
+
   it('shows one day by the hour', async () => {
     traffic.mockReturnValue({
       testMode: false,
       from: '',
       to: '',
+      listedFrom: '2025-10-01',
       rows: [{ ...row, day: '2026-01-05', hourStartUtc: '2026-01-05T15:00:00' }],
     });
     days({ from: '2026-01-05', to: '2026-01-05' });
@@ -419,7 +522,7 @@ describe('messages by day', () => {
   });
 
   it('refuses more days than the server counts at once', async () => {
-    traffic.mockReturnValue({ testMode: false, from: '', to: '', rows: [] });
+    traffic.mockReturnValue({ testMode: false, from: '', to: '', listedFrom: '2025-10-01', rows: [] });
     days({ from: '2026-01-01', to: '2026-01-05' });
     const from = await screen.findByLabelText('From');
     await userEvent.clear(from);
@@ -430,7 +533,7 @@ describe('messages by day', () => {
   });
 
   it('checks the call numbers only when asked', async () => {
-    traffic.mockReturnValue({ testMode: false, from: '', to: '', rows: [] });
+    traffic.mockReturnValue({ testMode: false, from: '', to: '', listedFrom: '2025-10-01', rows: [] });
     breaks.mockReturnValue({
       breaks: [
         { firstMissing: '26-0003', lastMissing: '26-0003', missing: 1 },
@@ -451,7 +554,7 @@ describe('messages by day', () => {
 
   it('does not offer the check without interface.review', async () => {
     user = { ...user, permissions: ['interface.read'] };
-    traffic.mockReturnValue({ testMode: false, from: '', to: '', rows: [] });
+    traffic.mockReturnValue({ testMode: false, from: '', to: '', listedFrom: '2025-10-01', rows: [] });
     days({});
     await screen.findByText('0 messages received');
     expect(screen.queryByRole('button', { name: 'Check the call numbers' })).toBeNull();

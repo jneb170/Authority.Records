@@ -43,6 +43,7 @@ public enum InterfaceMessageView
 /// <param name="WhyNot">Why none of them can, when it is the connection that stops it; otherwise null.</param>
 /// <param name="Retrying">Of those that wait: how many wait for another try after an error on our side.</param>
 /// <param name="Late">Of those that wait: how many should have been processed and were not, for longer than the agency's minutes before an alert.</param>
+/// <param name="SentBack">Of those that wait: how many a person sent back and the worker has not been through since.</param>
 public sealed record InterfaceMessageGroupDto(
     Guid ConnectionId,
     string ConnectionName,
@@ -57,7 +58,8 @@ public sealed record InterfaceMessageGroupDto(
     int CanProcessAgain,
     string? WhyNot,
     int Retrying,
-    int Late);
+    int Late,
+    int SentBack);
 
 /// <summary>One message in the monitor's list.</summary>
 /// <param name="BatchPosition">Its place in the file it came in; null when it came by itself.</param>
@@ -117,7 +119,11 @@ public sealed record InterfaceMessageDto(
     string? ProcessAgainBy,
     string? ProcessAgainRefusal,
     string? ContentRefusal,
-    IReadOnlyList<InterfaceMessageTryDto> Tries);
+    IReadOnlyList<InterfaceMessageTryDto> Tries) : IAuditSubjects
+{
+    /// <summary>For the audit row: the message, and the call it names when it is shown.</summary>
+    public IEnumerable<AuditSubject> GetAuditSubjects() => Message.GetAuditSubjects();
+}
 
 /// <summary>A live connection with a problem a person should look at. <paramref name="SinceUtc"/> is when the oldest of it began.</summary>
 /// <param name="NotProcessed">Messages that should have been processed and were not: the engine's worker is behind or stopped.</param>
@@ -184,12 +190,6 @@ internal static class InterfaceMessageReading
     public const string NotFound = "Message not found.";
 
     public const int ReasonKeyLength = 16;
-
-    /// <summary>
-    /// How long a problem is an alert: one nobody can mend (a file that cannot be read) stays in the monitor as long as its content
-    /// is kept, and stops calling for attention on every page after a week.
-    /// </summary>
-    public static readonly TimeSpan AlertsFor = TimeSpan.FromDays(7);
 
     /// <summary>A short key of a reason, so an address or a request can name one without carrying its sentence.</summary>
     public static string ReasonKeyOf(string reason) =>
@@ -311,6 +311,7 @@ public sealed class GetInterfaceMessageGroupsHandler(IApplicationDbContext db, I
                 Oldest = g.Min(m => m.ReceivedUtc),
                 Newest = g.Max(m => m.ReceivedUtc),
                 Retrying = g.Count(m => m.Attempts > m.EarlierAttempts && m.ProcessingStartedUtc == null),
+                SentBack = g.Count(m => m.ProcessAgainUtc != null && (m.Attempts == m.EarlierAttempts || m.ProcessingStartedUtc != null)),
             })
             .ToListAsync(cancellationToken);
         var late = await messages.LateSince(now.AddMinutes(-settings.NoAnswerAlertMinutes))
@@ -325,7 +326,7 @@ public sealed class GetInterfaceMessageGroupsHandler(IApplicationDbContext db, I
                 connection.Id, connection.Name, g.Key.TestMode, g.Key.Outcome,
                 g.Key.HeldCause == InterfaceHeldCause.None ? null : g.Key.HeldCause,
                 g.Key.OutcomeReason is { } reason ? InterfaceMessageReading.ReasonKeyOf(reason) : null, g.Key.OutcomeReason,
-                g.Messages, g.Oldest, g.Newest, connection.WhyNotAgain is null ? g.Kept : 0, connection.WhyNotAgain, Retrying: 0, Late: 0);
+                g.Messages, g.Oldest, g.Newest, connection.WhyNotAgain is null ? g.Kept : 0, connection.WhyNotAgain, Retrying: 0, Late: 0, SentBack: 0);
         });
         var going = waiting.Select(g =>
         {
@@ -334,7 +335,7 @@ public sealed class GetInterfaceMessageGroupsHandler(IApplicationDbContext db, I
             var isLate = connection.WhyNotAgain is null ? late.GetValueOrDefault(g.ConnectionId) : 0;
             return new InterfaceMessageGroupDto(
                 connection.Id, connection.Name, g.TestMode, InterfaceMessageOutcome.Waiting, null, null, null,
-                g.Messages, g.Oldest, g.Newest, 0, connection.WhyNotAgain, g.Retrying, isLate);
+                g.Messages, g.Oldest, g.Newest, 0, connection.WhyNotAgain, g.Retrying, isLate, g.SentBack);
         });
         return needing
             .OrderByDescending(g => g.Outcome == InterfaceMessageOutcome.Failed).ThenByDescending(g => g.Messages)
@@ -354,7 +355,7 @@ public sealed class GetInterfaceMessagesPageHandler(IApplicationDbContext db, IT
         var days = InterfaceSettings.From(settings).ContentDays;
         var connections = await InterfaceMessageReading.ConnectionsAsync(db, agencyId, cancellationToken);
         var query = InterfaceMessageReading.Current(db, agencyId,
-            connections.Values.Where(c => request.ConnectionId is null || c.Id == request.ConnectionId), clock.GetUtcNow().UtcDateTime.AddDays(-days));
+            connections.Values.Where(c => request.ConnectionId is { } id ? c.Id == id : c.Status != InterfaceConnectionStatus.Retired), clock.GetUtcNow().UtcDateTime.AddDays(-days));
 
         query = request.View switch
         {
@@ -442,7 +443,9 @@ public sealed class GetInterfaceAlertHandler(IApplicationDbContext db, ITenantPr
         var settings = await InterfaceSettings.ReadAsync(db, agencyId, cancellationToken);
         var now = clock.GetUtcNow().UtcDateTime;
         var by = now.AddMinutes(-settings.NoAnswerAlertMinutes);
-        var recent = now - InterfaceMessageReading.AlertsFor;
+        // One nobody can mend (a file that cannot be read) stays in the monitor as long as its content is kept, and stops calling
+        // for attention on every page after the agency's days.
+        var recent = now.AddDays(-settings.AlertDays);
         var messages = InterfaceMessageReading.Current(db, agencyId, live, now.AddDays(-settings.ContentDays));
         var ended = await messages
             .Where(m => (m.Outcome == InterfaceMessageOutcome.Held || m.Outcome == InterfaceMessageOutcome.Failed) && m.ProcessedUtc >= recent)

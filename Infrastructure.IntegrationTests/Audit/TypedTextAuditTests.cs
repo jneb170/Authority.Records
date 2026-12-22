@@ -258,7 +258,7 @@ public sealed class TypedTextAuditTests
         foreach (var type in new[]
                  {
                      typeof(InterfaceConnectionCreatedDomainEvent), typeof(InterfaceConnectionChangedDomainEvent),
-                     typeof(InterfaceConnectionStatusChangedDomainEvent),
+                     typeof(InterfaceConnectionStatusChangedDomainEvent), typeof(InterfaceMessagesSentBackDomainEvent),
                  })
             Assert.Contains("ConnectionName", AuditLogEntryFactory.TypedTextProperties(type));
 
@@ -273,6 +273,10 @@ public sealed class TypedTextAuditTests
             Message(new InterfaceConnectionStatusChangedDomainEvent(
                 id, agency, Typed, Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionStatus.Setup,
                 Modules.Records.Domain.Entities.Interfaces.InterfaceConnectionStatus.Test)));
+        Assert.Equal($"Interface connection \"{Masked}\": 23 messages sent back to be processed again (Held, UnmatchedCode).",
+            Message(new InterfaceMessagesSentBackDomainEvent(
+                id, agency, Typed, TestMode: false, Modules.Records.Domain.Entities.Interfaces.InterfaceMessageOutcome.Held,
+                Modules.Records.Domain.Entities.Interfaces.InterfaceHeldCause.UnmatchedCode, 23)));
     }
 
     [Fact]

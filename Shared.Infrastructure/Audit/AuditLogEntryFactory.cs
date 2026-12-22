@@ -582,6 +582,11 @@ internal static partial class AuditLogEntryFactory
                 return new AuditLogMetadata("Warning", InterfaceConnectionRecordType, "StatusChanged", Truncate(
                     $"Interface connection \"{Scrubbed(status.ConnectionName, tokenizer)}\": {InterfaceKindLabels.Of(status.From).ToLowerInvariant()} to {InterfaceKindLabels.Of(status.To).ToLowerInvariant()}.",
                     AuditMessageMaxLength));
+            case InterfaceMessagesSentBackDomainEvent sent:
+                var why = sent.HeldCause == InterfaceHeldCause.None ? sent.Outcome.ToString() : $"{sent.Outcome}, {sent.HeldCause}";
+                return new AuditLogMetadata("Information", InterfaceConnectionRecordType, "MessagesProcessedAgain", Truncate(
+                    $"Interface connection \"{Scrubbed(sent.ConnectionName, tokenizer)}\": {sent.Messages} {(sent.TestMode ? "test " : "")}{(sent.Messages == 1 ? "message" : "messages")} sent back to be processed again ({why}).",
+                    AuditMessageMaxLength));
         }
 
         // The custom report builder's saved reports and code groups (1.28, D31): the report or group by its name, its source

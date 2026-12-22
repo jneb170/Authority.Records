@@ -222,7 +222,7 @@ public sealed class InboundMessageWorker(
             var decided = await TryAsync(db, scope.ServiceProvider.GetRequiredService<IUserDirectory>(), message, connection, unmatched, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             if (decided && unmatched.Count > 0)
-                await ListUnmatchedAsync(connection!, unmatched, repeat: message.Outcome == InterfaceMessageOutcome.Duplicate, cancellationToken);
+                await ListUnmatchedAsync(connection!, unmatched, message, cancellationToken);
             if (!decided)
             {
                 logger.LogInformation("Interface message {MessageId} on connection {ConnectionId} waits for an earlier message of the same content.",
@@ -455,12 +455,16 @@ public sealed class InboundMessageWorker(
     /// is saved, in a scope of its own and read afresh, so a person answering the list (or another worker listing the same
     /// value) at the same moment never undoes the outcome: the loser of that race is logged, and the message stays held.
     /// </summary>
-    /// <param name="repeat">
-    /// The message repeats one held for the same values: each stays listed, or is listed again, and is not counted twice.
+    /// <param name="message">
+    /// The message that was held. One that repeats a message held for the same values is not counted twice: each value stays listed,
+    /// or is listed again. One processed again and held again (1G.0 PR 9) counted when it was first held, so a value already listed
+    /// stays as it is: kept no longer than the content of the messages that carried it (D32).
     /// </param>
-    private async Task ListUnmatchedAsync(InterfaceConnection connection, IReadOnlyList<InterfaceUnmatchedValue> unmatched, bool repeat,
+    private async Task ListUnmatchedAsync(InterfaceConnection connection, IReadOnlyList<InterfaceUnmatchedValue> unmatched, InterfaceMessage message,
         CancellationToken cancellationToken)
     {
+        var repeat = message.Outcome == InterfaceMessageOutcome.Duplicate;
+        var again = message.ProcessAgainUtc is not null;
         try
         {
             using var scope = services.CreateScope();
@@ -479,7 +483,7 @@ public sealed class InboundMessageWorker(
                     continue;
                 if (entries.FirstOrDefault(e => e.ListKey == value.ListKey && e.MatchKey == match) is { } entry)
                 {
-                    if (entry.Disposition == InterfaceCrosswalkDisposition.NoneYet)
+                    if (entry.Disposition == InterfaceCrosswalkDisposition.NoneYet && !again)
                         entry.Held(now, repeat);
                     continue;
                 }

@@ -77,7 +77,7 @@ function Traffic({
       cell: (l) =>
         l.hourStartUtc ? (
           hourOf(l.hourStartUtc)
-        ) : l.received === 0 ? (
+        ) : l.received === 0 || (query.data && l.day < query.data.listedFrom) ? (
           formatDate(l.day)
         ) : (
           <Link
@@ -157,8 +157,11 @@ function Traffic({
           </div>
         )}
         <p className={styles.note}>
-          Used: a call was added or brought up to date. Nothing new: a repeat, one older than what we hold, or one the
-          code matching leaves out. Days begin at midnight on your agency’s clock.
+          {query.data?.testMode
+            ? 'Used: read and matched, ready to be used once the connection is on.'
+            : 'Used: a call was added or brought up to date.'}{' '}
+          Nothing new: a repeat, one older than what we hold, or one the code matching leaves out. Days begin at
+          midnight on your agency’s clock.
         </p>
       </section>
 

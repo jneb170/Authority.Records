@@ -23,7 +23,8 @@ public sealed record InterfaceTrafficRowDto(
 
 /// <summary>What a connection received over some days. Days and hours with no message are left out.</summary>
 /// <param name="TestMode">The counts are of test messages: the connection is in set-up or test.</param>
-public sealed record InterfaceTrafficDto(bool TestMode, DateOnly From, DateOnly To, IReadOnlyList<InterfaceTrafficRowDto> Rows);
+/// <param name="ListedFrom">The first day whose messages the monitor still lists, all of them; earlier days are counts only.</param>
+public sealed record InterfaceTrafficDto(bool TestMode, DateOnly From, DateOnly To, DateOnly ListedFrom, IReadOnlyList<InterfaceTrafficRowDto> Rows);
 
 /// <summary>
 /// One connection's messages by day and type, or by hour for one day, to compare with what the other system says it sent. Counts
@@ -48,7 +49,7 @@ public sealed class GetInterfaceTrafficValidator : AbstractValidator<GetInterfac
     }
 }
 
-public sealed class GetInterfaceTrafficHandler(IApplicationDbContext db, ITenantProvider tenant)
+public sealed class GetInterfaceTrafficHandler(IApplicationDbContext db, ITenantProvider tenant, TimeProvider clock)
     : IRequestHandler<GetInterfaceTrafficQuery, InterfaceTrafficDto>
 {
     public async Task<InterfaceTrafficDto> Handle(GetInterfaceTrafficQuery request, CancellationToken cancellationToken)
@@ -56,7 +57,8 @@ public sealed class GetInterfaceTrafficHandler(IApplicationDbContext db, ITenant
         var agencyId = InterfaceConnectionRules.RequireAgency(tenant);
         var connection = (await InterfaceMessageReading.ConnectionsAsync(db, agencyId, cancellationToken)).GetValueOrDefault(request.ConnectionId)
                          ?? throw new InvalidOperationException(InterfaceConnectionRules.NotFound);
-        var zone = AgencyTimeZone.FromConfigValue((await AgencySettings.ReadAsync(db, agencyId, cancellationToken)).Effective(ConfigurationKeys.TimeZoneId));
+        var settings = await AgencySettings.ReadAsync(db, agencyId, cancellationToken);
+        var zone = AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId));
         var (start, end) = (AgencyTimeZone.DayStartUtc(request.From, zone), AgencyTimeZone.DayStartUtc(request.To.AddDays(1), zone));
 
         // Counted by quarter hour in UTC, so the rows read stay few however many messages came, then put in the agency's days
@@ -89,6 +91,8 @@ public sealed class GetInterfaceTrafficHandler(IApplicationDbContext db, ITenant
                     Of(InterfaceMessageOutcome.Held), Of(InterfaceMessageOutcome.Failed), Of(InterfaceMessageOutcome.Waiting));
             })
             .ToList();
-        return new InterfaceTrafficDto(connection.Testing, request.From, request.To, rows);
+        var listedSince = clock.GetUtcNow().UtcDateTime.AddDays(-InterfaceSettings.From(settings).ContentDays);
+        return new InterfaceTrafficDto(connection.Testing, request.From, request.To,
+            DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(listedSince, zone)).AddDays(1), rows);
     }
 }

@@ -23,8 +23,8 @@ public sealed record InterfaceProcessAgainDto(int Messages, int Left);
 public sealed record ProcessInterfaceMessageAgainCommand(Guid MessageId) : IRequest;
 
 /// <summary>
-/// Has every message of one group of the monitor (<see cref="InterfaceMessageGroupDto"/>) processed again, the oldest first and at
-/// most <see cref="InterfaceMessagesAgain.MostAtOnce"/>. Those whose content is no longer kept stay as they are.
+/// Has every message of one group of the monitor (<see cref="InterfaceMessageGroupDto"/>) processed again, those not sent back before
+/// first, then the oldest, at most <see cref="InterfaceMessagesAgain.MostAtOnce"/>. Those whose content is no longer kept stay as they are.
 /// </summary>
 [RequiresPermission(Permissions.InterfaceReplay)]
 [Audited(AuditKind.Admin)]
@@ -109,11 +109,17 @@ public sealed class ProcessInterfaceMessageGroupAgainHandler(IApplicationDbConte
 
         group = group.Where(m => m.OutcomeReason == reason);
         var messages = await group
-            .OrderBy(m => m.ReceivedUtc).ThenBy(m => m.BatchPosition ?? 0).ThenBy(m => m.Id)
+            // Those not yet sent back first: ones that came back with the same cause do not keep the rest of a large group waiting.
+            .OrderBy(m => m.ProcessAgainUtc != null).ThenBy(m => m.ProcessAgainUtc)
+            .ThenBy(m => m.ReceivedUtc).ThenBy(m => m.BatchPosition ?? 0).ThenBy(m => m.Id)
             .Take(InterfaceMessagesAgain.MostAtOnce).ToListAsync(cancellationToken);
         var (userId, now) = (tenant.GetUserId(), clock.GetUtcNow().UtcDateTime);
         foreach (var message in messages)
             message.ProcessAgain(userId, now);
+        // Its audit row: the connection, the cause and how many, which the request's own row cannot say. Each message keeps who and when.
+        var row = await db.InterfaceConnections.FirstAsync(c => c.Id == connection.Id && c.AgencyId == agencyId, cancellationToken);
+        row.MessagesSentBack(testing, request.Outcome, cause, messages.Count);
+        db.TouchConcurrencyToken(row);
         await db.SaveChangesAsync(cancellationToken);
         return new InterfaceProcessAgainDto(messages.Count, await group.CountAsync(cancellationToken));
     }
