@@ -84,10 +84,6 @@ export function uploadAttachment(
   return postFormWithProgress<Attachment>(`/api/v1/${route}/${encodeURIComponent(id)}/attachments`, form, options);
 }
 
-/** One file's details as they are now (GET /attachments/{id}): 404 once it is withheld from the caller. */
-export const readAttachment = (id: string) =>
-  unwrap(() => api.GET('/api/v1/attachments/{id}', { params: { path: { id } } }));
-
 /** Saves the file's label (D7): every detail is sent, a description or time left empty is cleared. */
 export const updateAttachment = (id: string, body: UpdateAttachmentRequest) =>
   unwrap(() => api.PATCH('/api/v1/attachments/{id}', { params: { path: { id } }, body }));
@@ -101,14 +97,17 @@ export const restoreAttachment = (id: string) =>
 
 /**
  * Confirms that a report's file neither names nor shows a protected victim (D13), so users without records.pseudonym see
- * it. `pseudonymsRecordedUpToUtc` is the file's value as the holder saw it: a pseudonym recorded since refuses the
- * clearing (`attachment.clear.changed`).
+ * it. `pseudonymsRecordedUpToUtc` and `version` are the file's values as the holder saw them: a pseudonym recorded since
+ * refuses the clearing (`attachment.clear.changed`), and so does a change to the file (`concurrency`).
  */
-export const clearAttachment = (id: string, pseudonymsRecordedUpToUtc: string) =>
+export const clearAttachment = (id: string, pseudonymsRecordedUpToUtc: string, version: number) =>
   unwrap(() =>
     api.POST('/api/v1/attachments/{id}/clear-protected-names', {
       params: { path: { id } },
-      body: { pseudonymsRecordedUpToUtc: `${pseudonymsRecordedUpToUtc.replace(/Z$/, '')}Z` },
+      body: {
+        pseudonymsRecordedUpToUtc: `${pseudonymsRecordedUpToUtc.replace(/Z$/, '')}Z`,
+        expectedVersion: version,
+      },
     }),
   );
 

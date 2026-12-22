@@ -183,6 +183,17 @@ internal sealed class AttachmentWithholding
     /// </summary>
     public bool LeavesOut(Attachment attachment) => attachment.OwnerType == AttachmentOwnerTypes.Name && Withholds(attachment);
 
+    /// <summary>
+    /// The caller may be told the reference a file had on another name record before a merge, or its undoing, moved it (D35):
+    /// a holder of <c>records.pseudonym</c> agency-wide, from whom no name's files are left out (<see cref="LeavesOut"/>).
+    /// "NAME-A7" on a file an unmerge moved back says that the other record had files numbered up to six; a reader whose list
+    /// of that record is empty would learn that they are left out, and so that the person is a protected victim (D12 b). The
+    /// file does not say which record it was on, so there is no incident to ask a narrower grant about: its holder is not told.
+    /// </summary>
+    public static bool MaySeePreviousReferences(IApplicationDbContext db, ICurrentUserContext user) =>
+        user.HasPermission(Permissions.RecordsPseudonym)
+        && db.Access.ScopeFor(Permissions.RecordsPseudonym) == PermissionScope.Agency;
+
     /// <summary>Refuses a request about a file withheld from the caller (D12: 404 to the client, a <c>Denied</c> row).</summary>
     public void EnsureNotWithheld(Attachment attachment)
     {

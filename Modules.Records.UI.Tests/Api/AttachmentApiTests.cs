@@ -259,7 +259,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             await anonymous.SendAsync(HttpMethod.Patch, $"/api/v1/attachments/{id}", new { typeCode = Photo, title = "Anyone", expectedVersion = 1 }),
             await anonymous.SendAsync(HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "Signed out" }),
             await anonymous.PostAsync($"/api/v1/attachments/{id}/restore"),
-            await anonymous.PostAsync($"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z" }),
+            await anonymous.PostAsync($"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z", expectedVersion = 1 }),
             await anonymous.PostAsync($"/api/v1/attachments/{id}/unclear-protected-names", new { reason = "Signed out" }),
             await anonymous.GetAsync($"/api/v1/names/{Guid.NewGuid()}/attachments"),
         })
@@ -285,7 +285,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             await other.SendAsync(HttpMethod.Patch, $"/api/v1/attachments/{id}", new { typeCode = Photo, title = "Mine now", expectedVersion = 1 }),
             await other.SendAsync(HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "Not ours to keep" }),
             await other.PostAsync($"/api/v1/attachments/{id}/restore"),
-            await other.PostAsync($"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z" }),
+            await other.PostAsync($"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z", expectedVersion = 1 }),
             await other.PostAsync($"/api/v1/attachments/{id}/unclear-protected-names", new { reason = "Not ours to judge" }),
         })
         {
@@ -366,15 +366,25 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         Assert.Equal(HttpStatusCode.OK, (await clerk.GetAsync($"/api/v1/attachments/{id}/content")).StatusCode);
         var marked = await JsonAsync(await clerk.GetAsync($"/api/v1/attachments/{id}"));
         Assert.True(marked.GetProperty("mayNameProtectedVictim").GetBoolean());
-        var seen = new { pseudonymsRecordedUpToUtc = marked.GetProperty("pseudonymsRecordedUpToUtc").GetString() };
+        var pseudonymsRecordedUpToUtc = marked.GetProperty("pseudonymsRecordedUpToUtc").GetString();
+        var version = marked.GetProperty("version").GetInt64();
+        var seen = new { pseudonymsRecordedUpToUtc, expectedVersion = version };
 
         // D13: only a holder clears it, having weighed the pseudonyms the file showed, and then every reader sees it.
         var clear = $"/api/v1/attachments/{id}/clear-protected-names";
         var unclear = $"/api/v1/attachments/{id}/unclear-protected-names";
         Assert.Equal("forbidden", Problem.Code(await Problem.ReadAsync(await officer.PostAsync(clear, seen), HttpStatusCode.Forbidden)));
-        Assert.True(HasError(await Problem.ReadAsync(await clerk.PostAsync(clear), HttpStatusCode.BadRequest), "PseudonymsRecordedUpToUtc"));
+        var nothingSeen = await Problem.ReadAsync(await clerk.PostAsync(clear), HttpStatusCode.BadRequest);
+        Assert.True(HasError(nothingSeen, "PseudonymsRecordedUpToUtc"));
+        Assert.True(HasError(nothingSeen, "ExpectedVersion"));
+        Assert.True(HasError(await Problem.ReadAsync(
+            await clerk.PostAsync(clear, new { pseudonymsRecordedUpToUtc }), HttpStatusCode.BadRequest), "ExpectedVersion"));
         Assert.Equal("attachment.clear.changed", Problem.Code(await Problem.ReadAsync(
-            await clerk.PostAsync(clear, new { pseudonymsRecordedUpToUtc = "2026-01-01T00:00:00Z" }), HttpStatusCode.UnprocessableEntity)));
+            await clerk.PostAsync(clear, new { pseudonymsRecordedUpToUtc = "2026-01-01T00:00:00Z", expectedVersion = version }),
+            HttpStatusCode.UnprocessableEntity)));
+        // The file is not the one the holder looked at.
+        Assert.Equal("concurrency", Problem.Code(await Problem.ReadAsync(
+            await clerk.PostAsync(clear, new { pseudonymsRecordedUpToUtc, expectedVersion = version + 1 }), HttpStatusCode.Conflict)));
         Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync(clear, seen)).StatusCode);
         var cleared = await JsonAsync(await clerk.GetAsync($"/api/v1/attachments/{id}"));
         Assert.False(cleared.GetProperty("mayNameProtectedVictim").GetBoolean());
@@ -387,6 +397,34 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
         Assert.True(HasError(await Problem.ReadAsync(await clerk.PostAsync(unclear), HttpStatusCode.BadRequest), "Reason"));
         Assert.Equal(HttpStatusCode.NoContent, (await clerk.PostAsync(unclear, new { reason = "The photo shows the victim's face." })).StatusCode);
         await Problem.ReadAsync(await officer.GetAsync($"/api/v1/attachments/{id}/content"), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task TheReferenceAFileHadBeforeAMerge_IsSentOnlyToAHolderOfPseudonymAccess()
+    {
+        var agency = Guid.NewGuid();
+        using var clerk = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Records, agency));
+        using var officer = await host.SignedInAsync(await host.CreateUserAsync(RoleNames.Officer, agency));
+        var last = $"Merge{Guid.NewGuid():N}"[..20];
+        var survivor = await CreatePersonAsync(clerk, last);
+        var retired = await CreatePersonAsync(clerk, last + "a");
+        await JsonAsync(await clerk.PostAsync($"/api/v1/names/{survivor}/attachments", Form(Jpeg())), HttpStatusCode.Created);
+        var id = (await JsonAsync(await clerk.PostAsync($"/api/v1/names/{retired}/attachments", Form(Jpeg())), HttpStatusCode.Created))
+            .GetProperty("id").GetGuid();
+        var mergeId = (await JsonAsync(await clerk.PostAsync("/api/v1/names/merge",
+            new { survivorNameId = survivor, retiredNameId = retired, fieldsFromRetired = Array.Empty<string>(), reason = "Same person" })))
+            .GetProperty("mergeId").GetGuid();
+        await JsonAsync(await clerk.PostAsync($"/api/v1/name-merges/{mergeId}/unmerge", new { reason = "Two people after all" }));
+
+        // Back on its own name, it was the survivor's second file meanwhile. To an officer it reads as one that never moved.
+        foreach (var route in new[] { $"/api/v1/names/{retired}/attachments", $"/api/v1/attachments/{id}" })
+        {
+            Assert.Contains("\"previousReference\":\"NAME-A2\"", (await JsonAsync(await clerk.GetAsync(route))).GetRawText());
+            var told = (await JsonAsync(await officer.GetAsync(route))).GetRawText();
+            Assert.Contains("\"reference\":\"NAME-A1\"", told);
+            Assert.Contains("\"previousReference\":null", told);
+            Assert.DoesNotContain("NAME-A2", told);
+        }
     }
 
     // ---- The form ----
@@ -621,7 +659,7 @@ public sealed class AttachmentApiTests(AttachmentApiTests.Host host) : IClassFix
             (HttpMethod.Post, $"/api/v1/attachments/{id}/download", null),
             (HttpMethod.Delete, $"/api/v1/attachments/{id}", new { reason = "No token here" }),
             (HttpMethod.Post, $"/api/v1/attachments/{id}/restore", null),
-            (HttpMethod.Post, $"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z" }),
+            (HttpMethod.Post, $"/api/v1/attachments/{id}/clear-protected-names", new { pseudonymsRecordedUpToUtc = "2026-12-01T00:00:00Z", expectedVersion = 1 }),
             (HttpMethod.Post, $"/api/v1/attachments/{id}/unclear-protected-names", new { reason = "No token here" }),
             (HttpMethod.Post, $"/api/v1/names/{Guid.NewGuid()}/attachments", Form(Jpeg())),
         })
