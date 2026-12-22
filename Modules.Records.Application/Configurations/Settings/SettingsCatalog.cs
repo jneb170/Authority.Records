@@ -131,7 +131,7 @@ public static class SettingsCatalog
         Key = key,
         Area = SettingAreas.KeyboardShortcuts,
         Title = $"Shortcut: {action}",
-        Description = $"The keys that {does}. A person may choose their own over them.",
+        Description = $"The keys that {does}. A person may choose their own over them, unless the region has locked them.",
         Kind = SettingKind.KeyCombination,
         Purpose = SettingPurpose.Experience,
         Layers = SettingLayers.Region | SettingLayers.Agency | SettingLayers.User,

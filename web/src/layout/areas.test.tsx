@@ -118,6 +118,8 @@ describe('landingEntry', () => {
 
   it('skips classic pages and is undefined when no screen here is readable', () => {
     expect(landingEntry(user('admin.config'))).toBeUndefined();
+    // My settings is everybody's and nobody's place to start a day (roadmap 3.11 PR 9a).
+    expect(landingEntry(user('config.read'))).toBeUndefined();
     // Super still lands on its classic pages: the Installation notice screen is opened now and then (neverLanding).
     expect(landingEntry(user('super.jurisdictions', 'super.audit-read'))).toBeUndefined();
     expect(landingEntry(user())).toBeUndefined();

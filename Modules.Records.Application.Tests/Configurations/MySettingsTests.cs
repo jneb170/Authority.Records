@@ -85,6 +85,122 @@ public sealed class MySettingsTests
         Assert.Null(WithOwn(key, "Alt+P", region: "Alt+Q").LockedBy(SettingsCatalog.Get(key)));
     }
 
+    // ---- A person's own shortcut where another action has its keys (D25) ----
+
+    private const string New = ConfigurationKeys.HotkeyNew;
+    private const string Modify = ConfigurationKeys.HotkeyModify;
+    private const string Save = ConfigurationKeys.HotkeySave;
+    private const string Release = ConfigurationKeys.HotkeyRelease;
+
+    private static MySettings Person((string Key, string Value)[] own, (string Key, string Value)[]? agency = null, (string Key, string Value, bool Locked)[]? region = null) =>
+        MySettings.Over(
+            AgencySettings.From(
+                (agency ?? []).Select(a => new StoredSetting(a.Key, a.Value, null)),
+                (region ?? []).Select(r => new RegionSetting(r.Key, r.Value, r.Locked))),
+            own.ToDictionary(o => o.Key, o => o.Value));
+
+    private static (string?, SettingSource) InUse(MySettings mine, string key) => (mine.InUse(key).Value, mine.InUse(key).Source);
+
+    private static string? TakenBy(MySettings mine, string key) => mine.KeysTakenBy(SettingsCatalog.Get(key))?.Key;
+
+    /// <summary>
+    /// The person chose Alt+P for Save where it was free. In an agency that opens a record with Alt+P, pressing it can do only one
+    /// thing: the agency's stands and the person has its Save, and the reader says which action has the keys.
+    /// </summary>
+    [Fact]
+    public void An_own_shortcut_with_the_keys_of_another_of_the_agencys_is_not_used_there()
+    {
+        var elsewhere = Person([(Save, "Alt+P")]);
+        Assert.Equal(("Alt+P", SettingSource.User), InUse(elsewhere, Save));
+        Assert.Null(TakenBy(elsewhere, Save));
+
+        var here = Person([(Save, "Alt+P")], agency: [(Modify, "alt + p"), (Save, "Alt+G")]);
+        Assert.Equal(("Alt+G", SettingSource.Agency), InUse(here, Save));
+        Assert.Equal(Modify, TakenBy(here, Save));
+        Assert.Equal("Alt+P", here.Own(SettingsCatalog.Get(Save)));
+        Assert.Null(TakenBy(here, Modify));
+    }
+
+    /// <summary>Two of the person's own may trade the agency's keys between them: judged together, nobody else has either.</summary>
+    [Fact]
+    public void Two_own_shortcuts_may_swap_the_agencys_keys()
+    {
+        var mine = Person([(Save, "F2"), (Modify, "Alt+S")]);
+
+        Assert.Equal((("F2", SettingSource.User), ("Alt+S", SettingSource.User)), (InUse(mine, Save), InUse(mine, Modify)));
+    }
+
+    /// <summary>
+    /// Two of the person's own came to have the same keys (each saved on another device), which are the agency's for a third action.
+    /// Both give way, and both to the one that has the keys, not one to the other.
+    /// </summary>
+    [Fact]
+    public void The_action_named_is_the_one_that_has_the_keys_in_the_end()
+    {
+        var mine = Person([(New, "Alt+P"), (Modify, "Alt+P")], agency: [(Save, "Alt+P")]);
+
+        Assert.Equal((Save, Save), (TakenBy(mine, New), TakenBy(mine, Modify)));
+        Assert.Equal(("Alt+N", "F2", "Alt+P"), (InUse(mine, New).Item1, InUse(mine, Modify).Item1, InUse(mine, Save).Item1));
+    }
+
+    /// <summary>One that gives way goes back to the agency's keys, which another of the person's own may have: that one gives way too.</summary>
+    [Fact]
+    public void A_shortcut_that_gives_way_can_make_another_give_way()
+    {
+        // Save has Release's Escape and so goes back to Alt+S, which the person gave to New.
+        var mine = Person([(New, "Alt+S"), (Save, "Escape")]);
+
+        Assert.Equal((("Alt+N", SettingSource.Default), ("Alt+S", SettingSource.Default)), (InUse(mine, New), InUse(mine, Save)));
+        Assert.Equal((Save, Release), (TakenBy(mine, New), TakenBy(mine, Save)));
+    }
+
+    /// <summary>A lock is why the person's own is not used, whatever else has its keys, and the keys it locked are taken for the others.</summary>
+    [Fact]
+    public void Keys_the_region_locked_for_one_action_are_taken_for_the_others()
+    {
+        var mine = Person([(Modify, "Alt+P"), (Save, "Alt+Q")], region: [(Save, "Alt+P", true)]);
+
+        Assert.Equal((("Alt+P", SettingSource.Region), ("F2", SettingSource.Default)), (InUse(mine, Save), InUse(mine, Modify)));
+        Assert.Equal((null, Save), (TakenBy(mine, Save), TakenBy(mine, Modify)));
+
+        // The keys the lock keeps the person from pressing for Save are free for another of their actions.
+        var free = Person([(Modify, "Alt+Q"), (Save, "Alt+Q")], region: [(Save, "Alt+P", true)]);
+        Assert.Equal(("Alt+Q", SettingSource.User), InUse(free, Modify));
+    }
+
+    /// <summary>
+    /// Whatever a person chose anywhere, no two of their actions answer to the same keys where the agency's four are apart, and
+    /// each is either the person's or what they would have without it.
+    /// </summary>
+    [Fact]
+    public void Whatever_a_person_chose_each_action_has_keys_of_its_own()
+    {
+        string[] keys = [New, Modify, Save, Release];
+        string?[] choices = [null, "Alt+N", "F2", "Alt+S", "Escape", "Alt+P"];
+        foreach (var n in choices)
+            foreach (var m in choices)
+                foreach (var s in choices)
+                    foreach (var r in choices)
+                    {
+                        (string Key, string Value)[] own = [.. keys.Zip([n, m, s, r]).Where(p => p.Second is not null).Select(p => (p.First, p.Second!))];
+                        var mine = Person(own);
+
+                        Assert.True(keys.Select(k => mine.Effective(k)).Distinct().Count() == 4, $"{n}, {m}, {s}, {r}: {string.Join(", ", keys.Select(k => mine.Effective(k)))}");
+                        Assert.All(own, o => Assert.Equal(mine.InUse(o.Key).Source == SettingSource.User, TakenBy(mine, o.Key) is null));
+                    }
+    }
+
+    [Fact]
+    public void Other_values_of_the_persons_own_are_tried_without_changing_theirs()
+    {
+        var mine = Person([(Save, "Alt+P"), (ConfigurationKeys.Theme, "dark")]);
+
+        var tried = mine.WithOwn(new Dictionary<string, string?> { [Save] = null, [New] = "Alt+Q" });
+
+        Assert.Equal(("Alt+S", "Alt+Q", "dark"), (tried.Effective(Save), tried.Effective(New), tried.Effective(ConfigurationKeys.Theme)));
+        Assert.Equal(("Alt+P", "Alt+N"), (mine.Effective(Save), mine.Effective(New)));
+    }
+
     /// <summary>A value the setting no longer has, left by an older or a newer version, is none of the person's own.</summary>
     [Fact]
     public void An_own_value_the_setting_does_not_have_is_passed_over()

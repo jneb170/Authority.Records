@@ -174,9 +174,10 @@ out with `useContainHotkeys` (`web/src/layout/containHotkeys.ts`): Save there sa
 Modify do nothing, so Escape typed in it never releases the record's lock. A subform that stays on screen while it
 cannot be saved (the lock lapsed) passes `letModifyThrough`, so Modify, which its note asks for, works from inside it.
 
-**A user's own shortcuts** (roadmap 5.3): `hotkeys` in `/agency/settings` is what applies to the signed-in user, the agency's shortcut
-unless they set their own (`GET`/`PUT /api/v1/me/hotkeys`, the "My shortcuts" screen in `features/hotkeys/`; the demo account visitors share may not, `canSave`), so `useShortcuts` needs no
-change and a screen never reads the agency's keys apart. The server refuses a conflict, a key the browser keeps and the command palette's
+**A user's own shortcuts** (roadmap 5.3, 3.11): `hotkeys` in `/agency/settings` is what applies to the signed-in user, the agency's shortcut
+unless they set their own on My settings (`GET`/`PUT /api/v1/me/settings`, `features/mySettings/`; the demo account visitors share may not,
+`canSave`), the region has locked it, or another action has its keys in this agency. So `useShortcuts` needs no
+change and a screen never reads the agency's keys apart. A save goes through `useSaveMySettings`, which reads `/agency/settings` again. The server refuses a conflict, a key the browser keeps and the command palette's
 Ctrl+K (`Modules.Records.Application/Hotkeys/HotkeyRules.cs`); a new shortcut that must not be rebound goes in its list.
 
 **The command palette** (`web/src/layout/CommandPalette.tsx`, choices in `commandPalette.ts`) is the shell's: Ctrl+K, Cmd+K on a Mac,

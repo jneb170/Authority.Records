@@ -215,8 +215,6 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
 
     public DbSet<PinnedRecord> PinnedRecords => Set<PinnedRecord>();
 
-    public DbSet<UserHotkeyOverride> UserHotkeyOverrides => Set<UserHotkeyOverride>();
-
     public DbSet<UserSetting> UserSettings => Set<UserSetting>();
 
     // Never AsNoTracking here: these sets are read inside other queries' WHERE, and EF Core applies AsNoTracking found
@@ -1685,12 +1683,6 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         modelBuilder.Entity<PinnedRecord>()
             .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<PinnedRecord>()
-            .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
-
-        // The shortcuts each user set for themselves (roadmap 5.3): the same filters by hand.
-        modelBuilder.Entity<UserHotkeyOverride>()
-            .HasQueryFilter(QueryFilterNames.Jurisdiction, c => c.JurisdictionId == CurrentTenantId);
-        modelBuilder.Entity<UserHotkeyOverride>()
             .HasQueryFilter(QueryFilterNames.Agency, c => !IsAgencyScoped || c.AgencyId == CurrentAgencyId);
 
         // What each person chose for themselves (roadmap 3.11, D25): theirs in every agency, so the jurisdiction's filter alone.

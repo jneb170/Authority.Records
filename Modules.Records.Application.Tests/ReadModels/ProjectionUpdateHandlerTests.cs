@@ -537,7 +537,6 @@ internal sealed class ProjectionUpdateTestDbContext(DbContextOptions<ProjectionU
     public DbSet<ArrestContributor> ArrestContributors => throw new NotImplementedException();
     public IQueryable<UserRecordChange> UserRecordChanges => Enumerable.Empty<UserRecordChange>().AsQueryable();
     public DbSet<PinnedRecord> PinnedRecords { get; set; } = null!;
-    public DbSet<UserHotkeyOverride> UserHotkeyOverrides { get; set; } = null!;
     public DbSet<UserSetting> UserSettings { get; set; } = null!;
     public IQueryable<RestrictedRecord> RestrictedRecords => Enumerable.Empty<RestrictedRecord>().AsQueryable();
     public IQueryable<RecordAccessGrant> RecordAccessGrants => Enumerable.Empty<RecordAccessGrant>().AsQueryable();
