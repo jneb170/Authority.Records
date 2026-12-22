@@ -124,7 +124,7 @@ internal static class FieldContactRules
     {
         kept ??= FieldContactPseudonyms.Kept.AsSent;
         await EnsureListedAsync(db, tenant.GetAgencyId(), entry, existing, cancellationToken);
-        return new FieldContactDetails
+        var details = new FieldContactDetails
         {
             Kind = entry.Kind,
             ReasonId = entry.ReasonId,
@@ -142,6 +142,9 @@ internal static class FieldContactRules
                     $"{nameof(entry.Actions)}[{i}].{nameof(a.Basis)}"),
             }).ToList(),
         };
+        if (existing is not null)
+            kept.EnsureLinesKept(existing, details);
+        return details;
     }
 
     /// <summary>The time in the agency's zone; one the change leaves as it was keeps the zone it was entered in (#196).</summary>

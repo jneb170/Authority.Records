@@ -154,14 +154,14 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         if (screen.Person(p.NameId, s is null ? null : PrintedName(s.FirstName, s.MiddleName, s.LastOrBusinessName), s?.DateOfBirth) is not { } shown)
             return screened with { Snapshot = Screen(s, screen, shown: null) };
         if (!shown.Hide)
-            return screened with { Pseudonym = shown.Pseudonym };
+            return screened with { Pseudonym = shown.PseudonymShown };
         return screened with
         {
             NameId = Guid.Empty,
             NameRecordNumber = null,
             NameRecordDiffers = false,
             OrganizationType = null,
-            Pseudonym = shown.Pseudonym,
+            Pseudonym = shown.PseudonymShown,
             NameWithheld = true,
             Snapshot = Screen(s, screen, shown),
         };
@@ -189,7 +189,7 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         return s with
         {
             DisplayName = shown.NameCell,
-            LastOrBusinessName = shown.Pseudonym,
+            LastOrBusinessName = shown.PseudonymShown ?? PrintPseudonyms.NameWithheld,
             FirstName = null,
             MiddleName = null,
             Suffix = null,
@@ -207,8 +207,8 @@ public sealed class GetReportPersonsHandler : IRequestHandler<GetReportPersonsQu
         if (screen.Person(a.NameId, a.DisplayName, a.DateOfBirth) is not { } shown)
             return a;
         return shown.Hide
-            ? a with { NameId = null, NameRecordNumber = null, DisplayName = shown.NameCell, DateOfBirth = null, Pseudonym = shown.Pseudonym, NameWithheld = true, NameNotInIndex = false }
-            : a with { Pseudonym = shown.Pseudonym };
+            ? a with { NameId = null, NameRecordNumber = null, DisplayName = shown.NameCell, DateOfBirth = null, Pseudonym = shown.PseudonymShown, NameWithheld = true, NameNotInIndex = false }
+            : a with { Pseudonym = shown.PseudonymShown };
     }
 
     private static string? PrintedName(string? first, string? middle, string? last) =>

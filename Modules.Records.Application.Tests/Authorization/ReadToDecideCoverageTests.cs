@@ -229,9 +229,10 @@ public sealed class ReadToDecideCoverageTests
                 "Whether anything was added to a draft since an accept made it (roadmap 1G.0 PR 5b, D16): the undo is refused, without saying what."),
             ["Printing/Export/ExportListCommands.cs"] = (3,
                 "A linked arrest's incident, a name's birth date, an incident's date: JUVENILE marks and withheld cells."),
-            ["Printing/PrintPseudonyms.cs"] = (7,
-                "Pseudonyms in force and the victims' names, births, phones and streets: the terms a print replaces, with the "
-                + "pseudonym shown only on incidents the reader sees."),
+            ["Printing/PrintPseudonyms.cs"] = (8,
+                "Pseudonyms in force and the victims' names, births, phones and streets, as the index, the incident and its linked "
+                + "records and field contacts have them: the terms a print or screen replaces, with the pseudonym shown only on "
+                + "incidents the reader sees."),
             ["Printing/Reports/PrintCaseReportCommand.cs"] = (1, "A case found by its incident's number; the printed number comes from the case's own query."),
             ["Reports/Outputs/DailyActivityPseudonyms.cs"] = (4, "An arrestee's name and birth date, to tell a protected victim from a namesake: the pseudonym replaces the name."),
             ["Reports/Outputs/ExportJuveniles.cs"] = (6, "NIBRS ages, birth dates and victims' ages: the juvenile and child ids whose rows are withheld or marked."),

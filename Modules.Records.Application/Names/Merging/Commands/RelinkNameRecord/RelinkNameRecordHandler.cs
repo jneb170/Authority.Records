@@ -219,7 +219,7 @@ public sealed class RelinkNameRecordHandler : IRequestHandler<RelinkNameRecordCo
                     ?? throw NotFound();
                 // A victim the contact shows this user by a pseudonym (1.27) is not theirs to move, and a right guess at their
                 // name record is answered as a wrong one.
-                if (await FieldContactPseudonyms.HidesAsync(_db, _currentUser, contact, contact.Persons.Single(p => p.Id == request.RecordId), cancellationToken))
+                if (!await FieldContactPseudonyms.MayMoveAsync(_db, _currentUser, contact, request.RecordId, cancellationToken))
                     throw NotFound();
                 await RecordScopeCheck.EnsureCoversAsync(
                     _db, Permissions.FieldContactWrite, [RecordTarget.FieldContact(contact.Id)], cancellationToken);

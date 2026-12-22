@@ -64,6 +64,8 @@ public sealed class FieldContactPresenter(
             TimeZoneId = contact.TimeZoneId,
             LocationId = place?.Id,
             LocationHidden = contact.LocationId is not null && place is null,
+            // Shown even where it is a hidden victim's home, as an incident's own location is (ScreenPseudonyms): it is where the
+            // contact happened. Their address in a text or on someone else's copy is withheld.
             Place = LocationAddressText.Format(place),
             LocationDetail = detail,
             LegalBasis = basis,
@@ -133,7 +135,7 @@ public sealed class FieldContactPresenter(
             DescriptionAtTime = description,
             DescriptionWithheld = description != person.DescriptionAtTime,
             VehicleNumber = vehicle,
-            Pseudonym = shown?.Pseudonym,
+            Pseudonym = shown?.PseudonymShown,
             NameWithheld = hide,
         };
     }
@@ -269,7 +271,7 @@ public sealed class FieldContactPresenter(
         var name = shown is { Hide: true } ? shown.NameCell
             : person.Snapshot is { } copy ? GetReportPersonsHandler.DisplayName(copy.NameType, copy.LastOrBusinessName, copy.FirstName, copy.MiddleName)
             : null;
-        return new FieldContactRowPersonDto(person.Role, name, shown?.Pseudonym, shown is { Hide: true });
+        return new FieldContactRowPersonDto(person.Role, name, shown?.PseudonymShown, shown is { Hide: true });
     }
 
     private async Task<Dictionary<Guid, (string? Value, string? Label)>> LabelsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken)

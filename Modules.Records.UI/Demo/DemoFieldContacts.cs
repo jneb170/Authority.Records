@@ -66,9 +66,9 @@ internal static class DemoFieldContacts
                 ContactedAt = DaysAgo(3, 21, 10),
                 LocationId = await PlaceAsync("Harrington Library"),
                 LocationDetail = "Bench by the north entrance",
-                Narrative = "Library security asked for a check of a person sitting outside after closing. He said he was waiting for a ride, " +
-                            "gave his name and was free to leave throughout. His ride arrived at 2125 hrs.",
-                Persons = [await PersonAsync(FieldContactPersonRole.Contacted, "Hollis", "Raymond", officerId, "Dark green jacket, blue jeans, gray backpack")],
+                Narrative = "Library security asked for a check of a person sitting outside after closing. She said she was waiting for a ride, " +
+                            "gave her name and was free to leave throughout. Her ride arrived at 2125 hrs.",
+                Persons = [await PersonAsync(FieldContactPersonRole.Contacted, "Patel", "Priya", officerId, "Dark green jacket, blue jeans, gray backpack")],
                 Actions = [await ActionAsync("Released")],
             });
             await TryAsync(logger, "the detention", DemoOfficers.Chen, async officerId => new FieldContactDetails
@@ -85,7 +85,7 @@ internal static class DemoFieldContacts
                             "Released at the scene.",
                 Persons =
                 [
-                    await PersonAsync(FieldContactPersonRole.Contacted, "Simmons", "Tyler", officerId, "Black hooded sweatshirt, tan work pants"),
+                    await PersonAsync(FieldContactPersonRole.Contacted, "Kim", "Jason", officerId, "Black hooded sweatshirt, tan work pants"),
                     new FieldContactPersonInput
                     {
                         Role = FieldContactPersonRole.Companion,
@@ -96,7 +96,7 @@ internal static class DemoFieldContacts
                 ],
                 Actions =
                 [
-                    await ActionAsync(FieldContactActions.Frisk, "Simmons had a heavy, bulging object in the front pocket of his sweatshirt and kept his hand over it. It was a flashlight."),
+                    await ActionAsync(FieldContactActions.Frisk, "Kim had a heavy, bulging object in the front pocket of his sweatshirt and kept his hand over it. It was a flashlight."),
                     await ActionAsync("Released"),
                 ],
             });

@@ -61,6 +61,11 @@ internal sealed class PrintPseudonyms
     /// <summary>No incident in the set has a pseudonym in force.</summary>
     public bool IsEmpty => _byIncident.Count == 0;
 
+    /// <summary>A person on an incident or on a field contact linked to it, with the copy it keeps of them.</summary>
+    /// <param name="Live">The tie stands: neither unlinked nor deleted.</param>
+    private sealed record PersonCopy(
+        Guid IncidentId, Guid? NameId, bool Live, string? Last, string? First, string? Middle, string? Address, string? Phone, DateTime? Born);
+
     /// <summary>How many merges are followed back from a victim's name; a longer chain is a data fault and stops there.</summary>
     private const int MaxMerges = 10;
 
@@ -100,6 +105,34 @@ internal sealed class PrintPseudonyms
             })
             .ToListAsync(cancellationToken);
 
+        // Everyone on the field contacts linked to the incidents (roadmap 1.17), with the copy each contact keeps, whatever the
+        // caller can see: a contact may still name a victim as its officer copied them, and anyone else's name words there are
+        // kept out of the victim's single-word terms, as on the incident itself (below).
+        var onContacts = await db.FieldContacts.AsNoTracking().ReadToDecide(access)
+            .Where(c => c.Links.Any(l => l.RecordType == InvolvementOwnerTypes.Incident && withPseudonyms.Contains(l.RecordId)))
+            .Select(c => new
+            {
+                Live = !c.IsDeleted,
+                Incidents = c.Links.Where(l => l.RecordType == InvolvementOwnerTypes.Incident).Select(l => l.RecordId).ToList(),
+                People = c.Persons.Select(p => new
+                {
+                    p.NameId,
+                    Last = p.Snapshot == null ? null : p.Snapshot.LastOrBusinessName,
+                    First = p.Snapshot == null ? null : p.Snapshot.FirstName,
+                    Middle = p.Snapshot == null ? null : p.Snapshot.MiddleName,
+                    Address = p.Snapshot == null ? null : p.Snapshot.Address,
+                    Phone = p.Snapshot == null ? null : p.Snapshot.Phone,
+                    Born = p.Snapshot == null ? null : p.Snapshot.DateOfBirth,
+                }).ToList(),
+            })
+            .ToListAsync(cancellationToken);
+        // Each incident's people as it, or a contact linked to it, copied them.
+        var copies = involvements
+            .Select(x => new PersonCopy(x.OwnerId, x.NameId, x.Live, x.Last, x.First, x.Middle, x.Address, x.Phone, x.Born))
+            .Concat(onContacts.SelectMany(c => c.Incidents.Where(withPseudonyms.Contains).SelectMany(incident => c.People
+                .Select(p => new PersonCopy(incident, p.NameId, c.Live, p.Last, p.First, p.Middle, p.Address, p.Phone, p.Born)))))
+            .ToList();
+
         // The people on the incidents' linked arrests and citations, whatever the caller can see: a victim may be one of
         // them, and anyone else's name words are kept out of the victim's single-word terms (below).
         var arrestLinks = await db.IncidentArrestLinks.AsNoTracking()
@@ -132,7 +165,7 @@ internal sealed class PrintPseudonyms
             if (citations.FirstOrDefault(c => c.Id == link.CitationId) is { } citation)
                 onRecords[link.IncidentId].Add((citation.DefendantNameId, citationSnapshots.GetValueOrDefault(citation.Id), !citation.IsDeleted));
 
-        var allNames = pseudonyms.Select(x => x.NameId).Concat(involvements.Select(x => x.NameId))
+        var allNames = pseudonyms.Select(x => x.NameId).Concat(copies.Select(x => x.NameId).OfType<Guid>())
             .Concat(onRecords.Values.SelectMany(r => r).Select(r => r.NameId).OfType<Guid>()).Distinct().ToList();
         var (names, forward) = await ReleaseDecideReads.NamesAsync(db, access, allNames, cancellationToken);
         var survivorOf = forward.ToDictionary(x => x.Key, x => x.Value);
@@ -197,7 +230,7 @@ internal sealed class PrintPseudonyms
                         births.AddRange(name.OtherDatesOfBirth.Select(d => (DateTime?)d));
                     }
                     spelled.AddRange(mergedNames.Where(m => m.Person == person).Select(m => ((string?)m.Last, m.First, m.Middle)));
-                    foreach (var copy in involvements.Where(x => x.OwnerId == incident.Key && Person(x.NameId) == person))
+                    foreach (var copy in copies.Where(x => x.IncidentId == incident.Key && x.NameId is { } id && Person(id) == person))
                     {
                         spelled.Add((copy.Last, copy.First, copy.Middle));
                         births.Add(copy.Born);
@@ -227,7 +260,7 @@ internal sealed class PrintPseudonyms
                     && (born is null || v.Births.Count == 0 || v.Births.Contains(born.Value.Date)));
             }
 
-            // Every word of everyone else's names on the incident and its linked records, as they stand (not unlinked or
+            // Every word of everyone else's names on the incident and its linked records and contacts, as they stand (not unlinked or
             // deleted), and their full names: a victim's surname or first name alone that someone else carries too is
             // withheld, not replaced by the pseudonym, and stays inside that person's full name ("John Smith struck Mary
             // Smith. Ms. Smith called." gives "John Smith struck [A.B.]. Ms. [Withheld] called."; roadmap 1.27, the
@@ -246,10 +279,10 @@ internal sealed class PrintPseudonyms
                     if (!string.IsNullOrWhiteSpace(value))
                         kept.Add(value.Trim());
             }
-            foreach (var other in involvements.Where(x => x.OwnerId == incident.Key && x.Live && !victimsHere.Contains(Person(x.NameId))))
+            foreach (var other in copies.Where(x => x.IncidentId == incident.Key && x.Live && (x.NameId is not { } id || !victimsHere.Contains(Person(id)))))
             {
                 Share(other.Last, other.First, other.Middle, other.Born);
-                if (names.GetValueOrDefault(Person(other.NameId)) is { } facts)
+                if (other.NameId is { } named && names.GetValueOrDefault(Person(named)) is { } facts)
                 {
                     Share(facts.LastOrBusinessName, facts.FirstName, facts.MiddleName, facts.DateOfBirth);
                     foreach (var alias in facts.Aliases)
@@ -295,10 +328,10 @@ internal sealed class PrintPseudonyms
                             Street(street);
                     }
                 }
-                foreach (var copy in involvements.Where(x => x.OwnerId == incident.Key && Person(x.NameId) == person))
+                foreach (var copy in copies.Where(x => x.IncidentId == incident.Key && x.NameId is { } id && Person(id) == person))
                 {
                     Phone(copy.Phone);
-                    // The street part of the address the report copied ("4418 Larkspur Ln, Austin, TX" → "4418 Larkspur Ln").
+                    // The street part of the address the report or contact copied ("4418 Larkspur Ln, Austin, TX" → "4418 Larkspur Ln").
                     if (StreetPart(copy.Address) is { } street)
                         Street(street);
                 }

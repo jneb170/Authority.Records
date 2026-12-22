@@ -51,7 +51,8 @@ public static class FieldContactApiEndpoints
         contacts.MapGet("/{id:guid}", GetAsync).WithName(GetRouteName).Produces<FieldContactDto>()
             .WithSummary("One field contact, with everyone and everything on it")
             .WithDescription("Needs fieldcontact.read. nameHidden, vehicleHidden and locationHidden say that a record is there which you may not "
-                + "see: send the line back without its id and it is kept. links holds only the records you can see. steps says what you may "
+                + "see: send the person or vehicle back with its lineId and without nameId or vehicleId, or the contact without locationId, "
+                + "and the record is kept. links holds only the records you can see. steps says what you may "
                 + "do with the contact as it stands.");
         contacts.MapGet("/by-number/{recordNumber:long}", GetByRecordNumberAsync).Produces<FieldContactDto>()
             .WithSummary("One field contact by its record number");
@@ -75,7 +76,9 @@ public static class FieldContactApiEndpoints
         contacts.MapPut("/{id:guid}", SaveAsync).Produces<FieldContactSavedDto>()
             .WithSummary("Change what a field contact says (requires the lock)")
             .WithDescription("Replaces every field in details; a field left out is cleared. A person or vehicle sent with its lineId stays the "
-                + "line it was, and keeps the copy of its record taken then; one whose record you may not see is kept when sent without it. "
+                + "line it was, and keeps the copy of its record taken then; one whose record you may not see keeps it when sent with its "
+                + "lineId and without nameId or vehicleId. While nameWithheld hides a victim from you, nobody on the contact is linked to another "
+                + "name record, and a line or action that holds something withheld is neither changed nor left out (a 422 on it). "
                 + "A draft is changed by its author, its reporting officer or a reviewer; a submitted contact by its author or reporting "
                 + "officer until it is reviewed; a reviewed one by a reviewer, with a reason. A submitted contact stays complete "
                 + "(field-contact.incomplete). Naming another reporting officer is a reviewer's, and not while the contact waits for its "

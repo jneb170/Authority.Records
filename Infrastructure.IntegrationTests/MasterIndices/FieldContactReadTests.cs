@@ -663,6 +663,69 @@ public sealed class FieldContactReadTests : FieldContactHarness
         // The trail says whose protected name each of the three showed.
         foreach (var request in new[] { nameof(GetFieldContactByIdQuery), nameof(GetFieldContactsPageQuery), nameof(GetFieldContactsOnRecordQuery) })
             Assert.Contains(AuditSubject.ById(AuditSubjects.VictimPseudonym, pseudonym), LastRowNames(request));
+
+        // Whoever cannot open the incident is not told the pseudonym either, only that a name is withheld (1.27, D26).
+        ActWith(OfficerWithout(Permissions.RecordsPseudonym, Permissions.IncidentRead));
+        view = await ViewAsync(contact);
+        row = Assert.Single((await Send(new GetFieldContactsPageQuery())).Items);
+        Assert.Equal((null, true, "Name withheld"), (view.Persons[0].Pseudonym, view.Persons[0].NameWithheld, view.Persons[0].Snapshot!.LastOrBusinessName));
+        Assert.Equal((null, true, "Name withheld"), (row.Person!.Pseudonym, row.Person.NameWithheld, row.Person.Name));
+        Assert.DoesNotContain("A.B.", System.Text.Json.JsonSerializer.Serialize(view));
+    }
+
+    /// <summary>
+    /// What everyone else on the contact is called is kept apart from the victim's name, as on the incident (the owner's ruling on
+    /// #508): a surname they share is withheld, never replaced, or the relative's own name would say whose pseudonym it is.
+    /// </summary>
+    [Fact]
+    public async Task A_relative_on_the_contact_does_not_give_the_victims_surname_away()
+    {
+        var (_, incident, victim, _, _) = await VictimAsync();
+        var relative = await CreateNameAsync("Pseudovictim", "John", dob: new DateTime(1985, 3, 3));
+        var contact = await CreateAsync((await EntryAsync(FieldContactKind.Consensual, null,
+            Named(victim), Named(relative, FieldContactPersonRole.Companion) with { DescriptionAtTime = "John Pseudovictim, tall" })) with
+        {
+            Narrative = "John Pseudovictim said he pushed Alma Pseudovictim. Ms. Pseudovictim left.",
+        });
+        await LinkAsync(contact.Id, InvolvementOwnerTypes.Incident, incident);
+
+        ActWith(OfficerWithout(Permissions.RecordsPseudonym));
+        var view = await ViewAsync(contact.Id);
+        Assert.Equal("John Pseudovictim said he pushed [A.B.]. Ms. [Withheld] left.", view.Narrative);
+        Assert.Equal(("John Pseudovictim, tall", false), (view.Persons[1].DescriptionAtTime, view.Persons[1].DescriptionWithheld));
+    }
+
+    /// <summary>A contact copies a person as they were recorded then: a name or phone only its copy still has is the victim's too.</summary>
+    [Fact]
+    public async Task What_only_the_contacts_own_copy_has_of_the_victim_is_withheld_from_its_texts()
+    {
+        As(Officer);
+        var victim = await CreateNameAsync("Oldsurname", "Marie", dob: new DateTime(1990, 5, 20), phone: "9725550144");
+        var household = await CreateNameAsync("Sample", "Jordan", dob: new DateTime(1988, 2, 2), phone: "9725550144");
+        var contact = await CreateAsync((await EntryAsync(FieldContactKind.Consensual, null, Named(victim), Named(household, FieldContactPersonRole.Companion))) with
+        {
+            Narrative = "Marie Oldsurname asked to be called on 972-555-0144.",
+        });
+        await using (var db = CreateDb())
+            await db.Names.Where(n => n.Id == victim).ExecuteUpdateAsync(n => n
+                .SetProperty(x => x.LastOrBusinessName, "Newsurname").SetProperty(x => x.FirstName, "Maria").SetProperty(x => x.PrimaryPhone, "9725550199"));
+
+        As(Supervisor);
+        ActInRole(RoleNames.Supervisor, With(RoleNames.Supervisor, Permissions.RecordsPseudonym));
+        var incident = await CreateIncidentAsync();
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        As(Officer);
+        await LinkAsync(contact.Id, InvolvementOwnerTypes.Incident, incident);
+
+        ActWith(OfficerWithout(Permissions.RecordsPseudonym));
+        var view = await ViewAsync(contact.Id);
+        Assert.StartsWith("[A.B.] asked to be called on ", view.Narrative);
+        Assert.Equal((true, false), (view.Persons[0].NameWithheld, view.Persons[1].NameWithheld));
+        Assert.Null(view.Persons[1].Snapshot!.Phone); // the household's, as the contact copied it for the victim too
+        foreach (var told in new[] { "Marie", "Oldsurname", "0144" })
+            Assert.DoesNotContain(told, view.Narrative!, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -695,7 +758,7 @@ public sealed class FieldContactReadTests : FieldContactHarness
 
         ActWith(OfficerWithout(Permissions.RecordsPseudonym));
         Assert.Equal([(incident, true), (elsewhere, false)], (await ViewAsync(contact)).Links.Select(l => (l.RecordId, l.HeldByPseudonym)));
-        var refused = await RefusedAsync(FieldContactPseudonyms.TieHeldCode, () => UnlinkAsync(incident));
+        var refused = await RefusedAsync(FieldContactPseudonyms.HeldCode, () => UnlinkAsync(incident));
         Assert.DoesNotContain("Alma", refused.Message);
         await UnlinkAsync(elsewhere);
         var view = await ViewAsync(contact);
@@ -709,7 +772,13 @@ public sealed class FieldContactReadTests : FieldContactHarness
             answers.Add((await Assert.ThrowsAnyAsync<Exception>(() => Send(new RelinkNameRecordCommand(
                 NameLinkRecordTypes.FieldContactPerson, view.Persons[0].LineId, guess, to, "Wrong person linked")))).Message);
         Assert.Single(answers.Distinct());
-        Assert.Equal((Guid?)victim, (await StoredAsync(contact)).Persons.Single(p => p.Sequence == 1).NameId);
+        // Nor may the person who is shown be moved meanwhile: "already on this contact" would say who the hidden one is.
+        answers.Clear();
+        foreach (var to in new[] { victim, stranger })
+            answers.Add((await RefusedAsync(FieldContactPseudonyms.HeldCode, () => Send(new RelinkNameRecordCommand(
+                NameLinkRecordTypes.FieldContactPerson, view.Persons[1].LineId, other, to, "Wrong person linked")))).Message);
+        Assert.Single(answers.Distinct());
+        Assert.Equal([victim, other], (await StoredAsync(contact)).Persons.OrderBy(p => p.Sequence).Select(p => p.NameId!.Value));
 
         // Whoever may see the name takes the tie away, as before.
         ActInRole(RoleNames.Officer, With(RoleNames.Officer, Permissions.RecordsPseudonym));
@@ -757,6 +826,19 @@ public sealed class FieldContactReadTests : FieldContactHarness
         Assert.Equal("Details.Persons[1].DescriptionAtTime", Assert.Single(refused.Errors).PropertyName);
         refused = await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(contact, WithoutLines(vehicle: "Dented door")));
         Assert.Equal("Details.Vehicles[0].Description", Assert.Single(refused.Errors).PropertyName);
+
+        // Nor is a line that holds something hidden left out, or sent as a new one: its name and text would be gone unseen.
+        async Task LeftOutAsync(string field, Func<FieldContactEntry, FieldContactEntry> change)
+        {
+            var error = Assert.Single((await Assert.ThrowsAsync<ValidationException>(() => SaveAsync(contact, change(SentBack(view))))).Errors);
+            Assert.Equal(($"Details.{field}", FieldContactPseudonyms.LineHeldMessage), (error.PropertyName, error.ErrorMessage));
+        }
+        await LeftOutAsync("Persons", e => e with { Persons = [e.Persons[0] with { LineId = null }, e.Persons[1]] });
+        await LeftOutAsync("Persons", e => e with { Persons = [e.Persons[1]] });
+        await LeftOutAsync("Persons", e => e with { Persons = [e.Persons[0]] });
+        await LeftOutAsync("Vehicles", e => e with { Vehicles = [] });
+        await LeftOutAsync("Vehicles", e => e with { Vehicles = [e.Vehicles[0] with { LineId = null, VehicleId = null }] });
+        Assert.Equal([victim, other], (await StoredAsync(contact)).Persons.OrderBy(p => p.Sequence).Select(p => p.NameId!.Value));
 
         // Nor is anyone linked to another record meanwhile: a guess at the victim and a wrong name are the same answer.
         var stranger = await CreateNameAsync("Wrong", "Guess", dob: new DateTime(1970, 1, 1));

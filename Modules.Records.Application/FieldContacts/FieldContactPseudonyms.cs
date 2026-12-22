@@ -25,8 +25,12 @@ internal static class FieldContactPseudonyms
     public const string PeopleWithheldMessage =
         "Someone on this contact is a victim who has a pseudonym. Only a user who may see the victim's name can change which name records its people are linked to.";
 
-    /// <summary>The code of the refusal <see cref="TieHeldMessage"/>.</summary>
-    public const string TieHeldCode = "field-contact.pseudonym";
+    /// <summary>Why a save is refused that leaves out a line holding what was hidden from the caller, or does not say which line is it.</summary>
+    public const string LineHeldMessage =
+        "A victim on this contact has a pseudonym, and what is left out here holds details of theirs that you were not shown. Only a user who may see the victim's name can remove it.";
+
+    /// <summary>The code of a refusal that a pseudonym is the reason for (<see cref="TieHeldMessage"/>, and a move of anyone on the contact).</summary>
+    public const string HeldCode = "field-contact.pseudonym";
 
     public const string TieHeldMessage =
         "A victim on this incident has a pseudonym, which the contact shows because it is linked to it. Only a user who may see the victim's name can take the link away.";
@@ -64,26 +68,48 @@ internal static class FieldContactPseudonyms
         IApplicationDbContext db, ICurrentUserContext user, Guid incidentId, CancellationToken cancellationToken)
     {
         if (HoldsTie(await ScreenPseudonyms.LoadAsync(db, user, [incidentId], cancellationToken), incidentId))
-            throw new DomainException(TieHeldCode, TieHeldMessage);
+            throw new DomainException(HeldCode, TieHeldMessage);
     }
 
     /// <summary>
     /// What a save keeps of a contact shown to the caller with a victim's details replaced. A text sent back as shown keeps what
     /// is stored, and a changed one is refused; a person hidden from them and sent back with no name record keeps it
-    /// (<see cref="HiddenNameIds"/>); and nobody else on the contact is linked to another record.
+    /// (<see cref="HiddenNameIds"/>); nobody else on the contact is linked to another record; and no line that holds what was
+    /// hidden is left out (<see cref="EnsureLinesKept"/>).
     /// </summary>
-    internal sealed class Kept(ScreenSubstitution screen, IReadOnlySet<Guid> hiddenNameIds)
+    internal sealed class Kept(ScreenSubstitution screen, IReadOnlyList<FieldContactPerson> hidden)
     {
         /// <summary>For a contact that hides nothing from the caller, or one being made.</summary>
-        public static readonly Kept AsSent = new(ScreenSubstitution.Nothing, new HashSet<Guid>());
+        public static readonly Kept AsSent = new(ScreenSubstitution.Nothing, []);
 
         /// <summary>Name records on the contact that a pseudonym hides from the caller.</summary>
-        public IReadOnlySet<Guid> HiddenNameIds { get; } = hiddenNameIds;
+        public IReadOnlySet<Guid> HiddenNameIds { get; } = hidden.Where(p => p.NameId is not null).Select(p => p.NameId!.Value).ToHashSet();
 
         /// <summary>The text to save for <paramref name="submitted"/>, where <paramref name="stored"/> is what the same line holds.</summary>
         /// <param name="field">Its path in the entry, for a refusal.</param>
         public string? Text(string? stored, string? submitted, string field) =>
             ScreenPseudonyms.TextToSave(screen, stored, submitted, $"{nameof(UpdateFieldContactCommand.Details)}.{field}");
+
+        /// <summary>
+        /// Refuses a save that would lose what the caller was not shown: a hidden person, or a person, vehicle or action whose
+        /// text names the victim, that <paramref name="saved"/> no longer has. A line sent without its id that its record does not
+        /// find either is a new one, and the old one is gone with what it held.
+        /// </summary>
+        public void EnsureLinesKept(FieldContact existing, FieldContactDetails saved)
+        {
+            if (screen.IsNothing || screen.SeesTrueName)
+                return;
+            bool Screened(string? text) => !string.Equals(screen.Text(text), text, StringComparison.Ordinal);
+            void Ensure(bool kept, string field)
+            {
+                if (!kept)
+                    throw new ValidationException([new ValidationFailure($"{nameof(UpdateFieldContactCommand.Details)}.{field}", LineHeldMessage)]);
+            }
+            Ensure(existing.Persons.Where(l => hidden.Contains(l) || Screened(l.DescriptionAtTime)).All(l => saved.Persons.Any(p => p.LineId == l.Id)),
+                nameof(FieldContactEntry.Persons));
+            Ensure(existing.Vehicles.Where(l => Screened(l.Description)).All(l => saved.Vehicles.Any(v => v.LineId == l.Id)), nameof(FieldContactEntry.Vehicles));
+            Ensure(existing.Actions.Where(l => Screened(l.Basis)).All(l => saved.Actions.Any(a => a.ActionId == l.ActionId)), nameof(FieldContactEntry.Actions));
+        }
     }
 
     /// <summary>What <paramref name="entry"/> may not change of what was hidden; refuses one that links someone to another record meanwhile.</summary>
@@ -96,13 +122,23 @@ internal static class FieldContactPseudonyms
         var hidden = contact.Persons.Where(p => ShownAs(screen, p) is { Hide: true }).ToList();
         if (hidden.Count > 0)
             EnsurePeopleUnchanged(contact, hidden, entry);
-        return new Kept(screen, hidden.Where(p => p.NameId is not null).Select(p => p.NameId!.Value).ToHashSet());
+        return new Kept(screen, hidden);
     }
 
-    /// <summary>Whether <paramref name="person"/> on the contact is hidden from the caller.</summary>
-    public static async Task<bool> HidesAsync(
-        IApplicationDbContext db, ICurrentUserContext user, FieldContact contact, FieldContactPerson person, CancellationToken cancellationToken) =>
-        ShownAs(await ForAsync(db, user, contact, cancellationToken), person) is { Hide: true };
+    /// <summary>
+    /// Whether the caller may move the contact's person <paramref name="lineId"/> to another name record: false for one hidden
+    /// from them, who is to be answered as not there. While someone else on it is hidden nobody is moved, whichever record is
+    /// named (<see cref="PeopleWithheldMessage"/>), since "already on this contact" would confirm a guess at who that is.
+    /// </summary>
+    public static async Task<bool> MayMoveAsync(
+        IApplicationDbContext db, ICurrentUserContext user, FieldContact contact, Guid lineId, CancellationToken cancellationToken)
+    {
+        var screen = await ForAsync(db, user, contact, cancellationToken);
+        var hidden = contact.Persons.Where(p => ShownAs(screen, p) is { Hide: true }).Select(p => p.Id).ToList();
+        if (hidden.Contains(lineId))
+            return false;
+        return hidden.Count == 0 ? true : throw new DomainException(HeldCode, PeopleWithheldMessage);
+    }
 
     /// <summary>Every name record sent is one the contact shows the caller, on the line it was on.</summary>
     private static void EnsurePeopleUnchanged(FieldContact contact, List<FieldContactPerson> hidden, FieldContactEntry entry)

@@ -466,7 +466,7 @@ internal sealed class ScreenSubstitution
             return null;
         if (SeesTrueName)
             Record(victim);
-        return new Shown(victim.Pseudonym, Hide: !SeesTrueName, victim.NameCell);
+        return ShownAs(victim);
     }
 
     /// <summary>
@@ -573,7 +573,9 @@ internal sealed class ScreenSubstitution
 
     /// <summary>As <see cref="Person"/>, for an output that shows no true name whoever reads it: nothing is recorded.</summary>
     public Shown? PersonWithoutReveal(Guid? nameId) =>
-        _substitution.VictimOf(nameId) is { } victim ? new Shown(victim.Pseudonym, Hide: !SeesTrueName, victim.NameCell) : null;
+        _substitution.VictimOf(nameId) is { } victim ? ShownAs(victim) : null;
+
+    private Shown ShownAs(PrintPseudonyms.Victim victim) => new(victim.Pseudonym, Hide: !SeesTrueName, victim.NameCell, victim.ShowsPseudonym);
 
     /// <summary>The address is a victim's here (by its street line), and the caller may not see it; recorded when they may.</summary>
     public bool HidesAddress(Guid? locationId, string? address) => Withholds(_substitution.VictimsAtAddress(locationId, address));
@@ -607,6 +609,11 @@ internal sealed class ScreenSubstitution
 
     /// <param name="Pseudonym">The pseudonym in force, shown beside a true name or in its place.</param>
     /// <param name="Hide">The row shows <paramref name="NameCell"/> and withholds the date of birth, address and phone.</param>
-    /// <param name="NameCell">What the row shows for the name: "A.B. (pseudonym)".</param>
-    public sealed record Shown(string Pseudonym, bool Hide, string NameCell);
+    /// <param name="NameCell">What the row shows for the name: "A.B. (pseudonym)", or <see cref="PrintPseudonyms.NameWithheld"/>.</param>
+    /// <param name="ReadsIncident">The caller can open an incident that gives the pseudonym, so they may be told it (D26).</param>
+    public sealed record Shown(string Pseudonym, bool Hide, string NameCell, bool ReadsIncident)
+    {
+        /// <summary>The pseudonym for a screen to show; null for a caller who can open no incident that gives it.</summary>
+        public string? PseudonymShown => ReadsIncident ? Pseudonym : null;
+    }
 }
