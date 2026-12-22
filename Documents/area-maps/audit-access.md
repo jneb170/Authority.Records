@@ -35,6 +35,8 @@ Under `Modules.Records.Application/Common/`:
 
 One handler opens an `AuditScope` of its own: `Modules.Records.Application/CourtOrderRegister/CourtOrderReturnPackage.cs` (`OpenScope`, `RecordOpenAsync`), one for each record in a court order's return package, and writes through `IAuditWriter` itself, so that each record's restricted-open and pseudonym rows stand apart from the order's row (1.20 D25).
 
+One command saves inside a transaction of its own: carrying out a court order (`Shared.Infrastructure/CourtOrderRegister/CourtOrderRemoval.cs`, `CommitAsync`). `SaveChangesAsync` does not call `AuditScope.MarkChangeRowsWritten` inside a caller's transaction; `CommitAsync` calls it after the commit, so a carry-out that was rolled back is audited as one that changed nothing.
+
 Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
@@ -82,10 +84,10 @@ Under `Shared.Infrastructure/`:
 
 | File | Lines | Members | What it is |
 |---|---|---|---|
-| `Persistence/AppDbContext.cs` | 678-824 | `SaveChangesAsync` (678), `Collect` (804), `ApplyAsync` (817) | The save stamps restrictions in its transaction. Digest. |
-| `Persistence/AppDbContext.cs` | 1463-1507 | `ApplyGlobalFilters` (1463) | Soft-delete, tenant and agency filters. |
+| `Persistence/AppDbContext.cs` | 681-827 | `SaveChangesAsync` (681), `Collect` (807), `ApplyAsync` (820) | The save stamps restrictions in its transaction. Digest. |
+| `Persistence/AppDbContext.cs` | 1469-1513 | `ApplyGlobalFilters` (1469) | Soft-delete, tenant and agency filters. |
 | `Persistence/AppDbContext.Visibility.cs` | 24-63 | `ApplyVisibilityFilters` (24) | The Visibility filter. |
-| `Persistence/RecordRestrictionStamper.cs` | 141-299 | `Collect` (141), `ApplyAsync` (299) | Digest. |
+| `Persistence/RecordRestrictionStamper.cs` | 141-300 | `Collect` (141), `ApplyAsync` (300) | Digest. |
 | `Persistence/UnitDefaultRestrictions.cs`, `Persistence/RecordRestrictionMaintenance.cs` | A unit's default restriction; the rebuild. |
 | `Identity/HttpTenantProvider.cs`, `Identity/HttpCurrentUserContext.cs` | Tenant and user for `/api`: the jurisdiction claim and the session's agency (`ActiveAgencyFeature`); the home agency (the `agency` claim) only for a jurisdiction-level permission. |
 | `Identity/ActiveAgency.cs`, `Identity/ActiveAgencySwitcher.cs` | Classic B0: `ActiveAgency.Resolve` (D4), `AccountAgencies`, the feature; `ResolveAsync` (D5's reset), `CurrentAsync` (a circuit's agency, from the session, D19) and `SwitchAsync` (D6 to D8, rows in both agencies first; the API's `PUT` and the classic header both call it). |

@@ -85,6 +85,13 @@ public static class DependencyInjection
         services.Replace(ServiceDescriptor.Scoped<Modules.Records.Application.Abstractions.Audit.IAuditIntegrity, Audit.Integrity.AuditIntegrityService>());
         // Roadmap 1.3, D22 (#505): refused attempts at restricted records are decided and recorded after their answer.
         services.AddHostedService<Audit.RestrictedRefusalService>();
+        // Roadmap 1.20 PR 4b (D29, D31): the only code that deletes a record for good, its journal outside the records database,
+        // and what is left to do once the transaction is committed (the files, the journal's completion).
+        services.Configure<CourtOrderRegister.CourtOrderOptions>(configuration.GetSection(CourtOrderRegister.CourtOrderOptions.SectionName));
+        services.AddSingleton<CourtOrderRegister.ICourtOrderJournalStore, CourtOrderRegister.CourtOrderJournalFileStore>();
+        services.AddSingleton<CourtOrderRegister.CourtOrderAfterCommit>();
+        services.AddSingleton<ICourtOrderExecutor, CourtOrderRegister.CourtOrderExecutor>();
+        services.AddHostedService<CourtOrderRegister.CourtOrderAfterCommitService>();
 
         var dbProvider = DatabaseProviderResolver.Resolve(configuration);
 
