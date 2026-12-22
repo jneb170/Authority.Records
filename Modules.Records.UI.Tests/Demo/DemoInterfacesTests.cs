@@ -84,6 +84,7 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
         // Below three it sends calls that need a report until five wait again, under the numbers that follow.
         foreach (var item in queue.Items.Skip(1).Take(2))
             await host.SendAsAsync(visitor, new RejectSuggestionCommand(item.Id, item.Revision, InterfaceSuggestionRejection.NoReportNeeded));
+        _time.Now += TimeSpan.FromMinutes(1);
         Assert.Equal(3, await SimulateAsync());
         await host.ProcessInterfaceMessagesAsync();
         var after = await host.SendAsAsync(visitor, new GetSuggestionsPageQuery());
@@ -97,9 +98,11 @@ public sealed class DemoInterfacesTests(DemoDatasetSeedTests.SeededHost host) : 
         var newest = (await MessagesAsync(live)).TakeLast(3).Select(m => m.Id).ToList();
         await HoldAsync(newest);
         Assert.Equal(0, await SimulateAsync());
-        // Older ones held do not: however many nobody puts right, the queue is filled.
-        await InScopeAsync(db => db.InterfaceMessages.IgnoreQueryFilters().Where(m => newest.Contains(m.Id))
-            .ExecuteUpdateAsync(u => u.SetProperty(m => m.Outcome, InterfaceMessageOutcome.Stored)));
+        // An hour later it tries again, though nobody sent those again: a matching mended since is not left without calls.
+        _time.Now += NorthlineCadSimulator.HeldCounts + TimeSpan.FromMinutes(1);
+        Assert.Equal(NorthlineCadSimulator.KeptWaiting, await SimulateAsync());
+        // Nor do older ones count once newer ones went through: however many nobody puts right, the queue is filled.
+        await AnswerAllAsync(live);
         await HoldAsync((await MessagesAsync(live)).Take(6).Select(m => m.Id).ToList());
         Assert.Equal(NorthlineCadSimulator.KeptWaiting, await SimulateAsync());
         await InScopeAsync(db => db.InterfaceMessages.IgnoreQueryFilters().Where(m => m.ConnectionId == live)

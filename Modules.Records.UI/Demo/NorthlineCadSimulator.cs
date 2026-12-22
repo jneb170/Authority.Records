@@ -18,16 +18,17 @@ namespace Modules.Records.UI.Demo;
 /// <list type="bullet">
 /// <item>A connection just turned on is sent <see cref="DemoDispatchCalls.Opening"/>: most of a day's calls, five needing a report.</item>
 /// <item>When fewer than <see cref="TopUpBelow"/> of what it sent still wait for a person, it sends calls that need a report until
-/// <see cref="KeptWaiting"/> do: visitors share one agency, and the demo's reset runs only when somebody starts it.</item>
+/// <see cref="KeptWaiting"/> do: visitors share one agency, all day or longer between two resets.</item>
 /// <item>A connection in test is sent <see cref="DemoDispatchCalls.Trial"/> while it holds no test message, so again after the
 /// week test messages are kept.</item>
 /// <item>One in set-up, paused or retired is sent nothing, and so is every one of an agency whose interfaces module is off.</item>
 /// </list>
 /// </summary>
 /// <remarks>
-/// The newest messages count as waiting while they are held, so a matching somebody broke is sent five calls and no more; older
-/// held ones do not, so a few that nobody puts right never leave the queue empty. A matching that makes every call "no report
-/// needed" would be sent calls for ever, so <see cref="MostInADay"/> bounds each connection.
+/// The newest messages count as waiting while they are held, for <see cref="HeldCounts"/>: a matching somebody broke is sent five calls
+/// an hour and no more, and once it is mended the calls come again by themselves. Older held ones do not count, so the queue is never
+/// left empty for good. A matching that makes every call "no report needed" would be sent calls for ever, so
+/// <see cref="MostInADay"/> bounds each connection.
 /// </remarks>
 public sealed class NorthlineCadSimulator(
     IServiceScopeFactory scopes, IHostApplicationLifetime lifetime, TimeProvider time, ILogger<NorthlineCadSimulator> logger) : BackgroundService
@@ -36,6 +37,9 @@ public sealed class NorthlineCadSimulator(
 
     /// <summary>The number the agency's first simulated call takes; each one after it takes the next.</summary>
     internal const int FirstNumber = 104_401;
+
+    /// <summary>How long a held message keeps others from being sent.</summary>
+    internal static readonly TimeSpan HeldCounts = TimeSpan.FromHours(1);
 
     /// <summary>How often it looks at its connections.</summary>
     internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
@@ -140,9 +144,10 @@ public sealed class NorthlineCadSimulator(
     {
         if (await messages.AnyAsync(m => m.Outcome == InterfaceMessageOutcome.Waiting, cancellationToken))
             return [];
-        var since = time.GetUtcNow().UtcDateTime.AddDays(-1);
+        var now = time.GetUtcNow().UtcDateTime;
+        var (since, lately) = (now.AddDays(-1), now - HeldCounts);
         var today = await messages.CountAsync(m => m.ReceivedUtc >= since, cancellationToken);
-        var held = (await messages.OrderByDescending(m => m.ReceivedUtc).ThenByDescending(m => m.SourceMessageId).Take(KeptWaiting)
+        var held = (await messages.Where(m => m.ReceivedUtc >= lately).OrderByDescending(m => m.ReceivedUtc).ThenByDescending(m => m.SourceMessageId).Take(KeptWaiting)
             .Select(m => m.Outcome).ToListAsync(cancellationToken)).Count(o => o is InterfaceMessageOutcome.Held or InterfaceMessageOutcome.Failed);
         var waiting = held + await WaitingAsync(db, connection, cancellationToken);
         if (waiting >= TopUpBelow)
