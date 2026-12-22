@@ -18,7 +18,8 @@
         <h2 class="page-header-title"><i class="bi bi-keyboard" aria-hidden="true"></i> Hotkey Settings</h2>
         <div class="page-header-sub">
             The keyboard shortcuts of your agency. An action your agency chose nothing for follows the region's shortcut, or the
-            product's. People may choose their own over them on their My settings page, unless the region has locked an action's.
+            product's. People may choose their own over them on their My settings page, unless an action's is locked: tick
+            "Same for everyone" to lock one for your agency.
         </div>
     </div>
 </div>
@@ -67,6 +68,7 @@ else
                         <th scope="col">Current Shortcut</th>
                         <th scope="col">Set by</th>
                         <th scope="col">New Shortcut</th>
+                        <th scope="col">Same for everyone</th>
                         <th scope="col" style="width:220px;"><span class="visually-hidden">Actions</span></th>
                     </tr>
                 </thead>
@@ -97,6 +99,15 @@ else
                                 else
                                 {
                                     <span class="text-muted small">—</span>
+                                }
+                            </td>
+                            <td>
+                                <input type="checkbox" class="form-check-input" checked="@(row.Saved.Locked || row.LockedForPeople)" disabled="@(row.Saved.Locked || _saving)"
+                                       aria-label="@($"Everyone uses the agency's shortcut for {row.Label}")"
+                                       @onchange="e => row.LockedForPeople = e.Value is true" />
+                                @if (row.LockChanged)
+                                {
+                                    <span class="badge bg-warning text-dark ms-1" style="font-size:0.6rem;">changed</span>
                                 }
                             </td>
                             <td class="text-end pe-3">
@@ -161,6 +172,7 @@ else
             <ul class="mb-0">
                 <li>Click <strong>Record</strong>, then press your desired key combination (e.g. <kbd class="shortcut-hint d-inline-block">Alt+M</kbd>, <kbd class="shortcut-hint d-inline-block">Ctrl+Shift+S</kbd>, <kbd class="shortcut-hint d-inline-block">F2</kbd>).</li>
                 <li>Combinations the browser keeps for itself, like <kbd class="shortcut-hint d-inline-block">Ctrl+W</kbd>, <kbd class="shortcut-hint d-inline-block">Ctrl+S</kbd> and <kbd class="shortcut-hint d-inline-block">F3</kbd>, are refused.</li>
+                <li><strong>Same for everyone</strong> stops people from using a shortcut of their own for that action. Theirs is kept and returns when you clear it.</li>
                 <li>Changes take effect for each person in your agency when they next load a page. Other agencies of the region are not affected.</li>
                 <li>Shortcuts are blocked while focus is inside a text field, so keys like <kbd class="shortcut-hint d-inline-block">F2</kbd> are safe.</li>
             </ul>
@@ -189,16 +201,27 @@ else
         public string Pending => Own ?? Saved.Inherited;
         public bool Changed => !HotkeyRules.Same(Pending, Saved.InUse) || Own is null != OwnOf(Saved) is null;
 
-        public void RemoveOwn() => Own = null;
+        /// <summary>Whether the page would stop people from choosing their own keys (roadmap 3.11, D20).</summary>
+        public bool LockedForPeople { get; set; } = saved.LockedForPeople;
+        public bool LockChanged => LockedForPeople != Saved.LockedForPeople;
 
-        /// <summary>Keys the agency would have anyway are no choice of its own, unless they are its own already.</summary>
+        /// <summary>
+        /// Whether a save has to name the lock. One taken off with the agency's keys and ticked again is the lock it had, but the keys
+        /// that go back take it with them, so it is said again: the agency then has the inherited keys as its own, locked.
+        /// </summary>
+        public bool SendsLock => LockChanged || (LockedForPeople && Changed && Own is null);
+
+        /// <summary>Back to what the agency inherits, its lock with it: only keys of its own can be locked.</summary>
+        public void RemoveOwn() => (Own, LockedForPeople) = (null, false);
+
+        /// <summary>Keys the agency would have anyway are no choice of its own, unless they are its own already or it locks them.</summary>
         public void Choose(string keys) =>
-            Own = HotkeyRules.Same(keys, Saved.InUse) ? OwnOf(Saved) : HotkeyRules.Same(keys, Saved.Inherited) ? null : keys;
+            Own = HotkeyRules.Same(keys, Saved.InUse) ? OwnOf(Saved) : !LockedForPeople && HotkeyRules.Same(keys, Saved.Inherited) ? null : keys;
 
         public static string? OwnOf(AgencyHotkeyDto? shortcut) => shortcut is { Source: SettingSource.Agency } ? shortcut.InUse : null;
     }
 
-    private bool HasChanges => _rows.Any(r => r.Changed);
+    private bool HasChanges => _rows.Any(r => r.Changed || r.LockChanged);
 
     private bool HasConflict => _rows.Any(r => _rows.Any(o => o != r && (o.Changed || r.Changed) && HotkeyRules.Same(o.Pending, r.Pending)));
 
@@ -293,11 +316,19 @@ else
             string? OwnChoice(string action) =>
                 _rows.Single(r => r.Saved.Action == action) is { Changed: true } row ? row.Own : Row.OwnOf(now.GetValueOrDefault(action));
 
+            // Null leaves a lock as it is, as somebody else may have changed it since.
+            bool? LockChoice(string action) =>
+                _rows.Single(r => r.Saved.Action == action) is { SendsLock: true } row ? row.LockedForPeople : null;
+
             await Mediator.Send(new UpdateAgencyHotkeysCommand(
                 New: OwnChoice(HotkeyActions.New),
                 Modify: OwnChoice(HotkeyActions.Modify),
                 Save: OwnChoice(HotkeyActions.Save),
-                Release: OwnChoice(HotkeyActions.Release)));
+                Release: OwnChoice(HotkeyActions.Release),
+                Locks: _rows.Any(r => r.SendsLock)
+                    ? new AgencyHotkeyLocks(
+                        LockChoice(HotkeyActions.New), LockChoice(HotkeyActions.Modify), LockChoice(HotkeyActions.Save), LockChoice(HotkeyActions.Release))
+                    : null));
 
             HotkeyConfig.InvalidateCache();
             await LoadAsync();

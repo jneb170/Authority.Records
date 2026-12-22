@@ -43,7 +43,7 @@ public sealed class MySettingsApiTests(ApiTestHost host) : IClassFixture<ApiTest
         var mine = await ReadAsync(officer);
 
         Assert.True(mine.GetProperty("canSave").GetBoolean());
-        Assert.Equal(["Density", "HotkeyModify", "HotkeyNew", "HotkeyRelease", "HotkeySave", "Theme"], mine.GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("key").GetString()).Order(StringComparer.Ordinal));
+        Assert.Equal(["Density", "HotkeyModify", "HotkeyNew", "HotkeyRelease", "HotkeySave", "StartingScreen", "Theme"], mine.GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("key").GetString()).Order(StringComparer.Ordinal));
         Assert.Equal(("system", "Default"), Setting(mine, ConfigurationKeys.Theme));
         Assert.Equal(("auto", "Default"), Setting(mine, ConfigurationKeys.Density));
         Assert.Equal(("Alt+S", "Default"), Setting(mine, ConfigurationKeys.HotkeySave));

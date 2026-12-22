@@ -1,5 +1,5 @@
 // The user's own keyboard shortcuts (roadmap 5.3; 3.11, D25): New, Modify, Save and Release, each in place of what their
-// agency, its region or the product gives. Says where the one without theirs comes from, when the region has locked it (D7,
+// agency, its region or the product gives. Says where the one without theirs comes from, when the region or the agency has locked it (D7,
 // D20), and when theirs is not used in this agency because another action has its keys here. The server refuses what cannot
 // be a shortcut and what two actions would share, each on its field.
 import { useRef, useState, type FormEvent } from 'react';
@@ -61,7 +61,7 @@ export function ShortcutsSection({ mine }: { mine: MySettings }) {
   });
   const own = (s: MySetting) => s.ownValue ?? '';
   const changes: MySettingChange[] = shortcuts
-    // Under a lock, theirs may only go: what was typed before the region locked it is not sent.
+    // Under a lock, theirs may only go: what was typed before it was locked is not sent.
     .filter(({ key, setting }) => !setting.lockedBy || typed[key] === '')
     .filter(({ key, setting }) => typed[key] !== undefined && typed[key].trim() !== own(setting))
     .map(({ key }) => ({ key, value: typed[key]?.trim() || null }));
@@ -180,7 +180,8 @@ function ShortcutRow({
             <span className={styles.locked}>
               <span className={styles.lock}>
                 <Lock aria-hidden="true" />
-                Locked by your {lockedBy.toLowerCase()}
+                {/* What a role gives is the agency's to give and to lock. */}
+                Locked by your {lockedBy === 'Region' ? 'region' : 'agency'}
               </span>{' '}
               {ownValue &&
                 (going

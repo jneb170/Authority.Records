@@ -44,6 +44,9 @@ public sealed class SettingLayerRulesTests
             // Each person's own (D26); an agency or a region that wants a default for them is a later decision.
             [ConfigurationKeys.Theme] = (SettingLayers.User, SettingPurpose.Experience),
             [ConfigurationKeys.Density] = (SettingLayers.User, SettingPurpose.Experience),
+            // What an agency gives everyone, or a role, and a person chooses over (D20); and whose settings somebody with several roles gets (D21).
+            [ConfigurationKeys.StartingScreen] = (SettingLayers.Agency | SettingLayers.Role | SettingLayers.User, SettingPurpose.Experience),
+            [ConfigurationKeys.RoleOrder] = (SettingLayers.Agency, SettingPurpose.Experience),
             // One name index for the region, so no agency of it may link names another way.
             [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier] = (SettingLayers.Region, SettingPurpose.Rule),
             [ConfigurationKeys.MustCloseAllArrests] = (SettingLayers.Region | SettingLayers.Agency, SettingPurpose.Rule),
@@ -75,9 +78,45 @@ public sealed class SettingLayerRulesTests
         Assert.Equal(
             [
                 ConfigurationKeys.Density, ConfigurationKeys.HotkeyModify, ConfigurationKeys.HotkeyNew, ConfigurationKeys.HotkeyRelease,
-                ConfigurationKeys.HotkeySave, ConfigurationKeys.Theme,
+                ConfigurationKeys.HotkeySave, ConfigurationKeys.StartingScreen, ConfigurationKeys.Theme,
             ],
             SettingsCatalog.All.Where(SettingLayerRules.HeldByUser).Select(d => d.Key).Order(StringComparer.Ordinal));
+        // What an agency gives a role, and what it may lock (D20, D22): only a setting that a role or a person may hold, so never a rule.
+        Assert.Equal([ConfigurationKeys.StartingScreen], SettingsCatalog.All.Where(SettingLayerRules.HeldByRole).Select(d => d.Key));
+        Assert.Equal([ConfigurationKeys.StartingScreen], SettingsCatalog.All.Where(SettingLayerRules.RoleMayLock).Select(d => d.Key));
+        Assert.Equal(
+            [
+                ConfigurationKeys.HotkeyModify, ConfigurationKeys.HotkeyNew, ConfigurationKeys.HotkeyRelease, ConfigurationKeys.HotkeySave,
+                ConfigurationKeys.StartingScreen,
+            ],
+            SettingsCatalog.All.Where(SettingLayerRules.AgencyMayLock).Select(d => d.Key).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>D21: the role order is the one experience setting changed with a permission of its own, and why is said.</summary>
+    [Fact]
+    public void The_role_order_alone_is_an_experience_setting_with_a_permission_of_its_own()
+    {
+        Assert.Equal([ConfigurationKeys.RoleOrder], SettingLayerRules.ExperienceExceptions.Keys);
+        Assert.Equal(Permissions.AdminRoles, SettingsCatalog.Get(ConfigurationKeys.RoleOrder).Permission);
+        Assert.Equal([ConfigurationKeys.RoleOrder], SettingsCatalog.All.Where(d => d.Ordered).Select(d => d.Key));
+    }
+
+    [Fact]
+    public void Who_can_open_a_screen_is_said_only_of_an_experience_settings_own_values()
+    {
+        var opened = new Dictionary<string, IReadOnlyList<string>> { ["Search"] = [Permissions.RecordsRead] };
+
+        Assert.Empty(SettingLayerRules.Problems(Experience() with { OpenedBy = opened }));
+        Assert.Contains("none of its values", Assert.Single(SettingLayerRules.Problems(
+            Experience() with { OpenedBy = new Dictionary<string, IReadOnlyList<string>> { ["Map"] = [Permissions.RecordsRead] } })), StringComparison.Ordinal);
+        Assert.Contains(SettingLayerRules.Problems(Experience() with { OpenedBy = opened, Purpose = SettingPurpose.Rule, Layers = SettingLayers.Agency }),
+            p => p.Contains("what a person may open", StringComparison.Ordinal));
+        Assert.Contains("not a list", Assert.Single(SettingLayerRules.Problems(Experience() with { Ordered = true })), StringComparison.Ordinal);
+        // Every screen the catalog names is one of its setting's values and says who can open it.
+        var screen = SettingsCatalog.Get(ConfigurationKeys.StartingScreen);
+        Assert.Equal(StartingScreens.All, screen.AllowedValues.Select(v => v.Code));
+        Assert.Equal(StartingScreens.All.Order(StringComparer.Ordinal), screen.OpenedBy.Keys.Order(StringComparer.Ordinal));
+        Assert.All(screen.OpenedBy.Values.SelectMany(p => p), p => Assert.Contains(p, Permissions.Agency));
     }
 
     /// <summary>
@@ -573,7 +612,7 @@ public sealed class SettingLayerRulesTests
     private static SettingDefinition Bounded(Stricter direction) =>
         SettingsCatalog.Get(ConfigurationKeys.SessionIdleLockMinutes) with { StricterIs = direction };
 
-    /// <summary>A starting screen, as PR 11 declares one: an experience setting held by the agency, a role and a user.</summary>
+    /// <summary>A setting much like the catalog's starting screen: an experience setting held by the agency, a role and a user.</summary>
     private static SettingDefinition Experience() => new()
     {
         Key = "StartingScreen",

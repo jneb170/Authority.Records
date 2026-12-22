@@ -135,7 +135,7 @@ public sealed class PostgresUserSettingTests : IDisposable
         await SaveAsync("dark");
 
         await using var context = Database.CreateAppContext();
-        var mine = await new GetMySettingsHandler(context, Tenant, new Person()).Handle(new GetMySettingsQuery(), CancellationToken.None);
+        var mine = await new GetMySettingsHandler(context, Tenant, new Person(), new DefaultRoles()).Handle(new GetMySettingsQuery(), CancellationToken.None);
         Assert.Equal("dark", mine.Settings.Single(s => s.Key == ConfigurationKeys.Theme).Value);
         Assert.Equal(3, await context.UserSettings.IgnoreQueryFilters().CountAsync());
         context.UserSettings.Add(new UserSetting(Database.TenantId, User, ConfigurationKeys.Theme, "light", DateTime.UtcNow));
@@ -147,7 +147,7 @@ public sealed class PostgresUserSettingTests : IDisposable
     private async Task SaveAsync(string? value, string key = ConfigurationKeys.Theme)
     {
         await using var context = Database.CreateAppContext();
-        await new SetMySettingsHandler(context, Tenant, new Person()).Handle(Choice(key, value), CancellationToken.None);
+        await new SetMySettingsHandler(context, Tenant, new Person(), new DefaultRoles()).Handle(Choice(key, value), CancellationToken.None);
     }
 
     /// <summary>Saves <paramref name="first"/>, with <paramref name="rival"/> saved on another connection in the middle of it.</summary>
@@ -159,7 +159,7 @@ public sealed class PostgresUserSettingTests : IDisposable
             new TestTenantProvider(Database.TenantId, Database.AgencyId), new TestDomainEventDispatcher());
         try
         {
-            return await new SetMySettingsHandler(context, Tenant, new Person()).Handle(Choice(key, first), CancellationToken.None);
+            return await new SetMySettingsHandler(context, Tenant, new Person(), new DefaultRoles()).Handle(Choice(key, first), CancellationToken.None);
         }
         finally
         {
@@ -207,5 +207,12 @@ public sealed class PostgresUserSettingTests : IDisposable
     {
         public bool IsInRole(string roleName) => true;
         public bool IsDemoUser => false;
+    }
+
+    private sealed class DefaultRoles : IAgencyRolePermissions
+    {
+        public IReadOnlySet<string> For(Guid agencyId, string role) => RolePermissions.For(role);
+        public bool IsGranted(Guid agencyId, string permission, Func<string, bool> isInRole) => RolePermissions.IsGranted(permission, isInRole);
+        public void Invalidate(Guid agencyId) { }
     }
 }

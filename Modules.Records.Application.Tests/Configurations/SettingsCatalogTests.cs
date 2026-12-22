@@ -429,6 +429,9 @@ public sealed class SettingsCatalogTests
     /// </summary>
     private static readonly string[] PersonKeys = [ConfigurationKeys.Theme, ConfigurationKeys.Density];
 
+    /// <summary>Keys read for a person by their role (roadmap 3.11, D20 to D22): <c>MySettingsTests</c> and <c>RoleOrderTests</c>.</summary>
+    private static readonly string[] RoleKeys = [ConfigurationKeys.StartingScreen, ConfigurationKeys.RoleOrder];
+
     [Fact]
     public void Every_setting_has_a_reader_test()
     {
@@ -437,6 +440,7 @@ public sealed class SettingsCatalogTests
             .Concat(FormatKeys)
             .Concat(RegionKeys)
             .Concat(PersonKeys)
+            .Concat(RoleKeys)
             .ToHashSet(StringComparer.Ordinal);
         var missing = SettingsCatalog.All.Where(d => d.Scope != SettingScope.System && !covered.Contains(d.Key)).Select(d => d.Key).ToList();
         Assert.True(missing.Count == 0,
