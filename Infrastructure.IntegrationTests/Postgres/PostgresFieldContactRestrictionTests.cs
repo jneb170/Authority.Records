@@ -9,6 +9,7 @@ using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Implementations;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 using Modules.Records.Domain.FieldContacts;
 using Shared.Infrastructure.Persistence;
 
@@ -65,7 +66,7 @@ public sealed class PostgresFieldContactRestrictionTests : IDisposable
     private async Task<Guid> ContactAsync(Guid? unit, params FieldContactPersonInput[] persons)
     {
         await using var app = Database.CreateAppContext();
-        var place = new Location(Database.TenantId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin");
+        var place = new LocationFactory().Create(Database.TenantId, "Main " + Guid.NewGuid().ToString("N")[..6], "Austin");
         app.Locations.Add(place);
         await app.SaveChangesAsync();
         var contact = TestFieldContacts.New(Database.TenantId, Database.AgencyId, place.Id, Author, persons);

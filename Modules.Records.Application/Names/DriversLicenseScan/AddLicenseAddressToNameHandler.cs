@@ -7,6 +7,7 @@ using Modules.Records.Application.Names.Profile;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Factories;
 
 namespace Modules.Records.Application.Names.DriversLicenseScan;
 
@@ -62,7 +63,7 @@ public sealed class AddLicenseAddressToNameHandler : IRequestHandler<AddLicenseA
         var created = location is null;
         if (location is null)
         {
-            location = new Location(
+            location = new LocationFactory().Create(
                 jurisdictionId: jurisdictionId,
                 streetAddress: street.Name,
                 city: city,

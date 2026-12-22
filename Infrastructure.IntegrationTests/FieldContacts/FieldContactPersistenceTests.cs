@@ -47,7 +47,7 @@ public sealed class FieldContactPersistenceTests
     private static async Task KeepsTheContactAndAuditsItAsync(AuditIntegrityHarness h)
     {
         await h.StartAllAsync();
-        var place = new Location(Jurisdiction, "100 Main", "Austin");
+        var place = new LocationFactory().Create(Jurisdiction, "100 Main", "Austin");
         var name = new Name(Jurisdiction, Agency, NameTypes.Person, "Sample", "Jordan", null,
             null, null, new DateTime(1990, 5, 20), "D1234567", null, 70, 180, null, null, null, "Austin", null, null, Ssn, false, null);
         var vehicle = new Vehicle(Jurisdiction, Agency, new VehicleDetails

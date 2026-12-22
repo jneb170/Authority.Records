@@ -206,6 +206,9 @@ public sealed class ReadToDecideCoverageTests
             ["Evidence/Dispositions/EvidenceDispositionChecks.cs"] = (8,
                 "Who the case officer of an item is (roadmap 1.11, D15), by the case, the officer of record or the author of the report it was taken "
                 + "in from: whether the caller may sign off, and which open requests they may read to do so. No answer names the officer or the report."),
+            ["Evidence/Items/EvidenceReportGuard.cs"] = (3,
+                "Whether the report an item written off was taken in from is still there: the item is refused as found, in words that name no report "
+                + "(roadmap 1.11, D16)."),
 
             // Incidents.
             ["Incidents/Commands/CorrectIncidentNumber/CorrectIncidentNumberHandler.cs"] = (1,

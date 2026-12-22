@@ -15,8 +15,8 @@ namespace Shared.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// A count (D19) is held the same way: its lines are insert-only and saved only with it, and once closed it never changes. So is a
-/// disposition request (D14): the terms, sign-offs and decisions on it are insert-only and saved only with it, an item on it ends once,
-/// and once closed it never changes. Later PRs add their insert-only types to <see cref="AppendOnlyTypes"/>, and their never-deleted
+/// disposition request (D14): the terms, sign-offs, decisions and outcomes on it are insert-only and saved only with it, an item on it ends
+/// once, and once closed it never changes. Later PRs add their insert-only types to <see cref="AppendOnlyTypes"/>, and their never-deleted
 /// types to <see cref="NeverDeletedTypes"/> with what is fixed of each.
 /// </remarks>
 internal static class EvidenceAppendOnlyGuard
@@ -31,6 +31,7 @@ internal static class EvidenceAppendOnlyGuard
         typeof(EvidenceDispositionTermsVersion),
         typeof(EvidenceDispositionSignOff),
         typeof(EvidenceDispositionDecision),
+        typeof(EvidenceDispositionOutcome),
     };
 
     /// <summary>
@@ -250,9 +251,9 @@ internal static class EvidenceAppendOnlyGuard
     }
 
     /// <summary>
-    /// D14: everything on a disposition request is saved with it, so each act moves its row version and of two at once one conflicts: an
-    /// approval never lands on terms changed, or items added, at the same moment. An item on it ends once, and a request already denied or
-    /// cancelled when it was read never changes.
+    /// D14: everything on a disposition request, and each custody event that carries it out, is saved with it, so each act moves its row
+    /// version and of two at once one conflicts: an approval never lands on terms changed, or items added, at the same moment. An item on it ends once, and a request already denied,
+    /// cancelled or completed when it was read never changes.
     /// </summary>
     private static void CheckDispositionsMoveWhole(ChangeTracker tracker)
     {
@@ -263,8 +264,8 @@ internal static class EvidenceAppendOnlyGuard
                 continue;
             if (entry.State == EntityState.Modified
                 && (EvidenceDispositionStatus)entry.Property(nameof(EvidenceDispositionRequest.Status)).OriginalValue!
-                    is EvidenceDispositionStatus.Denied or EvidenceDispositionStatus.Cancelled)
-                throw Refused("A denied or cancelled disposition request never changes (D14).");
+                    is EvidenceDispositionStatus.Denied or EvidenceDispositionStatus.Cancelled or EvidenceDispositionStatus.Completed)
+                throw Refused("A denied, cancelled or completed disposition request never changes (D14).");
             moved.Add(entry.Entity.Id);
         }
 
@@ -275,11 +276,13 @@ internal static class EvidenceAppendOnlyGuard
                 EvidenceDispositionTermsVersion terms when entry.State == EntityState.Added => terms.EvidenceDispositionRequestId,
                 EvidenceDispositionSignOff signOff when entry.State == EntityState.Added => signOff.EvidenceDispositionRequestId,
                 EvidenceDispositionDecision decision when entry.State == EntityState.Added => decision.EvidenceDispositionRequestId,
+                EvidenceDispositionOutcome outcome when entry.State == EntityState.Added => outcome.EvidenceDispositionRequestId,
+                EvidenceCustodyEvent act when entry.State == EntityState.Added => act.DispositionRequestId,
                 EvidenceDispositionItem item when entry.State is EntityState.Added or EntityState.Modified => item.EvidenceDispositionRequestId,
                 _ => null,
             };
             if (requestId is { } id && !moved.Contains(id))
-                throw Refused("What is on a disposition request is saved only with the request (D14).");
+                throw Refused("What is on a disposition request, or carries it out, is saved only with the request (D14).");
             if (entry.Entity is EvidenceDispositionItem && entry.State == EntityState.Modified
                 && (EvidenceDispositionItemState)entry.Property(nameof(EvidenceDispositionItem.State)).OriginalValue! != EvidenceDispositionItemState.Open)
                 throw Refused("An item's place on a disposition request ends once (D14).");

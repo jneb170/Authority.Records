@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Configurations.Settings;
+using Modules.Records.Application.Evidence.Dispositions;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -36,7 +37,7 @@ public sealed record EvidenceEndpointInput(Guid? LocationId = null, Guid? UserId
 /// <paramref name="DueOn"/> and for a party <paramref name="ExternalReference"/>), <c>CheckedIn</c> (with
 /// <paramref name="SealIntact"/>), <c>CheckoutExtended</c> (<paramref name="DueOn"/>), <c>Recounted</c> and <c>Resealed</c> (one
 /// item, <paramref name="Values"/> and a <paramref name="WitnessUserId"/> who confirms), <c>ReportedMissing</c> (with the reason)
-/// and <c>Found</c>.</item>
+/// and <c>Found</c>, also of an item written off.</item>
 /// <item><c>evidence.intake</c>, for what the person acts on themselves holds: <c>Resubmitted</c> (a rejected item, into a drop
 /// locker or to a custodian, <paramref name="UserId"/>, with its witness where the class needs one), <c>HandedOver</c> (to an
 /// agency user or an outside party), <c>Withdrawn</c> (the giver of a hand-off not yet received) and <c>ReturnedFromParty</c>.</item>
@@ -72,8 +73,9 @@ public sealed record RecordCustodyEventsCommand(
 
 /// <summary>
 /// The person an act names confirms it, in their own session (D5, D7): the receiver of a pending checkout or hand-over records
-/// receiving it, the witness of a submission, recount or reseal confirms it. <paramref name="EventId"/> is the act waiting for
-/// them (the item's pending hand-off or witnessed act).
+/// receiving it, the witness of a submission, recount, reseal or destruction confirms it. <paramref name="EventId"/> is the act waiting for
+/// them (the item's pending hand-off or witnessed act). A destruction is checked again as things are now, and ends the item's custody
+/// (<see cref="CarryOutEvidenceDispositionCommand"/>).
 /// </summary>
 [RequiresPermission(Permissions.EvidenceIntake)]
 [Audited(AuditKind.Change, Subject = AuditSubjects.EvidenceItem, SubjectKey = nameof(ItemId))]
@@ -82,7 +84,7 @@ public sealed record ConfirmEvidenceActCommand(Guid ItemId, Guid EventId, DateTi
 
 /// <summary>
 /// A custodian sets an earlier event of the item aside, with the reason, and where it moved the item possibly where it really came
-/// from and went to (D6). Refused for what may not be corrected (a disposal, an acceptance's values, what a second person
+/// from and went to (D6). Refused for what may not be corrected (a disposal that took effect, an acceptance's values, what a second person
 /// confirmed, a receipt or withdrawal, another person's hand-off) and unless the chain still replays with the correction in place;
 /// when the item would be left in a location no longer in use; and when it would leave the item waiting on someone who could not
 /// receive or accept it.
@@ -188,6 +190,7 @@ internal static class EvidenceBatchActs
         EvidenceCustodyKind.ReclassifyRequested or EvidenceCustodyKind.ReclassifyConfirmed or EvidenceCustodyKind.ReclassifyRefused =>
             "A reclassification is asked for and answered on the item.",
         EvidenceCustodyKind.Corrected => "A correction is recorded on the item.",
+        _ when EvidenceDisposals.CarriesOut(kind) => "A disposition is carried out on its request, once approved.",
         _ => "That is not a custody act a batch records.",
     };
 }
@@ -448,7 +451,7 @@ public sealed class RecordCustodyEventsHandler(
                     EvidenceCustodyKind.ReportedMissing => item.ReportMissing(act),
                     EvidenceCustodyKind.MissingConfirmed => item.ConfirmMissing(await PendingAsync(item, item.PendingMissingEventId,
                         "evidence.missing.nothing", "No missing report of this item waits for confirmation.", cancellationToken), act),
-                    EvidenceCustodyKind.Found => item.Found(place!, act),
+                    EvidenceCustodyKind.Found => await FoundAsync(item, place!, act, cancellationToken),
                     _ => throw new DomainException("evidence.batch.kind", EvidenceBatchActs.ElsewhereMessage(request.Kind)),
                 };
                 recorded.Add((item, before, e));
@@ -472,6 +475,14 @@ public sealed class RecordCustodyEventsHandler(
             .ToList());
     }
 
+    private async Task<EvidenceCustodyEvent> FoundAsync(EvidenceItem item, EvidencePlace into, EvidenceAct act, CancellationToken cancellationToken)
+    {
+        // Any other disposal is final, which the item says itself.
+        if (item.Status == EvidenceStatus.Disposed && item.DisposedKind == nameof(EvidenceCustodyKind.WrittenOff))
+            await EvidenceReportGuard.EnsureMayBeHeldAgainAsync(db, item, cancellationToken);
+        return item.Found(into, act);
+    }
+
     private async Task<EvidenceCustodyEvent> PendingAsync(EvidenceItem item, Guid? pending, string code, string message,
         CancellationToken cancellationToken) =>
         pending is { } eventId
@@ -483,7 +494,8 @@ public sealed class RecordCustodyEventsHandler(
 public sealed class ConfirmEvidenceActHandler(
     IApplicationDbContext db,
     ITenantProvider tenant,
-    IUserLookupService userNames) : IRequestHandler<ConfirmEvidenceActCommand, EvidenceActRecorded>
+    IUserLookupService userNames,
+    IAgencyTimeZoneProvider timeZones) : IRequestHandler<ConfirmEvidenceActCommand, EvidenceActRecorded>
 {
     public async Task<EvidenceActRecorded> Handle(ConfirmEvidenceActCommand request, CancellationToken cancellationToken)
     {
@@ -493,11 +505,15 @@ public sealed class ConfirmEvidenceActHandler(
         var act = new EvidenceAct(actor, DateTime.UtcNow, EvidenceItemRules.OccurredUtc(request.OccurredAtUtc), request.Reason);
         var before = item.LocationId;
         var waiting = await EvidenceItemRules.EventAsync(db, item, request.EventId, cancellationToken);
+        var destruction = waiting.Id == item.PendingWitnessEventId && item.AwaitsDestructionWitness
+            ? await EvidenceDestructionConfirmation.ReadAsync(db, timeZones, agencyId, item, waiting, cancellationToken)
+            : null;
         // A submission handed to a custodian is both the item's pending hand-off and, with a witness, its witnessed act: the
         // witness confirms it here, and the custodian answers it by accepting or rejecting it, not by receiving it.
         var e = waiting.Id == item.PendingWitnessEventId ? item.ConfirmWitness(waiting, act)
             : waiting.Id == item.PendingHandOffEventId ? item.Receive(waiting, act)
             : throw new DomainException("evidence.answer.nothing", "That is not what this item is waiting for.");
+        destruction?.CarryOut(waiting, e, act.NowUtc);
         db.EvidenceCustodyEvents.Add(e);
         await EvidenceItemRules.TouchLocationsAsync(db, agencyId, [(item, before)], cancellationToken);
         await db.SaveChangesAsync(cancellationToken);

@@ -201,6 +201,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionSignOff>();
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision> EvidenceDispositionDecisions
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome> EvidenceDispositionOutcomes
+        => Set<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();
@@ -433,7 +435,7 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         };
 
     private static readonly string[] DispositionTables =
-        ["EvidenceDispositionItems", "EvidenceDispositionTerms"];
+        ["EvidenceDispositionItems", "EvidenceDispositionTerms", "EvidenceDispositionOutcomes"];
 
     /// <summary>
     /// True for two changes to one interface connection saved at once (roadmap 1G.0, D2): both passed the version check, and
@@ -1629,6 +1631,10 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
             .HasQueryFilter(QueryFilterNames.Jurisdiction, d => d.JurisdictionId == CurrentTenantId);
         modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionDecision>()
             .HasQueryFilter(QueryFilterNames.Agency, d => !IsAgencyScoped || d.AgencyId == CurrentAgencyId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome>()
+            .HasQueryFilter(QueryFilterNames.Jurisdiction, o => o.JurisdictionId == CurrentTenantId);
+        modelBuilder.Entity<Modules.Records.Domain.Entities.Evidence.EvidenceDispositionOutcome>()
+            .HasQueryFilter(QueryFilterNames.Agency, o => !IsAgencyScoped || o.AgencyId == CurrentAgencyId);
 
         // The records a print of several covers (1.11 PR 7a): insert-only rows of an agency-owned aggregate, the same.
         modelBuilder.Entity<RecordOutputSubject>()
