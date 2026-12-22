@@ -15,6 +15,7 @@ using Modules.Records.Application.Attachments.Commands.AddAttachment;
 using Modules.Records.Application.Mugshots.Commands.UploadMugshot;
 using Modules.Records.Application.Nibrs.Submissions;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Evidence.Inventories;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Vehicles.Commands;
 using Modules.Records.Domain.Abstractions;
@@ -318,6 +319,64 @@ public sealed class DemoRateLimitBehaviorTests : IDisposable
         await Assert.ThrowsAsync<DemoLimitExceededException>(() =>
             RunBehavior<TakeEvidenceInCommand, EvidenceTakenIn>(intake, taken, isDemo: true, options, () => nextCalled = true));
         Assert.False(nextCalled);
+    }
+
+    [Fact]
+    public async Task An_evidence_count_and_each_full_batch_of_its_scans_count_against_the_create_cap()
+    {
+        // Roadmap 1.11 PR 6: a count is a record, and its lines are kept for ever and need no item, so a full batch of them is
+        // as much as one.
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(OpenEvidenceInventoryCommand)));
+        Assert.True(typeof(IRateLimitedCommand).IsAssignableFrom(typeof(RecordInventoryScansCommand)));
+        var scan = new RecordInventoryScansCommand(Guid.NewGuid(), Guid.NewGuid(), ["STRAY-1"]);
+        async Task<bool> AllowedAsync(DemoRateLimitOptions options)
+        {
+            var nextCalled = false;
+            try
+            {
+                await RunBehavior<RecordInventoryScansCommand, EvidenceInventoryScansRecorded>(scan, new(scan.InventoryId, 1, []), isDemo: true, options, () => nextCalled = true);
+            }
+            catch (DemoLimitExceededException)
+            {
+                Assert.False(nextCalled);
+            }
+            return nextCalled;
+        }
+        DemoRateLimitOptions Mine(int limit) => new() { MaxCreatesPerWindow = limit, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = 0 };
+        DemoRateLimitOptions Shared(int limit) => new() { MaxCreatesPerWindow = 100, WindowMinutes = 60, MaxCreatesPerWindowAllVisitors = limit };
+
+        await SeedEvidenceCountAsync(_demoUserId, scans: EvidenceInventory.MaxScans - 1); // the count, and not yet a batch
+        Assert.True(await AllowedAsync(Mine(2)));
+        Assert.False(await AllowedAsync(Mine(1)));
+        await SeedEvidenceCountAsync(_demoUserId, scans: EvidenceInventory.MaxScans + 1); // two counts and two batches
+        Assert.True(await AllowedAsync(Mine(5)));
+        Assert.False(await AllowedAsync(Mine(4)));
+
+        await SeedEvidenceCountAsync(Guid.NewGuid(), scans: EvidenceInventory.MaxScans); // another visitor's count and batch
+        Assert.True(await AllowedAsync(Mine(5)));
+        Assert.True(await AllowedAsync(Shared(7)));
+        Assert.False(await AllowedAsync(Shared(6)));
+    }
+
+    /// <summary>An open count of an empty location with <paramref name="scans"/> unknown tags scanned in it by <paramref name="userId"/>, its creator stamped afterwards.</summary>
+    private async Task SeedEvidenceCountAsync(Guid userId, int scans)
+    {
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var next = await db.EvidenceStorageLocations.IgnoreQueryFilters().CountAsync() + 1;
+        var visitor = new EvidencePerson(userId, "Demo Visitor", null);
+        var shelf = EvidenceStorageLocation.Create(_jurisdictionId, _agencyId, $"SHELF-{next}", "Shelf", EvidenceLocationKind.Shelf,
+            isTemporary: false, address: null, sortOrder: 0, parent: null);
+        var place = new EvidencePlace(shelf.Id, $"SHELF-{next} Shelf", IsTemporary: false, IsActive: true);
+        var (count, lines) = EvidenceInventory.Open(_jurisdictionId, _agencyId, EvidenceInventoryKind.Inventory, place, shelf.Path, visitor, visitor, null, [], [], DateTime.UtcNow);
+        db.EvidenceStorageLocations.Add(shelf);
+        db.EvidenceInventories.Add(count);
+        db.EvidenceInventoryLines.AddRange(lines);
+        foreach (var batch in Enumerable.Range(1, scans).Select(i => new EvidenceScan($"STRAY-{i}", null, null)).Chunk(EvidenceInventory.MaxScans))
+            db.EvidenceInventoryLines.AddRange(count.RecordScans(place, shelf.Path, batch, visitor, DateTime.UtcNow));
+        await db.SaveChangesAsync();
+        await db.EvidenceInventories.IgnoreQueryFilters().Where(c => c.Id == count.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.CreatedBy, userId).SetProperty(c => c.CreatedAt, DateTime.UtcNow));
     }
 
     /// <summary>
