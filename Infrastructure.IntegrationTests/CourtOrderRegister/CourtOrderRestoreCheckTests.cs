@@ -272,34 +272,6 @@ public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
         Assert.Contains(Executor.Said.Lines, l => l.Level == LogLevel.Warning && l.Message.Contains($"{entry.Id} of court order {orderId} was never completed", StringComparison.Ordinal));
     }
 
-    /// <summary>Changes the entry in both its homes, as another version of the system would have written it.</summary>
-    private async Task RewriteAsync(Action<JsonObject>? content = null, string? disposition = null, int? format = null, bool accounts = true, bool file = true)
-    {
-        var entry = await EntryAsync();
-        var json = JsonNode.Parse(entry.Content)!.AsObject();
-        content?.Invoke(json);
-        var text = json.ToJsonString();
-        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
-        if (accounts)
-            await using (var db = CreateAccountsDb())
-                await db.CourtOrderJournalEntries.ExecuteUpdateAsync(s => s.SetProperty(e => e.Content, text).SetProperty(e => e.ContentSha256, digest)
-                    .SetProperty(e => e.Disposition, e => disposition ?? e.Disposition).SetProperty(e => e.Format, e => format ?? e.Format));
-        if (!file)
-            return;
-        foreach (var path in new[] { IntentPath(entry.Id), CompletionPath(entry.Id) })
-        {
-            var node = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
-            node["contentSha256"] = digest;
-            if (node.ContainsKey("content"))
-            {
-                node["content"] = text;
-                node["disposition"] = disposition ?? node["disposition"]!.GetValue<string>();
-                node["format"] = format ?? node["format"]!.GetValue<int>();
-            }
-            await File.WriteAllTextAsync(path, node.ToJsonString());
-        }
-    }
-
     private async Task AssertHeldAsync(Guid arrestId, Guid orderId)
     {
         Assert.True((await MarksOfAsync(arrestId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
