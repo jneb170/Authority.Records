@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Region;
 using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
@@ -94,13 +95,14 @@ public sealed class RegionSettingRows
         }
     }
 
-    /// <summary>Whether the region now has a row of one of these settings that was not there when they were read.</summary>
+    /// <summary>Whether the region now has a row of one of these settings, or of its old columns, that was not there when they were read.</summary>
     private async Task<bool> AddedMeanwhileAsync(CancellationToken cancellationToken)
     {
         var ours = _rows.Values.Select(r => r.Id).ToList();
-        return await _db.JurisdictionSettings.AsNoTracking()
-            .IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.SoftDelete])
-            .AnyAsync(s => s.JurisdictionId == _jurisdictionId && _keys.Contains(s.Key) && !ours.Contains(s.Id), cancellationToken);
+        return await RegionSettingColumns.AddedMeanwhileAsync(_db, _jurisdictionId, cancellationToken)
+               || await _db.JurisdictionSettings.AsNoTracking()
+                   .IgnoreQueryFilters([QueryFilterNames.Jurisdiction, QueryFilterNames.SoftDelete])
+                   .AnyAsync(s => s.JurisdictionId == _jurisdictionId && _keys.Contains(s.Key) && !ours.Contains(s.Id), cancellationToken);
     }
 
     /// <summary>Whether the value is the product's own default, written the same way.</summary>

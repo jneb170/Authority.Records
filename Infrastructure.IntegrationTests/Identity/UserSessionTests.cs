@@ -564,6 +564,23 @@ public sealed class UserSessionTests : IDisposable
         Assert.Equal(user.AgencyId, ActiveAgency.Resolve(state));
     }
 
+    /// <summary>
+    /// Roadmap 3.11 PR 5 (D9): the store says whose limits a session keeps to. A jurisdiction administrator, in no agency, has
+    /// the region's own; an account with no region either (a Super user) has none, which is the product's.
+    /// </summary>
+    [Fact]
+    public async Task An_account_in_no_agency_is_limited_by_its_region_and_one_in_neither_by_the_product()
+    {
+        var region = Guid.NewGuid();
+        await CreateUserAsync("region@example.com", region, Guid.Empty);
+        await PasswordSignInAsync("region@example.com");
+        Assert.Equal([new AgencyInRegion(region, Guid.Empty)], (await _store.FindAsync(SessionOf(Cookie())!))!.LimitedBy);
+
+        await CreateUserAsync("super@example.com", Guid.Empty, Guid.Empty);
+        await PasswordSignInAsync("super@example.com");
+        Assert.Empty((await _store.FindAsync(SessionOf(Cookie())!))!.LimitedBy);
+    }
+
     [Fact]
     public async Task A_switch_that_cannot_be_recorded_in_both_agencies_leaves_the_session_where_it_was_and_says_so()
     {
@@ -734,7 +751,7 @@ public sealed class UserSessionTests : IDisposable
         return await scope.ServiceProvider.GetRequiredService<AuthDbContext>().UserSessions.AsNoTracking().ToListAsync();
     }
 
-    private async Task<ApplicationUser> CreateUserAsync(string email)
+    private async Task<ApplicationUser> CreateUserAsync(string email, Guid? jurisdiction = null, Guid? agency = null)
     {
         using var scope = _provider.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -746,8 +763,8 @@ public sealed class UserSessionTests : IDisposable
             FirstName = "Test",
             LastName = "User",
             IsActive = true,
-            JurisdictionId = Guid.NewGuid(),
-            AgencyId = Guid.NewGuid(),
+            JurisdictionId = jurisdiction ?? Guid.NewGuid(),
+            AgencyId = agency ?? Guid.NewGuid(),
         };
         Assert.True((await users.CreateAsync(user, Password)).Succeeded);
         return user;

@@ -321,6 +321,10 @@ public sealed class ConfigurationImportPlanTests
         var document = Document((ConfigurationKeys.CaseStalledAfterDays, "22"));
         Assert.NotEqual(Fingerprint(stored, document), Fingerprint(stored, document, changeStateAndTimeZone: true));
         Assert.NotEqual(Fingerprint(stored, document), Fingerprint(stored, Document((ConfigurationKeys.CaseStalledAfterDays, "23"))));
+        // So are the region's shortcuts, which decide what is left out of an import (roadmap 3.11 PR 5): the keys and the lock.
+        var region = new[] { ("Alt+G", false), ("Alt+G", true), ("Alt+J", false) }.Select(r => Fingerprint(
+            stored.WithRegion(ConfigurationKeys.HotkeySave, new RegionSetting(ConfigurationKeys.HotkeySave, r.Item1, r.Item2)), document));
+        Assert.Equal(4, region.Append(Fingerprint(stored, document)).Distinct().Count());
         // Key and value boundaries count: "ab"="c" is not "a"="bc".
         Assert.NotEqual(Fingerprint(Stored(("ab", "c"))), Fingerprint(Stored(("a", "bc"))));
     }

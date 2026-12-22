@@ -2308,7 +2308,7 @@ public static class SettingsCatalog
             Permission = Modules.Records.Application.Abstractions.Permissions.AdminUsers,
         },
 
-        // ---- Keyboard shortcuts (roadmap 5.3 and 3.11, D12): the region's, and a person's own over them ----
+        // ---- Keyboard shortcuts (roadmap 5.3 and 3.11, D12): the region's, the agency's over them, and a person's own over both ----
         Shortcut(ConfigurationKeys.HotkeyNew, "New", "start a new record", ClientHotkeysDto.Default.New),
         Shortcut(ConfigurationKeys.HotkeyModify, "Modify", "open a record for editing", ClientHotkeysDto.Default.Modify),
         Shortcut(ConfigurationKeys.HotkeySave, "Save", "save", ClientHotkeysDto.Default.Save),

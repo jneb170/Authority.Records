@@ -37,7 +37,8 @@ public static class RegionApiEndpoints
         settings.MapDelete("/{key}", ResetAsync)
             .Produces(StatusCodes.Status204NoContent)
             .WithSummary("Take the region's value of a setting away, and its lock with it")
-            .WithDescription("Each agency then has its own value again, or its state's or the product's default. Does nothing where the region has none. Audited.");
+            .WithDescription("Each agency then has its own value again, or its state's or the product's default. Does nothing where the region has none. "
+                + "A shortcut whose default keys the region uses for another action is a 400 under errors.Value; a setting that is not a region's is a 400 under errors.Key. Audited.");
 
         settings.MapPost("/{key}/preview", PreviewAsync)
             .WithSummary("Which agencies setting, locking or resetting the region's value would affect, without changing anything")

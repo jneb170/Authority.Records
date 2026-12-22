@@ -307,7 +307,7 @@ public static class Permissions
     /// <summary>NCIC code tables and the conversion of legacy descriptor codes.</summary>
     public const string AdminCodeTables = "admin.code-tables";
     public const string AdminConfig = "admin.config";
-    /// <summary>Nickname list and name auto-linking settings.</summary>
+    /// <summary>The nickname list, and reading whether the region links names by itself (its choice: <see cref="JurisdictionSettings"/>).</summary>
     public const string AdminNameIndex = "admin.name-index";
     /// <summary>Rebuild the read models.</summary>
     public const string AdminMaintenance = "admin.maintenance";

@@ -63,7 +63,7 @@ public sealed class RegionValuePagesTests : IDisposable
     }
 
     [Fact]
-    public void Removing_the_agencys_own_saves_what_each_action_inherits()
+    public void Removing_the_agencys_own_saves_no_choice_for_any_action()
     {
         var page = _context.Render<HotkeySettings>();
         Assert.True(Button(page, "Save Changes").HasAttribute("disabled"));
@@ -71,8 +71,23 @@ public sealed class RegionValuePagesTests : IDisposable
         Button(page, "Remove All of Our Own").Click();
         Button(page, "Save Changes").Click();
 
-        // Modify was the agency's Alt+M over the region's Alt+E; the others were already what the agency inherits.
-        Assert.Equal(new UpdateAgencyHotkeysCommand("Alt+B", "Alt+E", "Alt+G", "Escape"), Assert.Single(_sender.Sent));
+        Assert.Equal(new UpdateAgencyHotkeysCommand(null, null, null, null), Assert.Single(_sender.Sent));
+    }
+
+    /// <summary>
+    /// What the page shows of the region's is not sent back as the agency's: the region may have changed it since, and the
+    /// agency would be left with the old keys as its own choice, or refused over a shortcut nobody touched.
+    /// </summary>
+    [Fact]
+    public void Saving_sends_the_agencys_own_choices_and_none_for_what_it_inherits()
+    {
+        _sender.Hotkeys[3] = new AgencyHotkeyDto(HotkeyActions.Release, "Alt+X", "Escape", SettingSource.Agency, Locked: false);
+        var page = _context.Render<HotkeySettings>();
+
+        page.FindAll("button").Single(b => b.GetAttribute("aria-label")?.StartsWith("Go back to Escape", StringComparison.Ordinal) == true).Click();
+        Button(page, "Save Changes").Click();
+
+        Assert.Equal(new UpdateAgencyHotkeysCommand(null, "Alt+M", null, null), Assert.Single(_sender.Sent));
     }
 
     // ---- Name linking ----

@@ -67001,7 +67001,7 @@
     },
     "/api/v1/region/settings/{key}": {
       "delete": {
-        "description": "Each agency then has its own value again, or its state's or the product's default. Does nothing where the region has none. Audited.",
+        "description": "Each agency then has its own value again, or its state's or the product's default. Does nothing where the region has none. A shortcut whose default keys the region uses for another action is a 400 under errors.Value; a setting that is not a region's is a 400 under errors.Key. Audited.",
         "parameters": [
           {
             "in": "path",

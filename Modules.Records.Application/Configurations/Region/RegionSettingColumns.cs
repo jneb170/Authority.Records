@@ -39,4 +39,16 @@ internal static class RegionSettingColumns
         }
         write(config);
     }
+
+    /// <summary>
+    /// After a failed save that wrote the columns: whether another save gave the region its one row of them first, as two first
+    /// values of two settings saved at the same moment do.
+    /// </summary>
+    public static async Task<bool> AddedMeanwhileAsync(IApplicationDbContext db, Guid jurisdictionId, CancellationToken cancellationToken)
+    {
+        var ours = db.JurisdictionConfigurations.Local.Where(c => c.JurisdictionId == jurisdictionId).Select(c => c.Id).ToList();
+        return ours.Count > 0
+               && await db.JurisdictionConfigurations.AsNoTracking()
+                   .AnyAsync(c => c.JurisdictionId == jurisdictionId && !ours.Contains(c.Id), cancellationToken);
+    }
 }

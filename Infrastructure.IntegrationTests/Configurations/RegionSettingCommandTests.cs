@@ -402,6 +402,30 @@ public sealed class RegionSettingCommandTests : MasterIndexHarness
         }
     }
 
+    /// <summary>Two first values, of two settings, share the region's one row of old columns until PR 4b drops them.</summary>
+    [Fact]
+    public async Task The_second_of_two_first_values_at_once_is_told_too()
+    {
+        await using var one = CreateDb();
+        await using var two = CreateDb();
+        var first = await FirstValueAsync(one, Save, "Alt+G");
+        var second = await FirstValueAsync(two, ConfigurationKeys.HotkeyNew, "Alt+B");
+
+        await first.SaveAsync(CancellationToken.None);
+        var refused = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveAsync(CancellationToken.None));
+
+        Assert.StartsWith("Someone else changed these settings", refused.Message, StringComparison.Ordinal);
+        Assert.Equal([(Save, "Alt+G", false)], await RowsAsync());
+
+        async Task<RegionSettingRows> FirstValueAsync(AppDbContext db, string key, string keys)
+        {
+            var rows = await RegionSettingRows.LoadAsync(db, JurisdictionId, [key], CancellationToken.None);
+            rows.Set(key, keys, locked: false, UserA);
+            await RegionSettingColumns.WriteAsync(db, JurisdictionId, key, keys, CancellationToken.None);
+            return rows;
+        }
+    }
+
     /// <summary>A save that fails for another reason (here, a table that takes no row) is not called someone else's change.</summary>
     [Fact]
     public async Task A_save_that_fails_for_another_reason_keeps_its_own_error()

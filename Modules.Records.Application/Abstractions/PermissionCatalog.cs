@@ -124,7 +124,7 @@ public static class PermissionCatalog
         new(Permissions.AdminPicklists, "Administration", "Manage picklist items and picklist settings"),
         new(Permissions.AdminCodeTables, "Administration", "Load NCIC code tables and convert legacy descriptor codes"),
         new(Permissions.AdminConfig, "Administration", "Change the agency's settings"),
-        new(Permissions.AdminNameIndex, "Administration", "Manage nicknames and name auto-linking"),
+        new(Permissions.AdminNameIndex, "Administration", "Manage nicknames"),
         new(Permissions.AdminMaintenance, "Administration", "Rebuild the read models"),
         new(Permissions.AdminUsers, "Administration", "Manage users and their roles"),
         new(Permissions.AdminAgencies, "Administration", "Manage agencies"),

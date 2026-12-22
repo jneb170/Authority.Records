@@ -261,7 +261,15 @@ else
             row.Pending = row.Saved.Inherited;
     }
 
-    private string Pending(string action) => _rows.Single(r => r.Saved.Action == action).Pending;
+    /// <summary>
+    /// The agency's own choice for the action; null for one that has what it inherits. Sent as null and not as the keys on the
+    /// page, so that a region's change made while the page was open is followed, not overridden by keys nobody here chose.
+    /// </summary>
+    private string? OwnChoice(string action)
+    {
+        var row = _rows.Single(r => r.Saved.Action == action);
+        return HotkeyRules.Same(row.Pending, row.Saved.Inherited) ? null : row.Pending;
+    }
 
     private async Task SaveAsync()
     {
@@ -270,12 +278,11 @@ else
         _success = false;
         try
         {
-            // The command keeps no choice of the agency's that equals what it would have anyway, so it follows its region.
             await Mediator.Send(new UpdateAgencyHotkeysCommand(
-                New: Pending(HotkeyActions.New),
-                Modify: Pending(HotkeyActions.Modify),
-                Save: Pending(HotkeyActions.Save),
-                Release: Pending(HotkeyActions.Release)));
+                New: OwnChoice(HotkeyActions.New),
+                Modify: OwnChoice(HotkeyActions.Modify),
+                Save: OwnChoice(HotkeyActions.Save),
+                Release: OwnChoice(HotkeyActions.Release)));
 
             HotkeyConfig.InvalidateCache();
             await LoadAsync();
