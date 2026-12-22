@@ -85,6 +85,7 @@ public sealed class SettingLayerRulesTests
                 [ConfigurationKeys.SessionIdleLockMinutes] = (Stricter.Lower, null),
                 [ConfigurationKeys.PasswordMinimumLength] = (Stricter.Higher, null),
                 [ConfigurationKeys.AuditAccessRetentionDays] = (Stricter.Higher, null),
+                [ConfigurationKeys.InterfaceCallDays] = (Stricter.Higher, null),
                 [ConfigurationKeys.InterfaceKeyLifetimeDays] = (Stricter.Lower, null),
                 [ConfigurationKeys.WarrantFirstValidationDays] = (Stricter.Lower, null),
                 [ConfigurationKeys.WarrantValidationMonths] = (Stricter.Lower, null),

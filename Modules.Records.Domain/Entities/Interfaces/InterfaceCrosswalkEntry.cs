@@ -188,12 +188,16 @@ public sealed class InterfaceCrosswalkEntry : AggregateRoot, IMultiTenant, IAgen
         Revision++;
     }
 
-    /// <summary>A message carrying it was held because it has no answer yet.</summary>
-    public void Held(DateTime atUtc)
+    /// <summary>
+    /// A message carrying it was held because it has no answer yet. One that only repeats a message held before
+    /// (<paramref name="repeat"/>) keeps the value listed (<see cref="LastHeldUtc"/>) and is not counted again.
+    /// </summary>
+    public void Held(DateTime atUtc, bool repeat = false)
     {
         if (Disposition != InterfaceCrosswalkDisposition.NoneYet)
             throw new InvalidOperationException("Only a value with no answer holds a message.");
-        TimesHeld = TimesHeld == int.MaxValue ? int.MaxValue : TimesHeld + 1;
+        if (!repeat && TimesHeld < int.MaxValue)
+            TimesHeld++;
         FirstHeldUtc ??= atUtc;
         LastHeldUtc = atUtc;
     }
