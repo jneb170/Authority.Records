@@ -24,7 +24,9 @@ public sealed record CreateArrestCommand(
     // 1.25 PR 8: the arrest type and the charges, so a create is one call and cannot half-succeed. The same checks as
     // the save: one of the agency's active arrest types; active charges offered to the agency.
     Guid? ArrestTypeId = null,
-    IReadOnlyList<Guid>? ChargeIds = null) : IRequest<long>, IRateLimitedCommand, ITargetsRecords, IAuditSubjectSource
+    IReadOnlyList<Guid>? ChargeIds = null,
+    // Whether the record came from a motor vehicle stop (roadmap 1.17, A4), where the agency's state asks.
+    bool? FromMotorVehicleStop = null) : IRequest<long>, IRateLimitedCommand, ITargetsRecords, IAuditSubjectSource
 {
     /// <summary>
     /// The incidents it is linked to, each of which the user must be able to read; arrest.write's scope need not reach them

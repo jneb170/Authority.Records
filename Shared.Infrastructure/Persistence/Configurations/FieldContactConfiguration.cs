@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Modules.Records.Domain.FieldContacts;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 
@@ -105,5 +106,24 @@ public sealed class FieldContactConfiguration : IEntityTypeConfiguration<FieldCo
             l.HasIndex(x => new { x.RecordType, x.RecordId });
         });
         builder.Navigation(x => x.Links).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // One stop block per contact at most (amendment A2): the contact's id is its key.
+        builder.OwnsOne(x => x.StopData, s =>
+        {
+            s.ToTable("FieldContactStopData");
+            s.WithOwner().HasForeignKey("FieldContactId");
+            s.Property<Guid>("FieldContactId");
+            s.HasKey("FieldContactId");
+            foreach (var code in new[]
+                     {
+                         nameof(FieldContactStopData.PlaceKind), nameof(FieldContactStopData.RaceOrEthnicity), nameof(FieldContactStopData.RaceOrEthnicitySource),
+                         nameof(FieldContactStopData.Gender), nameof(FieldContactStopData.Reason), nameof(FieldContactStopData.SearchReason),
+                         nameof(FieldContactStopData.ContrabandKind), nameof(FieldContactStopData.Result), nameof(FieldContactStopData.ArrestBasis),
+                         nameof(FieldContactStopData.InjuryTo),
+                     })
+                s.Property<string?>(code).HasMaxLength(FieldContactStopData.CodeMaxLength);
+            s.Property(x => x.ContrabandDescription).HasMaxLength(FieldContactStopData.DescriptionMaxLength);
+            s.Property(x => x.OffenseText).HasMaxLength(FieldContactStopData.DescriptionMaxLength);
+        });
     }
 }

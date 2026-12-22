@@ -35,7 +35,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - a record's related records (1.25 PR 13: `/{incidents|arrests|citations|names|locations}/by-number/{n}/relationships`)
 - protection orders
 - warrants
-- field contacts (1.17 PRs 4a and 4b: `/field-contacts` with `by-number`, `review-queue`, `options`, `officer-choices`, a contact's `submit`, `review`, `return`, `links`, `restore` and lock; the contacts linked to a report at `/incidents|arrests|citations/{id}/field-contacts`)
+- field contacts (1.17 PRs 4a, 4b and 5: `/field-contacts` with `by-number`, `review-queue`, `options`, `officer-choices`, a contact's `submit`, `review`, `return`, `links`, `stop-data`, `restore` and lock; the stop a record came from at `/citations|arrests/{id}/stop-contact`; the contacts linked to a report at `/incidents|arrests|citations/{id}/field-contacts`)
 - picklists
 - charges
 - agency settings (1.26) and the settings and user names the React screens read
@@ -46,7 +46,7 @@ One per line, so two PRs adding different areas merge cleanly:
 - the record prints and list exports
 - NIBRS
 - NIBRS submissions (1.15 PR 6a: `/nibrs/due`, `/nibrs/submissions` with a submission's `items`, `results`, `file`, `discard`, `sent`, `withdrawal`, `responses`, `acceptance`, and an item's `outcome` and `state-copy`; 6b: the work queue's submission kinds, `/nibrs/queue/submitted`, and the NIBRS views' `lastSubmission`)
-- the signed-in user's own work (`/me/recent-work` and `/me/locks`, the React home page) and pinned records (`/me/pins`, roadmap 5.5)
+- the signed-in user's own work (`/me/recent-work` and `/me/locks`, the React home page) and pinned records (`/me/pins`, roadmap 5.5), and what they set for themselves: their shortcuts (`/me/hotkeys`, 5.3) and their default theme and density (`/me/settings`, 3.11 PR 8; any signed-in user, one in no agency included)
 - incident reopen requests (1.1 PR 8: `/incidents/{id}/reopen-request`, its `withdraw`, `approve` and `decline`, `/incidents/reopen-requests/awaiting`)
 - arrest report review (1.1 PR 7, off by default: `/arrests/{id}/review`, `/arrests/reviews/awaiting`, `/arrests/reviews/returned`; an approved arrest report's amendments, #501: `POST /arrests/{id}/amendments`)
 - reports and the analytics page (1.21: `/reports`, `/analytics`)
@@ -176,7 +176,8 @@ before you write it (`grep -n '^## ' <file>` lists the sections):
 
 - Every MediatR request carries `[RequiresPermission(...)]`, enforced by
   `Modules.Records.Application/Common/Behaviors/AuthorizationBehavior.cs` before the
-  handler runs. Its `UnauthorizedAccessException` becomes 403 `forbidden`; when the
+  handler runs (a person's own settings carry `[OwnAccountRequest]` instead, a closed list: signed in is enough).
+  Its `UnauthorizedAccessException` becomes 403 `forbidden`; when the
   refused permission belongs to a module the agency switched off (or one whose module
   depends on a switched-off one), it throws `ModuleSwitchedOffException` instead, which
   becomes 403 `module-switched-off` naming the module (`module`, `moduleName`, and

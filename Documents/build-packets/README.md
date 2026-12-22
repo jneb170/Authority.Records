@@ -123,7 +123,7 @@ No unbuilt dependency at `b3c335b`:
   (4a) and PR 7a, 1.11 PR 5a (PRs 3c, 4a, 4b, 6, 7a, 8 and 9 are built), 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
-  1.14 PR 2, 1.17 PR 5 (PRs 2, 3, 4a and 4b are built). 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
+  1.14 PR 2, 1.17 PR 8a (PRs 2, 3, 4a, 4b and 5 are built). 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
 - **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
@@ -243,7 +243,7 @@ Counts are packets whose "Files" list names the file.
 | `RecordAccess.cs` | 4 | 1.20 PR 4, 6, 7; 1.8 PR 4a |
 | `AgencyScopeExtensions.cs` | 5 | 1.11 PR 3c; 1.14 PR 3a; 1.17 PR 6; 1.20 PR 6, 7 |
 | `AppDbContext.cs` | 14 | the PRs that add an aggregate or a save rule: 1.11 PR 3a, 5a, 6, 8; 1.12 PR 2, 5, 6, 7; 1.14 PR 2; 1.15 PR 5; 1.8 PR 3; 1.9 PR 7 |
-| Demo seed (`Modules.Records.UI/Demo/`) | 15 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.17 PR 5; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 5a, 8a; 1.5 PR 6a, 7a |
+| Demo seed (`Modules.Records.UI/Demo/`) | 14 | 1.11 PR 3c; 1.12 PR 3, 5, 7, 8; 1.13 PR 2; 1.15 PR 6; 1.20 PR 11; 1.25 cleanup; 1.3R PR 3a, 5a, 8a; 1.5 PR 6a, 7a |
 | `deploy/aws/` | 3 | 1.5 PR 4, 6a, 7a |
 | `Dockerfile` | 3 | 1.6I PR 4 (a new project in both `COPY` lists) and PR 6 (6b, the RDS certificate bundle); 1.6 PR 11 (base images by digest). No 1.6I or 1.6 PR edits `deploy/aws/` |
 | `Modules.Records.UI/Endpoints/HealthEndpoints.cs`, the hosted services' loops | 3 | 1.6I PR 3 (the worker status), PR 8 (8a, leadership); 1.6 PR 6 (a scanner check, and a daily re-scan service); any item's PR that changes a worker's loop or adds a hosted service (1.8 PR 3b, 1.9 PR 7, 1.12 PR 3, 1.13 PR 3b, 1.15 PR 5) |
@@ -308,9 +308,6 @@ builder takes the recommendation and notes it in the PR. These should be answere
 - **1.23 PR 9 (9c):** whether the classic account pages (sign-in, the second factor, change password) are measured and
   fixed (question 2). Recommended: yes, those pages only, as their own PR at Opus `xhigh`; without an answer 9c is
   not built.
-- **1.17 PR 5:** its first step compares the statute and TCOLE's tabulation with D12 and stops if they
-  differ (the specification's open question 5). They were compared on 20 December and do differ
-  (`1.17-attack-notes.md`, finding 2); PR 5 now builds amendment A2 and reads TCOLE's question set once more.
 - **1.6I PR 5:** whether the account foundation is a CloudFormation template the owner uploads in the console, the
   one piece that is not Terraform (`Documents/specs/1.6I-aws-platform.md`, question 1). Recommended: yes.
 - **1.6I PR 7 (the owner's setup before it):** a separate AWS account for development (question 2; recommended:
@@ -504,16 +501,15 @@ Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability
 
 Spec `Documents/specs/1.17-field-interviews.md`, with its amendments of 20 December 2026 (the attack on the stop data
 part, [1.17-attack-notes](1.17-attack-notes.md)). The **stop slice** is built first: the citation PR (built: #817), PRs 2, 3,
-4a and 4b (built), then PRs 5 and 8a. The rest (4c, 6, 8b, 9) follows when the owner places it. Each server PR ships its own routes,
+4a, 4b and 5 (built), then PR 8a. The rest (4c, 6, 8b, 9) follows when the owner places it. Each server PR ships its own routes,
 so PR 7 is no longer a PR. Ten build PRs: the 4b packet, cut down to what is left, is 4c's, and the 8 packet serves 8a and 8b.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.17-pr4b](1.17-pr4b.md) | 4c (later): search, the index sections and the export, with their routes (4b, the view, the list and the contacts on reports, is built) | L | Opus `xhigh` |  | nothing unmerged |
-| [1.17-pr5](1.17-pr5.md) | stop data: the block on the contact, the citation and the arrest, with their routes | L | Opus `xhigh` | proposed (5a, 5b) | nothing unmerged |
-| [1.17-pr6](1.17-pr6.md) | retention, holds and disposal, with their routes | L | Opus `xhigh` |  | 1.17 PR 4c and 5 (calls 1.20 PR 9's tombstones if merged) |
+| [1.17-pr6](1.17-pr6.md) | retention, holds and disposal, with their routes | L | Opus `xhigh` |  | 1.17 PR 4c (calls 1.20 PR 9's tombstones if merged) |
 | [1.17-pr7](1.17-pr7.md) | no longer a PR: the list of routes each server PR ships; deleted by PR 6 |  |  |  |  |
-| [1.17-pr8](1.17-pr8.md) | 8a: the stop screens. 8b (later): the search form, the index sections, the queues | M, then M | Opus `high` | 8a and 8b | 8a: 1.17 PR 5. 8b: 1.17 PR 4c and 6 |
+| [1.17-pr8](1.17-pr8.md) | 8a: the stop screens. 8b (later): the search form, the index sections, the queues | M, then M | Opus `high` | 8a and 8b | 8a: nothing unmerged. 8b: 1.17 PR 4c and 6 |
 | [1.17-pr9](1.17-pr9.md) | contacts in the search box | S | Opus `xhigh` |  | nothing unmerged (1.17 PR 3 and 1.14 PR 3a are on `master`) |
 
 ### 1.23 Field-usable layout on tablets and phones

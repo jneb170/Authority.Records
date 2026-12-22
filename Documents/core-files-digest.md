@@ -9,7 +9,7 @@ member now: `grep -n 'MemberName' <file>`, then read about 60 lines from there (
 `limit`, or `sed -n 'A,Bp'`). If you change one of these files in a way that moves a member by more than
 a screen, update the ranges here in the same PR.
 
-## `Shared.Infrastructure/Persistence/AppDbContext.cs` (1,715 lines)
+## `Shared.Infrastructure/Persistence/AppDbContext.cs` (1,721 lines)
 
 The one EF Core context for records. **Transient**: every MediatR handler gets its own (do not make it scoped).
 A `partial` class; the visibility filters are in `AppDbContext.Visibility.cs` (311 lines).
@@ -17,21 +17,21 @@ A `partial` class; the visibility filters are in `AppDbContext.Visibility.cs` (3
 | Lines | Member | What it is |
 |---|---|---|
 | 31-60 | fields, `CurrentTenantId`, `IsAgencyScoped`, `CurrentAgencyId` | Tenant and agency the context works for. `IsAgencyScoped` is false for background work (seeding, lock cleanup, the outbox processor): jurisdiction-wide. |
-| 230-262 | `Detach`, `CopyValues`, `DetachAllTracked`, `SetCommandTimeout`, `AddedRowIsInDatabaseAsync`, `TouchConcurrencyToken` | Small helpers the application layer reaches through `IApplicationDbContext`. |
-| 264-306 | constructors, `_recordAccess`, `_custodyKeys` | The public constructor takes options, tenant provider, domain event dispatcher, and optional logger, user lookup, record access context, organization, maintenance options, identifier tokenizer and custody key ring (1.11, D21: without it the context saves no custody event). |
-| 309-340 | `StampOwningUnits` | Gives a new unit-owned row its owning unit. |
-| 345-443 | `IsRestrictionRace`, `IsCustodySequenceRace`, `IsInventorySequenceRace`, `IsHoldLiftRace`, `IsInterfaceHistoryRace`, `OnRestrictionTable`, `IsUniqueViolation` | Turns a race on the restriction tables, two custody events taking one sequence number of an evidence item (1.11, D9), two saves adding a line to one evidence count (1.11, D19), two people lifting one hold (1.11, D11), or two changes to one interface connection taking one history version (1G.0, D2), into a concurrency conflict ("read it again and retry"). |
-| 513-592 | `ReadScope`, `VisibilityAccess`, `SavingUsersAccess`, `SafeAgencyId` | The `RecordAccess` snapshot the filters and the stamper read. |
-| 619-661 | `SaveStampsAsync`, `WriteAsync`, `SaveChanges`, `ExemptNextSaveFromReviewFreeze` | The stamps' save and EF Core's own write (`WriteAsync`: the base class's `acceptAllChangesOnSuccess` overload, called directly); the sync save; EF Core's `acceptAllChangesOnSuccess` overloads refused, since they would skip the pipeline (owner, 11 December); a one-shot exemption from the review freeze. |
-| **682-905** | **`SaveChangesAsync`** | **The write pipeline, in order:** the evidence append-only guard (1.11, D6) -> the interface engine's record guard (1G.0, D24: `InterfaceEngineSaveGuard`) -> review freeze (incident, arrest) -> `UpdateContentVersions` -> roadmap 1.11's hold tokens (a change that starts a hold on evidence moves its items' tokens: `EvidenceHoldTokens`) -> `UpdateRowVersions` -> `AssignSqliteRecordNumbers` -> `StampOwningUnits` -> `UnitDefaultRestrictions.ApplyAsync` -> audit and outbox rows for the domain events (a custody event's row with its keyed digest, 1.11 D21: `StampCustodyDigestAsync`; a custody event the guard saw added with no such row refuses the save) -> `StampChangeRows` -> `RecordRestrictionStamper.Collect`, then (own transaction when it touched restrictions) `WriteAsync` + `RecordRestrictionStamper.ApplyAsync` + commit -> clear events -> `DispatchCommittedEventsAsync` + `MarkDeliveredAsync`. |
-| 913-1066 | `CompleteNotedChangesAsync`, `ImmediateDispatchTimeoutOrDefault`, `DispatchCommittedEventsAsync`, `MarkDeliveredAsync` | In-process dispatch after the commit; the outbox processor delivers only what this could not. Read-model handlers must be idempotent. |
-| 1073-1111 | `StampCustodyDigestAsync`, `CustodyEntries` | Roadmap 1.11, D21: adds the custody event's digest, key id and format version to its change row (`CustodyDigest`), the save's events and items read from the tracker once; refuses the save with no custody key. |
-| 1113-1243 | `StampChangeRows`, `ResolveAuditAgencyId`, `TryGetActorAgencyId`, `ResolveAgencyScope`, `TryGetCurrentTenantId`, `TryGetCurrentUserId`, `ResolveActorDisplayNamesAsync` | Who is acting, in which agency; the audit row names the user executing the save, never the aggregate's `CreatedBy`/`ModifiedBy`. |
-| 1252-1289 | `AssignSqliteRecordNumbers` | Record numbers on SQLite (tests); PostgreSQL uses identity columns. |
-| 1312-1373 | `UpdateContentVersions`, `ContentChangedNotice`, `UpdateRowVersions` | Content version and row version stamps. |
-| 1376-1459 | `OnModelCreating`, `ApplySqliteOverrides`, `UseApplicationRowVersions` | Model build; SQLite-only overrides. |
-| **1475-1526** | **`ApplyGlobalFilters`**, `ApplyReportFactFilters` | **The global query filters on every `AggregateRoot`:** `SoftDelete` (`IsDeleted`), `Jurisdiction` (tenant), `Agency` (`IAgencyOwned`, skipped when not agency-scoped). Named in `QueryFilterNames`. |
-| 1522-1707 | `ApplyJurisdictionConfiguration`, `AppendFilterExpression` | `JurisdictionConfiguration` mapping; filter expression helper. |
+| 232-264 | `Detach`, `CopyValues`, `DetachAllTracked`, `SetCommandTimeout`, `AddedRowIsInDatabaseAsync`, `TouchConcurrencyToken` | Small helpers the application layer reaches through `IApplicationDbContext`. |
+| 266-308 | constructors, `_recordAccess`, `_custodyKeys` | The public constructor takes options, tenant provider, domain event dispatcher, and optional logger, user lookup, record access context, organization, maintenance options, identifier tokenizer and custody key ring (1.11, D21: without it the context saves no custody event). |
+| 311-342 | `StampOwningUnits` | Gives a new unit-owned row its owning unit. |
+| 347-445 | `IsRestrictionRace`, `IsCustodySequenceRace`, `IsInventorySequenceRace`, `IsHoldLiftRace`, `IsInterfaceHistoryRace`, `OnRestrictionTable`, `IsUniqueViolation` | Turns a race on the restriction tables, two custody events taking one sequence number of an evidence item (1.11, D9), two saves adding a line to one evidence count (1.11, D19), two people lifting one hold (1.11, D11), or two changes to one interface connection taking one history version (1G.0, D2), into a concurrency conflict ("read it again and retry"). |
+| 515-594 | `ReadScope`, `VisibilityAccess`, `SavingUsersAccess`, `SafeAgencyId` | The `RecordAccess` snapshot the filters and the stamper read. |
+| 621-663 | `SaveStampsAsync`, `WriteAsync`, `SaveChanges`, `ExemptNextSaveFromReviewFreeze` | The stamps' save and EF Core's own write (`WriteAsync`: the base class's `acceptAllChangesOnSuccess` overload, called directly); the sync save; EF Core's `acceptAllChangesOnSuccess` overloads refused, since they would skip the pipeline (owner, 11 December); a one-shot exemption from the review freeze. |
+| **684-907** | **`SaveChangesAsync`** | **The write pipeline, in order:** the evidence append-only guard (1.11, D6) -> the interface engine's record guard (1G.0, D24: `InterfaceEngineSaveGuard`) -> review freeze (incident, arrest) -> `UpdateContentVersions` -> roadmap 1.11's hold tokens (a change that starts a hold on evidence moves its items' tokens: `EvidenceHoldTokens`) -> `UpdateRowVersions` -> `AssignSqliteRecordNumbers` -> `StampOwningUnits` -> `UnitDefaultRestrictions.ApplyAsync` -> audit and outbox rows for the domain events (a custody event's row with its keyed digest, 1.11 D21: `StampCustodyDigestAsync`; a custody event the guard saw added with no such row refuses the save) -> `StampChangeRows` -> `RecordRestrictionStamper.Collect`, then (own transaction when it touched restrictions) `WriteAsync` + `RecordRestrictionStamper.ApplyAsync` + commit -> clear events -> `DispatchCommittedEventsAsync` + `MarkDeliveredAsync`. |
+| 915-1068 | `CompleteNotedChangesAsync`, `ImmediateDispatchTimeoutOrDefault`, `DispatchCommittedEventsAsync`, `MarkDeliveredAsync` | In-process dispatch after the commit; the outbox processor delivers only what this could not. Read-model handlers must be idempotent. |
+| 1075-1113 | `StampCustodyDigestAsync`, `CustodyEntries` | Roadmap 1.11, D21: adds the custody event's digest, key id and format version to its change row (`CustodyDigest`), the save's events and items read from the tracker once; refuses the save with no custody key. |
+| 1115-1245 | `StampChangeRows`, `ResolveAuditAgencyId`, `TryGetActorAgencyId`, `ResolveAgencyScope`, `TryGetCurrentTenantId`, `TryGetCurrentUserId`, `ResolveActorDisplayNamesAsync` | Who is acting, in which agency; the audit row names the user executing the save, never the aggregate's `CreatedBy`/`ModifiedBy`. |
+| 1254-1291 | `AssignSqliteRecordNumbers` | Record numbers on SQLite (tests); PostgreSQL uses identity columns. |
+| 1314-1375 | `UpdateContentVersions`, `ContentChangedNotice`, `UpdateRowVersions` | Content version and row version stamps. |
+| 1378-1461 | `OnModelCreating`, `ApplySqliteOverrides`, `UseApplicationRowVersions` | Model build; SQLite-only overrides. |
+| **1477-1528** | **`ApplyGlobalFilters`**, `ApplyReportFactFilters` | **The global query filters on every `AggregateRoot`:** `SoftDelete` (`IsDeleted`), `Jurisdiction` (tenant), `Agency` (`IAgencyOwned`, skipped when not agency-scoped). Named in `QueryFilterNames`. |
+| 1524-1713 | `ApplyJurisdictionConfiguration`, `AppendFilterExpression` | `JurisdictionConfiguration` mapping; filter expression helper. |
 
 `AppDbContext.Visibility.cs`: `ApplyVisibilityFilters` (24; a case's restrictions through `CaseRestrictionsAllow`, its
 incident's unit or its assigned unit), `ApplyNameVisibilityFilter` (65), the placeholder methods `InReadScope`,
@@ -69,7 +69,7 @@ query from the user's permissions and scopes. Read the class comment (7-48) firs
 | 534-611 | `AllOf` (539), `CanReadOwner` (552), `CanSeeDeletedOwner` (571), owner-type lists, `DeletedRecordTypes` (612) | System-mode snapshot (everything allowed); owner-type checks for notes, narratives and the like. |
 | 627-676 | `ReadScopes`, `RestrictedQualification`, `ScopeUnits`, `RecordUnitSources` | Records the snapshot holds. |
 
-## `Shared.Infrastructure/Persistence/RecordRestrictionStamper.cs` (1,432 lines)
+## `Shared.Infrastructure/Persistence/RecordRestrictionStamper.cs` (1,444 lines)
 
 `internal static class`. Keeps record restrictions (Juvenile flag and the rest) and access grants current inside the
 save that changes them, in that save's transaction: if it fails the save fails, so no record is committed visible
@@ -79,14 +79,14 @@ it). It reads past every query filter (it decides, it never shows).
 | Lines | Member | What it is |
 |---|---|---|
 | 30-125 | class comment, `Touched` (33) | What a save touched: incidents, arrests, citations, field contacts, names, narratives, and which parts a user took. |
-| **141-279** | **`Collect`** | **Before the save:** walks the change tracker and notes every record touched directly or through a subject (person on the report or the contact, arrestee, offender, link, a name's birth date, merge or relink). |
-| **300-348** | **`ApplyAsync`** | **After the save:** expand to linked records (`ExpandAsync` 590, `AddLinkedAsync` 635), recompute the flags (`StampAsync` 721), audit each flag change (`AuditRow` 1116; a court order's are counted, `AuditCounts` 1105), write grants (`GrantWriter` 1145). |
-| 357-461 | `AuditGrants`, `GrantRow`, `GrantPart`, `WithOrigin` | Audit rows for grants. |
-| 464-583 | `EverythingAsync` (464), `SyncAccessListGrantsAsync` (503), `BackfillContributorsAsync` (538) | Recompute for every record (a juvenile-age or role change); access-list sync; backfill. |
-| 666-765 | `RulesAsync` (666), `AroundUtc`, `OccurrenceDates`, `StampAsync` (721) | The agency's juvenile age and restricting roles; flag recompute. |
-| 772-885 | `RecordFacts`, `FactsCache` (778), `EndOrphanedListsAsync` (815), `LockRecordsAsync` (871) | Per-record facts the rules read; ending access lists a record no longer needs. |
-| 890-1098 | `JuvenileIncidentsAsync` (890), `JuvenileArrestsAsync` (964), `JuvenileCitationsAsync` (1003), `JuvenileFieldContactsAsync` (1038), `BirthsAsync` (1073), `NibrsAgeHigh` (1084), `NarrativeOwnersAsync` (1087) | The Juvenile rule per record type. |
-| 1145-1431 | `GrantWriter` (1145): `EnsureAsync` 1163, `SeenBeforeAsync` 1181, `AddAuthorsAsync` 1253, `SyncCaseGrantsAsync` 1294, `SyncOfficerGrantsAsync` 1376 | Author, contributor, case investigator or task-assignee, and reporting- or arresting-officer (post-MVP item 1) grants. |
+| **151-291** | **`Collect`** | **Before the save:** walks the change tracker and notes every record touched directly or through a subject (person on the report or the contact, arrestee, offender, link, a name's birth date, merge or relink). |
+| **312-360** | **`ApplyAsync`** | **After the save:** expand to linked records (`ExpandAsync` 602, `AddLinkedAsync` 647), recompute the flags (`StampAsync` 733), audit each flag change (`AuditRow` 1128; a court order's are counted, `AuditCounts` 1117), write grants (`GrantWriter` 1157). |
+| 369-473 | `AuditGrants`, `GrantRow`, `GrantPart`, `WithOrigin` | Audit rows for grants. |
+| 476-595 | `EverythingAsync` (476), `SyncAccessListGrantsAsync` (515), `BackfillContributorsAsync` (550) | Recompute for every record (a juvenile-age or role change); access-list sync; backfill. |
+| 678-777 | `RulesAsync` (678), `AroundUtc`, `OccurrenceDates`, `StampAsync` (733) | The agency's juvenile age and restricting roles; flag recompute. |
+| 784-897 | `RecordFacts`, `FactsCache` (790), `EndOrphanedListsAsync` (827), `LockRecordsAsync` (883) | Per-record facts the rules read; ending access lists a record no longer needs. |
+| 902-1110 | `JuvenileIncidentsAsync` (902), `JuvenileArrestsAsync` (976), `JuvenileCitationsAsync` (1015), `JuvenileFieldContactsAsync` (1050), `BirthsAsync` (1085), `NibrsAgeHigh` (1096), `NarrativeOwnersAsync` (1099) | The Juvenile rule per record type. |
+| 1157-1443 | `GrantWriter` (1157): `EnsureAsync` 1175, `SeenBeforeAsync` 1193, `AddAuthorsAsync` 1265, `SyncCaseGrantsAsync` 1306, `SyncOfficerGrantsAsync` 1388 | Author, contributor, case investigator or task-assignee, and reporting- or arresting-officer (post-MVP item 1) grants. |
 
 ## Also read before changing one of these
 

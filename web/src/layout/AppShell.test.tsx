@@ -15,7 +15,9 @@ import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { vi, type MockInstance } from 'vitest';
 import { agencySettingsQuery } from '../api/agency';
+import { mySettingsQuery, type MySettings } from '../api/mySettings';
 import { sessionQuery, signInOptionsQuery, type CurrentUser } from '../auth/session';
+import { DRAWER_QUERY } from './AppFrame';
 import {
   installationNoticeQuery,
   installationNoticeSettingQuery,
@@ -28,10 +30,11 @@ vi.mock('../theme/preferences', () => ({
   usePreferences: () => ({ theme: 'system', density: 'auto' }),
   setTheme: vi.fn(),
   setDensity: vi.fn(),
+  setDefaults: vi.fn(),
 }));
 
 const { AppShell } = await import('./AppShell');
-const { setDensity } = await import('../theme/preferences');
+const { setDefaults, setDensity } = await import('../theme/preferences');
 
 function mountAt(
   initialPath: string,
@@ -45,11 +48,13 @@ function mountAt(
     agencyReads = true,
     installation = null,
     installationSetting = null,
+    mine = { canSave: false, settings: [] },
   }: {
     session?: Partial<CurrentUser>;
     agencyReads?: boolean;
     installation?: MaintenanceNotice | null;
     installationSetting?: InstallationNotice | null;
+    mine?: MySettings;
   } = {},
 ) {
   const root = createRootRoute({
@@ -104,6 +109,8 @@ function mountAt(
   client.setQueryData(installationNoticeQuery.queryKey, installation);
   client.setQueryData(installationNoticeSettingQuery.queryKey, installationSetting);
   client.setQueryData(signInOptionsQuery.queryKey, { demoSignIn: false } as never);
+  // Whatever agency the user works in, or none (roadmap 3.11 PR 8); its own tests are in DisplayPreferences.test.tsx.
+  client.setQueryData(mySettingsQuery.queryKey, mine);
   const view = render(
     <QueryClientProvider client={client}>
       <RouterProvider router={router} />
@@ -493,5 +500,31 @@ describe('AppShell display preferences', () => {
     expect(options.map((o) => o.textContent)).toEqual(['Automatic', 'Standard', 'Touch', 'Compact']);
     await userEvent.click(options[1] as HTMLElement);
     expect(setDensity).toHaveBeenCalledWith('standard');
+  });
+
+  // Roadmap 3.11 PR 8: on a phone the controls are not on the page until the menu is opened.
+  it("puts the user's own theme and density in use while the navigation is a closed drawer", async () => {
+    vi.mocked(setDefaults).mockClear();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === DRAWER_QUERY,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      mountAt('/app/', undefined, undefined, null, {
+        mine: {
+          canSave: true,
+          settings: [
+            { key: 'Density', value: 'compact', source: 'User', lockedBy: null },
+            { key: 'Theme', value: 'dark', source: 'User', lockedBy: null },
+          ],
+        },
+      });
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      expect(screen.queryByRole('group', { name: 'Display' })).not.toBeInTheDocument();
+      expect(setDefaults).toHaveBeenCalledWith('dark', 'compact');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

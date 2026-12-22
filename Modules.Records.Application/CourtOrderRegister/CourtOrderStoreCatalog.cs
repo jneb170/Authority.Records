@@ -209,6 +209,8 @@ public static class CourtOrderStoreCatalog
         Row("PinnedRecords", CourtOrderStoreClass.PartOf).GoesWith("RecordId", Subjects),
         // The shortcuts each user set for themselves (roadmap 5.3): an action name and a key combination, no record data.
         new("UserHotkeyOverrides", CourtOrderStoreClass.NoPersonData),
+        // What each person chose for themselves (roadmap 3.11, D25): a setting's key and a value from a closed set, no record data.
+        new("UserSettings", CourtOrderStoreClass.NoPersonData),
         Row("IncidentReviews", CourtOrderStoreClass.PartOf, Incidents, "Comments").GoesWith("IncidentId"),
         Row("IncidentAmendments", CourtOrderStoreClass.PartOf, Incidents, "Reason").GoesWith("IncidentId"),
         // Requests to reopen the closed report (roadmap 1.1 PR 8): the reason asked with and a decline's reason.
@@ -402,6 +404,8 @@ public static class CourtOrderStoreCatalog
         Row("FieldContactVehicles", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Description", "Features").GoesWith("FieldContactId"),
         Row("FieldContactActions", CourtOrderStoreClass.OtherRecord, "FieldContacts", "Basis").GoesWith("FieldContactId"),
         Row("FieldContactLinks", CourtOrderStoreClass.OtherRecord, "FieldContacts").GoesWith("FieldContactId").GoesWith("RecordId", Reports),
+        // What a stop's officer answered about its driver (roadmap 1.17, A2): codes, and two short texts that can describe a person.
+        Row("FieldContactStopData", CourtOrderStoreClass.OtherRecord, "FieldContacts", "ContrabandDescription", "OffenseText").GoesWith("FieldContactId"),
         // A count of a storage location (roadmap 1.11, D19) names no person but the agency's users; its lines name evidence items by
         // id and tag, so an item 3.3's executor takes away takes its lines with it, through the same checked exemption.
         new("EvidenceInventories", CourtOrderStoreClass.OtherRecord, null, "CancelReason"),

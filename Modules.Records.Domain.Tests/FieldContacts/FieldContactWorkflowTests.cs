@@ -180,7 +180,7 @@ public sealed class FieldContactWorkflowTests
         deleted.AddLink(InvolvementOwnerTypes.Incident, incident, null, ByOfficer);
         deleted.AddLink(InvolvementOwnerTypes.Citation, citation, null, ByOfficer);
         deleted.Submit(Rules, ByOfficer);
-        var since = Rules with { DeletedCitations = new HashSet<Guid> { citation } };
+        var since = Rules with { DeletedLinks = new HashSet<Guid> { citation } };
         Assert.True(deleted.RemoveLink(InvolvementOwnerTypes.Incident, incident, since, null, ByOfficer));
         Assert.True(deleted.RemoveLink(InvolvementOwnerTypes.Citation, citation, since, null, ByOfficer));
         Assert.Equal(FieldContactStatus.Submitted, deleted.ContactStatus);

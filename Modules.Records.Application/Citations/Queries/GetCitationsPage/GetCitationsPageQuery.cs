@@ -23,6 +23,10 @@ namespace Modules.Records.Application.Citations.Queries.GetCitationsPage;
 /// Contained in the citation number, ignoring case. The citation whose number it is comes first, then numbers that
 /// start with it, ahead of the chosen sort, so the number a person was given is not pushed off the first page.
 /// </param>
+/// <param name="StopDataMissing">
+/// Only citations that came from a motor vehicle stop and have no stop data recorded (roadmap 1.17, A4); none in an agency that
+/// records no stop data here.
+/// </param>
 [RequiresPermission(Permissions.CitationRead)]
 [Audited(AuditKind.List)]
 public sealed record GetCitationsPageQuery(
@@ -35,7 +39,8 @@ public sealed record GetCitationsPageQuery(
     int PageNumber = 1,
     int PageSize = ListPaging.DefaultPageSize,
     bool NeedsCorrection = false,
-    [property: AuditRedact(AuditMask.FreeText)] string? CitationNumber = null)
+    [property: AuditRedact(AuditMask.FreeText)] string? CitationNumber = null,
+    bool StopDataMissing = false)
     : IRequest<PagedResult<CitationDto>>;
 
 /// <summary>The columns the Citations list sorts by. The values match the list's column keys.</summary>

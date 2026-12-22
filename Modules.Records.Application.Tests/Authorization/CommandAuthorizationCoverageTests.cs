@@ -6,7 +6,8 @@ namespace Modules.Records.Application.Tests.Authorization;
 /// <summary>
 /// Architecture guard: every command and query in the application layer names the permission it needs, so the
 /// server, not a page attribute or a hidden button, decides who can change or read records (issue #125, roadmap
-/// 1.3). A new request without <see cref="RequiresPermissionAttribute"/> fails this test.
+/// 1.3). A new request without <see cref="RequiresPermissionAttribute"/> fails this test, unless it is on the closed list
+/// of a person's own settings (<see cref="OwnAccountRequestAttribute"/>), which ask only that somebody is signed in.
 /// </summary>
 public sealed class CommandAuthorizationCoverageTests
 {
@@ -95,9 +96,26 @@ public sealed class CommandAuthorizationCoverageTests
     public static TheoryData<Type> AllRequests()
     {
         var data = new TheoryData<Type>();
-        foreach (var type in RequestTypes())
+        foreach (var type in RequestTypes().Where(t => !IsOwnAccount(t)))
             data.Add(type);
         return data;
+    }
+
+    internal static bool IsOwnAccount(Type request) => request.IsDefined(typeof(OwnAccountRequestAttribute), inherit: false);
+
+    /// <summary>
+    /// The requests that ask for a signed-in user and no permission (roadmap 3.11 PR 8): what a person keeps for themselves,
+    /// which a Super user and somebody in no agency have too. A request added here is open to everybody who can sign in.
+    /// </summary>
+    [Fact]
+    public void Only_a_persons_own_settings_ask_for_no_permission()
+    {
+        var own = RequestTypes().Where(IsOwnAccount).ToList();
+
+        Assert.Equal(["GetMySettingsQuery", "SetMySettingsCommand"], own.Select(t => t.Name).Order(StringComparer.Ordinal));
+        Assert.All(own, t => Assert.Null(PermissionOf(t)));
+        // None names whose: that is the session's to say.
+        Assert.All(own, t => Assert.DoesNotContain(t.GetProperties(), p => p.Name.Contains("User", StringComparison.Ordinal)));
     }
 
     [Theory]

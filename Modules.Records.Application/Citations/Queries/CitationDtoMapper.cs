@@ -1,3 +1,4 @@
+using Modules.Records.Application.FieldContacts;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Citations;
@@ -29,6 +30,9 @@ internal static class CitationDtoMapper
             .Select(c => c.Id)
             .Distinct()
             .ToList();
+
+        // A list is of the active agency's citations.
+        var stops = await StopRecords.AnswersAsync(dbContext, dbContext.Access.AgencyId, InvolvementOwnerTypes.Citation, citationIds, cancellationToken);
 
         var names = defendantNameIds.Count > 0
             ? await dbContext.NameReadModels
@@ -158,7 +162,12 @@ internal static class CitationDtoMapper
                         ? null
                         : flags
                             .Select(f => new CitationViolationFlagDto(f.Key, f.Source, f.SourceChargeLinkId))
-                            .ToList()) with { NeedsCorrection = needingCorrection.Contains(c.Id) };
+                            .ToList()) with
+                {
+                    NeedsCorrection = needingCorrection.Contains(c.Id),
+                    FromMotorVehicleStop = stops.GetValueOrDefault(c.Id)?.FromMotorVehicleStop,
+                    StopDataMissing = stops.GetValueOrDefault(c.Id)?.DataMissing == true,
+                };
             })
             .ToList();
     }

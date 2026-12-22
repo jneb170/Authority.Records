@@ -49,8 +49,8 @@ public sealed class SetAgencyConfigurationCommandValidator : AbstractValidator<S
 
         // A setting the agency may not hold a value of (roadmap 3.11, D4): its region's.
         RuleFor(x => x.Key)
-            .Must(key => !SettingWrites.IsTheRegions(key))
-            .WithMessage(x => SettingWrites.RegionSettingRefusal(x.Key));
+            .Must(key => !SettingWrites.IsNotTheAgencys(key))
+            .WithMessage(x => SettingWrites.NotTheAgencysRefusal(x.Key));
 
         // The column holds 500 characters (AgencyConfigurationEntityConfiguration). SQLite does not
         // enforce it, PostgreSQL does, so refuse a longer value here for every key, measured as it is stored.
@@ -87,8 +87,8 @@ public sealed class DeleteAgencyConfigurationCommandValidator : AbstractValidato
             .WithMessage(x => SettingWrites.AuditSettingRefusal(x.Key));
 
         RuleFor(x => x.Key)
-            .Must(key => !SettingWrites.IsTheRegions(key))
-            .WithMessage(x => SettingWrites.RegionSettingRefusal(x.Key));
+            .Must(key => !SettingWrites.IsNotTheAgencys(key))
+            .WithMessage(x => SettingWrites.NotTheAgencysRefusal(x.Key));
     }
 }
 
@@ -109,17 +109,19 @@ public static class SettingWrites
     public static string SystemSettingRefusal(string key) => $"{key} is kept by the application and can't be changed by hand.";
 
     /// <summary>Whether the setting is one an agency may not hold a value of (<see cref="SettingLayerRules.HeldByAgency"/>).</summary>
-    public static bool IsTheRegions(string? key) =>
+    public static bool IsNotTheAgencys(string? key) =>
         SettingsCatalog.Find(key) is { } definition && !SettingLayerRules.HeldByAgency(definition);
 
     /// <summary>
     /// Why an agency settings command (set, reset, delete) or an import does not write a setting the agency may not hold
-    /// (roadmap 3.11, D4): the whole region has one value of it.
+    /// (roadmap 3.11, D4): the whole region has one value of it, or each person has their own.
     /// </summary>
-    public static string RegionSettingRefusal(string key) =>
+    public static string NotTheAgencysRefusal(string key) =>
         SettingLayerRules.NotOpenYet.TryGetValue(key, out var why)
             ? $"{SettingsCatalog.Find(key)?.Title ?? key} can't be changed yet: {why}."
-            : $"{SettingsCatalog.Find(key)?.Title ?? key} is set for the whole region, not for one agency.";
+            : SettingsCatalog.Find(key) is { } definition && !definition.Layers.HasFlag(SettingLayers.Region)
+                ? $"{definition.Title} is each person's own choice, not the agency's."
+                : $"{SettingsCatalog.Find(key)?.Title ?? key} is set for the whole region, not for one agency.";
 
     /// <summary>
     /// Why an agency's command does not store a value its region's lock would keep out of use (roadmap 3.11, D7 and D8).
