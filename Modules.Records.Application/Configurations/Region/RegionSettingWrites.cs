@@ -22,8 +22,9 @@ internal static class RegionSettingWrites
             .Must(key => SettingsCatalog.Find(key) is { } definition && SettingLayerRules.HeldByRegion(definition))
             .WithMessage((_, key) =>
                 SettingsCatalog.Find(key) is not { } definition ? $"{key} is not a setting."
-                : SettingLayerRules.NotOpenYet.ContainsKey(definition.Key) ? SettingWrites.RegionSettingRefusal(definition.Key)
-                : $"{definition.Title} is each agency's own to set, not its region's.");
+                : SettingLayerRules.NotOpenYet.ContainsKey(definition.Key) ? SettingWrites.NotTheAgencysRefusal(definition.Key)
+                : SettingLayerRules.HeldByAgency(definition) ? $"{definition.Title} is each agency's own to set, not its region's."
+                : $"{definition.Title} is each person's own choice, not the region's.");
 
     /// <summary>
     /// The value keeps to the setting's own rules. An agency's state is not asked here: a region may hold agencies of two, so

@@ -89,7 +89,7 @@ reviews and deletes as well; Records and the records supervisor hold contacts pa
 Command and the analyst read; Admin holds all five; the dispatcher, the evidence technician, internal affairs and the auditor
 hold none; edited roles got the same as their default from the start-up step `EditedRoleFieldContactGrant`; since 1.17 PR 3
 a contact is a restrictable record like a report, and all but `.manage` take a scope; since PR 4a `.write` lets an officer
-write contacts and change their own until the review, `.review` changes any draft, reviews, returns, and changes a reviewed one
+write contacts and change their own until the review (since PR 5 also record the stop a citation or an arrest they can read came from), `.review` changes any draft, reviews, returns, and changes a reviewed one
 with a reason, `.delete` deletes and restores, and nothing asks `.manage` before the retention queue), `case.read`,
 `case.work` and `case.supervise`, `charge.read`, `charge.seed`, `picklist.read`, `config.read`, the
 `admin.*` set (charges, picklists, code tables, config, name index, maintenance, users, agencies, roles),
@@ -401,10 +401,12 @@ MediatR pipeline and enforces `[RequiresPermission(...)]` on request types (issu
 `ICurrentUserContext.HasPermission` (`demo.test-data` and the `[DemoOnly]` check went with the Test Data page, classic A3
 and A3b; `Permissions.Retired` keeps a retired name out of stored and imported roles). Every command and query carries
 `RequiresPermission`, and `CommandAuthorizationCoverageTests` fails the build's tests when a new one
-does not, names an unknown permission, or admits `Super` to agency records.
+does not, names an unknown permission, or admits `Super` to agency records. The exceptions, a closed list in that test,
+are a person's own theme and density (`GetMySettingsQuery`, `SetMySettingsCommand`): `[OwnAccountRequest]` asks only
+that somebody is signed in.
 
 `Dispatcher` holds only the reads. `Super` and users with no role are refused every command and
-every records query. The record pages hide what the server would refuse, asking the same permission:
+every records query, their own theme and density aside. The record pages hide what the server would refuse, asking the same permission:
 `<AuthorizeView Policy="@Permissions.X">` in markup, and `ICurrentUserContext.HasPermission` (injected as
 `CurrentUser`) in code paths (shortcuts, `?autoModify`, the list actions column). Never ask the
 `ClaimsPrincipal` or `RolePermissions` directly in the UI: only the agency's roles give the right answer. Hiding is a convenience; `AuthorizationBehavior` remains the guard. Never branch on a

@@ -102,6 +102,18 @@ public sealed class ConfigurationImportPlanTests
         Assert.True(preview.CanImport);
     }
 
+    /// <summary>Roadmap 3.11 PR 8 (D26): a theme is each person's own, so a file that holds one was edited: left out, with why.</summary>
+    [Fact]
+    public void A_persons_own_setting_is_never_imported()
+    {
+        var preview = Plan(Document((ConfigurationKeys.Theme, "dark"), (ConfigurationKeys.CaseStalledAfterDays, "21")), Stored());
+
+        var row = Row(preview, ConfigurationKeys.Theme);
+        Assert.Equal(ImportRowKind.Skipped, row.Kind);
+        Assert.Equal("Screen theme is each person's own choice, not the agency's. It is never imported.", row.Reason);
+        Assert.Equal(ImportRowKind.Add, Row(preview, ConfigurationKeys.CaseStalledAfterDays).Kind);
+    }
+
     /// <summary>Two actions never share their keys after an import: judged on the whole file, so two may still change places.</summary>
     [Fact]
     public void An_import_leaves_out_a_shortcut_whose_keys_another_action_would_have()

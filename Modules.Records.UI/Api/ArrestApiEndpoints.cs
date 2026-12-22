@@ -198,7 +198,8 @@ public static class ArrestApiEndpoints
             parameters.Sort ?? ArrestListSortFields.RecordNumber,
             parameters.Descending ?? true,
             parameters.Page ?? 1,
-            parameters.PageSize ?? ListPaging.DefaultPageSize), ct);
+            parameters.PageSize ?? ListPaging.DefaultPageSize,
+            parameters.StopDataMissing ?? false), ct);
         return page with { Items = page.Items.Select(ApiSnapshots.Mask).ToList() };
     }
 
@@ -420,6 +421,8 @@ public static class ArrestApiEndpoints
 /// <param name="Sort">One of <see cref="ArrestListSortFields"/>: num (the default), arrestnum, suspect, arrestedat, status.</param>
 /// <param name="Page">1-based. A page past the last returns the last page.</param>
 /// <param name="PageSize">Rows per page, 1 to <see cref="ListPaging.MaxPageSize"/>.</param>
+/// <param name="StopDataMissing">Only those from a motor vehicle stop with no stop data recorded; none in an agency that records none here.
+/// Not asked of deleted arrests.</param>
 public sealed record ArrestListParameters(
     string? SuspectContains = null,
     DateOnly? ArrestedFrom = null,
@@ -428,4 +431,5 @@ public sealed record ArrestListParameters(
     string? Sort = null,
     bool? Descending = null,
     int? Page = null,
-    int? PageSize = null);
+    int? PageSize = null,
+    bool? StopDataMissing = null);

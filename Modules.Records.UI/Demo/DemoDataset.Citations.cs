@@ -22,6 +22,9 @@ internal static partial class DemoDataset
 {
     private const string CourtCode = "PLANO-MUNI";
     private const string CourtLabel = "Municipal Court of Plano";
+    /// <summary>The seeded citation written on a motor vehicle stop.</summary>
+    private const string StopCitationKey = "morales-stop";
+
     private const string CourtPlaceKey = "court";
     private const string StateStatuteCode = "state_statute";
 

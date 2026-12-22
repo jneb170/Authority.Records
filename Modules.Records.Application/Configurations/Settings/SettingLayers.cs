@@ -55,7 +55,8 @@ public enum Stricter
 }
 
 /// <summary>
-/// Where the value an agency uses came from (roadmap 3.11, D6 and D29), shown as "Set by" beside it. A string in the API.
+/// Where the value in use, an agency's or a person's, came from (roadmap 3.11, D6, D20 and D29), shown as "Set by" beside
+/// it. A string in the API.
 /// </summary>
 [JsonConverter(typeof(JsonStringEnumConverter<SettingSource>))]
 public enum SettingSource
@@ -74,9 +75,12 @@ public enum SettingSource
 
     /// <summary>The agency's own stored value, as its reader takes it.</summary>
     Agency,
+
+    /// <summary>The signed-in user's own (D20, D25): an experience setting only, read through <see cref="MySettings"/>.</summary>
+    User,
 }
 
-/// <summary>A setting's value in use for an agency and the layer it came from.</summary>
+/// <summary>A setting's value in use, for an agency or a person, and the layer it came from.</summary>
 public sealed record SettingInUse(string? Value, SettingSource Source);
 
 /// <summary>A region's value of a setting, as stored, and whether it stops an agency's own (roadmap 3.11, D7 and D11).</summary>

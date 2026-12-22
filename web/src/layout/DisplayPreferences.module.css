@@ -1,0 +1,39 @@
+.preferences {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.themeIcon {
+  display: grid;
+  place-items: center;
+  height: var(--control-height);
+  color: var(--color-nav-text);
+}
+
+.themeIcon svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.preference {
+  min-width: 0;
+}
+
+.keep {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: var(--space-2);
+}
+
+/* The label sits on the navigation's ground, as the field labels above it do. */
+.keep .only {
+  color: var(--color-nav-text);
+}
+
+.note {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-300);
+}

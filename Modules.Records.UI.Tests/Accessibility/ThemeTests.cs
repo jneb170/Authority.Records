@@ -24,6 +24,8 @@ public sealed partial class ThemeTests
         Assert.True(app.IndexOf("js/theme.js", StringComparison.Ordinal) is > 0 and var i && i < app.IndexOf("</head>", StringComparison.Ordinal));
         var js = File.ReadAllText(Path.Combine(UiRoot, "wwwroot/js/theme.js"));
         Assert.Contains("'ar.theme'", js, StringComparison.Ordinal);
+        // The copy of the user's default (roadmap 3.11, D26); web/src/theme/classicTheme.test.ts runs the script.
+        Assert.Contains("'ar.theme.default'", js, StringComparison.Ordinal);
         Assert.Contains("prefers-color-scheme: dark", js, StringComparison.Ordinal);
     }
 

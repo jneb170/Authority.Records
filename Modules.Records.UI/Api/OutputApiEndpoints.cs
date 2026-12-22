@@ -254,17 +254,20 @@ public sealed record PrintReportRequest(IReadOnlyList<string>? Sections = null, 
 /// <param name="ArrestedFrom">Arrested on or after this date (<c>2026-01-01</c>).</param>
 /// <param name="ArrestedTo">Arrested on or before this date.</param>
 /// <param name="Sort">One of <see cref="ArrestListSortFields"/>; the record number by default.</param>
+/// <param name="StopDataMissing">True for those from a motor vehicle stop with no stop data recorded only.</param>
 public sealed record ArrestExportRequest(
     string? SuspectContains = null,
     DateOnly? ArrestedFrom = null,
     DateOnly? ArrestedTo = null,
     string? Status = null,
     string? Sort = null,
-    bool? Descending = null)
+    bool? Descending = null,
+    bool? StopDataMissing = null)
 {
     public GetArrestsPageQuery ToQuery() => new(
         OutputApiEndpoints.Blank(SuspectContains), ArrestedFrom?.ToDateTime(TimeOnly.MinValue), ArrestedTo?.ToDateTime(TimeOnly.MinValue),
-        OutputApiEndpoints.Blank(Status), Sort ?? ArrestListSortFields.RecordNumber, Descending ?? true);
+        OutputApiEndpoints.Blank(Status), Sort ?? ArrestListSortFields.RecordNumber, Descending ?? true,
+        StopDataMissing: StopDataMissing ?? false);
 }
 
 /// <summary>The Citations list's filters and sort. Every one is optional.</summary>
@@ -275,6 +278,7 @@ public sealed record ArrestExportRequest(
 /// <param name="Sort">One of <see cref="CitationListSortFields"/>; the record number by default.</param>
 /// <param name="CitationNumber">Contained in the citation number, as the list's search (1.25 PR 11a), so the export is the
 /// list that was shown.</param>
+/// <param name="StopDataMissing">True for those from a motor vehicle stop with no stop data recorded only.</param>
 public sealed record CitationExportRequest(
     string? DescriptionContains = null,
     DateOnly? IssuedFrom = null,
@@ -283,12 +287,13 @@ public sealed record CitationExportRequest(
     bool? NeedsCorrection = null,
     string? Sort = null,
     bool? Descending = null,
-    string? CitationNumber = null)
+    string? CitationNumber = null,
+    bool? StopDataMissing = null)
 {
     public GetCitationsPageQuery ToQuery() => new(
         OutputApiEndpoints.Blank(DescriptionContains), IssuedFrom?.ToDateTime(TimeOnly.MinValue), IssuedTo?.ToDateTime(TimeOnly.MinValue),
         IsIssued, Sort ?? CitationListSortFields.RecordNumber, Descending ?? true, NeedsCorrection: NeedsCorrection ?? false,
-        CitationNumber: OutputApiEndpoints.Blank(CitationNumber));
+        CitationNumber: OutputApiEndpoints.Blank(CitationNumber), StopDataMissing: StopDataMissing ?? false);
 }
 
 /// <summary>A case queue and its search, as the Cases page lists them.</summary>

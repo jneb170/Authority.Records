@@ -1536,6 +1536,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "fromMotorVehicleStop": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -1641,6 +1647,9 @@
           "status": {
             "type": "string"
           },
+          "stopDataMissing": {
+            "type": "boolean"
+          },
           "suspectName": {
             "type": [
               "null",
@@ -1709,6 +1718,12 @@
               "string"
             ]
           },
+          "stopDataMissing": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "suspectContains": {
             "type": [
               "null",
@@ -1764,6 +1779,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "stopDataMissing": {
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "suspectContains": {
@@ -6023,6 +6044,12 @@
           "description": {
             "type": "string"
           },
+          "fromMotorVehicleStop": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
@@ -6108,6 +6135,9 @@
           "recordNumber": {
             "format": "int64",
             "type": "integer"
+          },
+          "stopDataMissing": {
+            "type": "boolean"
           },
           "texasDetails": {
             "oneOf": [
@@ -6217,6 +6247,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "stopDataMissing": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         },
@@ -6683,6 +6719,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "stopDataMissing": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         },
@@ -8701,6 +8743,12 @@
               "string"
             ]
           },
+          "fromMotorVehicleStop": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "incidentRecordNumbers": {
             "items": {
               "format": "int64",
@@ -8835,6 +8883,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "fromMotorVehicleStop": {
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "incidentRecordNumbers": {
@@ -13200,6 +13254,12 @@
               "string"
             ]
           },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "narrative": {
             "type": [
               "null",
@@ -13273,6 +13333,16 @@
           "steps": {
             "$ref": "#/components/schemas/FieldContactStepsDto"
           },
+          "stopData": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FieldContactStopDataDto"
+              }
+            ]
+          },
           "submittedAtUtc": {
             "format": "date-time",
             "type": [
@@ -13312,6 +13382,7 @@
           "awaitsReview",
           "contactedAt",
           "timeZoneId",
+          "missing",
           "persons",
           "vehicles",
           "actions",
@@ -13336,6 +13407,9 @@
           "goesToReview": {
             "type": "boolean"
           },
+          "goesToReviewWhenNotable": {
+            "type": "boolean"
+          },
           "needsLegalBasis": {
             "type": "boolean"
           },
@@ -13346,7 +13420,8 @@
         "required": [
           "value",
           "needsLegalBasis",
-          "goesToReview"
+          "goesToReview",
+          "goesToReviewWhenNotable"
         ],
         "type": "object"
       },
@@ -13468,6 +13543,12 @@
           "status": {
             "$ref": "#/components/schemas/FieldContactStatus"
           },
+          "stopReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "submittedAtUtc": {
             "format": "date-time",
             "type": [
@@ -13532,13 +13613,24 @@
               "$ref": "#/components/schemas/FieldContactOptionDto"
             },
             "type": "array"
+          },
+          "stopData": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StopDataOptionsDto"
+              }
+            ]
           }
         },
         "required": [
           "kinds",
           "reasons",
           "personRoles",
-          "actions"
+          "actions",
+          "stopData"
         ],
         "type": "object"
       },
@@ -13933,6 +14025,148 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "FieldContactStopData": {
+        "properties": {
+          "arrestBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "contrabandDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "contrabandFound": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "contrabandKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "contrabandLedToArrest": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "forceUsed": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "gender": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "injuryTo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseChargeId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "offenseText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "raceOrEthnicity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "raceOrEthnicityKnownBefore": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "raceOrEthnicitySource": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "result": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "searchConsented": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "searchReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "searched": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "FieldContactStopDataDto": {
+        "properties": {
+          "answers": {
+            "$ref": "#/components/schemas/FieldContactStopData"
+          },
+          "offenseCharge": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "textWithheld": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "answers",
+          "offenseCharge",
+          "textWithheld"
+        ],
         "type": "object"
       },
       "FieldContactVehicleCopyDto": {
@@ -21378,6 +21612,9 @@
           "agency": {
             "$ref": "#/components/schemas/ClientHotkeysDto"
           },
+          "canSave": {
+            "type": "boolean"
+          },
           "effective": {
             "$ref": "#/components/schemas/ClientHotkeysDto"
           },
@@ -21388,7 +21625,8 @@
         "required": [
           "agency",
           "overrides",
-          "effective"
+          "effective",
+          "canSave"
         ],
         "type": "object"
       },
@@ -21492,6 +21730,75 @@
           "drafts",
           "draftCount",
           "recent"
+        ],
+        "type": "object"
+      },
+      "MySettingChange": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object"
+      },
+      "MySettingDto": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "lockedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SettingSource"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/SettingSource"
+          },
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "source",
+          "lockedBy"
+        ],
+        "type": "object"
+      },
+      "MySettingsDto": {
+        "properties": {
+          "canSave": {
+            "type": "boolean"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/MySettingDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "canSave",
+          "settings"
         ],
         "type": "object"
       },
@@ -34374,6 +34681,37 @@
         ],
         "type": "object"
       },
+      "RecordStopDataRequest": {
+        "properties": {
+          "expectedVersion": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stopData": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FieldContactStopData"
+              }
+            ]
+          }
+        },
+        "required": [
+          "stopData"
+        ],
+        "type": "object"
+      },
       "RecordVehiclePlateResult": {
         "properties": {
           "crossReferences": {
@@ -40069,6 +40407,20 @@
         ],
         "type": "object"
       },
+      "SetMySettingsRequest": {
+        "properties": {
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/MySettingChange"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "type": "object"
+      },
       "SetOffensePropertyLossRequest": {
         "properties": {
           "drugTypesNotSeized": {
@@ -40359,7 +40711,8 @@
           "Default",
           "State",
           "Region",
-          "Agency"
+          "Agency",
+          "User"
         ]
       },
       "SettingStatus": {
@@ -40663,6 +41016,250 @@
           "prosecutorOfficeId",
           "custodyStatus",
           "charges"
+        ],
+        "type": "object"
+      },
+      "StopContactRequest": {
+        "properties": {
+          "contactedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "legalBasis": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationDetail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "narrative": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "stopData": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FieldContactStopData"
+              }
+            ]
+          },
+          "stopNumber": {
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "vehicle": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FieldContactVehicleRequest"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "StopContactSavedDto": {
+        "properties": {
+          "contact": {
+            "$ref": "#/components/schemas/FieldContactSavedDto"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "contact",
+          "missing"
+        ],
+        "type": "object"
+      },
+      "StopDataCode": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "type": "object"
+      },
+      "StopDataOptionsDto": {
+        "properties": {
+          "arrestBases": {
+            "items": {
+              "$ref": "#/components/schemas/StopDataCode"
+            },
+            "type": "array"
+          },
+          "authority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "contrabandKinds": {
+            "items": {
+              "$ref": "#/components/schemas/StopDataCode"
+            },
+            "type": "array"
+          },
+          "genders": {
+            "items": {
+              "$ref": "#/components/schemas/StopDataCode"
+            },
+            "type": "array"
+          },
+          "injuries": {
+            "items": {
+              "$ref": "#/components/schemas/StopDataCode"
+            },
+            "type": "array"
+          },
+          "placeKinds": {
+            "items": {
+              "$ref": "#/components/schemas/StopDataCode"
+            },
+            "type": "array"
+          },
+          "raceOrEthnicitySources": {
+            "items": {
+              "$ref": "#/components/schemas/StopDataCode"
+            },
+            "type": "array"
+          },
+          "racesOrEthnicities": {
+            "items": {
+              "$ref": "#/components/schemas/StopDataCode"
+            },
+            "type": "array"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/StopDataCode"
+            },
+            "type": "array"
+          },
+          "resultHelp": {
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/StopResult"
+            },
+            "type": "array"
+          },
+          "searchReasons": {
+            "items": {
+              "$ref": "#/components/schemas/StopSearchReason"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "authority",
+          "placeKinds",
+          "racesOrEthnicities",
+          "raceOrEthnicitySources",
+          "genders",
+          "reasons",
+          "searchReasons",
+          "contrabandKinds",
+          "results",
+          "arrestBases",
+          "injuries",
+          "resultHelp"
+        ],
+        "type": "object"
+      },
+      "StopResult": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "includesArrest": {
+            "type": "boolean"
+          },
+          "includesCitation": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "includesCitation",
+          "includesArrest"
+        ],
+        "type": "object"
+      },
+      "StopSearchReason": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "isConsent": {
+            "default": false,
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "needsTypedBasis": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "label"
         ],
         "type": "object"
       },
@@ -42172,6 +42769,12 @@
               "string"
             ]
           },
+          "fromMotorVehicleStop": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "incidentIdsToAdd": {
             "items": {
               "format": "uuid",
@@ -42461,6 +43064,12 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "fromMotorVehicleStop": {
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "incidentIdsToAdd": {
@@ -48513,6 +49122,13 @@
               "format": "int32",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "StopDataMissing",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -48738,6 +49354,13 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "StopDataMissing",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -50464,6 +51087,48 @@
         "summary": "Withdraw the pending submission (its creator or submitter only)",
         "tags": [
           "Arrests"
+        ]
+      }
+    },
+    "/api/v1/arrests/{id}/stop-contact": {
+      "post": {
+        "description": "Needs fieldcontact.write and arrest.read. Makes the stop with the record's person as its driver, its place and time, the arresting officer as its reporting officer, links it, records the stop data and submits it when nothing is missing; otherwise it stays a draft and missing says why. The driver's race or ethnicity is never taken from the record: ask for it. The stop takes the record's restrictions. Refused in an agency whose state has no stop data recorded. With stopNumber it links that stop instead, by whoever may link it (POST /field-contacts/{id}/links). Either is refused when a stop is already recorded for the record (stop-contact-exists).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopContactSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Record the motor vehicle stop this arrest came from, or link one already recorded",
+        "tags": [
+          "Field contacts"
         ]
       }
     },
@@ -53449,6 +54114,13 @@
               "format": "int32",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "StopDataMissing",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -54668,6 +55340,48 @@
         "summary": "Restore a deleted citation",
         "tags": [
           "Citations"
+        ]
+      }
+    },
+    "/api/v1/citations/{id}/stop-contact": {
+      "post": {
+        "description": "Needs fieldcontact.write and citation.read. Makes the stop with the record's person as its driver, its place and time, and the citation's vehicle, links it, records the stop data and submits it when nothing is missing; otherwise it stays a draft and missing says why. The driver's race or ethnicity is never taken from the record: ask for it. The stop takes the record's restrictions. Refused in an agency whose state has no stop data recorded. With stopNumber it links that stop instead, by whoever may link it (POST /field-contacts/{id}/links). Either is refused when a stop is already recorded for the record (stop-contact-exists).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StopContactSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Record the motor vehicle stop this citation came from, or link one already recorded",
+        "tags": [
+          "Field contacts"
         ]
       }
     },
@@ -57365,7 +58079,7 @@
     },
     "/api/v1/field-contacts": {
       "get": {
-        "description": "Needs fieldcontact.read. person is the first person on the contact and says nothing of others; its name is null for someone not identified, and a pseudonym (nameWithheld) for a victim on a linked incident whose name you may not see. awaitingReview takes the contacts waiting for a reviewer, deleted the deleted ones for those who may see them.",
+        "description": "Needs fieldcontact.read. person is the first person on the contact and says nothing of others; its name is null for someone not identified, and a pseudonym (nameWithheld) for a victim on a linked incident whose name you may not see. awaitingReview takes the contacts waiting for a reviewer, deleted the deleted ones for those who may see them. A stop with stop data is shown with the reason for the stop, whose code is stopReason; hasStopData=false takes the stops that hold none.",
         "parameters": [
           {
             "in": "query",
@@ -57444,6 +58158,20 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "StopReason",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "HasStopData",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -57552,7 +58280,7 @@
     },
     "/api/v1/field-contacts/options": {
       "get": {
-        "description": "needsLegalBasis and goesToReview say what the agency's settings ask of each kind; needsBasis marks a frisk or a search, which needs its own basis before the contact is submitted. Needs fieldcontact.read.",
+        "description": "needsLegalBasis and goesToReview say what the agency's settings ask of each kind; needsBasis marks a frisk or a search, which needs its own basis before the contact is submitted; on a stop whose stop data gives the search a reason other than probable cause, a search does not. goesToReviewWhenNotable says the same of the stops whose stop data has a search, force or an arrest. stopData holds the questions the agency's state asks about a motor vehicle stop, each with its fixed codes; null where it asks none, and a form then shows no stop data. Needs fieldcontact.read.",
         "responses": {
           "200": {
             "content": {
@@ -57645,7 +58373,7 @@
         ]
       },
       "get": {
-        "description": "Needs fieldcontact.read. nameHidden, vehicleHidden and locationHidden say that a record is there which you may not see: send the person or vehicle back with its lineId and without nameId or vehicleId, or the contact without locationId, and the record is kept. links holds only the records you can see. steps says what you may do with the contact as it stands.",
+        "description": "Needs fieldcontact.read. nameHidden, vehicleHidden and locationHidden say that a record is there which you may not see: send the person or vehicle back with its lineId and without nameId or vehicleId, or the contact without locationId, and the record is kept. links holds only the records you can see. steps says what you may do with the contact as it stands, and missing what a draft needs before it is submitted. stopData is a stop's, where the agency's state has it recorded (Texas).",
         "operationId": "GetFieldContact",
         "parameters": [
           {
@@ -57718,7 +58446,7 @@
     },
     "/api/v1/field-contacts/{id}/links": {
       "post": {
-        "description": "Its author or reporting officer links their own draft, and their own contact to a citation or arrest until it is reviewed. Anyone else, and any other link once it is submitted, needs fieldcontact.review and a reason (field-contact.reason-required). A record that is not there is a 422. One already linked changes nothing.",
+        "description": "Its author or reporting officer links their own draft, and their own contact to a citation or arrest until it is reviewed. Anyone else, and any other link once it is submitted, needs fieldcontact.review and a reason (field-contact.reason-required). A record that is not there is a 422. One already linked changes nothing. A stop is refused a citation or an arrest its result does not include (field-contact.stop-result), one that has another stop (stop-contact-exists), and one that says it came from no stop (motor-vehicle-stop.answer).",
         "parameters": [
           {
             "in": "path",
@@ -58081,9 +58809,51 @@
         ]
       }
     },
+    "/api/v1/field-contacts/{id}/stop-data": {
+      "put": {
+        "description": "Replaces every answer; one left out is taken back, which a submitted stop refuses (field-contact.incomplete). By whoever may change the contact, with a reason once it is reviewed. A code that is not one of the state's is refused (field-contact.invalid), as is stop data in an agency whose state asks none; a result that contradicts a linked citation or arrest is refused with field-contact.stop-result.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordStopDataRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldContactSavedDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Record or change a motor vehicle stop's data (requires the lock)",
+        "tags": [
+          "Field contacts"
+        ]
+      }
+    },
     "/api/v1/field-contacts/{id}/submit": {
       "post": {
-        "description": "Needs the reason, the legal basis where the agency asks for it (always for a detention and a stop, which a linked citation also gives a stop), a stop's vehicle and driver, and a basis for each frisk and search; what is missing is a 422 field-contact.incomplete, all of it at once. No approval follows: awaitsReview says whether it waits in the review queue.",
+        "description": "Needs the reason, the legal basis where the agency asks for it (always for a detention and a stop, which a linked citation also gives a stop), a stop's vehicle and driver, and a basis for each frisk and search. Where the state has stop data recorded a stop needs all of it, which gives its reason, and its searches need no basis of their own unless the reason for the search is probable cause; what is missing is a 422 field-contact.incomplete, all of it at once. No approval follows: awaitsReview says whether it waits in the review queue.",
         "parameters": [
           {
             "in": "path",
@@ -65179,7 +65949,7 @@
     },
     "/api/v1/me/hotkeys": {
       "get": {
-        "description": "Needs config.read, which every role holds. agency: the agency's shortcuts, which a reset goes back to. overrides: the ones you set for yourself, null for an action you have not changed. effective: what applies to you, and what /agency/settings reports as hotkeys.",
+        "description": "Needs config.read, which every role holds. agency: the agency's shortcuts, which a reset goes back to. overrides: the ones you set for yourself, null for an action you have not changed. effective: what applies to you, and what /agency/settings reports as hotkeys. canSave is false for the shared demo account, which keeps none of its own.",
         "responses": {
           "200": {
             "content": {
@@ -65198,7 +65968,7 @@
         ]
       },
       "put": {
-        "description": "Needs config.read. Sets all four at once: a value is your own shortcut for that action, null or empty goes back to the agency's. Shortcuts are keys like Alt+N, Ctrl+Shift+S, F2 or Escape; a letter or digit needs Alt or Ctrl. 400 (validation, on the field) for something that is not a shortcut, one the browser keeps for itself, or one two of your shortcuts would share. Returns what GET returns.",
+        "description": "Needs config.read. Sets all four at once: a value is your own shortcut for that action, null or empty goes back to the agency's. Shortcuts are keys like Alt+N, Ctrl+Shift+S, F2 or Escape; a letter or digit needs Alt or Ctrl. 400 (validation, on the field) for something that is not a shortcut, one the browser keeps for itself, or one two of your shortcuts would share. 422 own-settings.shared-demo-account for the shared demo account, which keeps none. Returns what GET returns.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -65387,6 +66157,56 @@
           }
         },
         "summary": "Your drafts, the reports returned to you, and the records you last created or changed",
+        "tags": [
+          "My work"
+        ]
+      }
+    },
+    "/api/v1/me/settings": {
+      "get": {
+        "description": "Any signed-in user. settings lists each setting a person may hold, with value, the one in use, and source, the layer it came from: User when it is yours, else Agency, Region, State or Default. lockedBy names the layer whose lock keeps you from choosing, null when none does. Theme (system, light or dark) and Density (auto, standard, comfortable or compact) are your defaults for a device where nothing was chosen: a choice kept on the device comes first there, and the server does not know it. canSave is false for the shared demo account, which keeps none.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MySettingsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Your own settings",
+        "tags": [
+          "My work"
+        ]
+      },
+      "put": {
+        "description": "Any signed-in user. Changes the settings it names and leaves your others as they are. A null or empty value takes yours away, and so does the value you would have without one. 400 (validation) for a key that is not a setting of a person's own, on settings[n].key, or a value the setting does not have, on settings[n].value; your shortcuts are changed with PUT /me/hotkeys. 422 own-settings.shared-demo-account for the shared demo account. 409 concurrency when another device of yours changed the same setting at that moment. Audited with the old and new value. Returns what GET returns.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMySettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MySettingsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Change your own settings",
         "tags": [
           "My work"
         ]
