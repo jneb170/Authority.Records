@@ -292,7 +292,7 @@ internal static class InterfaceConnectionRules
     /// <summary>Today in the agency's time zone.</summary>
     public static DateOnly AgencyToday(AgencySettings settings, TimeProvider clock) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(
-            clock.GetUtcNow().UtcDateTime, AgencyTimeZone.FromConfigValue(settings.StoredValue(ConfigurationKeys.TimeZoneId))));
+            clock.GetUtcNow().UtcDateTime, AgencyTimeZone.FromConfigValue(settings.Effective(ConfigurationKeys.TimeZoneId))));
 
     public static bool SecondPersonRequired(AgencySettings settings) => InterfaceSettings.From(settings).SecondPersonActivates;
 

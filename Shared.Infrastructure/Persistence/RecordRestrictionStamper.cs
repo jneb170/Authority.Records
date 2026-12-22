@@ -585,19 +585,17 @@ internal static class RecordRestrictionStamper
     /// <summary>The juvenile age and the restricting role ids of an agency.</summary>
     private sealed record AgencyRule(int JuvenileAge, IReadOnlySet<Guid> RoleIds);
 
-    private static async Task<Dictionary<Guid, AgencyRule>> RulesAsync(DbContext db, IEnumerable<(Guid Jurisdiction, Guid Agency)> agencies, CancellationToken cancellationToken)
+    private static async Task<Dictionary<Guid, AgencyRule>> RulesAsync(AppDbContext db, IEnumerable<(Guid Jurisdiction, Guid Agency)> agencies, CancellationToken cancellationToken)
     {
+        var wanted = agencies.Distinct().ToList();
+        // Any jurisdiction's: another agency's record may be recomputed, and no user may be signed in.
+        var settingsOf = await AgencySettings.ReadAgenciesAsync(
+            db, wanted.Select(a => a.Agency), [ConfigurationKeys.AdultCriminalAge, ConfigurationKeys.JuvenileRestrictionRoles],
+            anyJurisdiction: true, cancellationToken);
         var rules = new Dictionary<Guid, AgencyRule>();
-        string[] keys = [ConfigurationKeys.AgencyState, ConfigurationKeys.AdultCriminalAge, ConfigurationKeys.JuvenileRestrictionRoles];
-        foreach (var (jurisdictionId, agencyId) in agencies.Distinct())
+        foreach (var (jurisdictionId, agencyId) in wanted)
         {
-            // Read past the filters (another agency's record may be recomputed, and no user may be signed in), then through
-            // AgencySettings, so the values are resolved as SettingsCatalog declares them.
-            var stored = await db.Set<AgencyConfiguration>().IgnoreQueryFilters().AsNoTracking()
-                .Where(c => c.AgencyId == agencyId && !c.IsDeleted && keys.Contains(c.Key))
-                .Select(c => new StoredSetting(c.Key, c.Value, null))
-                .ToListAsync(cancellationToken);
-            var settings = AgencySettings.From(stored);
+            var settings = settingsOf.For(agencyId);
 
             // D13: the larger of the setting and the state's age; the catalog never resolves one below the law.
             var juvenileAge = settings.EffectiveInt(ConfigurationKeys.AdultCriminalAge);

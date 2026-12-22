@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Domain.Common;
 using Shared.Infrastructure.Audit;
 using Shared.Infrastructure.Persistence;
@@ -11,16 +11,13 @@ namespace Shared.Infrastructure.Locks;
 public sealed class LockCleanupService
 {
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly LockCleanupOptions _options;
     private readonly ILogger<LockCleanupService> _logger;
 
     public LockCleanupService(
         IServiceScopeFactory scopeFactory,
-        IOptions<LockCleanupOptions> options,
         ILogger<LockCleanupService> logger)
     {
         _scopeFactory = scopeFactory;
-        _options = options.Value;
         _logger = logger;
     }
 
@@ -30,25 +27,20 @@ public sealed class LockCleanupService
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var now = DateTime.UtcNow;
 
-        // The lock timeout is configured per agency (ConfigurationKeys.LockTimeoutSeconds),
-        // so there is no single global cutoff. Load every agency's configured timeout, then
-        // collect all currently-held locks and decide expiry per record against its own
-        // agency's timeout. Agencies without a setting fall back to _options.LockTimeout
-        // (whose default mirrors ConfigurationKeys.DefaultLockTimeoutSeconds).
-        var timeouts = await LoadAgencyTimeoutsAsync(db, ct);
-        TimeSpan TimeoutFor(Guid agencyId) =>
-            timeouts.TryGetValue(agencyId, out var t) ? t : _options.LockTimeout;
+        // The lock timeout is configured per agency, so there is no single global cutoff: collect all
+        // currently-held locks and decide expiry per record against its own agency's timeout, resolved
+        // exactly as the lock's holder resolves it (LockTimeoutResolver), the default included. No
+        // tenant here, so every jurisdiction's agencies are read.
+        var settings = await AgencySettings.ReadEveryAgencyAsync(
+            db, [ConfigurationKeys.LockTimeoutSeconds, ConfigurationKeys.NarrativeLockTimeoutSeconds], anyJurisdiction: true, ct);
+        bool HasExpired(ExpiredLockRecord r, string timeoutKey) =>
+            r.LockedAtUtc.AddSeconds(settings.For(r.AgencyId).EffectiveInt(timeoutKey)) <= now;
 
-        bool IsExpired(ExpiredLockRecord r) => r.LockedAtUtc.Add(TimeoutFor(r.AgencyId)) <= now;
+        bool IsExpired(ExpiredLockRecord r) => HasExpired(r, ConfigurationKeys.LockTimeoutSeconds);
 
-        // Narratives use their own, much longer per-agency timeout (NarrativeLockTimeoutSeconds,
-        // default 4h) so a long-form composer isn't swept out mid-write.
-        var narrativeTimeouts = await LoadNarrativeTimeoutsAsync(db, ct);
-        var narrativeDefault = TimeSpan.FromSeconds(ConfigurationKeys.DefaultNarrativeLockTimeoutSeconds);
-        TimeSpan NarrativeTimeoutFor(Guid agencyId) =>
-            narrativeTimeouts.TryGetValue(agencyId, out var t) ? t : narrativeDefault;
-        bool IsNarrativeExpired(ExpiredLockRecord r) =>
-            r.LockedAtUtc.Add(NarrativeTimeoutFor(r.AgencyId)) <= now;
+        // Narratives use their own, much longer per-agency timeout (default 4h) so a long-form
+        // composer isn't swept out mid-write.
+        bool IsNarrativeExpired(ExpiredLockRecord r) => HasExpired(r, ConfigurationKeys.NarrativeLockTimeoutSeconds);
 
         // Collect held locks (with audit data), then filter to the expired ones in memory.
         var expiredNames = (await CollectHeldNameLocksAsync(db, ct)).Where(IsExpired).ToList();
@@ -136,43 +128,6 @@ public sealed class LockCleanupService
     }
 
     // -----------------------------------------------------------------------
-    // Per-agency timeout map. Read across all tenants (IgnoreQueryFilters, no
-    // HTTP context here), excluding soft-deleted config rows so a deleted
-    // setting reverts the agency to the default rather than a stale value.
-    // -----------------------------------------------------------------------
-
-    private static async Task<Dictionary<Guid, TimeSpan>> LoadAgencyTimeoutsAsync(
-        AppDbContext db, CancellationToken ct)
-    {
-        var rows = await db.AgencyConfigurations
-            .IgnoreQueryFilters()
-            .Where(c => c.Key == ConfigurationKeys.LockTimeoutSeconds && !c.IsDeleted)
-            .Select(c => new { c.AgencyId, c.Value })
-            .ToListAsync(ct);
-
-        var map = new Dictionary<Guid, TimeSpan>();
-        foreach (var row in rows)
-            map[row.AgencyId] = LockTimeout.FromConfigValue(row.Value);
-        return map;
-    }
-
-    private static async Task<Dictionary<Guid, TimeSpan>> LoadNarrativeTimeoutsAsync(
-        AppDbContext db, CancellationToken ct)
-    {
-        var rows = await db.AgencyConfigurations
-            .IgnoreQueryFilters()
-            .Where(c => c.Key == ConfigurationKeys.NarrativeLockTimeoutSeconds && !c.IsDeleted)
-            .Select(c => new { c.AgencyId, c.Value })
-            .ToListAsync(ct);
-
-        var map = new Dictionary<Guid, TimeSpan>();
-        foreach (var row in rows)
-            if (int.TryParse(row.Value, out var seconds) && seconds > 0)
-                map[row.AgencyId] = TimeSpan.FromSeconds(seconds);
-        return map;
-    }
-
-    // -----------------------------------------------------------------------
     // Collect helpers — query entity tables for currently-held locks so we have
     // the audit data (AgencyId, JurisdictionId, LockedByUserId, Version,
     // LockedAtUtc). Expiry is decided per record by the caller using the owning
@@ -233,8 +188,8 @@ public sealed class LockCleanupService
 
     // Location is the shared Master Location Index — jurisdiction-scoped, with no permanent AgencyId.
     // The lock owner's agency is captured on the lock (LockedByAgencyId) so its configured timeout
-    // governs expiry. A null (e.g. a lock taken before this column existed) maps to Guid.Empty, which
-    // is absent from the timeout map and therefore falls back to the system default.
+    // governs expiry. A null (e.g. a lock taken before this column existed) maps to Guid.Empty, no
+    // agency's id, and so has the default timeout.
     private static async Task<List<ExpiredLockRecord>> CollectHeldLocationLocksAsync(
         AppDbContext db, CancellationToken ct) =>
         await db.Locations
