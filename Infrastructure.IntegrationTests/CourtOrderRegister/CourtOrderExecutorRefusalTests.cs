@@ -9,6 +9,7 @@ using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Common.Nibrs.Submission;
 using Modules.Records.Domain.Entities;
 
@@ -276,6 +277,25 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         db.NameProposedUpdates.Add(NameProposedUpdate.FromAutoLink(JurisdictionId, nameId, agencyId ?? AgencyA, UserA, ["Height"],
             new NameProposedValues { HeightInches = 70 }, DateTime.UtcNow));
         await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Nothing_goes_while_the_agencys_month_is_being_prepared_for_the_state()
+    {
+        var r = await WithoutTextArrestAsync();
+        await PlantAsync("NibrsSubmissions", ("AgencyId", AgencyB), ("Status", NibrsSubmissionStatus.Preparing)); // no matter to this agency
+        var month = await PlantAsync("NibrsSubmissions", ("Status", NibrsSubmissionStatus.Preparing), ("ReportingYear", 2026));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+
+        Assert.Contains("A monthly report to the state is being prepared. Try again when it is done.", await LineRefusedAsync(orderId),
+            StringComparison.Ordinal);
+
+        await using (var db = CreateDb())
+            await db.NibrsSubmissions.IgnoreQueryFilters().Where(s => s.Id == month)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, NibrsSubmissionStatus.Failed));
+        await CarryOutAsync(orderId);
+        await using var after = CreateDb();
+        Assert.False(await after.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == r.ArrestId));
     }
 
     [Fact]

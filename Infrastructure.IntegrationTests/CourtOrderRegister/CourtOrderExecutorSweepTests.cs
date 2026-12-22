@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.CourtOrderRegister;
 using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
 using Modules.Records.Domain.Entities;
 using Shared.Infrastructure.CourtOrderRegister;
 
@@ -87,6 +88,29 @@ public sealed class CourtOrderExecutorSweepTests : CourtOrderExecutorHarness
         Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
         Assert.Equal(1, await after.Vehicles.CountAsync(v => v.Id == r.VehicleId && v.CreatedFromOwnerId == null && v.CreatedFromOwnerType == null));
         Assert.DoesNotContain(Executor.Said.Lines, l => l.Level == LogLevel.Error);
+    }
+
+    [Fact]
+    public async Task It_goes_on_looking_while_a_month_is_being_prepared_for_the_state()
+    {
+        var r = await ArrestWithEverythingAsync();
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        await CarryOutAsync(orderId);
+        var month = await PlantAsync("NibrsSubmissions", ("Status", NibrsSubmissionStatus.Preparing), ("ReportingYear", 2026));
+        await CompletedAsync(orderId, Due);
+        await AfterCommit.RunAsync(null, CancellationToken.None); // the second look, which would have been the last
+
+        await PlantAsync("ArrestReadModels", ("Id", r.ArrestId));
+        await using (var db = CreateDb())
+            await db.NibrsSubmissions.IgnoreQueryFilters().Where(s => s.Id == month)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, NibrsSubmissionStatus.Failed));
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+        Assert.Empty(await TracesAsync([r.ArrestId], MayNameIt));
+
+        // Nothing is being prepared any more: that was the last look.
+        await PlantAsync("ArrestReadModels", ("Id", r.ArrestId));
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+        Assert.NotEmpty(await TracesAsync([r.ArrestId], MayNameIt));
     }
 
     [Fact]
