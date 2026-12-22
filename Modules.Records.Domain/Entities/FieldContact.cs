@@ -346,7 +346,7 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
     }
 
     private static string Contradiction(StopResult result, string record) =>
-        $"The result of the stop is \"{result.Label}\". A stop linked to {record} has a result that includes {record}: change the result, or leave out the link.";
+        $"The result of the stop is \"{result.Label}\". A stop linked to {record} has a result that includes {record}: check the result, and the records linked to the stop.";
 
     /// <summary>
     /// Records that the save changed the contact's officers of record (A6), whose rows are kept beside it: a new content
@@ -425,8 +425,12 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
     /// </summary>
     /// <param name="recordType">One of <see cref="FieldContactLink.RecordTypes"/>.</param>
     /// <param name="reason">Why, where the caller has to say (a link after the review); kept on the audit row.</param>
+    /// <param name="stopDataAsked">
+    /// Whether the agency's state asks for stop data. False for one that asks none: a result kept from when it did is neither shown
+    /// nor changed there, so it refuses no link.
+    /// </param>
     /// <returns>False when the contact is already tied to that record.</returns>
-    public bool AddLink(string recordType, Guid recordId, string? reason, IModificationContext context)
+    public bool AddLink(string recordType, Guid recordId, string? reason, IModificationContext context, bool stopDataAsked = true)
     {
         if (!FieldContactLink.RecordTypes.Contains(recordType))
             throw Invalid("A contact is linked to an incident, an arrest or a citation.");
@@ -438,7 +442,8 @@ public sealed class FieldContact : LockableAggregateRoot<FieldContact>, IMultiTe
             return false;
         if (_links.Count >= MaxLinks)
             throw Invalid($"A contact is linked to at most {MaxLinks} records.");
-        EnsureResultAgrees(StopData, recordType);
+        if (stopDataAsked)
+            EnsureResultAgrees(StopData, recordType);
 
         _links.Add(new FieldContactLink(Id, recordType, recordId, _clock.UtcNow, context.UserId));
         MarkContentChanged();

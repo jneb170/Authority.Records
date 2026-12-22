@@ -716,6 +716,44 @@ public sealed class FieldContactStopDataTests : FieldContactHarness
     }
 
     [Fact]
+    public async Task A_deleted_record_gets_no_stop_also_from_a_user_who_may_see_it()
+    {
+        var stop = await DraftStopAsync();
+        var number = (await StoredAsync(stop)).RecordNumber;
+        var (citation, defendant, _) = await CitedAsync();
+        var arrest = await ArrestAsync(defendant);
+        await using (var db = CreateDb())
+        {
+            await db.Citations.Where(c => c.Id == citation).ExecuteUpdateAsync(s => s.SetProperty(c => c.IsDeleted, true));
+            await db.Arrests.Where(a => a.Id == arrest).ExecuteUpdateAsync(s => s.SetProperty(a => a.IsDeleted, true));
+        }
+        foreach (var user in new[] { Officer, Supervisor })
+        {
+            As(user);
+            foreach (var (type, id) in new[] { (Citation, citation), (Arrest, arrest) })
+            {
+                var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => FromAsync(type, id, Details()));
+                Assert.Equal($"{type} not found.", refused.Message);
+                refused = await Assert.ThrowsAsync<InvalidOperationException>(() => Send(new LinkStopContactCommand(type, id, number)));
+                Assert.Equal($"{type} not found.", refused.Message);
+            }
+        }
+        Assert.Empty((await StoredAsync(stop)).Links);
+    }
+
+    [Fact]
+    public async Task A_result_kept_from_texas_refuses_no_link_in_a_state_that_asks_for_none()
+    {
+        var stop = await DraftStopAsync();
+        var (citation, _, _) = await CitedAsync();
+        var number = (await StoredAsync(stop)).RecordNumber;
+        await RefusedAsync(FieldContact.StopResultCode, () => Send(new LinkStopContactCommand(Citation, citation, number)));
+        await SetAsync(ConfigurationKeys.AgencyState, "OK");
+        await Send(new LinkStopContactCommand(Citation, citation, number));
+        Assert.Equal(citation, Assert.Single((await StoredAsync(stop)).Links).RecordId);
+    }
+
+    [Fact]
     public async Task A_stops_requests_say_nothing_of_the_driver_when_written_to_a_log()
     {
         var (citation, _, _) = await CitedAsync();

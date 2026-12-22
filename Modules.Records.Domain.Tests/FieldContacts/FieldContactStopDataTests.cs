@@ -278,6 +278,8 @@ public sealed class FieldContactStopDataTests
             }
             Refused(FieldContact.StopResultCode, () => answeredFirst.AddLink(type, id, null, ByOfficer));
             Assert.Empty(answeredFirst.Links);
+            // A result kept from when the agency's state asked for one refuses nothing where none is asked, shown or changed.
+            Assert.True(answeredFirst.AddLink(type, id, null, ByOfficer, stopDataAsked: false));
             Refused(FieldContact.StopResultCode, () => linkedFirst.RecordStopData(data, Texas, null, ByOfficer));
             // Once the linked record is deleted it says nothing against the result.
             Assert.True(linkedFirst.RecordStopData(data, Texas with { DeletedLinks = new HashSet<Guid> { id } }, null, ByOfficer));

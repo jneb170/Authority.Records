@@ -305,7 +305,7 @@ public sealed class StopContactHandlers(FieldContactServices services, OfficersO
             var held = contact.IsLocked && contact.LockedByUserId == services.Tenant.GetUserId();
             if (!held)
                 contact.AcquireLock(services.Modification, await LockTimeoutResolver.ResolveAsync(db, contact.AgencyId, cancellationToken));
-            contact.AddLink(source.RecordType, source.Id, request.Reason, services.Modification);
+            contact.AddLink(source.RecordType, source.Id, request.Reason, services.Modification, settings.State.StopDataCodes is not null);
             if (!held)
                 contact.ReleaseLock(services.Modification);
             await db.SaveChangesAsync(cancellationToken);
@@ -324,7 +324,10 @@ internal sealed record StopSource(
 {
     public string Noun => RestrictableRecordTypes.Noun(RecordType);
 
-    /// <summary>The record, when the user can see it; otherwise "not found", as for an id that does not exist (D17).</summary>
+    /// <summary>
+    /// The record, when the user can see it; otherwise "not found", as for an id that does not exist (D17). A deleted one is not
+    /// found either, also by a user who may see it (the soft-delete filter stays on): it gets no stop.
+    /// </summary>
     public static async Task<StopSource> FindAsync(IApplicationDbContext db, string recordType, Guid id, CancellationToken cancellationToken)
     {
         if (recordType == RestrictableRecordTypes.Citation)

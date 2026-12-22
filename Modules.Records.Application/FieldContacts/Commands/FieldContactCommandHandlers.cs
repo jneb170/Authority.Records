@@ -169,13 +169,14 @@ public sealed class FieldContactLinkHandlers(FieldContactServices services) :
             && await services.Db.Incidents.AnyAsync(i => i.Id == request.RecordId && i.Status == RecordStatus.Voided, cancellationToken))
             throw FieldContact.Invalid("A voided incident cannot be linked.");
 
-        if (contact.AddLink(request.RecordType, request.RecordId, request.Reason, services.Modification))
+        var settings = await services.SettingsAsync(contact, cancellationToken);
+        if (contact.AddLink(request.RecordType, request.RecordId, request.Reason, services.Modification, settings.State.StopDataCodes is not null))
         {
             if (contact.Kind == FieldContactKind.MotorVehicleStop)
                 await StopRecords.HoldForStopAsync(services.Db, request.RecordType, request.RecordId, contact.Id, cancellationToken);
             await services.Db.SaveChangesAsync(cancellationToken);
         }
-        return FieldContactRules.Saved(contact, await services.SettingsAsync(contact, cancellationToken));
+        return FieldContactRules.Saved(contact, settings);
     }
 
     public async Task<FieldContactSavedDto> Handle(UnlinkFieldContactCommand request, CancellationToken cancellationToken)
