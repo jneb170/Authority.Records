@@ -31,7 +31,7 @@ public sealed record EvidenceHandOff
     public required EvidencePackage Package { get; init; }
     public required EvidenceClassification Classification { get; init; }
 
-    /// <summary>A later correction changed who it came from or went to.</summary>
+    /// <summary>A later correction changed who it came from or went to, or the terms of the checkout it was handed on with.</summary>
     public bool IsCorrected { get; init; }
 
     /// <summary>
@@ -60,11 +60,12 @@ public sealed record EvidenceHandOff
         if (to is null || to.Location is not null || to.User?.UserId == handOff.RecordedByUserId)
             throw NotAHandOff();
 
-        // The chain up to the hand-off, as it stood then: what a later event or correction changed is not what changed hands.
+        // The chain up to the hand-off: what a later act changed (a recount, an extension) is not what changed hands. What a later
+        // correction says of an act before it never was so, as the item's own state reads it.
         var before = chain.Where(e => e.Sequence < handOff.Sequence).ToList();
-        var replay = EvidenceChainReplay.Replay(before);
-        if (replay.State is not { } then)
-            throw new DomainException(replay.Code!, $"The item's chain could not be read at event {replay.FailedSequence}: {replay.Message}");
+        var corrected = chain.Where(e => e.Kind == EvidenceCustodyKind.Corrected && e.Sequence > handOff.Sequence
+            && before.Any(b => b.Id == e.CorrectsEventId)).ToList();
+        var (then, checkoutPurpose) = At([.. before, .. corrected]);
 
         // The terms are those of whoever it went to, as the replay reads them: an agency user it is handed on to has it for what is
         // left of the checkout it is out on, and only an outside party has terms and a reference of their own.
@@ -74,22 +75,30 @@ public sealed record EvidenceHandOff
             Event = handOff,
             GivenBy = from?.User ?? handOff.RecordedBy,
             To = to,
-            PurposeCode = keepsTheCheckouts ? CheckoutPurpose(before) : handOff.PurposeCode,
+            PurposeCode = keepsTheCheckouts ? checkoutPurpose : handOff.PurposeCode,
             DueOn = keepsTheCheckouts ? then.DueOn : handOff.DueOn,
             // The reference is the party's it was recorded for: a correction to another party does not make it theirs.
             ExternalReference = to.Party is { } party && party.PartyCode == handOff.To?.Party?.PartyCode ? handOff.ExternalReference : null,
             Package = then.Package,
             Classification = then.Classification,
-            IsCorrected = correction is not null,
+            IsCorrected = correction is not null
+                || (keepsTheCheckouts && corrected.Count > 0 && At(before) is var recorded
+                    && (recorded.State.DueOn, recorded.CheckoutPurpose) != (then.DueOn, checkoutPurpose)),
         };
     }
 
-    /// <summary>The purpose of the checkout the item is out on: the last one, those a correction set aside left out.</summary>
-    private static string? CheckoutPurpose(IReadOnlyCollection<EvidenceCustodyEvent> before)
+    /// <summary>
+    /// The item after <paramref name="events"/>, and the purpose of the checkout it is out on: the last one, those a correction set
+    /// aside left out.
+    /// </summary>
+    private static (EvidenceCustodyState State, string? CheckoutPurpose) At(IReadOnlyCollection<EvidenceCustodyEvent> events)
     {
-        var setAside = before.Where(e => e.Kind == EvidenceCustodyKind.Corrected && e.From is null && e.To is null)
+        var replay = EvidenceChainReplay.Replay(events);
+        if (replay.State is not { } state)
+            throw new DomainException(replay.Code!, $"The item's chain could not be read at event {replay.FailedSequence}: {replay.Message}");
+        var setAside = events.Where(e => e.Kind == EvidenceCustodyKind.Corrected && e.From is null && e.To is null)
             .Select(e => e.CorrectsEventId).ToHashSet();
-        return before.Where(e => e.Kind == EvidenceCustodyKind.CheckedOut && !setAside.Contains(e.Id)).MaxBy(e => e.Sequence)?.PurposeCode;
+        return (state, events.Where(e => e.Kind == EvidenceCustodyKind.CheckedOut && !setAside.Contains(e.Id)).MaxBy(e => e.Sequence)?.PurposeCode);
     }
 
     private static DomainException NotAHandOff() =>

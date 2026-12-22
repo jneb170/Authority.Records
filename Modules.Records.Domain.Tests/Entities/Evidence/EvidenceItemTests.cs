@@ -1183,6 +1183,25 @@ public sealed class EvidenceItemTests
     }
 
     [Fact]
+    public void An_extension_set_aside_after_the_hand_over_is_not_its_due_date_and_one_made_after_it_is_not_either()
+    {
+        var h = new Harness().WithDetective();
+        var extension = h.Do(i => i.ExtendCheckout(Due.AddDays(10), h.By(Custodian, "Trial moved")));
+        var handOver = h.Do(i => i.HandOver(Officer, h.By(Detective)));
+        var before = EvidenceHandOff.Read(h.Chain, handOver.Id);
+        Assert.Equal(((DateOnly?)Due.AddDays(10), false), (before.DueOn, before.IsCorrected));
+
+        h.Do(i => i.Correct(h.Chain, extension.Id, null, null, h.By(Custodian, "That was another item")));
+        var after = EvidenceHandOff.Read(h.Chain, handOver.Id);
+        Assert.Equal(((DateOnly?)Due, true, h.Item.DueOn), (after.DueOn, after.IsCorrected, after.DueOn));
+
+        // Given more time once the officer has it: the receipt keeps what they signed for.
+        h.Do(i => i.Receive(handOver, h.By(Officer)));
+        h.Do(i => i.ExtendCheckout(Due.AddDays(20), h.By(Custodian, "Trial moved")));
+        Assert.Equal((DateOnly?)Due, EvidenceHandOff.Read(h.Chain, handOver.Id).DueOn);
+    }
+
+    [Fact]
     public void A_party_handed_the_item_without_a_purpose_is_given_none()
     {
         var h = new Harness().WithDetective();

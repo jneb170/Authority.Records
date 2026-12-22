@@ -24,7 +24,7 @@ namespace Infrastructure.IntegrationTests.Evidence;
 /// Roadmap 1.11 PR 6, D19: counts of storage locations through their handlers, on SQLite and on a real PostgreSQL (whose database
 /// here is built by the migrations, so the triggers are there). Each outcome of a scan and of completion; an audit's independence;
 /// one open count of a location at a time, two opened at once included; a scan and a completion at the same moment; a counted
-/// location that cannot move; another agency's tag; and that nothing changes or removes a line, or a closed count. The scenarios run
+/// location that cannot move; a location's code that cannot change while a scan or its label first uses it; another agency's tag; and that nothing changes or removes a line, or a closed count. The scenarios run
 /// as the tests of <see cref="SqliteEvidenceInventoryTests"/> and <see cref="PostgresEvidenceInventoryTests"/>. Who may do what over
 /// HTTP is <c>EvidenceInventoryApiTests</c>'s; what a reader sees of an item they may not see, <see cref="EvidenceVisibilityTests"/>'s.
 /// </summary>
@@ -60,11 +60,12 @@ public abstract class EvidenceInventoryScenarios : IDisposable
     private static readonly User Officer = Person("Officer Quill", Agency, Permissions.EvidenceRead);
     protected static readonly User Tech = Person("Tech Marsh", Agency, Permissions.EvidenceRead, Permissions.EvidenceCustody);
     private static readonly User Tech2 = Person("Tech Ruiz", Agency, Permissions.EvidenceRead, Permissions.EvidenceCustody);
+    private static readonly User Clerk = Person("Clerk Hale", Agency, Permissions.EvidenceRead, Permissions.EvidenceManage, Permissions.RecordsPrint);
     private static readonly User Auditor = Person("Auditor Bell", Agency, Permissions.EvidenceRead, Permissions.EvidenceAudit);
     private static readonly User Commander = Person("Cmdr. Voss", Agency, Permissions.EvidenceRead, Permissions.EvidenceAudit);
     private static readonly User OtherTech = Person("Tech Elsewhere", OtherAgency, Permissions.EvidenceRead, Permissions.EvidenceCustody);
     private static readonly User Retired = Person("Tech Oakes", Agency, Permissions.EvidenceRead, Permissions.EvidenceCustody) with { IsActive = false };
-    private static readonly User[] Everyone = [Officer, Tech, Tech2, Auditor, Commander, OtherTech, Retired];
+    private static readonly User[] Everyone = [Officer, Tech, Tech2, Clerk, Auditor, Commander, OtherTech, Retired];
 
     public void Dispose() => Keys.Dispose();
 
@@ -75,14 +76,14 @@ public abstract class EvidenceInventoryScenarios : IDisposable
     protected abstract AppDbContext CreateContext(ITenantProvider user, params IInterceptor[] interceptors);
 
     /// <summary>Runs something once, just before the context's first save: what someone else saved between a handler's reads and its save.</summary>
-    private sealed class JustBeforeSaving(Func<Task> work) : SaveChangesInterceptor
+    private sealed class JustBeforeSaving(Func<Task> work, Func<DbContext, bool>? when = null) : SaveChangesInterceptor
     {
         private Func<Task>? _work = work;
 
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result,
             CancellationToken cancellationToken = default)
         {
-            if (Interlocked.Exchange(ref _work, null) is { } once)
+            if ((when is null || when(eventData.Context!)) && Interlocked.Exchange(ref _work, null) is { } once)
                 await once();
             return result;
         }
@@ -679,16 +680,45 @@ public abstract class EvidenceInventoryScenarios : IDisposable
         Assert.Equal((1, 1), (done.Totals.Found, done.Totals.Missing));
     }
 
+    private async Task RecodeAsync(Guid location, string code, Func<Task>? justBeforeSaving = null)
+    {
+        await using var db = Context(Tech, justBeforeSaving);
+        var now = await db.EvidenceStorageLocations.AsNoTracking().SingleAsync(l => l.Id == location);
+        await new UpdateEvidenceLocationHandler(db, Tech).Handle(new UpdateEvidenceLocationCommand(
+            location, code, now.Name, now.Kind, now.IsTemporary, now.Address, now.SortOrder, now.Version), CancellationToken.None);
+    }
+
+    public async Task A_code_never_changes_while_its_label_is_printed()
+    {
+        var room = await RoomAsync();
+        async Task PrintAsync(Guid location, Func<Task>? justBeforeSavingTheOutput = null)
+        {
+            await using var db = justBeforeSavingTheOutput is null ? CreateContext(Clerk) : CreateContext(Clerk,
+                new JustBeforeSaving(justBeforeSavingTheOutput, saving => saving.ChangeTracker.Entries<RecordOutput>().Any()));
+            await new PrintEvidenceLocationLabelsHandler(db, Clerk, Clerk, new AllModules(), new Utc())
+                .Handle(new PrintEvidenceLocationLabelsCommand([location]), CancellationToken.None);
+        }
+
+        // The change of the code saved first, after the label's code was read: no label is handed out, and none is in the log.
+        Assert.Equal(EvidenceLocationRules.ChangedMeanwhile, (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            PrintAsync(room.Shelf, () => RecodeAsync(room.Shelf, "SHELF-9")))).Message);
+        await using (var read = Context(Tech))
+            Assert.False(await read.RecordOutputs.AnyAsync());
+
+        // The label saved first: the change, which found the code unused, is told that something changed, and then that it is used.
+        Assert.Equal(EvidenceLocationRules.ChangedMeanwhile, (await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            RecodeAsync(room.Vault, "VAULT-9", justBeforeSaving: () => PrintAsync(room.Vault)))).Message);
+        Assert.Equal(EvidenceStorageLocation.CodeUsedCode, await RefusedAsync(() => RecodeAsync(room.Vault, "VAULT-9")));
+    }
+
+    private sealed class Utc : IAgencyTimeZoneProvider
+    {
+        public TimeZoneInfo GetTimeZone(Guid agencyId) => TimeZoneInfo.Utc;
+    }
+
     public async Task A_code_never_changes_while_a_scan_uses_it_for_the_first_time()
     {
         var room = await RoomAsync();
-        async Task RecodeAsync(Guid location, string code, Func<Task>? justBeforeSaving = null)
-        {
-            await using var db = Context(Tech, justBeforeSaving);
-            var now = await db.EvidenceStorageLocations.AsNoTracking().SingleAsync(l => l.Id == location);
-            await new UpdateEvidenceLocationHandler(db, Tech).Handle(new UpdateEvidenceLocationCommand(
-                location, code, now.Name, now.Kind, now.IsTemporary, now.Address, now.SortOrder, now.Version), CancellationToken.None);
-        }
         var count = (await OpenAsync(Tech, EvidenceInventoryKind.Inventory, room.Main)).Id;
 
         // The scan saved first: the change of the code, which found it unused, is told that something changed, and then that it is used.
@@ -941,6 +971,7 @@ public sealed class SqliteEvidenceInventoryTests : IDisposable
     [Fact] public Task Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count() => _scenarios.Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count();
     [Fact] public Task An_act_that_was_set_aside_or_left_the_item_in_place_does_not_explain_a_missing_item() => _scenarios.An_act_that_was_set_aside_or_left_the_item_in_place_does_not_explain_a_missing_item();
     [Fact] public Task A_correction_that_takes_an_item_out_of_the_room_is_handling_it() => _scenarios.A_correction_that_takes_an_item_out_of_the_room_is_handling_it();
+    [Fact] public Task A_code_never_changes_while_its_label_is_printed() => _scenarios.A_code_never_changes_while_its_label_is_printed();
     [Fact] public Task A_code_never_changes_while_a_scan_uses_it_for_the_first_time() => _scenarios.A_code_never_changes_while_a_scan_uses_it_for_the_first_time();
     [Fact] public Task A_location_being_counted_does_not_move() => _scenarios.A_location_being_counted_does_not_move();
     [Fact] public Task A_line_a_closed_count_and_what_a_count_is_never_change() => _scenarios.A_line_a_closed_count_and_what_a_count_is_never_change();
@@ -992,6 +1023,7 @@ public sealed class PostgresEvidenceInventoryTests : IDisposable
     [PostgresFact] public Task Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count() => _scenarios!.Two_people_scanning_at_once_are_both_recorded_and_a_scan_never_joins_a_closed_count();
     [PostgresFact] public Task An_act_that_was_set_aside_or_left_the_item_in_place_does_not_explain_a_missing_item() => _scenarios!.An_act_that_was_set_aside_or_left_the_item_in_place_does_not_explain_a_missing_item();
     [PostgresFact] public Task A_correction_that_takes_an_item_out_of_the_room_is_handling_it() => _scenarios!.A_correction_that_takes_an_item_out_of_the_room_is_handling_it();
+    [PostgresFact] public Task A_code_never_changes_while_its_label_is_printed() => _scenarios!.A_code_never_changes_while_its_label_is_printed();
     [PostgresFact] public Task A_code_never_changes_while_a_scan_uses_it_for_the_first_time() => _scenarios!.A_code_never_changes_while_a_scan_uses_it_for_the_first_time();
     [PostgresFact] public Task A_location_being_counted_does_not_move() => _scenarios!.A_location_being_counted_does_not_move();
     [PostgresFact] public Task A_line_a_closed_count_and_what_a_count_is_never_change() => _scenarios!.A_line_a_closed_count_and_what_a_count_is_never_change();

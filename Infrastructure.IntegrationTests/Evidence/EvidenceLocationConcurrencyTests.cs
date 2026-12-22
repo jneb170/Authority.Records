@@ -4,9 +4,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Evidence.Locations;
-using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
-using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Shared.Infrastructure.Persistence;
 
@@ -17,9 +15,9 @@ namespace Infrastructure.IntegrationTests.Evidence;
 /// PostgreSQL. Each scenario reads locations in one context (as a handler does before its save), changes the tree through a
 /// handler with another, then saves the first: the save must conflict rather than leave a cycle, a stale path or an active
 /// location under an inactive one. Each handler that reads a parent writes the parent's concurrency token, which is what makes
-/// the other side conflict; and a code taken between the check and the save is the code-taken refusal. A code changed while it is
-/// being used for the first time (a label printed, an item put in a location beneath it) conflicts too (PR 7a). The scenarios run as the
-/// tests of <see cref="SqliteEvidenceLocationConcurrencyTests"/> and <see cref="PostgresEvidenceLocationConcurrencyTests"/>.
+/// the other side conflict; and a code taken between the check and the save is the code-taken refusal. A code changed while an
+/// item is first put in a location beneath it conflicts too (PR 7a; a label printed or a scan at that moment is <see cref="EvidenceInventoryScenarios"/>'s).
+/// The scenarios run as the tests of <see cref="SqliteEvidenceLocationConcurrencyTests"/> and <see cref="PostgresEvidenceLocationConcurrencyTests"/>.
 /// </summary>
 public abstract class EvidenceLocationConcurrencyScenarios
 {
@@ -168,45 +166,6 @@ public abstract class EvidenceLocationConcurrencyScenarios
         Assert.Equal(EvidenceLocationRules.CodeTakenCode, refused.Code);
     }
 
-    public async Task A_label_printed_while_a_code_is_changed_conflicts_whichever_saves_first()
-    {
-        var room = await CreateAsync("ROOM", kind: EvidenceLocationKind.Room);
-        async Task PrintAsync(AppDbContext db, EvidenceStorageLocation location)
-        {
-            // As the label handler does it: the token of the location, and the output that names it.
-            db.TouchConcurrencyToken(location);
-            db.RecordOutputs.Add(RecordOutput.PrintOfSeveral(Jurisdiction, Agency, 2026, 1, RecordOutputs.EvidenceLocationLabels, RecordOutputs.Pdf,
-                RecordOutputSubject.EvidenceLocation, [location.Id], [(RecordOutputSubject.EvidenceLocation, location.Id)], Guid.NewGuid(),
-                new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc)));
-            await db.SaveChangesAsync();
-        }
-
-        // The label read before the code was changed: it would show the old code.
-        await using (var stale = CreateContext())
-        {
-            var staleRoom = await stale.EvidenceStorageLocations.SingleAsync(l => l.Id == room);
-            await using (var db = CreateContext())
-                await new UpdateEvidenceLocationHandler(db, Tenant).Handle(
-                    new UpdateEvidenceLocationCommand(room, "ROOM-1", "ROOM", EvidenceLocationKind.Room, false, null, 0, await VersionAsync(room)), CancellationToken.None);
-            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => PrintAsync(stale, staleRoom));
-        }
-
-        // The change read before the label was printed: it would leave a label with a code the location no longer has.
-        await using var late = CreateContext();
-        var lateRoom = await late.EvidenceStorageLocations.SingleAsync(l => l.Id == room);
-        Assert.False(await EvidenceLocationRules.CodeUsedAsync(late, Agency, lateRoom, CancellationToken.None));
-        await using (var db = CreateContext())
-            await PrintAsync(db, await db.EvidenceStorageLocations.SingleAsync(l => l.Id == room));
-        lateRoom.Update("ROOM-2", "ROOM", EvidenceLocationKind.Room, false, null, 0, codeUsed: false);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => late.SaveChangesAsync());
-
-        // And from then on the code is fixed.
-        await using var after = CreateContext();
-        var refused = await Assert.ThrowsAsync<DomainException>(async () => await new UpdateEvidenceLocationHandler(after, Tenant).Handle(
-            new UpdateEvidenceLocationCommand(room, "ROOM-2", "ROOM", EvidenceLocationKind.Room, false, null, 0, await VersionAsync(room)), CancellationToken.None));
-        Assert.Equal(EvidenceStorageLocation.CodeUsedCode, refused.Code);
-    }
-
     public async Task A_change_of_a_code_conflicts_with_a_first_use_of_a_location_beneath_it()
     {
         // An act in the shelf keeps the room's code in its path, and writes the shelf's token only.
@@ -260,7 +219,6 @@ public sealed class SqliteEvidenceLocationConcurrencyTests : IDisposable
     [Fact] public Task A_lost_save_is_answered_as_a_stale_version() => _scenarios.A_lost_save_is_answered_as_a_stale_version();
     [Fact] public Task A_code_taken_between_the_check_and_the_save_is_the_code_taken_refusal() => _scenarios.A_code_taken_between_the_check_and_the_save_is_the_code_taken_refusal();
     [Fact] public Task The_descendant_query_finds_the_whole_subtree_and_nothing_beside_it() => _scenarios.The_descendant_query_finds_the_whole_subtree_and_nothing_beside_it();
-    [Fact] public Task A_label_printed_while_a_code_is_changed_conflicts_whichever_saves_first() => _scenarios.A_label_printed_while_a_code_is_changed_conflicts_whichever_saves_first();
     [Fact] public Task A_change_of_a_code_conflicts_with_a_first_use_of_a_location_beneath_it() => _scenarios.A_change_of_a_code_conflicts_with_a_first_use_of_a_location_beneath_it();
 
     public void Dispose() => _connection.Dispose();
@@ -297,7 +255,6 @@ public sealed class PostgresEvidenceLocationConcurrencyTests : IDisposable
     [PostgresFact] public Task A_lost_save_is_answered_as_a_stale_version() => _scenarios!.A_lost_save_is_answered_as_a_stale_version();
     [PostgresFact] public Task A_code_taken_between_the_check_and_the_save_is_the_code_taken_refusal() => _scenarios!.A_code_taken_between_the_check_and_the_save_is_the_code_taken_refusal();
     [PostgresFact] public Task The_descendant_query_finds_the_whole_subtree_and_nothing_beside_it() => _scenarios!.The_descendant_query_finds_the_whole_subtree_and_nothing_beside_it();
-    [PostgresFact] public Task A_label_printed_while_a_code_is_changed_conflicts_whichever_saves_first() => _scenarios!.A_label_printed_while_a_code_is_changed_conflicts_whichever_saves_first();
     [PostgresFact] public Task A_change_of_a_code_conflicts_with_a_first_use_of_a_location_beneath_it() => _scenarios!.A_change_of_a_code_conflicts_with_a_first_use_of_a_location_beneath_it();
 
     public void Dispose() => _database?.Dispose();
