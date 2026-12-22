@@ -179,6 +179,8 @@ public partial class AppDbContext : DbContext, IApplicationDbContext
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceInventory>();
     public DbSet<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine> EvidenceInventoryLines
         => Set<Modules.Records.Domain.Entities.Evidence.EvidenceInventoryLine>();
+    public DbSet<Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference> DigitalEvidenceReferences
+        => Set<Modules.Records.Domain.Entities.Evidence.DigitalEvidenceReference>();
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<Personnel> Personnel => Set<Personnel>();
     public DbSet<AgencySequenceCounter> AgencySequenceCounters => Set<AgencySequenceCounter>();

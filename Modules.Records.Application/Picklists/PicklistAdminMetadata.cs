@@ -101,6 +101,8 @@ public static class PicklistAdminMetadata
         PicklistTypes.EvidencePackaging => "How an item of evidence is packaged when it is submitted: bags, envelopes, boxes, tamper-evident bags.",
         PicklistTypes.EvidenceExternalParty => "Outside parties evidence is handed to: crime laboratories, courts, prosecutors, other agencies.",
         PicklistTypes.EvidenceCheckoutPurpose => "Why an item of evidence is checked out of storage: laboratory analysis, court, an interview.",
+        PicklistTypes.DigitalEvidenceSystem => "Systems that hold recordings and photographs an incident names by their id: body-worn camera, in-car video, interview room, phone extraction. The DigitalEvidenceLinkTemplates setting gives each its address, so the id becomes a link.",
+        PicklistTypes.DigitalEvidenceCategory => "What a recording named on an incident shows: an arrest, a traffic stop, use of force, an interview. Match your camera system's own categories where you can.",
         PicklistTypes.AttachmentType => "What a file attached to a record is: a photograph, a scanned document, a signed statement. Required on every attachment unless the AttachmentTypeRequired setting is off.",
         _ => "Additional configurable dropdown values used across records."
     };
@@ -125,7 +127,7 @@ public static class PicklistAdminMetadata
             or PicklistTypes.DrugMeasurement or PicklistTypes.GunType or PicklistTypes.GunMake or PicklistTypes.ArticleType
             => "mpi",
         PicklistTypes.EvidenceCategory or PicklistTypes.EvidencePackaging or PicklistTypes.EvidenceExternalParty
-            or PicklistTypes.EvidenceCheckoutPurpose
+            or PicklistTypes.EvidenceCheckoutPurpose or PicklistTypes.DigitalEvidenceSystem or PicklistTypes.DigitalEvidenceCategory
             => "evidence",
         PicklistTypes.ArrestType or PicklistTypes.Court or PicklistTypes.ViolationSourceType or PicklistTypes.ViolationGroup
             or PicklistTypes.SpeedBand or PicklistTypes.MovementViolation or PicklistTypes.ParkingViolation

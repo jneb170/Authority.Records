@@ -764,6 +764,16 @@ internal static partial class AuditLogEntryFactory
                 Truncate($"Evidence {count.Kind.ToLowerInvariant()} {count.Change.ToLowerInvariant()} ({count.Expected} items expected){outcome}.", AuditMessageMaxLength));
         }
 
+        // A recording another system holds, named on an incident (1.11, D22): the system and what it shows. Never the system's id for
+        // it, its hash or why it was withdrawn (the spec's "What rows hold"). The incident is in the row's payload, so the row is
+        // withheld with it.
+        if (domainEvent is DigitalEvidenceReferenceChangedDomainEvent digital)
+        {
+            return new AuditLogMetadata(digital.Change == DigitalEvidenceReferenceChanges.Withdrawn ? "Warning" : "Information",
+                "DigitalEvidenceReference", digital.Change,
+                Truncate($"Digital evidence reference {digital.Change.ToLowerInvariant()} ({digital.SystemCode}, {digital.CategoryCode}).", AuditMessageMaxLength));
+        }
+
         if (domainEvent is ShiftChangedDomainEvent shift)
         {
             return new AuditLogMetadata("Information", "Shift", shift.Change,

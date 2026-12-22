@@ -1,0 +1,251 @@
+using Infrastructure.IntegrationTests.MasterIndices;
+using Microsoft.EntityFrameworkCore;
+using Modules.Records.Application.Evidence.DigitalEvidence;
+using Modules.Records.Application.Evidence.Locations;
+using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Release.Pseudonyms;
+using Modules.Records.Application.Restrictions;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Exceptions;
+using Modules.Records.Domain.Entities;
+using ValidationException = FluentValidation.ValidationException;
+using Permissions = Modules.Records.Application.Abstractions.Permissions;
+
+namespace Infrastructure.IntegrationTests.Evidence;
+
+/// <summary>
+/// Digital evidence references (roadmap 1.11 PR 8, D22) through the real pipeline and query filters on SQLite: which incidents take
+/// one, by status, review and scope; the same recording named twice; what a withdrawal keeps and shows; that another agency's
+/// incident, a restricted one and a reference of another incident all read as not found; what an id or a reason that names a victim
+/// with a pseudonym shows; and that no change row holds an id, a hash or a reason. Two adds at the same moment are
+/// <c>PostgresDigitalEvidenceTests</c>'s; permissions and antiforgery over HTTP are <c>DigitalEvidenceApiTests</c>'s.
+/// </summary>
+public sealed class DigitalEvidenceReferenceTests : MasterIndexHarness
+{
+    private const string Hash = "9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08";
+    private static readonly DateTime Captured = new(2026, 11, 20, 3, 15, 0, DateTimeKind.Utc);
+
+    private static readonly IReadOnlySet<string> Holder = new HashSet<string>(Permissions.Agency);
+    private static readonly IReadOnlySet<string> WithoutPseudonyms = Permissions.Agency.Where(p => p != Permissions.RecordsPseudonym).ToHashSet();
+
+    public DigitalEvidenceReferenceTests()
+    {
+        UserNames[UserA] = "Officer Quill";
+        UserNames[UserB] = "Sgt. Price";
+    }
+
+    private async Task<Guid> ReportAsync()
+    {
+        await Send(new SeedEvidenceDefaultsCommand()); // the two picklists; nothing the second time
+        return await CreateIncidentAsync();
+    }
+
+    private Task<Guid> AddAsync(Guid incidentId, string externalId = "AX-2026-0001", string system = "BodyWornCamera", string category = "Arrest",
+        DateTime? capturedAt = null, string? sha256 = null) =>
+        Send(new AddDigitalEvidenceReferenceCommand(incidentId, system, externalId, category, capturedAt ?? Captured, sha256));
+
+    private Task WithdrawAsync(Guid incidentId, Guid referenceId, string reason = "Wrong incident number typed.") =>
+        Send(new WithdrawDigitalEvidenceReferenceCommand(incidentId, referenceId, reason));
+
+    private Task<IReadOnlyList<DigitalEvidenceReferenceDto>> ReadAsync(Guid incidentId, bool includeWithdrawn = false) =>
+        Send(new GetDigitalEvidenceReferencesQuery(incidentId, includeWithdrawn));
+
+    private static async Task<string> RefusedAsync(Func<Task> act) => (await Assert.ThrowsAsync<DomainException>(act)).Code;
+
+    private static async Task NotFoundAsync(Func<Task> act, string what = "Incident record not found.") =>
+        Assert.Equal(what, (await Assert.ThrowsAsync<InvalidOperationException>(act)).Message);
+
+    /// <summary>Puts the report in a status past the review freeze, as its own commands would.</summary>
+    private async Task SetAsync(Guid incidentId, RecordStatus status)
+    {
+        await using var db = CreateDb();
+        await db.Incidents.Where(i => i.Id == incidentId).ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, status));
+    }
+
+    private async Task SetReviewAsync(Guid incidentId, string review)
+    {
+        await using var db = CreateDb();
+        await db.Incidents.Where(i => i.Id == incidentId).ExecuteUpdateAsync(u => u.SetProperty(i => i.ReviewStatus, review));
+    }
+
+    [Fact]
+    public async Task A_reference_is_read_with_who_named_it_in_the_order_it_was_captured()
+    {
+        var incident = await ReportAsync();
+        var later = await AddAsync(incident, "AX-2", capturedAt: Captured.AddHours(1));
+        ActAs(UserB, AgencyA);
+        var first = await AddAsync(incident, "  AX-1 ", category: "Pursuit", sha256: Hash);
+
+        var read = await ReadAsync(incident);
+
+        Assert.Equal([first, later], read.Select(r => r.Id));
+        Assert.Equal(("BodyWornCamera", "AX-1", false, "Pursuit"), (read[0].SystemCode, read[0].ExternalId, read[0].ExternalIdWithheld, read[0].CategoryCode));
+        Assert.Equal((Captured, Hash.ToLowerInvariant(), "Sgt. Price"), (read[0].CapturedAtUtc, read[0].Sha256, read[0].RecordedByName));
+        Assert.Equal((null, "Officer Quill", null), (read[1].Sha256, read[1].RecordedByName, read[1].WithdrawnAtUtc));
+        // No template is set, so nothing is linked.
+        Assert.All(read, r => Assert.Null(r.Link));
+    }
+
+    [Fact]
+    public async Task A_reference_is_added_and_withdrawn_whatever_the_reports_status_but_voided()
+    {
+        var incident = await ReportAsync();
+        var number = 0;
+        foreach (var status in Enum.GetValues<RecordStatus>().Where(s => s != RecordStatus.Voided))
+        {
+            await SetAsync(incident, status);
+            await WithdrawAsync(incident, await AddAsync(incident, $"AX-{++number}"));
+        }
+        // The owner's ruling of 22 December 2026: also while the report waits for review, and once it is approved.
+        foreach (var review in new[] { ReviewStatuses.Pending, ReviewStatuses.Approved })
+        {
+            await SetReviewAsync(incident, review);
+            await WithdrawAsync(incident, await AddAsync(incident, $"AX-{++number}"));
+        }
+
+        var kept = await AddAsync(incident, "AX-KEPT");
+        await SetAsync(incident, RecordStatus.Voided);
+
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() => AddAsync(incident, "AX-LATE"));
+        await Assert.ThrowsAnyAsync<InvalidOperationException>(() => WithdrawAsync(incident, kept));
+        Assert.Equal(kept, Assert.Single(await ReadAsync(incident)).Id);
+        Assert.Equal(number + 1, (await ReadAsync(incident, includeWithdrawn: true)).Count);
+    }
+
+    [Fact]
+    public async Task Naming_a_recording_changes_neither_the_reports_version_nor_its_authors()
+    {
+        var incident = await ReportAsync();
+        await SetReviewAsync(incident, ReviewStatuses.Pending);
+        await using var before = CreateDb();
+        var was = await before.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident);
+
+        ActAs(UserB, AgencyA);
+        await WithdrawAsync(incident, await AddAsync(incident));
+
+        await using var after = CreateDb();
+        var now = await after.Incidents.AsNoTracking().SingleAsync(i => i.Id == incident);
+        Assert.Equal((was.ContentVersion, was.ReviewStatus, was.ModifiedAt), (now.ContentVersion, now.ReviewStatus, now.ModifiedAt));
+        Assert.False(await after.IncidentContributors.AnyAsync(c => c.IncidentId == incident && c.UserId == UserB));
+    }
+
+    [Fact]
+    public async Task The_same_id_in_the_same_system_is_refused_while_in_force_and_taken_again_once_withdrawn()
+    {
+        var incident = await ReportAsync();
+        var first = await AddAsync(incident, "AX-1");
+
+        Assert.Equal("digital-evidence.duplicate", await RefusedAsync(() => AddAsync(incident, " AX-1 ", category: "Search")));
+        // Another system's id, an id that differs in case, and the same recording on another incident are others.
+        await AddAsync(incident, "AX-1", system: "InCarVideo");
+        await AddAsync(incident, "ax-1");
+        await AddAsync(await CreateIncidentAsync(), "AX-1");
+
+        await WithdrawAsync(incident, first);
+        var again = await AddAsync(incident, "AX-1", category: "Search");
+        Assert.Equal([first, again], (await ReadAsync(incident, includeWithdrawn: true)).Where(r => r.SystemCode == "BodyWornCamera" && r.ExternalId == "AX-1").Select(r => r.Id));
+    }
+
+    [Fact]
+    public async Task A_withdrawn_reference_is_kept_with_who_when_and_why_and_is_withdrawn_once()
+    {
+        var incident = await ReportAsync();
+        var reference = await AddAsync(incident);
+        ActAs(UserB, AgencyA);
+        await WithdrawAsync(incident, reference, "  Belongs to 26-1002.  ");
+
+        Assert.Equal("digital-evidence.withdrawn", await RefusedAsync(() => WithdrawAsync(incident, reference)));
+        Assert.Empty(await ReadAsync(incident));
+        var kept = Assert.Single(await ReadAsync(incident, includeWithdrawn: true));
+        Assert.Equal((reference, "AX-2026-0001", "Officer Quill"), (kept.Id, kept.ExternalId, kept.RecordedByName));
+        Assert.Equal((UserB, "Sgt. Price", "Belongs to 26-1002."), (kept.WithdrawnByUserId, kept.WithdrawnByName, kept.WithdrawalReason));
+        Assert.NotNull(kept.WithdrawnAtUtc);
+    }
+
+    [Fact]
+    public async Task What_is_not_on_the_agencys_lists_or_not_readable_is_refused()
+    {
+        var incident = await ReportAsync();
+
+        Assert.Equal("digital-evidence.system", await RefusedAsync(() => AddAsync(incident, system: "NoSuchSystem")));
+        Assert.Equal("digital-evidence.category", await RefusedAsync(() => AddAsync(incident, category: "GeneralEvidence"))); // the property room's list
+        await Assert.ThrowsAsync<ValidationException>(() => AddAsync(incident, "https://evidence.example.com/AX-1\u202E"));
+        await Assert.ThrowsAsync<ValidationException>(() => AddAsync(incident, new string('A', 101)));
+        await Assert.ThrowsAsync<ValidationException>(() => AddAsync(incident, capturedAt: DateTime.UtcNow.AddHours(1)));
+        await Assert.ThrowsAsync<ValidationException>(() => AddAsync(incident, sha256: "abc"));
+        await Assert.ThrowsAsync<ValidationException>(async () => await WithdrawAsync(incident, await AddAsync(incident), "no"));
+
+        Assert.Single(await ReadAsync(incident, includeWithdrawn: true));
+    }
+
+    [Fact]
+    public async Task Another_agencys_incident_a_restricted_one_and_another_incidents_reference_are_not_found()
+    {
+        var incident = await ReportAsync();
+        var reference = await AddAsync(incident);
+        var other = await CreateIncidentAsync();
+
+        await NotFoundAsync(() => WithdrawAsync(other, reference), "Digital evidence reference not found.");
+
+        ActAs(UserB, AgencyB);
+        await NotFoundAsync(() => ReadAsync(incident));
+        await NotFoundAsync(() => AddAsync(incident, "AX-9"));
+        await NotFoundAsync(() => WithdrawAsync(incident, reference));
+
+        ActAs(UserA, AgencyA);
+        ActWith(Holder);
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Incident, incident, RestrictionCategories.Sensitive, "Informant."));
+        ActAs(UserB, AgencyA);
+        ActWith(Holder.Where(p => p != Permissions.RestrictedSensitive).ToHashSet());
+        await NotFoundAsync(() => ReadAsync(incident));
+        await NotFoundAsync(() => AddAsync(incident, "AX-9"));
+        await NotFoundAsync(() => WithdrawAsync(incident, reference));
+        await using var db = CreateDb();
+        Assert.Null((await db.DigitalEvidenceReferences.IgnoreQueryFilters().AsNoTracking().SingleAsync()).WithdrawnAtUtc);
+    }
+
+    [Fact]
+    public async Task An_id_that_names_a_victim_with_a_pseudonym_is_withheld_from_a_user_who_may_not_see_the_name()
+    {
+        ActWith(Holder);
+        var incident = await ReportAsync();
+        var victim = await CreateNameAsync("Pseudovictim", "Alma", new DateTime(1980, 6, 1));
+        var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim,
+            await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
+        await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await AddAsync(incident, "AX-1");
+        await AddAsync(incident, "PSEUDOVICTIM_ALMA-0012.mp4", capturedAt: Captured.AddMinutes(1));
+        await WithdrawAsync(incident, await AddAsync(incident, "AX-3", capturedAt: Captured.AddMinutes(2)), "Alma Pseudovictim is not on this one.");
+
+        var full = await ReadAsync(incident, includeWithdrawn: true);
+        Assert.Equal(["AX-1", "PSEUDOVICTIM_ALMA-0012.mp4", "AX-3"], full.Select(r => r.ExternalId));
+        Assert.All(full, r => Assert.False(r.ExternalIdWithheld));
+        Assert.Equal("Alma Pseudovictim is not on this one.", full[2].WithdrawalReason);
+
+        ActWith(WithoutPseudonyms);
+        var screened = await ReadAsync(incident, includeWithdrawn: true);
+        Assert.Equal([("AX-1", false), (null, true), ("AX-3", false)], screened.Select(r => (r.ExternalId, r.ExternalIdWithheld)));
+        Assert.DoesNotContain("Pseudovictim", screened[2].WithdrawalReason, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("A.B.", screened[2].WithdrawalReason);
+    }
+
+    [Fact]
+    public async Task Each_change_row_names_the_incident_and_holds_no_id_hash_or_reason()
+    {
+        var incident = await ReportAsync();
+        var reference = await AddAsync(incident, "AX-SECRET-77", sha256: Hash);
+        await WithdrawAsync(incident, reference, "Typed for Jane Roe.");
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.IgnoreQueryFilters().AsNoTracking().Where(r => r.AggregateId == reference).ToListAsync();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, r =>
+        {
+            var text = r.Payload + r.Message;
+            Assert.Contains(incident.ToString(), text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("AX-SECRET-77", text);
+            Assert.DoesNotContain(Hash, text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Jane Roe", text);
+        });
+    }
+}
