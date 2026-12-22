@@ -300,31 +300,32 @@ public sealed class CourtOrderExecutorRefusalTests : CourtOrderExecutorHarness
         await db.EvidenceItems.IgnoreQueryFilters().Where(i => i.Id == item).ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, EvidenceStatus.Disposed));
     }
 
-    [Fact]
-    public async Task A_record_that_holds_evidence_in_custody_stays_until_the_evidence_is_dealt_with()
+    [Theory]
+    [InlineData(false)] // the incident's evidence, held for the arrest's prosecution through their link (1.11, D11): the hold would end with it
+    [InlineData(true)] // an item the arrest lists, taken in on another report (D26)
+    public async Task A_record_that_holds_evidence_in_custody_stays_until_the_evidence_is_dealt_with(bool listedOnTheArrest)
     {
-        // The incident's evidence is held for the arrest's prosecution through their link (1.11, D11): the hold would end with it.
-        var linked = await WithoutTextArrestAsync();
-        var forIt = await EvidenceAsync(linked.IncidentId, (InvolvementOwnerTypes.Incident, linked.IncidentId));
-        var linkedOrder = await ConfirmedAsync((CourtOrders.ArrestRecord, linked.ArrestId));
-        Assert.EndsWith("Line 1: " + HoldsEvidence, await LineRefusedAsync(linkedOrder), StringComparison.Ordinal);
+        var r = await WithoutTextArrestAsync();
+        var takenInOn = r.IncidentId;
+        if (listedOnTheArrest)
+        {
+            takenInOn = await CreateIncidentAsync();
+            await WithoutTextAsync(takenInOn);
+        }
+        var item = listedOnTheArrest
+            ? await EvidenceAsync(takenInOn, (InvolvementOwnerTypes.Incident, takenInOn), (InvolvementOwnerTypes.Arrest, r.ArrestId))
+            : await EvidenceAsync(takenInOn, (InvolvementOwnerTypes.Incident, takenInOn));
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
 
-        // An item the arrest lists, taken in on another report (D26).
-        var lists = await WithoutTextArrestAsync("AR-26-CO2", "Fennimore", "Fenn");
-        var elsewhere = await CreateIncidentAsync();
-        await WithoutTextAsync(elsewhere);
-        var listed = await EvidenceAsync(elsewhere, (InvolvementOwnerTypes.Arrest, lists.ArrestId), (InvolvementOwnerTypes.Incident, elsewhere));
-        var listsOrder = await ConfirmedAsync((CourtOrders.ArrestRecord, lists.ArrestId));
-        Assert.EndsWith("Line 1: " + HoldsEvidence, await LineRefusedAsync(listsOrder), StringComparison.Ordinal);
+        Assert.EndsWith("Line 1: " + HoldsEvidence, await LineRefusedAsync(orderId), StringComparison.Ordinal);
 
-        await DisposedAsync(forIt);
-        await DisposedAsync(listed);
-        await CarryOutAsync(linkedOrder);
-        await CarryOutAsync(listsOrder);
+        await DisposedAsync(item);
+        await CarryOutAsync(orderId);
         await using var db = CreateDb();
         Assert.Empty(await db.Arrests.IgnoreQueryFilters().ToListAsync());
-        Assert.Equal(2, await db.EvidenceItems.IgnoreQueryFilters().CountAsync());
-        Assert.Equal(2, await db.PropertyInvolvements.IgnoreQueryFilters().CountAsync()); // the arrest's own entry went with it
+        Assert.Equal(item, (await db.EvidenceItems.IgnoreQueryFilters().SingleAsync()).Id);
+        // The other report still lists the item; the arrest's own entry went with it.
+        Assert.Equal(takenInOn, (await db.PropertyInvolvements.IgnoreQueryFilters().SingleAsync()).OwnerId);
     }
 
     [Fact]

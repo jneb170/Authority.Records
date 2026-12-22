@@ -215,6 +215,8 @@ public sealed class ReadToDecideCoverageTests
             ["CourtOrderRegister/CourtOrderCarryOut.cs"] = (2,
                 "The person of each arrest and citation the order takes away: whose filings and waiting proposals go with it. "
                 + "Nothing of it goes out: a refusal names the line and never the record (D25)."),
+            ["CourtOrderRegister/CourtOrderEvidence.cs"] = (1,
+                "Which incident a case on the order is about: whether its evidence is held refuses the order, and nothing of either goes out."),
             ["CourtOrderRegister/CourtOrderReturnPackage.cs"] = (7,
                 "An incident's case, printed only when the clerk can open it, and how many of the records are deleted: the package "
                 + "is refused, with the count alone."),
