@@ -7,14 +7,18 @@ using Modules.Records.Domain.Common;
 namespace Shared.Infrastructure.Persistence;
 
 /// <summary>
-/// Copies seven of the region's values, once, from their columns of <see cref="JurisdictionConfiguration"/> to rows of
+/// Copies seven of the region's values, once, from their old columns of <c>JurisdictionConfigurations</c> to rows of
 /// <c>JurisdictionSettings</c> (roadmap 3.11 PR 4a, D12 and D14): the four shortcuts, name auto-linking and the two close
 /// rules that are read. The Maps key stays a column (D13), and <c>MustCloseArrestsBeforeIncidentClose</c>, which nothing
 /// reads, is not moved.
 /// <para>
+/// The columns are no longer in the model (PR 4b-1), so they are read by SQL, for an installation that comes here from a
+/// version before PR 4a. PR 4b-2, which drops them, takes this step away.
+/// </para>
+/// <para>
 /// A row is written only for a value that differs from the product's default (D36), so a region that chose nothing has no
 /// row. A shortcut is copied exactly as stored, rules or no rules, because it is the one its officers press today. The
-/// columns are not touched: the previous image reads them, and until PR 4b both are written.
+/// columns are not touched.
 /// </para>
 /// <para>
 /// Unlike the other one-time steps, a failure stops the start (<see cref="OneTimeDataStep"/>, <c>required</c>). Every reader
@@ -46,7 +50,11 @@ public static class RegionSettingsCopy
     /// <summary>Adds the rows to the context; the caller saves.</summary>
     internal static async Task CopyAsync(AppDbContext db, ILogger logger, CancellationToken cancellationToken)
     {
-        foreach (var config in await db.JurisdictionConfigurations.AsNoTracking().ToListAsync(cancellationToken))
+        // The tests' SQLite is built from the model, which never gives it the columns.
+        if (!db.Database.IsNpgsql())
+            return;
+
+        foreach (var config in await db.Database.SqlQueryRaw<OldColumns>(ReadOldColumns).ToListAsync(cancellationToken))
         {
             var values = Values(config);
             var rows = await RegionSettingRows.LoadAsync(db, config.JurisdictionId, values.Select(v => v.Key).ToList(), cancellationToken);
@@ -66,7 +74,18 @@ public static class RegionSettingsCopy
         }
     }
 
-    private static IReadOnlyList<(string Key, string? Value)> Values(JurisdictionConfiguration config) =>
+    private const string ReadOldColumns =
+        """
+        SELECT "JurisdictionId", "HotkeyNew", "HotkeyModify", "HotkeySave", "HotkeyRelease",
+               "AutoLinkNamesOnDefinitiveIdentifier", "MustCloseAllArrests", "MustCloseAllCitations"
+        FROM "JurisdictionConfigurations"
+        """;
+
+    private sealed record OldColumns(
+        Guid JurisdictionId, string? HotkeyNew, string? HotkeyModify, string? HotkeySave, string? HotkeyRelease,
+        bool AutoLinkNamesOnDefinitiveIdentifier, bool MustCloseAllArrests, bool MustCloseAllCitations);
+
+    private static IReadOnlyList<(string Key, string? Value)> Values(OldColumns config) =>
     [
         (ConfigurationKeys.HotkeyNew, config.HotkeyNew),
         (ConfigurationKeys.HotkeyModify, config.HotkeyModify),
