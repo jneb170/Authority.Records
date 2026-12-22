@@ -1,7 +1,7 @@
 // The attachments section mounted with the API replaced (roadmap 1.8, PR 6): permissions decide the actions, withheld
 // and removed files, the browser's hints before anything is sent, the server's problem on its field, and an axe check.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
@@ -16,6 +16,9 @@ const mock = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   restore: vi.fn(),
+  read: vi.fn(),
+  clear: vi.fn(),
+  unclear: vi.fn(),
   content: vi.fn(),
   download: vi.fn(),
   types: vi.fn(),
@@ -34,6 +37,9 @@ vi.mock('../api/attachments', async (original) => {
     updateAttachment: mock.update,
     removeAttachment: mock.remove,
     restoreAttachment: mock.restore,
+    readAttachment: mock.read,
+    clearAttachment: mock.clear,
+    unclearAttachment: mock.unclear,
     readAttachmentContent: mock.content,
     downloadAttachment: mock.download,
   };
@@ -553,5 +559,233 @@ describe('editing the details', () => {
       }),
     );
     expect(await screen.findByText('The details of INC-A1 were saved.')).toBeInTheDocument();
+  });
+});
+
+describe('a name, whose list leaves files out (PR 6b, the ruling of 21 December 2026)', () => {
+  const name: Partial<AttachmentOwner> = {
+    route: 'names',
+    id: 'n1',
+    noun: 'name',
+    sharedIndex: true,
+    leavesFilesOut: true,
+  };
+  const addTo = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a file' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a file to this name' });
+    await userEvent.upload(
+      dialog.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement,
+      imageFile(),
+    );
+    const warned = within(dialog).queryByText('You will not be able to open this file');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Add file/ }));
+    return { warned };
+  };
+
+  it('says the same of every upload, withheld or not, and never warns, so nothing tells a protected victim', async () => {
+    const pages: string[] = [];
+    for (const added of [
+      file({ id: 'n', reference: 'NAME-A1', title: 'door' }),
+      file({ ...withheldFile, id: 'n', reference: 'NAME-A7' }),
+    ]) {
+      mock.list.mockResolvedValue(answer([]));
+      mock.upload.mockResolvedValue(added);
+      const { container } = show(name);
+      expect((await addTo()).warned).toBeNull();
+      expect(await screen.findByText('“door” added.')).toBeInTheDocument();
+      pages.push(container.textContent);
+      cleanup();
+    }
+    expect(pages[1]).toBe(pages[0]);
+    expect(pages[1]).not.toMatch(/withheld|victim|pseudonym|NAME-A/i);
+  });
+
+  it('claims only what it shows when the list is empty, and says whose the files are', async () => {
+    mock.list.mockResolvedValue(answer([]));
+    show(name);
+    expect(await screen.findByText('No files to show on this name.')).toBeInTheDocument();
+    expect(screen.getByText(/your agency’s own\. Other agencies do not see them/)).toBeInTheDocument();
+    cleanup();
+    show({ route: 'vehicles', id: 'v1', noun: 'vehicle', sharedIndex: true });
+    expect(await screen.findByText('No files from your agency on this vehicle.')).toBeInTheDocument();
+  });
+
+  it('tells a holder of records.pseudonym that others are not shown the file, and offers no clearing', async () => {
+    mock.list.mockResolvedValue(
+      answer([file({ reference: 'NAME-A1', mayNameProtectedVictim: true, previousReference: 'NAME-A3' })]),
+    );
+    show(name, userWith('records.write', 'records.pseudonym'));
+    const entry = await screen.findByRole('article', { name: /NAME-A1/ });
+    expect(entry).toHaveTextContent(/are not shown this file/);
+    expect(entry).toHaveTextContent(/Earlier referenceNAME-A3/);
+    expect(within(entry).queryByRole('button', { name: /Clear/ })).toBeNull();
+  });
+
+  it('keeps the reference a merge gave from everyone else: a jump in the numbers could tell of files left out', async () => {
+    mock.list.mockResolvedValue(answer([file({ reference: 'NAME-A1', previousReference: 'NAME-A5' })]));
+    show(name);
+    expect(await screen.findByRole('article', { name: /NAME-A1/ })).not.toHaveTextContent(/NAME-A5|Earlier/);
+  });
+});
+
+describe('clearing a file of protected names (D13)', () => {
+  beforeEach(() => mock.read.mockResolvedValue(file()));
+
+  const holder = userWith('records.pseudonym');
+  const protectedFile = file({
+    mayNameProtectedVictim: true,
+    pseudonymsRecordedUpToUtc: '2026-12-09T10:00:00.1234567',
+  });
+  const cleared = file({ clearedAtUtc: '2026-12-11T15:00:00', clearedByName: 'Sgt. Ortiz' });
+
+  it('is offered to a holder outside Modify, on a file the server says can be cleared, and to nobody else', async () => {
+    mock.list.mockResolvedValue(
+      answer([
+        protectedFile,
+        // An arrest's: protected, but never cleared.
+        file({ id: 'a3', reference: 'INC-A3', mayNameProtectedVictim: true }),
+        file({ ...protectedFile, id: 'a4', reference: 'INC-A4', isRemoved: true }),
+        file({ id: 'a5', reference: 'INC-A5' }),
+      ]),
+    );
+    show({ isEditing: false }, holder);
+    expect(await screen.findByRole('button', { name: /^Clear INC-A1/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Clear/ })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Withdraw clearance/ })).toBeNull();
+    cleanup();
+    show({}, writer);
+    await screen.findByRole('article', { name: /INC-A1/ });
+    expect(screen.queryByRole('button', { name: /^Clear/ })).toBeNull();
+  });
+
+  it('confirms with the pseudonyms the file showed when Clear was pressed, though the list is read again', async () => {
+    mock.list.mockResolvedValue(answer([protectedFile]));
+    mock.clear.mockResolvedValue(undefined);
+    const { client } = show({ isEditing: false }, holder);
+    await userEvent.click(await screen.findByRole('button', { name: /^Clear INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Clear INC-A1 of protected names?' });
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect((await axe(dialog)).violations).toEqual([]);
+    mock.list.mockResolvedValue(answer([file({ ...protectedFile, pseudonymsRecordedUpToUtc: '2026-12-12T10:00:00' })]));
+    await client.invalidateQueries();
+    mock.list.mockResolvedValue(answer([cleared]));
+    await userEvent.click(within(dialog).getByRole('button', { name: /Clear file/ }));
+    await waitFor(() => expect(mock.clear).toHaveBeenCalledWith('a1', '2026-12-09T10:00:00.1234567'));
+    expect(await screen.findByText(/File INC-A1 cleared\./)).toBeInTheDocument();
+    expect(await screen.findByText(/by Sgt\. Ortiz/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { name: /INC-A1/ })).toHaveFocus());
+  });
+
+  it('does not clear a file whose details changed after Clear was pressed', async () => {
+    mock.list.mockResolvedValue(answer([{ ...protectedFile, version: 1 }]));
+    const { client } = show({ isEditing: false }, holder);
+    await userEvent.click(await screen.findByRole('button', { name: /^Clear INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Clear INC-A1/ });
+    mock.list.mockResolvedValue(answer([{ ...protectedFile, version: 2, title: 'Statement of the victim' }]));
+    await client.invalidateQueries();
+    expect(await within(dialog).findByText('This file changed after you looked at it')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /Clear file/ })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(mock.clear).not.toHaveBeenCalled();
+  });
+
+  it('reads the file again before clearing, and does not clear one retitled since the list was read', async () => {
+    mock.list.mockResolvedValue(answer([protectedFile]));
+    mock.read.mockResolvedValue(file({ ...protectedFile, version: 4, title: 'Statement of the victim' }));
+    show({ isEditing: false }, holder);
+    await userEvent.click(await screen.findByRole('button', { name: /^Clear INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Clear INC-A1/ });
+    await userEvent.click(within(dialog).getByRole('button', { name: /Clear file/ }));
+    expect(await within(dialog).findByText('This file changed after you looked at it')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /Clear file/ })).toBeNull();
+    expect(mock.clear).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing once the dialog is cancelled while the file is read again', async () => {
+    let answerRead: (a: Attachment) => void = () => undefined;
+    mock.list.mockResolvedValue(answer([protectedFile]));
+    mock.read.mockReturnValue(new Promise<Attachment>((resolve) => (answerRead = resolve)));
+    show({ isEditing: false }, holder);
+    await userEvent.click(await screen.findByRole('button', { name: /^Clear INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Clear INC-A1/ });
+    await userEvent.click(within(dialog).getByRole('button', { name: /Clear file/ }));
+    await waitFor(() => expect(mock.read).toHaveBeenCalled());
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(async () => {
+      answerRead(protectedFile);
+      await Promise.resolve();
+    });
+    expect(mock.clear).not.toHaveBeenCalled();
+    expect(screen.queryByText(/cleared\./)).toBeNull();
+  });
+
+  it('cannot be cancelled once sent, and shows a refusal that comes back', async () => {
+    let refuse: (e: unknown) => void = () => undefined;
+    mock.list.mockResolvedValue(answer([protectedFile]));
+    mock.clear.mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+    show({ isEditing: false }, holder);
+    await userEvent.click(await screen.findByRole('button', { name: /^Clear INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Clear INC-A1/ });
+    await userEvent.click(within(dialog).getByRole('button', { name: /Clear file/ }));
+    await waitFor(() => expect(mock.clear).toHaveBeenCalled());
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: /Clear INC-A1/ })).toBeInTheDocument();
+    refuse(new ApiProblem(500, { status: 500, detail: 'Something went wrong.' }));
+    expect(await within(dialog).findByText('Something went wrong.')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('takes no second confirmation after a pseudonym recorded meanwhile: the file is looked at again', async () => {
+    mock.list.mockResolvedValue(answer([protectedFile]));
+    mock.clear.mockRejectedValue(
+      new ApiProblem(422, { status: 422, code: 'attachment.clear.changed', detail: 'Another pseudonym was recorded.' }),
+    );
+    show({}, holder);
+    await userEvent.click(await screen.findByRole('button', { name: /^Clear INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Clear INC-A1/ });
+    const reads = mock.list.mock.calls.length;
+    await userEvent.click(within(dialog).getByRole('button', { name: /Clear file/ }));
+    expect(await within(dialog).findByText('Another pseudonym was recorded.')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /Clear file/ })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    await waitFor(() => expect(mock.list.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it('withdraws a clearance with a reason, and offers Clear again once a later pseudonym outdates it', async () => {
+    mock.list.mockResolvedValue(answer([cleared]));
+    mock.unclear.mockResolvedValue(undefined);
+    show({ isEditing: false }, holder);
+    await userEvent.click(await screen.findByRole('button', { name: /Withdraw clearance of INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Withdraw the clearance of INC-A1?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: /Withdraw clearance/ }));
+    expect(within(dialog).getByText(/at least 5 characters/)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Names her on page 2');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Withdraw clearance/ }));
+    await waitFor(() => expect(mock.unclear).toHaveBeenCalledWith('a1', 'Names her on page 2'));
+    expect(await screen.findByText('The clearance of INC-A1 was withdrawn.')).toBeInTheDocument();
+    cleanup();
+    mock.list.mockResolvedValue(answer([file({ ...protectedFile, clearedAtUtc: '2026-12-08T15:00:00' })]));
+    show({}, holder);
+    expect(await screen.findByText(/before the latest pseudonym on the report/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Clear INC-A1/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Withdraw clearance/ })).toBeNull();
+  });
+
+  it('says a new title withdraws the clearance before it is saved, and that the file is then withheld', async () => {
+    mock.list.mockResolvedValue(answer([cleared]));
+    mock.update.mockResolvedValue(withheldFile);
+    show({}, writer);
+    // Who cleared it is for those who may clear.
+    expect(await screen.findByRole('article', { name: /INC-A1/ })).not.toHaveTextContent(/Ortiz/);
+    await userEvent.click(screen.getByRole('button', { name: /Edit details of INC-A1/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit the details of INC-A1' });
+    expect(within(dialog).queryByText(/withdraws this file’s clearance/)).toBeNull();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Title/ }), ' (wide)');
+    expect(within(dialog).getByText(/withdraws this file’s clearance/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: /Save details/ }));
+    expect(await screen.findByText(/It is withheld from you again/)).toBeInTheDocument();
   });
 });

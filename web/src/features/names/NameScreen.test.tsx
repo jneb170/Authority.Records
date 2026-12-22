@@ -2,7 +2,7 @@
 // are replaced, so this checks what the screen shows from what the API returns.
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import type { Name } from './api';
@@ -56,6 +56,14 @@ vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings,
 // The pin (features/pins, tested there) shows as a marker: which records the screen offers it on.
 vi.mock('../pins/PinButton', () => ({
   PinButton: ({ recordId }: { recordId: string }) => <button type="button">Pin {recordId}</button>,
+}));
+// The files card is the shared section's, tested on its own (components/AttachmentsSection.test.tsx).
+vi.mock('../../components/AttachmentsSection', () => ({
+  AttachmentsSection: ({ owner }: { owner: { route: string; id: string; isEditing: boolean } }) => (
+    <p>
+      Files of {owner.route} {owner.id}, {owner.isEditing ? 'changeable' : 'read only'}
+    </p>
+  ),
 }));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => user,
@@ -212,6 +220,31 @@ describe('NameScreen', () => {
       '/app/names/22222222-2222-4222-8222-222222222222',
     );
     expect(screen.queryByRole('link', { name: /Merge with another name/ })).toBeNull();
+  });
+
+  it('shows the files outside Modify too, unchangeable while another user holds the lock, and not without records.read (1.8 PR 6b)', async () => {
+    show(base);
+    const files = await screen.findByRole('region', { name: 'Attachments' });
+    expect(files).toHaveTextContent(`Files of names ${base.id}, changeable`);
+    cleanup();
+    show({ ...base, isLocked: true, lockedByUserId: 'someone-else' } as Name);
+    expect(await screen.findByText(/^Files of names .*, read only$/)).toBeInTheDocument();
+    cleanup();
+    const saved = user.permissions;
+    user.permissions = saved.filter((p) => p !== 'records.read');
+    try {
+      show(base);
+      await screen.findByRole('heading', { level: 1 });
+      expect(screen.queryByRole('region', { name: 'Attachments' })).toBeNull();
+    } finally {
+      user.permissions = saved;
+    }
+  });
+
+  it('shows no files card on a name merged away: its files moved to the survivor (1.8 PR 6b)', async () => {
+    show({ ...base, mergedIntoNameId: '99999999-9999-4999-8999-999999999999', mergedIntoRecordNumber: 10009 } as Name);
+    await screen.findByText('This record was merged away');
+    expect(screen.queryByRole('region', { name: 'Attachments' })).toBeNull();
   });
 
   it('offers Merge, but not while another user holds the lock', async () => {

@@ -55,6 +55,14 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => undefined,
 }));
 vi.mock('../../api/agency', () => ({ useAgencySettings: () => ({ data: settings, error: null }) }));
+// The files card is the shared section's, tested on its own (components/AttachmentsSection.test.tsx).
+vi.mock('../../components/AttachmentsSection', () => ({
+  AttachmentsSection: ({ owner }: { owner: { route: string; id: string; isEditing: boolean } }) => (
+    <p>
+      Files of {owner.route} {owner.id}, {owner.isEditing ? 'changeable' : 'read only'}
+    </p>
+  ),
+}));
 vi.mock('../../auth/session', () => ({
   useCurrentUser: () => user,
   hasPermission: (u: typeof user, p: string) => u.permissions.includes(p),
