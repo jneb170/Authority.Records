@@ -15,7 +15,7 @@ Under `Modules.Records.Domain/`:
 | File | Lines | Members | What it is |
 |---|---|---|---|
 | `Entities/Location.cs` | 14-89 | `Location`, `JurisdictionId` (17), `RecordNumber` (20), `StreetAddress` (31), `Coordinates` (54), `CommonPlaceName` (57), `Address` (62), `LockedByAgencyId` (77) | Lockable aggregate of a jurisdiction, not an agency. Directions, street type, state, country: picklist ids. `Coordinates`: free text. |
-| `Entities/Location.cs` | 91-210 | `Location` (91), `UpdateDetails` (129), `AcquireLock` (173), `SoftDelete` (195), `Restore` (203) | **No factory**: a public constructor. It and `UpdateDetails` set every field (the latter under the lock) and raise `LocationCreatedDomainEvent` or `LocationDetailsUpdatedDomainEvent` (every field). |
+| `Entities/Location.cs` | 91-210 | `Location` (91), `UpdateDetails` (129), `AcquireLock` (173), `SoftDelete` (195), `Restore` (203) | `LocationFactory.Create` calls the public constructor. The constructor and `UpdateDetails` set every field (the latter under the lock) and raise `LocationCreatedDomainEvent` or `LocationDetailsUpdatedDomainEvent` (every field). |
 | `Common/HundredBlock.cs` | 19-146 | `Mask` (30), `WithoutUnit` (86), `BlockOf` (134) | "1200 block of N Main St"; no number: the street alone. |
 | `Entities/Incident.cs` | 46-362 | `LocationId` (47), `SetLocation` (354) | A report points at a location by id, no copy; `Arrest.cs` and `Citation.cs` have the same pair. A place's role on a report: `LocationInvolvement.cs`. |
 | `Entities/Name.cs` | 94-414 | `PrimaryLocationId` (94), `SecondaryLocationId` (97), `SetLocations` (383) | A person's addresses; dated ones in `NameAddress.cs`, an organization's premises among them (the `Premises` address type, always on: `PicklistItem.IsAlwaysOn`, roadmap 1.13 D7). |
@@ -95,7 +95,7 @@ What the remaining packets add (`Documents/build-packets/1.12-*.md`, one per PR)
 
 The Review pack of [audit and access](audit-access.md) also applies; its items are not repeated.
 
-- [ ] **One way in.** No factory: `new Location(` is in `CreateLocationHandler.Handle` and `AddLicenseAddressToNameHandler.Handle` only; no test fails on a third. A create rule (PR 2's kinds, PR 4's keys) covers both.
+- [ ] **One way in.** `CreateLocationHandler.Handle` and `AddLicenseAddressToNameHandler.Handle` create through `LocationFactory.Create`. The constructor stays public until 1.12 PR 2, so no test fails yet on a direct `new Location(`. A create rule (PR 2's kinds, PR 4's keys) covers both.
 - [ ] **Shared in the jurisdiction, never beyond.** `LocationApiTests.Locations_AreSharedAcrossTheJurisdictionsAgencies_ButNotWithAnotherJurisdiction`. An agency's own data (areas, hazard notes: D8, D17, D18) stays off the shared record: nothing enforces it yet (PRs 5, 7).
 - [ ] **Parent-id guard.** A query by a `LocationId` shows nothing of another agency's records (the location itself is jurisdiction-wide): `ParentIdQueryGuardTests.Every_parent_id_query_sent_with_another_agencys_ids_returns_nothing`.
 - [ ] **Records at a location are filtered as themselves**: `GetRecordRelationshipsHandler.LoadLocationAsync`; `RestrictedRecordSurfaceTests.The_map_shows_a_juvenile_reports_marker_only_to_those_who_qualify`. An area stamp is read only through its report (D20): no code yet (PR 6).
