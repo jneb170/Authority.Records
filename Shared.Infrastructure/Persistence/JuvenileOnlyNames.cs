@@ -12,13 +12,13 @@ namespace Shared.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A name is juvenile-only when it is on at least one incident, arrest or citation as a juvenile subject (its own part made
+/// A name is juvenile-only when it is on at least one incident, arrest, citation or field contact as a juvenile subject (its own part made
 /// the record Juvenile: a person in a restricting role, a NIBRS offender, the arrestee or defendant, or the arrestee of an
 /// arrest linked to the incident, under the juvenile age on the conduct date), and on every record it is on that is not
 /// deleted, it is such a subject. A name that is also a victim (a person on the report or a NIBRS victim), a witness or an
 /// adult subject on a live record is not. A deleted record never opens a name, and a deleted record where the name is a
 /// juvenile subject still counts as one. A place on a record is anything on it that names the person from the index: a
-/// person on the report, the arrestee or defendant, a NIBRS offender or victim, a property item's owner, a vehicle's
+/// person on the report or the field contact (roadmap 1.17, D18), the arrestee or defendant, a NIBRS offender or victim, a property item's owner, a vehicle's
 /// driver or owner, a case filing's defendant (on the case's incident). Records of every agency count: the index is shared
 /// (D29). Protection orders, warrants and the vehicle index name people too, but carry their own copy of the person and
 /// their own rules; they make no name visible or hidden here.
@@ -119,7 +119,7 @@ internal static class JuvenileOnlyNames
     }
 
     /// <summary>
-    /// The names on <paramref name="recordIds"/> (incidents, arrests, citations), deleted links included, and every name
+    /// The names on <paramref name="recordIds"/> (incidents, arrests, citations, field contacts), deleted links included, and every name
     /// with a row for one of them, read past every filter.
     /// </summary>
     private static async Task<HashSet<Guid>> NamesOnAsync(DbContext db, List<Guid> recordIds, CancellationToken cancellationToken)
@@ -137,6 +137,9 @@ internal static class JuvenileOnlyNames
         names.UnionWith((await db.Set<Incident>().IgnoreQueryFilters().AsNoTracking()
             .Where(i => recordIds.Contains(i.Id)).SelectMany(i => i.Victims)
             .Where(v => v.NameId != null).Select(v => v.NameId).ToListAsync(cancellationToken)).OfType<Guid>());
+        names.UnionWith((await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
+            .Where(c => recordIds.Contains(c.Id)).SelectMany(c => c.Persons)
+            .Where(p => p.NameId != null).Select(p => p.NameId).ToListAsync(cancellationToken)).OfType<Guid>());
         names.UnionWith((await db.Set<PropertyInvolvement>().IgnoreQueryFilters().AsNoTracking()
             .Where(p => recordIds.Contains(p.OwnerId) && p.OwnerNameId != null).Select(p => p.OwnerNameId).ToListAsync(cancellationToken)).OfType<Guid>());
         foreach (var v in await db.Set<VehicleInvolvement>().IgnoreQueryFilters().AsNoTracking()
@@ -195,7 +198,7 @@ internal static class JuvenileOnlyNames
         return families;
     }
 
-    /// <summary>Every place <paramref name="nameIds"/> are on an incident, arrest or citation, deleted records included, read past every filter.</summary>
+    /// <summary>Every place <paramref name="nameIds"/> are on an incident, arrest, citation or field contact, deleted records included, read past every filter.</summary>
     private static async Task<List<Appearance>> AppearancesAsync(DbContext db, List<Guid> nameIds, CancellationToken cancellationToken)
     {
         var restrictable = RestrictableRecordTypes.All.ToList();
@@ -227,6 +230,12 @@ internal static class JuvenileOnlyNames
                 .Select(v => new { NameId = v.NameId!.Value, v.IncidentId })
                 .ToListAsync(cancellationToken))
             .Select(v => new Appearance(v.NameId, RestrictableRecordTypes.Incident, v.IncidentId)));
+        found.AddRange((await db.Set<FieldContact>().IgnoreQueryFilters().AsNoTracking()
+                .SelectMany(c => c.Persons)
+                .Where(p => p.NameId != null && nameIds.Contains(p.NameId.Value))
+                .Select(p => new { NameId = p.NameId!.Value, p.FieldContactId })
+                .ToListAsync(cancellationToken))
+            .Select(p => new Appearance(p.NameId, RestrictableRecordTypes.FieldContact, p.FieldContactId)));
         // A property item's owner, a vehicle's driver or owner on a report, and a filing's defendant (the case's incident):
         // a record its reader sees shows them, so they count as a place on it.
         found.AddRange((await db.Set<PropertyInvolvement>().IgnoreQueryFilters().AsNoTracking()

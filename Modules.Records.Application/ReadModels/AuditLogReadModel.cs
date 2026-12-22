@@ -73,7 +73,7 @@ public sealed class AuditLogReadModel
     public int? SubjectCount { get; private set; }
 
     /// <summary>
-    /// The restrictable record (an incident, arrest or citation) the row is about, stamped when the row is written (roadmap
+    /// The restrictable record (an incident, arrest, citation or field contact) the row is about, stamped when the row is written (roadmap
     /// 1.3, PR 4c): the row's subject, the owner its payload names, or the record a part it is about (a case, a filing, a
     /// narrative, a person or item on a report, a photo) was on then. One record: a search or export that names several
     /// is stamped with its first, as the row itself names it. Null for a row about no such record. The audit viewers
@@ -156,7 +156,7 @@ public sealed class AuditLogReadModel
         (ContentDigest, RowMac, RowMacKeyId) = mac(this);
     }
 
-    /// <summary>An access row's first subject when it is an incident, arrest or citation named by id; null otherwise.</summary>
+    /// <summary>An access row's first subject when it is an incident, arrest, citation or field contact named by id; null otherwise.</summary>
     private static Guid? RestrictableSubject(string recordType, Guid aggregateId) =>
         aggregateId != Guid.Empty && RestrictableRecordTypes.All.Contains(recordType) ? aggregateId : null;
 

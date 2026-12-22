@@ -44,13 +44,13 @@ public static class PermissionScopes
 
     /// <summary>
     /// The modules whose permissions concern the agency's own records, the only ones a scope can narrow (D25): incidents,
-    /// arrests, citations, cases, what hangs off any record, and restricted records. The shared indices, reference data,
-    /// administration and the rest are agency-wide only.
+    /// arrests, citations, cases, field contacts, what hangs off any record, and restricted records. The shared indices,
+    /// reference data, administration and the rest are agency-wide only.
     /// </summary>
     private static readonly HashSet<string> ScopableModules = new(StringComparer.Ordinal)
     {
         ModuleCatalog.Incidents, ModuleCatalog.Arrests, ModuleCatalog.Citations, ModuleCatalog.Cases,
-        ModuleCatalog.Records, ModuleCatalog.Restricted,
+        ModuleCatalog.Records, ModuleCatalog.Restricted, ModuleCatalog.FieldContacts,
     };
 
     /// <summary>
@@ -65,14 +65,14 @@ public static class PermissionScopes
 
     /// <summary>
     /// The permissions a narrower scope reaches through the visibility rule rather than request by request: reading incidents,
-    /// arrests, citations and cases (PR 5, first part), whose scope joins the <c>Visibility</c> filter and
+    /// arrests, citations and cases (PR 5, first part) and field contacts (roadmap 1.17, D18), whose scope joins the <c>Visibility</c> filter and
     /// <c>WhereVisibleTo</c>, the restricted-access permissions (<see cref="RestrictedByUnit"/>, second part), and reading
     /// evidence (roadmap 1.11, D24), whose scope joins the evidence queries' visibility rule over items (<c>WhereVisibleTo</c> on
     /// evidence items, its PR 3c). The storage location tree holds no item and is the same at every scope.
     /// </summary>
     public static readonly IReadOnlySet<string> AppliedByVisibility = new HashSet<string>(StringComparer.Ordinal)
     {
-        Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.CaseRead,
+        Permissions.IncidentRead, Permissions.ArrestRead, Permissions.CitationRead, Permissions.CaseRead, Permissions.FieldContactRead,
         Permissions.RestrictedJuvenile, Permissions.RestrictedSensitive, Permissions.RestrictedInternal,
         Permissions.EvidenceRead,
     };
@@ -113,6 +113,9 @@ public static class PermissionScopes
         // Roadmap 1.15, D23: NIBRS reporting is complete or it is wrong, so a submission cut to part of the agency would
         // under-report.
         [Permissions.NibrsSubmit] = "it acts on the agency's whole monthly submission.",
+        // Roadmap 1.17, D19 and D20: one retention period and one queue for the agency; a queue cut to a unit would leave the
+        // rest of the expired contacts to nobody.
+        [Permissions.FieldContactManage] = "it holds and disposes of field contacts under the agency's one retention schedule.",
     };
 
     private static readonly IReadOnlyList<PermissionScope> UnitDivisionAgency =
