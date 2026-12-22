@@ -123,7 +123,7 @@ No unbuilt dependency at `b3c335b`:
   (4a) and PR 7a, 1.11 PR 4, PR 6, PR 7a, PR 8 and PR 9 (PR 3c is built, #691), 1.8 PR 4a (PRs 2, 8a and 3 are built:
   #749, #750, #751).
 - **First build PR of an item:** 1.3R PR 3a and PR 10 (PR 2 is built: 2a #642, 2b #709), 1.12 PR 2, 1.13 PR 2,
-  1.14 PR 2, 1.17 PR 2. 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
+  1.14 PR 2, 1.17 PR 3 (PR 2 is built). 1.23 PR 4, PR 5 (PRs 2 and 3 are built). The citation race or ethnicity PR (post-MVP item 4,
   the first PR of the stop slice) is built (#817).
 - **Since #625 merged:** 1.10N PR 6 is #627.
 - **1.6I:** PR 2, PR 3 and PR 4 (4a); PR 5 once its question below is answered. None touches AWS: the first
@@ -447,16 +447,15 @@ Attacked before PR 3a (9 December): [1.11-attack-notes](1.11-attack-notes.md), w
 Spec `Documents/specs/1.8-attachments.md`. The MVP builds the first half only: PRs 2, 8a, 3, 4a, 4b, 5 and 6, on
 incidents, arrests, citations and cases, for images and PDFs (the spec's A1). The `deploy.sh` half of PR 8 (8a) lands
 before PR 5 makes uploads reachable on the public demo. The second half (PRs 2b, 3b, 4c, 6b, 7a, 7b) waits for
-the production phase, except 8b, the demo's files, which is built (its packet is gone); its parts are in the packets below, each of which says in its amendments block what moved.
+the production phase, except 4c, 6b, 7a and 8b, which are built (the packets of 6 and 8 are gone); its parts are in the packets below, each of which says in its amendments block what moved.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
 | [1.8-pr2](1.8-pr2.md) | the file store and the file checks (first half built, #749; left: 2b, the other kinds) | M | Opus `xhigh` | 2b | nothing unmerged |
 | [1.8-pr3](1.8-pr3.md) | the attachment record, settings and catalogs (first half built, #751; left: 3b, the sweeper) | M | Opus `xhigh` | 3b | 1.8 PR 2 |
-| [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit (first half built on the report owners; left: 4c, index owners and merges) | M | Opus `xhigh` | 4c | 1.8 PR 3 |
+| [1.8-pr4a](1.8-pr4a.md) | add, list, edit, remove and restore, with visibility and audit (built, 4c #816 included) | M | Opus `xhigh` | 4c | 1.8 PR 3 |
 | [1.8-pr4b](1.8-pr4b.md) | content, download and the pseudonym rule (clearing in 4c) | M | Opus `xhigh` |  | 1.8 PR 4a |
 | [1.8-pr5](1.8-pr5.md) | the HTTP API (built) | M | Opus `xhigh` |  | 1.8 PR 4b, and 8a (the `deploy.sh` half of PR 8) |
-| [1.8-pr6](1.8-pr6.md) | the React attachments section (6b: the index screens) | M | Opus `high` | 6b | 1.8 PR 5 |
 | [1.8-pr7](1.8-pr7.md) | prints, the filing packet and the release notice (second half) | L | Opus `xhigh` | 7a, 7b | 1.8 PR 4b (5 and 6 for the route and screen) |
 
 Attacked before PR 2 (16 December), against the MVP split, 1.1's review freeze, 1.11's intake, 1.14 PR 3b and the
@@ -521,15 +520,14 @@ Attacked before PR 2 (15 December), against classic B0, 1.27 PR 3, the usability
 ### 1.17 Field interviews and field contacts
 
 Spec `Documents/specs/1.17-field-interviews.md`, with its amendments of 20 December 2026 (the attack on the stop data
-part, [1.17-attack-notes](1.17-attack-notes.md)). The **stop slice** is built first: the citation PR (built: #817), then PRs
-2, 3, 4a, 4b, 5 and 8a. The rest (4c, 6, 8b, 9) follows when the owner places it. Each server PR ships its own routes,
+part, [1.17-attack-notes](1.17-attack-notes.md)). The **stop slice** is built first: the citation PR (built: #817), PR 2
+(built), then PRs 3, 4a, 4b, 5 and 8a. The rest (4c, 6, 8b, 9) follows when the owner places it. Each server PR ships its own routes,
 so PR 7 is no longer a PR. Ten build PRs: the 4b packet also serves 4c, and the 8 packet serves 8a and 8b.
 
 | Packet | PR | Size | Model, effort | Split | After |
 |---|---|---|---|---|---|
-| [1.17-pr2](1.17-pr2.md) | the record, its module, permissions and settings | L | Opus `xhigh` | proposed | nothing unmerged |
-| [1.17-pr3](1.17-pr3.md) | the restrictable record type | L | Opus `xhigh` | proposed | 1.17 PR 2 |
-| [1.17-pr4a](1.17-pr4a.md) | entry and name merges, with their routes | L | Opus `xhigh` | proposed | 1.17 PR 2 and 3 |
+| [1.17-pr3](1.17-pr3.md) | the restrictable record type | L | Opus `xhigh` | proposed | nothing unmerged |
+| [1.17-pr4a](1.17-pr4a.md) | entry and name merges, with their routes | L | Opus `xhigh` | proposed | 1.17 PR 3 |
 | [1.17-pr4b](1.17-pr4b.md) | 4b: the view, the list and the linked-record sections, with their routes. 4c (later): search, the index sections and the export | M, then L | Opus `xhigh` | 4b and 4c | 4b: 1.17 PR 4a. 4c: 4b |
 | [1.17-pr5](1.17-pr5.md) | stop data: the block on the contact, the citation and the arrest, with their routes | L | Opus `xhigh` | proposed (5a, 5b) | 1.17 PR 4b |
 | [1.17-pr6](1.17-pr6.md) | retention, holds and disposal, with their routes | L | Opus `xhigh` |  | 1.17 PR 4c and 5 (calls 1.20 PR 9's tombstones if merged) |

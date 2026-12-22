@@ -16,10 +16,12 @@ import { api, unwrap } from '../../api/client';
 import { ApiProblem, isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
+import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
+import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -588,6 +590,23 @@ function VehicleEditor({
           <CrossReferences id={vehicle.id} />
           {/* vehicle.read is all the reports query needs: it withholds each report type the user cannot read itself. */}
           <Reports id={vehicle.id} when={when} />
+          {/* This agency's files (roadmap 1.8 PR 6b): withheld, not shown empty, without records.read. */}
+          {canReadNames && (
+            <section className={styles.card} aria-labelledby="vehicle-attachments">
+              <h2 id="vehicle-attachments" tabIndex={-1} className={styles.cardTitle}>
+                Attachments
+              </h2>
+              <AttachmentsSection
+                owner={indexAttachmentOwner('vehicles', vehicle.id, user, {
+                  heldByOther,
+                  onActivity: () => lock.noteActivity(),
+                })}
+                user={user}
+                settings={settings}
+                headingId="vehicle-attachments"
+              />
+            </section>
+          )}
         </div>
 
         <aside className={styles.side} aria-label="About this record">

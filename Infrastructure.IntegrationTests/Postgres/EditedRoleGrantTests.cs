@@ -49,14 +49,16 @@ public sealed class EditedRoleGrantTests
         // records.route, roadmap 1.3 PR 5 third part, D38: 1.3 PR 6's data step for edited roles gives it; audit.manage,
         // roadmap 1.4 PR 5c: the start-up step EditedAdminAuditManageGrant gives it to edited Admin roles; the evidence
         // permissions, roadmap 1.11 PR 2: the start-up step EditedRoleEvidenceGrant gives them to edited Admin roles; the interface
-        // permissions, roadmap 1G.0 PR 1: the start-up step EditedRoleInterfaceGrant gives them to edited Admin roles), or one
+        // permissions, roadmap 1G.0 PR 1: the start-up step EditedRoleInterfaceGrant gives them to edited Admin roles; the field
+        // contact permissions, roadmap 1.17 PR 2: the start-up step EditedRoleFieldContactGrant gives them), or one
         // added after the defaults were frozen as roles became editable (RolePermissions.AsOfRoleEditor), which an edited role
         // is shown as pending with no data step (1.3R, R9): incident.correct-number, the owner's ruling of 14 December 2026.
         Assert.DoesNotContain(Permissions.IncidentCorrectNumber, RolePermissions.AsOfRoleEditor(RoleNames.Admin));
         Assert.Empty(admin.Except(AdminWhenEditable).Except(EditedRoleGrant.AdminPermissions)
             .Except([ArrestReviewData.Permission, Permissions.RecordsRoute, Permissions.AuditManage, Permissions.IncidentCorrectNumber])
             .Except(Shared.Infrastructure.Persistence.EditedRoleEvidenceGrant.Grants.Where(g => g.Role == RoleNames.Admin).Select(g => g.Permission))
-            .Except(Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant.Grants.Where(g => g.Role == RoleNames.Admin).Select(g => g.Permission)));
+            .Except(Shared.Infrastructure.Persistence.EditedRoleInterfaceGrant.Grants.Where(g => g.Role == RoleNames.Admin).Select(g => g.Permission))
+            .Except(Shared.Infrastructure.Persistence.EditedRoleFieldContactGrant.Grants.Where(g => g.Role == RoleNames.Admin).Select(g => g.Permission)));
 
         Assert.Equal(Permissions.ReportsPublic, EditedRoleGrant.CommandPermission);
         Assert.Contains(Permissions.ReportsPublic, RolePermissions.For(RoleNames.Command));

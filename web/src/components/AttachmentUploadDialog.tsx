@@ -46,8 +46,13 @@ import styles from './AttachmentsSection.module.css';
 export interface AttachmentTarget {
   route: AttachmentOwnerRoute;
   id: string;
-  /** What the record is called in the dialog's words: "report", "arrest", "citation", "case". */
+  /** What the record is called in the dialog's words: "report", "arrest", "citation", "case", "name", "property item". */
   noun: string;
+  /**
+   * A record of the index the jurisdiction's agencies share (a name, location, property item or vehicle): its files are
+   * this agency's own, never another's (D11), and the section and the dialog say so.
+   */
+  sharedIndex?: boolean;
 }
 
 /** The agency's attachment types (the AttachmentType picklist, seeded on its first read, A11), for the select and labels. */
@@ -202,7 +207,8 @@ export interface AttachmentUploadDialogProps {
   /** Each keystroke and each part sent is activity on the record's lock, so a long upload does not let it lapse. */
   onActivity?: () => void;
   onCancel: () => void;
-  onAdded: (attachment: Attachment) => void;
+  /** The file as added, and the title typed for it (a file withheld at once comes back without its title). */
+  onAdded: (attachment: Attachment, title: string) => void;
 }
 
 export function AttachmentUploadDialog({ isOpen, ...props }: AttachmentUploadDialogProps) {
@@ -304,7 +310,7 @@ function UploadForm({
         },
       );
       abortRef.current = undefined;
-      onAdded(added);
+      onAdded(added, values.title.trim());
     } catch (e) {
       abortRef.current = undefined;
       setProgress(undefined);
@@ -326,8 +332,11 @@ function UploadForm({
   return (
     <form id={formId} noValidate onSubmit={(e) => void submit(e)} className={styles.dialogForm}>
       <p className={styles.note}>
-        An attachment is part of the {target.noun}, as a narrative is. It is not an evidence item: it has no tag number
-        and no chain of custody. Enter evidence on the property and evidence screens; a file here may be a working copy.
+        {target.sharedIndex
+          ? `An attachment is your agency’s own paper about this ${target.noun}: other agencies that share the ${target.noun} do not see it.`
+          : `An attachment is part of the ${target.noun}, as a narrative is.`}{' '}
+        It is not an evidence item: it has no tag number and no chain of custody. Enter evidence on the property and
+        evidence screens; a file here may be a working copy.
       </p>
       <p className={styles.note}>
         The file is kept exactly as it is, with any location, camera or author details it holds. Files are not scanned
@@ -498,8 +507,19 @@ function DetailsForm({
     }
   };
 
+  // The server withdraws a clearance with a new title or description (D13): said before the save, to whoever makes it.
+  const losesClearance =
+    Boolean(attachment.clearedAtUtc) &&
+    (values.title.trim() !== stored.title.trim() || values.description.trim() !== stored.description.trim());
   return (
     <form id={formId} noValidate onSubmit={(e) => void submit(e)} className={styles.dialogForm}>
+      {losesClearance && (
+        <StatusMessage kind="warning" title="Saving withdraws this file’s clearance">
+          The file was cleared as it read before. With a new title or description, it is withheld again while a victim
+          on the report has a pseudonym: only users who may see the victim’s name can open it
+          {hasPermission(user, Permissions.recordsPseudonym) ? ', until it is cleared again.' : ', which you may not.'}
+        </StatusMessage>
+      )}
       <DetailFields
         storedTakenAt={stored.takenAt}
         focusTitle

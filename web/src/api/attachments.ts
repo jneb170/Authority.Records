@@ -1,6 +1,6 @@
-// Files on a record (roadmap 1.8): the owner's list and upload (/{owners}/{id}/attachments, for incidents, arrests,
-// citations and cases in the first half, A1) and every other step by the attachment's id (/attachments/{id}). The
-// server decides who sees, adds, labels, removes and restores a file, and which are withheld (D10, D12); the shared
+// Files on a record (roadmap 1.8): the owner's list and upload (/{owners}/{id}/attachments, for the four reports and,
+// since PR 4c, the four index records) and every other step by the attachment's id (/attachments/{id}). The server
+// decides who sees, adds, labels, removes, restores and clears a file, and which are withheld (D10, D12, D13); the shared
 // section (components/AttachmentsSection.tsx) only offers what the owner says it may and shows the server's refusal.
 import { queryOptions } from '@tanstack/react-query';
 import { api, postFormWithProgress, unwrap, type UploadProgress } from './client';
@@ -11,8 +11,9 @@ export type Attachment = components['schemas']['AttachmentDto'];
 export type AttachmentList = components['schemas']['AttachmentListDto'];
 export type UpdateAttachmentRequest = components['schemas']['UpdateAttachmentRequest'];
 
-/** The record types that take files, as their routes name them (A1: the four reports; names and the rest with PR 4c). */
-export type AttachmentOwnerRoute = 'incidents' | 'arrests' | 'citations' | 'cases';
+/** The record types that take files, as their routes name them: the four reports, then the four index records (PR 4c). */
+export type AttachmentOwnerRoute =
+  'incidents' | 'arrests' | 'citations' | 'cases' | 'names' | 'locations' | 'property' | 'vehicles';
 
 export const attachmentKeys = {
   all: ['attachments'] as const,
@@ -43,6 +44,14 @@ function listRoute(route: AttachmentOwnerRoute, id: string, includeRemoved: bool
       return api.GET('/api/v1/citations/{id}/attachments', { params, signal });
     case 'cases':
       return api.GET('/api/v1/cases/{id}/attachments', { params, signal });
+    case 'names':
+      return api.GET('/api/v1/names/{id}/attachments', { params, signal });
+    case 'locations':
+      return api.GET('/api/v1/locations/{id}/attachments', { params, signal });
+    case 'property':
+      return api.GET('/api/v1/property/{id}/attachments', { params, signal });
+    case 'vehicles':
+      return api.GET('/api/v1/vehicles/{id}/attachments', { params, signal });
   }
 }
 
@@ -72,12 +81,12 @@ export function uploadAttachment(
   if (fields.description) form.append('description', fields.description);
   if (fields.takenAt) form.append('takenAt', fields.takenAt);
   form.append('file', fields.file, fields.file.name);
-  return postFormWithProgress<Attachment>(
-    `/api/v1/${route}/${encodeURIComponent(id)}/attachments`,
-    form,
-    options,
-  );
+  return postFormWithProgress<Attachment>(`/api/v1/${route}/${encodeURIComponent(id)}/attachments`, form, options);
 }
+
+/** One file's details as they are now (GET /attachments/{id}): 404 once it is withheld from the caller. */
+export const readAttachment = (id: string) =>
+  unwrap(() => api.GET('/api/v1/attachments/{id}', { params: { path: { id } } }));
 
 /** Saves the file's label (D7): every detail is sent, a description or time left empty is cleared. */
 export const updateAttachment = (id: string, body: UpdateAttachmentRequest) =>
@@ -89,6 +98,25 @@ export const removeAttachment = (id: string, reason: string) =>
 
 export const restoreAttachment = (id: string) =>
   unwrap(() => api.POST('/api/v1/attachments/{id}/restore', { params: { path: { id } } }));
+
+/**
+ * Confirms that a report's file neither names nor shows a protected victim (D13), so users without records.pseudonym see
+ * it. `pseudonymsRecordedUpToUtc` is the file's value as the holder saw it: a pseudonym recorded since refuses the
+ * clearing (`attachment.clear.changed`).
+ */
+export const clearAttachment = (id: string, pseudonymsRecordedUpToUtc: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/attachments/{id}/clear-protected-names', {
+      params: { path: { id } },
+      body: { pseudonymsRecordedUpToUtc: `${pseudonymsRecordedUpToUtc.replace(/Z$/, '')}Z` },
+    }),
+  );
+
+/** Withdraws a file's clearance, with the reason (D13): it is withheld again wherever a pseudonym is in force. */
+export const unclearAttachment = (id: string, reason: string) =>
+  unwrap(() =>
+    api.POST('/api/v1/attachments/{id}/unclear-protected-names', { params: { path: { id } }, body: { reason } }),
+  );
 
 /**
  * An image's bytes for the preview (GET /attachments/{id}/content, D17): read through the client, so the page's agency

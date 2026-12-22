@@ -660,6 +660,97 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("CitationReadModels", (string)null);
                 });
 
+            modelBuilder.Entity("Modules.Records.Application.ReadModels.FieldContactReadModel", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContactStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<short>("ContactedAtOffsetMinutes")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("ContactedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ContentVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsLocked")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("LockedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ReasonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("RecordNumber")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("ReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JurisdictionId");
+
+                    b.HasIndex("LocationId");
+
+                    b.HasIndex("AgencyId", "ContactedAtUtc");
+
+                    b.HasIndex("AgencyId", "RecordNumber");
+
+                    b.ToTable("FieldContactReadModels", (string)null);
+                });
+
             modelBuilder.Entity("Modules.Records.Application.ReadModels.IncidentArrestLinkReadModel", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6186,6 +6277,145 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
                     b.HasIndex("JurisdictionId", "AgencyId", "ParentId");
 
                     b.ToTable("EvidenceStorageLocations", (string)null);
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.FieldContact", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgencyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContactStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<short>("ContactedAtOffsetMinutes")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("ContactedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ContentVersion")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DeleteReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("EndedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("JurisdictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("LegalBasis")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("LocationDetail")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("LocationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("LockedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LockedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ModifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ModifiedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Narrative")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<Guid?>("OwningUnitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ReasonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("RecordNumber")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("RecordNumber"));
+                    NpgsqlPropertyBuilderExtensions.HasIdentityOptions(b.Property<long>("RecordNumber"), 70000L, null, null, null, null, null);
+
+                    b.Property<string>("ReturnReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("ReviewedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReviewedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SubmittedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TimeZoneId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LocationId");
+
+                    b.HasIndex("OwningUnitId");
+
+                    b.HasIndex("RecordNumber")
+                        .IsUnique();
+
+                    b.HasIndex("AgencyId", "ContactedAtUtc");
+
+                    b.ToTable("FieldContacts", (string)null);
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Incident", b =>
@@ -13241,6 +13471,365 @@ namespace Shared.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Navigation("IntakeCopy")
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Records.Domain.Entities.FieldContact", b =>
+                {
+                    b.HasOne("Modules.Records.Domain.Entities.Location", null)
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.FieldContactActionTaken", "Actions", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("ActionId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Basis")
+                                .HasMaxLength(2000)
+                                .HasColumnType("character varying(2000)");
+
+                            b1.Property<Guid>("FieldContactId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<int>("Sequence")
+                                .HasColumnType("integer");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("FieldContactId");
+
+                            b1.ToTable("FieldContactActions", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("FieldContactId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.FieldContactLink", "Links", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("FieldContactId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<DateTime>("LinkedAtUtc")
+                                .HasColumnType("timestamp with time zone");
+
+                            b1.Property<Guid>("LinkedByUserId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid>("RecordId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("RecordType")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("RecordType", "RecordId");
+
+                            b1.HasIndex("FieldContactId", "RecordType", "RecordId")
+                                .IsUnique();
+
+                            b1.ToTable("FieldContactLinks", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("FieldContactId");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.FieldContactPerson", "Persons", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("DescriptionAtTime")
+                                .HasMaxLength(2000)
+                                .HasColumnType("character varying(2000)");
+
+                            b1.Property<int?>("EstimatedAgeHigh")
+                                .HasColumnType("integer");
+
+                            b1.Property<int?>("EstimatedAgeLow")
+                                .HasColumnType("integer");
+
+                            b1.Property<Guid>("FieldContactId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid?>("InVehicleLineId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<Guid?>("NameId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Role")
+                                .IsRequired()
+                                .HasMaxLength(20)
+                                .HasColumnType("character varying(20)");
+
+                            b1.Property<int>("Sequence")
+                                .HasColumnType("integer");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("FieldContactId");
+
+                            b1.HasIndex("NameId");
+
+                            b1.ToTable("FieldContactPersons", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("FieldContactId");
+
+                            b1.HasOne("Modules.Records.Domain.Entities.Name", null)
+                                .WithMany()
+                                .HasForeignKey("NameId")
+                                .OnDelete(DeleteBehavior.Restrict);
+
+                            b1.OwnsOne("Modules.Records.Domain.Entities.ReportPersonSnapshot", "Snapshot", b2 =>
+                                {
+                                    b2.Property<Guid>("FieldContactPersonId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<string>("Address")
+                                        .HasMaxLength(500)
+                                        .HasColumnType("character varying(500)");
+
+                                    b2.Property<DateTime>("CapturedAtUtc")
+                                        .HasColumnType("timestamp with time zone");
+
+                                    b2.Property<Guid>("CapturedByUserId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<DateTime?>("DateOfBirth")
+                                        .HasColumnType("timestamp without time zone");
+
+                                    b2.Property<Guid?>("EthnicityId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<Guid?>("EyeColorId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<string>("FirstName")
+                                        .HasMaxLength(100)
+                                        .HasColumnType("character varying(100)");
+
+                                    b2.Property<Guid?>("HairColorId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<int?>("HeightInches")
+                                        .HasColumnType("integer");
+
+                                    b2.Property<bool>("IsUnidentified")
+                                        .HasColumnType("boolean");
+
+                                    b2.Property<string>("LastOrBusinessName")
+                                        .IsRequired()
+                                        .HasMaxLength(250)
+                                        .HasColumnType("character varying(250)");
+
+                                    b2.Property<string>("MiddleName")
+                                        .HasMaxLength(100)
+                                        .HasColumnType("character varying(100)");
+
+                                    b2.Property<string>("NameType")
+                                        .IsRequired()
+                                        .HasMaxLength(20)
+                                        .HasColumnType("character varying(20)");
+
+                                    b2.Property<string>("Phone")
+                                        .HasMaxLength(25)
+                                        .HasColumnType("character varying(25)");
+
+                                    b2.Property<string>("PhoneExtension")
+                                        .HasMaxLength(10)
+                                        .HasColumnType("character varying(10)");
+
+                                    b2.Property<Guid?>("RaceId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<Guid?>("SexId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<Guid?>("SkinToneId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<long>("SourceNameRecordNumber")
+                                        .HasColumnType("bigint");
+
+                                    b2.Property<Guid?>("SuffixId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<int?>("WeightLbs")
+                                        .HasColumnType("integer");
+
+                                    b2.HasKey("FieldContactPersonId");
+
+                                    b2.ToTable("FieldContactPersons");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("FieldContactPersonId");
+                                });
+
+                            b1.Navigation("Snapshot");
+                        });
+
+                    b.OwnsMany("Modules.Records.Domain.Entities.FieldContactVehicle", "Vehicles", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Description")
+                                .HasMaxLength(2000)
+                                .HasColumnType("character varying(2000)");
+
+                            b1.Property<Guid>("FieldContactId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("PlateNumber")
+                                .HasMaxLength(10)
+                                .HasColumnType("character varying(10)");
+
+                            b1.Property<string>("PlateStateCode")
+                                .HasMaxLength(10)
+                                .HasColumnType("character varying(10)");
+
+                            b1.Property<int>("Sequence")
+                                .HasColumnType("integer");
+
+                            b1.Property<Guid?>("VehicleId")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("FieldContactId");
+
+                            b1.HasIndex("VehicleId");
+
+                            b1.ToTable("FieldContactVehicles", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("FieldContactId");
+
+                            b1.HasOne("Modules.Records.Domain.Entities.Vehicle", null)
+                                .WithMany()
+                                .HasForeignKey("VehicleId")
+                                .OnDelete(DeleteBehavior.Restrict);
+
+                            b1.OwnsOne("Modules.Records.Domain.Entities.ReportVehicleSnapshot", "Snapshot", b2 =>
+                                {
+                                    b2.Property<Guid>("FieldContactVehicleId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<DateTime>("CopiedAtUtc")
+                                        .HasColumnType("timestamp with time zone");
+
+                                    b2.Property<Guid>("CopiedByUserId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<string>("Features")
+                                        .HasMaxLength(2000)
+                                        .HasColumnType("character varying(2000)");
+
+                                    b2.Property<string>("MakeCode")
+                                        .HasMaxLength(10)
+                                        .HasColumnType("character varying(10)");
+
+                                    b2.Property<string>("Model")
+                                        .HasMaxLength(50)
+                                        .HasColumnType("character varying(50)");
+
+                                    b2.Property<string>("ModelCode")
+                                        .HasMaxLength(3)
+                                        .HasColumnType("character varying(3)");
+
+                                    b2.Property<int?>("ModelYear")
+                                        .HasColumnType("integer");
+
+                                    b2.Property<string>("OwnerAppliedNumber")
+                                        .HasMaxLength(30)
+                                        .HasColumnType("character varying(30)");
+
+                                    b2.Property<string>("OwnerAppliedNumberAsMarked")
+                                        .HasMaxLength(40)
+                                        .HasColumnType("character varying(40)");
+
+                                    b2.Property<int?>("PlateExpiryYear")
+                                        .HasColumnType("integer");
+
+                                    b2.Property<Guid?>("PlateId")
+                                        .HasColumnType("uuid");
+
+                                    b2.Property<bool>("PlateIsNonExpiring")
+                                        .HasColumnType("boolean");
+
+                                    b2.Property<string>("PlateNumber")
+                                        .HasMaxLength(10)
+                                        .HasColumnType("character varying(10)");
+
+                                    b2.Property<string>("PlateStateCode")
+                                        .HasMaxLength(10)
+                                        .HasColumnType("character varying(10)");
+
+                                    b2.Property<string>("PlateTypeCode")
+                                        .HasMaxLength(10)
+                                        .HasColumnType("character varying(10)");
+
+                                    b2.Property<string>("PrimaryColorCode")
+                                        .HasMaxLength(10)
+                                        .HasColumnType("character varying(10)");
+
+                                    b2.Property<string>("SecondaryColorCode")
+                                        .HasMaxLength(10)
+                                        .HasColumnType("character varying(10)");
+
+                                    b2.Property<long>("SourceRecordNumber")
+                                        .HasColumnType("bigint");
+
+                                    b2.Property<string>("StyleCode")
+                                        .HasMaxLength(10)
+                                        .HasColumnType("character varying(10)");
+
+                                    b2.Property<string>("VehicleTypeCode")
+                                        .HasMaxLength(10)
+                                        .HasColumnType("character varying(10)");
+
+                                    b2.Property<string>("Vin")
+                                        .HasMaxLength(20)
+                                        .HasColumnType("character varying(20)");
+
+                                    b2.Property<string>("VinState")
+                                        .IsRequired()
+                                        .HasMaxLength(10)
+                                        .HasColumnType("character varying(10)");
+
+                                    b2.Property<string>("VinWarnings")
+                                        .HasMaxLength(60)
+                                        .HasColumnType("character varying(60)");
+
+                                    b2.HasKey("FieldContactVehicleId");
+
+                                    b2.ToTable("FieldContactVehicles");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("FieldContactVehicleId");
+                                });
+
+                            b1.Navigation("Snapshot");
+                        });
+
+                    b.Navigation("Actions");
+
+                    b.Navigation("Links");
+
+                    b.Navigation("Persons");
+
+                    b.Navigation("Vehicles");
                 });
 
             modelBuilder.Entity("Modules.Records.Domain.Entities.Incident", b =>

@@ -20,11 +20,13 @@ import { useAgencySettings, type AgencySettings } from '../../api/agency';
 import { ApiProblem, isProblem, ProblemCodes } from '../../api/problems';
 import { Permissions } from '../../auth/permissions';
 import { hasPermission, useCurrentUser } from '../../auth/session';
+import { AttachmentsSection } from '../../components/AttachmentsSection';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { PrintReportButton } from '../../components/DownloadButtons';
 import { ErrorSummary, Form, applyServerErrors, serverFieldKey } from '../../components/form';
 import { useEditBaseVersion, useRefreshFromRead } from '../../components/formRefresh';
+import { indexAttachmentOwner } from '../../components/indexAttachments';
 import { LockBadge } from '../../components/LockBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ProblemMessage } from '../../components/ProblemMessage';
@@ -860,6 +862,26 @@ function NameProfile({
           today={today}
           onActivity={() => lock.noteActivity()}
         />
+      )}
+
+      {/* This agency's files (roadmap 1.8 PR 6b): withheld, not shown empty, without records.read. A merged-away
+          name holds none: they moved to the name it was merged into. */}
+      {!merged && canReadNames && (
+        <section className={styles.card} aria-labelledby="name-attachments">
+          <h2 id="name-attachments" tabIndex={-1} className={styles.cardTitle}>
+            Attachments
+          </h2>
+          <AttachmentsSection
+            owner={indexAttachmentOwner('names', name.id, user, {
+              heldByOther,
+              onActivity: () => lock.noteActivity(),
+              enabled: unlessDeleted(queryClient, name.id),
+            })}
+            user={user}
+            settings={settings}
+            headingId="name-attachments"
+          />
+        </section>
       )}
 
       <NameMergeHistory nameId={name.id} editing={editing || unsaved} when={when} />

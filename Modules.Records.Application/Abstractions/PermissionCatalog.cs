@@ -66,6 +66,11 @@ public static class PermissionCatalog
         new(Permissions.WarrantValidate, "Warrants", "Record a warrant's second-party check and its validations"),
         new(Permissions.WarrantConfidential, "Warrants", "See and seal sealed warrants"),
         new(Permissions.WarrantDelete, "Warrants", "Delete and restore a warrant entered in error"),
+        new(Permissions.FieldContactRead, "Field contacts", "View field contacts: observations, encounters, detentions and motor vehicle stops"),
+        new(Permissions.FieldContactWrite, "Field contacts", "Record field contacts, and change your own until they are reviewed"),
+        new(Permissions.FieldContactReview, "Field contacts", "Review submitted contacts or return them, and change or link others' contacts"),
+        new(Permissions.FieldContactDelete, "Field contacts", "Delete and restore a contact entered in error"),
+        new(Permissions.FieldContactManage, "Field contacts", "Hold contacts past their retention period, and dispose of the expired ones; a disposal cannot be undone"),
 
         new(Permissions.RecordsRead, "On every record", "View narratives, people on reports, mugshots, related records and the home page"),
         new(Permissions.RecordsWrite, "On every record", "Add and edit narratives, people on reports, mugshots and related records"),
@@ -150,6 +155,8 @@ public static class PermissionCatalog
         Permissions.InterfaceConfigure, Permissions.InterfaceActivate, Permissions.InterfaceKeys, Permissions.InterfaceReplay,
         Permissions.InterfaceContent, Permissions.InterfaceAudit,
         Permissions.CallRemarks,
+        // A field contact's review, holds and disposal (roadmap 1.17, D16) are on contacts the actor must be able to see.
+        Permissions.FieldContactReview, Permissions.FieldContactManage,
     };
 
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> RequiresByPermission = BuildRequires();
@@ -157,7 +164,7 @@ public static class PermissionCatalog
     /// <summary>
     /// The permissions <paramref name="permission"/> requires (roadmap 1.3, D34): every <c>*.write</c> and <c>*.delete</c>,
     /// <c>incident.approve</c>, <c>incident.reopen</c>, <c>incident.archive</c>, <c>incident.void</c>, <c>incident.correct-number</c>, <c>arrest.approve</c>,
-    /// <c>case.work</c>, <c>case.supervise</c> and every <c>evidence.*</c> act require their area's <c>*.read</c>. A permission is held only together with
+    /// <c>case.work</c>, <c>case.supervise</c> and every <c>evidence.*</c> and <c>fieldcontact.*</c> act require their area's <c>*.read</c>. A permission is held only together with
     /// what it requires (<see cref="IAgencyRolePermissions.IsGranted(Guid, string, Func{string, bool})"/>), and a role is
     /// saved only with them; empty for a permission that requires nothing.
     /// </summary>

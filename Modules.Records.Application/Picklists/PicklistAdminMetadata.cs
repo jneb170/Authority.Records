@@ -102,6 +102,9 @@ public static class PicklistAdminMetadata
         PicklistTypes.EvidenceExternalParty => "Outside parties evidence is handed to: crime laboratories, courts, prosecutors, other agencies.",
         PicklistTypes.EvidenceCheckoutPurpose => "Why an item of evidence is checked out of storage: laboratory analysis, court, an interview.",
         PicklistTypes.AttachmentType => "What a file attached to a record is: a photograph, a scanned document, a signed statement. Required on every attachment unless the AttachmentTypeRequired setting is off.",
+        PicklistTypes.FieldContactReason => "Why an officer made a field contact: a suspicious person or vehicle, an area check, a violation seen, a community contact.",
+        PicklistTypes.FieldContactPersonRole => "Labels for what a person was to a field contact: the person contacted, a driver, a passenger, a companion. The values are fixed because the rules on a contact read them, and they cannot be switched off; a new value here is not offered.",
+        PicklistTypes.FieldContactAction => "What officers did on a field contact: a frisk, a search, a warning, a citation, an arrest, a referral.",
         _ => "Additional configurable dropdown values used across records."
     };
 
@@ -137,6 +140,7 @@ public static class PicklistAdminMetadata
             or PicklistTypes.ProtectionOrderRelationship or PicklistTypes.ProtectionOrderServiceMethod
             or PicklistTypes.WarrantType or PicklistTypes.WarrantCaution or PicklistTypes.WarrantBondType or PicklistTypes.WarrantAttemptResult
             or PicklistTypes.AttachmentType
+            or PicklistTypes.FieldContactReason or PicklistTypes.FieldContactPersonRole or PicklistTypes.FieldContactAction
             => "records",
         _ => "other"
     };
