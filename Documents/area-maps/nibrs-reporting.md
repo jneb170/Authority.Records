@@ -48,7 +48,7 @@ Under `Modules.Records.Domain/`:
 | `Entities/NibrsReportState.cs` | 17-370 | `RecordAcceptance` (104), `RecordDeletion` (245), `ApplyCurrent` (294), `WithoutArresteeDetail` (348) | One agency-owned row per accepted report; writes only itself. |
 | `Entities/NibrsSubmission.cs` | 26-619 | `IncludedReports` (77), `AddItem` (182), `MarkPrepared` (219), `RecordSent` (317), `RecordOutcome` (461), `EnsureLinesFit` (565) | A month's batch, with the clerk's additions kept (1.15 PR 4b); transitions in the comment at 11-25. |
 | `Entities/NibrsSubmission.cs` | 623-941 | `NibrsSubmissionItem`, `Held` (647), `HeldRules` (649), `NibrsSubmissionEntry` (915) | An item: written with lines, or held with reasons and no line. |
-| `Common/AgencyStates.cs` | 51-100 | `StateProfile`, `HasTexasNibrsAddendum` (85), `NibrsSubmissionFormat` (91), `DefaultNibrsDrugPriority` (99) | The state switch. Settings: `NibrsSettings`, keys in `ConfigurationKeys` (`Modules.Records.Domain/Common/ConfigurationKeys.cs`, the `Nibrs` ones), declared in `SettingsCatalog`. |
+| `Common/AgencyStates.cs` | 52-101 | `StateProfile`, `HasTexasNibrsAddendum` (86), `NibrsSubmissionFormat` (92), `DefaultNibrsDrugPriority` (100) | The state switch. Settings: `NibrsSettings`, keys in `ConfigurationKeys` (`Modules.Records.Domain/Common/ConfigurationKeys.cs`, the `Nibrs` ones), declared in `SettingsCatalog`. |
 
 Under `Modules.Records.Application/`:
 

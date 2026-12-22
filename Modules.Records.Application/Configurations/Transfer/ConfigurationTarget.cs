@@ -22,7 +22,8 @@ internal sealed record ConfigurationTarget(
     IReadOnlyDictionary<string, bool> PicklistRequired,
     IReadOnlyDictionary<string, IReadOnlySet<string>> CustomizedRoles,
     bool NibrsCargoTheftLocked = false,
-    IReadOnlySet<string>? RetiredRoles = null)
+    IReadOnlySet<string>? RetiredRoles = null,
+    bool HoldsEvidence = false)
 {
     /// <summary>
     /// The default roles the agency retired (roadmap 1.3R, R5): an import leaves them as they are, since a retired role grants
@@ -61,7 +62,9 @@ internal sealed record ConfigurationTarget(
             roles.ToDictionary(r => r.RoleName, r => Roles.RoleGrants.Stored(Roles.RoleGrants.Held(r)), StringComparer.Ordinal),
             // Roadmap 1.15, D8: NibrsReportsCargoTheft can no longer be set to No once a sent file reported cargo theft.
             await Nibrs.Submissions.NibrsSubmissionFacts.CargoTheftLockedAsync(db, agencyId, cancellationToken),
-            retired);
+            retired,
+            // Roadmap 1.11, D27: changing the state then needs evidence.manage.
+            await Evidence.EvidenceStateChange.HoldsEvidenceAsync(db, agencyId, cancellationToken));
     }
 
     /// <summary>
@@ -93,6 +96,10 @@ internal sealed record ConfigurationTarget(
                      .Where(s => SettingsCatalog.Find(s.Key)?.Scope is not (SettingScope.System or SettingScope.Audit))
                      .OrderBy(s => s.Key, StringComparer.Ordinal))
             Part("setting", row.Key, row.Value);
+        // The changes that wait (roadmap 1.11, D27) decide what a row does, so one made or withdrawn since asks for a new preview.
+        foreach (var setting in SettingWaits.Delayed)
+            if (Settings.Waiting(setting.Key) is { } waiting)
+                Part("waiting", setting.Key, waiting);
         // What decides beside the agency's own rows which values are written (a lock, two shortcuts with the same keys) and what
         // the agency has where it stores none: a region's change since the preview is one the importer has not seen.
         foreach (var setting in SettingsCatalog.All.Where(d => d.Layers.HasFlag(SettingLayers.Region)))

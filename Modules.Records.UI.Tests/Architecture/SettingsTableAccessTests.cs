@@ -30,6 +30,8 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.Application/Admin/Commands/SetAuditSettings/SetAuditSettingsCommand.cs"] = "Writes: sets the audit log's settings.",
         ["Modules.Records.Application/Configurations/Transfer/ImportAgencyConfigurationCommand.cs"] = "Writes: imports a configuration.",
         ["Modules.Records.Application/Configurations/Setup/AgencyDefaults.cs"] = "Writes: a new agency's missing rows.",
+        ["Modules.Records.Application/Configurations/Settings/SettingWaits.cs"] = "Writes: a setting whose loosening waits, and the change that waits.",
+        ["Modules.Records.Application/Evidence/EvidenceStateChange.cs"] = "Writes: the states whose evidence rules outlast the agency's leaving them.",
 
         ["Modules.Records.Application/Configurations/Queries/GetAgencyConfiguration/GetAgencyConfigurationHandler.cs"] =
             "Returns one row as stored; what the pages' clock reads through it is held by a test here.",
@@ -123,6 +125,7 @@ public sealed partial class SettingsTableAccessTests
         ["Modules.Records.Application/Configurations/Transfer/ExportAgencyConfigurationQuery.cs"] = "Exports the agency's own rows.",
         ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.cs"] = "Compares the agency's own rows with the file's.",
         ["Modules.Records.Application/Configurations/Transfer/ConfigurationTarget.cs"] = "Fingerprints the agency's own rows, to see a change since the preview.",
+        ["Modules.Records.Application/Configurations/Settings/SettingWaits.cs"] = "Compares the agency's own row with the value to store.",
         ["Modules.Records.Application/Reports/Queries/GetAnalyticsHotSpotsQuery.cs"] =
             "Asks whether the agency set a map start at all: the default, the middle of the country, would size its squares wrongly.",
     };

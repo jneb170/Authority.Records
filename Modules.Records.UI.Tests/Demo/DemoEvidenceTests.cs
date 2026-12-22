@@ -3,8 +3,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Evidence.Holds;
 using Modules.Records.Application.ModuleAccess.Commands.SetAgencyModule;
 using Modules.Records.Application.ModuleAccess.Queries.GetAgencyModules;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Entities.Evidence;
 using Modules.Records.Domain.Evidence;
@@ -167,6 +169,18 @@ public sealed class DemoEvidenceTests(DemoDatasetSeedTests.SeededHost host) : IC
         var hold = Assert.Single(await InScopeAsync(db => db.EvidenceHolds.IgnoreQueryFilters().AsNoTracking().Where(h => h.AgencyId == agencyId).ToListAsync()));
         Assert.Equal((bag.EvidenceItemId, EvidenceHoldReason.Prosecutor, DemoEvidence.HoldNote), (hold.EvidenceItemId, hold.Reason, hold.Note));
         Assert.Contains("Alvarado", hold.PlacedByName, StringComparison.Ordinal);
+
+        // The end of the park arrest's prosecution (PR 4b), recorded once by the commander: nothing holds the marijuana, whose days run.
+        var conclusion = Assert.Single(await InScopeAsync(db => db.EvidenceHoldReleases.IgnoreQueryFilters().AsNoTracking().Where(r => r.AgencyId == agencyId).ToListAsync()));
+        Assert.Equal((EvidenceHoldReleaseKind.ProsecutionConcluded, InvolvementOwnerTypes.Arrest, DemoEvidence.ConclusionNote),
+            (conclusion.Kind, conclusion.OwnerType, conclusion.Reason));
+        Assert.Contains("Alvarado", conclusion.RecordedByName, StringComparison.Ordinal);
+        var commander = await host.CreateUserAsync(RoleNames.Command, agencyId, jurisdictionId: await JurisdictionAsync());
+        var kept = (await host.SendAsAsync(commander, new GetEvidenceHoldsQuery(drugs.Id)))!;
+        Assert.Empty(kept.Holds);
+        Assert.Equal(["ReportClosed:90"], kept.Retention!.Rules);
+        Assert.True(kept.Retention.EligibleOn > DateOnly.FromDateTime(DateTime.UtcNow));
+        Assert.NotEmpty((await host.SendAsAsync(commander, new GetEvidenceHoldsQuery(bag.EvidenceItemId!.Value)))!.Holds);
     }
 
     private Task StartAgainAsync() =>

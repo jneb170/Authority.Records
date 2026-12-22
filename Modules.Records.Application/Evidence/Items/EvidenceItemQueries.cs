@@ -36,8 +36,8 @@ public sealed record GetEvidenceChainQuery(Guid ItemId) : IRequest<EvidenceChain
 /// <paramref name="CustodyReason"/>, <paramref name="RetentionClass"/>, <paramref name="HeldByMe"/> (items the caller holds),
 /// <paramref name="Overdue"/> (out past their due date on the agency's calendar), and the report (<paramref name="OwnerType"/>
 /// and <paramref name="OwnerId"/>), <paramref name="OnHold"/> (active items under any hold, placed or derived, whatever of it the
-/// caller may know: PR 4a). Sorted by tag, intake time or due date (<see cref="EvidenceListSortFields"/>), the tag breaking ties.
-/// "Eligible" comes with retention (PR 4b).
+/// caller may know: PR 4a), <paramref name="Eligible"/> (in storage, under no hold, its keeping time passed: PR 4b, D13). Sorted by
+/// tag, intake time or due date (<see cref="EvidenceListSortFields"/>), the tag breaking ties.
 /// </summary>
 [RequiresPermission(Permissions.EvidenceRead)]
 [Audited(AuditKind.List)]
@@ -49,6 +49,7 @@ public sealed record GetEvidenceItemsPageQuery(
     bool HeldByMe = false,
     bool Overdue = false,
     bool OnHold = false,
+    bool Eligible = false,
     [property: AuditKeep] string? OwnerType = null,
     Guid? OwnerId = null,
     [property: AuditKeep] string SortField = EvidenceListSortFields.Intake,
@@ -271,6 +272,8 @@ public sealed class GetEvidenceItemsPageHandler(
         }
         if (request.OnHold)
             query = EvidenceHoldFacts.WhereOnHold(db, query);
+        if (request.Eligible)
+            query = (await EvidenceEligibility.ReadAsync(db, timeZones, agencyId, cancellationToken)).WhereEligible(query);
         if (request.OwnerType is { } ownerType)
         {
             // Only the reports the caller may see (their kind, and the record itself through its own visibility: scope,
@@ -290,7 +293,7 @@ public sealed class GetEvidenceItemsPageHandler(
 
     /// <summary>
     /// The ids of the reports of <paramref name="ownerType"/> the caller may see: none of a kind their roles do not read. It says so
-    /// itself, not by the read filters, which the on-hold filter switches off for the whole query (<c>WhereOnHold</c>).
+    /// itself, not by the read filters, which the on-hold and eligible filters switch off for the whole query (<c>WhereOnHold</c>).
     /// </summary>
     private IQueryable<Guid> VisibleReportIds(string ownerType) => !db.Access.CanReadOwner(ownerType)
         ? db.Incidents.Where(_ => false).Select(x => x.Id)

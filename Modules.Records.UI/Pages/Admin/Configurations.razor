@@ -111,6 +111,10 @@ else if (_view is not null)
                                         {
                                             <br /><small class="text-muted">Next number looks like @TryPreview(s.EffectiveValue)</small>
                                         }
+                                        @if (s.Waiting is { } waiting)
+                                        {
+                                            <br /><small class="text-warning-emphasis">Changes on @WaitsUntil(waiting) to: @Display(s, waiting.Value). To withdraw the change, save the value in use again.</small>
+                                        }
                                         @if (s.Problem is not null)
                                         {
                                             <br /><small class="text-danger">@s.Problem</small>
@@ -353,6 +357,7 @@ else if (_view is not null)
         if (await RunActionAsync(() => ConfigService.SetAsync(s.Key, value), $"{s.Title} saved."))
         {
             _editingKey = null;
+            SayWhatWaits(s.Key);
             return;
         }
         // Show why the value was refused beside the field being edited, not as a page banner.
@@ -363,8 +368,18 @@ else if (_view is not null)
     private async Task ResetAsync(AgencySettingDto s)
     {
         _confirmResetKey = null;
-        await RunActionAsync(() => ConfigService.ResetAsync(s.Key), s.InheritedSource == SettingSource.Region ? $"{s.Title} reset to the region's value." : $"{s.Title} reset to the default.");
+        if (await RunActionAsync(() => ConfigService.ResetAsync(s.Key), s.InheritedSource == SettingSource.Region ? $"{s.Title} reset to the region's value." : $"{s.Title} reset to the default."))
+            SayWhatWaits(s.Key);
     }
+
+    /// <summary>A change that loosens how evidence is kept waits (roadmap 1.11, D27): the message says so, or it would read as in use.</summary>
+    private void SayWhatWaits(string key)
+    {
+        if (_view?.Areas.SelectMany(a => a.Settings).FirstOrDefault(s => s.Key == key)?.Waiting is { } waiting)
+            _successMessage += $" What the change loosens takes effect on {WaitsUntil(waiting)}.";
+    }
+
+    private string WaitsUntil(WaitingSettingDto waiting) => Clock.Format(waiting.TakesEffectAtUtc, Clock.DateTimePattern, withZone: true, empty: "");
 
     private async Task DeleteUnrecognisedAsync(string key) =>
         await RunActionAsync(() => ConfigService.DeleteAsync(key), $"{key} deleted.");
