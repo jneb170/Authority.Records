@@ -30,6 +30,13 @@ public sealed class DeleteAgencyConfigurationHandler : IRequestHandler<DeleteAge
         if (SettingsCatalog.Find(request.Key) is { } declared)
             await SetAgencyConfigurationHandler.EnsureMayResetAsync(_dbContext, declared, _currentUser, agencyId, cancellationToken);
         var userId = _tenantProvider.GetUserId();
+        // Roadmap 1.11, D27: a delete is a reset, and going back to a looser default waits like any other loosening.
+        if (SettingsCatalog.Find(request.Key) is { Loosening: not null } delayed)
+        {
+            await SettingWaits.SaveAsync(
+                _dbContext, _tenantProvider.GetJurisdictionId(), agencyId, userId, delayed, value: null, cancellationToken);
+            return;
+        }
 
         var config = await _dbContext.AgencyConfigurations
             .FirstOrDefaultAsync(c => c.AgencyId == agencyId && c.Key == request.Key, cancellationToken);

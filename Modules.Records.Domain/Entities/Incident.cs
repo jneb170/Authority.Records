@@ -113,6 +113,14 @@ public sealed partial class Incident
     /// </summary>
     public DateTime? FirstOpenedAtUtc { get; private set; }
 
+    /// <summary>
+    /// When the incident was last closed (roadmap 1.11, PR 4b): what its evidence's retention counts from
+    /// (<see cref="ReportClosing.TimeAfter"/>). Null while it is neither closed nor archived.
+    /// </summary>
+    public DateTime? ClosedAtUtc { get; private set; }
+
+    protected override void OnStatusChanged(RecordStatus newStatus) => ClosedAtUtc = ReportClosing.TimeAfter(ClosedAtUtc, newStatus, Clock);
+
     private void NoteFirstOpened() => FirstOpenedAtUtc ??= Clock.UtcNow;
 
     // Flat EF-mapped columns— kept separate so no migration is needed
@@ -470,6 +478,7 @@ public sealed partial class Incident
         VoidReason     = trimmedReason;
         VoidedAtUtc    = Clock.UtcNow;
         VoidedByUserId = context.UserId;
+        OnStatusChanged(Status);
 
         AddDomainEvent(new IncidentVoidedDomainEvent(Id, context.UserId, trimmedReason, previousStatus));
     }
@@ -532,6 +541,7 @@ public sealed partial class Incident
         ReopenReason     = trimmedReason;
         ReopenedAtUtc    = Clock.UtcNow;
         ReopenedByUserId = context.UserId;
+        OnStatusChanged(Status);
 
         AddDomainEvent(new LifecycleStatusChangedDomainEvent<Incident>(
             aggregateId: Id,
