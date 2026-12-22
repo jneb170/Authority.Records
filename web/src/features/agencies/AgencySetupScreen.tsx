@@ -193,7 +193,7 @@ function SetupWizard({ defaults }: { defaults: SetupDefaults }) {
       <PageHeader
         eyebrow="Administration"
         title="Set up an agency"
-        meta="A new agency in your jurisdiction, on the recommended defaults. Everything here can be changed later on its settings page."
+        meta="A new agency in your jurisdiction, on the region’s values and the recommended defaults. What you choose here can be changed later on its settings page."
       />
 
       <ol className={styles.steps} aria-label="Setup steps">

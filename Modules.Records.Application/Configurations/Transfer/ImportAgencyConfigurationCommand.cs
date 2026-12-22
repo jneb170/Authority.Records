@@ -13,12 +13,13 @@ namespace Modules.Records.Application.Configurations.Transfer;
 
 /// <summary>
 /// Applies a configuration document to the caller's agency (roadmap 1.26), as its preview showed: all or nothing, in one
-/// save. Each value in the file is set, each stored setting the file leaves out is reset to its default, and required
-/// settings are never reset, so an export from one agency imported into another gives the same settings. Every change
-/// is audited as its own entry, with the old and the new value, under the caller's agency.
+/// save. Each value in the file is set, each stored setting the file leaves out is removed (the agency then has its region's
+/// value, or the default), and required settings are never removed, so an export from one agency imported into another gives
+/// the same settings where their regions agree; where they do not, the preview says so (roadmap 3.11, D17). Every change is
+/// audited as its own entry, with the old and the new value, under the caller's agency.
 /// </summary>
 /// <param name="Sections">The sections to import; each must be listed in the document.</param>
-/// <param name="BaseFingerprint">The preview's <see cref="ConfigurationImportPreview.BaseFingerprint"/>. Refused with <see cref="ConfigurationChangedCode"/> when the agency's configuration changed since, or the document or <paramref name="ChangeStateAndTimeZone"/> is not the one previewed.</param>
+/// <param name="BaseFingerprint">The preview's <see cref="ConfigurationImportPreview.BaseFingerprint"/>. Refused with <see cref="ConfigurationChangedCode"/> when the agency's configuration or its region's values changed since, or the document or <paramref name="ChangeStateAndTimeZone"/> is not the one previewed.</param>
 /// <remarks>
 /// Picklists need <see cref="Permissions.AdminPicklists"/> and roles <see cref="Permissions.AdminRoles"/> as well, checked
 /// against the caller: without one, that section is skipped. A role is never given a permission the importer does not hold.
@@ -32,7 +33,7 @@ public sealed record ImportAgencyConfigurationCommand(
     string BaseFingerprint,
     bool ChangeStateAndTimeZone = false) : IRequest<ConfigurationImportResult>
 {
-    /// <summary>The <see cref="DomainException.Code"/> when the agency's configuration changed after the preview.</summary>
+    /// <summary>The <see cref="DomainException.Code"/> when the agency's configuration, or its region's values, changed after the preview.</summary>
     public const string ConfigurationChangedCode = "configuration-changed";
 }
 
@@ -268,7 +269,7 @@ public sealed class ImportAgencyConfigurationHandler : IRequestHandler<ImportAge
 
     private static DomainException Changed() =>
         new(ImportAgencyConfigurationCommand.ConfigurationChangedCode,
-            "The agency's configuration, the file or the choice of state and time zone changed after the preview. Preview the file again before importing it.");
+            "The agency's configuration, its region's settings, the file or the choice of state and time zone changed after the preview. Preview the file again before importing it.");
 
     private async Task ApplySettingsAsync(
         IReadOnlyList<ImportRow> rows, Guid jurisdictionId, Guid agencyId, Guid userId, CancellationToken cancellationToken)

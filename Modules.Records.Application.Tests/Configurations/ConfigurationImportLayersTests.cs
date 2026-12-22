@@ -102,7 +102,7 @@ public sealed class ConfigurationImportLayersTests
         var idle = Row(preview, IdleLock);
         Assert.Equal((ImportRowKind.Skipped, null, "15"), (idle.Kind, idle.CurrentValue, idle.IncomingValue));
         Assert.Equal("The file's agency had 15 from its region, which had locked it; yours will have 30 as the default. "
-            + "An import never sets a region's value. Set it for your agency if it should have it too.", idle.Reason);
+            + "An import never sets a region's value. Set 15 for your agency if it should have it too.", idle.Reason);
         // The same in both: nothing to say.
         Assert.Equal((ImportRowKind.Unchanged, null, "On"), (Row(preview, CloseRule).Kind, Row(preview, CloseRule).Reason, Row(preview, CloseRule).RegionValue));
         // One this agency's region locked, and one no agency may hold: the region's to change.
@@ -120,7 +120,7 @@ public sealed class ConfigurationImportLayersTests
         // Its agency's own value was put aside by its region's lock there; here it would come into use.
         var both = Row(Plan(File((IdleLock, "25")) with { Inherited = [new(IdleLock, "15", Locked: true)] }, Agency([])), IdleLock);
         Assert.Equal((ImportRowKind.Add, "25"), (both.Kind, both.IncomingValue));
-        Assert.Equal("In the file's agency this value was not in use: its region had locked 15.", both.Reason);
+        Assert.Equal("In the file's agency its own value was not in use: its region had locked 15.", both.Reason);
 
         // The value its region had locked is the one it had: nothing was put aside.
         var alike = Row(Plan(File((CloseRule, "On")) with { Inherited = [new(CloseRule, "On", Locked: true)] }, Agency([])), CloseRule);
@@ -144,6 +144,82 @@ public sealed class ConfigurationImportLayersTests
         Assert.Contains("needs the admin.users permission", kept.Reason, StringComparison.Ordinal);
         Assert.Contains("yours will have 10 of its own", kept.Reason, StringComparison.Ordinal);
         Assert.EndsWith("Setting it for your agency needs the admin.users permission.", kept.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void What_only_this_agencys_region_gives_is_pointed_out_too()
+    {
+        // The two regions differ, and the file has nothing under this key: the arrests of an incident were not asked for there.
+        var file = File() with { Inherited = [] };
+        var locked = Row(Plan(file, Agency([new(CloseRule, "On", Locked: true)])), CloseRule);
+        Assert.Equal((ImportRowKind.Skipped, null, null, "On"), (locked.Kind, locked.CurrentValue, locked.IncomingValue, locked.RegionValue));
+        Assert.Equal("The file's agency had Off as the default; yours will have On from its region. "
+            + "An import never sets a region's value. Only a region administrator can change this one.", locked.Reason);
+        Assert.EndsWith("Set Off for your agency if it should have it too.",
+            Row(Plan(file, Agency([new(CloseRule, "On")])), CloseRule).Reason, StringComparison.Ordinal);
+
+        // The same value, and a file from before it was said: nothing to point out.
+        Assert.Empty(Plan(file, Agency([new(CloseRule, "Off", Locked: true)])).Rows);
+        Assert.Empty(Plan(File(), Agency([new(CloseRule, "On", Locked: true)])).Rows);
+    }
+
+    [Theory]
+    [InlineData(null, ImportRowKind.Unchanged, true)]
+    [InlineData("20", ImportRowKind.Unchanged, true)]
+    // Both agencies work at 15, whatever they store.
+    [InlineData("15", ImportRowKind.Unchanged, false)]
+    public void An_own_value_out_of_use_in_the_files_agency_is_said_to_be_wherever_this_one_works_differently(
+        string? regionsLimit, ImportRowKind kind, bool said)
+    {
+        RegionSetting[] region = regionsLimit is null ? [] : [new(IdleLock, regionsLimit, Locked: true)];
+        var file = File((IdleLock, "25")) with { Inherited = [new(IdleLock, "15", Locked: true)] };
+
+        var stored = Row(Plan(file, Agency(region, (IdleLock, "25"))), IdleLock);
+        Assert.Equal(kind, stored.Kind);
+        Assert.Equal(said, stored.Reason?.EndsWith("its own value was not in use: its region had locked 15.", StringComparison.Ordinal) == true);
+        // With none of its own the row is the file's value added, or kept out by the lock: the same is said.
+        Assert.Equal(said, Row(Plan(file, Agency(region)), IdleLock).Reason?.EndsWith("its region had locked 15.", StringComparison.Ordinal) == true);
+    }
+
+    [Fact]
+    public void An_own_value_that_is_what_the_files_agency_had_from_its_region_is_kept()
+    {
+        // The preview asked for it: the same file imported again must not take it away.
+        var file = File() with { Inherited = [new(IdleLock, "15", Locked: false)] };
+        var kept = Row(Plan(file, Agency([], (IdleLock, "15"))), IdleLock);
+        Assert.Equal((ImportRowKind.Unchanged, "15", "15"), (kept.Kind, kept.CurrentValue, kept.IncomingValue));
+        Assert.Equal("The file's agency had 15 from its region. Your agency has the same value of its own and keeps it, because without it yours would have 30.", kept.Reason);
+
+        // The default of the file's agency, where this one's region gives another value.
+        var standard = Row(Plan(File() with { Inherited = [] }, Agency([new(CloseRule, "On")], (CloseRule, "Off"))), CloseRule);
+        Assert.Equal((ImportRowKind.Unchanged, "Off", "On"), (standard.Kind, standard.CurrentValue, standard.RegionValue));
+
+        // Removed as before: another value, one the region gives anyway, one its lock has put aside, and with a file that does not say.
+        Assert.Equal(ImportRowKind.ResetToDefault, Row(Plan(file, Agency([], (IdleLock, "10"))), IdleLock).Kind);
+        Assert.Equal(ImportRowKind.ResetToDefault, Row(Plan(file, Agency([new(IdleLock, "15")], (IdleLock, "15"))), IdleLock).Kind);
+        Assert.Equal(ImportRowKind.ResetToDefault, Row(Plan(file, Agency([new(IdleLock, "10", Locked: true)], (IdleLock, "15"))), IdleLock).Kind);
+        Assert.Equal(ImportRowKind.ResetToDefault, Row(Plan(File(), Agency([], (IdleLock, "15"))), IdleLock).Kind);
+    }
+
+    [Fact]
+    public void A_shortcut_kept_that_way_keeps_its_keys_from_another_action_of_the_file()
+    {
+        var file = File((ConfigurationKeys.HotkeyNew, "Alt+G")) with { Inherited = [new(ConfigurationKeys.HotkeySave, "Alt+G", Locked: false)] };
+        var preview = Plan(file, Agency([], (ConfigurationKeys.HotkeySave, "Alt+G")));
+
+        Assert.Equal(ImportRowKind.Unchanged, Row(preview, ConfigurationKeys.HotkeySave).Kind);
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, ConfigurationKeys.HotkeyNew).Kind);
+    }
+
+    [Fact]
+    public void A_lock_holds_when_the_import_changes_the_state_as_well()
+    {
+        var preview = Plan(File((ConfigurationKeys.AgencyState, "CO"), (IdleLock, "25"), (CloseRule, "On")),
+            Agency([new(IdleLock, "20", Locked: true), new(CloseRule, "Off")], (ConfigurationKeys.AgencyState, "TX")), changeState: true);
+
+        Assert.Equal(ImportRowKind.Change, Row(preview, ConfigurationKeys.AgencyState).Kind);
+        Assert.Equal(ImportRowKind.Skipped, Row(preview, IdleLock).Kind);
+        Assert.Equal((ImportRowKind.Add, "Off"), (Row(preview, CloseRule).Kind, Row(preview, CloseRule).RegionValue));
     }
 
     [Fact]
@@ -211,6 +287,8 @@ public sealed class ConfigurationImportLayersTests
             none, value, Of(file, new RegionSetting(IdleLock, "20", Locked: true)), Of(file, new RegionSetting(CloseRule, "On")),
             Of(file with { Inherited = [new(IdleLock, "15", true)] }),
         }.Distinct().Count());
+        // A file that says its agency had nothing from its region is compared; one that does not say is not.
+        Assert.NotEqual(none, Of(file with { Inherited = [] }));
     }
 
     [Fact]

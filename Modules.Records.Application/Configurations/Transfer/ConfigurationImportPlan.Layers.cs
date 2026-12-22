@@ -9,12 +9,12 @@ internal static partial class ConfigurationImportPlan
 {
     /// <summary>
     /// Adds to the settings' rows what the agency has from its region, where a value removed goes back to, which value is another
-    /// state's default, and what the file's agency had from its own region. It changes what is said, never what an import writes.
+    /// state's default, and where the two agencies' regions differ. It changes what is said, never what an import writes.
     /// </summary>
-    /// <param name="inFile">The settings the file holds as its agency's own.</param>
+    /// <param name="inFile">The settings the file holds as its agency's own, by key.</param>
     /// <param name="state">The state the agency will be in.</param>
     private static void CompareLayers(
-        List<ImportRow> rows, AgencyConfigurationDocument document, IReadOnlySet<string> inFile, AgencyLayers layers, StateProfile state,
+        List<ImportRow> rows, AgencyConfigurationDocument document, IReadOnlyDictionary<string, string> inFile, AgencyLayers layers, StateProfile state,
         ICurrentUserContext? currentUser)
     {
         for (var i = 0; i < rows.Count; i++)
@@ -33,49 +33,92 @@ internal static partial class ConfigurationImportPlan
             rows[i] = row;
         }
 
-        foreach (var item in document.Inherited ?? [])
-            CompareInherited(rows, item, inFile.Contains(item.Key), layers, currentUser);
+        if (document.Inherited is null)
+            return;
+        foreach (var definition in SettingsCatalog.All.Where(SettingLayerRules.HeldByRegion))
+            CompareRegions(rows, definition, HadThere(document, definition)!, inFile.GetValueOrDefault(definition.Key), layers, currentUser);
+        // From another version, or edited by hand. What the agency has is not shown: the key may be one the preview may not read.
+        // A row the setting has already says what happens to it.
+        foreach (var item in document.Inherited.Where(i => SettingsCatalog.Find(i.Key) is not { } d || !SettingLayerRules.HeldByRegion(d)))
+            if (IndexOf(rows, item.Key) < 0)
+                rows.Add(new ImportRow(ConfigurationSections.Settings, item.Key, null, ImportRowKind.Skipped, null, item.Value,
+                    "The file's agency had it from its region, but a region can't set it here. Nothing is imported."));
     }
 
     /// <summary>
-    /// One value the file's agency had from its region, beside what this agency will have. An import never writes it: the
-    /// region's administrator sets a region's value, and an agency's own is this agency's to choose.
+    /// What the file's agency had of a setting where it used no value of its own: its region's value, or the default where the
+    /// region gave none. Null for a file from before it said so (roadmap 3.11 PR 7).
     /// </summary>
-    private static void CompareInherited(
-        List<ImportRow> rows, InheritedSetting item, bool ownInFile, AgencyLayers layers, ICurrentUserContext? currentUser)
+    private static WithoutOwn? HadThere(AgencyConfigurationDocument document, SettingDefinition definition) =>
+        document.Inherited is not { } inherited ? null
+        : inherited.FirstOrDefault(i => i.Key == definition.Key) is { } item ? new(definition.Canonical(item.Value), FromRegion: true, item.Locked)
+        : new(definition.Default(UsStates.Normalize(document.Source?.State) is { } code ? new StateProfile(code) : StateProfile.Unknown), FromRegion: false, Locked: false);
+
+    private sealed record WithoutOwn(string? Value, bool FromRegion, bool Locked);
+
+    /// <summary>
+    /// A value of the agency's own that the file leaves out is kept where it is what the file's agency had in use and this
+    /// agency's region would give another: removing it would make the two differ, and undo what the preview asked for
+    /// (<see cref="CompareRegions"/>). One the region's lock has put aside is removed like any other.
+    /// </summary>
+    private static ImportRow KeptWhereTheRegionsDiffer(ImportRow row, AgencyConfigurationDocument document, AgencyLayers layers)
     {
-        var at = rows.FindIndex(r => r.Section == ConfigurationSections.Settings && r.Key == item.Key);
-        if (SettingsCatalog.Find(item.Key) is not { } definition || !SettingLayerRules.HeldByRegion(definition))
+        if (row.Kind != ImportRowKind.ResetToDefault || SettingsCatalog.Find(row.Key) is not { } definition
+            || !SettingLayerRules.HeldByRegion(definition) || HadThere(document, definition) is not { } there
+            || !definition.SameValue(row.CurrentValue, there.Value) || definition.SameValue(there.Value, layers.Inherited(definition).Value)
+            || layers.OwnIsLockedOut(definition))
+            return row;
+        return row with
         {
-            // From another version, or edited by hand. What the agency has is not shown: the key may be one the preview may not read.
-            // A row the setting has already says what happens to it.
-            if (at < 0)
-                rows.Add(new ImportRow(ConfigurationSections.Settings, item.Key, null, ImportRowKind.Skipped, null, item.Value,
-                    "The file's agency had it from its region, but a region can't set it here. Nothing is imported."));
+            Kind = ImportRowKind.Unchanged,
+            IncomingValue = there.Value,
+            Reason = $"The file's agency had {there.Value} {From(there)}. Your agency has the same value of its own and keeps it, because without it yours would have {layers.Inherited(definition).Value ?? "none"}.",
+        };
+    }
+
+    private static string From(WithoutOwn there) => there.FromRegion ? "from its region" : "as the default";
+
+    private static int IndexOf(List<ImportRow> rows, string key) =>
+        rows.FindIndex(r => r.Section == ConfigurationSections.Settings && r.Key == key);
+
+    /// <summary>
+    /// What the file's agency had from its region, or did not have, beside what this agency will have. An import never writes it:
+    /// the region's administrator sets a region's value, and an agency's own is this agency's to choose.
+    /// </summary>
+    /// <param name="ownInFile">The value the file holds as its agency's own; null when none.</param>
+    private static void CompareRegions(
+        List<ImportRow> rows, SettingDefinition definition, WithoutOwn there, string? ownInFile, AgencyLayers layers, ICurrentUserContext? currentUser)
+    {
+        var at = IndexOf(rows, definition.Key);
+        if (at >= 0 && rows[at].Kind == ImportRowKind.Refused)
+            return;
+        // What this agency will have in use once the file is imported.
+        var after =
+            at >= 0 && rows[at] is { Kind: ImportRowKind.Add or ImportRowKind.Change, IncomingValue: { } written } ? new SettingInUse(written, SettingSource.Agency)
+            : at >= 0 && rows[at].Kind == ImportRowKind.ResetToDefault ? layers.Inherited(definition)
+            : layers.InUse(definition);
+
+        if (ownInFile is not null)
+        {
+            // Both in the file: the agency's own value was put aside there by its region's lock.
+            if (at >= 0 && there is { FromRegion: true, Locked: true } && !definition.SameValue(ownInFile, there.Value) && !definition.SameValue(after.Value, there.Value))
+                rows[at] = Noting(rows[at], $"In the file's agency its own value was not in use: its region had locked {there.Value}.");
             return;
         }
 
-        var value = definition.Canonical(item.Value);
-        if (ownInFile)
-        {
-            // The file's own value was put aside there, and would come into use here.
-            if (item.Locked && at >= 0 && rows[at] is { Kind: ImportRowKind.Add or ImportRowKind.Change, IncomingValue: { } own }
-                && !definition.SameValue(own, value))
-                rows[at] = Noting(rows[at], $"In the file's agency this value was not in use: its region had locked {value}.");
+        var same = definition.SameValue(there.Value, after.Value);
+        // Nothing to compare where neither region gives a value.
+        if (!there.FromRegion && (same || after.Source != SettingSource.Region))
             return;
-        }
-
-        var after = at >= 0 && rows[at].Kind == ImportRowKind.ResetToDefault ? layers.Inherited(definition) : layers.InUse(definition);
-        var same = definition.SameValue(value, after.Value);
         if (at >= 0)
         {
             if (!same)
                 rows[at] = Noting(rows[at], Difference());
             return;
         }
-        rows.Add(new ImportRow(ConfigurationSections.Settings, item.Key, definition.Title,
-            same ? ImportRowKind.Unchanged : ImportRowKind.Skipped, CurrentValue: null, value, same ? null : Difference(),
-            after.Source == SettingSource.Region ? after.Value : null));
+        rows.Add(new ImportRow(ConfigurationSections.Settings, definition.Key, definition.Title,
+            same ? ImportRowKind.Unchanged : ImportRowKind.Skipped, CurrentValue: null, there.FromRegion ? there.Value : null,
+            same ? null : Difference(), after.Source == SettingSource.Region ? after.Value : null));
 
         string Difference()
         {
@@ -85,21 +128,21 @@ internal static partial class ConfigurationImportPlan
                 SettingSource.Agency => "of its own",
                 _ => "as the default",
             };
-            return $"The file's agency had {value} from its region{(item.Locked ? ", which had locked it" : "")}; yours will have {after.Value ?? "none"} {whose}. "
+            return $"The file's agency had {there.Value ?? "none"} {From(there)}{(there.Locked ? ", which had locked it" : "")}; yours will have {after.Value ?? "none"} {whose}. "
                 + "An import never sets a region's value. "
                 + WhoMay();
         }
 
         string WhoMay()
         {
-            if (!SettingLayerRules.HeldByAgency(definition))
+            if (!SettingLayerRules.HeldByAgency(definition) || there.Value is not { } value)
                 return "Only a region administrator can change this one.";
             if (definition.Validate(value) is not null)
                 return "It is not a value this setting takes here.";
             if (layers.LockRefusal(definition, value) is not null)
                 return "Only a region administrator can change this one.";
             return MayChange(definition, currentUser)
-                ? "Set it for your agency if it should have it too."
+                ? $"Set {value} for your agency if it should have it too."
                 : $"Setting it for your agency needs the {definition.Permission} permission.";
         }
     }

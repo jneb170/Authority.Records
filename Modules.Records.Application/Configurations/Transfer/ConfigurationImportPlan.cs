@@ -20,7 +20,7 @@ public enum ImportRowKind
     /// <summary>Stored with another value; replaced by the file's.</summary>
     Change,
 
-    /// <summary>The agency already has the file's value.</summary>
+    /// <summary>The agency already has the file's value, or of its own what the file's agency had from its region.</summary>
     Unchanged,
 
     /// <summary>
@@ -147,10 +147,10 @@ internal static partial class ConfigurationImportPlan
                 if (incoming.ContainsKey(stored.Key))
                     continue;
                 if (PlanAbsent(stored, target, context, currentUser) is { } row)
-                    rows.Add(row);
+                    rows.Add(KeptWhereTheRegionsDiffer(row, document, layers));
             }
             LeaveOutSharedShortcuts(rows, target);
-            CompareLayers(rows, document, incoming.Keys.ToHashSet(StringComparer.Ordinal), layers, context.State, currentUser);
+            CompareLayers(rows, document, incoming, layers, context.State, currentUser);
         }
 
         // The takeover roles after the import must still edit records once the roles change: the file's value was checked

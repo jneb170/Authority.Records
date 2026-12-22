@@ -95,7 +95,13 @@ public sealed partial class SettingsTableAccessTests
     {
         ["Modules.Records.Application/Configurations/Settings/MySettings.cs"] = "The reader.",
         ["Modules.Records.Application/Configurations/Settings/AgencyLayers.cs"] =
-            "An agency's whole configuration, both kinds with no user (D3): its export, an import and a new agency's setup.",
+            "An agency's whole configuration, both kinds with no user (D3), for the files below.",
+        ["Modules.Records.Application/Configurations/Settings/AgencySettings.cs"] = "Makes that for a new agency, over itself.",
+        ["Modules.Records.Application/Configurations/Setup/AgencyDefaults.cs"] = "Which choice a new agency stores.",
+        ["Modules.Records.Application/Configurations/Setup/GetAgencySetupDefaultsQuery.cs"] = "What a new agency has from its region.",
+        ["Modules.Records.Application/Configurations/Transfer/ExportAgencyConfigurationQuery.cs"] = "The values an export lists as the region's.",
+        ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.cs"] = "Which of a file's values the region's lock keeps out.",
+        ["Modules.Records.Application/Configurations/Transfer/ConfigurationImportPlan.Layers.cs"] = "Where a file's agency and this one differ by their regions.",
         ["Modules.Records.Application/Hotkeys/HotkeyRequests.cs"] = "A person's keyboard shortcuts.",
         ["Modules.Records.Application/Hotkeys/AgencyHotkeyRequests.cs"] = "The agency's keyboard shortcuts, on the page that sets them.",
         ["Modules.Records.Application/Hotkeys/AgencyShortcuts.cs"] = "Whether two of an agency's shortcuts would be the same keys.",
@@ -239,7 +245,7 @@ public sealed partial class SettingsTableAccessTests
     [GeneratedRegex(@"\bJurisdictionConfigurations\b|\bIJurisdictionConfigurationRepository\b|<\s*(global::)?([\w.]+\.)?JurisdictionConfiguration\s*>")]
     private static partial Regex OldRegionTable();
 
-    [GeneratedRegex(@"\bMySettings\b")]
+    [GeneratedRegex(@"\bMySettings\b|\bAgencyLayers\b|\bLayersByState\b")]
     private static partial Regex ExperienceReader();
 
     [GeneratedRegex(@"\.(StoredValue|StoredRows)\b")]

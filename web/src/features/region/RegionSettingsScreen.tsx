@@ -23,9 +23,11 @@ const changeButtonId = (key: string) => `change-${key}`;
 export function RegionSettingsScreen() {
   const user = useCurrentUser();
   const queryClient = useQueryClient();
-  const { data, error, isFetching } = useQuery(regionSettingsQuery);
+  const { data, error, dataUpdatedAt } = useQuery(regionSettingsQuery);
   const [open, setOpen] = useState<{ setting: RegionSetting; reset?: Review }>();
   const [notice, setNotice] = useState<string>();
+  // When the list was last read, if the read after a save failed: it is out of date until it is read again.
+  const [staleSince, setStaleSince] = useState<number>();
   // A reset that could not be checked, told on its own card: the page is long.
   const [problem, setProblem] = useState<{ key: string; error: unknown }>();
   const [busy, setBusy] = useState<string>();
@@ -73,7 +75,7 @@ export function RegionSettingsScreen() {
       {notice && <StatusMessage kind="success" title={notice} dismissible onDismiss={() => setNotice(undefined)} />}
       {/* A later read that fails leaves the list as it is, and is told where it was asked for: a review's in its dialog or on
           its card, and the one after a save here, because the list below then still shows what was there before. */}
-      {notice && data && error && !isFetching && (
+      {data && staleSince === dataUpdatedAt && (
         <StatusMessage kind="warning" title="The list below could not be read again">
           <p>It still shows what the region had before. Reload the page to see the change.</p>
         </StatusMessage>
@@ -116,6 +118,8 @@ export function RegionSettingsScreen() {
           onSaved={(message) => {
             setOpen(undefined);
             setNotice(message);
+            const list = queryClient.getQueryState(regionSettingsQuery.queryKey);
+            setStaleSince(list?.status === 'error' ? list.dataUpdatedAt : undefined);
             // The Reset button goes with the region's value, so the focus goes to the button that stays.
             focusAfterDialog(() => document.getElementById(changeButtonId(open.setting.key)));
           }}

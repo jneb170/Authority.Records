@@ -115,6 +115,7 @@ async function fillAgency(u: ReturnType<typeof userEvent.setup>) {
 
 beforeEach(() => {
   setUpAgency.mockReset();
+  regionValues = [];
 });
 
 describe('the agency setup wizard', () => {
@@ -239,6 +240,7 @@ describe('the agency setup wizard', () => {
     expect(screen.getByText('NPD')).toBeInTheDocument();
     expect(screen.getByText('Central (America/Chicago)')).toBeInTheDocument();
     expect(screen.getByText('What the agency adds itself')).toBeInTheDocument();
+    expect(screen.queryByText('What it has from the region')).not.toBeInTheDocument();
     expect(blocker.shouldBlock()).toBe(true);
 
     await u.click(screen.getByRole('button', { name: 'Set up the agency' }));
@@ -253,7 +255,9 @@ describe('the agency setup wizard', () => {
       arrestFormat: 'AR-yyyy-xxxxxx',
       citationFormat: 'CT-yyyy-xxxxxx',
     });
-    expect(screen.getByText(/Settings: State, Time zone\./)).toBeInTheDocument();
+    expect(
+      screen.getByText('Settings: State, Time zone. Every other setting follows its recommended default.'),
+    ).toBeInTheDocument();
     expect(screen.getByText('2 picklists were given their default items.')).toBeInTheDocument();
     // The React Users screen (classic B1b), reached inside the app.
     expect(screen.getByRole('link', { name: 'Add the first administrator on the Users page' })).toHaveAttribute(

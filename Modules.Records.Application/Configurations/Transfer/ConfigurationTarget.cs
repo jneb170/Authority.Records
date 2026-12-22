@@ -112,6 +112,9 @@ internal sealed record ConfigurationTarget(
             Part("section", section);
         foreach (var setting in (document?.Settings ?? []).OrderBy(s => s.Key, StringComparer.Ordinal))
             Part("setting", setting.Key, setting.Value);
+        // A file that says its agency had nothing from its region is not one that does not say; what it had then is its state's default.
+        if (document?.Inherited is not null)
+            Part("inherited", document.Source?.State);
         foreach (var setting in (document?.Inherited ?? []).OrderBy(s => s.Key, StringComparer.Ordinal))
             Part("inherited", setting.Key, setting.Value, setting.Locked);
         foreach (var picklist in (document?.Picklists ?? []).OrderBy(p => p.Type, StringComparer.Ordinal))
