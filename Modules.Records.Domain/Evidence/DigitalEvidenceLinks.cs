@@ -10,7 +10,8 @@ namespace Modules.Records.Domain.Evidence;
 /// </summary>
 /// <remarks>
 /// Fixed, not the agency's choice: https only, and the host is the template's. The id is a value someone typed, so it goes in
-/// URL-encoded, in the path or the query only, and a link whose host or path the id would still change is not built.
+/// URL-encoded, in the path or the query only. A link whose host or path the id would still change is not built, nor one from an id
+/// with a step in it (<c>../x</c>, <c>//host</c>): encoded, a browser keeps it in its place, but a server that decodes first may not.
 /// </remarks>
 public static class DigitalEvidenceLinks
 {
@@ -118,7 +119,7 @@ public static class DigitalEvidenceLinks
         if (hostEnd < 0 || placeholder < hostEnd)
             return $"{Placeholder} goes after the host, in the path or the query.";
         if (!IsHostAndPort(template[Scheme.Length..hostEnd]))
-            return "write the host as letters, digits, dots and dashes, with a port if it needs one, and no user name.";
+            return "write the host as letters, digits, dots and dashes (an IP address in full), with a port if it needs one, and no user name.";
         if (HasDotSegment(PathOf(template)))
             return "its path cannot hold a . or .. segment.";
         return Uri.TryCreate(template.Replace(Placeholder, "0", StringComparison.Ordinal), UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
@@ -128,12 +129,13 @@ public static class DigitalEvidenceLinks
 
     /// <summary>
     /// <paramref name="template"/> with the id in place of <see cref="Placeholder"/>, URL-encoded; or null when the template is not
-    /// one <see cref="TemplateProblem"/> takes, or the id would still change where the link goes: a browser reads "." and ".." as
-    /// steps in the path, encoded or not.
+    /// one <see cref="TemplateProblem"/> takes, or the id could still change where the link goes: a browser reads "." and ".." as
+    /// steps in the path, encoded or not, and a server may decode an id's slashes before it reads the path.
     /// </summary>
     public static string? BuildLink(string? template, string? externalId)
     {
-        if (TemplateProblem(template) is not null || string.IsNullOrWhiteSpace(externalId))
+        if (TemplateProblem(template) is not null || string.IsNullOrWhiteSpace(externalId)
+            || HoldsStep(externalId.Trim()) || HoldsStep(Uri.UnescapeDataString(externalId.Trim())))
             return null;
 
         var link = Scheme + template![Scheme.Length..].Replace(Placeholder, Uri.EscapeDataString(externalId.Trim()), StringComparison.Ordinal);
@@ -154,12 +156,24 @@ public static class DigitalEvidenceLinks
     {
         var colon = authority.IndexOf(':');
         var host = colon < 0 ? authority : authority[..colon];
+        var labels = host.Split('.');
         return host.Length is > 0 and <= 253
                && host.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-')
-               && host.Split('.').All(label => label.Length is > 0 and <= 63 && label[0] != '-' && label[^1] != '-')
+               && labels.All(label => label.Length is > 0 and <= 63 && label[0] != '-' && label[^1] != '-')
+               && (!IsNumber(labels[^1]) || IsWholeIpv4(labels))
                && (colon < 0 || (int.TryParse(authority[(colon + 1)..], System.Globalization.NumberStyles.None,
                    System.Globalization.CultureInfo.InvariantCulture, out var port) && port is > 0 and <= 65535));
     }
+
+    /// <summary>A browser reads a host whose last part is a number as an IP address, in any of its short forms (1, 0x7f.1): only the full one is taken.</summary>
+    private static bool IsNumber(string label) => label.All(char.IsAsciiDigit) || label.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsWholeIpv4(string[] labels) =>
+        labels.Length == 4 && labels.All(label => byte.TryParse(label, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _)
+            && (label.Length == 1 || label[0] != '0'));
+
+    /// <summary>An id with a slash or backslash whose parts are not all names: an empty one, "." or "..".</summary>
+    private static bool HoldsStep(string id) => id.Split('/', '\\').Any(part => part.Trim() is "" or "." or "..");
 
     /// <summary>An address's path: from the first slash after the host up to the query.</summary>
     private static string PathOf(string address)

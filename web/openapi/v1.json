@@ -53960,7 +53960,7 @@
     },
     "/api/v1/incidents/{id}/digital-evidence": {
       "get": {
-        "description": "Needs records.read and the incident itself (404 otherwise). link is built from the agency's template for the system each time, so it is null when the system has none; open it as a link to another site (rel=noopener noreferrer). externalId is null, with externalIdWithheld true and no link, when it names a victim whose pseudonym you are shown instead. includeWithdrawn=true adds those withdrawn, with who withdrew them, when and why, and no link. Audited as a view of the incident.",
+        "description": "Needs records.read and the incident itself (404 otherwise). link is built from the agency's template for the system each time, so it is null when the system has none, or when the id could lead elsewhere (../x); open it as a link to another site (rel=noopener noreferrer). externalId is null, with externalIdWithheld true and no link, when it names a victim whose pseudonym you are shown instead. includeWithdrawn=true adds those withdrawn, with who withdrew them, when and why, and no link. Audited as a view of the incident.",
         "parameters": [
           {
             "in": "path",
@@ -54000,7 +54000,7 @@
         ]
       },
       "post": {
-        "description": "Needs records.write and the incident itself. Allowed on a closed incident and while its report waits for review; 422 on a voided one. systemCode and categoryCode are active values of the DigitalEvidenceSystem and DigitalEvidenceCategory picklists. externalId is the system's own id, at most 100 characters, not an address: the link is built from the agency's template. capturedAt (required, with its offset) is not in the future. sha256 is 64 hexadecimal digits. 422 digital-evidence.duplicate when the incident already names that id in that system. A reference is never edited: withdraw it and add another.",
+        "description": "Needs records.write and the incident itself. Allowed on a closed incident and while its report waits for review; 422 on a voided one. systemCode and categoryCode are active values of the DigitalEvidenceSystem and DigitalEvidenceCategory picklists. externalId is the system's own id, at most 100 characters, not an address: the link is built from the agency's template. capturedAt (required, with its offset) is not in the future. sha256 is 64 hexadecimal digits. 422 digital-evidence.duplicate when the incident already names that id in that system, and digital-evidence.limit when it names 500 already. A reference is never edited: withdraw it and add another.",
         "parameters": [
           {
             "in": "path",

@@ -8,6 +8,7 @@ using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
 using ValidationException = FluentValidation.ValidationException;
 using Permissions = Modules.Records.Application.Abstractions.Permissions;
 
@@ -170,12 +171,32 @@ public sealed class DigitalEvidenceReferenceTests : MasterIndexHarness
         Assert.Equal("digital-evidence.system", await RefusedAsync(() => AddAsync(incident, system: "NoSuchSystem")));
         Assert.Equal("digital-evidence.category", await RefusedAsync(() => AddAsync(incident, category: "GeneralEvidence"))); // the property room's list
         await Assert.ThrowsAsync<ValidationException>(() => AddAsync(incident, "https://evidence.example.com/AX-1\u202E"));
+        await Assert.ThrowsAsync<ValidationException>(() => AddAsync(incident, "AX\u200B-1"));
         await Assert.ThrowsAsync<ValidationException>(() => AddAsync(incident, new string('A', 101)));
         await Assert.ThrowsAsync<ValidationException>(() => AddAsync(incident, capturedAt: DateTime.UtcNow.AddHours(1)));
         await Assert.ThrowsAsync<ValidationException>(() => AddAsync(incident, sha256: "abc"));
         await Assert.ThrowsAsync<ValidationException>(async () => await WithdrawAsync(incident, await AddAsync(incident), "no"));
 
         Assert.Single(await ReadAsync(incident, includeWithdrawn: true));
+    }
+
+    [Fact]
+    public async Task An_incident_takes_a_bounded_number_of_references_withdrawn_ones_included()
+    {
+        var incident = await ReportAsync();
+        await WithdrawAsync(incident, await AddAsync(incident, "AX-0"));
+        await using (var db = CreateDb())
+        {
+            var last = Enumerable.Range(1, DigitalEvidenceReference.MaxPerIncident - 2).Select(i => DigitalEvidenceReference.Add(
+                JurisdictionId, AgencyA, incident, "BodyWornCamera", $"AX-{i}", "Arrest", Captured, null, UserA, DateTime.UtcNow)).ToList();
+            last.ForEach(r => r.ClearDomainEvents());
+            db.DigitalEvidenceReferences.AddRange(last);
+            await db.SaveChangesAsync();
+        }
+
+        await AddAsync(incident, "AX-LAST");
+        Assert.Equal("digital-evidence.limit", await RefusedAsync(() => AddAsync(incident, "AX-ONE-MORE")));
+        await AddAsync(await CreateIncidentAsync(), "AX-ONE-MORE");
     }
 
     [Fact]
@@ -214,19 +235,18 @@ public sealed class DigitalEvidenceReferenceTests : MasterIndexHarness
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
         await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
         await AddAsync(incident, "AX-1");
-        await AddAsync(incident, "PSEUDOVICTIM_ALMA-0012.mp4", capturedAt: Captured.AddMinutes(1));
-        await WithdrawAsync(incident, await AddAsync(incident, "AX-3", capturedAt: Captured.AddMinutes(2)), "Alma Pseudovictim is not on this one.");
+        await AddAsync(incident, "APseudovictim20261201.mp4", capturedAt: Captured.AddMinutes(1));
+        await WithdrawAsync(incident, await AddAsync(incident, "AX-3", capturedAt: Captured.AddMinutes(2)), "Alma Pseudovictim is not on this one, see AlmaP_0013.");
 
         var full = await ReadAsync(incident, includeWithdrawn: true);
-        Assert.Equal(["AX-1", "PSEUDOVICTIM_ALMA-0012.mp4", "AX-3"], full.Select(r => r.ExternalId));
+        Assert.Equal(["AX-1", "APseudovictim20261201.mp4", "AX-3"], full.Select(r => r.ExternalId));
         Assert.All(full, r => Assert.False(r.ExternalIdWithheld));
-        Assert.Equal("Alma Pseudovictim is not on this one.", full[2].WithdrawalReason);
+        Assert.Equal("Alma Pseudovictim is not on this one, see AlmaP_0013.", full[2].WithdrawalReason);
 
         ActWith(WithoutPseudonyms);
         var screened = await ReadAsync(incident, includeWithdrawn: true);
         Assert.Equal([("AX-1", false), (null, true), ("AX-3", false)], screened.Select(r => (r.ExternalId, r.ExternalIdWithheld)));
-        Assert.DoesNotContain("Pseudovictim", screened[2].WithdrawalReason, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("A.B.", screened[2].WithdrawalReason);
+        Assert.Equal("[A.B.] is not on this one, see [Withheld]", screened[2].WithdrawalReason);
     }
 
     [Fact]

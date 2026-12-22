@@ -130,6 +130,7 @@ public sealed class GetDigitalEvidenceReferencesValidator : AbstractValidator<Ge
 internal static class DigitalEvidenceRules
 {
     public const string DuplicateCode = "digital-evidence.duplicate";
+    public const string LimitCode = "digital-evidence.limit";
     public const string NotFound = "Digital evidence reference not found.";
 
     /// <summary>
@@ -143,17 +144,6 @@ internal static class DigitalEvidenceRules
     {
         const string message = "This incident already names that id in that system. Withdraw the reference it has to record it again.";
         return inner is null ? new DomainException(DuplicateCode, message) : new DomainException(DuplicateCode, message, inner);
-    }
-
-    /// <summary>
-    /// Whether an id names a victim whose pseudonym this user is shown instead (roadmap 1.27). A system's id often runs a name
-    /// together with other parts (<c>DOE_JANE-0012.mp4</c>), so its parts are looked at as words too.
-    /// </summary>
-    public static bool NamesAHiddenVictim(ScreenSubstitution screened, string externalId)
-    {
-        var words = new string(externalId.Select(c => char.IsLetterOrDigit(c) ? c : ' ').ToArray());
-        return !string.Equals(screened.Text(externalId), externalId, StringComparison.Ordinal)
-               || !string.Equals(screened.Text(words), words, StringComparison.Ordinal);
     }
 }
 
@@ -173,6 +163,10 @@ public sealed class AddDigitalEvidenceReferenceHandler(IApplicationDbContext db,
             EvidenceItemRules.OccurredUtc(request.CapturedAtUtc)!.Value, request.Sha256, tenant.GetUserId(), DateTime.UtcNow);
         if (await IsNamedAsync(reference, cancellationToken))
             throw DigitalEvidenceRules.Duplicate();
+        if (await db.DigitalEvidenceReferences.AsNoTracking().CountAsync(r => r.AgencyId == agencyId && r.IncidentId == request.IncidentId, cancellationToken)
+            >= DigitalEvidenceReference.MaxPerIncident)
+            throw new DomainException(DigitalEvidenceRules.LimitCode, $"An incident names at most {DigitalEvidenceReference.MaxPerIncident} recordings, "
+                + "withdrawn ones included. Name the case or folder that holds the rest in its system instead.");
         db.DigitalEvidenceReferences.Add(reference);
         try
         {
@@ -235,13 +229,13 @@ public sealed class GetDigitalEvidenceReferencesHandler(IApplicationDbContext db
 
         return rows.Select(r =>
         {
-            var withheld = DigitalEvidenceRules.NamesAHiddenVictim(screened, r.ExternalId);
+            var withheld = screened.HidesCode(r.ExternalId);
             return new DigitalEvidenceReferenceDto(
                 r.Id, r.SystemCode, withheld ? null : r.ExternalId, withheld, r.CategoryCode, r.CapturedAtUtc, r.Sha256,
                 withheld || r.IsWithdrawn ? null : DigitalEvidenceLinks.LinkFor(templates, r.SystemCode, r.ExternalId),
                 r.RecordedAtUtc, r.RecordedByUserId, names.GetValueOrDefault(r.RecordedByUserId),
                 r.WithdrawnAtUtc, r.WithdrawnByUserId, r.WithdrawnByUserId is { } by ? names.GetValueOrDefault(by) : null,
-                screened.Text(r.WithdrawalReason));
+                screened.TextWithCodes(r.WithdrawalReason));
         }).ToList();
     }
 }

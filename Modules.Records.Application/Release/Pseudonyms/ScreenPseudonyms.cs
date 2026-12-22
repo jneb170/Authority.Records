@@ -515,6 +515,26 @@ internal sealed class ScreenSubstitution
         return string.Equals(replaced, text, StringComparison.Ordinal) ? null : replaced;
     }
 
+    /// <summary>
+    /// An id or file name another system gave (<see cref="PseudonymCodes"/>) holds a victim's details here, and the caller may not see
+    /// them: it is withheld whole, since what is left of it would find nothing. Recorded when they may.
+    /// </summary>
+    public bool HidesCode(string? code) =>
+        code is not null && Withholds(_substitution.Victims.Where(v => PseudonymCodes.Holds(code, v.Terms)).ToList());
+
+    /// <summary>As <see cref="Text"/>, for text that may quote such an id: one that holds a victim's details is withheld in it too.</summary>
+    public string? TextWithCodes(string? text)
+    {
+        if (text is null || _substitution.IsNothing)
+            return text;
+        if (!SeesTrueName)
+            return _substitution.Text(PseudonymCodes.Substitute(text, _substitution.Victims.SelectMany(v => v.Terms).ToList()));
+        foreach (var victim in _substitution.Victims)
+            if (!string.Equals(PseudonymCodes.Substitute(text, victim.Terms), text, StringComparison.Ordinal))
+                Record(victim);
+        return Text(text);
+    }
+
     /// <summary>Records each victim whose own details <paramref name="text"/> holds: only they were shown.</summary>
     private void RecordShownIn(string text)
     {

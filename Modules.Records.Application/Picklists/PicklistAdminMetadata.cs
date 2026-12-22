@@ -163,7 +163,7 @@ public static class PicklistAdminMetadata
         "involvement" => "Roles an index entry can play on a report.",
         "mvi" => "Vehicle descriptors and statuses, using NCIC codes where they exist.",
         "mpi" => "Property, drug and firearm descriptors, using NIBRS and NCIC codes.",
-        "evidence" => "Evidence custody values: categories, packaging, outside parties and check-out purposes.",
+        "evidence" => "Evidence custody values: categories, packaging, outside parties and check-out purposes, and the systems and event types of digital evidence.",
         _ => "Additional dropdown sets that do not fit the main operational buckets yet."
     };
 

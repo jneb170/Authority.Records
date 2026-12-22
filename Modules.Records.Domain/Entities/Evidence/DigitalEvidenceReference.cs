@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
@@ -21,6 +23,9 @@ public sealed class DigitalEvidenceReference : AggregateRoot, IMultiTenant, IAge
     public const int Sha256Length = 64;
     public const int ReasonMinLength = 5;
     public const int ReasonMaxLength = 500;
+
+    /// <summary>How many references one incident takes, withdrawn ones included: a technical bound on what each read of it lists.</summary>
+    public const int MaxPerIncident = 500;
 
     /// <summary>How far ahead of the server's clock a camera's time may be before it counts as the future.</summary>
     public static readonly TimeSpan AllowedClockSkew = TimeSpan.FromMinutes(5);
@@ -122,7 +127,8 @@ public sealed class DigitalEvidenceReference : AggregateRoot, IMultiTenant, IAge
     {
         "" => "Give the id the system shows for it.",
         { Length: > ExternalIdMaxLength } => $"The id cannot be longer than {ExternalIdMaxLength} characters.",
-        _ when Attachment.HasControlCharacter(trimmed, multiLine: false) => "The id cannot hold tabs, line breaks, control characters or text-direction marks.",
+        _ when Attachment.HasControlCharacter(trimmed, multiLine: false) || trimmed.EnumerateRunes().Any(r => Rune.GetUnicodeCategory(r) == UnicodeCategory.Format) =>
+            "The id cannot hold tabs, line breaks, control characters, text-direction marks or invisible characters.",
         _ when !trimmed.Any(char.IsLetterOrDigit) => "Give the id the system shows for it: it has a letter or a digit.",
         _ => null,
     };

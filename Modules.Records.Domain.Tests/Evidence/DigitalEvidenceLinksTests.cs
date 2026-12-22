@@ -76,16 +76,10 @@ public sealed class DigitalEvidenceLinksTests
     [InlineData("a#top")]
     [InlineData("a&item=other")]
     [InlineData("user@evil.example")]
-    [InlineData("../../admin")]
-    [InlineData("a/../b")]
     [InlineData("a%2Fb")]
-    [InlineData("%2e%2e")]
-    [InlineData("..%2f..")]
     [InlineData("a\nb")]
     [InlineData("a\\b")]
     [InlineData("a b+c")]
-    [InlineData("https://evil.example/x")]
-    [InlineData("//evil.example")]
     [InlineData("javascript:alert(1)")]
     [InlineData("\"><script>alert(1)</script>")]
     [InlineData("{id}")]
@@ -116,13 +110,36 @@ public sealed class DigitalEvidenceLinksTests
     [InlineData(".")]
     [InlineData("..")]
     [InlineData("  ..  ")]
-    public void An_id_that_a_browser_would_take_for_a_step_in_the_path_builds_no_link(string id)
+    [InlineData("%2e%2e")]
+    [InlineData("../../admin")]
+    [InlineData("..\\admin")]
+    [InlineData("a/../b")]
+    [InlineData("a/.")]
+    [InlineData("..%2fadmin")]
+    [InlineData("a%2f%2e%2e%2f%2e%2e%2fadmin")]
+    [InlineData("/evil.example")]
+    [InlineData("//evil.example")]
+    [InlineData("%2f%2fevil.example")]
+    [InlineData("https://evil.example/x")]
+    public void An_id_with_a_step_in_it_builds_no_link_since_a_server_may_decode_it_before_it_reads_the_path(string id)
     {
-        Assert.Null(DigitalEvidenceLinks.BuildLink("https://video.example.gov/evidence/{id}", id));
-        Assert.Null(DigitalEvidenceLinks.BuildLink(PathTemplate, id));
-        // In the query it is only a value.
-        Assert.Equal("https://video.example.gov/open?item=..", DigitalEvidenceLinks.BuildLink("https://video.example.gov/open?item={id}", ".."));
+        foreach (var template in new[] { "https://video.example.gov/{id}", "https://video.example.gov/evidence/{id}", PathTemplate, QueryTemplate })
+            Assert.Null(DigitalEvidenceLinks.BuildLink(template, id));
     }
+
+    [Theory]
+    [InlineData("https://1/{id}")]
+    [InlineData("https://0x7f.1/{id}")]
+    [InlineData("https://2130706433/{id}")]
+    [InlineData("https://10.0.300.1/{id}")]
+    [InlineData("https://10.0.0.010/{id}")]
+    [InlineData("https://video.1/{id}")]
+    public void A_host_a_browser_would_read_as_another_address_is_refused(string template)
+        => Assert.NotNull(DigitalEvidenceLinks.TemplateProblem(template));
+
+    [Fact]
+    public void A_server_on_the_agencys_network_may_be_named_by_its_address()
+        => Assert.Equal("https://10.20.0.5:8443/v/AX-1", DigitalEvidenceLinks.BuildLink("https://10.20.0.5:8443/v/{id}", "AX-1"));
 
     [Theory]
     [InlineData("https://video.example.gov/evidence/.{id}", ".")]

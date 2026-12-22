@@ -106,7 +106,7 @@ public static class EvidenceApiEndpoints
                 sender.Send(new GetDigitalEvidenceReferencesQuery(id, includeWithdrawn ?? false), ct))
             .WithSummary("The recordings in other systems that an incident names, by when they were captured")
             .WithDescription("Needs records.read and the incident itself (404 otherwise). link is built from the agency's template for the "
-                + "system each time, so it is null when the system has none; open it as a link to another site (rel=noopener noreferrer). "
+                + "system each time, so it is null when the system has none, or when the id could lead elsewhere (../x); open it as a link to another site (rel=noopener noreferrer). "
                 + "externalId is null, with externalIdWithheld true and no link, when it names a victim whose pseudonym you are shown "
                 + "instead. includeWithdrawn=true adds those withdrawn, with who withdrew them, when and why, and no link. Audited as a "
                 + "view of the incident.");
@@ -123,7 +123,8 @@ public static class EvidenceApiEndpoints
                 + $"DigitalEvidenceCategory picklists. externalId is the system's own id, at most {DigitalEvidenceReference.ExternalIdMaxLength} "
                 + "characters, not an address: the link is built from the agency's template. capturedAt (required, with its offset) is not "
                 + "in the future. sha256 is 64 hexadecimal digits. 422 digital-evidence.duplicate when the incident already names that id in "
-                + "that system. A reference is never edited: withdraw it and add another.");
+                + $"that system, and digital-evidence.limit when it names {DigitalEvidenceReference.MaxPerIncident} already. A reference is never edited: "
+                + "withdraw it and add another.");
         references.MapPost("/{referenceId:guid}/withdraw", async (Guid id, Guid referenceId, WithdrawDigitalEvidenceRequest body, ISender sender, CancellationToken ct) =>
             {
                 await sender.Send(new WithdrawDigitalEvidenceReferenceCommand(id, referenceId, body.Reason ?? ""), ct);
