@@ -526,6 +526,10 @@ public sealed class SearchVolumeFixture : IDisposable
         await MoveRecordNumbersPastTheRowsAsync(connection);
         // VACUUM as well as ANALYZE: rows added after a GIN index was built wait in its pending list, which the planner
         // prices as unindexed, until a VACUUM (or autovacuum's analyze, in production) moves them into the index.
+        // The statistics target is raised so ANALYZE reads every row (300 rows a unit of target, more than the largest
+        // table holds). At the default it samples 30,000 at random, and now and then one matching plate lands in the
+        // histogram, the planner expects 1 row in 99 to match a five-character pattern, not a handful, and scans.
+        await ExecuteAsync(connection, "SET default_statistics_target = 1000");
         await ExecuteAsync(connection, "VACUUM ANALYZE");
     }
 
