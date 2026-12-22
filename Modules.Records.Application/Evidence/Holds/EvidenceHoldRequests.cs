@@ -268,16 +268,17 @@ internal static class EvidenceHoldAccess
 
 /// <summary>
 /// What a reader is told of a hold (roadmap 1.11, D24). Everyone who sees the item learns that it is held and why, by the reason's
-/// name alone. A report the reader may not see, or that holds the item only through one they may not see, is "a related report". An order of the register is "legal hold" to anyone without
-/// <c>court-order.read</c>, told exactly as a placed one is to a reader who may not place holds: with no report, no date and no name.
-/// The court, the number, the words typed and who placed it are for a holder of <c>evidence.hold</c> who may see the report it is on: a
-/// note can name an internal investigation, and the officer it is about can hold the item.
+/// name alone. A report the reader may not see, or that holds the item only through one they may not see, is "a related report". An
+/// order of the register is "legal hold" to anyone without <c>court-order.read</c>, told exactly as a placed one is to a reader who may
+/// not place holds: with no report, no date and no name. The court, the number, the words typed and who placed it are for a holder of
+/// <c>evidence.hold</c> who may see the report it is on: a note can name an internal investigation, and the officer it is about can
+/// hold the item.
 /// </summary>
 /// <remarks>
 /// It hides which it is from whoever may not place holds, unless they read the audit log, which has no row of an order's hold being
-/// placed. A holder of <c>evidence.hold</c> who sees every report, and not the register,
-/// reads the particulars of every placed hold, so a legal hold without any tells them an order may be behind it. Accepted (the
-/// builder's decision, 22 December 2026): they must be able to tell a hold they can lift from one they cannot.
+/// placed. A holder of <c>evidence.hold</c> who sees every report, and not the register, reads the particulars of every placed hold, so
+/// a legal hold without any tells them an order may be behind it. Accepted (the builder's decision, 22 December 2026): they must be
+/// able to tell a hold they can lift from one they cannot.
 /// </remarks>
 internal sealed class EvidenceHoldViews(bool seesParticulars, bool seesCourtOrders, IReadOnlySet<Guid> visibleReports)
 {
