@@ -3142,6 +3142,520 @@
           "Unknown"
         ]
       },
+      "CallDto": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrivedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "callNumber": {
+            "type": "string"
+          },
+          "callReceivedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clearedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "connectionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "connectionName": {
+            "type": "string"
+          },
+          "dispatchReportNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dispatchedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "disposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enrouteUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstHeldUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hasCaller": {
+            "type": "boolean"
+          },
+          "hasRemarks": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "lastChangedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "officerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officerUserId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "officers": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "priority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportNeed": {
+            "$ref": "#/components/schemas/CallReportNeed"
+          },
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/CallReportDto"
+            },
+            "type": "array"
+          },
+          "sourceCallId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "typeClosed": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "typeReceived": {
+            "type": "string"
+          },
+          "unitId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "units": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "connectionId",
+          "connectionName",
+          "callNumber",
+          "sourceCallId",
+          "dispatchReportNumber",
+          "callReceivedUtc",
+          "dispatchedUtc",
+          "enrouteUtc",
+          "arrivedUtc",
+          "clearedUtc",
+          "typeReceived",
+          "typeClosed",
+          "priority",
+          "address",
+          "placeName",
+          "city",
+          "units",
+          "unitId",
+          "unitName",
+          "officers",
+          "officerUserId",
+          "officerName",
+          "disposition",
+          "reportNeed",
+          "hasCaller",
+          "hasRemarks",
+          "firstHeldUtc",
+          "lastChangedUtc",
+          "reports"
+        ],
+        "type": "object"
+      },
+      "CallListItemDto": {
+        "properties": {
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "callNumber": {
+            "type": "string"
+          },
+          "callReceivedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clearedUtc": {
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dispatchReportNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "disposition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "hasCaller": {
+            "type": "boolean"
+          },
+          "hasRemarks": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "officers": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "placeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "priority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportNeed": {
+            "$ref": "#/components/schemas/CallReportNeed"
+          },
+          "reports": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "typeClosed": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "typeReceived": {
+            "type": "string"
+          },
+          "units": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "callNumber",
+          "dispatchReportNumber",
+          "callReceivedUtc",
+          "clearedUtc",
+          "typeReceived",
+          "typeClosed",
+          "priority",
+          "address",
+          "placeName",
+          "city",
+          "units",
+          "officers",
+          "disposition",
+          "reportNeed",
+          "hasCaller",
+          "hasRemarks",
+          "reports"
+        ],
+        "type": "object"
+      },
+      "CallNumberingBreakDto": {
+        "properties": {
+          "firstMissing": {
+            "type": "string"
+          },
+          "lastMissing": {
+            "type": "string"
+          },
+          "missing": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "firstMissing",
+          "lastMissing",
+          "missing"
+        ],
+        "type": "object"
+      },
+      "CallNumberingBreaksDto": {
+        "properties": {
+          "breaks": {
+            "items": {
+              "$ref": "#/components/schemas/CallNumberingBreakDto"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "breaks",
+          "more"
+        ],
+        "type": "object"
+      },
+      "CallRemarksDto": {
+        "properties": {
+          "callId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "callerAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "callerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "callerPhone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "remarks": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "callId",
+          "callerName",
+          "callerPhone",
+          "callerAddress",
+          "remarks"
+        ],
+        "type": "object"
+      },
+      "CallReportDto": {
+        "properties": {
+          "incidentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incidentNum": {
+            "type": "string"
+          },
+          "linkedBy": {
+            "type": "string"
+          },
+          "linkedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordNumber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "incidentId",
+          "recordNumber",
+          "incidentNum",
+          "status",
+          "linkedUtc",
+          "linkedBy"
+        ],
+        "type": "object"
+      },
+      "CallReportNeed": {
+        "enum": [
+          "NotSaid",
+          "Needed",
+          "NotNeeded"
+        ]
+      },
+      "CallSearchRequest": {
+        "properties": {
+          "descending": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "hasReport": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "incidentId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mine": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "page": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "receivedFrom": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "receivedTo": {
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reportNeed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CallReportNeed"
+              }
+            ]
+          },
+          "search": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitId": {
+            "format": "uuid",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "CancelEvidenceInventoryRequest": {
         "properties": {
           "reason": {
@@ -15198,6 +15712,83 @@
         ],
         "type": "object"
       },
+      "InterfaceBatchCountDto": {
+        "properties": {
+          "heldCause": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InterfaceHeldCause"
+              }
+            ]
+          },
+          "messages": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/InterfaceMessageOutcome"
+          }
+        },
+        "required": [
+          "outcome",
+          "heldCause",
+          "messages"
+        ],
+        "type": "object"
+      },
+      "InterfaceBatchDto": {
+        "properties": {
+          "batchId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "connectionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "connectionName": {
+            "type": "string"
+          },
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/InterfaceBatchCountDto"
+            },
+            "type": "array"
+          },
+          "finished": {
+            "type": "boolean"
+          },
+          "messages": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "receivedUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "testMode": {
+            "type": "boolean"
+          },
+          "uploadedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "batchId",
+          "connectionId",
+          "connectionName",
+          "testMode",
+          "receivedUtc",
+          "uploadedBy",
+          "messages",
+          "finished",
+          "counts"
+        ],
+        "type": "object"
+      },
       "InterfaceCodeDto": {
         "properties": {
           "label": {
@@ -15622,6 +16213,53 @@
           "Both"
         ]
       },
+      "InterfaceFileConnectionDto": {
+        "properties": {
+          "connectorName": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "maxBytes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "maxItems": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "connectorName",
+          "maxBytes",
+          "maxItems"
+        ],
+        "type": "object"
+      },
+      "InterfaceFileReceiptDto": {
+        "properties": {
+          "batchId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batchId",
+          "items"
+        ],
+        "type": "object"
+      },
       "InterfaceHeldCause": {
         "enum": [
           "None",
@@ -16042,6 +16680,19 @@
         ],
         "type": "object"
       },
+      "InterfaceMessageOutcome": {
+        "enum": [
+          "Waiting",
+          "Duplicate",
+          "Stored",
+          "Suggested",
+          "Superseded",
+          "Held",
+          "Failed",
+          "Skipped",
+          "Tested"
+        ]
+      },
       "InterfaceMessageTypeDto": {
         "properties": {
           "description": {
@@ -16111,6 +16762,12 @@
         "properties": {
           "field": {
             "type": "string"
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "name": {
             "type": "string"
@@ -24561,6 +25218,47 @@
           "items": {
             "items": {
               "$ref": "#/components/schemas/ArrestReviewQueueItemDto"
+            },
+            "type": "array"
+          },
+          "lastItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageSize": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "totalCount",
+          "pageNumber",
+          "pageSize"
+        ],
+        "type": "object"
+      },
+      "PagedResultOfCallListItemDto": {
+        "properties": {
+          "firstItemNumber": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CallListItemDto"
             },
             "type": "array"
           },
@@ -47254,6 +47952,255 @@
         ]
       }
     },
+    "/api/v1/calls": {
+      "get": {
+        "description": "Needs call.read. Every filter is optional: receivedFrom and receivedTo are days of the agency's calendar, mine keeps the calls whose officer is you, unitId and incidentId those of a unit of ours and of a report, reportNeed what dispatch's disposition says of a report, hasReport the calls with or without one. sort is received (the default) or num; newest first unless descending=false. hasCaller and hasRemarks say what dispatch sent, never what it says. A search by number or address is POST /calls/search. pageSize defaults to 50; over 200 is a 400.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ReceivedFrom",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ReceivedTo",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Mine",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "UnitId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "IncidentId",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ReportNeed",
+            "schema": {
+              "$ref": "#/components/schemas/CallReportNeed"
+            }
+          },
+          {
+            "in": "query",
+            "name": "HasReport",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Descending",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "Page",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "PageSize",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCallListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One page of the agency's calls for service, filtered and sorted",
+        "tags": [
+          "Calls"
+        ]
+      }
+    },
+    "/api/v1/calls/search": {
+      "post": {
+        "description": "The same filters, limits and answer as GET /calls, and search: the call number, the report number dispatch issued, the address or the place name, ignoring case. The caller and the remarks are never searched. Nothing is changed.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CallSearchRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCallListItemDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The calls list, with its filters in the body: what to send to search by a call number or an address",
+        "tags": [
+          "Calls"
+        ]
+      }
+    },
+    "/api/v1/calls/{id}": {
+      "get": {
+        "description": "Needs call.read. Dispatch's values as sent; a newer message from dispatch replaces them. officerName and unitName are who and what of ours the connection's crosswalks say they are.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "One call for service, with the reports started from it",
+        "tags": [
+          "Calls"
+        ]
+      }
+    },
+    "/api/v1/calls/{id}/remarks": {
+      "get": {
+        "description": "Needs call.remarks, and the call visible to you. Remarks can hold criminal justice information and a caller's identity is confidential: each reading is recorded in the audit log, and nothing of them is copied into a report.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallRemarksDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "A call's caller and remarks",
+        "tags": [
+          "Calls"
+        ]
+      }
+    },
+    "/api/v1/calls/{id}/reports": {
+      "post": {
+        "description": "Needs incident.write, and the call visible to you. The body is what POST /incidents takes. The incident number comes from the agency's own sequence; cfsNum left blank is the call's number, and reportedOn left out is when dispatch received the call. The report is linked to the call in the same save. A call may have several reports. Counts toward a demo visitor's records as any new incident.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateIncidentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentDto"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Start a report from a call (201 with the draft incident)",
+        "tags": [
+          "Calls"
+        ]
+      }
+    },
     "/api/v1/case-activities/{activityId}/strike": {
       "post": {
         "parameters": [
@@ -56791,6 +57738,38 @@
         ]
       }
     },
+    "/api/v1/interfaces/batches/{batchId}": {
+      "get": {
+        "description": "Needs interface.review. How many of its items ended each way: Stored (a call added or brought up to date), Superseded (older than what is held), Duplicate (nothing new), Skipped, Held (with the cause), Failed, Tested, or still Waiting. finished is true once none is waiting. Counts only: nothing an item holds.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batchId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceBatchDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What has become of an uploaded file",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connections": {
       "get": {
         "description": "Needs interface.read. Retired connections only with includeRetired=true. agreementReviewIsDue is true once the agreement's review date has passed, on the agency's date.",
@@ -57056,6 +58035,113 @@
           }
         },
         "summary": "Answer a value of theirs in a crosswalk",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/connections/{id}/files": {
+      "post": {
+        "description": "Needs interface.review. The body is the file as it is: CSV with a header row, JSON (an array of objects or one object) or XML, UTF-8, at most 8 MB, not compressed (413 too-large, 415 unsupported-media-type), arriving within the server's time for an upload (408 upload-timeout). The whole file is read and checked before anything of it is stored: one that cannot be read is refused whole (interface.file.unreadable), with no item kept, and so is one whose items come to more than 32 MB once each is stored with its fields' names (interface.file.size). 202 with the batch: the items are processed one by one, and the Location says how far that has come. The same file sent again adds no call still held, and changes nothing a later file said. Refused for a connection that is not live (interface.file.status) or whose connector takes no file (interface.file.connector), and for a demo visitor.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "format": "byte",
+                "type": "string"
+              }
+            },
+            "application/xml": {
+              "schema": {
+                "format": "byte",
+                "type": "string"
+              }
+            },
+            "text/csv": {
+              "schema": {
+                "format": "byte",
+                "type": "string"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "format": "byte",
+                "type": "string"
+              }
+            },
+            "text/xml": {
+              "schema": {
+                "format": "byte",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceFileReceiptDto"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request Timeout"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Payload Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Import a file to a live connection",
         "tags": [
           "Interfaces"
         ]
@@ -57448,6 +58534,56 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections/{id}/numbering-breaks": {
+      "get": {
+        "description": "Needs interface.review. For up to 31 days of the agency's calendar, by when dispatch received the calls: the numbers missing between the lowest and highest of each series (numbers alike but for their last digits). A message held or skipped, a dispatch center that numbers several agencies together, or a call deleted after the agency's period for calls also leaves a break. It names no call.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallNumberingBreaksDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Breaks in the numbering of the calls a connection sent",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connections/{id}/pause": {
       "post": {
         "description": "Needs interface.activate.",
@@ -57582,7 +58718,7 @@
         ]
       },
       "put": {
-        "description": "Needs interface.configure. The body is the file as it is: CSV with a header row, JSON (an array of objects or one object) or XML, UTF-8, at most 1 MB, not compressed (413 too-large, 415 unsupported-media-type). It must be one the connection's connector can read (interface.sample.unreadable: a DTD, nesting past the limit, a value over its length, and the like). It replaces the message type's sample before it, is stored encrypted, and is deleted when a mapping of its type goes live or after 30 days. The answer gives its size and item count only.",
+        "description": "Needs interface.configure. The body is the file as it is: CSV with a header row, JSON (an array of objects or one object) or XML, UTF-8, at most 1 MB, not compressed (413 too-large, 415 unsupported-media-type), arriving within the server's time for an upload (408 upload-timeout). It must be one the connection's connector can read (interface.sample.unreadable: a DTD, nesting past the limit, a value over its length, and the like). It replaces the message type's sample before it, is stored encrypted, and is deleted when a mapping of its type goes live or after 30 days. The answer gives its size and item count only.",
         "parameters": [
           {
             "in": "path",
@@ -57658,6 +58794,16 @@
             },
             "description": "OK"
           },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request Timeout"
+          },
           "413": {
             "content": {
               "application/problem+json": {
@@ -57727,6 +58873,113 @@
         ]
       }
     },
+    "/api/v1/interfaces/connections/{id}/test-files": {
+      "post": {
+        "description": "Needs interface.configure. The body is the file as it is: CSV with a header row, JSON (an array of objects or one object) or XML, UTF-8, at most 8 MB, not compressed (413 too-large, 415 unsupported-media-type), arriving within the server's time for an upload (408 upload-timeout). The whole file is read and checked before anything of it is stored: one that cannot be read is refused whole (interface.file.unreadable), with no item kept, and so is one whose items come to more than 32 MB once each is stored with its fields' names (interface.file.size). 202 with the batch: the items are processed one by one, and the Location says how far that has come. Each item is mapped and ends as Tested, Held or Skipped, and adds nothing; test messages are deleted after 7 days. Refused for a connection that is not in test (interface.file.status).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "format": "byte",
+                "type": "string"
+              }
+            },
+            "application/xml": {
+              "schema": {
+                "format": "byte",
+                "type": "string"
+              }
+            },
+            "text/csv": {
+              "schema": {
+                "format": "byte",
+                "type": "string"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "format": "byte",
+                "type": "string"
+              }
+            },
+            "text/xml": {
+              "schema": {
+                "format": "byte",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceFileReceiptDto"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "408": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Request Timeout"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Payload Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Upload a file to a connection in test",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
     "/api/v1/interfaces/connections/{id}/unmatched-codes": {
       "get": {
         "description": "Needs interface.read. The values a crosswalk had no answer for when a message carried them: each holds its messages until it is answered and they are processed again. Nothing falls back to \"other\". Each value is shown only with interface.content (valueHidden otherwise).",
@@ -57781,6 +59034,62 @@
           }
         },
         "summary": "The connectors the agency may set up",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/file-connections": {
+      "get": {
+        "description": "Needs interface.review. The daily import's choices, with the most a file of each may hold.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InterfaceFileConnectionDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "The live connections a file can be imported to",
+        "tags": [
+          "Interfaces"
+        ]
+      }
+    },
+    "/api/v1/interfaces/test-batches/{batchId}": {
+      "get": {
+        "description": "Needs interface.configure. As GET /interfaces/batches/{batchId}, for a test file only: a live connection's is not found.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batchId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceBatchDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "What has become of a file uploaded to a connection in test",
         "tags": [
           "Interfaces"
         ]
@@ -70882,6 +72191,9 @@
     },
     {
       "name": "Interfaces"
+    },
+    {
+      "name": "Calls"
     }
   ]
 }

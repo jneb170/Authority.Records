@@ -160,6 +160,8 @@ public sealed class PostgresBehaviorTests : IDisposable
         Assert.Equal("(\"SourceMessageId\" IS NOT NULL)", predicates["IX_InterfaceMessages_Connection_Mode_SourceMessageId"]);
         // The inbound worker reads only the messages waiting, oldest first; processed ones are kept beside them (roadmap 1G.0, D8).
         Assert.Equal("((\"Outcome\")::text = 'Waiting'::text)", predicates["IX_InterfaceMessages_Waiting"]);
+        // The messages of one uploaded file; one handed in on its own is in none (roadmap 1G.0 PR 5a).
+        Assert.Equal("(\"BatchId\" IS NOT NULL)", predicates["IX_InterfaceMessages_Batch"]);
 
         // An index added since, with a filter already known (another involvement link, say), needs no
         // entry here. One with a predicate not seen above is a new kind of filter, and its meaning
@@ -185,6 +187,7 @@ public sealed class PostgresBehaviorTests : IDisposable
             "(\"BadgeNumber\" IS NOT NULL)",
             "(\"SourceMessageId\" IS NOT NULL)",
             "((\"Outcome\")::text = 'Waiting'::text)",
+            "(\"BatchId\" IS NOT NULL)",
         };
         var unknown = predicates.Where(p => !known.Contains(p.Value)).Select(p => $"{p.Key}: {p.Value}").ToList();
         Assert.True(

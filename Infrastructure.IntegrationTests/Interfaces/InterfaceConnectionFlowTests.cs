@@ -85,12 +85,14 @@ public sealed class InterfaceConnectionFlowTests : MasterIndexHarness
     {
         var connectors = await Send(new GetInterfaceConnectorsQuery());
 
-        Assert.Equal([LoopbackConnector.ConnectorKey, TestFileConnector.ConnectorKey, "test-jail"], connectors.Select(c => c.Key));
+        Assert.Equal([LoopbackConnector.ConnectorKey, TestFileConnector.ConnectorKey, CadFileImportConnector.ConnectorKey, "test-jail"],
+            connectors.Select(c => c.Key));
         var loopback = connectors[0];
         Assert.True(loopback.CanGoLive);
         Assert.False(loopback.NeedsAgreement);
         Assert.Equal("The agency's own system", loopback.DestinationKindLabel);
-        Assert.False(connectors[2].CanGoLive); // a real system, while the host allows no real traffic (D5)
+        Assert.True(connectors[2].CanGoLive); // the agency uploads its own file: nothing reaches another system (D3)
+        Assert.False(connectors[3].CanGoLive); // a real system, while the host allows no real traffic (D5)
 
         await Send(new SetAgencyConfigurationCommand(ConfigurationKeys.AgencyState, "OK"));
         Assert.Contains("test-oklahoma", (await Send(new GetInterfaceConnectorsQuery())).Select(c => c.Key));

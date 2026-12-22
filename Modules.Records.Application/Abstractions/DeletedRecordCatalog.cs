@@ -149,6 +149,10 @@ public static class DeletedRecordCatalog
             "A version of a connection's mapping (1G.0 PR 4): never deleted (its delete refuses); a draft is discarded, a live version gives way to a later one."),
         new("InterfaceCrosswalkEntry", Kind.NotARecord, null, null, null,
             "A value of theirs in a connection's crosswalk and its answer (1G.0 PR 4, D9): never deleted (its delete refuses), answered instead."),
+        new("CallForService", Kind.NotARecord, null, null, null,
+            "Dispatch's call for service (1G.0 PR 5a, D10): dispatch's record, replaced by its newer messages, never deleted by a person (its delete refuses)."),
+        new("CallIncidentLink", Kind.NotARecord, null, null, null,
+            "A report and the call it was started from (1G.0 PR 5a, D12): it says where the report came from, never deleted (its delete refuses)."),
     ];
 
     /// <summary>The entry for <paramref name="type"/> (a CLR type name), or null when the type is not listed.</summary>
