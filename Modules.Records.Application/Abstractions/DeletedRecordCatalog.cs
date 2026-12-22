@@ -119,6 +119,7 @@ public static class DeletedRecordCatalog
         new("NarrativeTemplate", Kind.NotARecord, null, null, null, "An agency's narrative template (2.4): switched off, never deleted; seen by its administrators."),
         new("PicklistSetting", Kind.NotARecord, null, null, null, "Picklist configuration."),
         new("AgencyConfiguration", Kind.NotARecord, null, null, null, "An agency setting: deleting it restores the default."),
+        new("JurisdictionSetting", Kind.NotARecord, null, null, null, "A region's setting (3.11): deleting it restores the default for its agencies."),
         new("AgencyRole", Kind.NotARecord, null, null, null, "An agency's changed role."),
         new("AgencyModule", Kind.NotARecord, null, null, null, "An agency's module state."),
         new("PermissionConflict", Kind.NotARecord, null, null, null,

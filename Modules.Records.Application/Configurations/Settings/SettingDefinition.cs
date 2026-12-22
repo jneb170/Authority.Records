@@ -19,6 +19,9 @@ public enum SettingKind
 
     /// <summary>A parsed list with its own syntax, such as the solvability weights.</summary>
     Structured,
+
+    /// <summary>A keyboard shortcut, such as <c>Alt+N</c> or <c>F2</c> (roadmap 3.11, D18).</summary>
+    KeyCombination,
 }
 
 /// <summary>Who owns a setting's value.</summary>
@@ -253,6 +256,22 @@ public sealed record SettingDefinition
     }
 
     /// <summary>
+    /// The value an agency uses and its layer, with the region's value between the agency's and the state's (roadmap 3.11,
+    /// D6, D7 and D9), for a rule setting. The agency's stored value when every rule accepts it and the region has not
+    /// locked its own; else the region's. A region's value the agency's own rules refuse (its state's floor, D9) is skipped
+    /// for that agency, and its lock with it: the answer is then the one with no region value, so a region never takes an
+    /// agency's stricter value away with a value the agency may not use.
+    /// </summary>
+    public SettingInUse InUse(string? stored, RegionSetting? region, SettingContext context)
+    {
+        if (region is null || Validate(region.Value, context) is not null)
+            return InUse(stored, context);
+        return !region.Locked && stored is not null && Validate(stored, context) is null
+            ? new SettingInUse(Resolve(stored, context.State), SettingSource.Agency)
+            : new SettingInUse(Resolve(region.Value, context.State), SettingSource.Region);
+    }
+
+    /// <summary>
     /// Where the value comes from when the agency stores none, or stores one the reader replaces: the state when its default
     /// makes the value differ from the product's (<see cref="StateProfile.Unknown"/>, no state's rules), or when the value is
     /// the state's floor (<see cref="StateMinimum"/>), which the agency cannot go below whatever the product's default is;
@@ -320,6 +339,9 @@ public static class SettingAreas
     public const string Cases = "Cases";
     public const string Citations = "Citations";
 
+    /// <summary>The four keyboard shortcuts (roadmap 5.3 and 3.11): changed on the Keyboard shortcuts page, not on the settings page.</summary>
+    public const string KeyboardShortcuts = "Keyboard shortcuts";
+
     /// <summary>Field interviews and stops (roadmap 1.17): the basis, the review, juveniles and retention.</summary>
     public const string FieldContacts = "Field contacts";
     public const string PrintsAndExports = "Prints and exports";
@@ -353,5 +375,5 @@ public static class SettingAreas
     public const string System = "System";
 
     public static readonly IReadOnlyList<string> All =
-        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, SignInAndSessions, Audit, System];
+        [AgencyAndState, Time, Numbering, RecordLocks, Incidents, Names, Property, Evidence, Vehicles, Attachments, ProtectionOrders, Warrants, Cases, Citations, FieldContacts, PrintsAndExports, RecordsRelease, CourtOrders, NibrsSubmission, Interfaces, Reports, Maps, Notices, Search, SignInAndSessions, KeyboardShortcuts, Audit, System];
 }

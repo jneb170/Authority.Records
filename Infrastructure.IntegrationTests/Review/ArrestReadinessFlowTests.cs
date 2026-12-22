@@ -146,7 +146,7 @@ public sealed partial class IncidentReviewFlowTests
 
         await using (var db = CreateDb())
         {
-            db.JurisdictionConfigurations.Add(new JurisdictionConfiguration(JurisdictionId, mustCloseAllArrests: true, mustCloseAllCitations: false));
+            db.JurisdictionSettings.Add(new JurisdictionSetting(JurisdictionId, ConfigurationKeys.MustCloseAllArrests, "On"));
             await db.SaveChangesAsync();
         }
 
@@ -167,7 +167,7 @@ public sealed partial class IncidentReviewFlowTests
         await using (var db = CreateDb())
         {
             db.PicklistSettings.Add(new PicklistSetting(JurisdictionId, AgencyA, PicklistTypes.ArrestType, isRequired: true));
-            db.JurisdictionConfigurations.Add(new JurisdictionConfiguration(JurisdictionId, mustCloseAllArrests: true, mustCloseAllCitations: false));
+            db.JurisdictionSettings.Add(new JurisdictionSetting(JurisdictionId, ConfigurationKeys.MustCloseAllArrests, "On"));
             await db.SaveChangesAsync();
         }
         ActAsOfficer();

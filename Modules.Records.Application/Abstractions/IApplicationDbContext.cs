@@ -145,6 +145,8 @@ public interface IApplicationDbContext
     DbSet<NameDuplicateCandidate> NameDuplicateCandidates { get; }
     DbSet<NameProposedUpdate> NameProposedUpdates { get; }
     DbSet<JurisdictionConfiguration> JurisdictionConfigurations { get; }
+    /// <summary>A region's values of settings (roadmap 3.11, D11), read through the settings readers only.</summary>
+    DbSet<JurisdictionSetting> JurisdictionSettings { get; }
     DbSet<NameDuplicateScanState> NameDuplicateScanStates { get; }
     DbSet<NameMerge> NameMerges { get; }
 

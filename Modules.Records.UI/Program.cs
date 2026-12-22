@@ -391,6 +391,11 @@ await Shared.Infrastructure.Persistence.OrganizationPicklistDefaults.RunAsync(
 await Shared.Infrastructure.Persistence.FieldContactPicklistSeed.RunAsync(
     app.Services,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.FieldContactPicklistSeed)));
+// Once (roadmap 3.11 PR 4a, D14): each region's shortcuts, name auto-linking and close rules, from their old columns to the
+// settings' region rows that everything now reads. A failure stops the start: without it a region's rules would be off in silence.
+await Shared.Infrastructure.Persistence.RegionSettingsCopy.RunAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(Shared.Infrastructure.Persistence.RegionSettingsCopy)));
 
 {
     using var scope = app.Services.CreateScope();

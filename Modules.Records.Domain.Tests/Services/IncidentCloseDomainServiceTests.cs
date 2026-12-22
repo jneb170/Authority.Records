@@ -261,8 +261,8 @@ public sealed class IncidentCloseDomainServiceTests
             _mustCloseArrests = mustCloseArrests;
         }
 
-        public bool MustCloseAllArrests(Guid jurisdictionId) => _mustCloseArrests;
-        public bool MustCloseAllCitations(Guid jurisdictionId) => false;
+        public bool MustCloseAllArrests(Guid jurisdictionId, Guid agencyId) => _mustCloseArrests;
+        public bool MustCloseAllCitations(Guid jurisdictionId, Guid agencyId) => false;
     }
 
     #endregion

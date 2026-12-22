@@ -6,8 +6,9 @@ using Modules.Records.Domain.Common;
 namespace Modules.Records.Application.Configurations.Commands;
 
 /// <summary>
-/// The change row for a jurisdiction setting that is not an aggregate (<see cref="JurisdictionConfiguration"/>: the
-/// keyboard shortcuts, the Google Maps key), written in the same save as the setting (roadmap 1.4 PR 4c). Without it a
+/// The change row for a jurisdiction setting that raises no event (the keyboard shortcuts, the Google Maps key:
+/// <see cref="JurisdictionConfiguration"/>, <see cref="Modules.Records.Domain.Entities.JurisdictionSetting"/>), written in the same save as the setting
+/// (roadmap 1.4 PR 4c). Without it a
 /// setting change was in the trail only through its request's access row, which is written apart from the change and
 /// can be lost with it (D10). A row is written only when something changed.
 /// </summary>
