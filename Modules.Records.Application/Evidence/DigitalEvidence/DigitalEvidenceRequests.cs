@@ -5,6 +5,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Common;
 using Modules.Records.Application.Common.Extensions;
+using Modules.Records.Application.Configurations.Settings;
 using Modules.Records.Application.Evidence.Items;
 using Modules.Records.Application.Involvements;
 using Modules.Records.Application.Release.Pseudonyms;
@@ -224,7 +225,8 @@ public sealed class GetDigitalEvidenceReferencesHandler(IApplicationDbContext db
         if (rows.Count == 0)
             return [];
 
-        IReadOnlyList<(string System, string Template)> templates = [];
+        var settings = await AgencySettings.ReadAsync(db, rows[0].AgencyId, cancellationToken);
+        var templates = DigitalEvidenceLinks.FromSetting(settings.Effective(ConfigurationKeys.DigitalEvidenceLinkTemplates));
         var names = await users.GetNamesInJurisdictionAsync(
             rows.Select(r => r.RecordedByUserId).Concat(rows.Where(r => r.WithdrawnByUserId is not null).Select(r => r.WithdrawnByUserId!.Value)).Distinct(),
             rows[0].JurisdictionId, cancellationToken);

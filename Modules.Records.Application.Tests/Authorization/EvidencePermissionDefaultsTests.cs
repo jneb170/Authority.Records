@@ -8,7 +8,7 @@ namespace Modules.Records.Application.Tests.Authorization;
 /// <summary>
 /// Roadmap 1.11 PR 2 (<c>Documents/specs/1.11-evidence-custody.md</c>, D23 and "Permissions, scopes and visibility"): the seven
 /// evidence permissions, the roles that hold them by default and at what scope, the three kept apart from administration, the
-/// module, and the four settings the first PRs read (D27).
+/// module, and the evidence settings (D27).
 /// </summary>
 public sealed class EvidencePermissionDefaultsTests
 {
@@ -120,18 +120,20 @@ public sealed class EvidencePermissionDefaultsTests
     }
 
     [Fact]
-    public void The_four_settings_are_declared_in_the_evidence_area_with_their_permissions_and_defaults()
+    public void The_five_settings_are_declared_in_the_evidence_area_with_their_permissions_and_defaults()
     {
         var tagSource = SettingsCatalog.Get(ConfigurationKeys.EvidenceTagSource);
         var tagFormat = SettingsCatalog.Get(ConfigurationKeys.EvidenceTagFormat);
         var witness = SettingsCatalog.Get(ConfigurationKeys.EvidenceIntakeWitness);
         var classes = SettingsCatalog.Get(ConfigurationKeys.EvidenceCategoryClasses);
-        Assert.All(new[] { tagSource, tagFormat, witness, classes }, d => Assert.Equal(SettingAreas.Evidence, d.Area));
+        var links = SettingsCatalog.Get(ConfigurationKeys.DigitalEvidenceLinkTemplates);
+        Assert.All(new[] { tagSource, tagFormat, witness, classes, links }, d => Assert.Equal(SettingAreas.Evidence, d.Area));
         Assert.Contains(SettingAreas.Evidence, SettingAreas.All);
 
         // The tag settings are the agency's numbering; evidence policy needs evidence.manage as well (D27).
         Assert.Equal((Permissions.AdminConfig, Permissions.AdminConfig, Permissions.EvidenceManage, Permissions.EvidenceManage),
             (tagSource.Permission, tagFormat.Permission, witness.Permission, classes.Permission));
+        Assert.Equal(Permissions.AdminConfig, links.Permission);
 
         foreach (var state in new[] { StateProfile.Texas, StateProfile.FromConfigValue("CO") })
         {
@@ -139,6 +141,7 @@ public sealed class EvidencePermissionDefaultsTests
             Assert.Equal("EV-yyyy-xxxxxx", tagFormat.Default(state));
             Assert.Equal("Drugs,Currency", witness.Default(state));
             Assert.Equal(EvidenceCategoryClasses.DefaultValue, classes.Default(state));
+            Assert.Equal("None", links.Default(state));
         }
         Assert.Null(tagFormat.Validate("EV-yyyy-xxxxxx"));
         Assert.NotNull(tagFormat.Validate("EV:yyyy-xxxx"));
@@ -147,5 +150,8 @@ public sealed class EvidencePermissionDefaultsTests
         Assert.NotNull(witness.Validate("Guns"));
         Assert.Equal("Firearm=Firearm", classes.Canonical(" Firearm = firearm "));
         Assert.NotNull(classes.Validate("Firearm=Gun"));
+        Assert.Equal("BodyWornCamera=https://video.example.gov/{id}", links.Canonical(" BodyWornCamera = https://video.example.gov/{id} | "));
+        Assert.Null(links.Validate("BodyWornCamera=https://video.example.gov/{id}"));
+        Assert.NotNull(links.Validate("BodyWornCamera=javascript:alert('{id}')"));
     }
 }

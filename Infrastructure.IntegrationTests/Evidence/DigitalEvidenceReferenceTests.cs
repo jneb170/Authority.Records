@@ -3,6 +3,7 @@ using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Configurations.Commands.SetAgencyConfiguration;
 using Modules.Records.Application.Evidence.DigitalEvidence;
 using Modules.Records.Application.Evidence.Locations;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
@@ -93,6 +94,28 @@ public sealed class DigitalEvidenceReferenceTests : MasterIndexHarness
         // No template is set, so nothing is linked.
         Assert.All(read, r => Assert.Null(r.Link));
     }
+
+    [Fact]
+    public async Task The_link_follows_the_agencys_template_for_the_system_and_moves_with_it()
+    {
+        var incident = await ReportAsync();
+        await AddAsync(incident, "AX 1/a?b=c");
+        await AddAsync(incident, "../admin", capturedAt: Captured.AddMinutes(1));
+        await AddAsync(incident, "CAR-1", system: "InCarVideo", capturedAt: Captured.AddMinutes(2));
+        await WithdrawAsync(incident, await AddAsync(incident, "AX-GONE", capturedAt: Captured.AddMinutes(3)));
+
+        await SetTemplatesAsync("BodyWornCamera=https://video.example.gov/evidence/{id}");
+        Assert.Equal(["https://video.example.gov/evidence/AX%201%2Fa%3Fb%3Dc", null, null, null], await LinksAsync());
+        await SetTemplatesAsync("InCarVideo=https://car.example.gov/?clip={id}|BodyWornCamera=https://new.example.gov/{id}");
+        Assert.Equal(["https://new.example.gov/AX%201%2Fa%3Fb%3Dc", null, "https://car.example.gov/?clip=CAR-1", null], await LinksAsync());
+        await Assert.ThrowsAsync<ValidationException>(() => SetTemplatesAsync("BodyWornCamera=http://video.example.gov/{id}"));
+        await SetTemplatesAsync("None");
+        Assert.All(await LinksAsync(), Assert.Null);
+
+        async Task<IEnumerable<string?>> LinksAsync() => (await ReadAsync(incident, includeWithdrawn: true)).Select(r => r.Link);
+    }
+
+    private Task SetTemplatesAsync(string value) => Send(new SetAgencyConfigurationCommand(ConfigurationKeys.DigitalEvidenceLinkTemplates, value));
 
     [Fact]
     public async Task A_reference_is_added_and_withdrawn_until_the_report_is_voided_or_archived()
@@ -247,6 +270,7 @@ public sealed class DigitalEvidenceReferenceTests : MasterIndexHarness
         var involvement = await Send(new LinkNameInvolvementCommand(InvolvementOwnerTypes.Incident, incident, victim,
             await RoleAsync(PicklistTypes.NameInvolvementRole, "Victim")));
         var pseudonym = await Send(new RecordVictimPseudonymCommand(involvement, "A.B.", VictimPseudonyms.SexOffense, null, new DateOnly(2026, 11, 20)));
+        await SetTemplatesAsync("BodyWornCamera=https://video.example.gov/{id}");
         await AddAsync(incident, "AX-1");
         await AddAsync(incident, "APseudovictim20261201.mp4", capturedAt: Captured.AddMinutes(1));
         await WithdrawAsync(incident, await AddAsync(incident, "AX-3", capturedAt: Captured.AddMinutes(2)), "Alma Pseudovictim is not on this one, see AlmaP_0013.");
@@ -258,6 +282,7 @@ public sealed class DigitalEvidenceReferenceTests : MasterIndexHarness
         var full = await ReadAsync(incident, includeWithdrawn: true);
         Assert.Equal(["AX-1", "APseudovictim20261201.mp4", "AX-3", "exam pseudovictima.mov", "AX-5"], full.Select(r => r.ExternalId));
         Assert.All(full, r => Assert.False(r.ExternalIdWithheld));
+        Assert.Equal(["https://video.example.gov/AX-1", "https://video.example.gov/APseudovictim20261201.mp4", null, null, null], full.Select(r => r.Link));
         Assert.Equal("Alma Pseudovictim is not on this one, see AlmaP_0013.", full[2].WithdrawalReason);
         Assert.True(NamesPseudonym(), "a holder saw the name, and the view's audit row does not say so");
 
@@ -267,6 +292,7 @@ public sealed class DigitalEvidenceReferenceTests : MasterIndexHarness
         Assert.Equal([("AX-1", false), (null, true), ("AX-3", false), (null, true), ("AX-5", false)], screened.Select(r => (r.ExternalId, r.ExternalIdWithheld)));
         Assert.Equal(["[A.B.] is not on this one, see [Withheld]", "[Withheld] belongs to another report.", "Should be [Withheld] instead."],
             screened.Where(r => r.WithdrawalReason is not null).Select(r => r.WithdrawalReason));
+        Assert.Equal(["https://video.example.gov/AX-1", null, null, null, null], screened.Select(r => r.Link));
         Assert.False(NamesPseudonym());
 
         bool NamesPseudonym() => Assert.Single(_audit.Entries, e => e.RequestName == nameof(GetDigitalEvidenceReferencesQuery))
