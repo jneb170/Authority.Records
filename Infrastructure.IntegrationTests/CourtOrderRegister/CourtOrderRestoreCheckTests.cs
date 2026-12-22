@@ -1,0 +1,464 @@
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
+using Modules.Records.Application.Arrests.Queries.GetArrestById;
+using Modules.Records.Application.Citations.Queries.GetCitationById;
+using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Domain.Common;
+using Modules.Records.Domain.Common.Nibrs;
+using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+using Shared.Infrastructure.Audit.Integrity;
+using Shared.Infrastructure.CourtOrderRegister;
+
+namespace Infrastructure.IntegrationTests.CourtOrderRegister;
+
+/// <summary>
+/// The check after a restore (roadmap 1.20 PR 4c, D29 and A4): what an old backup brings back is removed again by the journal
+/// that the backup does not hold, or hidden until somebody has dealt with it, and what the journal does not prove is left alone.
+/// </summary>
+public sealed class CourtOrderRestoreCheckTests : CourtOrderRestoreHarness
+{
+    private static readonly IReadOnlySet<string> NoExecutor = new HashSet<string>(Permissions.Agency.Except([Permissions.CourtOrderCarryOut]));
+
+    [Fact]
+    public async Task What_a_restored_backup_brought_back_is_removed_again_and_the_order_says_so()
+    {
+        var (r, orderId, ids) = await RemovedAsync();
+        var first = await GetAsync(orderId);
+        await RestoreAsync();
+        Assert.True((await TracesAsync(ids, MayNameIt)).Count > 20);
+        Assert.Equal(CourtOrders.Confirmed, (await GetAsync(orderId)).Status);
+
+        var report = await CheckAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(Entries: 1, RemovedAgain: 1, Unresolved: 0, Held: 0, Damaged: 0), report);
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+        Assert.DoesNotContain(StoredFiles.Files.Keys, k => k.Contains(r.PhotoId.ToString("N"), StringComparison.Ordinal));
+        Assert.Contains(StoredFiles.Files.Keys, k => k.Contains(r.KeptPhotoId.ToString("N"), StringComparison.Ordinal));
+        Assert.Empty(RecordFiles.Files);
+
+        // The order stands as it did, on the day the journal says.
+        var entry = await EntryAsync();
+        var order = await GetAsync(orderId);
+        Assert.Equal((CourtOrders.CarriedOut, first.Status), (order.Status, order.Status));
+        await using (var db = CreateDb())
+        {
+            var stored = await db.CourtOrders.SingleAsync(o => o.Id == orderId);
+            Assert.Equal((entry.CompletedAtUtc, (Guid?)null), (stored.CarriedOutAtUtc, stored.CarriedOutByUserId));
+            Assert.Equal(entry.Id, Assert.Single(stored.ScopeLines).JournalEntryId);
+            Assert.True(await db.CourtOrderStoreCounts.CountAsync(c => c.OrderId == orderId) > 20);
+            Assert.Empty(await db.CourtOrderPendingFiles.ToListAsync());
+        }
+        var row = Assert.Single(await RowsOfTheCheckAsync());
+        Assert.Equal((AuditCategories.Integrity, IntegrityActions.RestoredRecordsRemoved, (Guid?)orderId), (row.Category, row.ActionType, row.AggregateId));
+        Assert.DoesNotContain(ids, id => $"{row.Message}{row.Payload}".Contains(id.ToString()!, StringComparison.OrdinalIgnoreCase));
+        Assert.Empty(await AlertsAsync());
+        Assert.False(Status.Failed || Status.Last!.NeedsAttention);
+
+        // And the next check finds nothing to do.
+        var content = await ContentAsync();
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+        Assert.Equal(content, await ContentAsync());
+        Assert.Single(await RowsOfTheCheckAsync());
+    }
+
+    [Fact]
+    public async Task An_order_the_backup_never_had_is_not_made_up_and_somebody_is_told()
+    {
+        var r = await ArrestWithEverythingAsync();
+        var ids = await IdsOfAsync(r.ArrestId);
+        BackUp();
+        await CarryOutAsync(await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId)));
+        await RestoreAsync();
+
+        Assert.Equal(1, (await CheckAsync()).RemovedAgain);
+
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+        await using var db = CreateDb();
+        Assert.Empty(await db.CourtOrders.IgnoreQueryFilters().ToListAsync());
+        Assert.Contains("The order itself is not in the register as carried out", Assert.Single(await RowsOfTheCheckAsync()).Message, StringComparison.Ordinal);
+        Assert.Single(await AlertsAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_empty_records_database_is_left_alone_whatever_the_epoch(bool epochChanged)
+    {
+        BackUp();
+        await RemovedAsync();
+        BackUpAndRestoreEmpty();
+        if (epochChanged)
+            await StartEpochAsync();
+        var content = await ContentAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+
+        Assert.Equal(content, await ContentAsync());
+        Assert.Empty(await RowsOfTheCheckAsync());
+        await using var db = CreateDb();
+        Assert.Empty(await db.CourtOrders.IgnoreQueryFilters().ToListAsync());
+    }
+
+    /// <summary>The nightly reset of the demo: the records database starts again from nothing.</summary>
+    private void BackUpAndRestoreEmpty()
+    {
+        using var db = CreateDb();
+        db.Database.ExecuteSqlRaw("PRAGMA foreign_keys = OFF");
+        foreach (var table in db.Model.GetEntityTypes().Select(t => t.GetTableName()).OfType<string>().Distinct())
+            db.Database.ExecuteSqlRaw($"DELETE FROM \"{table}\"");
+        db.Database.ExecuteSqlRaw("PRAGMA foreign_keys = ON");
+    }
+
+    private async Task StartEpochAsync()
+    {
+        var key = await Provider.GetRequiredService<AuditKeyRing>().CurrentAsync(CancellationToken.None);
+        await using var accounts = CreateAccountsDb();
+        accounts.AuditEpochs.Add(AuditEpoch.Start(9, DateTime.UtcNow, "KeyUnavailable", null, key));
+        await accounts.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task A_new_epoch_does_not_hide_that_a_record_came_back()
+    {
+        var (_, _, ids) = await RemovedAsync();
+        await StartEpochAsync();
+        await RestoreAsync();
+
+        Assert.Equal(1, (await CheckAsync()).RemovedAgain);
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+    }
+
+    [Fact]
+    public async Task A_look_changes_nothing_and_says_what_it_found()
+    {
+        var (_, _, ids) = await RemovedAsync();
+        var entry = await EntryAsync();
+        await RestoreAsync();
+        File.Delete(IntentPath(entry.Id));
+        var before = (await ContentAsync(), string.Join('\n', Directory.GetFiles(Executor.JournalFolder)), StoredFiles.Files.Count);
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, Unresolved: 1, 0, 0), await Check.LookAsync(CancellationToken.None));
+
+        Assert.Equal(before, (await ContentAsync(), string.Join('\n', Directory.GetFiles(Executor.JournalFolder)), StoredFiles.Files.Count));
+        Assert.True((await TracesAsync(ids, MayNameIt)).Count > 20);
+        Assert.Empty(await RowsOfTheCheckAsync());
+        Assert.Empty(await AlertsAsync());
+        Assert.True(Status.Last!.NeedsAttention);
+    }
+
+    [Fact]
+    public async Task A_file_put_back_by_itself_is_deleted_again()
+    {
+        var (r, _, _) = await RemovedAsync();
+        await RestoreFilesAsync();
+        Assert.Single(RecordFiles.Files);
+
+        Assert.Equal(1, (await CheckAsync()).RemovedAgain);
+
+        Assert.Empty(RecordFiles.Files);
+        Assert.DoesNotContain(StoredFiles.Files.Keys, k => k.Contains(r.PhotoId.ToString("N"), StringComparison.Ordinal));
+        Assert.Contains("\"files\":2", Assert.Single(await RowsOfTheCheckAsync()).Payload, StringComparison.Ordinal);
+        Assert.Empty(await AlertsAsync());
+    }
+
+    [Theory]
+    [InlineData("accounts")]
+    [InlineData("intent")]
+    [InlineData("completion")]
+    [InlineData("files")]
+    public async Task One_home_is_enough_and_the_other_gets_its_copy_back(string lost)
+    {
+        var (_, _, ids) = await RemovedAsync();
+        var entry = await EntryAsync();
+        var files = Directory.GetFiles(Executor.JournalFolder).ToDictionary(f => f, File.ReadAllText);
+        await RestoreAsync();
+        if (lost == "accounts")
+            await using (var accounts = CreateAccountsDb())
+                await accounts.CourtOrderJournalEntries.ExecuteDeleteAsync();
+        if (lost is "intent" or "files")
+            File.Delete(IntentPath(entry.Id));
+        if (lost is "completion" or "files")
+            File.Delete(CompletionPath(entry.Id));
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 1, 0, 0, 0), await CheckAsync());
+
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+        var again = await EntryAsync();
+        Assert.Equal((entry.Id, entry.Content, entry.ContentSha256, entry.OrderId, entry.LineId), (again.Id, again.Content, again.ContentSha256, again.OrderId, again.LineId));
+        Assert.Equal(entry.CompletedAtUtc!.Value, again.CompletedAtUtc!.Value, TimeSpan.FromMilliseconds(1));
+        Assert.Equal(files.Keys.Order(), Directory.GetFiles(Executor.JournalFolder).Order());
+    }
+
+    [Fact]
+    public async Task An_attempt_that_was_undone_proves_nothing()
+    {
+        var (r, orderId, _) = await RemovedAsync();
+        var entry = await EntryAsync();
+        await RestoreAsync();
+        // As the attempt of a process that stopped before its commit leaves it: in both homes, complete in neither.
+        await using (var accounts = CreateAccountsDb())
+            await accounts.CourtOrderJournalEntries.ExecuteUpdateAsync(s => s.SetProperty(e => e.CompletedAtUtc, (DateTime?)null)
+                .SetProperty(e => e.WrittenAtUtc, DateTime.UtcNow.AddHours(-1)));
+        File.Delete(CompletionPath(entry.Id));
+        var content = await ContentAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+
+        Assert.Equal(content, await ContentAsync());
+        Assert.NotNull(await Send(new GetArrestByIdQuery(r.ArrestId)));
+        // The pass after a commit is what tells a person, and it does not say that nothing went: after a restore it cannot know.
+        await AfterCommit.RunAsync(null, CancellationToken.None);
+        Assert.Contains(Executor.Said.Lines, l => l.Level == LogLevel.Warning && l.Message.Contains($"{entry.Id} of court order {orderId} was never completed", StringComparison.Ordinal));
+    }
+
+    /// <summary>Changes the entry in both its homes, as another version of the system would have written it.</summary>
+    private async Task RewriteAsync(Action<JsonObject>? content = null, string? disposition = null, int? format = null, bool accounts = true, bool file = true)
+    {
+        var entry = await EntryAsync();
+        var json = JsonNode.Parse(entry.Content)!.AsObject();
+        content?.Invoke(json);
+        var text = json.ToJsonString();
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+        if (accounts)
+            await using (var db = CreateAccountsDb())
+                await db.CourtOrderJournalEntries.ExecuteUpdateAsync(s => s.SetProperty(e => e.Content, text).SetProperty(e => e.ContentSha256, digest)
+                    .SetProperty(e => e.Disposition, e => disposition ?? e.Disposition).SetProperty(e => e.Format, e => format ?? e.Format));
+        if (!file)
+            return;
+        foreach (var path in new[] { IntentPath(entry.Id), CompletionPath(entry.Id) })
+        {
+            var node = JsonNode.Parse(await File.ReadAllTextAsync(path))!.AsObject();
+            node["contentSha256"] = digest;
+            if (node.ContainsKey("content"))
+            {
+                node["content"] = text;
+                node["disposition"] = disposition ?? node["disposition"]!.GetValue<string>();
+                node["format"] = format ?? node["format"]!.GetValue<int>();
+            }
+            await File.WriteAllTextAsync(path, node.ToJsonString());
+        }
+    }
+
+    private async Task AssertHeldAsync(Guid arrestId, Guid orderId)
+    {
+        Assert.True((await MarksOfAsync(arrestId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+        // Its own author no longer sees it (nor is told that it exists); whoever carries orders out does.
+        ActWith(NoExecutor);
+        Assert.Null(await Send(new GetArrestByIdQuery(arrestId)));
+        ActWith(Clerk);
+        Assert.NotNull(await Send(new GetArrestByIdQuery(arrestId)));
+        var row = Assert.Single(await RowsOfTheCheckAsync(), a => a.ActionType == IntegrityActions.RestoredRecordsHeld);
+        Assert.Equal((Guid?)orderId, row.AggregateId);
+        Assert.DoesNotContain(arrestId.ToString(), $"{row.Message}{row.Payload}", StringComparison.OrdinalIgnoreCase);
+        Assert.Single(await AlertsAsync());
+        Assert.True(Status.Last!.NeedsAttention);
+    }
+
+    [Theory]
+    [InlineData("disposition")]
+    [InlineData("format")]
+    [InlineData("table")]
+    [InlineData("store")]
+    public async Task An_entry_this_version_does_not_know_hides_its_record(string unknown)
+    {
+        var (r, orderId, _) = await RemovedAsync();
+        await RewriteAsync(
+            json =>
+            {
+                if (unknown == "table")
+                    json["rows"]!["TableOfALaterVersion"] = new JsonArray(Guid.NewGuid().ToString("D"));
+                if (unknown == "store")
+                    json["files"]!.AsArray().Add(new JsonObject { ["store"] = "Tape", ["key"] = "1" });
+            },
+            unknown == "disposition" ? CourtOrders.Obliterate : null, unknown == "format" ? 7 : null);
+        // Nothing is back: there is nothing to hide.
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, 0), await CheckAsync());
+        await RestoreAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, Unresolved: 1, Held: 1, 0), await CheckAsync());
+
+        await AssertHeldAsync(r.ArrestId, orderId);
+        // Said once, however often it is asked.
+        await CheckAsync();
+        Assert.Single(await RowsOfTheCheckAsync());
+        Assert.Equal(1, Assert.Single(await AlertsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Copies_that_differ_are_believed_neither_and_what_either_names_is_hidden()
+    {
+        var (r, orderId, _) = await RemovedAsync();
+        await RewriteAsync(json => json["rows"]!.AsObject().Remove("Arrests"), file: false);
+        await RestoreAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, Unresolved: 1, Held: 1, Damaged: 1), await CheckAsync());
+
+        Assert.True((await MarksOfAsync(r.ArrestId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+        Assert.Equal((Guid?)orderId, Assert.Single(await RowsOfTheCheckAsync()).AggregateId);
+    }
+
+    [Theory]
+    [InlineData("accounts")]
+    [InlineData("intent")]
+    [InlineData("completion")]
+    public async Task A_damaged_copy_is_reported_and_the_sound_one_is_enough(string damaged)
+    {
+        var (_, _, ids) = await RemovedAsync();
+        var entry = await EntryAsync();
+        if (damaged == "accounts")
+            await using (var accounts = CreateAccountsDb())
+                await accounts.CourtOrderJournalEntries.ExecuteUpdateAsync(s => s.SetProperty(e => e.Content, "{}"));
+        else
+            await File.WriteAllTextAsync(damaged == "intent" ? IntentPath(entry.Id) : CompletionPath(entry.Id), "{ \"id\"");
+        // Reported before anything has come back: the second home is what the next restore needs.
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 0, 0, Damaged: 1), await CheckAsync());
+        Assert.Single(await AlertsAsync());
+        await RestoreAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 1, 0, 0, Damaged: 1), await CheckAsync());
+
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+        Assert.True(Status.Last!.NeedsAttention);
+        Assert.Equal(1, Assert.Single(await AlertsAsync()).Count);
+    }
+
+    [Fact]
+    public async Task What_stands_in_the_way_is_kept_hidden_until_it_is_gone()
+    {
+        var (r, orderId, ids) = await RemovedAsync();
+        await RestoreAsync();
+        // Taken in on the arrest between the backup and the first start after it: the journal knows nothing of a chain of custody.
+        var item = await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Arrest), ("OwnerId", r.ArrestId),
+            ("PropertyItemId", await PlantAsync("PropertyItems", ("RecordNumber", 7001L), ("Status", RecordStatus.Open))),
+            ("Status", EvidenceStatus.InStorage), ("TagNumber", "E-7001"));
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, Unresolved: 1, Held: 1, 0), await CheckAsync());
+        await AssertHeldAsync(r.ArrestId, orderId);
+        await DrainRefusalChecksAsync(); // the refused look at it waits there for a moment
+
+        await using (var db = CreateDb())
+            await db.EvidenceItems.IgnoreQueryFilters().Where(i => i.Id == item).ExecuteDeleteAsync();
+        Assert.Equal(new CourtOrderRestoreReport(1, 1, 0, 0, 0), await CheckAsync());
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(r.ArrestId));
+    }
+
+    [Fact]
+    public async Task One_line_that_is_blocked_does_not_keep_the_others()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var citation = await CitationAsync(r.NameId, "CT-26-RST");
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId), (CourtOrders.CitationRecord, citation));
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        await PlantAsync("EvidenceItems", ("OwnerType", InvolvementOwnerTypes.Arrest), ("OwnerId", r.ArrestId),
+            ("PropertyItemId", await PlantAsync("PropertyItems", ("RecordNumber", 7002L), ("Status", RecordStatus.Open))),
+            ("Status", EvidenceStatus.InStorage), ("TagNumber", "E-7002"));
+
+        Assert.Equal(new CourtOrderRestoreReport(2, RemovedAgain: 1, Unresolved: 1, Held: 1, 0), await CheckAsync());
+
+        await using var db = CreateDb();
+        Assert.Empty(await db.Citations.IgnoreQueryFilters().ToListAsync());
+        Assert.Equal(RecordRestrictions.HeldForCourtOrder, await MarksOfAsync(r.ArrestId));
+        Assert.Null(await Send(new GetCitationByIdQuery(citation)));
+        // The order is not done while one of its lines is not.
+        Assert.Equal(CourtOrders.Confirmed, (await GetAsync(orderId)).Status);
+    }
+
+    [Fact]
+    public async Task What_needed_a_persons_answer_the_first_time_does_not_keep_the_record_back()
+    {
+        var (r, orderId, ids) = await RemovedAsync();
+        await RestoreAsync();
+        // In the backup the report on the incident still had its text, a bystander's proposed update still waited, and so did the state's answer.
+        await using (var db = CreateDb())
+            await db.Incidents.Where(i => i.Id == r.IncidentId).ExecuteUpdateAsync(s => s.SetProperty(i => i.Description, "Quillfeather ran."));
+        var bystanders = await PlantAsync("NameProposedUpdates", ("NameId", r.WitnessId), ("JurisdictionId", JurisdictionId),
+            ("ProposedByAgencyId", AgencyA), ("Status", NameProposedUpdateStatuses.Pending));
+        var own = await PlantAsync("NameProposedUpdates", ("NameId", r.NameId), ("JurisdictionId", JurisdictionId),
+            ("ProposedByAgencyId", AgencyA), ("Status", NameProposedUpdateStatuses.Pending));
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 1, 0, 0, 0), await CheckAsync());
+
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+        await using var after = CreateDb();
+        Assert.Equal([bystanders], await after.NameProposedUpdates.Where(p => p.Id == bystanders || p.Id == own).Select(p => p.Id).ToListAsync());
+        Assert.Contains("somebody has to read it", Assert.Single(await RowsOfTheCheckAsync()).Message, StringComparison.Ordinal);
+        Assert.Single(await AlertsAsync());
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+    }
+
+    [Fact]
+    public async Task A_file_that_cannot_be_deleted_keeps_everything_and_the_next_check_tries_again()
+    {
+        var (r, _, ids) = await RemovedAsync();
+        await RestoreAsync();
+        RecordFiles.FailDelete = _ => new IOException("The disk is read-only.");
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 1, 1, 0), await CheckAsync());
+        Assert.Equal(RecordRestrictions.HeldForCourtOrder, await MarksOfAsync(r.ArrestId));
+
+        RecordFiles.FailDelete = null;
+        Assert.Equal(new CourtOrderRestoreReport(1, 1, 0, 0, 0), await CheckAsync());
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+        Assert.Empty(RecordFiles.Files);
+    }
+
+    [Fact]
+    public async Task A_record_merged_into_the_removed_one_in_the_backup_is_not_taken_with_it()
+    {
+        var name = await CreateNameAsync("Quillfeather", "Marlowe", new DateTime(1990, 4, 12));
+        var other = await CreateNameAsync("Quilfeather", "Marlow", new DateTime(1990, 4, 12));
+        var orderId = await ConfirmedAsync((CourtOrders.NameRecord, name));
+        BackUp();
+        await CarryOutAsync(orderId);
+        await RestoreAsync();
+        await using (var db = CreateDb())
+            await db.Names.IgnoreQueryFilters().Where(n => n.Id == other).ExecuteUpdateAsync(s => s.SetProperty(n => n.MergedIntoNameId, name));
+
+        Assert.Equal(new CourtOrderRestoreReport(1, 0, 1, 1, 0), await CheckAsync());
+
+        await using var after = CreateDb();
+        Assert.Equal(2, await after.Names.IgnoreQueryFilters().CountAsync(n => n.Id == name || n.Id == other));
+        Assert.Equal(RecordRestrictions.HeldForCourtOrder, await MarksOfAsync(name));
+        Assert.Equal(RecordRestrictions.None, await MarksOfAsync(other));
+    }
+
+    [Fact]
+    public async Task An_order_carried_out_a_second_time_by_hand_after_a_restore_is_still_checked()
+    {
+        var (_, orderId, ids) = await RemovedAsync();
+        await RestoreAsync();
+        await CarryOutAsync(orderId); // before any check ran
+        await RestoreAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(2, 1, 0, 0, 0), await CheckAsync());
+
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+    }
+
+    [Fact]
+    public async Task A_running_rebuild_puts_it_off_with_the_record_hidden()
+    {
+        var (r, _, ids) = await RemovedAsync();
+        await RestoreAsync();
+        using (CourtOrderRepeat.TryHoldRebuilds(JurisdictionId))
+        {
+            Assert.Null(CourtOrderRepeat.TryHoldRebuilds(JurisdictionId));
+            Assert.Equal(new CourtOrderRestoreReport(1, 0, 1, 1, 0), await CheckAsync());
+        }
+        Assert.Equal(RecordRestrictions.HeldForCourtOrder, await MarksOfAsync(r.ArrestId));
+
+        Assert.Equal(1, (await CheckAsync()).RemovedAgain);
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+    }
+}

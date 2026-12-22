@@ -707,6 +707,34 @@ public sealed class CourtOrder : AggregateRoot, IMultiTenant, IAgencyOwned, ICon
         AddDomainEvent(new CourtOrderCarriedOutDomainEvent(Id, Year, Number, Effect, _scopeLines.Count));
     }
 
+    /// <summary>
+    /// Whether this is an order as it stood just before it was carried out, by what the carried-out journal says went with it: its
+    /// lines that remove a record are exactly <paramref name="removedLines"/>, and nothing else is left to do on it.
+    /// </summary>
+    public bool WasCarriedOutAs(IReadOnlyCollection<Guid> removedLines) =>
+        CarriedOutAtUtc is null && Status == CourtOrders.Confirmed && !IsOnHold && removedLines.Count > 0
+        && _scopeLines.All(l => l.Disposition == CourtOrders.Retain || (l.Disposition == CourtOrders.Remove && removedLines.Contains(l.Id)))
+        && removedLines.All(id => _scopeLines.Any(l => l.Id == id));
+
+    /// <summary>
+    /// A restored backup brought the order back as it was before it was carried out, with its records, and the system removed
+    /// them again on the word of the carried-out journal (D29). Its dates are asked of nobody a second time: the journal is
+    /// written only for an order that met them. Who carried it out is not in the journal, so it is not known any more.
+    /// </summary>
+    /// <param name="carriedOutAtUtc">When the journal says it was carried out.</param>
+    public void CarryOutAgain(IReadOnlyDictionary<Guid, CourtOrderLineRemoval> removals, DateTime carriedOutAtUtc)
+    {
+        if (!WasCarriedOutAs(removals.Keys.ToList()))
+            throw new InvalidOperationException("The order is not as it was when it was carried out.");
+        foreach (var line in _scopeLines)
+            line.Done(removals.GetValueOrDefault(line.Id), carriedOutAtUtc);
+        ClearProposedClose();
+        CarriedOutAtUtc = carriedOutAtUtc;
+        Status = CourtOrders.CarriedOut;
+        MarkContentChanged();
+        AddDomainEvent(Changed("carried out again after a restored backup"));
+    }
+
     /// <summary>Every file of the removed records is gone: the order is carried out (D31).</summary>
     public void FilesDeleted()
     {

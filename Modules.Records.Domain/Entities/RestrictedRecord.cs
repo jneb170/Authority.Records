@@ -27,6 +27,22 @@ public sealed class RestrictedRecord : IMultiTenant, IAgencyOwned
 
     private RestrictedRecord() { } // EF
 
+    /// <summary>
+    /// A record held for a court order that carries nothing else (roadmap 1.20, D29): of any type an order can name, a case and
+    /// a name record included, which can carry no other mark.
+    /// </summary>
+    /// <param name="agencyId">The agency whose order it is: a name record is the jurisdiction's, and hidden from every agency.</param>
+    public static RestrictedRecord HeldForCourtOrder(Guid recordId, Guid jurisdictionId, Guid agencyId, string recordType, DateTime nowUtc)
+    {
+        if (!CourtOrders.RecordTypes.Contains(recordType))
+            throw new ArgumentException($"Not a type of record an order can name: {recordType}.", nameof(recordType));
+        return new RestrictedRecord
+        {
+            RecordId = recordId, JurisdictionId = jurisdictionId, AgencyId = agencyId, RecordType = recordType,
+            Restrictions = (int)RecordRestrictions.HeldForCourtOrder, ChangedAtUtc = nowUtc,
+        };
+    }
+
     public RestrictedRecord(Guid recordId, Guid jurisdictionId, Guid agencyId, string recordType, RecordRestrictions restrictions, DateTime nowUtc)
     {
         if (!RestrictableRecordTypes.All.Contains(recordType))

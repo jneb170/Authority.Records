@@ -563,6 +563,50 @@ public sealed class CourtOrderTests
     }
 
     [Fact]
+    public void An_order_a_restored_backup_brought_back_is_carried_out_again_on_the_day_the_journal_says_by_nobody_known()
+    {
+        var (order, line) = Ready();
+        order.ClearDomainEvents();
+        var removals = Removed(line);
+        Assert.True(order.WasCarriedOutAs([line.Id]));
+
+        order.CarryOutAgain(removals, Now);
+
+        Assert.Equal((CourtOrders.CarriedOut, (DateTime?)Now, (Guid?)null), (order.Status, order.CarriedOutAtUtc, order.CarriedOutByUserId));
+        Assert.Equal(((DateTime?)Now, (Guid?)removals[line.Id].JournalEntryId), (line.DoneAtUtc, line.JournalEntryId));
+        Assert.IsType<CourtOrderChangedDomainEvent>(Assert.Single(order.DomainEvents));
+        // Once is enough: neither another check nor a person carries it out after that.
+        Assert.False(order.WasCarriedOutAs([line.Id]));
+        Assert.Throws<InvalidOperationException>(() => order.CarryOutAgain(Removed(line), Now));
+        Assert.Throws<DomainException>(() => order.CarryOut(order.ScopeVersion, Today, Removed(line), filesToDelete: false, Supervisor, Now));
+    }
+
+    [Theory]
+    [InlineData("nothing removed")]
+    [InlineData("a line it does not have")]
+    [InlineData("a line nobody removed")]
+    [InlineData("on hold")]
+    [InlineData("its scope open again")]
+    public void An_order_that_is_not_as_it_was_carried_out_is_left_to_a_person(string how)
+    {
+        var (order, line) = Ready();
+        Guid[] removed = [line.Id];
+        switch (how)
+        {
+            case "nothing removed": removed = []; break;
+            case "a line it does not have": removed = [line.Id, Guid.NewGuid()]; break;
+            case "a line nobody removed": removed = [Guid.NewGuid()]; break;
+            case "on hold": order.Hold(CourtOrders.HoldReasons[0], null, Clerk, Now); break;
+            default: order.AddScopeLine(CourtOrders.ArrestRecord, Guid.NewGuid(), 42, CourtOrders.Remove, null, null, null, Clerk, Now); break;
+        }
+
+        Assert.False(order.WasCarriedOutAs(removed));
+        Assert.Throws<InvalidOperationException>(() =>
+            order.CarryOutAgain(removed.ToDictionary(id => id, _ => new CourtOrderLineRemoval(Guid.NewGuid(), false)), Now));
+        Assert.Null(order.CarriedOutAtUtc);
+    }
+
+    [Fact]
     public void An_order_with_files_left_to_delete_is_carried_out_only_when_the_last_is_gone_and_never_twice()
     {
         var (order, line) = Ready();

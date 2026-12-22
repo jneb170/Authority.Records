@@ -4,6 +4,7 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.DTOs;
 using Modules.Records.Application.ReadModels;
 using Modules.Records.Domain.Abstractions;
+using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Entities;
 using Modules.Records.Domain.Matching;
 using Modules.Records.Application.Common.Extensions;
@@ -54,10 +55,14 @@ public sealed class GetNameDuplicateCandidatesHandler : IRequestHandler<GetNameD
             .ToDictionaryAsync(n => n.Id, cancellationToken);
 
         // The last scan's counts are of the whole index (the background scan has no reviewer): a reviewer from whom a name is
-        // hidden (D15) is given none, since a count beside a queue that leaves a pair out would say the pair exists.
-        var countsShown = access.SeesEveryName || (await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, access,
-            await _db.JuvenileOnlyNameRecords.Where(j => j.JurisdictionId == jurisdictionId).Select(j => j.NameId).Distinct()
-                .ToListAsync(cancellationToken), cancellationToken)).Count == 0;
+        // hidden (D15, or held for a court order: 1.20, D29) is given none, since a count beside a queue that leaves a pair out
+        // would say the pair exists.
+        var mayBeHidden = await _db.HeldForCourtOrder().Where(r => r.JurisdictionId == jurisdictionId && r.RecordType == CourtOrders.NameRecord)
+            .Select(r => r.RecordId).ToListAsync(cancellationToken);
+        if (!access.SeesEveryName)
+            mayBeHidden.AddRange(await _db.JuvenileOnlyNameRecords.Where(j => j.JurisdictionId == jurisdictionId).Select(j => j.NameId).Distinct()
+                .ToListAsync(cancellationToken));
+        var countsShown = (await AgencyScopeExtensions.HiddenNamesAsync(_db.JuvenileOnlyNameRecords, access, mayBeHidden, cancellationToken)).Count == 0;
 
         var state = await _db.NameDuplicateScanStates
             .AsNoTracking()

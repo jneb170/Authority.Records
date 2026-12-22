@@ -4,12 +4,16 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Records.Application.Arrests.Queries.GetArrestById;
 using Modules.Records.Application.CourtOrderRegister;
+using Modules.Records.Application.Incidents.Queries.GetIncidentById;
 using Modules.Records.Application.Narratives.Commands.CreateNarrative;
 using Modules.Records.Domain.Abstractions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
+using Modules.Records.Domain.Entities.Evidence;
+using Modules.Records.Domain.Evidence;
 using Shared.Infrastructure.Audit;
+using Shared.Infrastructure.CourtOrderRegister;
 using Shared.Infrastructure.Persistence;
 
 namespace Infrastructure.IntegrationTests.Postgres;
@@ -19,7 +23,7 @@ namespace Infrastructure.IntegrationTests.Postgres;
 /// it asks it of, with the foreign keys of the real schema; and what only a server with several connections can show, another
 /// request writing about the record while it goes.
 /// </summary>
-public sealed class PostgresCourtOrderExecutorTests : CourtOrderExecutorHarness
+public sealed class PostgresCourtOrderExecutorTests : CourtOrderRestoreHarness
 {
     // Initialized before the harness builds its services.
     private readonly PostgresTestDatabase? _database = PostgresTestServer.IsConfigured ? new PostgresTestDatabase() : null;
@@ -40,6 +44,9 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderExecutorHarness
                 .UseNpgsql(_database.ConnectionString, npgsql => npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)) // as in production
                 .AddInterceptors(new AuditInterceptor(sp.GetRequiredService<IModificationContext>())).Options));
     }
+
+    protected override void BackUpRecords() => _database!.BackUp();
+    protected override void RestoreRecords() => _database!.Restore();
 
     public override void Dispose()
     {
@@ -117,14 +124,151 @@ public sealed class PostgresCourtOrderExecutorTests : CourtOrderExecutorHarness
                 return await db.Arrests.IgnoreQueryFilters().Where(a => a.Id == r.ArrestId).ExecuteUpdateAsync(s => s.SetProperty(a => a.ArrestNum, "AR-26-BACK"));
             });
             // It has reached the row and waits: the executor holds the record until it commits.
-            while (_database!.Query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Count == 0)
-                Thread.Sleep(20);
+            WaitUntilSomebodyWaits();
         };
 
         await CarryOutAsync(orderId);
 
         Assert.Equal(0, await other!.WaitAsync(TimeSpan.FromMinutes(1)));
         Assert.Null(await Send(new GetArrestByIdQuery(r.ArrestId)));
+    }
+
+    private void WaitUntilSomebodyWaits()
+    {
+        while (_database!.Query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Count == 0)
+            Thread.Sleep(20);
+    }
+
+    /// <summary>
+    /// Evidence, a hold on it and a release of one name their report with no foreign key (1.11): each save holds the report's row, so
+    /// one that meets the removal waits for it and is refused, and leaves nothing that names a report that is gone.
+    /// </summary>
+    private async Task RefusedWhenItsReportHasGoneAsync(string what)
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        Task? other = null;
+        Executor.AfterIntent = _ =>
+        {
+            other = Task.Run(() => AddAsync(what, r.ArrestId));
+            WaitUntilSomebodyWaits();
+        };
+
+        await CarryOutAsync(orderId);
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => other!.WaitAsync(TimeSpan.FromMinutes(1)));
+        await using var db = CreateDb();
+        Assert.Equal((0, 0, 0), (await db.EvidenceItems.IgnoreQueryFilters().CountAsync(), await db.EvidenceHolds.IgnoreQueryFilters().CountAsync(),
+            await db.EvidenceHoldReleases.IgnoreQueryFilters().CountAsync()));
+    }
+
+    [PostgresFact]
+    public Task Evidence_taken_in_while_its_report_goes_is_refused() => RefusedWhenItsReportHasGoneAsync("an item");
+
+    [PostgresFact]
+    public Task A_hold_placed_while_its_report_goes_is_refused() => RefusedWhenItsReportHasGoneAsync("a hold");
+
+    [PostgresFact]
+    public Task A_hold_released_while_its_report_goes_is_refused() => RefusedWhenItsReportHasGoneAsync("a release");
+
+    /// <summary>The other way round: the hold was first, so the order waits for it and then finds it.</summary>
+    [PostgresFact]
+    public async Task A_hold_placed_just_before_its_report_goes_stops_the_order()
+    {
+        var r = await ArrestAsync();
+        await WithoutTextAsync(r.IncidentId);
+        var orderId = await ConfirmedAsync((CourtOrders.ArrestRecord, r.ArrestId));
+        Task refused;
+        await using (var db = CreateDb())
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            db.EvidenceHolds.Add(HoldOn(r.ArrestId));
+            await db.SaveChangesAsync();
+            refused = Task.Run(() => CarryOutAsync(orderId));
+            await Task.Run(WaitUntilSomebodyWaits);
+            await transaction.CommitAsync();
+        }
+
+        await Assert.ThrowsAsync<DomainException>(() => refused.WaitAsync(TimeSpan.FromMinutes(1)));
+        Assert.NotNull(await Send(new GetArrestByIdQuery(r.ArrestId)));
+        await using var after = CreateDb();
+        Assert.Equal(r.ArrestId, (await after.EvidenceHolds.SingleAsync()).OwnerId);
+    }
+
+    private static readonly EvidencePerson Technician = new(Guid.NewGuid(), "E. Technician", "4471");
+
+    private EvidenceHold HoldOn(Guid arrestId) => EvidenceHold.OnReport(JurisdictionId, AgencyA, InvolvementOwnerTypes.Arrest, arrestId,
+        new EvidenceHoldTerms(EvidenceHoldReason.Prosecutor, null, null, "Kept for the prosecutor."), Technician, DateTime.UtcNow);
+
+    /// <summary>What the pages' own handlers save once they have looked at the report: only the save matters here.</summary>
+    private async Task AddAsync(string what, Guid arrestId)
+    {
+        await using var db = CreateDb();
+        object added = what switch
+        {
+            "an item" => Naming<EvidenceItem>(arrestId),
+            "a hold" => HoldOn(arrestId),
+            _ => Naming<EvidenceHoldRelease>(arrestId),
+        };
+        db.Add(added);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>An otherwise empty row that names the arrest: it is refused before it would be written.</summary>
+    private static T Naming<T>(Guid arrestId) where T : class
+    {
+        var row = (T)Activator.CreateInstance(typeof(T), nonPublic: true)!;
+        typeof(T).GetProperty(nameof(EvidenceItem.OwnerType))!.SetValue(row, InvolvementOwnerTypes.Arrest);
+        typeof(T).GetProperty(nameof(EvidenceItem.OwnerId))!.SetValue(row, arrestId);
+        return row;
+    }
+
+    /// <summary>
+    /// Roadmap 1.20 PR 4c, D29: a real copy of the database put back in its place, as a restore does, with the accounts and the
+    /// journal as they are.
+    /// </summary>
+    [PostgresFact]
+    public async Task What_a_restored_backup_brought_back_is_removed_again_on_postgres()
+    {
+        var (r, orderId, ids) = await RemovedAsync();
+        await RestoreAsync();
+        Assert.True((await TracesAsync(ids, MayNameIt)).Count > 20);
+        Assert.Equal(CourtOrders.Confirmed, (await GetAsync(orderId)).Status);
+
+        var report = await CheckAsync();
+
+        Assert.Equal(new CourtOrderRestoreReport(Entries: 1, RemovedAgain: 1, Unresolved: 0, Held: 0, Damaged: 0), report);
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
+        Assert.NotNull(await Send(new GetIncidentByIdQuery(r.IncidentId)));
+        Assert.Equal(0, (await CheckAsync()).RemovedAgain);
+    }
+
+    [PostgresFact]
+    public async Task What_cannot_be_removed_again_is_hidden_on_postgres_until_it_can()
+    {
+        var (r, orderId, ids) = await RemovedAsync();
+        await RestoreAsync();
+        await using (var db = CreateDb())
+        {
+            db.EvidenceHolds.Add(HoldOn(r.ArrestId));
+            await db.SaveChangesAsync();
+        }
+
+        var report = await CheckAsync();
+
+        Assert.Equal((0, 1, 1), (report.RemovedAgain, report.Unresolved, report.Held));
+        Assert.True((await MarksOfAsync(r.ArrestId)).HasFlag(RecordRestrictions.HeldForCourtOrder));
+        await using (var db = CreateDb())
+        {
+            Assert.True(await db.Arrests.IgnoreQueryFilters().AnyAsync(a => a.Id == r.ArrestId));
+            await db.EvidenceHolds.IgnoreQueryFilters().ExecuteDeleteAsync();
+        }
+
+        Assert.Equal(1, (await CheckAsync()).RemovedAgain);
+        Assert.Empty(await TracesAsync(ids, MayNameIt));
+        Assert.Equal(CourtOrders.CarriedOut, (await GetAsync(orderId)).Status);
     }
 
     [PostgresFact]

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Common.Extensions;
 using Modules.Records.Application.Nibrs.Arrestees;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Nibrs;
@@ -48,7 +49,8 @@ public static class NibrsDueReports
 {
     /// <summary>
     /// D3 (a), the record half: the agency's incidents <see cref="NibrsIncidentReport.WhyNotReported"/> would take (past
-    /// Draft, not voided or deleted, with an offense or, where the state has the Texas addendum, a Segment 9 line).
+    /// Draft, not voided or deleted, with an offense or, where the state has the Texas addendum, a Segment 9 line), but not one
+    /// held for a court order.
     /// </summary>
     public static IQueryable<Incident> ReportableIncidents(IApplicationDbContext db, Guid jurisdictionId, Guid agencyId, StateProfile state)
     {
@@ -56,7 +58,8 @@ public static class NibrsDueReports
         return db.Incidents.AsNoTracking()
             .Where(i => i.JurisdictionId == jurisdictionId && i.AgencyId == agencyId && !i.IsDeleted
                         && i.Status != RecordStatus.Draft && i.Status != RecordStatus.Voided
-                        && (i.Offenses.Any() || (texas && i.TexasSexOffenses.Any())));
+                        && (i.Offenses.Any() || (texas && i.TexasSexOffenses.Any())))
+            .WhereNoCourtOrderHolds(db, i => i.Id);
     }
 
     /// <summary>

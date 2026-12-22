@@ -753,6 +753,8 @@ internal static class AuditLogQueryExecutor
                 listedLimits.Any(l => l.RecordId == recordId && (l.LimitedTo is not { } only || (lacking & ~only) == 0));
             var seen = granted.ToHashSet();
             seen.UnionWith(hidden.Where(id => Listed(id, lackingOn[id])));
+            // One held for a court order is closed to them whatever part they took in it (1.20, D29).
+            seen.ExceptWith(hidden.Where(id => (lackingOn[id] & access.HiddenWhateverTheirPart) != 0));
             var restrictionsOf = restricted.GroupBy(r => r.RecordId).ToDictionary(g => g.Key, g => g.First().Restrictions);
             // A row about a case, or a filing of one, whose assigned unit's grants cover the reader where its incident's do not
             // (owner, 6 December 2026, 15:41 UTC): its case's incident is seen for that row only.
@@ -761,7 +763,7 @@ internal static class AuditLogQueryExecutor
                 if (!caseOfRow.TryGetValue(rowId, out var ofCase) || ofCase.IncidentId != recordId)
                     return false;
                 var lacking = access.UnqualifiedOnCase(restrictionsOf[recordId], lackingOn[recordId], ofCase.AssignedUnitId);
-                return lacking == 0 || Listed(recordId, lacking);
+                return (lacking & access.HiddenWhateverTheirPart) == 0 && (lacking == 0 || Listed(recordId, lacking));
             }
             foreach (var (rowId, recordIds) in recordOf)
                 if (recordIds.Any(id => hidden.Contains(id) && !seen.Contains(id) && !SeenAsCase(rowId, id)))

@@ -395,9 +395,11 @@ public sealed class RestrictedRecordAccessLog(
             var basis = new List<string>();
             if (lacking == 0)
                 basis.AddRange(QualifyingPermissions(flags, access));
-            var reasons = grants.TryGetValue(recordId, out var held) ? held.ToList() : [];
+            // A record held for a court order is closed to them whatever part they took in it (1.20, D29).
+            var closed = (lacking & access.HiddenWhateverTheirPart) != 0;
+            var reasons = !closed && grants.TryGetValue(recordId, out var held) ? held.ToList() : [];
             // A unit's default lists the unit for its own category only (PR 4c, third part).
-            if (listedOn[recordId].Any(only => only is not { } limited || (lacking & ~limited) == 0)
+            if (!closed && listedOn[recordId].Any(only => only is not { } limited || (lacking & ~limited) == 0)
                 && !reasons.Contains(RecordAccessReason.AccessList))
                 reasons.Add(RecordAccessReason.AccessList);
             basis.AddRange(reasons.Select(r => r.ToString()));
@@ -421,10 +423,12 @@ public sealed class RestrictedRecordAccessLog(
         if (flags.HasFlag(RecordRestrictions.Juvenile)) yield return Grant(Abstractions.Permissions.RestrictedJuvenile, RecordRestrictions.Juvenile);
         if (flags.HasFlag(RecordRestrictions.Sensitive)) yield return Grant(Abstractions.Permissions.RestrictedSensitive, RecordRestrictions.Sensitive);
         if (flags.HasFlag(RecordRestrictions.Internal)) yield return Grant(Abstractions.Permissions.RestrictedInternal, RecordRestrictions.Internal);
+        if (flags.HasFlag(RecordRestrictions.HeldForCourtOrder))
+            yield return Grant(Abstractions.Permissions.CourtOrderCarryOut, RecordRestrictions.HeldForCourtOrder);
     }
 
     private static readonly RecordRestrictions[] Categories =
-        [RecordRestrictions.Juvenile, RecordRestrictions.Sealed, RecordRestrictions.Sensitive, RecordRestrictions.Internal];
+        [RecordRestrictions.Juvenile, RecordRestrictions.Sealed, RecordRestrictions.Sensitive, RecordRestrictions.Internal, RecordRestrictions.HeldForCourtOrder];
 
     private static IReadOnlyList<string> Names(RecordRestrictions flags) =>
         Categories.Where(c => flags.HasFlag(c)).Select(c => c.ToString()).ToList();

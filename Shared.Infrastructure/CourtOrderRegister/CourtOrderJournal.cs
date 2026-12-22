@@ -62,9 +62,28 @@ public sealed class CourtOrderJournalEntry
         RecordsEpoch = recordsEpoch;
         Format = CurrentFormat;
         Content = JsonSerializer.Serialize(content, CourtOrderJournalFileStore.Json);
-        ContentSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Content)));
+        ContentSha256 = Digest(Content);
         WrittenAtUtc = nowUtc;
     }
+
+    /// <summary>A copy as one of its homes has it, whether or not it is still what was written.</summary>
+    internal static CourtOrderJournalEntry AsRead(
+        Guid id, Guid jurisdictionId, Guid agencyId, Guid orderId, Guid lineId, string disposition, long recordsEpoch, int format, string content,
+        string contentSha256, DateTime writtenAtUtc) => new()
+    {
+        Id = id, JurisdictionId = jurisdictionId, AgencyId = agencyId, OrderId = orderId, LineId = lineId, Disposition = disposition,
+        RecordsEpoch = recordsEpoch, Format = format, Content = content, ContentSha256 = contentSha256, WrittenAtUtc = writtenAtUtc,
+    };
+
+    /// <summary>The content is what was written: it still has its digest.</summary>
+    internal bool IsIntact => string.Equals(ContentSha256, Digest(Content), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether two copies say the same of the same line.</summary>
+    internal bool Says(CourtOrderJournalEntry other) =>
+        (Id, JurisdictionId, AgencyId, OrderId, LineId, Disposition, Format, Content)
+        == (other.Id, other.JurisdictionId, other.AgencyId, other.OrderId, other.LineId, other.Disposition, other.Format, other.Content);
+
+    private static string Digest(string content) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
 
     public void Complete(DateTime nowUtc) => CompletedAtUtc ??= nowUtc;
 }
@@ -100,7 +119,22 @@ public interface ICourtOrderJournalStore
 
     /// <summary>Stores that the entry was completed. Doing it again changes nothing.</summary>
     Task WriteCompletionAsync(CourtOrderJournalEntry entry, CancellationToken cancellationToken);
+
+    /// <summary>Whether the entry's intent is there, whatever it says.</summary>
+    bool HasIntent(Guid entryId);
+
+    /// <summary>
+    /// Everything the store holds. An object that cannot be read is named, never left out. Throws when the store itself cannot be
+    /// read: an empty answer means that it is empty.
+    /// </summary>
+    Task<CourtOrderJournalObjects> ReadAsync(CancellationToken cancellationToken);
 }
+
+/// <param name="Entries">Each intent as it reads now, with its completion when the store has one.</param>
+/// <param name="Unreadable">The entries of which an object is there and cannot be read, or does not belong with the other.</param>
+/// <param name="WithoutIntent">The entries that were completed and whose intent is not there, or cannot be read.</param>
+public sealed record CourtOrderJournalObjects(
+    IReadOnlyList<CourtOrderJournalEntry> Entries, IReadOnlySet<Guid> Unreadable, IReadOnlySet<Guid> WithoutIntent);
 
 /// <inheritdoc cref="ICourtOrderJournalStore"/>
 public sealed class CourtOrderJournalFileStore(IHostEnvironment environment, IOptions<CourtOrderOptions> options) : ICourtOrderJournalStore
@@ -108,29 +142,86 @@ public sealed class CourtOrderJournalFileStore(IHostEnvironment environment, IOp
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private const string DefaultPath = "App_Data/court-order-journal";
+    private const string IntentSuffix = ".intent.json";
+    private const string CompletionSuffix = ".complete.json";
 
     /// <summary>Where the files are.</summary>
     internal string Root { get; } = Path.GetFullPath(Path.Combine(
         environment.ContentRootPath, string.IsNullOrWhiteSpace(options.Value.JournalPath) ? DefaultPath : options.Value.JournalPath));
 
-    internal string IntentPath(Guid entryId) => Path.Combine(Root, $"{entryId:D}.intent.json");
-    internal string CompletionPath(Guid entryId) => Path.Combine(Root, $"{entryId:D}.complete.json");
+    internal string IntentPath(Guid entryId) => Path.Combine(Root, $"{entryId:D}{IntentSuffix}");
+    internal string CompletionPath(Guid entryId) => Path.Combine(Root, $"{entryId:D}{CompletionSuffix}");
 
     public Task WriteIntentAsync(CourtOrderJournalEntry entry, CancellationToken cancellationToken) =>
-        WriteAsync(IntentPath(entry.Id), new
-        {
+        WriteAsync(IntentPath(entry.Id), new Intent(
             entry.Id, entry.JurisdictionId, entry.AgencyId, entry.OrderId, entry.LineId, entry.Disposition, entry.RecordsEpoch, entry.Format,
-            entry.Content, entry.ContentSha256, entry.WrittenAtUtc,
-        }, cancellationToken);
+            entry.Content, entry.ContentSha256, entry.WrittenAtUtc), cancellationToken);
+
+    public bool HasIntent(Guid entryId) => File.Exists(IntentPath(entryId));
 
     public async Task WriteCompletionAsync(CourtOrderJournalEntry entry, CancellationToken cancellationToken)
     {
         if (!File.Exists(CompletionPath(entry.Id)))
-            await WriteAsync(CompletionPath(entry.Id), new { entry.Id, entry.ContentSha256, entry.CompletedAtUtc }, cancellationToken);
+            await WriteAsync(CompletionPath(entry.Id), new Completion(entry.Id, entry.ContentSha256, entry.CompletedAtUtc!.Value), cancellationToken);
+    }
+
+    private sealed record Intent(
+        Guid Id, Guid JurisdictionId, Guid AgencyId, Guid OrderId, Guid LineId, string Disposition, long RecordsEpoch, int Format, string Content,
+        string ContentSha256, DateTime WrittenAtUtc);
+
+    private sealed record Completion(Guid Id, string ContentSha256, DateTime CompletedAtUtc);
+
+    public async Task<CourtOrderJournalObjects> ReadAsync(CancellationToken cancellationToken)
+    {
+        if (!Directory.Exists(Root))
+            return new CourtOrderJournalObjects([], new HashSet<Guid>(), new HashSet<Guid>());
+        var entries = new Dictionary<Guid, CourtOrderJournalEntry>();
+        var (unreadable, withoutIntent) = (new HashSet<Guid>(), new HashSet<Guid>());
+        foreach (var path in Directory.EnumerateFiles(Root, $"*{IntentSuffix}"))
+        {
+            if (!Guid.TryParse(Path.GetFileName(path)[..^IntentSuffix.Length], out var id))
+                continue;
+            if (await ReadAsync<Intent>(path, cancellationToken) is { Content: not null, ContentSha256: not null, Disposition: not null } intent && intent.Id == id)
+                entries[id] = CourtOrderJournalEntry.AsRead(
+                    id, intent.JurisdictionId, intent.AgencyId, intent.OrderId, intent.LineId, intent.Disposition, intent.RecordsEpoch, intent.Format,
+                    intent.Content, intent.ContentSha256, intent.WrittenAtUtc);
+            else
+                unreadable.Add(id);
+        }
+        foreach (var path in Directory.EnumerateFiles(Root, $"*{CompletionSuffix}"))
+        {
+            if (!Guid.TryParse(Path.GetFileName(path)[..^CompletionSuffix.Length], out var id))
+                continue;
+            if (!entries.TryGetValue(id, out var entry))
+                withoutIntent.Add(id);
+            else
+            {
+                // A completion that cannot be read still says that there was one.
+                var completion = await ReadAsync<Completion>(path, cancellationToken);
+                var belongs = completion?.Id == id && string.Equals(completion.ContentSha256, entry.ContentSha256, StringComparison.OrdinalIgnoreCase);
+                entry.Complete(belongs ? completion!.CompletedAtUtc : entry.WrittenAtUtc);
+                if (!belongs)
+                    unreadable.Add(id);
+            }
+        }
+        return new CourtOrderJournalObjects([.. entries.Values], unreadable, withoutIntent);
+    }
+
+    private static async Task<T?> ReadAsync<T>(string path, CancellationToken cancellationToken) where T : class
+    {
+        await using var file = File.OpenRead(path);
+        try
+        {
+            return await JsonSerializer.DeserializeAsync<T>(file, Json, cancellationToken);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Writes the object whole or not at all, and to the disk itself: the records are deleted on the strength of it.</summary>
-    private async Task WriteAsync(string path, object value, CancellationToken cancellationToken)
+    private async Task WriteAsync<T>(string path, T value, CancellationToken cancellationToken)
     {
         if (OperatingSystem.IsWindows())
             Directory.CreateDirectory(Root);
@@ -146,7 +237,7 @@ public sealed class CourtOrderJournalFileStore(IHostEnvironment environment, IOp
                 written.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             await using (var file = new FileStream(temporary, written))
             {
-                await JsonSerializer.SerializeAsync(file, value, value.GetType(), Json, cancellationToken);
+                await JsonSerializer.SerializeAsync(file, value, Json, cancellationToken);
                 await file.FlushAsync(cancellationToken);
                 file.Flush(flushToDisk: true);
             }

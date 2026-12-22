@@ -31,7 +31,10 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
     /// </summary>
     internal static readonly TimeSpan SweepAgainAfter = TimeSpan.FromMinutes(10);
 
-    /// <summary>How far back the second look goes after a restart, which forgets which orders had theirs.</summary>
+    /// <summary>
+    /// How far back the second look goes: after a restart, which forgets which orders had theirs, and while a month's report is
+    /// being prepared. One still being prepared a day later is not looked into again.
+    /// </summary>
     internal static readonly TimeSpan SweepAgainWithin = TimeSpan.FromDays(1);
 
     // One pass at a time: the pass after a commit and the background one would try the same files.
@@ -127,28 +130,36 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
     }
 
     /// <summary>Deletes the file and looks again: only a file that is no longer there is taken off the list.</summary>
-    private static async Task DeleteAsync(IServiceProvider services, CourtOrderPendingFile file, CancellationToken cancellationToken)
+    internal static async Task DeleteAsync(IServiceProvider services, CourtOrderPendingFile file, CancellationToken cancellationToken)
     {
-        Stream? still;
         switch (file.Store)
         {
             case CourtOrderPendingFile.MugshotStore:
-                var photos = services.GetRequiredService<IMugshotStorageService>();
-                await photos.DeleteAsync(file.Key, cancellationToken);
-                still = await photos.OpenReadAsync(file.Key, cancellationToken);
+                await services.GetRequiredService<IMugshotStorageService>().DeleteAsync(file.Key, cancellationToken);
                 break;
             case CourtOrderPendingFile.RecordFileStore:
-                var records = services.GetRequiredService<IRecordFileStore>();
-                await records.DeleteAsync(file.Key, cancellationToken);
-                still = await records.OpenReadAsync(file.Key, cancellationToken);
+                await services.GetRequiredService<IRecordFileStore>().DeleteAsync(file.Key, cancellationToken);
                 break;
             default:
                 throw new InvalidOperationException("A store this version does not know.");
         }
-        if (still is null)
-            return;
-        await still.DisposeAsync();
-        throw new IOException("The file is still there after it was deleted.");
+        if (await ExistsAsync(services, file.Store, file.Key, cancellationToken))
+            throw new IOException("The file is still there after it was deleted.");
+    }
+
+    /// <summary>Whether the file is in its store.</summary>
+    internal static async Task<bool> ExistsAsync(IServiceProvider services, string store, string key, CancellationToken cancellationToken)
+    {
+        var file = store switch
+        {
+            CourtOrderPendingFile.MugshotStore => await services.GetRequiredService<IMugshotStorageService>().OpenReadAsync(key, cancellationToken),
+            CourtOrderPendingFile.RecordFileStore => await services.GetRequiredService<IRecordFileStore>().OpenReadAsync(key, cancellationToken),
+            _ => throw new InvalidOperationException("A store this version does not know."),
+        };
+        if (file is null)
+            return false;
+        await file.DisposeAsync();
+        return true;
     }
 
     /// <summary>
@@ -195,8 +206,9 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
         }
         foreach (var entry in open.Where(e => !carriedOut.Contains(e.Id) && e.WrittenAtUtc < now - IntentGrace && _reported.TryAdd(e.Id, true)))
             logger.LogWarning(
-                "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to carry the order out did not finish. "
-                + "Nothing was deleted by it. If the order is not carried out, somebody has to do it again.", entry.Id, entry.OrderId);
+                "Journal entry {EntryId} of court order {OrderId} was never completed: that attempt to carry the order out did not finish, "
+                + "or its end was not recorded before a backup was restored. The system does not act on it. If the order is not carried out, "
+                + "somebody has to do it again.", entry.Id, entry.OrderId);
         return [.. again, .. open.Where(e => carriedOut.Contains(e.Id)).Select(e => e.OrderId).Distinct()];
     }
 
@@ -204,7 +216,8 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
     /// A request that was already running while the order was carried out can have written rows that name a record it no longer
     /// finds: no foreign key holds most of them. Such a row belongs to a record that is gone, and goes too, by the rules it would
     /// have gone by, its photograph, narrative or file with it. A row that stays and names one loses the pointer. What no rule
-    /// can put right is reported, for a person. Asked right after the commit, and once more when no such request can be running.
+    /// can put right is reported, for a person. Asked right after the commit, and once more when no such request can be running;
+    /// while a month's report to the state is being prepared, again each minute, for a day at most (<see cref="SweepAgainWithin"/>).
     /// </summary>
     private async Task SweepAsync(Guid orderId, CancellationToken cancellationToken)
     {
@@ -254,9 +267,10 @@ public sealed class CourtOrderAfterCommit(IServiceScopeFactory scopes, ICourtOrd
         foreach (var table in tables.InDeleteOrder(rows.Tables))
             foreach (var by in rows.In(table.Name).Values.GroupBy(r => r.Id is null ? r.Column : table.KeyColumns[0]))
                 swept += await tables.DeleteAsync(table, by.Key, by.Select(r => r.Id ?? r.Of).Distinct().ToList(), cancellationToken);
-        var named = await CourtOrderGather.NamedInContentAsync(db, tables, rows, entries[0].AgencyId, cancellationToken);
-        // A month being prepared for the state may have read the record before it went, and says so only once it is written.
+        // A month being prepared for the state may have read the record before it went, and says so only once it is written. Asked
+        // first: one that ends in between is then found below, or asked for again.
         var preparing = await CourtOrderGather.PreparingAsync(db, entries[0].AgencyId, cancellationToken);
+        var named = await CourtOrderGather.NamedInContentAsync(db, tables, rows, entries[0].AgencyId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         if (swept > 0)
