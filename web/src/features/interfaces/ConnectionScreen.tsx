@@ -441,15 +441,20 @@ function SetUp({
   problem: unknown;
   testAction: ReactNode;
 }) {
-  const next = steps.find((s) => !s.isDone)?.key;
+  // A step nothing is known of yet is neither next nor passed over, and the count waits for it.
+  const first = steps.find((s) => !s.isDone);
+  const next = first?.isUnknown ? undefined : first?.key;
+  const isKnown = steps.every((s) => !s.isUnknown);
   // PR 7 gives these two steps their own screens and takes this note away.
   const noScreen = (key: StepKey) => key === 'fields' || key === 'codes';
   return (
     <section aria-labelledby="setup-title" className={styles.section}>
       <h2 id="setup-title">Set-up</h2>
-      <p className={styles.note}>
-        {steps.filter((s) => s.isDone).length} of {steps.length} steps done
-      </p>
+      {isKnown && (
+        <p className={styles.note}>
+          {steps.filter((s) => s.isDone).length} of {steps.length} steps done
+        </p>
+      )}
       {problem !== undefined && problem !== null && (
         <ProblemMessage error={problem} action="Could not load the field matching" />
       )}
@@ -466,10 +471,14 @@ function SetUp({
                 {s.details.map((d) => (
                   <p key={d}>{d}</p>
                 ))}
-                {noScreen(s.key) && !s.isDone && <p>The screen for this step is not in this release yet.</p>}
+                {noScreen(s.key) && !s.isDone && !s.isUnknown && (
+                  <p>The screen for this step is not in this release yet.</p>
+                )}
                 {s.key === 'test' && testAction}
               </div>
-              <span className={styles.stepState}>{s.isDone ? 'Done' : s.key === next ? 'Next' : 'To do'}</span>
+              <span className={styles.stepState}>
+                {s.isUnknown ? 'Not known yet' : s.isDone ? 'Done' : s.key === next ? 'Next' : 'To do'}
+              </span>
             </li>
           );
         })}

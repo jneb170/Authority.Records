@@ -11,6 +11,8 @@ export interface SetUpStep {
   key: StepKey;
   title: string;
   isDone: boolean;
+  /** What says whether it is done has not been read yet, or could not be: it is neither done nor to do. */
+  isUnknown?: boolean;
   /** Where it stands, one line each. */
   details: string[];
 }
@@ -59,6 +61,7 @@ export function setUpSteps(
       key: 'fields',
       title: 'Match their fields to ours',
       isDone: isMapped,
+      isUnknown: mappings === undefined,
       details: mappings ? types.map((t) => mappingLine(t.name, versionsOf(mappings, t), dateOf)) : [],
     });
     const waiting = activity?.codesToAnswer ?? 0;
@@ -66,13 +69,15 @@ export function setUpSteps(
       key: 'codes',
       title: 'Match their codes to ours',
       isDone: isMapped && activity !== undefined && waiting === 0,
-      details: !activity
-        ? []
-        : waiting
-          ? [
-              `${waiting} ${waiting === 1 ? 'code has' : 'codes have'} no answer: a message that carries one is held for a person`,
-            ]
-          : [isMapped ? 'No code is waiting for an answer' : 'After the fields'],
+      isUnknown: mappings === undefined || activity === undefined,
+      details:
+        !activity || !mappings
+          ? []
+          : waiting
+            ? [
+                `${waiting} ${waiting === 1 ? 'code has' : 'codes have'} no answer: a message that carries one is held for a person`,
+              ]
+            : [isMapped ? 'No code is waiting for an answer' : 'After the fields'],
     });
   }
 

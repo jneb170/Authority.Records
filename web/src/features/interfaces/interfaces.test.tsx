@@ -35,6 +35,7 @@ vi.mock('../../api/agency', () => ({
 let connection: Connection;
 let activity: ConnectionActivity[] = [];
 let mappings: MappingVersion[] = [];
+let mappingsFail = false;
 let connectionFails: unknown;
 const changeStatus = vi.fn();
 const createConnection = vi.fn();
@@ -66,7 +67,10 @@ vi.mock('./api', async (original) => {
           summary: 'Set up as “Practice”',
         },
       ]),
-    mappingsQuery: (id: string) => answers(real.interfaceKeys.mappings(id), () => mappings),
+    mappingsQuery: (id: string) => ({
+      queryKey: real.interfaceKeys.mappings(id),
+      queryFn: () => (mappingsFail ? Promise.reject(new Error('unread')) : Promise.resolve(mappings)),
+    }),
     changeStatus: (...args: unknown[]) => changeStatus(...args) as unknown,
     createConnection: (...args: unknown[]) => createConnection(...args) as unknown,
     recordAgreement: (...args: unknown[]) => recordAgreement(...args) as unknown,
@@ -98,6 +102,7 @@ beforeEach(() => {
   connection = aConnection();
   activity = [traffic()];
   mappings = [];
+  mappingsFail = false;
   connectionFails = undefined;
   vi.clearAllMocks();
 });
@@ -319,6 +324,20 @@ describe('a connection', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/must stay complete/)).toBeInTheDocument();
     expect(within(dialog).queryByText(/leave a part for later/)).toBeNull();
+  });
+
+  it('never calls a step to do while what says so could not be read', async () => {
+    mappingsFail = true;
+    activity = [traffic({ testMode: false })];
+    await open(aCadConnection({ status: 'Live', agreement: signed, agreementMissing: [], beforeLive: [] }));
+    expect(await screen.findByText('Could not load the field matching')).toBeInTheDocument();
+    for (const name of [/Match their fields/, /Match their codes/]) {
+      expect(within(step(name)).getByText('Not known yet')).toBeInTheDocument();
+      expect(within(step(name)).queryByText(/not in this release yet/)).toBeNull();
+    }
+    expect(within(step(/Turn it on/)).getByText('Done')).toBeInTheDocument();
+    expect(screen.queryByText(/steps done/)).toBeNull();
+    expect(screen.queryByText('Next')).toBeNull();
   });
 
   it('records the agreement with the version on screen', async () => {
