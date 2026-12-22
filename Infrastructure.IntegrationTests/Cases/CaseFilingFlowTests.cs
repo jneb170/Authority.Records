@@ -190,6 +190,34 @@ public sealed partial class CaseManagementFlowTests
         Assert.Equal(["Arrested for 98 counts, offense date 11/02/2026, TRS A001, family violence"], Assert.Single(packet.Charges).ArrestLines!);
     }
 
+    private static string? DefendantCell(RecordReport report) => Assert.Single(Assert.IsType<ReportTable>(Assert.Single(
+        report.Sections.Single(x => x.Code == PrintSections.Filings).Blocks, b => b is ReportTable)).Rows)[1];
+
+    [Fact]
+    public async Task A_defendant_who_was_a_child_on_a_charges_offense_date_is_marked_on_the_packet_and_the_case_report()
+    {
+        // Born 2 April 1990: an adult on the incident's date and at the arrest, sixteen on the charge's.
+        var s = await FilingSetupAsync();
+        var filingId = await StartFilingAsync(s);
+        Task<RecordReport> ReportAsync() => Send(new PrintCaseReportCommand(CaseId: s.CaseId, Sections: [PrintSections.Filings]));
+        Assert.DoesNotContain("(JUVENILE)", DefendantCell(await ReportAsync()));
+        await using (var db = CreateDb())
+        {
+            db.Add(new ArrestChargeLink(JurisdictionId, s.ArrestId, s.ChargeId, DetectiveA, 1, 1, new DateOnly(2006, 6, 1)));
+            await db.SaveChangesAsync();
+        }
+
+        var report = await ReportAsync();
+        Assert.EndsWith("(JUVENILE)", DefendantCell(report));
+        Assert.True(report.Header.ContainsJuvenile);
+
+        await Send(new FileCaseCommand(filingId, CaseFilings.Email, Certified: true, "CR-26-0415"));
+        await using var read = CreateDb();
+        var packet = FilingPacket.Deserialize((await read.CaseFilingPackets.SingleAsync(p => p.FilingId == filingId)).Content);
+        Assert.True(packet.Defendant.IsJuvenile);
+        Assert.Contains(packet.Notices, n => n.StartsWith("Contains information about a person under", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task The_packet_names_each_reports_answering_officer_and_not_the_others()
     {
@@ -225,8 +253,6 @@ public sealed partial class CaseManagementFlowTests
         await StartFilingAsync(s);
 
         // A withheld value is not printed as none (the rule book): the defendant cell says it is not shown.
-        string? DefendantCell(RecordReport report) => Assert.Single(Assert.IsType<ReportTable>(Assert.Single(
-            report.Sections.Single(x => x.Code == PrintSections.Filings).Blocks, b => b is ReportTable)).Rows)[1];
         _actor.Withheld = [Permissions.NameRead];
         Assert.StartsWith("Not shown", DefendantCell(await Send(new PrintCaseReportCommand(CaseId: s.CaseId, Sections: [PrintSections.Filings]))));
         _actor.Withheld = [];

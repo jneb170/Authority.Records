@@ -31,6 +31,7 @@ public sealed class ArrestTrackingTests
     [InlineData("1234567890", "doesn't match")]   // the check digit is X
     [InlineData("123456798X", "doesn't match")]   // two digits changed places
     [InlineData("0123456788", "doesn't match")]
+    [InlineData("0000000000", "doesn't match")]   // a placeholder the check digit alone would let through
     [InlineData("12345678X", "ten characters")]
     [InlineData("12345678901", "ten characters")]
     [InlineData("X123456789", "ten characters")]

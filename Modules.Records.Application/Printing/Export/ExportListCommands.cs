@@ -136,7 +136,7 @@ internal static class ExportShapes
               c.Value.Date(a.ArrestedAt), a.Status],
         a => new ExportedRecord("Arrest", a.Id, a.RecordNumber),
         // Juvenile status follows the age at the conduct, not at the arrest (Texas Family Code 51.02(2)): test the
-        // arrest date and the primary incident's occurred date, against every date of birth known for the person.
+        // arrest date, the primary incident's occurred date and the charges' offense dates, against every date of birth known.
         (a, ctx) => ctx.WasJuvenile(
             [a.AtTimeOfName?.DateOfBirth, facts.BirthOf(a.NameId)],
             [a.ArrestedAt.Date, facts.ConductOfArrest(a.Id, ctx.Zone)]),

@@ -173,6 +173,8 @@ public static class FilingPacketBuilder
             ? RecordTimes.Incident(occurredUtc, incident.OccurredOnOffsetMinutes, incident.TimeZoneId, zone)
             : null;
         DateTime? offenseDate = offenseTime?.Local;
+        // The defendant is judged on the arrest's own offense dates too: an earlier one can be of their childhood.
+        var arrestOffense = arrestLines.Min(l => l.OffenseDate)?.ToDateTime(TimeOnly.MinValue);
         var notices = new List<string>();
 
         FilingPacketPerson Person(Guid nameId, string role, bool isProtected)
@@ -180,7 +182,8 @@ public static class FilingPacketBuilder
             if (!names.TryGetValue(nameId, out var n))
                 return new FilingPacketPerson(role, "Unknown person", null, null, null, null, null, null, null, null, null, isProtected, false);
 
-            var juvenile = n.NameType != NameTypes.Business && n.DateOfBirth is { } dob && offenseDate is { } on && AgeOn(dob, on) < adultAge;
+            var juvenile = n.NameType != NameTypes.Business && n.DateOfBirth is { } dob
+                && new[] { offenseDate, nameId == filing.DefendantNameId ? arrestOffense : null }.Any(d => d is { } on && AgeOn(dob, on) < adultAge);
             var identifiers = string.Join("; ", new[]
                 {
                     string.IsNullOrWhiteSpace(n.FbiNumber) ? null : $"FBI {n.FbiNumber}",

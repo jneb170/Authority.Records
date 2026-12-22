@@ -97,7 +97,8 @@ public abstract partial class ArrestTrackingRules
                 return null;
             if (!TexasNumberForm().IsMatch(text))
                 throw new DomainException(NumberCode, "A TRN is ten characters: nine digits, then a digit or the letter X.");
-            if (!HasCheckDigit(text))
+            // Ten zeros pass the check, and are a placeholder.
+            if (!HasCheckDigit(text) || text.All(c => c == '0'))
                 throw new DomainException(NumberCode, "That TRN's last character doesn't match its other digits, so one of them is mistyped. Check it against the Livescan receipt or the CR-43.");
             return text;
         }

@@ -5,11 +5,15 @@ using Modules.Records.Application.Abstractions;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Arrests.Commands.SaveArrestPage;
+using Modules.Records.Application.Arrests.Queries.GetArrestsPage;
 using Modules.Records.Application.Arrests.Tracking;
 using Modules.Records.Application.Charges.Commands.UnlinkChargeFromArrest;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
 using Modules.Records.Application.DTOs;
+using Modules.Records.Application.Printing.Export;
 using Modules.Records.Application.Printing.Reports;
+using Modules.Records.Application.Reports.Outputs;
+using Modules.Records.Application.Restrictions;
 using Modules.Records.Domain.Common;
 using Modules.Records.Domain.Common.Exceptions;
 using Modules.Records.Domain.Entities;
@@ -113,6 +117,29 @@ public sealed class ArrestChargeLinesTests : MasterIndexHarness
 
         await SaveAsync(arrestId, null);
         Assert.Equal(version, await VersionAsync(arrestId));
+    }
+
+    [Fact]
+    public async Task A_line_sent_without_its_id_never_takes_over_the_numbers_of_another_offense()
+    {
+        var arrestId = await ArrestAsync();
+        var theft = await ChargeAsync("THEFT");
+        DateOnly first = new(2026, 6, 1), second = new(2026, 6, 2);
+        await SaveAsync(arrestId, [new(theft, OffenseDate: first)]);
+        var line = Assert.Single(await LinesAsync(arrestId)).ArrestLine!.LineId;
+        await SaveNumbersAsync(arrestId, null, charges: (line, ["A001"]));
+
+        // The one of another day comes first, and the arrest's own is still the line that says what it said.
+        await SaveAsync(arrestId, [new(theft, OffenseDate: second), new(theft, OffenseDate: first)]);
+        var lines = await LinesAsync(arrestId);
+        Assert.Equal(["1 THEFT x1 2026-06-02", "2 THEFT x1 2026-06-01"], lines.Select(Text));
+        Assert.Equal(line, lines[1].ArrestLine!.LineId);
+        Assert.Equal(line, Assert.Single((await Send(new GetArrestTrackingQuery(arrestId)))!.ChargeNumbers!).LineId);
+
+        // Left out, it goes with its number, which no line that stays inherits.
+        await SaveAsync(arrestId, [new(theft, OffenseDate: new DateOnly(2026, 6, 3))]);
+        Assert.NotEqual(line, Assert.Single(await LinesAsync(arrestId)).ArrestLine!.LineId);
+        Assert.Empty((await Send(new GetArrestTrackingQuery(arrestId)))!.ChargeNumbers!);
     }
 
     [Fact]
@@ -286,7 +313,11 @@ public sealed class ArrestChargeLinesTests : MasterIndexHarness
         Assert.Empty(numbers.SameNumber);
         Assert.Equal(version, await VersionAsync(arrestId));
         await using (var db = CreateDb())
+        {
             Assert.Empty(await db.ArrestContributors.Where(c => c.ArrestId == arrestId && c.UserId == UserB).ToListAsync());
+            // Nor does typing a number let them see the arrest if it is restricted later.
+            Assert.Empty(await db.RecordAccessGrants.IgnoreQueryFilters().Where(g => g.RecordId == arrestId && g.UserId == UserB).ToListAsync());
+        }
 
         // Made from older numbers: refused. From these: saved, while the report waits for its review and someone else works on it.
         await Assert.ThrowsAsync<RecordVersionConflictException>(() => SaveNumbersAsync(arrestId, null, booking: "119"));
@@ -353,6 +384,14 @@ public sealed class ArrestChargeLinesTests : MasterIndexHarness
         await SaveAsync(arrestId, [new(theft), new(theft, OffenseDate: new DateOnly(2024, 6, 1))]);
         Assert.Equal(RecordRestrictions.Juvenile, await FlagsAsync());
         Assert.Contains("(JUVENILE)", Printed(await Send(new PrintArrestReportCommand(arrestId))));
+        // Withheld from the files too, by the date itself: the restriction is taken away here so that only the date can say so.
+        await using (var db = CreateDb())
+        {
+            await db.Set<RestrictedRecord>().IgnoreQueryFilters().Where(r => r.RecordId == arrestId).ExecuteDeleteAsync();
+            Assert.Equal([arrestId], await ExportJuveniles.ArrestsAsync(db, [(arrestId, ArrestDay)], new HashSet<Guid>(), TimeZoneInfo.Utc, 17, default));
+        }
+        var export = await Send(new ExportArrestListCommand(new GetArrestsPageQuery()));
+        Assert.Equal((0, 1), (export.RowCount, export.WithheldCount));
 
         // Taking the charge off by itself, without the arrest's page, is seen too.
         await Send(new UnlinkChargeFromArrestCommand(arrestId, theft));
@@ -377,6 +416,17 @@ public sealed class ArrestChargeLinesTests : MasterIndexHarness
         ActAs(UserB, AgencyB);
         Assert.Null(await Send(new GetArrestTrackingQuery(second)));
         await Assert.ThrowsAsync<InvalidOperationException>(() => SaveNumbersAsync(second, null));
+        ActAs(UserA, AgencyA);
+
+        // Restricted as sensitive, it is not shown to who may not see it, though the number is the same.
+        ActWith(Permissions.All.ToHashSet());
+        await Send(new RestrictRecordCommand(RestrictableRecordTypes.Arrest, first, RestrictionCategories.Sensitive, "Informant."));
+        ActAs(UserB, AgencyA);
+        ActWith(Permissions.All.Except([Permissions.RestrictedSensitive, Permissions.RecordRestrict]).ToHashSet());
+        Assert.Empty((await Send(new GetArrestTrackingQuery(second)))!.SameNumber);
+        ActWith(Permissions.All.ToHashSet());
+        Assert.Single((await Send(new GetArrestTrackingQuery(second)))!.SameNumber);
+        ActWith(null);
         ActAs(UserA, AgencyA);
 
         // A deleted one is not shown.

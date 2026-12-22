@@ -156,6 +156,10 @@ public sealed class AuditIdentifierTokenTests : IAsyncLifetime
         var written = _h.Tokenizer.Tokenize(AuditIdentifier.SocialSecurityNumber, Ssn);
 
         Assert.Equal([written], await _h.Lookup.TokensForAsync(AuditIdentifier.SocialSecurityNumber, "212551234", default));
+
+        // A SID is kept with its leading zeros, and audited as the clerk typed it: the kept number finds that save.
+        var typed = _h.Tokenizer.Tokenize(AuditIdentifier.StateIdNumber, "5123456");
+        Assert.Contains(typed, await _h.Lookup.TokensForAsync(AuditIdentifier.StateIdNumber, "05123456", default));
     }
 
     [Fact]

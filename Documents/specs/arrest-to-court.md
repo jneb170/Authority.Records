@@ -73,7 +73,9 @@ Later PRs' design is in their packets. PR 1's is what was built, below.
 `chargeIds`, `chargeIdsToAdd` and `chargeIdsToRemove` still work for a client that has not moved, and a request may
 not send both. `Modules.Records.Application/Arrests/ArrestChargeLines.cs` holds the rules for both commands:
 
-- a line keeps its id when it is sent back with it, so its suffixes stay with it; a line left out is removed;
+- a line keeps its id when it is sent back with it, so its suffixes stay with it; a line left out is removed. One sent
+  without an id is the arrest's line that says exactly the same (charge, date, family violence), else a new one, so
+  a suffix never passes to another offense;
 - the same charge twice needs another offense date or family violence answer (D1), and at most 100 lines;
 - a new line, a changed charge and a changed offense date are checked to be in effect on the offense date, else the
   arrest's (D2). A line saved before and unchanged is never checked again;
@@ -96,21 +98,25 @@ null keeps the suffixes as they are and is the only thing a user without `charge
   suffixes. The next save of the numbers refuses the extra one. PR 2's screen warns first.
 - **Two saves at once** end in the same conflict for the second, also where the database sees the collision first (its own
   first set of numbers, a suffix just given to another charge, a charge line just removed: `IsArrestTrackingRace`).
-- **Read with `arrest.read`,** as the rest of the arrest, and opening them is audited as opening the arrest. In the audit log the SID is a token; the booking number and
-  the TRN stay readable, because they name an event, not a person, and an auditor looks an arrest up by them. The
-  event names the fields that changed, not their values ("Arrest numbers changed: State ID number.").
+- **Read with `arrest.read`,** as the rest of the arrest, and opening them is audited as opening the arrest. In the
+  audit log the SID is a token; the booking number and the TRN stay readable, because they name an event, not a
+  person, and an auditor looks an arrest up by them. The token is of the SID as typed, so the lookup tries it with and
+  without "TX" and the leading zeros (`AuditIdentifierTokens.Spellings`). The event names the fields that changed, not
+  their values ("Arrest numbers changed: State ID number.").
 
 **Prints.** The arrest report shows the numbers under the arrest. Its charge table has a counts column, and an offense
 date and a TRS column where a charge has one; "(family violence)" follows a charge answered yes. Under a pseudonym the
 numbers are withheld. The SID is not on it, as no other identifier of the person is: it is in the filing packet and in the
 return package for a court order, which prints everything, each family violence answer included. A release copy names a
-charge once, with its counts when there are more than one.
+charge once, with its counts when there are more than one, and withholds the arrest's SID from free text, with or without
+its leading zeros.
 
-**Juveniles.** An offense date is conduct the juvenile rules read, beside the dates of the arrest and of its incidents:
-a person arrested as an adult for what they did as a child makes the arrest a juvenile's. It restricts the record
-(`RecordRestrictionStamper`), marks the prints, holds the row back from exports (`LinkedRecordFacts.ConductOfArrest`)
-and refuses a release copy. A save that moves the earliest offense date is treated as one that may make the arrest a
-juvenile's when it also names officers.
+**Juveniles.** An offense date is conduct the juvenile rules read, beside the dates of the arrest and of its
+incidents: a person arrested as an adult for what they did as a child makes the arrest a juvenile's. It restricts the
+record (`RecordRestrictionStamper`), marks the prints, the case report's filings and the filing packet, holds the row
+back from exports (`LinkedRecordFacts.ConductOfArrest`), refuses a release copy, and makes a Texas expunction of it
+need the adviser's instruction (`CourtOrderCandidateSearch`). A save that moves the earliest offense date is treated
+as one that may make the arrest a juvenile's when it also names officers.
 
 **Filing packet (D10).** The numbers are on the cover and the TRS with each charge. **One fix beside it:** the packet
 named the user who entered the incident and the arrest as the reporting and arresting officer. It now names the

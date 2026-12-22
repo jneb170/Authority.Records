@@ -124,7 +124,7 @@ internal sealed class ArrestChargeLines
 
     /// <summary>
     /// Makes the arrest's charges the lines sent, in that order: a line that names one of the arrest's changes it, a line
-    /// that names none is new (or is the arrest's line of that charge that nothing else in the list names), and a line of the
+    /// that names none is new (or is the arrest's line that already says the same: charge, offense date and family violence), and a line of the
     /// arrest that is not in the list goes.
     /// </summary>
     public async Task<Change> SetAsync(IReadOnlyList<ArrestChargeInput> lines, CancellationToken cancellationToken)
@@ -136,8 +136,8 @@ internal sealed class ArrestChargeLines
             var line = input.LineId is { } id
                 ? _stored.FirstOrDefault(l => l.Id == id && l.ChargeId == input.ChargeId)
                     ?? throw new DomainException(UnknownLineCode, "One of the charges sent is no longer on this arrest. Read the arrest again, then make your change.")
-                : free.Where(l => l.ChargeId == input.ChargeId)
-                    .OrderByDescending(l => l.OffenseDate == input.OffenseDate && l.FamilyViolence == input.FamilyViolence).FirstOrDefault();
+                // Never a line that says anything else: its tracking numbers would pass to another offense.
+                : free.FirstOrDefault(l => l.ChargeId == input.ChargeId && l.OffenseDate == input.OffenseDate && l.FamilyViolence == input.FamilyViolence);
             if (line is not null)
                 free.Remove(line);
             wanted.Add(line);

@@ -694,6 +694,28 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
         Assert.Equal(ReleaseReasons.TexasSocialSecurity, span.ReasonCode);
     }
 
+    [Theory]
+    [InlineData("SID 05123456")]
+    [InlineData("SID 5123456")]
+    public async Task A_state_ID_number_recorded_only_on_a_linked_arrest_is_withheld_from_free_text(string written)
+    {
+        var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));
+        var arrestId = await ArrestAsync(report, Adult, "AR-26-REL9");
+        await using (var db = CreateDb())
+        {
+            var numbers = new ArrestTracking(JurisdictionId, AgencyA, arrestId);
+            numbers.Set(null, null, "5123456", [], null, StateProfile.FromConfigValue("TX").ArrestTracking, UserA);
+            db.Add(numbers);
+            await db.SaveChangesAsync();
+        }
+        await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Incident, report.IncidentId, "Report", $"The return showed {written} for him."));
+
+        var narrative = (await WorkbenchAsync(await CopyAsync(report))).Sections.Single(s => s.Title == IncidentReleaseBuilder.Narratives).Elements.Single();
+
+        var span = Assert.Single(narrative.MandatorySpans);
+        Assert.Equal(written[4..], narrative.Value!.Substring(span.Start, span.Length));
+    }
+
     [Fact]
     public async Task A_preparer_who_cannot_read_the_people_on_a_report_gets_one_part_they_cannot_decide()
     {
