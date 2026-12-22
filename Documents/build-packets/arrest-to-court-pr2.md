@@ -6,7 +6,7 @@
 **Review:** two rounds: Sonnet `high`, then Opus `high`. **Round 1 also reads three commits of #859 that no reviewer has seen: `d23eb3c0`, `85ec634d` and `ca4a99ba`** (the traffic stop screens' last fixes, tested only)
 **Size:** M
 **Depends on:** arrest to court PR 1 (its routes, contracts and `web/openapi/v1.json`)
-**Collides with:** any packet that changes `web/src/features/arrests/ArrestScreen.tsx`, `Modules.Records.UI/Demo/DemoDataset.cs` or `scripts/demo-browser/a11y.js`; arrest to court PR 3 only in the spec and this folder's index
+**Collides with:** any packet that changes `web/src/features/arrests/ArrestScreen.tsx`, `Modules.Records.UI/Demo/DemoDataset.cs` or `scripts/demo-browser/a11y.js`; arrest to court PR 3 in `ArrestApiEndpoints.cs`, `GetArrestsPageQuery.cs`, `ConfigurationKeys`, `SettingsCatalog`, `StateProfile` and `web/openapi/v1.json`: both only add, so they may be built side by side, and the second to merge takes in `master` and runs `scripts/regen-snapshots.sh`
 
 ## Scope
 - **Charges on the arrest** (create and page): one line per charge with its order (move up, move down), counts, offense date and family violence (Yes, No, Not answered), and "Add again" for the same charge on another date ([D1 to D3](../specs/arrest-to-court.md#decisions)). The screens send the whole list (`charges`), never `chargeIdsToAdd` again.

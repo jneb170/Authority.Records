@@ -4,6 +4,7 @@ using System.Text;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Abstractions.Audit;
 using Modules.Records.Application.Arrests;
 using Modules.Records.Application.Arrests.Queries.GetArrestsByIncident;
 using Modules.Records.Application.Charges.Queries.GetChargesByArrest;
@@ -583,14 +584,12 @@ internal sealed class ReleaseProtections
             result.AddIdentifier(snapshot.DriversLicenseNumber, ReleaseSpanKind.LicenceOrPlate);
             result.AddIdentifier(snapshot.SocialSecurityNumber, ReleaseSpanKind.SocialSecurity);
         }
-        // The state ID number on a linked arrest, as it is kept and as it is often written, without its leading zeros.
+        // The state ID number on a linked arrest, however it is written: with the state's letters, or without its leading zeros.
         var ownArrestIds = arrests.Select(a => a.Id).ToList();
         foreach (var stateId in await db.ArrestTrackings.AsNoTracking().Where(t => ownArrestIds.Contains(t.ArrestId) && t.StateIdNumber != null)
                      .Select(t => t.StateIdNumber!).ToListAsync(cancellationToken))
-        {
-            result.AddIdentifier(stateId, ReleaseSpanKind.LicenceOrPlate);
-            result.AddIdentifier(stateId.TrimStart('0'), ReleaseSpanKind.LicenceOrPlate);
-        }
+            foreach (var written in AuditIdentifierTokens.Spellings(AuditIdentifier.StateIdNumber, stateId))
+                result.AddIdentifier(written, ReleaseSpanKind.LicenceOrPlate);
         foreach (var plate in plates)
             result.AddIdentifier(plate, ReleaseSpanKind.LicenceOrPlate);
 

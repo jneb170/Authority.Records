@@ -170,7 +170,14 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         await using (var db = CreateDb())
             arrestId = await db.Arrests.Where(a => a.NameId == retired).Select(a => a.Id).SingleAsync();
         await Send(new CreateNarrativeCommand(NarrativeOwnerTypes.Arrest, arrestId, "Arrest", "Pseudo-Victim was arrested with Suspectson."));
-        await Send(new SaveArrestTrackingCommand(arrestId, null, "B-118", "123456789X", null));
+        var charge = Charge.FromDpsList(JurisdictionId, AgencyA, "99990001", "ASSAULT", "PC", "22.01", OffenseLevel.ClassAMisdemeanor, 1, new DateOnly(2010, 1, 1));
+        var line = new ArrestChargeLink(JurisdictionId, arrestId, charge.Id, UserA, 1);
+        await using (var db = CreateDb())
+        {
+            db.AddRange(charge, line);
+            await db.SaveChangesAsync();
+        }
+        await Send(new SaveArrestTrackingCommand(arrestId, null, "B-118", "123456789X", null, [new(line.Id, ["A001"])]));
         await Send(new MergeNamesCommand(report.VictimNameId, retired, [], "Same person"));
 
         var incidentPrint = Printed(await Send(new PrintIncidentReportCommand(report.IncidentId)));
@@ -183,6 +190,7 @@ public sealed class PseudonymPrintTests : MasterIndexHarness
         // The jail and the state know her by these numbers (post-MVP item 5).
         Assert.Equal((PseudonymSubstitution.WithheldCell, PseudonymSubstitution.WithheldCell), (person["Booking number"], person["Tracking number (TRN)"]));
         Assert.DoesNotContain("123456789X", Printed(arrestPrint));
+        Assert.DoesNotContain("A001", Printed(arrestPrint));
         var narrative = Assert.IsType<ReportText>(Assert.Single(arrestPrint.Sections.Single(s => s.Code == PrintSections.Narratives).Blocks));
         Assert.Equal("[A.B.] was arrested with Suspectson.", narrative.Body);
         Assert.IsType<ReportNote>(arrestPrint.Sections[0].Blocks[0]);

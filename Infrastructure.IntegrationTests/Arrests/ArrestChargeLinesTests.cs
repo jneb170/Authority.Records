@@ -120,6 +120,25 @@ public sealed class ArrestChargeLinesTests : MasterIndexHarness
     }
 
     [Fact]
+    public async Task Charges_from_before_lines_had_a_place_come_back_in_the_order_they_are_shown_and_change_nothing()
+    {
+        var arrestId = await ArrestAsync();
+        Guid dwi = await ChargeAsync("DWI"), disorderly = await ChargeAsync("Disorderly conduct");
+        await using (var db = CreateDb())
+        {
+            db.AddRange(new ArrestChargeLink(JurisdictionId, arrestId, disorderly, UserA), new ArrestChargeLink(JurisdictionId, arrestId, dwi, UserA));
+            await db.SaveChangesAsync();
+        }
+        var lines = await LinesAsync(arrestId);
+        var version = await VersionAsync(arrestId);
+
+        await SaveAsync(arrestId, lines.Select(l => new ArrestChargeInput(l.ChargeId, l.ArrestLine!.LineId, l.ArrestLine.Counts)).ToList());
+
+        Assert.Equal(version, await VersionAsync(arrestId));
+        Assert.All(await LinesAsync(arrestId), l => Assert.Null(l.ArrestLine!.Sequence));
+    }
+
+    [Fact]
     public async Task A_line_sent_without_its_id_never_takes_over_the_numbers_of_another_offense()
     {
         var arrestId = await ArrestAsync();

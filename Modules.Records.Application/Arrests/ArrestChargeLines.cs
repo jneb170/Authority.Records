@@ -104,11 +104,11 @@ internal sealed class ArrestChargeLines
             join charge in db.Charges on link.ChargeId equals charge.Id into charges
             from charge in charges.DefaultIfEmpty()
             where link.ArrestId == arrest.Id
-            select new { Link = link, Name = charge == null ? null : charge.OffenseName, Code = charge == null ? null : charge.UcrCode })
+            // The order GetChargesByArrestQuery shows, by the database: its list sent back unchanged is no change.
+            orderby link.Sequence == null, link.Sequence, charge.OffenseName, charge.UcrCode
+            select link)
             .ToListAsync(cancellationToken);
-        return new ArrestChargeLines(db, arrest, agencyId, userId,
-            [.. rows.OrderBy(r => r.Link.Sequence ?? int.MaxValue).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Code, StringComparer.Ordinal)
-                .Select(r => r.Link)]);
+        return new ArrestChargeLines(db, arrest, agencyId, userId, rows);
     }
 
     /// <summary>The checks of an arrest that is being created, before its number is taken.</summary>

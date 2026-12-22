@@ -202,7 +202,8 @@ internal sealed class ArrestReportBuilder(
             var charges = await sender.Send(new GetChargesByArrestQuery(arrest.Id), cancellationToken);
             var dps = p.State.HasDpsOffenseCodeList;
             var numbers = (tracking?.ChargeNumbers ?? []).ToDictionary(n => n.LineId, n => n.Numbers);
-            string? Tracked(RecordChargeDto c) => c.ArrestLine is { } line && numbers.TryGetValue(line.LineId, out var suffixes) ? string.Join(", ", suffixes) : null;
+            string? Tracked(RecordChargeDto c) => c.ArrestLine is not { } line || !numbers.TryGetValue(line.LineId, out var suffixes) ? null
+                : personPseudonym is null ? string.Join(", ", suffixes) : PseudonymSubstitution.WithheldCell;
             // The offense date and tracking columns only where a charge has one, so a print without them reads as it did.
             var dated = charges.Any(c => c.ArrestLine?.OffenseDate is not null);
             var tracked = charges.Any(c => Tracked(c) is not null);

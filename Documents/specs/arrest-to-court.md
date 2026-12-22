@@ -108,8 +108,8 @@ null keeps the suffixes as they are and is the only thing a user without `charge
 date and a TRS column where a charge has one; "(family violence)" follows a charge answered yes. Under a pseudonym the
 numbers are withheld. The SID is not on it, as no other identifier of the person is: it is in the filing packet and in the
 return package for a court order, which prints everything, each family violence answer included. A release copy names a
-charge once, with its counts when there are more than one, and withholds the arrest's SID from free text, with or without
-its leading zeros.
+charge once, with its counts when there are more than one, and withholds the arrest's SID from free text, with
+or without "TX" and its leading zeros.
 
 **Juveniles.** An offense date is conduct the juvenile rules read, beside the dates of the arrest and of its
 incidents: a person arrested as an adult for what they did as a child makes the arrest a juvenile's. It restricts the

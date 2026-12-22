@@ -697,6 +697,8 @@ public sealed partial class ReleaseCopyFlowTests : MasterIndexHarness
     [Theory]
     [InlineData("SID 05123456")]
     [InlineData("SID 5123456")]
+    [InlineData("SID TX05123456")]
+    [InlineData("SID TX-5123456")]
     public async Task A_state_ID_number_recorded_only_on_a_linked_arrest_is_withheld_from_free_text(string written)
     {
         var report = await ReportAsync(("Complainanta", "Rhea", Adult, "ReportingParty"));

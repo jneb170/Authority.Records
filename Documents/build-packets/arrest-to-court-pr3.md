@@ -6,13 +6,14 @@
 **Review:** up to three rounds: Sonnet `high`, then Opus `xhigh`, whose brief has a section on the clocks and on what an agency outside Texas is shown; `security-review` first
 **Size:** L
 **Depends on:** arrest to court PR 1. Not PR 2: it may start beside it
-**Collides with:** `SettingsCatalog` and `ConfigurationKeys` with every build that adds a setting; `PicklistDefaults.cs`; the interface engine's PRs 12 to 20 (1G.0), which read the custody answer. Items 6 (juvenile custody) and 12 (probable cause affidavit) build on this one
+**Collides with:** arrest to court PR 2 in the files its packet names (both only add: the second to merge takes in `master` and runs `scripts/regen-snapshots.sh`); `SettingsCatalog` and `ConfigurationKeys` with every build that adds a setting; `PicklistDefaults.cs`; the interface engine's PRs 12 to 20 (1G.0), which read the custody answer. Items 6 (juvenile custody) and 12 (probable cause affidavit) build on this one
 
 ## Scope
 Findings P8 and P9 of the Patrol review.
-- **Where the arrested person went (P8).** One answer per arrest, from a fixed list: taken to jail, cited and released, released without charges, held at a hospital, turned over to another agency. An emergency detention is not an arrest and is not on the list; a child's custody is item 6's. The interface engine's booking message reads this answer ([1G.0, D26](../specs/1G.0-interface-engine.md#decisions)), so its codes are fixed, not a picklist.
+- **Where the arrested person went (P8).** One answer per arrest, from a fixed list: taken to jail, cited and released, released without charges, held at a hospital, turned over to another agency. An emergency detention is not an arrest and is not on the list; a child's custody is item 6's. The interface engine's booking message reads this answer ([1G.0, D26](../specs/1G.0-interface-engine.md#decisions-taken)), so its codes are fixed, not a picklist.
 - **The custody record**, beside the arrest as the tracking numbers are ([D4](../specs/arrest-to-court.md#decisions)): the jail (a picklist, `BookingFacility`, agency-defined), when booked, when seen by a magistrate and by whom, when and how released, whether the probable cause affidavit is written (item 12 replaces the tick with the document), whether the person is a foreign national, of which country, and when the consulate was told. The transporting officer is the arrest's officer of record, not a new field; the booking number is PR 1's. Bond, holds and housing stay with 1.22.
 - **The clocks**, worked out from the arrest's instant and shown, never stored: the magistrate (48 hours), and the release limits for an arrest without a warrant where no magistrate has found probable cause (24 hours for a misdemeanor, 48 for a felony). Hours, and when they turn amber, are settings whose defaults come from `StateProfile`; a state with none on file shows elapsed hours and no limit. Texas may be set stricter, not looser.
+- **Two filters on the arrests list, on the server**: "Magistrate due" (not yet seen, and past the amber hours) and "Held past a limit" (past the magistrate or a release limit, neither seen nor released). The list is paged by the server, so each is a parameter of `GetArrestsPageQuery`, its endpoint and its export, asked in the query from cutoff instants worked out once from the settings, never by reading every arrest. PR 4 only shows them.
 - **The arrest types (P9).** New agencies start with: on view, warrant, warrant from another agency, turned self in, summons or citation, other agency. "Custodial" and "Probable cause" are no longer defaults, because they say how a person was held or why, not how the arrest came about. **An agency that has them keeps them**: no row is changed or switched off. The NIBRS map gets the new values.
 
 ## Read first
@@ -27,7 +28,8 @@ Findings P8 and P9 of the Patrol review.
 - `Modules.Records.Domain/Entities/ArrestCustody.cs` (new), its event, its configuration, `Modules.Records.Application/Arrests/Custody/ArrestCustodyRequests.cs` (new).
 **Change**
 - What PR 1 changed for `ArrestTracking`: `IApplicationDbContext`, `AppDbContext`, five test contexts, `DeletedRecordCatalog`, `CourtOrderStoreCatalog`, `ReviewFreezeCoverageTests`, `RecordRemainderBuilder` (the court's copy), the arrest print, the filing packet (custody at filing can start from the answer), `CourtOrderExecutorHarness`.
-- `PicklistTypes`, `PicklistDefaults`, `NibrsSettings`, `ConfigurationKeys`, `SettingsCatalog`, `StateProfile`; `Modules.Records.UI/Api/ArrestApiEndpoints.cs` (`GET` and `PUT /arrests/{id}/custody`).
+- `PicklistTypes`, `PicklistDefaults`, `NibrsSettings`, `ConfigurationKeys`, `SettingsCatalog`, `StateProfile`; `Modules.Records.UI/Api/ArrestApiEndpoints.cs` (`GET` and `PUT /arrests/{id}/custody`, and the list's two filters).
+- `Modules.Records.Application/Arrests/Queries/GetArrestsPage/` (the query and `GetArrestsPageHandler.cs:25-60`, where `StopDataMissing` is the filter to follow) and `Modules.Records.UI/Api/OutputApiEndpoints.cs` (the export takes the same filters).
 
 ## Settle in the spec first
 1. **Is the answer part of the report?** Recommended: no, as the numbers are not (D4), because it is known hours after the report and changes; but it raises its own event with the old and new answer, since the jail is told by it.
@@ -40,7 +42,7 @@ Findings P8 and P9 of the Patrol review.
 
 ## Tests
 - Domain: each clock at its edge, across a daylight-saving change, with a time unknown (count from the day's start and say "at least"), and after the person is released or seen.
-- Integration: a Texas agency, one of another state (no Texas statute, no limit), a stricter setting, a looser one refused; an existing agency's arrest types and its NIBRS submissions unchanged by the start-up; a new agency's seed.
+- Integration: each filter at its edge, with an arrest the reader may not see left out, and the export giving the same rows; a Texas agency, one of another state (no Texas statute, no limit), a stricter setting, a looser one refused; an existing agency's arrest types and its NIBRS submissions unchanged by the start-up; a new agency's seed.
 - PostgreSQL: the image before this one still writes an arrest on the migrated database.
 
 ## Migration

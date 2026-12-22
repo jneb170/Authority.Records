@@ -10,7 +10,7 @@
 
 ## Scope
 - **A "Custody" section** on the arrest, beside "Booking and tracking numbers" and built as it is (its own Edit and Save, no lock): where the person went, the jail, booked at, magistrate, release, affidavit, foreign national and consulate. Only the questions the answer needs are shown: a person cited and released has no jail.
-- **The clocks**: "Magistrate by 14:20 on 23 December (31 hours left)", turning amber and red by the agency's settings, in words as well as color, gone once met. On the arrests list, a filter "Held past a limit" and "Magistrate due".
+- **The clocks**: "Magistrate by 14:20 on 23 December (31 hours left)", turning amber and red by the agency's settings, in words as well as color, gone once met. On the arrests list, the filters "Held past a limit" and "Magistrate due", which PR 3 put in the list's query, endpoint and export.
 - **On the arrest create screen**, where the person went, since the officer knows it then and a booking message waits on it.
 - **The arrest type** field's help text says what each type is; the settings screen shows the new defaults and lets an agency add those it lacks.
 - **The demo**: arrests in each answer, one with a clock running and one past amber, dated from the seeding so that the clock is live after every nightly reset.
