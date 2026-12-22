@@ -2,6 +2,7 @@ using Infrastructure.IntegrationTests.MasterIndices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Records.Application.Abstractions;
+using Modules.Records.Application.Configurations.Mine;
 using Modules.Records.Application.Configurations.Queries.GetClientSettings;
 using Modules.Records.Application.Configurations.Queries.GetNameIndexSettings;
 using Modules.Records.Application.Configurations.Settings;
@@ -112,15 +113,21 @@ public sealed class RegionSettingsReaderTests : MasterIndexHarness
     {
         ActAs(UserA, AgencyA);
         var keys = SettingsCatalog.All.Where(d => !SettingLayerRules.HeldByAgency(d)).Select(d => d.Key).ToList();
-        Assert.Equal([ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, ConfigurationKeys.MustCloseAllCitations], keys.Order(StringComparer.Ordinal));
+        Assert.Equal(
+            [ConfigurationKeys.AutoLinkNamesOnDefinitiveIdentifier, ConfigurationKeys.Density, ConfigurationKeys.MustCloseAllCitations, ConfigurationKeys.Theme],
+            keys.Order(StringComparer.Ordinal));
         await using (var db = CreateDb())
         {
-            db.AgencyConfigurations.AddRange(keys.Select(k => new AgencyConfiguration(JurisdictionId, AgencyA, k, "On")));
+            // A value each could have, so that only whose row it is keeps it out of use.
+            var stray = new Dictionary<string, string> { [ConfigurationKeys.Theme] = "dark", [ConfigurationKeys.Density] = "compact" };
+            db.AgencyConfigurations.AddRange(keys.Select(k =>
+                new AgencyConfiguration(JurisdictionId, AgencyA, k, stray.GetValueOrDefault(k, "On"))));
             await db.SaveChangesAsync();
         }
 
         Assert.False(await LinksAsync());
         Assert.False(IsOn(ConfigurationKeys.MustCloseAllCitations, JurisdictionId, AgencyA));
+        Assert.All((await Send(new GetMySettingsQuery())).Settings, s => Assert.Equal(SettingSource.Default, s.Source));
 
         var shown = await Send(new Modules.Records.Application.Configurations.Queries.GetAgencySettings.GetAgencySettingsQuery());
         Assert.DoesNotContain(shown.Areas.SelectMany(a => a.Settings), s => keys.Contains(s.Key));

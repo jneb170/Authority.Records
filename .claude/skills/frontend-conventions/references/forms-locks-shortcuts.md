@@ -175,7 +175,7 @@ Modify do nothing, so Escape typed in it never releases the record's lock. A sub
 cannot be saved (the lock lapsed) passes `letModifyThrough`, so Modify, which its note asks for, works from inside it.
 
 **A user's own shortcuts** (roadmap 5.3): `hotkeys` in `/agency/settings` is what applies to the signed-in user, the agency's shortcut
-unless they set their own (`GET`/`PUT /api/v1/me/hotkeys`, the "My shortcuts" screen in `features/hotkeys/`), so `useShortcuts` needs no
+unless they set their own (`GET`/`PUT /api/v1/me/hotkeys`, the "My shortcuts" screen in `features/hotkeys/`; the demo account visitors share may not, `canSave`), so `useShortcuts` needs no
 change and a screen never reads the agency's keys apart. The server refuses a conflict, a key the browser keeps and the command palette's
 Ctrl+K (`Modules.Records.Application/Hotkeys/HotkeyRules.cs`); a new shortcut that must not be rebound goes in its list.
 

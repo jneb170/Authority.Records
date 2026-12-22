@@ -180,12 +180,12 @@ public sealed class SetAgencyConfigurationHandler : IRequestHandler<SetAgencyCon
             throw new UnauthorizedAccessException($"Changing {definition.Title} needs the {definition.Permission} permission.");
     }
 
-    /// <summary>Refuses an agency's row of a setting that is its region's (<see cref="SettingLayerRules.HeldByAgency"/>).</summary>
+    /// <summary>Refuses an agency's row of a setting that is its region's or a person's (<see cref="SettingLayerRules.HeldByAgency"/>).</summary>
     private static void EnsureHeldByAgency(SettingDefinition definition)
     {
         if (!SettingLayerRules.HeldByAgency(definition))
             throw new ValidationException([new ValidationFailure(nameof(SetAgencyConfigurationCommand.Key),
-                SettingWrites.RegionSettingRefusal(definition.Key))]);
+                SettingWrites.NotTheAgencysRefusal(definition.Key))]);
     }
 
     /// <summary>
