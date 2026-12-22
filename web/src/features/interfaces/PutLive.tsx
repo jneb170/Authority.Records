@@ -1,0 +1,88 @@
+// Putting a draft of a mapping live (interface.activate): asked first, because the next message is read by it and the sample
+// goes with it. What still stands in its way is the server's list. Used by the field mapper and by the sample test.
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { CircleCheck } from 'lucide-react';
+import { Button } from '../../components/Button';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { interfaceKeys, type Connection } from './api';
+import { mappingChanged, mappingKeys, putLive, type Mapping } from './mappingApi';
+import { inTestMode } from './labels';
+
+export function PutLiveButton({
+  connection,
+  mapping,
+  isDisabled = false,
+  variant = 'primary',
+  warning,
+  onStart,
+  onDone,
+  onRefused,
+}: {
+  connection: Connection;
+  mapping: Mapping;
+  isDisabled?: boolean;
+  variant?: 'primary' | 'secondary';
+  /** What a test found wrong, said again in the question. */
+  warning?: string | undefined;
+  onStart: () => void;
+  onDone: (live: Mapping) => void;
+  onRefused: (error: unknown) => void;
+}) {
+  const queryClient = useQueryClient();
+  // The revision the question was asked about: a draft changed meanwhile is refused, never put live unseen.
+  const [asking, setAsking] = useState<Mapping['version']>();
+  const [busy, setBusy] = useState(false);
+
+  const confirm = async (version: Mapping['version']) => {
+    setAsking(undefined);
+    if (busy) return;
+    setBusy(true);
+    try {
+      const live = await putLive(connection.id, version.id, version.revision);
+      await mappingChanged(queryClient, connection.id, live);
+      onDone(live);
+    } catch (e) {
+      onRefused(e);
+      // What it was refused for may be a change made meanwhile: read it again, so the next try is asked about that.
+      void queryClient.invalidateQueries({ queryKey: mappingKeys.mapping(connection.id, version.id) });
+      void queryClient.invalidateQueries({ queryKey: interfaceKeys.mappings(connection.id) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Button
+        variant={variant}
+        isPending={busy}
+        isDisabled={isDisabled}
+        onPress={() => {
+          onStart();
+          setAsking(mapping.version);
+        }}
+      >
+        <CircleCheck aria-hidden="true" />
+        Put version {mapping.version.number} live
+      </Button>
+      <ConfirmDialog
+        isOpen={asking !== undefined}
+        title={`Put version ${asking?.number ?? ''} live?`}
+        confirmLabel="Put it live"
+        cancelLabel="Not yet"
+        confirmVariant="primary"
+        onCancel={() => setAsking(undefined)}
+        onConfirm={() => asking && void confirm(asking)}
+      >
+        {warning && <p>{warning}</p>}
+        <p>
+          The next message is read with it, and the version live before it, if any, is kept as an earlier one you can go
+          back to.
+          {inTestMode(connection.status) && ' The connection stays in test mode until it is turned on.'}
+        </p>
+        <p>The sample file is deleted. Upload one again to test a later version.</p>
+      </ConfirmDialog>
+    </>
+  );
+}

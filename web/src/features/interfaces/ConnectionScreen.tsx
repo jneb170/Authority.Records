@@ -2,7 +2,8 @@
 // status and which way data goes, the on and off switch (here and nowhere else), its traffic in counts, its set-up as
 // steps with the state of each, its agreement, and its history. While it is in set-up or test the page says so above its
 // heading. Each change sends the version on screen; a refusal is shown in the server's words and the page is read again.
-// The field mapper and the crosswalks (PR 7), the queue (PR 8) and the monitor (PR 9) hang from here when they are built.
+// Its fields, its codes and the sample test (PR 7) are pages of their own, opened from the steps; the queue (PR 8) and the
+// monitor (PR 9) hang from here when they are built.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -248,6 +249,14 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
         <SetUp
           steps={setUpSteps(connection, mappings.data, traffic, dateOf)}
           problem={mappings.error}
+          matching={{
+            connectionId: connection.id,
+            canChange: canConfigure && connection.connectorAvailable,
+            canTest:
+              canConfigure &&
+              hasPermission(user, Permissions.interfaceContent) &&
+              mappings.data?.some((v) => v.status === 'Draft') === true,
+          }}
           testAction={
             canConfigure &&
             status === 'Setup' &&
@@ -262,6 +271,15 @@ function Overview({ connection, settings }: { connection: Connection; settings: 
             ) : undefined
           }
         />
+      )}
+
+      {retired && mapped && (
+        <p className={styles.note}>
+          Who sees the calls it brought still follows the answers to its codes.{' '}
+          <Link to="/admin/interfaces/connections/$connectionId/codes" params={{ connectionId: connection.id }}>
+            Match codes
+          </Link>
+        </p>
       )}
 
       <AgreementSection
@@ -435,18 +453,43 @@ function Traffic({
 function SetUp({
   steps,
   problem,
+  matching,
   testAction,
 }: {
   steps: ReturnType<typeof setUpSteps>;
   problem: unknown;
+  /** What the two matching steps link to: worded as a change, or only to see it. */
+  matching: { connectionId: string; canChange: boolean; canTest: boolean };
   testAction: ReactNode;
 }) {
   // A step nothing is known of yet is neither next nor passed over, and the count waits for it.
   const first = steps.find((s) => !s.isDone);
   const next = first?.isUnknown ? undefined : first?.key;
   const isKnown = steps.every((s) => !s.isUnknown);
-  // PR 7 gives these two steps their own screens and takes this note away.
-  const noScreen = (key: StepKey) => key === 'fields' || key === 'codes';
+  const params = { connectionId: matching.connectionId };
+  const links: Partial<Record<StepKey, ReactNode>> = {
+    fields: (
+      <>
+        <Link className={styles.secondaryLink} to="/admin/interfaces/connections/$connectionId/fields" params={params}>
+          {matching.canChange ? 'Match fields' : 'See the fields'}
+        </Link>
+        {matching.canTest && (
+          <Link
+            className={styles.secondaryLink}
+            to="/admin/interfaces/connections/$connectionId/sample"
+            params={params}
+          >
+            Test with the sample
+          </Link>
+        )}
+      </>
+    ),
+    codes: (
+      <Link className={styles.secondaryLink} to="/admin/interfaces/connections/$connectionId/codes" params={params}>
+        {matching.canChange ? 'Match codes' : 'See the codes'}
+      </Link>
+    ),
+  };
   return (
     <section aria-labelledby="setup-title" className={styles.section}>
       <h2 id="setup-title">Set-up</h2>
@@ -471,9 +514,7 @@ function SetUp({
                 {s.details.map((d) => (
                   <p key={d}>{d}</p>
                 ))}
-                {noScreen(s.key) && !s.isDone && !s.isUnknown && (
-                  <p>The screen for this step is not in this release yet.</p>
-                )}
+                {links[s.key] && <div className={styles.actions}>{links[s.key]}</div>}
                 {s.key === 'test' && testAction}
               </div>
               <span className={styles.stepState}>

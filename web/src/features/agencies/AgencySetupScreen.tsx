@@ -32,10 +32,10 @@ import {
   steps,
   toSetUpRequest,
   withoutTitle,
-  zoneLabel,
   type SetupFieldName,
   type SetupValues,
 } from './setupForm';
+import { zoneLabel } from '../../time/zoneLabels';
 import styles from './agencies.module.css';
 
 const formId = 'agency-setup';
