@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Authority.Records.Testing;
 using Infrastructure.IntegrationTests.TestInfrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Records.Application.Abstractions;
@@ -5,11 +8,14 @@ using Modules.Records.Application.Admin.Commands.RebuildReadModels;
 using Modules.Records.Application.Arrests.Commands.CreateArrest;
 using Modules.Records.Application.Incidents.Commands.SoftDeleteIncident;
 using Modules.Records.Application.Involvements.Commands.LinkNameInvolvement;
+using Modules.Records.Application.Names.Commands.AcquireNameLock;
+using Modules.Records.Application.Names.Commands.ReleaseNameLock;
 using Modules.Records.Application.Names.Commands.SaveNameAlias;
 using Modules.Records.Application.Names.Commands.RestoreName;
 using Modules.Records.Application.Names.Commands.SaveNameEmail;
 using Modules.Records.Application.Names.Commands.SaveNameEmployer;
 using Modules.Records.Application.Names.Commands.SoftDeleteName;
+using Modules.Records.Application.Names.Commands.UpdateNameDetails;
 using Modules.Records.Application.Names.Duplicates.Commands.ScanNameDuplicates;
 using Modules.Records.Application.Names.Duplicates.Queries.GetNameDuplicateCandidates;
 using Modules.Records.Application.Names.Merging.Commands.MergeNames;
@@ -366,6 +372,40 @@ public sealed class NameMergeFlowTests : MasterIndexHarness
         Assert.DoesNotContain(await db.AuditLogReadModels.Select(a => a.Payload).ToListAsync(), p => p.Contains("234-56-7891") || p.Contains("234567891"));
         Assert.Contains(await db.AuditLogReadModels.Select(a => a.ActionType).ToListAsync(), t => t == "Merged");
         Assert.Contains(await db.AuditLogReadModels.Select(a => a.ActionType).ToListAsync(), t => t == "Unmerged");
+    }
+
+    [Fact]
+    public async Task An_edit_a_merge_and_its_undoing_keep_every_identifier_out_of_the_audit_trail()
+    {
+        // CJIS AU-3(3): each saves the name's details, whose event carries them for the read models.
+        const string licence = "TX77310042", fbi = "661773AB4", local = "J-88213", phone = "806-555-0142";
+        string[] identifiers = [licence, fbi, local, phone, phone.Replace("-", ""), "Lubbock", "12TTCI14159"];
+        var survivor = await CreateNameAsync("Carter", "Marcus", null);
+        var retired = await CreateNameAsync("Karter", "Marcus", null);
+        await Send(new AcquireNameLockCommand(retired));
+        await Send(Versioned(new UpdateNameDetailsCommand(
+            retired, NameTypes.Person, "Karter", "Marcus", null, null, null, Dob, licence, null, null, null, null, null, null,
+            "Lubbock", fbi, local, null, false, null, PrimaryPhone: phone, FingerprintClassification: "12TTCI14159")));
+        await Send(new ReleaseNameLockCommand(retired));
+
+        var merged = await MergeAsync(survivor, retired, NameMergeFields.DateOfBirth, NameMergeFields.DriversLicenseNumber,
+            NameMergeFields.FbiNumber, NameMergeFields.LocalNumber, NameMergeFields.PrimaryPhone, NameMergeFields.PlaceOfBirth,
+            NameMergeFields.FingerprintClassification);
+        await Send(new UnmergeNameCommand(merged.MergeId, "Wrong merge"));
+
+        await using var db = CreateDb();
+        var rows = await db.AuditLogReadModels.AsNoTracking().ToListAsync();
+        // The edit's row, the merge's of the surviving name and its undoing's.
+        Assert.True(rows.Count(r => r.EventType == "NameDetailsUpdated" && r.Payload.Contains("\"DriversLicenseNumber\":\"provided\"")) >= 2);
+        Assert.True(rows.Count(r => r.EventType == "NameDetailsUpdated") >= 3);
+        foreach (var row in rows)
+            IdentifierLeakAssert.NotInJson(JsonSerializer.Serialize(new { row.Message, row.Payload }), identifiers);
+        // By its property: the assertion above passes over whole timestamps, which a date of birth in clear would be.
+        var born = rows.Where(r => r.EventType == "NameDetailsUpdated").Select(r => JsonNode.Parse(r.Payload)!["DateOfBirth"]?.GetValue<string>()).ToList();
+        Assert.Contains("provided", born);
+        Assert.All(born, value => Assert.True(value is null or "provided", value));
+        // The read models still have them, from the event and the record.
+        Assert.Equal(licence, (await db.NameReadModels.AsNoTracking().SingleAsync(n => n.Id == retired)).DriversLicenseNumber);
     }
 
     [Fact]
