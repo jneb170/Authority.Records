@@ -123,7 +123,8 @@
                 <button type="button" class="btn-close demo-banner-close" aria-label="Dismiss the demo notice" @onclick="DismissDemoBannerAsync"></button>
             </div>
         }
-        @if (!_suppressBody)
+        @* Not for an account that holds no agency permission (D10): both reads would be refused, and each refusal logged, on every page. *@
+        @if (!_suppressBody && _clockReady && !HoldsNoAgencyPermission)
         {
             <AuthorizeView Context="notices">
                 <Authorized>
@@ -139,6 +140,9 @@
                     }
                 </Authorized>
             </AuthorizeView>
+        }
+        @if (!_suppressBody)
+        {
             @* Open audit alerts (roadmap 1.4 PR 6c), for those who may read the Logs page it links to. *@
             <AuthorizeView Policy="@(_isSuper ? Permissions.SuperAuditRead : Permissions.AuditRead)" Context="auditAlerts">
                 <Authorized>

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Bunit;
 using Bunit.TestDoubles;
 using MediatR;
@@ -79,6 +80,19 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
 
         layout.WaitForAssertion(() => Assert.Contains("System maintenance.", Assert.Single(layout.FindAll(".maintenance-banner")).TextContent));
         Assert.All(_sender.NoticeReads, r => Assert.Equal(nameof(GetInstallationNoticeForSuperQuery), r));
+    }
+
+    [Fact]
+    public void An_account_whose_agency_is_gone_is_not_asked_for_notices_it_would_be_refused()
+    {
+        _context.AddAuthorization().SetAuthorized("officer").SetClaims(new Claim("agency", Guid.NewGuid().ToString()));
+        _context.Services.AddSingleton<IActiveAgencyContext>(new FakeAgencyContext(selected: false));
+
+        var layout = RenderLayout();
+
+        layout.WaitForAssertion(() => Assert.Contains("its pages are unavailable", layout.Find(".top-header-agency-banner").TextContent));
+        Assert.Empty(layout.FindAll(".maintenance-banner"));
+        Assert.Empty(_sender.NoticeReads);
     }
 
     [Fact]
@@ -179,7 +193,7 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
         public void Reset() { }
     }
 
-    internal sealed class FakeAgencyContext : IActiveAgencyContext
+    internal sealed class FakeAgencyContext(bool selected = true) : IActiveAgencyContext
     {
         public event Action? Changed { add { } remove { } }
         public IReadOnlyList<ActiveAgencyOption> AvailableAgencies { get; } = [];
@@ -187,7 +201,7 @@ public sealed class MainLayoutMaintenanceBannerTests : IDisposable
         public string? ActiveAgencyName => "Demo PD";
         public bool HasLoaded => true;
         public bool HasAvailableAgencies => false;
-        public bool HasSelectedAgency => true;
+        public bool HasSelectedAgency => selected;
         public bool IsSelectionLocked => false;
         public Task EnsureLoadedAsync() => Task.CompletedTask;
         public Task<AgencySelectionResult> SetActiveAgencyAsync(Guid agencyId) => Task.FromResult(AgencySelectionResult.Unchanged);

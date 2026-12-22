@@ -1,7 +1,9 @@
 // The maintenance notices and whether this browser session dismissed each: the one an administrator scheduled for the
 // agency (GET /api/v1/agency/maintenance-notice, roadmap 2.9) and the one Super set for every agency of the installation
 // (GET /api/v1/installation/maintenance-notice, roadmap 1.6, D32). A banner shows until its notice's time.
-import { queryOptions } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
+import { queryOptions, useQueryClient } from '@tanstack/react-query';
+import { useRouterState } from '@tanstack/react-router';
 import { api, unwrap } from '../api/client';
 import { utcInstant } from '../time/zonedTime';
 import type { components } from '../api/schema.gen';
@@ -32,6 +34,24 @@ export const installationNoticeSettingQuery = queryOptions({
     (await unwrap(() => api.GET('/api/v1/installation/maintenance-notice/setting'))) ?? null,
   staleTime: 60_000,
 });
+
+/**
+ * Asks again for the notices when the user opens another page, if the answer is over a minute old, as the classic pages do.
+ * The banners stay mounted across pages and a query otherwise asks again only when its tab is shown again, so somebody who
+ * works all day in one tab would not be told. Never on a timer: an idle tab must not keep the session alive (CJIS AC-11).
+ */
+export function useNoticesOnNavigate() {
+  const queryClient = useQueryClient();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const askedOn = useRef(pathname);
+  useEffect(() => {
+    if (askedOn.current === pathname) return;
+    askedOn.current = pathname;
+    // The key of Super's own read begins with the installation's, so this asks for whichever of the two is on screen.
+    for (const { queryKey } of [maintenanceNoticeQuery, installationNoticeQuery])
+      void queryClient.refetchQueries({ queryKey, type: 'active', stale: true });
+  }, [pathname, queryClient]);
+}
 
 /** Where a dismissal is kept: one place for each notice, so dismissing one leaves the other. The classic pages use the same. */
 export const dismissedKeys = {

@@ -59,8 +59,9 @@ export function InstallationNoticeScreen() {
         meta="Tells the users of every agency that maintenance is coming"
       />
       <p className={styles.note}>
-        Everyone signed in sees the notice at the top of each page until its time. It is shown beside an agency&rsquo;s
-        own maintenance notice, never in its place.
+        Everyone signed in sees the notice at the top of each page until its time, beside their agency&rsquo;s own
+        maintenance notice. The exception is a role whose agency took away &ldquo;Read the agency&rsquo;s
+        settings&rdquo;, which every role starts with.
       </p>
       {notice === undefined ? (
         error ? (
@@ -136,10 +137,20 @@ function NoticeEditor({ notice }: { notice: InstallationNotice | null }) {
           setProblem({ action: 'Could not set the notice', error: e });
           return;
         }
+        // Nothing was typed: what was sent is the old notice, which must not go back over theirs. The effect above starts the
+        // form from the one there now.
+        if (!entered) {
+          setMeanwhile(
+            latest
+              ? 'Someone else set a notice since you opened this one, so nothing was saved. Theirs is shown below.'
+              : 'Someone else took the notice away since you opened it, so nothing was saved.',
+          );
+          return;
+        }
         setValue('expectedVersion', latest?.version ?? null);
         setMeanwhile(
           latest
-            ? 'Someone else set a notice since you opened this one. Theirs is shown above. Save again to put yours in its place.'
+            ? 'Someone else set a notice since you opened this one. Theirs is shown below. Save again to put yours in its place.'
             : 'Someone else took the notice away since you opened it. Save again to set yours.',
         );
       }

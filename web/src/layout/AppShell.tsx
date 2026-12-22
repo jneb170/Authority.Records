@@ -14,6 +14,7 @@ import { AppFrame, NavSectionList, frameStyles, useCloseNavDrawer } from './AppF
 import { CommandPalette } from './CommandPalette';
 import { LockScreen } from './LockScreen';
 import { InstallationNoticeBanner, MaintenanceBanner } from './MaintenanceBanner';
+import { useNoticesOnNavigate } from './maintenanceNotice';
 import { NoAgencyBanner } from './NoAgencyBanner';
 import { worksInAgency } from './noAgency';
 import { SessionWarning } from './SessionWarning';
@@ -45,6 +46,8 @@ function SignedInShell({ user, children }: { user: CurrentUser; children: ReactN
   // The idle lock (roadmap 1.5 PR 3a and 3b): input reported to the server, the warnings, and the lock screen over the
   // page at the lock.
   useEffect(() => startSessionLock(), [user.userId]);
+
+  useNoticesOnNavigate();
 
   const { data: signInOptions } = useQuery(signInOptionsQuery);
   // A session in no agency (a Super user, an agency deactivated, a jurisdiction administrator with none active): the

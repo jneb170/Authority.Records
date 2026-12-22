@@ -226,9 +226,11 @@ const DEFAULT_PAGES = [
     { route: '/app/admin/personnel', admin: true },
     { route: '/app/admin/personnel', admin: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")'], waitFor: 'h2:has-text("Unit assignments")', as: 'person' },
     { route: '/app/admin/personnel', admin: true, clicks: ['[role="row"][data-href]:has-text("Dana Whitfield")', 'button:has-text("Add an assignment")'], waitFor: '[role="dialog"]', as: 'person assignment dialog' },
-    // The region's settings (roadmap 3.11 PR 6): the list, the form, and the review that names the agencies.
-    // Both maintenance notices above the screen where Super sets the one for every agency (roadmap 1.6 PR 5).
+    // Both maintenance notices above the screen where Super sets the one for every agency (roadmap 1.6 PR 5), and its
+    // question before the notice is taken away.
     { route: '/app/installation-notice', notices: true, waitFor: 'button:has-text("Take the notice away")', as: 'installation notice' },
+    { route: '/app/installation-notice', notices: true, clicks: ['button:has-text("Take the notice away")'], waitFor: '[role="alertdialog"]', as: 'take the notice away question' },
+    // The region's settings (roadmap 3.11 PR 6): the list, the form, and the review that names the agencies.
     { route: '/app/region/settings', regionAdmin: true, waitFor: 'h3:has-text("Idle lock")' },
     { route: '/app/region/settings', regionAdmin: true, clicks: ['button:has-text("Change"):has-text("Idle lock")'], waitFor: '[role="dialog"]', as: 'region setting dialog' },
     { route: '/app/region/settings', regionAdmin: true, clicks: ['button:has-text("Reset"):has-text("Idle lock")'], waitFor: '[role="dialog"] h3:has-text("Check before you save")', as: 'region setting review' },

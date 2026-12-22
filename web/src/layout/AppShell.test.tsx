@@ -10,7 +10,7 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { vi, type MockInstance } from 'vitest';
@@ -334,6 +334,30 @@ describe('AppShell maintenance banner', () => {
       installationSetting: setBySuper,
     });
     expect(await screen.findByTestId('installation-banner')).toHaveTextContent('A new version tonight.');
+  });
+
+  it('asks again when the user opens another page, once the answer is a minute old, and never for the page itself', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => undefined));
+    try {
+      const { client, router } = mountAt('/app/', ['records.read', 'name.read', 'config.read']);
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      const both = [maintenanceNoticeQuery.queryKey, installationNoticeQuery.queryKey];
+      const asking = () => both.map((queryKey) => client.getQueryState(queryKey)?.fetchStatus);
+
+      await act(() => router.navigate({ to: '/names' as never }));
+      await screen.findByRole('heading', { level: 1, name: 'Names' });
+      expect(asking()).toEqual(['idle', 'idle']); // read less than a minute ago
+
+      act(() => {
+        for (const queryKey of both) client.setQueryData(queryKey, null, { updatedAt: Date.now() - 61_000 });
+      });
+      expect(asking()).toEqual(['idle', 'idle']); // the user is still on the page: nothing asks on a timer
+      await act(() => router.navigate({ to: '/' as never }));
+      await screen.findByRole('heading', { level: 1, name: 'Home' });
+      await waitFor(() => expect(asking()).toEqual(['fetching', 'fetching']));
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it('asks for the notice for every agency only where the server answers it', async () => {

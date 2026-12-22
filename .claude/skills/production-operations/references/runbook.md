@@ -96,7 +96,9 @@ first (roadmap 1.6, D32; CJIS CM-3). The demo's nightly deploy does not need it.
 
 1. Signed in as Super, open **Installation notice** (`/app/installation-notice`) and write what will happen and when it
    begins, in UTC. Every signed-in user of every agency sees it above each page until then, beside their agency's own
-   maintenance notice, the next time their page asks for it.
+   maintenance notice, the next time their page asks for it: at the next page they open, or when they come back to its tab.
+   The one exception is a role whose agency took away "Read the agency's settings" (`config.read`, which every role has by
+   default): tell such an agency directly.
 2. Set it at least 24 hours ahead for an ordinary release. **Changing the message or the time starts that again**: users
    count as told from the last change.
 3. Check it from the image that is serving, before the new one is deployed:

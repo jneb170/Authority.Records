@@ -153,6 +153,26 @@ describe('the Installation notice screen', () => {
     await waitFor(() => expect(now()).toHaveTextContent('Mine.'));
   });
 
+  it('puts nothing back over a colleague’s notice when nothing was typed', async () => {
+    const u = userEvent.setup();
+    show(notice());
+    await screen.findByRole('heading', { name: 'Change the notice' });
+    mock.put.mockRejectedValueOnce(problem(409, 'concurrency'));
+    mock.get.mockResolvedValue(notice({ message: 'Theirs.', version: 'v2' }));
+    await u.click(screen.getByRole('button', { name: 'Change the notice' }));
+
+    expect(await screen.findByText(/so nothing was saved\. Theirs is shown below\./)).toBeInTheDocument();
+    expect(mock.put).toHaveBeenLastCalledWith('A new version tonight.', expect.any(String), 'v1');
+    await waitFor(() => expect(message()).toHaveValue('Theirs.'));
+    expect(unsavedChanges.any()).toBe(false);
+
+    // Pressed again, it sends theirs against theirs, which changes nothing.
+    mock.put.mockResolvedValue(notice({ message: 'Theirs.', version: 'v2' }));
+    await u.click(screen.getByRole('button', { name: 'Change the notice' }));
+    expect(await screen.findByText(/Nothing was changed/)).toBeInTheDocument();
+    expect(mock.put).toHaveBeenLastCalledWith('Theirs.', expect.any(String), 'v2');
+  });
+
   it('starts an untouched form over from a notice read again', async () => {
     show(notice());
     await screen.findByRole('button', { name: 'Change the notice' });
